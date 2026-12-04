@@ -1,0 +1,4952 @@
+msgid ""
+msgstr ""
+"Language: be-BY\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Language & Time"
+msgstr "Мова і час"
+
+msgid "Interface language"
+msgstr "Мова інтэрфейсу"
+
+msgid "System language"
+msgstr "Мова сістэмы"
+
+msgid "Time format"
+msgstr "Фармат часу"
+
+msgid "Auto"
+msgstr "Аўтаматычна"
+
+msgid "12-hour"
+msgstr "12-гадзінны"
+
+msgid "24-hour"
+msgstr "24-гадзінны"
+
+msgid "Search settings"
+msgstr "Пошук у наладах"
+
+msgid "Close Settings"
+msgstr "Закрыць налады"
+
+msgid "Edit Profile"
+msgstr "Рэдагаваць профіль"
+
+msgid "Account"
+msgstr "Уліковы запіс"
+
+msgid "Experience"
+msgstr "Карыстанне праграмай"
+
+msgid "App Settings"
+msgstr "Налады праграмы"
+
+msgid "My Account"
+msgstr "Мой уліковы запіс"
+
+msgid "Voice & Video"
+msgstr "Голас і відэа"
+
+msgid "Messages"
+msgstr "Паведамленні"
+
+msgid "Accessibility"
+msgstr "Даступнасць"
+
+msgid "Notifications"
+msgstr "Апавяшчэнні"
+
+msgid "Discord"
+msgstr "Discord"
+
+msgid "Sounds"
+msgstr "Гукі"
+
+msgid "Advanced"
+msgstr "Пашыраныя налады"
+
+msgid "Appearance"
+msgstr "Выгляд"
+
+msgid "Themes"
+msgstr "Тэмы"
+
+msgid "Game Activity"
+msgstr "Гульнявая актыўнасць"
+
+msgid "Keybinds"
+msgstr "Спалучэнні клавіш"
+
+msgid "About"
+msgstr "Пра праграму"
+
+msgid "Automatically open Yapfast when your computer starts up"
+msgstr "Аўтаматычна адкрыць Yapfast пры запуску кампутара"
+
+msgid "Start Yapfast minimized"
+msgstr "Запускаць Yapfast згорнутым"
+
+msgid "Start Yapfast in the background, out of your way."
+msgstr "Пачніце Yapfast у фоне, з шляху."
+
+msgid "Open Discord links in Yapfast"
+msgstr "Адкрыць Discord спасылкі ў Yapfast"
+
+msgid "discord:// links from other apps and shortcuts open here instead of Discord. Turning it off gives them back to the app that had them."
+msgstr "discord:// спасылкі з іншых прыкладанняў і скарочкі адкрываюцца тут замест Discord. Выключэнне іх вяртае іх да прыкладання, якое іх мела."
+
+msgid "Close to tray"
+msgstr "Згортваць у сістэмны латок"
+
+msgid "Closing the window keeps Yapfast running in the system tray, with any call. Quit from the tray icon's menu."
+msgstr "Закрыццё акна трымае Yapfast выключыце з меню іконы талеркі."
+
+msgid "No system tray is running, so closing the window quits Yapfast."
+msgstr "Ніякіх сістэмных талеркі не працуе, так што закрыццё акна спыняецца Yapfast."
+
+msgid "Allow multiple windows"
+msgstr "Дазволіць некалькі вокнаў"
+
+msgid "Starting Yapfast while it runs opens another Yapfast, with its own window and tray icon. Off, it brings the open window forward."
+msgstr "Пачынаючы Yapfast, пакуль ён працуе, адкрываецца іншы Yapfast, з уласным вокнам і іконай талеркі."
+
+msgid "Render with the GPU"
+msgstr "Рэндэр з GPU"
+
+msgid "Hardware acceleration. Off, Yapfast draws on the processor, which uses about half the memory."
+msgstr "Уключаецца Yapfast на працэсары, які выкарыстоўвае каля паловы памяці."
+
+msgid "Encode streams with the GPU"
+msgstr "Энікодаваць патокі з GPU"
+
+msgid "Screen sharing uses the graphics card's video encoder, which takes almost no processor time and looks better at low bitrates. Off, or without one, Yapfast encodes on the processor."
+msgstr "Злучэнне экрана выкарыстоўвае відэа-эндавальнік графічнай карты, які займае амаль ніякі час працэсара і выглядае лепш пры нізкіх бітратах, Yapfast коды на працэсары."
+
+msgid "Developer Mode"
+msgstr "Рэжым распрацоўшчыка"
+
+msgid "Menus offer Copy ID for servers, channels and people, which helps when you write apps that use the Discord API."
+msgstr "Меню прапануюць копія ID для сервераў, каналаў і людзей, што дапамагае пры напісанні прыкладанняў, якія выкарыстоўваюць API Discord."
+
+msgid "Icons from Solar by 480 Design (CC BY 4.0), many of them adapted, and from Lucide (ISC)."
+msgstr "Іконы з Solar by 480 Design (CC BY 4.0), многія з іх адаптаваныя, і з Lucide (ISC)."
+
+msgid "Yapfast switches to the GPU when it restarts. Restarting leaves any call."
+msgstr "Yapfast пераключаецца на GPU, калі ён рэзагружаецца."
+
+msgid "Yapfast switches to the processor when it restarts. Restarting leaves any call."
+msgstr "Yapfast пераходзіць на працэсар, калі ён рэзагружаецца."
+
+msgid "Restart Yapfast"
+msgstr "Перазапусціць Yapfast"
+
+msgid "Show desktop notifications"
+msgstr "Паказаць паведамленні на настольным стале"
+
+msgid "Show what messages say"
+msgstr "Пакажыце, што паведамленні кажуць"
+
+msgid "Off shows only who wrote and where, for a screen others can see."
+msgstr "Выключэнне паказвае толькі, хто напісаў і дзе, для экрана, які іншыя могуць бачыць."
+
+msgid "Flash the taskbar"
+msgstr "Паціскаць панель задач"
+
+msgid "For new messages while Yapfast isn't in front. Each Discord server's notification settings and your Matrix notification rules decide which: usually DMs and mentions. Clicking one opens the conversation."
+msgstr "Для новых паведамленняў, калі Yapfast не наперадзе. Настройкі паведамлення кожнага Discord сервера і вашы Matrix правілы паведамлення вырашаюць, якія: звычайна DM і згадкі. Націск адзін адкрые размову."
+
+msgid "For new messages while Yapfast isn't in front. Your Matrix notification rules decide which: usually DMs and mentions. Clicking one opens the conversation."
+msgstr "Для новых паведамленняў у той час як Yapfast не наперадзе. Вашы Matrix правілы паведамлення вырашаюць, якія: звычайна DM і згадкі."
+
+msgid "For new messages while Yapfast isn't in front. Each Discord server's notification settings decide which: usually DMs and mentions. Clicking one opens the conversation."
+msgstr "Для новых паведамленняў, калі Yapfast не знаходзіцца наперадзе. Налады паведамлення кожнага Discord сервера вызначаюць, якія: звычайна DM і згадкі. Націск адзін адкрые размову."
+
+msgid "Thinking co-op after nine, if people are up for it."
+msgstr "Падумаць пра кааперацыю пасля 9 гадзін, калі людзі гатовыя да гэтага."
+
+msgid "CLOCK"
+msgstr "ГАДЗІННІК"
+
+msgid "Show seconds"
+msgstr "Паказваць секунды"
+
+msgid "Message times show them, as 21:41:05."
+msgstr "Паведамленні паказваюць, як 21:41:05."
+
+msgid "DATE FORMAT"
+msgstr "ФАРМАТ ДАТЫ"
+
+msgid "Day/Month/Year"
+msgstr "Дзень/месяц/год"
+
+msgid "Month/Day/Year"
+msgstr "Месяц / дзень / год"
+
+msgid "Year-Month-Day"
+msgstr "Год-месяц-дзён"
+
+msgid "Show link previews"
+msgstr "Паказаць прагляд спасылкі"
+
+msgid "Cards for links, videos and bots under messages. Linked pictures still show."
+msgstr "Карты для спасылак, відэа і ботаў пад паведамленнямі."
+
+msgid "Collapse long messages"
+msgstr "Даўгія паведамленні распадаюцца"
+
+msgid "Long messages and code show their first lines, with Show more to see the rest."
+msgstr "Доўгія паведамленні і код паказваюць свае першыя радкі, з паказаць больш, каб убачыць астатнія."
+
+msgid "Show boost gems"
+msgstr "Паказаць павышэнне каштоўных каштоўнасцяў"
+
+msgid "A gem by the name of each member boosting their Discord server, in the member list."
+msgstr "Каштоўны камень з назвай кожнага члена, які пашырае свой Discord сервер, у спісе членаў."
+
+msgid "Let others see when you're typing"
+msgstr "Дайце іншым убачыць, калі вы друкуеце"
+
+msgid "Mention people you reply to"
+msgstr "Згадаць людзей, вы адказваеце"
+
+msgid "They get notified of your reply. Switch it for one reply with @ On on the reply bar."
+msgstr "Яны атрымаюць паведамленне аб вашым адказе. Пераменшыце яго на адзін адказ з @ On на радку адказу."
+
+msgid "Remove tracking from links you send"
+msgstr "Выдаліць адсочванне з спасылак, якія вы адпраўляеце"
+
+msgid "Takes out tags like utm_source and fbclid, and share ids from YouTube, Spotify and X. The links still go to the same page."
+msgstr "Здымае тэгі, такія як utm_source і fbclid, і падзяляе ID з YouTube, Spotify і X. Спасылкі ўсё яшчэ ідуць на тую ж старонку."
+
+msgid "Peek at channels"
+msgstr "Паглядзіце на каналы"
+
+msgid "Hold Alt over a channel or DM in the list to see its newest messages without opening it or marking it read."
+msgstr "Падтрымлівайце Alt над каналам або DM у спісе, каб убачыць яго найноўшыя паведамленні, не адкрываючы яго або адзначаючы яго чытанне."
+
+msgid "Search DMs with the quick switcher"
+msgstr "Пошук DM з хуткай пераменнай"
+
+msgid "The box at the top of the DM list opens the quick switcher, as Discord's \"Find or start a conversation\" does, instead of filtering the list."
+msgstr "Кляштачка ў верхняй частцы спісу DM адкрывае хуткай перамыкач, як Discord \"Знайсці або пачаць размову\" робіць, замест фільтравання спісу."
+
+msgid "Discord and Matrix show \"typing...\" while you write. Others still show here when they type."
+msgstr "Discord і Matrix паказваюць \"тапіць...\" падчас пісьменніцтва. Іншыя паказваюць тут, калі яны друкуюць."
+
+msgid "Matrix shows \"typing...\" while you write. Others still show here when they type."
+msgstr "Matrix паказвае \"тапіць...\" пакуль вы пішаце. Іншыя па-ранейшаму паказваюць тут, калі яны друкуюць."
+
+msgid "Discord shows \"typing...\" while you write. Others still show here when they type."
+msgstr "Discord паказвае \"тапіць...\" пакуль вы пішаце. Іншыя па-ранейшаму паказваюць тут, калі яны друкуюць."
+
+msgid "Preview"
+msgstr "Папярэдні прагляд"
+
+msgid "what happened to all the beans"
+msgstr "што здарылася з усімі фасоламі"
+
+msgid "here's a link "
+msgstr "Вось спасылка. "
+
+msgid "Text size in chat"
+msgstr "Памер тэксту ў чаце"
+
+msgid "PLAY GIFS, EMOJI AND STICKERS"
+msgstr "АНІМАВАЦЬ GIF, ЭМОДЗІ І НАЛЕПКІ"
+
+msgid "While Yapfast is focused"
+msgstr "У той час як Yapfast сканцэнтраваны"
+
+msgid "Always"
+msgstr "Заўсёды"
+
+msgid "Never"
+msgstr "Ніколі"
+
+msgid "This setting has been automatically disabled because of your Reduced Motion setting."
+msgstr "Гэтая ўстаноўка была аўтаматычна адключана з-за вашага ўстаноўкі Reduced Motion."
+
+msgid "TEXT READABILITY"
+msgstr "ЧЫТАЛЬНАСЦЬ ТЭКСТУ"
+
+msgid "Adjust the size of the chat font."
+msgstr "Рэгулюйце памер шрыфту чата."
+
+msgid "SCROLL SPEED"
+msgstr "ХУТКАСЦЬ ПРАКРУЧЭННЯ"
+
+msgid "REDUCED MOTION"
+msgstr "ПАМЕНШАНАЕ РУХ"
+
+msgid "Enable Reduced Motion"
+msgstr "Дазвольце паменшыць рух"
+
+msgid "Reduce the amount and intensity of animations, hover effects, and other moving effects: themes' animations stay still, and GIFs, emoji and stickers stop playing."
+msgstr "Паменшыце колькасць і інтэнсіўнасць анімацый, эфектаў палёту і іншых рухальных эфектаў: анімацыі тэмы застаюцца ў стане, а GIF, эмодзі і налепкі перастаюць гуляць."
+
+msgid "Sync with computer setting"
+msgstr "Сінхронізацыя з настройкай кампутара"
+
+msgid "Reduced motion follows whether your desktop turns its animations off."
+msgstr "Паменшаны рух паказвае, ці выключае ваш настольны старонка анімацыі."
+
+msgid "Just looking?"
+msgstr "Толькі глядзець?"
+
+msgid "Try the layout with sample conversations. Nothing leaves this computer."
+msgstr "Паспрабуйце размяшчэнне з узорам размоў. Нішто не пакідае гэтага кампутара."
+
+msgid "Explore local preview"
+msgstr "Даследаванне мясцовага прагляду"
+
+msgid "Sign in to Yapfast"
+msgstr "Увайсці ў Yapfast"
+
+msgid "Link your Discord account with your phone."
+msgstr "Злучыце свой Discord рахунак з тэлефонам."
+
+msgid "Try again"
+msgstr "Паспрабуйце яшчэ раз"
+
+msgid "Show the code"
+msgstr "Пакажыце код"
+
+msgid "Use a token"
+msgstr "Выкарыстоўвайце знак"
+
+msgid "TOKEN"
+msgstr "ТОКЕН"
+
+msgid "Discord token"
+msgstr "Discord знак"
+
+msgid "Link"
+msgstr "Звязка"
+
+msgid "Checking the token..."
+msgstr "Праверка знака..."
+
+msgid "Solve the captcha in your browser"
+msgstr "Вырашыць captcha ў браўзэры"
+
+msgid "Open it again"
+msgstr "Адкрыйце яго зноў"
+
+msgid "Scanned"
+msgstr "Сканаванне"
+
+msgid "Getting a code..."
+msgstr "Атрымаць код..."
+
+msgid "Confirm on your phone"
+msgstr "Пацвердзіце на тэлефоне"
+
+msgid "Scan it with the Discord app"
+msgstr "Сканаваць яго з дапамогай прыкладання Discord"
+
+msgid "Use your existing Matrix account."
+msgstr "Выкарыстоўвайце свой існуючы Matrix рахунак."
+
+msgid "HOMESERVER"
+msgstr "ХАТНІ СЕРВЕР"
+
+msgid "MATRIX ID"
+msgstr "ІДЭНТЫФІКАТАР MATRIX"
+
+msgid "PASSWORD"
+msgstr "ПАРОЛЬ"
+
+msgid "Connecting..."
+msgstr "Злучэнне..."
+
+msgid "Sign in"
+msgstr "Увайсці"
+
+msgid "Retry saved session"
+msgstr "Перапрабуйце захаваць сеанс"
+
+msgid "Sign in with your Matrix password. Single sign-on isn't available yet."
+msgstr "Падпішыцеся з вашай Matrix Пароль. Адзіны падпіс яшчэ не даступны."
+
+msgid "Recovery key"
+msgstr "Ключ аднаўлення"
+
+msgid "Verify this device to send messages"
+msgstr "Праверка гэтага прылады для адпраўкі паведамленняў"
+
+msgid "Recover"
+msgstr "Аднаўленне"
+
+msgid "Check again"
+msgstr "Праверце яшчэ раз"
+
+msgid "Friends"
+msgstr "Сябры"
+
+msgid "Requests"
+msgstr "Запыты"
+
+msgid "Online"
+msgstr "У сетцы"
+
+msgid "All"
+msgstr "Усе"
+
+msgid "Pending"
+msgstr "Чакаючы"
+
+msgid "Add Friend"
+msgstr "Дадаць сябра"
+
+msgid "New Group DM"
+msgstr "Новая група DM"
+
+msgid "No friends yet"
+msgstr "Пакуль няма сяброў"
+
+msgid "Add someone with their Discord username."
+msgstr "Дадайце каго-небудзь з іх Discord імя карыстальніка."
+
+msgid "Add a friend"
+msgstr "Дадаць сябра"
+
+msgid "Search"
+msgstr "Пошук"
+
+msgid "All Friends"
+msgstr "Усе сябры"
+
+msgid "None of your friends are around right now."
+msgstr "Ніхто з вашых сяброў не побач цяпер."
+
+msgid "No friend's name matches that."
+msgstr "Ніводная сяброўка імя супадае з гэтым."
+
+msgid "Go to Settings"
+msgstr "Перайсці да Налады"
+
+msgid "Looking for accounts you've blocked or ignored?"
+msgstr "Вы шукаеце рахункі, якія вы блакавалі ці ігнаравалі?"
+
+msgid "Dismiss"
+msgstr "Закрыць"
+
+msgid "Enter a username"
+msgstr "Увядзіце імя карыстальніка"
+
+msgid "Send Friend Request"
+msgstr "Адправіць запыт на сяброўства"
+
+msgid "You can add friends with their Discord username."
+msgstr "Вы можаце дадаць сяброў з іх Discord імя карыстальніка."
+
+msgid "Sending..."
+msgstr "Паслаць..."
+
+msgid "Message"
+msgstr "Паведамленне"
+
+msgid "More"
+msgstr "Больш"
+
+msgid "Username"
+msgstr "Назва карыстальніка"
+
+msgid "Send request"
+msgstr "Паслаць запыт"
+
+msgid "Send someone a friend request on Discord with their username."
+msgstr "Пашліце каму-небудзь просьбу аб сяброўстве на Discord з іх імя карыстальніка."
+
+msgid "Do Not Disturb"
+msgstr "Не турбаваць"
+
+msgid "Idle"
+msgstr "Адышоў"
+
+msgid "Offline"
+msgstr "Па-за сеткай"
+
+msgid "Choose a DM or server channel to write a message."
+msgstr "Выберыце DM або серверны канал, каб напісаць паведамленне."
+
+msgid "Discord · not end-to-end encrypted."
+msgstr "Discord · не канчаткова шыфравана."
+
+msgid "Discord is disconnected. Yapfast is reconnecting."
+msgstr "Discord адключаецца. Yapfast зноў звязваецца."
+
+msgid "Discord · not end-to-end encrypted. Enter to send, Shift+Enter for a new line."
+msgstr "Discord · не канчаткова шыфравана. Увайсці для адпраўкі, Shift+Enter для новай лініі."
+
+msgid "Sending is locked until this device is verified."
+msgstr "Пасылка зачыненыя, пакуль гэта прылада не будзе праверана."
+
+msgid "End-to-end encrypted. Enter to send, Shift+Enter for a new line."
+msgstr "Ад канца да канца шыфравана. Увайсці, каб адправіць, Shift+Enter для новай лініі."
+
+msgid "Unencrypted room. Reading only in this build."
+msgstr "Нешыфраванае памяшканне, чытае толькі ў гэтым будынку."
+
+msgid "Write a reply"
+msgstr "Напішыце адказ"
+
+msgid "You do not have permission to send messages in this channel."
+msgstr "У вас няма дазволу адпраўляць паведамленні ў гэтым канале."
+
+msgid "Accept to reply. Ignoring removes it without telling them."
+msgstr "Ігнараванне пазбаўляе яго без таго, каб сказаць ім."
+
+msgid "Ignore"
+msgstr "Ігнараваць"
+
+msgid "Accept"
+msgstr "Прыняць"
+
+msgid "Message @{name}"
+msgstr "Паведамленне @{name}"
+
+msgid "Message #{name}"
+msgstr "Паведамленне #{name}"
+
+msgid "Message {name}"
+msgstr "Паведамленне {name}"
+
+msgid "More options"
+msgstr "Дадатковыя параметры"
+
+msgid "Attach files"
+msgstr "Далучыць файлы"
+
+msgid "Open GIF picker"
+msgstr "Адкрыць GIF-выбарчык"
+
+msgid "Open sticker picker"
+msgstr "Адкрыты налепчык"
+
+msgid "Add an emoji"
+msgstr "Дадаць эмодзі"
+
+msgid "Mention the person you reply to"
+msgstr "Згадайце, каму вы адказваеце."
+
+msgid "Cancel reply"
+msgstr "Адмена адказу"
+
+msgid "Direct Messages"
+msgstr "Асабістыя паведамленні"
+
+msgid "Back"
+msgstr "Назад"
+
+msgid "Forward"
+msgstr "Пераслаць"
+
+msgid "Inbox"
+msgstr "Уваходныя"
+
+msgid "Help"
+msgstr "Даведка"
+
+msgid "Unreads"
+msgstr "Непрачытаныя"
+
+msgid "Mentions"
+msgstr "Згадкі"
+
+msgid "Filter"
+msgstr "Фільтр"
+
+msgid "Unread messages from your unmuted channels show up here."
+msgstr "Непрачытаныя паведамленні з вашых неціснутых каналаў з'яўляюцца тут."
+
+msgid "You made it through everything!"
+msgstr "Вы перажылі ўсё!"
+
+msgid "Whenever someone mentions you it will be saved here for 7 days."
+msgstr "Калі хто-небудзь згадвае вас, ён будзе захаваны тут на працягу 7 дзён."
+
+msgid "More channels with mentions"
+msgstr "Больш каналаў з згадкамі"
+
+msgid "Hide member list"
+msgstr "Схаваць спіс членаў"
+
+msgid "Show member list"
+msgstr "Паказаць спіс членаў"
+
+msgid "Show voice channel"
+msgstr "Паказаць голасны канал"
+
+msgid "Open chat"
+msgstr "Адкрыты чат"
+
+msgid "Join Voice Call"
+msgstr "Далучыцца да галасавога выкліку"
+
+msgid "Start Voice Call"
+msgstr "Пачаць галасавы выклік"
+
+msgid "Start Video Call"
+msgstr "Пачаць відэавыклік"
+
+msgid "Threads"
+msgstr "Галінкі"
+
+msgid "Notification settings, muted"
+msgstr "Налады паведамленняў, прыглушаныя"
+
+msgid "Notification settings"
+msgstr "Налады апавяшчэнняў"
+
+msgid "Pinned messages"
+msgstr "Замацаваныя паведамленні"
+
+msgid "Add friends to DM"
+msgstr "Дадаць сяброў у DM"
+
+msgid "Add friends to the group"
+msgstr "Дадаць сяброў у групу"
+
+msgid "Hide profile"
+msgstr "Схаваць прафіль"
+
+msgid "Show profile"
+msgstr "Паказаць прафіль"
+
+msgid "New message"
+msgstr "Новае паведамленне"
+
+msgid "Browse channels"
+msgstr "Праглядаць каналы"
+
+msgid "Create Channel"
+msgstr "Стварыць канал"
+
+msgid "Create invite"
+msgstr "Стварыць запрашэнне"
+
+msgid "Official Discord Message"
+msgstr "Афіцыйны Discord Паведамленне"
+
+msgid "Wave"
+msgstr "Волна"
+
+msgid "Find or start a conversation"
+msgstr "Знайсці або пачаць размову"
+
+msgid "Find a conversation"
+msgstr "Знайдзіце размову"
+
+msgid "Invite people"
+msgstr "Запрасіць людзей"
+
+msgid "Speaking is restricted in this channel"
+msgstr "Гаворка абмежаваная на гэтым канале."
+
+msgid "Connected on another client"
+msgstr "Злучаны на іншым кліенце"
+
+msgid "No requests"
+msgstr "Ніякіх запытаў"
+
+msgid "Friend requests and messages from people you don't know show up here."
+msgstr "Запыты сяброў і паведамленні ад людзей, якіх вы не ведаеце, з'яўляюцца тут."
+
+msgid "Maybe spam"
+msgstr "Магчыма спам"
+
+msgid "Sent you a friend request and a message"
+msgstr "Даслаў вам запыт на сяброўства і паведамленне"
+
+msgid "Sent you a friend request"
+msgstr "Даслаў вам запыт на сяброўства"
+
+msgid "You sent a friend request"
+msgstr "Вы адправілі просьбу сяброўства"
+
+msgid "Wants to message you"
+msgstr "Хоча паведамляць вам"
+
+msgid "Cancel"
+msgstr "Скасаваць"
+
+msgid "Open to read their message"
+msgstr "Адкрыты для чытання іх паведамлення"
+
+msgid "New"
+msgstr "Новыя"
+
+msgid "Active Now"
+msgstr "Актыўны цяпер"
+
+msgid "It's quiet for now..."
+msgstr "Гэта ціха на дадзены момант..."
+
+msgid "When a friend starts an activity — like playing a game or hanging out on voice — we'll show it here!"
+msgstr "Калі сябар пачынае дзейнасць, напрыклад, гуляючы ў гульню ці гуляючы на голасе, мы пакажам гэта тут!"
+
+msgid "Search {target}"
+msgstr "Пошук {target}"
+
+msgid "No matching conversations."
+msgstr "Ніякіх супадзенняў."
+
+msgid "No direct messages yet. Existing DMs appear here after syncing."
+msgstr "Пасля сінхранізацыі тут з'яўляюцца існуючыя DM."
+
+msgid "No channels in this server that you can see."
+msgstr "У гэтым серверы няма каналаў, якія вы можаце бачыць."
+
+msgid "No Favorites yet. Right-click a Discord channel or DM to add one."
+msgstr "Пакуль няма фаварытаў. Права націсніце на канал Discord або DM, каб дадаць адзін."
+
+msgid "REQUESTS"
+msgstr "ЗАПЫТЫ"
+
+msgid "SENT"
+msgstr "АДПРАЎЛЕНЫЯ"
+
+msgid "SPAM"
+msgstr "СПАМ"
+
+msgid "Voice disconnected"
+msgstr "Голас адключаны"
+
+msgid "Joining voice..."
+msgstr "Злучэнне голасу..."
+
+msgid "Preview voice"
+msgstr "Прагляд голасу"
+
+msgid "Voice connected"
+msgstr "Голас падключаны"
+
+msgid "Reconnecting voice..."
+msgstr "Падключэнне голасу..."
+
+msgid "Leaving voice..."
+msgstr "Пакідаючы голас..."
+
+msgid "Turn off noise suppression"
+msgstr "Выключыць прыпыненне шуму"
+
+msgid "Turn on noise suppression"
+msgstr "Уключыце прыпыненне шуму"
+
+msgid "Leave voice"
+msgstr "Пакіньце голас"
+
+msgid "Open Soundboard"
+msgstr "Адкрыты гукавы табліца"
+
+msgid "Starting camera..."
+msgstr "Пачатак камеры..."
+
+msgid "Turn off camera"
+msgstr "Выключыце камеру"
+
+msgid "Turn on camera"
+msgstr "Пачынайце камеру"
+
+msgid "Switch screen or window"
+msgstr "Пераключыць экран ці акно"
+
+msgid "Share your screen"
+msgstr "Абагуліць экран"
+
+msgid "Your screen"
+msgstr "Ваш экран"
+
+msgid "Stop sharing"
+msgstr "Спыніць абагульванне"
+
+msgid "Newer messages"
+msgstr "Новыя паведамленні"
+
+msgid "Earlier messages"
+msgstr "Папярэднія паведамленні"
+
+msgid "Welcome to"
+msgstr "Сардэчна запрашаем"
+
+msgid "This is the beginning of this server."
+msgstr "Гэта пачатак гэтага сервера."
+
+msgid "Unblock"
+msgstr "Разблокаваць"
+
+msgid "Accept Request"
+msgstr "Прыняць просьбу"
+
+msgid "Ignore Request"
+msgstr "Ігнаруйце просьбу"
+
+msgid "Friend Request Sent"
+msgstr "Запрашэнне сяброўкі адпраўлена"
+
+msgid "Remove Friend"
+msgstr "Выключыце сябра"
+
+msgid "Block"
+msgstr "Блок"
+
+msgid "Loading conversation..."
+msgstr "Загрузка размовы..."
+
+msgid "Mark as read"
+msgstr "Пазначыць як прачытанае"
+
+msgid "Jump to present"
+msgstr "Да апошніх паведамленняў"
+
+msgid "You're viewing older messages"
+msgstr "Вы глядзіце старыя паведамленні"
+
+msgid "Delete Message"
+msgstr "Знішце паведамленне"
+
+msgid "Are you sure you want to delete this message?"
+msgstr "Вы ўпэўненыя, што хочаце выдаліць гэтае паведамленне?"
+
+msgid "Delete"
+msgstr "Выдаліць"
+
+msgid "Leaving Yapfast"
+msgstr "Пераход Yapfast"
+
+msgid "This link goes to"
+msgstr "Гэты спасылка ідзе да"
+
+msgid "Go back"
+msgstr "Вярніцеся."
+
+msgid "Visit site"
+msgstr "Наведванне сайта"
+
+msgid "Loading..."
+msgstr "Загрузка..."
+
+msgid "Server settings"
+msgstr "Налады сервера"
+
+msgid "EXPRESSION"
+msgstr "ЭМОДЗІ, СТЫКЕРЫ І ГУКІ"
+
+msgid "PEOPLE"
+msgstr "ЛЮДЗІ"
+
+msgid "MODERATION"
+msgstr "СЦІПЛАСЦЬ"
+
+msgid "Delete Server"
+msgstr "Выдаліць сервер"
+
+msgid "Server Profile"
+msgstr "Профіль сервера"
+
+msgid "Engagement"
+msgstr "Заемадзеянне"
+
+msgid "Boost Perks"
+msgstr "Павышэнне пераваг"
+
+msgid "Members"
+msgstr "Удзельнікі"
+
+msgid "Roles"
+msgstr "Ролі"
+
+msgid "Invites"
+msgstr "Запрашэнні"
+
+msgid "Safety Setup"
+msgstr "Устаноўка бяспекі"
+
+msgid "Audit Log"
+msgstr "Журнал аўдыту"
+
+msgid "Bans"
+msgstr "Замяншэнне"
+
+msgid "Emoji"
+msgstr "Эмодзі"
+
+msgid "Stickers"
+msgstr "Налепкі"
+
+msgid "Join voice"
+msgstr "Далучайцеся голас"
+
+msgid "Profile"
+msgstr "Профіль"
+
+msgid "Add friend"
+msgstr "Дадаць сябра"
+
+msgid "Accept friend request"
+msgstr "Прыняць просьбу сябра"
+
+msgid "Cancel friend request"
+msgstr "Адмяніць просьбу сябра"
+
+msgid "Pin"
+msgstr "Пін"
+
+msgid "Unpin"
+msgstr "Здымаць"
+
+msgid "Start call"
+msgstr "Пачатак званка"
+
+msgid "Add note"
+msgstr "Дадаць запіс"
+
+msgid "Add friend nickname"
+msgstr "Дадаць прозвішча сябра"
+
+msgid "Change friend nickname"
+msgstr "Змяніць прозвішча сябра"
+
+msgid "Close DM"
+msgstr "Блізкі DM"
+
+msgid "Leave group"
+msgstr "Група выхаду"
+
+msgid "Invite to server"
+msgstr "Запрашаць на сервер"
+
+msgid "Apps"
+msgstr "Прыкладанні"
+
+msgid "Remove friend"
+msgstr "Выключыць сябра"
+
+msgid "Stop ignoring"
+msgstr "Спыніце ігнараваць"
+
+msgid "Mute"
+msgstr "Выключыць гук"
+
+msgid "Unmute"
+msgstr "Уключыць гук"
+
+msgid "Copy link"
+msgstr "Скапіяваць спасылку"
+
+msgid "Copy ID"
+msgstr "Копія пазнакі"
+
+msgid "Mention"
+msgstr "Згадаць"
+
+msgid "Change nickname"
+msgstr "Змяніць прозвішча"
+
+msgid "Remove timeout"
+msgstr "Выключыць час адтэрміноўкі"
+
+msgid "Time out"
+msgstr "Час пакінуць"
+
+msgid "Kick"
+msgstr "Удар"
+
+msgid "Ban"
+msgstr "Замежаванне"
+
+msgid "Transfer Ownership"
+msgstr "Перадача ўласнасці"
+
+msgid "Mute Soundboard"
+msgstr "Мяцкая гукавая табліца"
+
+msgid "Deafen"
+msgstr "Глухія"
+
+msgid "Move to"
+msgstr "Перайсці да"
+
+msgid "Server mute"
+msgstr "Сервер нямоўны"
+
+msgid "Server deafen"
+msgstr "Сервер глухі"
+
+msgid "Disconnect"
+msgstr "Адлучыцца"
+
+msgid "Mute server"
+msgstr "Выключыць апавяшчэнні сервера"
+
+msgid "Unmute server"
+msgstr "Уключыць апавяшчэнні сервера"
+
+msgid "Mute folder"
+msgstr "Выключыць апавяшчэнні тэчкі"
+
+msgid "Unmute folder"
+msgstr "Уключыць апавяшчэнні тэчкі"
+
+msgid "Show all channels"
+msgstr "Паказаць усе каналы"
+
+msgid "Hide muted channels"
+msgstr "Схаваць заглушаныя каналы"
+
+msgid "Invite to channel"
+msgstr "Запрашаць на канал"
+
+msgid "Add to Favorites"
+msgstr "Дадаць у абранае"
+
+msgid "Remove from Favorites"
+msgstr "Выдаліць з абранага"
+
+msgid "Pin channel to top"
+msgstr "Пін канал да вяршыні"
+
+msgid "Unpin channel"
+msgstr "Адключэнне каналу"
+
+msgid "Add to channel list"
+msgstr "Дадаць у спіс каналаў"
+
+msgid "Remove from channel list"
+msgstr "Выключыць з спісу каналаў"
+
+msgid "Unfollow channel category"
+msgstr "Катэгорыя каналаў адключыць"
+
+msgid "Create text channel"
+msgstr "Стварэнне тэкставага канала"
+
+msgid "Create category"
+msgstr "Стварэнне катэгорыі"
+
+msgid "Edit channel"
+msgstr "Рэдагаваць канал"
+
+msgid "Duplicate channel"
+msgstr "Двойны канал"
+
+msgid "Delete channel"
+msgstr "Выдаліць канал"
+
+msgid "Leave server"
+msgstr "Пакінуць сервер"
+
+msgid "Join thread"
+msgstr "Далучыцца да галінкі"
+
+msgid "Leave thread"
+msgstr "Пакінуць галінку"
+
+msgid "Edit server profile"
+msgstr "Рэдагаваць профіль сервера"
+
+msgid "Mark folder as read"
+msgstr "Адзначыць папку як прачытана"
+
+msgid "Create channel"
+msgstr "Стварэнне канала"
+
+msgid "Create voice channel"
+msgstr "Стварэнне галасавога канала"
+
+msgid "Edit category"
+msgstr "Рэдагаваць катэгорыю"
+
+msgid "Delete category"
+msgstr "Выдаліць катэгорыю"
+
+msgid "Join call"
+msgstr "Далучайцеся да званка"
+
+msgid "No upcoming events"
+msgstr "Ніякіх будучых падзей"
+
+msgid "Close all folders"
+msgstr "Закрыць усе папкі"
+
+msgid "Servers"
+msgstr "Серверы"
+
+msgid "Making a link..."
+msgstr "Ствараючы сувязь..."
+
+msgid "Copied"
+msgstr "Скапіявана"
+
+msgid "Copy"
+msgstr "Скапіяваць"
+
+msgid "Done"
+msgstr "Гатова"
+
+msgid "Generate a new link"
+msgstr "Стварэнне новай спасылкі"
+
+msgid "You've been invited to join a server"
+msgstr "Вас запрасілі далучыцца да сервера"
+
+msgid "Join a Server"
+msgstr "Далучайцеся да сервера"
+
+msgid "Paste an invite link or code to join a server you were invited to."
+msgstr "Укладвайце спасылку запрашэння або код, каб далучыцца да сервера, да якога вы былі запрошаны."
+
+msgid "You joined. This server asks new members to fill in a form before they can talk, which Yapfast can't show yet. Finish it in Discord's web app."
+msgstr "Вы далучыліся. Каб мець магчымасць размаўляць, новыя ўдзельнікі гэтага сервера павінны запоўніць форму. Yapfast пакуль не можа яе паказаць. Запоўніце яе ў вэб-праграме Discord."
+
+msgid "Discord asks for a captcha first. Solve it in your browser."
+msgstr "Discord папрасіць спачатку captcha. Вырашыць яго ў вашым браўзэры."
+
+msgid "Joining..."
+msgstr "Далучэнне..."
+
+msgid "Looking up the invite..."
+msgstr "Пашукаючы запрашэнне..."
+
+msgid "You're already in this server."
+msgstr "Вы ўжо ў гэтым серверы."
+
+msgid "Open in browser"
+msgstr "Адкрыты ў браўзэры"
+
+msgid "Open Server"
+msgstr "Адкрыты сервер"
+
+msgid "Join in Browser"
+msgstr "Далучайцеся да браўзэра"
+
+msgid "Find Invite"
+msgstr "Знайдзіце запрашэнне"
+
+msgid "Close"
+msgstr "Закрыць"
+
+msgid "Open the captcha again"
+msgstr "Адчыніце капча зноў"
+
+msgid "Text"
+msgstr "Тэкст"
+
+msgid "Voice"
+msgstr "Голас"
+
+msgid "CATEGORY NAME"
+msgstr "НАЗВА КАТЭГОРЫІ"
+
+msgid "New Category"
+msgstr "Новая катэгорыя"
+
+msgid "Leave without notifying other members"
+msgstr "Выходзіць без паведамлення іншых членаў"
+
+msgid "Sync permissions?"
+msgstr "Дазволы на сінхрынізацыю?"
+
+msgid "Keep Current Permissions"
+msgstr "Захоўвайце дазволы"
+
+msgid "Sync Permissions"
+msgstr "Дазволы на сінхранізацыю"
+
+msgid "ADD TO SERVER"
+msgstr "ДАДАЦЬ ДА СЕРВЕРА"
+
+msgid "Change Server Icon"
+msgstr "Змяніце ікону сервера"
+
+msgid "Remove Icon"
+msgstr "Зніміце ікону"
+
+msgid "Customize how your server appears in invite links and, if enabled, in Server Discovery and Announcement Channel messages."
+msgstr "Канстытуйце, як ваш сервер з'яўляецца ў спасылках запрашэнняў і, калі гэта ўключана, у паведамленнях сервера адкрыцця і канала аб'яў."
+
+msgid "NAME"
+msgstr "НАЗВА"
+
+msgid "ICON"
+msgstr "ІКОНЫ"
+
+msgid "Reading the picture..."
+msgstr "Чытаючы карціну..."
+
+msgid "We recommend an image of at least 512x512."
+msgstr "Мы рэкамендуем малюнак па меншай меры 512x512."
+
+msgid "DESCRIPTION"
+msgstr "АПІСАННЕ"
+
+msgid "Tell people what your server is about."
+msgstr "Скажыце людзям, пра што ваш сервер."
+
+msgid "No Level"
+msgstr "Ніякі ўзровень"
+
+msgid "Show Boost progress bar"
+msgstr "Паказаць баку прагрэсу павышэння"
+
+msgid "This progress bar will display in your channel list, attached to your server name (or server banner if you have one set)."
+msgstr "Гэты бар прагрэсу будзе адлюстроўвацца ў спісе каналаў, прымацаваны да вашага імя сервера (або серверны баннер, калі ў вас ёсць адзін набор)."
+
+msgid "The recommended minimum size is 960x540 and recommended aspect ratio is 16:9."
+msgstr "Рэкамендуецца мінімальны памер - 960x540 і рэкамендуецца суадносіны аспектаў - 16:9."
+
+msgid "No image"
+msgstr "Ніякіх малюнкаў"
+
+msgid "Upload Background"
+msgstr "Загрузка фону"
+
+msgid "Remove Background"
+msgstr "Здымаць фоны"
+
+msgid "No Emoji"
+msgstr "Ніякіх эмодзі"
+
+msgid "Get the party started by uploading an emoji"
+msgstr "Пачніце вечарыну загружаючы эмодзі"
+
+msgid "Upload Emoji"
+msgstr "Загрузіць эможы"
+
+msgid "Upload Sticker"
+msgstr "Загрузіць налепку"
+
+msgid "FILE"
+msgstr "ФАЙЛ"
+
+msgid "Descriptions are optional but must be more than 1 character."
+msgstr "Апісанні неабходныя, але павінны быць больш за 1 знакам."
+
+msgid "VERIFICATION LEVEL"
+msgstr "УЗРОВЕНЬ ПРАВЕРКІ"
+
+msgid "SENSITIVE CONTENT FILTERS"
+msgstr "АДЧУВАЛЬНЫЯ ФІЛЬТРЫ КАНТЭНТУ"
+
+msgid "Server Ban List"
+msgstr "Спіс забароненых сервераў"
+
+msgid "Ban Reason"
+msgstr "Прычына забароны"
+
+msgid "Server Members"
+msgstr "Члены сервера"
+
+msgid "No members match these search results."
+msgstr "Ні адзін з членаў не адпавядае вынікам пошуку."
+
+msgid "Showing"
+msgstr "Паказаць"
+
+msgid "Security Actions"
+msgstr "Аперацыі ў галіне бяспекі"
+
+msgid "ENTER SERVER NAME"
+msgstr "УВЯДЗІЦЕ НАЗВУ СЕРВЕРА"
+
+msgid "You didn't enter the server name correctly"
+msgstr "Вы не ўвайшлі на сервер імя правільна"
+
+msgid "Deleting..."
+msgstr "Змяркуйце..."
+
+msgid "VERIFICATION CODE"
+msgstr "КОД ПРАВЕРКІ"
+
+msgid "Verification code sent."
+msgstr "Код праверкі адпраўлены."
+
+msgid "Transferring..."
+msgstr "Перадача..."
+
+msgid "MEMBERS"
+msgstr "ЧЛЕНЫ"
+
+msgid "No roles"
+msgstr "Няма роляў"
+
+msgid "Default Permissions"
+msgstr "Дазволы па змаўчанні"
+
+msgid "ROLE NAME"
+msgstr "НАЗВА РОЛІ"
+
+msgid "ROLE COLOR"
+msgstr "КОЛЕР РОЛІ"
+
+msgid "Unlocks at Level 2"
+msgstr "Адключэнне на ўзроўні 2"
+
+msgid "ROLE ICON"
+msgstr "ЗНАЧОК РОЛІ"
+
+msgid "No permissions found"
+msgstr "Ніякіх дазволаў не знайшлі"
+
+msgid "No members were found."
+msgstr "Ніякіх членаў не знайшлі."
+
+msgid "Add members"
+msgstr "Дадаць членаў"
+
+msgid "Add reaction"
+msgstr "Дадаць рэакцыю"
+
+msgid "View Reactions"
+msgstr "Глядзіце рэакцыі"
+
+msgid "Edit message"
+msgstr "Выдаваць паведамленне"
+
+msgid "Reply"
+msgstr "Адказаць"
+
+msgid "Create Thread"
+msgstr "Стварыць галінку"
+
+msgid "View Thread"
+msgstr "Праглядзець галінку"
+
+msgid "Copy text"
+msgstr "Копія тэксту"
+
+msgid "Copy selection"
+msgstr "Выбар копіі"
+
+msgid "End Poll Now"
+msgstr "Завяршыць апытанне зараз"
+
+msgid "Unpin message"
+msgstr "Паведамленне адключыць адпіс"
+
+msgid "Pin message"
+msgstr "Паведамленне з шчыткай"
+
+msgid "Mark Unread"
+msgstr "Марк нечытаны"
+
+msgid "Copy Message Link"
+msgstr "Копія паведамлення спасылка"
+
+msgid "Delete message"
+msgstr "Выміраць паведамленне"
+
+msgid "Copy Message ID"
+msgstr "Копія паведамлення ID"
+
+msgid "Copy Link"
+msgstr "Копія спасылка"
+
+msgid "Open Link"
+msgstr "Адкрыты спасылка"
+
+msgid "Upload a File"
+msgstr "Запампаваць файл"
+
+msgid "Create Poll"
+msgstr "Стварэнне апытанняў"
+
+msgid "In {name}"
+msgstr "У {name}"
+
+msgid "A copy of {name}, with its settings and permissions, in the same category."
+msgstr "Копія {name}, з яго настройкамі і дазволамі, у той жа катэгорыі."
+
+msgid "Are you sure you want to delete {name}? This cannot be undone."
+msgstr "Вы ўпэўненыя, што хочаце выдаліць {name}?"
+
+msgid "CHANNEL TYPE"
+msgstr "ТЫП КАНАЛА"
+
+msgid "CHANNEL NAME"
+msgstr "НАЗВА КАНАЛА"
+
+msgid "Animated Emoji"
+msgstr "Анімаваныя эмодзі"
+
+msgid "Use category default"
+msgstr "Выкарыстоўвайце катэгорыю па умове"
+
+msgid "Use server default"
+msgstr "Выкарыстоўвайце сервер па умове"
+
+msgid "Suppress @everyone and @here"
+msgstr "Падключыць @everyone і @here"
+
+msgid "Suppress all role @mentions"
+msgstr "Выключыце ўсе ролі @mentions"
+
+msgid "All messages"
+msgstr "Усе паведамленні"
+
+msgid "Only @mentions"
+msgstr "Толькі @mentions"
+
+msgid "Nothing"
+msgstr "Нічога"
+
+msgid "For 15 minutes"
+msgstr "На працягу 15 хвілін"
+
+msgid "For 1 hour"
+msgstr "На працягу 1 гадзіны"
+
+msgid "For 3 hours"
+msgstr "На працягу 3 гадзін"
+
+msgid "For 8 hours"
+msgstr "На працягу 8 гадзін"
+
+msgid "For 24 hours"
+msgstr "24 гадзіны"
+
+msgid "Until I turn it back on"
+msgstr "Пакуль я не адключу яго зноў"
+
+msgid "Mute category"
+msgstr "Катэгорыя нядужых"
+
+msgid "Unmute category"
+msgstr "Катэгорыя нязменных"
+
+msgid "Mute channel"
+msgstr "Мячы канал"
+
+msgid "Unmute channel"
+msgstr "Неўхільны канал"
+
+msgid "Invite friends to {server}"
+msgstr "Запрасіце сяброў у {server}"
+
+msgid "They'll land in {place}."
+msgstr "Яны прызямлюцца ў {place}."
+
+msgid "Leave '{name}'"
+msgstr "Пакіньце \"{name}\""
+
+msgid "Are you sure you want to leave {name}? You won't be able to rejoin this group unless you are re-invited."
+msgstr "Вы ўпэўненыя, што хочаце пакінуць {name}? Вы не зможаце далучыцца да гэтай групы, калі вас не запрашаюць зноў."
+
+msgid "Are you sure you want to leave {name}? You won't be able to rejoin this server unless you are re-invited."
+msgstr "Вы ўпэўненыя, што хочаце пакінуць {name}? Вы не зможаце далучыцца да гэтага сервера, калі вас не запрашаюць зноў."
+
+msgid "No System Messages"
+msgstr "Ніякіх сістэмных паведамленняў"
+
+msgid "No Inactive Channel"
+msgstr "Няма неактыўнага канала"
+
+msgid "SYSTEM MESSAGES CHANNEL"
+msgstr "КАНАЛ ПАВЕДАМЛЕННЯЎ СІСТЭМЫ"
+
+msgid "This is the channel we send system event messages to. These can be turned off at any time."
+msgstr "Гэта канал, на які мы адпраўляем паведамленні аб падзеях сістэмы. Яны могуць быць выключаны ў любы час."
+
+msgid "DEFAULT NOTIFICATION SETTINGS"
+msgstr "ПАСТАНОЎКІ ПАПЯРЭДНЯГА ПАВЕДАМЛЕННЯ"
+
+msgid "This will determine whether members who have not explicitly set their notification settings receive a notification for every message sent in this server or not."
+msgstr "Гэта вызначыць, ці атрымліваюць прадстаўнікі, якія не ўсталёўваюць выразна свае налады паведамлення, паведамленне для кожнага паведамлення, адпраўленага ў гэтым серверы, ці не."
+
+msgid "All Messages"
+msgstr "Усе паведамленні"
+
+msgid "INACTIVE CHANNEL"
+msgstr "НЕАКТЫЎНЫ КАНАЛ"
+
+msgid "Automatically move members to this channel and mute them when they have been idle for longer than the inactive timeout. This does not affect browsers."
+msgstr "Аўтаматычна перамясціць членаў на гэты канал і замаўчаць іх, калі яны былі неактыўныя даўжэй, чым неактыўны час."
+
+msgid "Servers who reach Boosting Level 1 and above get unique invite embeds with custom Server Invite Backgrounds. The recommended minimum size is 1920x1080 and recommended aspect ratio is 16:9."
+msgstr "Серверы, якія дасягаюць ўзроўню павышэння 1 і вышэй, атрымліваюць унікальныя ўбудаваныя запрашэнні з нарматыўнымі папярэднікамі запрашэнняў сервера. Рэкамендаваны мінімальны памер 1920x1080 і рэкамендаваны параўнанне аспектаў 16:9."
+
+msgid "Level {tier}"
+msgstr "Узровень {tier}"
+
+msgid "Unlocks at Level {level}"
+msgstr "Адключэнні на ўзроўні {level}"
+
+msgid "1 minute"
+msgstr "1 хвіліну"
+
+msgid "5 minutes"
+msgstr "5 хвілін"
+
+msgid "15 minutes"
+msgstr "15 хвілін"
+
+msgid "30 minutes"
+msgstr "30 хвілін"
+
+msgid "1 hour"
+msgstr "1 гадзіну"
+
+msgid "Send a random welcome message when someone joins this server."
+msgstr "Пашляце выпадковае паведамленне вітаць, калі хто-то далучаецца да гэтага сервера."
+
+msgid "Prompt members to reply to welcome messages with a sticker."
+msgstr "Прасіце членаў адказаць на вітальныя паведамленні на налепку."
+
+msgid "Send a message when someone boosts this server."
+msgstr "Пашляце паведамленне, калі хто-то падштурхне гэты сервер."
+
+msgid "Send helpful tips for server setup."
+msgstr "Дасылаць парады па наладжванні сервера."
+
+msgid "View Channels"
+msgstr "Паглядзіце каналы"
+
+msgid "Allows members to view channels by default (excluding private channels)."
+msgstr "Дазваляе членам праглядаць каналы па змаўчанні (без прыватных каналаў)."
+
+msgid "Manage Channels"
+msgstr "Кіраванне каналамі"
+
+msgid "Allows members to create, edit, or delete channels."
+msgstr "Дазваляе членам ствараць, рэдагаваць або выдаляць каналы."
+
+msgid "Manage Roles"
+msgstr "Кіраваць ролямі"
+
+msgid "Allows members to create new roles and edit or delete roles lower than their highest role. Also allows members to change permissions of individual channels that they have access to."
+msgstr "Дазваляе членам ствараць новыя ролі і рэдагаваць або выдаляць ролі ніжэйшыя за іх вышэйшую ролю."
+
+msgid "Create Expressions"
+msgstr "Стварэнне выразаў"
+
+msgid "Allows members to add custom emoji, stickers, and sounds in this server."
+msgstr "Дазваляе членаў дадаць уласныя эмодзі, налепкі і гукі ў гэты сервер."
+
+msgid "Manage Expressions"
+msgstr "Зрабіце выраз"
+
+msgid "Allows members to edit or remove custom emoji, stickers, and sounds in this server."
+msgstr "Дазваляе членам рэдагаваць або выдаляць налады эмазі, налепкі і гукі ў гэтым серверы."
+
+msgid "View Audit Log"
+msgstr "Перагляд часопіса аўдыту"
+
+msgid "Allows members to view a record of who made which changes in this server."
+msgstr "Дазваляе членам праглядаць запіс таго, хто зрабіў якія змены ў гэтым серверы."
+
+msgid "View Server Insights"
+msgstr "Перагляд сервера ўяўленні"
+
+msgid "Allows members to view Server Insights, which shows data on community growth, engagement, and more. This will allow them to see certain data about channel activity, even for channels they cannot access."
+msgstr "Дазваляе членам праглядаць Server Insights, які паказвае дадзеныя аб росце супольнасці, удзелу і многае іншае. Гэта дазволіць ім бачыць пэўныя дадзеныя аб дзейнасці канала, нават для каналаў, да якіх яны не могуць атрымаць доступ."
+
+msgid "Manage Webhooks"
+msgstr "Кіраваць вэб-хокамі"
+
+msgid "Allows members to create, edit, or delete webhooks, which can post messages from other apps or sites into this server."
+msgstr "Дазваляе членам ствараць, рэдагаваць або выдаляць вэб-хокі, якія могуць размяшчаць паведамленні з іншых прыкладанняў або сайтаў на гэты сервер."
+
+msgid "Manage Server"
+msgstr "Кіраванне серверам"
+
+msgid "Allow members to change this server's name, switch regions, view all invites, add apps to this server and create and update AutoMod rules."
+msgstr "Дазвольце членам змяніць назву гэтага сервера, змяніць рэгіёны, праглядзець усе запрашэнні, дадаць прыкладанні да гэтага сервера і стварыць і абнавіць правілы AutoMod."
+
+msgid "Create Invite"
+msgstr "Стварыць запрашэнне"
+
+msgid "Allows members to invite new people to this server."
+msgstr "Дазваляе членам запрашаць новых людзей на гэты сервер."
+
+msgid "Change Nickname"
+msgstr "Змяніць прозвішча"
+
+msgid "Allows members to change their own nickname, a custom name for just this server."
+msgstr "Дазваляе членам змяніць сваю прозвішча, нармальнае імя для гэтага сервера."
+
+msgid "Manage Nicknames"
+msgstr "Кіраванне прозвішчамі"
+
+msgid "Allows members to change the nicknames of other members."
+msgstr "Дазваляе членам змяніць прозвішчы іншых членаў."
+
+msgid "Kick, Approve, and Reject Members"
+msgstr "Удзельнікаў кідаюць, зацвярджаюць і адмаўляюць"
+
+msgid "Kick will remove other members from this server. Kicked members will be able to rejoin if they have another invite. If the server enables Member Requirements, this permission enables the ability to approve or reject members who request to join."
+msgstr "Kick будзе выдаляць іншых членаў з гэтага сервера. Выбраныя членаў змогуць зноў далучыцца, калі яны маюць іншае запрашэнне. Калі сервер уключае патрабаванні членаў, гэта дазвол дазваляе магчымасць зацвердзіць або адхіліць членаў, якія просяць далучыцца."
+
+msgid "Ban Members"
+msgstr "Члены забароны"
+
+msgid "Allows members to permanently ban and delete the message history of other members from this server."
+msgstr "Дазваляе членам пастаянна забараніць і выдаліць гісторыю паведамленняў іншых членаў з гэтага сервера."
+
+msgid "Timeout Members"
+msgstr "Члены часовых адтэрміноў"
+
+msgid "When you put a user in timeout they will not be able to send messages in chat, reply within threads, react to messages, or speak in voice or Stage channels."
+msgstr "Калі вы паставіце карыстальніка ў час, яны не змогуць адпраўляць паведамленні ў чаце, адказваць у межах нітак, рэагаваць на паведамленні, або гаварыць на голас або этап каналы."
+
+msgid "Send Messages and Create Posts"
+msgstr "Адпраўляйце паведамленні і стварайце паведамленні"
+
+msgid "Allow members to send messages in text channels and create posts in forum channels."
+msgstr "Дазвольце членам адпраўляць паведамленні ў тэкставых каналах і ствараць паведамленні ў каналах форуму."
+
+msgid "Send Messages in Threads and Posts"
+msgstr "Паслаць паведамленні па паведамленні"
+
+msgid "Allow members to send messages in threads and in posts on forum channels."
+msgstr "Дазвольце членам адпраўляць паведамленні ў тэмах і ў паведамленнях на каналах форуму."
+
+msgid "Create Public Threads"
+msgstr "Стварэнне грамадскіх прадуктаў"
+
+msgid "Allow members to create threads that everyone in a channel can view."
+msgstr "Дазвольце членам стварыць тэмы, якія кожны ў канала можа паглядзець."
+
+msgid "Create Private Threads"
+msgstr "Стварэнне прыватных нітак"
+
+msgid "Allow members to create invite-only threads."
+msgstr "Дазвольце членам стварыць тэмы толькі для запрашэнняў."
+
+msgid "Embed Links"
+msgstr "Убудаваныя спасылкі"
+
+msgid "Allows links that members share to show embedded content in text channels."
+msgstr "Дазваляе спасылкі, якія дзяліцца членамі, каб паказаць ўбудаваны змест у тэкставых каналах."
+
+msgid "Attach Files"
+msgstr "Далучыць файлы"
+
+msgid "Allows members to upload files or media in text channels."
+msgstr "Дазваляе членам загружаць файлы або медыя ў тэкставых каналах."
+
+msgid "Add Reactions"
+msgstr "Дадайце рэакцыі"
+
+msgid "Allows members to add new emoji reactions to a message. If this permission is disabled, members can still react using any existing reactions on a message."
+msgstr "Дазваляе членам дадаць новыя рэакцыі эмазі на паведамленне. Калі гэта дазвол адключаны, члены ўсё яшчэ могуць рэагаваць з дапамогай любых існуючых рэакцый на паведамленне."
+
+msgid "Use External Emoji"
+msgstr "Выкарыстоўвайце знешнія эмажы"
+
+msgid "Allows members to use emoji from other servers, if they’re a Discord Nitro member."
+msgstr "Дазваляе членаў выкарыстоўваць эмазі з іншых сервераў, калі яны  ⁇  ⁇ з'яўляюцца Discord Nitro членамі."
+
+msgid "Use External Stickers"
+msgstr "Выкарыстоўвайце вонкавыя налепкі"
+
+msgid "Allows members to use stickers from other servers, if they’re a Discord Nitro member."
+msgstr "Дазваляе членам выкарыстоўваць налепкі з іншых сервераў, калі яны  ⁇  ⁇ з'яўляюцца Discord Nitro членамі."
+
+msgid "Mention @everyone, @here, and All Roles"
+msgstr "Згадаць @everyone, @here, і Усе ролі"
+
+msgid "Allows members to use @everyone (everyone in the server) or @here (only online members in that channel). They can also @mention all roles, even if the role’s “Allow anyone to mention this role” permission is disabled."
+msgstr "Дазваляе членам выкарыстоўваць @everyone (усе на серверы) або @here (толькі онлайн-члены ў гэтым канале). Яны таксама могуць @mention ўсе ролі, нават калі ролі ⁇ s  ⁇ Дазвольце каму-небудзь згадаць гэтую ролю ⁇  дазвол адключаны."
+
+msgid "Manage Messages"
+msgstr "Адпраўляйце паведамленні"
+
+msgid "Allows members to delete or remove embeds from messages by other members."
+msgstr "Дазваляе членам выдаліць або выдаліць укладкі з паведамленняў іншых членаў."
+
+msgid "Pin Messages"
+msgstr "Паведамленні з прыпіскамі"
+
+msgid "Allows members to pin or unpin any message."
+msgstr "Дазваляе членаў запісваць або распісваць любыя паведамленні."
+
+msgid "Bypass Slowmode"
+msgstr "Павольны паход"
+
+msgid "Allows members to send messages without being affected by slowmode."
+msgstr "Дазваляе членам адпраўляць паведамленні, не пацярпеўшы ад павольнага рэжыму."
+
+msgid "Manage Threads and Posts"
+msgstr "Кіраваць падраздзяленнямі і пастамі"
+
+msgid "Allows members to rename, delete, close, and turn on slow mode for threads and posts. They can also view private threads."
+msgstr "Дазваляе членам перайменаваць, выдаляць, зачыняць і ўключаць павольны рэжым для тэдаў і паведамленняў. Яны таксама могуць праглядаць прыватныя тэды."
+
+msgid "Read Message History"
+msgstr "Чытайце гісторыю паведамлення"
+
+msgid "Allows members to read previous messages sent in channels. If this permission is disabled, members only see messages sent when they are online. This does not fully apply to threads and forum posts."
+msgstr "Дазваляе членаў чытаць паведамленні, якія былі адпраўленыя ў каналах. Калі гэта дазвол адключаны, членаў бачаць паведамленні, адпраўленыя толькі тады, калі яны знаходзяцца ў Інтэрнэце. Гэта не ў поўнай меры прымяняецца для тэдаў і паведамленняў форуму."
+
+msgid "Send Text-to-Speech Messages"
+msgstr "Пашляце паведамленні па тэксту"
+
+msgid "Allows members to send text-to-speech messages by starting a message with /tts. These messages can be heard by anyone focused on the channel."
+msgstr "Дазваляе членаў адпраўляць тэкставыя паведамленні, пачынаючы паведамленне з /tts. Гэтыя паведамленні могуць быць пачутыя любым, хто засяроджаны на канале."
+
+msgid "Send Voice Messages"
+msgstr "Паслаць галасавыя паведамленні"
+
+msgid "Allows members to send voice messages."
+msgstr "Дазваляе членам адпраўляць галасавыя паведамленні."
+
+msgid "Create Polls"
+msgstr "Стварэнне апытанняў"
+
+msgid "Allows members to create polls."
+msgstr "Дазваляе членам стварыць апытанні."
+
+msgid "Connect"
+msgstr "Падлучыцца"
+
+msgid "Allows members to join voice channels and hear others."
+msgstr "Дазваляе членам далучыцца да галасавых каналаў і чуць іншых."
+
+msgid "Speak"
+msgstr "Гаворыць"
+
+msgid "Allows members to talk in voice channels. If this permission is disabled, members are default muted until somebody with the “Mute Members” permission un-mutes them."
+msgstr "Дазваляе членам размаўляць у голасных каналах. Калі гэта дазвол адключаны, члены па змаўчанні, пакуль хто-то з дазволам  ⁇ Mute Members ⁇  адмяніць іх."
+
+msgid "Video"
+msgstr "Відэа"
+
+msgid "Allows members to share their video, screen share, or stream a game in this server."
+msgstr "Дазваляе членаў падзяліцца сваім відэа, падзяліцца экранам, або стрымліваць гульню на гэтым серверы."
+
+msgid "Use Soundboard"
+msgstr "Выкарыстоўвайце гукавы табліца"
+
+msgid "Allows members to send sounds from server soundboard."
+msgstr "Дазваляе членам адпраўляць гукі з гукавай дошкі сервера."
+
+msgid "Use External Sounds"
+msgstr "Выкарыстоўвайце знешнія гукі"
+
+msgid "Allows members to use sounds from other servers, if they're a Discord Nitro member."
+msgstr "Дазваляе членам выкарыстоўваць гукі з іншых сервераў, калі яны з'яўляюцца Discord Nitro членамі."
+
+msgid "Use Voice Activity"
+msgstr "Выкарыстоўвайце голасную дзейнасць"
+
+msgid "Allows members to speak in voice channels by simply talking. If this permission is disabled, members are required to use Push-to-talk. Good for controlling background noise or noisy members."
+msgstr "Дазваляе членам размаўляць у голасовых каналах, проста размаўляючы. Калі гэта дазвол адключаны, членаў патрабуецца выкарыстоўваць Push-to-talk. Добра для кантролю фонавага шуму або шумных членаў."
+
+msgid "Priority Speaker"
+msgstr "Перадумоўны спікер"
+
+msgid "Allows members to be more easily heard in voice channels. When activated, the volume of others without this permission will be automatically lowered."
+msgstr "Дазваляе членаў больш лёгка пачуць у галасавых каналах."
+
+msgid "Mute Members"
+msgstr "Мухі членаў"
+
+msgid "Allows members to mute other members in voice channels for everyone."
+msgstr "Дазваляе членаў замаўчаць іншых членаў у галасавых каналах для ўсіх."
+
+msgid "Deafen Members"
+msgstr "Адключаць уваходны гук удзельнікам"
+
+msgid "Allows members to deafen other members in voice channels, which means they won’t be able to speak or hear others."
+msgstr "Дазваляе членам глухшасці іншых членаў у голасовых каналах, што азначае, што яны не змогуць гаварыць або чуць іншых."
+
+msgid "Move Members"
+msgstr "Дзяржаўныя членаў"
+
+msgid "Allows members to disconnect or move other members between voice channels that the member with this permission has access to."
+msgstr "Дазваляе членам адключыць або перамяшчыць іншых членаў паміж голаснымі каналамі, да якіх член з гэтым дазволам мае доступ."
+
+msgid "Set Voice Channel Status"
+msgstr "Задаць статус галасавога канала"
+
+msgid "Allows members to create and edit voice channel status."
+msgstr "Дазваляе членам стварыць і рэдагаваць статус голаснага канала."
+
+msgid "Use Application Commands"
+msgstr "Выкарыстоўвайце каманды прыкладання"
+
+msgid "Allows members to use commands from applications, including slash commands and context menu commands."
+msgstr "Дазваляе членам выкарыстоўваць каманды з прыкладанняў, уключаючы каманды слайд і каманды кантэксту меню."
+
+msgid "Use Activities"
+msgstr "Выкарыстоўвайце дзейнасць"
+
+msgid "Allows members to use Activities."
+msgstr "Дазваляе членаў выкарыстоўваць дзейнасць."
+
+msgid "Use External Apps"
+msgstr "Выкарыстоўвайце знешнія прыкладанні"
+
+msgid "Allows apps that members have added to their account to post messages. When disabled, the messages will be private."
+msgstr "Дазваляе прыкладанням, якія дададзеныя членамі ў свой рахунак, публікаваць паведамленні. Пры адключэнні, паведамленні будуць прыватнымі."
+
+msgid "Request to Speak"
+msgstr "Запрашэнне прамаўляць"
+
+msgid "Allow requests to speak in Stage channels. Stage moderators manually approve or deny each request."
+msgstr "Дазволіць просьбам выступаць на каналах сцэны."
+
+msgid "Create Events"
+msgstr "Стварэнне падзей"
+
+msgid "Allows members to create events."
+msgstr "Дазваляе членам ствараць падзеі."
+
+msgid "Manage Events"
+msgstr "Кіраваць падзеямі"
+
+msgid "Allows members to edit and cancel events."
+msgstr "Дазваляе членам рэдагаваць і адмяняць падзеі."
+
+msgid "Administrator"
+msgstr "Адміністратар"
+
+msgid "Members with this permission will have every permission and will also bypass all channel specific permissions or restrictions (for example, these members would get access to all private channels)."
+msgstr "Удзельнікі з гэтым дазволам будуць мець усе дазволы і таксама будуць абмінуць усе канкрэтныя дазволы або абмежаванні каналу (напрыклад, гэтыя члены атрымаюць доступ да ўсіх прыватных каналаў)."
+
+msgid "General Server Permissions"
+msgstr "Агульныя дазволы сервера"
+
+msgid "Membership Permissions"
+msgstr "Дазволы на сяброўства"
+
+msgid "Text Channel Permissions"
+msgstr "Дазволы тэкставага каналу"
+
+msgid "Voice Channel Permissions"
+msgstr "Дазволы галасавога канала"
+
+msgid "Apps Permissions"
+msgstr "Дазволы прыкладанняў"
+
+msgid "Stage Channel Permissions"
+msgstr "Дазволы на этапны канал"
+
+msgid "Events Permissions"
+msgstr "Дазволы падзей"
+
+msgid "Advanced Permissions"
+msgstr "Дасканалыя дазволы"
+
+msgid "This is a dangerous permission to grant."
+msgstr "Гэта небяспечнае дазвол даць."
+
+msgid "Display"
+msgstr "Выгляд"
+
+msgid "Permissions"
+msgstr "Дазволы"
+
+msgid "Clear permissions"
+msgstr "Правільныя дазволы"
+
+msgid "Search permissions"
+msgstr "Дазволы пошуку"
+
+msgid "You cannot clear permissions because it would remove one or more permissions from you."
+msgstr "Вы не можаце выдаліць дазволы, таму што гэта будзе выдаліць адну або некалькі дазволаў ад вас."
+
+msgid "You cannot modify this permission because none of your roles have it."
+msgstr "Вы не можаце змяніць гэта дазвол, таму што ні адна з вашых роляў не мае яго."
+
+msgid "You cannot modify this permission because removing it would remove it from you."
+msgstr "Вы не можаце змяніць гэта дазвол, таму што выдаленне яго будзе выдаліць яго ад вас."
+
+msgid "This role is automatically managed by an integration."
+msgstr "Гэтая роля аўтаматычна кіруецца інтэграцыяй."
+
+msgid "This role is automatically managed by Discord for Server Boosting. It cannot be manually assigned to members or deleted."
+msgstr "Гэтая роля аўтаматычна кіруецца Discord для сервернага павышэння."
+
+msgid "Overview"
+msgstr "Перагляд"
+
+msgid "Delete Category"
+msgstr "Зніжэнне катэгорыі"
+
+msgid "Delete Channel"
+msgstr "Знішчыць канал"
+
+msgid "CHANNEL TOPIC"
+msgstr "ТЭМА КАНАЛА"
+
+msgid "SLOWMODE"
+msgstr "ПАВОЛЬНЫ РЭЖЫМ"
+
+msgid "ADVANCED PERMISSIONS"
+msgstr "ДАСКАНАЛЫЯ ДАЗВОЛЫ"
+
+msgid "ROLES/MEMBERS"
+msgstr "РОЛЫ / ЧЛАСТЫ"
+
+msgid "ROLES"
+msgstr "РОЛІ"
+
+msgid "Add:"
+msgstr "Дадаць:"
+
+msgid "Let everyone know how to use this channel!"
+msgstr "Дазвольце ўсім ведаць, як выкарыстоўваць гэты канал!"
+
+msgid "Members will be restricted to sending one message and creating one thread per this interval, unless they have Bypass Slowmode, Manage Channel or Manage Messages permissions."
+msgstr "Удзельнікі будуць абмежаваныя адпраўкай аднаго паведамлення і стварэннем аднаго ніта на гэты інтэрвал, калі яны не маюць дазволаў пазбегнуць павольнага рэжыму, кіраваць каналам або кіраваць паведамленнямі."
+
+msgid "Age-Restricted Channel"
+msgstr "Канал, абмежаваны ўзростам"
+
+msgid "Users will need to confirm they are of over legal age to view the content in this channel. Age-restricted channels are exempt from the explicit content filter."
+msgstr "Карыстальнікі павінны пацвердзіць, што яны старэйшыя за законны ўзрост, каб праглядаць змест у гэтым канале."
+
+msgid "Category Settings"
+msgstr "Налады катэгорыі"
+
+msgid "Channel Permissions"
+msgstr "Дазволы на канал"
+
+msgid "Use permissions to customize who can do what in this category."
+msgstr "Выкарыстоўвайце дазволы, каб наладзіць, хто можа зрабіць што ў гэтай катэгорыі."
+
+msgid "Use permissions to customize who can do what in this channel."
+msgstr "Выкарыстоўвайце дазволы, каб наладзіць, хто можа зрабіць што ў гэтым канале."
+
+msgid "Sync Now"
+msgstr "Сінхронізуйце цяпер"
+
+msgid "Private Category"
+msgstr "Прыватная катэгорыя"
+
+msgid "Private Channel"
+msgstr "Прыватны канал"
+
+msgid "By making a category private, only select members and roles will be able to view this category. Linked channels in this category will automatically match to this setting."
+msgstr "Пры прыватнасці катэгорыі толькі выбраныя члены і ролі могуць праглядаць гэтую катэгорыю. Злучаныя каналы ў гэтай катэгорыі аўтаматычна адпавядаюць гэтай настройцы."
+
+msgid "By making a channel private, only select members and roles will have access to view or connect to this channel."
+msgstr "Зрабіўшы канал прыватным, толькі выбраныя члены і ролі будуць мець доступ да прагляду або падключэння да гэтага канала."
+
+msgid "By making a channel private, only select members and roles will be able to view this channel."
+msgstr "Зрабіўшы канал прыватным, толькі выбраныя членаў і ролі будуць мець магчымасць праглядаць гэты канал."
+
+msgid "Add a role or member"
+msgstr "Дадаць ролю або члена"
+
+msgid "Delete Permission Settings"
+msgstr "Выдаліце налады дазволу"
+
+msgid "Pretty sure you don't want to do this"
+msgstr "Досыць упэўнены, што вы не хочаце зрабіць гэта"
+
+msgid "NEW"
+msgstr "НОВЫЯ"
+
+msgid "SPOILER"
+msgstr "СПОЙЛЕР"
+
+msgid "New Post"
+msgstr "Новы пост"
+
+msgid "Post Guidelines"
+msgstr "Пасля накірункі"
+
+msgid "Select up to 5 tags"
+msgstr "Выберыце да 5 тэгаў"
+
+msgid "Forward To"
+msgstr "Наперад да"
+
+msgid "End the poll now? This will close it immediately and reveal the results."
+msgstr "Гэта неадкладна зачыніць яго і адкрые вынікі."
+
+msgid "View original message to interact"
+msgstr "Перагледзіце першапачатковае паведамленне для ўзаемадзеяння"
+
+msgid "PINNED CHANNELS"
+msgstr "ПІННЫЯ КАНАЛЫ"
+
+msgid "OFFICIAL"
+msgstr "АФІЦЫЙНА"
+
+msgid "Boost Goal"
+msgstr "Павысіце мэта"
+
+msgid "INVITE LINK"
+msgstr "СПАСЫЛКА-ЗАПРАШЭННЕ"
+
+msgid "EXPIRE AFTER"
+msgstr "ПАСЛЯ ВЫНІКУ"
+
+msgid "MAX NUMBER OF USES"
+msgstr "МАКСІМАЛЬНАЯ КОЛЬКАСЦЬ ВЫКАРЫСТАННЯ"
+
+msgid "Check your email: we sent you a verification code. Enter it here to verify you’re really you."
+msgstr "Праверце свой электронны ліст: мы адправілі вам код пацверджання. Увядзіце яго тут, каб пацвердзіць, што вы сапраўды вы."
+
+msgid "Didn’t receive a code or it expired? Resend it."
+msgstr "Не атрымалі код або ён скончыў тэрмін?"
+
+msgid "Partnered or Verified servers must reach out to the Community team for ownership transfer requests. However, our Partner and Verified Server Programs are currently paused and not able to handle any requests."
+msgstr "Партнерскія або Вэрыфікаваныя серверы павінны звяртацца да каманды Камунаты для запытаў у перадачу ўласнасці."
+
+msgid "Allows members to invite new people to this server via a direct invite link to these channels."
+msgstr "Дазваляе членам запрашаць новых людзей на гэты сервер праз прамую спасылку запрашэння на гэтыя каналы."
+
+msgid "Allows members to invite new people to this server via a direct invite link to this channel. The recipient will automatically join the voice channel if they have permission to connect."
+msgstr "Дазваляе членам запрашаць новых людзей на гэты сервер праз непасрэдную спасылку запрашэння на гэты канал."
+
+msgid "Allows members to invite new people to this server via a direct invite link to this channel."
+msgstr "Дазваляе членам запрашаць новых людзей на гэты сервер праз прамую спасылку запрашэння на гэты канал."
+
+msgid "Manage Channel"
+msgstr "Кіраваць каналам"
+
+msgid "Allows members to change these channels’ name, description, and text / voice settings. They can also delete these channels."
+msgstr "Дазваляе членам змяніць гэтыя каналы ⁇  імя, апісанне, і тэкст / голас налады. Яны таксама могуць выдаліць гэтыя каналы."
+
+msgid "Allows members to change this channel’s name, description, and voice settings. They can also delete the channel."
+msgstr "Дазваляе членам змяніць назву, апісанне і галасавыя налады гэтага канала. Яны таксама могуць выдаліць канал."
+
+msgid "Allows members to change this channel’s name, description, and text settings. They can also delete the channel."
+msgstr "Дазваляе членам змяніць назву, апісанне і тэкставыя налады гэтага канала. Яны таксама могуць выдаліць канал."
+
+msgid "View Channel"
+msgstr "Паглядзіце канал"
+
+msgid "Allows members to view these channels by default. Disabling this for @everyone will make text channels private. Disabling this and the Connect permission for @everyone will make voice channels private."
+msgstr "Дазваляе членам праглядаць гэтыя каналы па змаўчанні. Адключэнне гэтага для @everyone зробіць тэкставыя каналы прыватнымі. Адключэнне гэтага і дазвол Connect для @everyone зробіць галасавыя каналы прыватнымі."
+
+msgid "Allows members to view this channel by default. Disabling this and the Connect permission for @everyone will make this channel private."
+msgstr "Дазваляе членам праглядаць гэты канал па змаўчанні. Адключэнне гэтага і дазвол Connect для @everyone зробіць гэты канал прыватным."
+
+msgid "Allows members to view this channel by default. Disabling this for @everyone will make this channel private."
+msgstr "Дазваляе членам праглядаць гэты канал па змаўчанні. Адключэнне гэтага для @everyone зробіць гэты канал прыватным."
+
+msgid "Allows members to view this channel by default."
+msgstr "Дазваляе членам праглядаць гэты канал па змаўчанні."
+
+msgid "Allows members to view these channels by default."
+msgstr "Дазваляе членам праглядаць гэтыя каналы па змаўчанні."
+
+msgid "Send Messages"
+msgstr "Паслаць паведамленні"
+
+msgid "Allows members to send messages in this channel."
+msgstr "Дазваляе членам адпраўляць паведамленні ў гэтым канале."
+
+msgid "Allow members to send messages and create posts in these channels."
+msgstr "Дазвольце членам адпраўляць паведамленні і ствараць паведамленні ў гэтых каналах."
+
+msgid "Manage Permissions"
+msgstr "Кіраванне дазволамі"
+
+msgid "Allows members to change this channel’s permissions."
+msgstr "Дазваляе членам змяніць дазволы гэтага канала."
+
+msgid "Allows members to change these channels’ permissions."
+msgstr "Дазваляе членам змяніць гэтыя каналы ⁇  дазволы."
+
+msgid "Allows members to create, edit, or delete webhooks in this channel, which can post messages from other apps or sites."
+msgstr "Дазваляе членам ствараць, рэдагаваць або выдаляць вэб-хокі ў гэтым канале, якія могуць публікаваць паведамленні з іншых прыкладанняў або сайтаў."
+
+msgid "Allows members to create, edit, or delete webhooks in these channels, which can post messages from other apps or sites."
+msgstr "Дазваляе членам ствараць, рэдагаваць або выдаляць вэб-хокі ў гэтых каналах, якія могуць публікаваць паведамленні з іншых прыкладанняў або сайтаў."
+
+msgid "General Channel Permissions"
+msgstr "Агульныя дазволы на канал"
+
+msgid "General Category Permissions"
+msgstr "Агульныя дазволы катэгорыі"
+
+msgid "Voice Channel Chat Permissions"
+msgstr "Дазволы для чата на голасным канале"
+
+msgid "Allows links that members share to show embedded content in this channel."
+msgstr "Дазваляе спасылкі, якія дзяліцца членамі паказаць ўбудаваны змест у гэтым канале."
+
+msgid "Allows links that members share to show embedded content in these channels."
+msgstr "Дазваляе спасылкі, якія дзяліцца членамі, каб паказаць ўбудаваны змест у гэтых каналах."
+
+msgid "Allows members to upload files or media in this channel."
+msgstr "Дазваляе членам загрузіць файлы або медыя ў гэтым канале."
+
+msgid "Allows members to upload files or media in these channels."
+msgstr "Дазваляе членам загрузіць файлы або медыя ў гэтых каналах."
+
+msgid "Allows members to use emoji from other servers in this channel, if they’re a Discord Nitro member."
+msgstr "Дазваляе членам выкарыстоўваць эмазі з іншых сервераў у гэтым канале, калі яны  ⁇  ⁇ з'яўляюцца Discord Nitro членамі."
+
+msgid "Allows members to use emoji from other servers in these channels, if they’re a Discord Nitro member."
+msgstr "Дазваляе членам выкарыстоўваць эмазі з іншых сервераў у гэтых каналах, калі яны  ⁇  ⁇ з'яўляюцца Discord Nitro членамі."
+
+msgid "Allows members to use stickers from other servers in this channel, if they’re a Discord Nitro member."
+msgstr "Дазваляе членам выкарыстоўваць налепкі з іншых сервераў у гэтым канале, калі яны  ⁇  ⁇ з'яўляюцца Discord Nitro членамі."
+
+msgid "Allows members to use stickers from other servers in these channels, if they’re a Discord Nitro member."
+msgstr "Дазваляе членам выкарыстоўваць налепкі з іншых сервераў у гэтых каналах, калі яны  ⁇  ⁇ з'яўляюцца Discord Nitro членамі."
+
+msgid "Allows members to use @everyone or @here (only online members) in this channel. They can also @mention all roles in this channel, even if the role’s “Allow anyone to mention this role” permission is disabled."
+msgstr "Дазваляе членам выкарыстоўваць @everyone або @here (толькі онлайн-члены) у гэтым канале. Яны таксама могуць @mention ўсе ролі ў гэтым канале, нават калі ролі ⁇ s  ⁇ Дазвольце каму-небудзь згадаць гэтую ролю ⁇  дазвол адключаны."
+
+msgid "Allows members to use @everyone or @here (only online members) in these channels. They can also @mention all roles in these channels, even if the role’s “Allow anyone to mention this role” permission is disabled."
+msgstr "Дазваляе членаў выкарыстоўваць @everyone або @here (толькі онлайн-членаў) у гэтых каналах. Яны таксама могуць @mention ўсе ролі ў гэтых каналах, нават калі ролі ⁇ s  ⁇ Дазволіць каму-небудзь згадаць гэтую ролю ⁇  дазвол адключаны."
+
+msgid "Allows members to delete or remove embeds from messages by other members in this channel."
+msgstr "Дазваляе членам выдаліць або выдаліць ўкладкі з паведамленняў іншых членаў у гэтым канале."
+
+msgid "Allows members to delete or remove embeds from messages by other members in these channels."
+msgstr "Дазваляе членаў выдаліць або выдаліць укладкі з паведамленняў іншых членаў у гэтых каналах."
+
+msgid "Allows members to pin or unpin any message in this channel."
+msgstr "Дазваляе членаў запісаць або распісаць любыя паведамленні ў гэтым канале."
+
+msgid "Allows members to pin or unpin any message in these channels."
+msgstr "Дазваляе членаў запісаць або распісаць любыя паведамленні ў гэтых каналах."
+
+msgid "Allows members to send messages in this channel without being affected by slowmode."
+msgstr "Дазваляе членам адпраўляць паведамленні ў гэтым канале, не пацярпеўшыся ад павольнага рэжыму."
+
+msgid "Allows members to send messages in these channels without being affected by slowmode."
+msgstr "Дазваляе членам адпраўляць паведамленні ў гэтых каналах, не пацярпеўшы ад павольнага рэжыму."
+
+msgid "Allows members to read previous messages sent in this channel. If this permission is disabled, members only see messages sent when they are online."
+msgstr "Дазваляе членаў чытаць паведамленні, якія былі адпраўленыя ў гэтым канале. Калі гэта дазвол адключаны, членаў бачаць паведамленні, адпраўленыя толькі тады, калі яны знаходзяцца ў Інтэрнэце."
+
+msgid "Allows members to read previous messages sent in these channels. If this permission is disabled, members only see messages sent when they are online."
+msgstr "Дазваляе членаў чытаць паведамленні, якія былі адпраўленыя ў гэтых каналах. Калі гэта дазвол адключаны, членаў бачаць паведамленні, адпраўленыя толькі тады, калі яны знаходзяцца ў Інтэрнэце."
+
+msgid "Allows members to send text-to-speech messages in this channel by starting a message with /tts. These messages can be heard by anyone focused on this channel."
+msgstr "Дазваляе членам адпраўляць тэкставыя паведамленні ў гэтым канале, пачынаючы паведамленне з /tts. Гэтыя паведамленні могуць быць пачутыя любым, хто засяроджаны на гэтым канале."
+
+msgid "Allows members to send text-to-speech messages in these channels by starting a message with /tts. These messages can be heard by anyone focused on that channel."
+msgstr "Дазваляе членам адпраўляць тэкставыя паведамленні на гэтых каналах, пачынаючы паведамленне з /tts. Гэтыя паведамленні могуць быць пачутыя любым, хто засяроджаны на гэтым канале."
+
+msgid "Allows members to use commands from applications in this channel, including slash commands and context menu commands."
+msgstr "Дазваляе членам выкарыстоўваць каманды з прыкладанняў у гэтым канале, уключаючы каманды слайд і каманды кантэкстнага меню."
+
+msgid "Allows members to use commands from applications in these channels, including slash commands and context menu commands."
+msgstr "Дазваляе членам выкарыстоўваць каманды з прыкладанняў у гэтых каналах, уключаючы каманды слайд і каманды кантэкстнага меню."
+
+msgid "Allows members to create polls in this channel."
+msgstr "Дазваляе членам стварыць апытанні ў гэтым канале."
+
+msgid "Allows members to create polls in these channels."
+msgstr "Дазваляе членам стварыць апытанні ў гэтых каналах."
+
+msgid "Allows members to talk in this voice channel. If this permission is disabled, members are default muted until somebody with the “Mute Members” permission un-mutes them."
+msgstr "Дазваляе членам размаўляць у гэтым галасавым канале. Калі гэта дазвол адключаны, члены па змаўчанні, пакуль хто-то з дазволам  ⁇ Mute Members ⁇  не адмяніць іх."
+
+msgid "Allows members to talk in these voice channels. If this permission is disabled, members are default muted until somebody with the “Mute Members” permission un-mutes them."
+msgstr "Дазваляе членам размаўляць на гэтых галасавых каналах. Калі гэта дазвол адключаны, члены па змаўчанні, пакуль хто-то з дазволам  ⁇ Mute Members ⁇  не адмаўчыць іх."
+
+msgid "Allows members to share their video, screen share, or stream a game in this voice channel."
+msgstr "Дазваляе членаў падзяліцца сваім відэа, падзяліцца экранам, або стрымліваць гульню ў гэтым галасавым канале."
+
+msgid "Allows members to share their video, screen share, or stream a game in these voice channels."
+msgstr "Дазваляе членаў падзяліцца сваім відэа, падзяліцца экранам, або стрымліваць гульню ў гэтых галасавых каналах."
+
+msgid "Allows members to use Activities in this channel."
+msgstr "Дазваляе членаў выкарыстоўваць дзейнасці ў гэтым канале."
+
+msgid "Allows members to use Activities in these channels."
+msgstr "Дазваляе членаў выкарыстоўваць дзейнасці ў гэтых каналах."
+
+msgid "Allows apps that members have added to their account to post messages in this channel. When disabled, the messages will be private."
+msgstr "Дазваляе прыкладанням, якія дададзеныя членамі ў свой рахунак, публікаваць паведамленні ў гэтым канале. Пры адключэнні, паведамленні будуць прыватнымі."
+
+msgid "Allows apps that members have added to their account to post messages in these channels. When disabled, the messages will be private."
+msgstr "Дазваляе прыкладанням, якія дададзеныя членамі ў свой рахунак, публікаваць паведамленні ў гэтых каналах."
+
+msgid "Allows members to send sounds from server soundboard in this voice channel."
+msgstr "Дазваляе членам адпраўляць гукі з гукавай дошкі сервера ў гэтым галасавым канале."
+
+msgid "Allows members to send sounds from server soundboard in these voice channels."
+msgstr "Дазваляе членам адпраўляць гукі з гукавай дошкі сервера ў гэтых галасавых каналах."
+
+msgid "Allows members to speak in this voice channel by simply talking. If this permission is disabled, members are required to use Push-to-talk. Good for controlling background noise or noisy members."
+msgstr "Дазваляе членам гаварыць у гэтым галасавым канале проста размаўляючы. Калі гэта дазвол адключаны, члены павінны выкарыстоўваць Push-to-talk."
+
+msgid "Allows members to speak in these voice channels by simply talking. If this permission is disabled, members are required to use Push-to-talk. Good for controlling background noise or noisy members."
+msgstr "Дазваляе прадстаўнікам размаўляць у гэтых галасавых каналах, проста размаўляючы. Калі гэта дазвол адключаны, прадстаўнікі павінны выкарыстоўваць Push-to-talk."
+
+msgid "Allows members to be more easily heard in this voice channel. When activated, the volume of others without this permission will be automatically lowered. Priority Speaker is activated by using the Push to Talk (Priority) keybind."
+msgstr "Дазваляе членаў быць больш лёгка пачуты ў гэтым галасавым канале. Пры актывацыі, аб'ём іншых без гэтай дазволу будзе аўтаматычна зніжацца."
+
+msgid "Allows members to be more easily heard in these voice channels. When activated, the volume of others without this permission will be automatically lowered. Priority Speaker is activated by using the Push to Talk (Priority) keybind."
+msgstr "Дазваляе членаў больш лёгка чуць у гэтых галасавых каналах. Пры актывацыі, аб'ём іншых без гэтага дазволу будзе аўтаматычна зніжацца."
+
+msgid "Allows members to mute other members in this voice channel for everyone."
+msgstr "Дазваляе членаў замаўчаць іншых членаў у гэтым галасавым канале для ўсіх."
+
+msgid "Allows members to mute other members in these voice channels for everyone."
+msgstr "Дазваляе членам замаўчаць іншых членаў у гэтых галасавых каналах для ўсіх."
+
+msgid "Allows members to deafen other members in this voice channel, which means they won’t be able to speak or hear others."
+msgstr "Дазваляе членаў глухшасці іншых членаў у гэтым галасавым канале, што азначае, што яны не змогуць гаварыць або чуць іншых."
+
+msgid "Allows members to deafen other members in these voice channels, which means they won’t be able to speak or hear others."
+msgstr "Дазваляе членаў глухшаць іншых членаў у гэтых галасавых каналах, што азначае, што яны не змогуць гаварыць або чуць іншых."
+
+msgid "Allows members to disconnect other members from this channel. They will also be able to move somebody into other channels that they have this permission in."
+msgstr "Дазваляе членам адключыць іншых членаў ад гэтага канала. Яны таксама будуць мець магчымасць перамяшчыць каго-то ў іншыя каналы, у якіх яны маюць гэта дазвол."
+
+msgid "Allows members to disconnect other members from these channels. They will also be able to move somebody into other channels that they have this permission in."
+msgstr "Дазваляе членам адключыць іншых членаў ад гэтых каналаў. Яны таксама будуць мець магчымасць перамяшчыць каго-то ў іншыя каналы, у якіх яны маюць гэта дазвол."
+
+msgid "Allow members to create threads that everyone in this channel can view."
+msgstr "Дазвольце членам стварыць тэмы, якія ўсе ў гэтым канале могуць убачыць."
+
+msgid "Allow members to create threads that everyone in these channels can view."
+msgstr "Дазвольце членам стварыць тэмы, якія ўсе ў гэтых каналах могуць убачыць."
+
+msgid "Allow members to create invite-only threads in this channel."
+msgstr "Дазвольце членам стварыць тэды толькі для запрашэнняў у гэтым канале."
+
+msgid "Allow members to create invite-only threads in these channels."
+msgstr "Дазвольце членам стварыць тэмы толькі для запрашэння ў гэтых каналах."
+
+msgid "Allows members to edit and cancel events in this channel."
+msgstr "Дазваляе членам рэдагаваць і адмяняць падзеі ў гэтым канале."
+
+msgid "Allows members to edit and cancel events in these channels."
+msgstr "Дазваляе членам рэдагаваць і адмяняць падзеі ў гэтых каналах."
+
+msgid "Allows members to create events in this channel."
+msgstr "Дазваляе членам стварыць падзеі ў гэтым канале."
+
+msgid "Allows members to create events in these channels."
+msgstr "Дазваляе членам ствараць падзеі ў гэтых каналах."
+
+msgid "Allows members to add new emoji reactions to a message in these channels. If this permission is disabled, members can still react using any existing reactions on a message."
+msgstr "Дазваляе членам дадаць новыя рэакцыі эмазі ў паведамленні ў гэтых каналах. Калі гэта дазвол адключаны, члены ўсё яшчэ могуць рэагаваць з дапамогай любых існуючых рэакцый на паведамленне."
+
+msgid "Allows members to add new emoji reactions to a message in this channel and send reactions in voice channels. If this permission is disabled, members can still react using any existing reactions on a message."
+msgstr "Дазваляе членам дадаць новыя рэакцыі эмазі на паведамленне ў гэтым канале і адпраўляць рэакцыі ў галасавых каналах. Калі гэта дазвол адключаны, члены ўсё яшчэ могуць рэагаваць з дапамогай любых існуючых рэакцый на паведамленне."
+
+msgid "Allows members to add new emoji reactions to a message in this channel. If this permission is disabled, members can still react using any existing reactions on a message."
+msgstr "Дазваляе членам дадаць новыя рэакцыі эмазі ў паведамленні ў гэтым канале. Калі гэта дазвол адключаны, члены ўсё яшчэ могуць рэагаваць з дапамогай любых існуючых рэакцый на паведамленне."
+
+msgid "Allows members to join these voice channels and hear others. Disabling this and the View Channel permissions for @everyone will make these channels private."
+msgstr "Дазваляе членам далучыцца да гэтых голасных каналаў і чуць іншых. Адключэнне гэтага і дазволаў паказаць канал для @everyone зробіць гэтыя каналы прыватнымі."
+
+msgid "Allows members to join this voice channel and hear others. Disabling this and the View Channel permissions for @everyone will make this channel private."
+msgstr "Дазваляе членам далучыцца да гэтага галасавога канала і чуць іншых. Адключэнне гэтага і дазволаў паказаць канал для @everyone зробіць гэты канал прыватным."
+
+msgid "Allows members to join these voice channels and hear others."
+msgstr "Дазваляе членам далучыцца да гэтых галасавых каналаў і чуць іншых."
+
+msgid "Allows members to join this voice channel and hear others."
+msgstr "Дазваляе членам далучыцца да гэтага галасавага канала і пачуць іншых."
+
+msgid "Manage Threads"
+msgstr "Кіраваць прадуктамі"
+
+msgid "Allows members to rename, delete, close, and turn on slow mode for threads in this channel. They can also view private threads."
+msgstr "Дазваляе членам перайменаваць, выдаляць, закрыць і ўключыць павольны рэжым для нітаў у гэтым канале. Яны таксама могуць праглядаць прыватныя ніты."
+
+msgid "Allows members to rename, delete, close, and turn on slow mode for threads and posts in these channels. They can also view private threads."
+msgstr "Дазваляе ўдзельнікам пераймяноўваць, выдаляць і закрываць галінкі і допісы ў гэтых каналах, уключаць для іх павольны рэжым і праглядаць прыватныя галінкі."
+
+msgid "Send Messages in Threads"
+msgstr "Пашляце паведамленні па дротах"
+
+msgid "Allow members to send messages in threads under this channel."
+msgstr "Дазвольце членам адправіць паведамленні ў нітках пад гэтым каналам."
+
+msgid "Allow members to send messages in threads and posts under these channels."
+msgstr "Дазвольце членам адпраўляць паведамленні ў нітках і паведамленнях пад гэтымі каналамі."
+
+msgid "Allows members to send voice messages in this channel. Requires the \"Attach Files\" permission as well."
+msgstr "Дазваляе членам адпраўляць галасавыя паведамленні ў гэтым канале. Патрабуе дазволу \"Далучыць файлы\", а таксама."
+
+msgid "Allows members to send voice messages in these channels. Requires the \"Attach Files\" permission as well."
+msgstr "Дазваляе членам адпраўляць галасавыя паведамленні ў гэтых каналах. Патрабуе дазволу \"Далучыць файлы\", а таксама."
+
+msgid "Custom Keybinds"
+msgstr "Паслугі па ўмове"
+
+msgid "Default Keybinds"
+msgstr "Стандартныя спалучэнні клавіш"
+
+msgid "FONT"
+msgstr "ШРЫФТ"
+
+msgid "LINKS"
+msgstr "ЗВЯЗКІ"
+
+msgid "My account"
+msgstr "Мой рахунак"
+
+msgid "Game activity"
+msgstr "Гульнявая дзейнасць"
+
+msgid "CUSTOM GAMES"
+msgstr "НАРМАЛЬНЫЯ ГУЛЬНІ"
+
+msgid "NEVER SHOW AS A GAME"
+msgstr "Ніколі не паказвайце, як гульня"
+
+msgid "SOUND SET"
+msgstr "ГУКАВЫ НАБОР"
+
+msgid "Blocked accounts"
+msgstr "Блокаваныя рахункі"
+
+msgid "UPDATES"
+msgstr "АБНАЎЛЕННІ"
+
+msgid "THEME"
+msgstr "ТЭМА"
+
+msgid "PROFILES"
+msgstr "ПРОФІЛІ"
+
+msgid "MEMBER LIST"
+msgstr "СПІС ЧЛЕНАЎ"
+
+msgid "START FROM"
+msgstr "ПАЧЫНАЦЬ З"
+
+msgid "EVERY COLOUR"
+msgstr "КОЖНЫ КОЛЕР"
+
+msgid "Voice & video"
+msgstr "Голас і відэа"
+
+msgid "MICROPHONE"
+msgstr "МІКРАФОН"
+
+msgid "SPEAKERS"
+msgstr "ГАСПАДАРЫ"
+
+msgid "CAMERA"
+msgstr "КАМЕРА"
+
+msgid "PREVIEW"
+msgstr "ПЕРАГЛЯД"
+
+msgid "INPUT MODE"
+msgstr "УСТУПНЫ РЭЖЫМ"
+
+msgid "NOISE SUPPRESSION IN DISCORD CALLS"
+msgstr "ПАДУШЧЭННЕ ШУМУ Ў ЗВАНКАХ ДЫСКАОРДЫ"
+
+msgid "NOISE SUPPRESSION STRENGTH"
+msgstr "СІЛА ЎЦІСКАННЯ ШУМУ"
+
+msgid "SOUNDBOARD VOLUME"
+msgstr "АБ'ЁМ ГУКАВЫХ ГУКАЎ"
+
+msgid "ENTRANCE SOUNDS"
+msgstr "ГУКІ ЎВАХОДУ"
+
+msgid "PUSH TO TALK KEYBIND"
+msgstr "ПАДШТУРХНУЦЬ, КАБ ГАВАРЫЦЬ КЛЮЧАВОЙ ЗВЯЗКУ"
+
+msgid "PUSH TO TALK RELEASE DELAY"
+msgstr "ДАПУСЦІЦЬ ДА РАЗМОВЫ ЗАТРЫМКІ ВЫПУСКУ"
+
+msgid "INPUT SENSITIVITY IN DISCORD CALLS"
+msgstr "АДЧУВАЛЬНАСЦЬ ЎВОДУ Ў ЗВАНКАХ ДЫСКАОРДЫ"
+
+msgid "Input sensitivity"
+msgstr "Адчувальнасць ўваходу"
+
+msgid "MIC TEST"
+msgstr "ВЫПРАБАВАННЕ МІКРАФОНА"
+
+msgid "INSTALLED"
+msgstr "УСТАНОЎЛЕНЫ"
+
+msgid "THEMES THAT COULDN'T BE OPENED"
+msgstr "Тэмы, якія не маглі быць адкрыты"
+
+msgid "YOUR THEMES"
+msgstr "ВАШЫ ТЭМЫ"
+
+msgid "Click one to show it, or its pencil to edit it."
+msgstr "Націсніце на адзін, каб паказаць яго, або яго аловак, каб змяніць яго."
+
+msgid "PEOPLE'S CONTENT"
+msgstr "СТРУГЛАСТВАЛЬНАЯ СТРУГЛАСТВА"
+
+msgid "SOUNDS"
+msgstr "ГУЧЫЦЬ"
+
+msgid "THEME OPTIONS"
+msgstr "ВАРЫЯНТЫ ТЭМЫ"
+
+msgid "PERFORMANCE"
+msgstr "ВЫКАНАННЕ"
+
+msgid "MOTION"
+msgstr "ПРАДСТАЎНІЦТВА"
+
+msgid "Active account"
+msgstr "Актыўны рахунак"
+
+msgid "Local preview: sample data. Nothing leaves this computer."
+msgstr "Мясцовы прагляд: дадзеныя ўзору. Нішто не пакідае кампутар."
+
+msgid "Browse Channels"
+msgstr "Агляд каналаў"
+
+msgid "Protip:"
+msgstr "Пераклад:"
+
+msgid "There are no threads."
+msgstr "Там няма ніткаў."
+
+msgid "Stay focused on a conversation with a thread - a temporary text channel."
+msgstr "Засяродзі ўвагу на размове з тэкстам - часовым тэкстам."
+
+msgid "Multi-Factor Authentication"
+msgstr "Шматфактарная аўтэнтыфікацыя"
+
+msgid "Slow down! Are you sure?"
+msgstr "Паволі, ці ўпэўнены?"
+
+msgid "Manage Accounts"
+msgstr "Кіраванне рахункамі"
+
+msgid "Playing"
+msgstr "Гуляць"
+
+msgid "CLEAR AFTER"
+msgstr "ПРАЗ ЧЫСТАСЦЬ"
+
+msgid "PREVIOUS CHANNELS"
+msgstr "ПАПЯРЭДНІЯ КАНАЛЫ"
+
+msgid "MENTIONS"
+msgstr "ЗГАДАНЫЯ"
+
+msgid "Nothing goes by that name."
+msgstr "Нішто не з'яўляецца такім імем."
+
+msgid "Start a search with @ for people, # for text channels, ! for voice channels or * for servers."
+msgstr "Пачніце пошук з @ для людзей, # для тэкставых каналаў, ! для галасавых каналаў або * для сервераў."
+
+msgid "Allow Multiple Answers"
+msgstr "Дазвольце некалькі адказаў"
+
+msgid "Are you sure you want to go?"
+msgstr "Вы ўпэўненыя, што хочаце пайсці?"
+
+msgid "Any changes you made will be lost if you exit now."
+msgstr "Любыя змены, якія вы зрабілі, будуць страчаны, калі вы выйдзеце зараз."
+
+msgid "Upload to "
+msgstr "Загрузка да "
+
+msgid "You can add comments before uploading."
+msgstr "Вы можаце дадаць каментарыі перад загрузкай."
+
+msgid "ex. True"
+msgstr "Экс. Праўда"
+
+msgid "Filters"
+msgstr "Фільтары"
+
+msgid "Unable to add filter"
+msgstr "Не ў стане дадаць фільтр"
+
+msgid "You have reached the maximum length for a search query."
+msgstr "Вы дасягнулі максімальнай даўжыні для пошукавага запыту."
+
+msgid "No results"
+msgstr "Вынікаў няма"
+
+msgid "dates, author type, and more"
+msgstr "даты, тып аўтара і многае іншае"
+
+msgid "Role is locked because it is your highest ranked role. Please ask a higher rank or Server Owner for help."
+msgstr "Роля заблакаваная, бо гэта ваша найвышэйшая роля. Звярніцеся да ўдзельніка з вышэйшай роляй або да ўладальніка сервера."
+
+msgid "Role is locked because it is a higher rank than your highest role."
+msgstr "Роля зачынена, таму што яна вышэйшая за вашу самую высокую ролю."
+
+msgid "Edit Role — {name}"
+msgstr "Рол  ⁇  {name}"
+
+msgid "Manage Members ({count})"
+msgstr "Кіраваць членамі ({count})"
+
+msgid "Give it a name."
+msgstr "Дайце яму імя."
+
+msgid "Names can be up to 100 characters."
+msgstr "Імена могуць быць да 100 знакаў."
+
+msgid "Topics can be up to 1024 characters."
+msgstr "Тэмы могуць быць да 1024 знакаў."
+
+msgid "The server name must be between 2 and 100 characters."
+msgstr "Назва сервера павінна быць ад 2 да 100 знакаў."
+
+msgid "The description can be up to 300 characters."
+msgstr "Апісанне можа быць да 300 знакаў."
+
+msgid "Give the role a name."
+msgstr "Дайце ролі імя."
+
+msgid "Role names can be up to 100 characters."
+msgstr "Назва роляў можа быць да 100 знакаў."
+
+msgid "Forwarded"
+msgstr "Пераслана"
+
+msgid "The application did not respond"
+msgstr "Заяўка не адказала"
+
+msgid "used"
+msgstr "выкарыстоўваюцца"
+
+msgid "Dismiss message"
+msgstr "Паведамленне аб адхіленні"
+
+msgid "Only you can see this ·"
+msgstr "Толькі вы можаце бачыць гэта ·"
+
+msgid "Blocked user"
+msgstr "Блокаваны карыстальнік"
+
+msgid "Blocked message."
+msgstr "Блакаванае паведамленне."
+
+msgid "Show it"
+msgstr "Пакажыце гэта"
+
+msgid "Ignored user"
+msgstr "Ігнараваны карыстальнік"
+
+msgid "Ignored message."
+msgstr "Я ігнараваў паведамленне."
+
+msgid "Show more"
+msgstr "Пакажыце больш"
+
+msgid "Show less"
+msgstr "Паказаць менш"
+
+msgid "Not sent yet. Yapfast sends it when the connection returns."
+msgstr "Не адпраўлена яшчэ. Yapfast адпраўляе яго, калі падключэнне вяртаецца."
+
+msgid "Not sent."
+msgstr "Не адпраўлены."
+
+msgid "Not sent. The server refused this message."
+msgstr "Сэрвер адмовіў ад гэтага паведамлення."
+
+msgid "Users with the \"Pin Messages\" permission can pin a message from its context menu."
+msgstr "Карыстальнікі з дазволам \"Пін паведамленняў\" могуць прыпісаць паведамленне з кантэкставага меню."
+
+msgid "Yapfast can't fill this part yet."
+msgstr "Yapfast не можа запоўніць гэтую частку яшчэ."
+
+msgid "Choose files"
+msgstr "Выберыце файлы"
+
+msgid "No matching options."
+msgstr "Ніякіх параметраў."
+
+msgid "Voice Privacy Code"
+msgstr "Код прыватнасці голасу"
+
+msgid "Changes apply immediately"
+msgstr "Змены прымяняюцца неадкладна"
+
+msgid "INPUT LEVEL"
+msgstr "УСТУПНЫ ЎЗРОВЕНЬ"
+
+msgid "Loading sounds..."
+msgstr "Загрузка гукаў..."
+
+msgid "Yapfast can't show this part of the message yet."
+msgstr "Yapfast не можа паказаць гэтую частку паведамлення яшчэ."
+
+msgid "THEIR NICKNAME"
+msgstr "ІХ МЯНУШКА"
+
+msgid "Private Profile"
+msgstr "Прыватны профіль"
+
+msgid "View full bio"
+msgstr "Перагляд поўнай біяграфіі"
+
+msgid "Recent activity"
+msgstr "Апошняя дзейнасць"
+
+msgid "This one only shows in Discord for now."
+msgstr "Гэта толькі паказвае ў Discord на дадзены момант."
+
+msgid "Adding more from Yapfast is coming soon."
+msgstr "Дадаваць больш з Yapfast прыходзіць хутка."
+
+msgid "Click to add a note"
+msgstr "Націсніце, каб дадаць запіс"
+
+msgid "Reading..."
+msgstr "Чытаючы..."
+
+msgid "Set a custom status"
+msgstr "Устаноўленне нарматыўнага статусу"
+
+msgid "Make unique profiles for each server"
+msgstr "Стварыць унікальныя профілі для кожнага сервера"
+
+msgid "You can use markdown and links if you'd like."
+msgstr "Вы можаце выкарыстоўваць адзнаку і спасылкі, калі хочаце."
+
+msgid "Change Display Name Style"
+msgstr "Змяніць стыль назвы дысплея"
+
+msgid "Colours and effects don't show in servers, and may look different across Discord."
+msgstr "Колер і эфекты не паказваюцца ў серверах, і могуць выглядаць рознымі па Discord."
+
+msgid "Banner color"
+msgstr "Колер сцяга"
+
+msgid "Not a colour"
+msgstr "Ні колеру"
+
+msgid "Server Tag"
+msgstr "Тэга сервера"
+
+msgid "No banner"
+msgstr "Ніякіх банэраў"
+
+msgid "Effect on"
+msgstr "Уплыў на"
+
+msgid "Main Profile"
+msgstr "Галоўны профіль"
+
+msgid "Your stream is still running!"
+msgstr "Твой струмень усё яшчэ бяжыць!"
+
+msgid "We’ve paused this preview to save your resources."
+msgstr "Мы прыпынілі гэты прагляд, каб зэканоміць рэсурсы."
+
+msgid "This channel is unencrypted. Yapfast only joins encrypted voice channels."
+msgstr "Гэты канал не зашыфраваны. Yapfast далучаецца толькі да зашыфраваных галасавых каналаў."
+
+msgid "Trending GIFs"
+msgstr "Тэндэнцыйныя GIF"
+
+msgid "Your perfect GIF is in another castle. Try the suggested keywords below!"
+msgstr "Ваш ідэальны GIF знаходзіцца ў іншым замку. Паспрабуйце прапанаваныя ключавыя словы ніжэй!"
+
+msgid "Want to filter out search results from bots?"
+msgstr "Хочаце адфільтраваць вынікі пошуку з ботаў?"
+
+msgid "Search the marketplace"
+msgstr "Пашукайце на рынку"
+
+msgid "The marketplace can't be shown right now"
+msgstr "Рынок не можа быць паказана зараз"
+
+msgid "Add from URL"
+msgstr "Дадаць з URL"
+
+msgid "You have them all"
+msgstr "У вас ёсць іх усе"
+
+msgid "Every theme the marketplace lists is installed."
+msgstr "Кожная тэма ў спісе рынку ўсталёўваецца."
+
+msgid "See your themes"
+msgstr "Глядзіце свае тэмы"
+
+msgid "Try another word, or a theme's author."
+msgstr "Паспрабуйце іншае слова, або аўтара тэмы."
+
+msgid "Clear the search"
+msgstr "Выправіць пошук"
+
+msgid "Fetching…"
+msgstr "Прывозіць..."
+
+msgid "Install"
+msgstr "Устаноўка"
+
+msgid "GITHUB REPOSITORY"
+msgstr "АДПАВЕДНІК GITHUB"
+
+msgid "Finding…"
+msgstr "Знайсці ..."
+
+msgid "Find theme"
+msgstr "Знайсці тэму"
+
+msgid "The address of a theme's public GitHub repository. A branch, tag or folder in the address works too."
+msgstr "Адрас публікі тэмы GitHub Адрасная галіна, тэг або папка таксама працуе."
+
+msgid "WHAT HAPPENS NEXT"
+msgstr "ШТО БУДЗЕ ДАЛЕЙ?"
+
+msgid "Yapfast fetches the theme"
+msgstr "Yapfast прыводзіць тэму"
+
+msgid "Straight from its repository, at the commit it's at now."
+msgstr "Прама з яго рэпазітры, на кампетэнцыі ён цяпер."
+
+msgid "Every file is checked"
+msgstr "Кожны файл праверены"
+
+msgid "A theme is data, never code: colours, fonts, pictures and sounds, each within limits."
+msgstr "Тэма - гэта дадзеныя, ніколі код: колеры, шрифты, малюнкі і гукі, кожны ў межах."
+
+msgid "You review it first"
+msgstr "Вы праверце яго першым"
+
+msgid "You see what it changes and what it costs to run, and can try it for 30 seconds, before anything is installed."
+msgstr "Вы бачыце, што змяняецца і кошт запуску, і можаце паспрабаваць яго на працягу 30 секунд, перш чым што-небудзь будзе ўсталявана."
+
+msgid "In the marketplace"
+msgstr "На рынку"
+
+msgid "Unreviewed source"
+msgstr "Неацэнены крыніца"
+
+msgid "No code · no permissions"
+msgstr "Ніякіх кодаў · няма дазволаў"
+
+msgid "Works in"
+msgstr "Працуе ў"
+
+msgid "Remixes"
+msgstr "Рэміксы"
+
+msgid "To run"
+msgstr "Каб бегчы"
+
+msgid "Notification sounds"
+msgstr "Паведамленне гукі"
+
+msgid "Its sounds for messages, mentions, calls and the rest, in place of Yapfast's."
+msgstr "Яго гукі для паведамленняў, згадкі, званкі і ўсё астатняе, замест Yapfast."
+
+msgid "Interface sounds — clicks, hovers, menus, send"
+msgstr "Гукі інтэрфейсу  ⁇  клік, плывуць, меню, адпраўляць"
+
+msgid "Only while Yapfast is in front. You can change both later in Settings → Themes."
+msgstr "Толькі тады, калі Yapfast знаходзіцца наперадзе. Вы можаце змяніць абодва пазней у Налады → Тэмы."
+
+msgid "Let the theme style people's profiles and media"
+msgstr "Хай тэма стылюе прафілы людзей і СМІ"
+
+msgid "Try 30 s"
+msgstr "Паспрабуйце 30 с"
+
+msgid "Details"
+msgstr "Падрабязнасці"
+
+msgid "Not everything in it is used"
+msgstr "Не ўсё ў ім выкарыстоўваецца"
+
+msgid "Add an account"
+msgstr "Дадаць рахунак"
+
+msgid "Switch"
+msgstr "Змены"
+
+msgid "Follow category"
+msgstr "Катэгорыя наступстваў"
+
+msgid "Okay"
+msgstr "Добра."
+
+msgid "Add tags"
+msgstr "Дадаць тэгі"
+
+msgid "Create"
+msgstr "Стварэнне"
+
+msgid "Go to server"
+msgstr "Перайсці на сервер"
+
+msgid "I’m sure, use a backup code"
+msgstr "Я ўпэўнены, выкарыстоўвайце рэзервовы код"
+
+msgid "Verify with something else"
+msgstr "Праверце з чым-то яшчэ"
+
+msgid "Resend Code"
+msgstr "Адпраўляйце код"
+
+msgid "Retry"
+msgstr "Паўтарыць"
+
+msgid "Show results"
+msgstr "Паказаць вынікі"
+
+msgid "Apply Filters"
+msgstr "Выкарыстоўвайце фільтры"
+
+msgid "Back to editing"
+msgstr "Вяртаемся да рэдагавання"
+
+msgid "Add date"
+msgstr "Дадаць дату"
+
+msgid "Surprise Me"
+msgstr "Здзіві мяне"
+
+msgid "Apply"
+msgstr "Ужыць"
+
+msgid "Default"
+msgstr "Прадвызначана"
+
+msgid "Browse themes"
+msgstr "Праглядаць тэмы"
+
+msgid "Choose an icon"
+msgstr "Выберыце ікону"
+
+msgid "Choose a custom sound"
+msgstr "Выберыце паслугу гуку"
+
+msgid "Export the theme as a package"
+msgstr "Экспарт тэмы ў якасці пакета"
+
+msgid "Choose a file"
+msgstr "Выберыце файл"
+
+msgid "Save attachment"
+msgstr "Захаваць прымацаванне"
+
+msgid "Choose font files"
+msgstr "Выберыце файлы шрифту"
+
+msgid "Export theme"
+msgstr "Тэма экспарту"
+
+msgid "Import theme"
+msgstr "Тэма імпарту"
+
+msgid "Choose a picture for your theme"
+msgstr "Выберыце малюнак для тэмы"
+
+msgid "Import a font for your theme"
+msgstr "Імпартуйце шрыфт для тэмы"
+
+msgid "Change Avatar"
+msgstr "Змяніце Аватара"
+
+msgid "Change Banner"
+msgstr "Змяніць сцяг"
+
+msgid "Upload Server Banner"
+msgstr "Загрузіць серверны сцяг"
+
+msgid "Upload Invite Background"
+msgstr "Загрузіць папярэдні паказ"
+
+msgid "Choose Role Icon"
+msgstr "Выберыце ікону ролі"
+
+msgid "Pictures"
+msgstr "Карціны"
+
+msgid "Images"
+msgstr "Выявы"
+
+msgid "Fonts"
+msgstr "Фонты"
+
+msgid "Audio"
+msgstr "Аўдыё"
+
+msgid "Yapfast theme"
+msgstr "Yapfast тэма"
+
+msgid "Streaming to {channel} · {count} watching"
+msgstr "Паток да {channel} · {count} прагляду"
+
+msgid "Streaming to {channel}"
+msgstr "Паток да {channel}"
+
+msgid "Sent {name} a friend request."
+msgstr "Паслаў {name} просьбу сяброў."
+
+msgid "No themes match “{query}”"
+msgstr "Ніякая тэма не адпавядае  ⁇ {query} ⁇"
+
+msgid "1 new message"
+msgstr "1 новае паведамленне"
+
+msgid "{count} new messages"
+msgstr "{count} новыя паведамленні"
+
+msgid "1 new message since {time}"
+msgstr "1 новае паведамленне з {time}"
+
+msgid "{count} new messages since {time}"
+msgstr "{count} новыя паведамленні з {time}"
+
+msgid "1 new message since {time} on {day}"
+msgstr "1 новае паведамленне з {time} на {day}"
+
+msgid "{count} new messages since {time} on {day}"
+msgstr "{count} новыя паведамленні з {time} на {day}"
+
+msgid "This is the beginning of your messages with {name}."
+msgstr "Гэта пачатак вашых паведамленняў з {name}."
+
+msgid "This is the start of the {name} thread."
+msgstr "Гэта пачатак {name} нітка."
+
+msgid "This is the start of #{name}."
+msgstr "Гэта пачатак #{name}."
+
+msgid "Welcome to #{name}!"
+msgstr "Сардэчна запрашаем у #{name}!"
+
+msgid "Welcome to #{name}"
+msgstr "Сардэчна запрашаем у #{name}"
+
+msgid "This is the start of the #{name} channel."
+msgstr "Гэта пачатак канала #{name}."
+
+msgid "This is the start of #{name}. No messages here yet."
+msgstr "Гэта пачатак #{name}. Ніякіх паведамленняў тут яшчэ."
+
+msgid "This is the start of the {name} thread. No messages here yet."
+msgstr "Гэта пачатак {name} нітка. Ніякіх паведамленняў тут яшчэ."
+
+msgid "Loading newer messages..."
+msgstr "Загрузка новых паведамленняў..."
+
+msgid "Loading earlier messages..."
+msgstr "Загружаючы ранейшыя паведамленні..."
+
+msgid "Couldn't load newer messages. Retry"
+msgstr "Не змагла загрузіць новыя паведамленні."
+
+msgid "Couldn't load earlier messages. Retry"
+msgstr "Не змагла загрузіць ранейшыя паведамленні."
+
+msgid "Would you like to sync {channel} permissions with {category}?"
+msgstr "Хочаце сінхранізаваць {channel} дазволы з {category}?"
+
+msgid "Searching…"
+msgstr "Пашукаючы..."
+
+msgid "No Results"
+msgstr "Вынікаў няма"
+
+msgid "1 Result"
+msgstr "1 Вынік"
+
+msgid "{count} Results"
+msgstr "{count} Вынікі"
+
+msgid "Indexing"
+msgstr "Індэксаванне"
+
+msgid "{count} results indexed so far. We’re still indexing older messages."
+msgstr "Праіндэксавана вынікаў: {count}. Старыя паведамленні яшчэ індэксуюцца."
+
+msgid "Sort"
+msgstr "Рэклама"
+
+msgid "Filters ({count})"
+msgstr "Фільтары ({count})"
+
+msgid "You installed Yapfast with {manager}, so update it there."
+msgstr "Вы ўсталявалі Yapfast з {manager}, так што абнавіць яго там."
+
+msgid "Yapfast {version} is available."
+msgstr "Yapfast {version} даступны."
+
+msgid "You skipped {version}. We'll tell you about the next one."
+msgstr "Вы прапусцілі {version}. Мы раскажам вам пра наступны."
+
+msgid "Couldn't check for updates: {error}"
+msgstr "Не змагла праверыць на абнаўленні: {error}"
+
+msgid "Couldn't update: {error}"
+msgstr "Не ўдалося абнавіць: {error}"
+
+msgid "WHAT'S NEW IN {version}"
+msgstr "Што новага ў {version}"
+
+msgid "Checking for updates…"
+msgstr "Праверка абнаўленняў..."
+
+msgid "You're up to date."
+msgstr "Вы ў курсе."
+
+msgid "You're running a build from source, so there's nothing to update."
+msgstr "Вы выконваеце будаўніцтва з крыніцы, так што няма чаго абнаўляць."
+
+msgid "Update checks are turned off."
+msgstr "Праверкі аб абнаўленні адключаны."
+
+msgid "Update and restart"
+msgstr "Абноўленне і перазагрузка"
+
+msgid "View release"
+msgstr "Выгляд выпуску"
+
+msgid "Skip this version"
+msgstr "Прапусціць гэтую версію"
+
+msgid "Check now"
+msgstr "Праверце цяпер"
+
+msgid "Choose what to share"
+msgstr "Выберыце, чым абагуліцца"
+
+msgid "Starting your stream..."
+msgstr "Пачынаючы ваш струмень..."
+
+msgid "Live"
+msgstr "У эфіры"
+
+msgid "This server does not have any open emoji slots!"
+msgstr "Гэты сервер не мае ніякіх адкрытых слотаў эмадзі!"
+
+msgid "An animated icon unlocks at boost level 1."
+msgstr "Анімаваная ікона адключаецца на ўзроўні 1 павышэння."
+
+msgid "A role icon can't be animated."
+msgstr "Ікону ролі нельга анімаваць."
+
+msgid "Role icons must be under 256 KB."
+msgstr "Іконы ролі павінны быць ніжэй 256 КБ."
+
+msgid "To change this setting, first enable 2FA on your account."
+msgstr "Каб змяніць гэта ўстаноўку, спачатку ўключыце 2FA на вашым рахунку."
+
+msgid "Hide 1 message from blocked users"
+msgstr "Схаваць 1 паведамленне ад заблакаваных карыстальнікаў"
+
+msgid "Hide 1 message from ignored users"
+msgstr "Схаваць 1 паведамленне ад ігнараваных карыстальнікаў"
+
+msgid "Hide {count} messages from blocked users"
+msgstr "Схаваць {count} паведамленні ад заблакаваных карыстальнікаў"
+
+msgid "Hide {count} messages from ignored users"
+msgstr "Схаваць {count} паведамленні ад ігнараваных карыстальнікаў"
+
+msgid "Hide {count} messages from blocked and ignored users"
+msgstr "Схаваць {count} паведамленні ад заблакаваных і ігнараваных карыстальнікаў"
+
+msgid "We've hidden 1 result from users you've blocked."
+msgstr "Мы схавалі 1 вынік ад карыстальнікаў, якія вы заблакавалі."
+
+msgid "We’ve hidden 1 result from users you’ve ignored."
+msgstr "Мы схавалі 1 вынік ад карыстальнікаў, якія вы ігнаравалі."
+
+msgid "We've hidden {count} results from users you've blocked."
+msgstr "Мы схавалі вынікі {count} ад карыстальнікаў, якіх вы блакавалі."
+
+msgid "We’ve hidden {count} results from users you’ve ignored."
+msgstr "Мы схавалі {count} вынікі карыстальнікаў, якія вы ігнаравалі."
+
+msgid "We’ve hidden {count} messages from users you’ve blocked and ignored."
+msgstr "Мы схавалі {count} паведамленні ад карыстальнікаў, якія вы заблакавалі і ігнаравалі."
+
+msgid "No game detected right now"
+msgstr "Ніякай гульні выяўлены ў цяперашні час"
+
+msgid "30 min"
+msgstr "30 хвілін"
+
+msgid "1 hr"
+msgstr "1 га"
+
+msgid "6 hr"
+msgstr "6 гадзін"
+
+msgid "12 hr"
+msgstr "12 гадзін"
+
+msgid "1 day"
+msgstr "1 дзень"
+
+msgid "7 days"
+msgstr "7 дзён"
+
+msgid "No limit"
+msgstr "Без абмежаванняў"
+
+msgid "This link {expiry}{usage}."
+msgstr "Гэты спасылка {expiry}{usage}."
+
+msgid "never expires"
+msgstr "ніколі не заканчваецца"
+
+msgid "expires in 30 minutes"
+msgstr "заканчваецца праз 30 хвілін"
+
+msgid "expires in an hour"
+msgstr "заканчваецца праз гадзіну"
+
+msgid "expires in a day"
+msgstr "заканчваецца праз дзень"
+
+msgid "expires in {count} days"
+msgstr "заканчваецца праз {count} дзён"
+
+msgid "expires in {count} hours"
+msgstr "заканчваецца праз {count} гадзін"
+
+msgid " and works once"
+msgstr " і працуе адзін раз"
+
+msgid " and works {count} times"
+msgstr " і творы {count} часоў"
+
+msgid "{online} online, {members} members"
+msgstr "{online} онлайн, {members} членаў"
+
+msgid "This invite is invalid or has expired."
+msgstr "Гэта запрашэнне не дзейнічае або скончылася."
+
+msgid "Undeafen"
+msgstr "Непаміраючыя"
+
+msgid "Join calls muted"
+msgstr "Далучайцеся званкі заціснутыя"
+
+msgid "Join calls deafened"
+msgstr "Далучайцеся да званкоў з глухімі"
+
+msgid "Import"
+msgstr "Імпарт"
+
+msgid "From file"
+msgstr "З файла"
+
+msgid "From clipboard"
+msgstr "З карціны"
+
+msgid "Paste"
+msgstr "Паста"
+
+msgid "New theme"
+msgstr "Новая тэма"
+
+msgid "Remove"
+msgstr "Выдаліць"
+
+msgid "Reset to default"
+msgstr "Падставіць на папярэднюю функцыю"
+
+msgid "Careful — you have unsaved changes!"
+msgstr "Варта быць асцярожным  ⁇  у вас не захаваныя змены!"
+
+msgid "Reset"
+msgstr "Перазагрузка"
+
+msgid "Saving..."
+msgstr "Рэкамендаваць..."
+
+msgid "Save Changes"
+msgstr "Захаваць змены"
+
+msgid "Add a Keybind"
+msgstr "Дадаць Ключавую павязку"
+
+msgid "Create Invite Link"
+msgstr "Стварэнне спасылкі на запрашэнне"
+
+msgid "Pause Invites"
+msgstr "Паза запрашаюць"
+
+msgid "Pause DMs"
+msgstr "Пауза DM"
+
+msgid "Use the application icon in the tray"
+msgstr "Выкарыстоўваць значок праграмы ў сістэмным латка"
+
+msgid "Replace"
+msgstr "Замяніць"
+
+msgid "Muted until {time}"
+msgstr "Зацішчана да {time}"
+
+msgid "Muted"
+msgstr "Зацішыўся"
+
+msgid "Just now"
+msgstr "Толькі цяпер"
+
+msgid "{count}m ago"
+msgstr "{count}m таму"
+
+msgid "{count}h ago"
+msgstr "{count}h таму"
+
+msgid "{count}d ago"
+msgstr "{count}d таму"
+
+msgid "Export"
+msgstr "Экспорт"
+
+msgid "Undo"
+msgstr "Зніжэнне"
+
+msgid "Start over"
+msgstr "Пачніце зноў."
+
+msgid "Frosted glass panes"
+msgstr "Пакрыццё шкла з замарожаным"
+
+msgid "Import a font"
+msgstr "Увозіць шрыфт"
+
+msgid "Dark"
+msgstr "Цёмная"
+
+msgid "View Full Profile"
+msgstr "Праглядзіце поўны профіль"
+
+msgid "Refresh devices"
+msgstr "Прылады абнаўлення"
+
+msgid "Choose"
+msgstr "Выберыце"
+
+msgid "Create Role"
+msgstr "Стварэнне ролі"
+
+msgid "Add Members"
+msgstr "Дадаць членаў"
+
+msgid "Add"
+msgstr "Дадаць"
+
+msgid "Display role members separately from online members"
+msgstr "Паказаць членаў ролі асобна ад онлайн-членаў"
+
+msgid "Allow anyone to @mention this role"
+msgstr "Дазвольце каму-небудзь згадаць гэтую ролю"
+
+msgid "Choose Image"
+msgstr "Выберыце малюнак"
+
+msgid "Use Emoji"
+msgstr "Выкарыстоўвайце эмодзі"
+
+msgid "Create a Poll"
+msgstr "Стварыць апытанне"
+
+msgid "Add another answer"
+msgstr "Дадайце яшчэ адказ"
+
+msgid "Browse the Marketplace"
+msgstr "Праглядзець каталог"
+
+msgid "Keep"
+msgstr "Трымаць"
+
+msgid "Turn off theme"
+msgstr "Выключыць тэму"
+
+msgid "Revert"
+msgstr "Перавярнуць"
+
+msgid "Reconnect"
+msgstr "Падключэнне"
+
+msgid "Edit profile"
+msgstr "Выдаваць профіль"
+
+msgid "Back to sign in"
+msgstr "Вяртацца ўпісацца"
+
+msgid "Sign out"
+msgstr "Выйсці"
+
+msgid "Unlink Discord"
+msgstr "Адключэнне Discord"
+
+msgid "Choose from detected games"
+msgstr "Выберыце з выяўленых гульняў"
+
+msgid "Never show"
+msgstr "Ніколі не паказваць"
+
+msgid "Private Thread"
+msgstr "Прыватная галінка"
+
+msgid "Exit"
+msgstr "Выхад"
+
+msgid "Got It"
+msgstr "Я зразумеў."
+
+msgid "Custom sound set"
+msgstr "Паслугі гукападобнага набору"
+
+msgid "Jump"
+msgstr "Скачок"
+
+msgid "Go to Server"
+msgstr "Перайсці да сервера"
+
+msgid "Require 2FA for moderator actions"
+msgstr "Патрабаваць 2FA для дзеянняў мадэратара"
+
+msgid "Browse"
+msgstr "Агляд"
+
+msgid "Clear status"
+msgstr "Ясны статус"
+
+msgid "Edit"
+msgstr "Рэдагаваць"
+
+msgid "Previous"
+msgstr "Папярэднія"
+
+msgid "Next"
+msgstr "Далей"
+
+msgid "Uploading..."
+msgstr "Загрузка..."
+
+msgid "Upload"
+msgstr "Запампаваць"
+
+msgid "Update"
+msgstr "Абнавіць"
+
+msgid "{page} of {pages}"
+msgstr "{page} з {pages}"
+
+msgid "Page {page} of {pages}"
+msgstr "Старонка {page} {pages}"
+
+msgid "Your profile in {server}"
+msgstr "Ваш профіль у {server}"
+
+msgid "Don't show again"
+msgstr "Не паказвайцеся зноў"
+
+msgid "SCREEN"
+msgstr "ЭКРАН"
+
+msgid "CAMERAS"
+msgstr "КАМЕРЫ"
+
+msgid "NOISE SUPPRESSION"
+msgstr "ПАДУШЧЭННЕ ШУМУ"
+
+msgid "POST TITLE"
+msgstr "НАЗВА ПАСАДЫ"
+
+msgid "Pinned Messages"
+msgstr "Паведамленні ўпісаныя"
+
+msgid "Select Friends"
+msgstr "Выберыце сяброў"
+
+msgid "Friends Since"
+msgstr "Сябры з тых часоў"
+
+msgid "Connections"
+msgstr "Сувязі"
+
+msgid "Note (only visible to you)"
+msgstr "Заўвага (толькі бачная для вас)"
+
+msgid "Current activity"
+msgstr "Цяперашняя дзейнасць"
+
+msgid "Your Widgets"
+msgstr "Вашы віджеты"
+
+msgid "Remove Reaction"
+msgstr "Выключыце рэакцыю"
+
+msgid "RELATED EMOJI"
+msgstr "ЗВЯЗАНЫ ЭМОДЗІ"
+
+msgid "STICKER NAME"
+msgstr "НАЗВА НАЛЕПКІ"
+
+msgid "You haven't added any custom keybinds yet."
+msgstr "Вы яшчэ не дадалі ніякіх навыкаў ключавых звязкаў."
+
+msgid "No audio devices found. Connect one, then refresh."
+msgstr "Ніякіх аўдыё прылад не знайшлі."
+
+msgid "No camera found. Connect one, then refresh."
+msgstr "Ніякіх камер не знайшлі."
+
+msgid "You'll be muted and deafened in your call while you test."
+msgstr "Вы будзеце замяшаныя і глухія ў сваім звароце, пакуль вы тэстуеце."
+
+msgid "Link your Discord account to see its servers and DMs in Yapfast, and join its calls. The login stays on this computer, in the system's credential store."
+msgstr "Злучыце свой Discord рахунак, каб убачыць яго серверы і DM ў Yapfast, і далучыцца да яго выклікаў."
+
+msgid "Unlinking signs Yapfast out of Discord on this computer."
+msgstr "Адключэнне знакаў Yapfast з Discord на гэтым кампутары."
+
+msgid "Call tones and sounds for messages, voice and streams play on the speakers chosen for calls."
+msgstr "Званкі тонаў і гукаў для паведамленняў, голас і струмы гуляць на выбранных для званкаў гукаў."
+
+msgid "WAV, Ogg, Opus and MP3 files can be up to 1 MiB, with a 4-second limit for events and a 6-second limit for call tones."
+msgstr "WAV, Ogg, Opus і MP3 файлы могуць быць да 1 MiB, з 4-секундным лімітам для падзей і 6-секундным лімітам для тэлефонных тонаў."
+
+msgid "Themes restyle Yapfast: its colours, fonts, shapes, art and sounds. A theme is data, never code, and you see what one changes before it's installed."
+msgstr "Тэмы рэстайлінгу Yapfast: яго колеры, шрыфты, формы, мастацтва і гукі. Тэма з'яўляецца дадзенымі, ніколі код, і вы бачыце, што змяняецца, перш чым ён усталяваны."
+
+msgid "They stay installed, but Yapfast won't use files it can't check."
+msgstr "Яны застаюцца ўстаноўленымі, але Yapfast не будзе выкарыстоўваць файлы, якія ён не можа праверыць."
+
+msgid "Settings of the theme that's applied. They're kept if you switch away and come back."
+msgstr "Пастаноўкі тэмы, якія прымяняюцца. Яны захоўваюцца, калі вы адключаеце і вяртаецеся."
+
+msgid "DeepFilterNet also takes out typing and other sudden noise. RNNoise uses less processing. Off sends your microphone as it is, for a quiet room. A call going on switches straight away."
+msgstr "DeepFilterNet таксама выдаляе друкаванне і іншыя раптоўныя гукі. RNNoise выкарыстоўвае менш апрацоўкі. Выключае адпраўляе ваш мікрафон, як ён ёсць, для ціхага пакоя. Званкі, якія працягваюцца, выключаюцца адразу."
+
+msgid "How loud soundboard sounds play in Discord calls, yours and everyone else's. Discord keeps it for all your devices."
+msgstr "Як гучныя гукі гукавой дошкі гучаць у Discord званкі, вашых і ўсіх іншых. Discord захоўвае яго для ўсіх вашых прылад."
+
+msgid "How long your microphone keeps sending after you let go of the key, so the end of a word isn't cut off."
+msgstr "Як доўга ваш мікрафон працягвае адпраўляць пасля таго, як вы адпусцілі ключ, каб канец слова не быў адрэзаны."
+
+msgid "Use roles to group your server members and assign permissions."
+msgstr "Выкарыстоўвайце ролі, каб групаваць членаў сервера і прысвоіць дазволы."
+
+msgid "Members use the color of the highest role they have on this list. Drag roles to reorder them."
+msgstr "Члены выкарыстоўваюць колер найвышэйшай ролі, якую яны маюць у гэтым спісе."
+
+msgid "Not all members are shown, use Search to find specific members"
+msgstr "Не ўсе члены паказаны, выкарыстоўвайце Пошук, каб знайсці канкрэтныя члены"
+
+msgid "Before searching, we need to index this server. Give us a bit."
+msgstr "Перад пошукам, мы павінны індэксаваць гэты сервер."
+
+msgid "Create an invite link anyone can use to join, or invite friends directly."
+msgstr "Стварыце спасылку для запрашэння, якую кожны можа выкарыстоўваць, каб далучыцца, або запрасіць сяброў непасрэдна."
+
+msgid "Mutual Friends"
+msgstr "Узаемныя сябры"
+
+msgid "No Mutual Friends"
+msgstr "Няма ўзаемных сяброў"
+
+msgid "1 Mutual Friend"
+msgstr "1 Другі сябар"
+
+msgid "{count} Mutual Friends"
+msgstr "{count} Узаемныя сябры"
+
+msgid "Mutual Servers"
+msgstr "Узаемныя слугі"
+
+msgid "No Mutual Servers"
+msgstr "Няма ўзаемных слугаў"
+
+msgid "1 Mutual Server"
+msgstr "1 Узаемны сервер"
+
+msgid "{count} Mutual Servers"
+msgstr "{count} Узаемныя служыцелі"
+
+msgid "Board"
+msgstr "Падстаўка"
+
+msgid "Activity"
+msgstr "Дзейнасць"
+
+msgid "Wishlist"
+msgstr "Спіс жаданняў"
+
+msgid "This group has no room for more."
+msgstr "У гэтай групе няма месца для больш."
+
+msgid "You can add 1 more friend."
+msgstr "Можна дадаць яшчэ аднаго сябра."
+
+msgid "You can add {count} more friends."
+msgstr "Вы можаце дадаць {count} больш сяброў."
+
+msgid "Type the name of a friend"
+msgstr "Упішыце імя сябра"
+
+msgid "Exported to {name}."
+msgstr "Вывозілі ў {name}."
+
+msgid "Couldn't save the theme file: {error}"
+msgstr "Не ўдалося захаваць тэматычны файл: {error}"
+
+msgid "Couldn't read the file: {error}"
+msgstr "Не мог прачытаць файл: {error}"
+
+msgid "Copied the theme to the clipboard."
+msgstr "Скапіяваў тэму на ліст."
+
+msgid "The clipboard holds no text."
+msgstr "На ліставай дошцы няма ніякіх тэкстаў."
+
+msgid "Note on {name}"
+msgstr "Нататка пра {name}"
+
+msgid "Only you see your note, in Discord too."
+msgstr "Толькі ты бачыш свой запіс, таксама ў Discord."
+
+msgid "Note"
+msgstr "Заўвага"
+
+msgid "Save"
+msgstr "Захаваць"
+
+msgid "Ready to start a call?"
+msgstr "Гатовыя пачаць званк?"
+
+msgid "Enjoy this moment. Then jump in when you're ready."
+msgstr "Атрымлівайце асалоду ад гэтага моманту."
+
+msgid "Start Call"
+msgstr "Пачатак званка"
+
+msgid "Nickname for {name}"
+msgstr "Прозвішча {name}"
+
+msgid "Only you see the nickname you give a friend. Leave it empty to remove it."
+msgstr "Толькі вы бачыце мянушку, якую далі сябру. Пакіньце поле пустым, каб выдаліць мянушку."
+
+msgid "Nickname"
+msgstr "Назва"
+
+msgid "Remove {name} as a friend?"
+msgstr "Зняць {name} як сябра?"
+
+msgid "You'll need to send {name} a friend request to be friends again."
+msgstr "Вам трэба будзе адправіць {name} запыт на сяброўства, каб зноў стаць сябрамі."
+
+msgid "Block {name}?"
+msgstr "Блок {name}?"
+
+msgid "Blocking {name} also removes them as a friend. Their messages show collapsed, and they can't message you."
+msgstr "Блокаванне {name} таксама выдаляе іх у якасці сябра."
+
+msgid "Change your nickname"
+msgstr "Змяні мянушку"
+
+msgid "Everyone in this server sees it. Leave it empty to go by your name."
+msgstr "Усе ў гэтым серверы бачаць яго. Пакіньце яго пустым, каб ісці па вашай назве."
+
+msgid "Change {name}'s nickname"
+msgstr "Змяніць прозвішча {name}"
+
+msgid "Everyone in this server sees it. Leave it empty to reset it to their name."
+msgstr "Усе на гэтым серверы бачаць яго, пакінуць яго пустым, каб перайсці яго на сваё імя."
+
+msgid "Time out {name}"
+msgstr "Час выхаду {name}"
+
+msgid "Until it ends, {name} can read the server but can't send messages, react, or join voice. The reason goes in the server's audit log."
+msgstr "Пакуль ён не скончыцца, {name} можа прачытаць сервер, але не можа адпраўляць паведамленні, рэагаваць або далучыцца да голасу. Прычына ідзе ў часопісе аўдыту сервера."
+
+msgid "Reason (optional)"
+msgstr "Прычына (неабходная)"
+
+msgid "Kick {name}?"
+msgstr "Удар {name}?"
+
+msgid "{name} can join again with a new invite. The reason goes in the server's audit log."
+msgstr "{name} можа зноў далучыцца з новым запрашэннем. Прычына ўходзіць у аўдытарны часопіс сервера."
+
+msgid "Ban {name}?"
+msgstr "Заблакаваць {name}?"
+
+msgid "{name} can't join again until unbanned. The reason goes in the server's audit log."
+msgstr "{name} не можа далучыцца зноў, пакуль не забаронена. Прычына ўвайдзе ў аўдытарскі часопіс сервера."
+
+msgid "DURATION"
+msgstr "ПРАЦЯГЛАСЦЬ"
+
+msgid "DELETE THEIR MESSAGES FROM"
+msgstr "ВЫДАЛІЦЬ ІХ ПАВЕДАМЛЕННІ З"
+
+msgid "Don't delete any"
+msgstr "Не выдаляй ніводнага."
+
+msgid "The last hour"
+msgstr "Апошняя гадзіна"
+
+msgid "The last {hours} hours"
+msgstr "Апошнія {hours} гадзіны"
+
+msgid "The last {count} days"
+msgstr "Апошнія {count} дні"
+
+msgid "60 seconds"
+msgstr "60 секунд"
+
+msgid "10 minutes"
+msgstr "10 хвілін"
+
+msgid "1 week"
+msgstr "1 тыдзень"
+
+msgid "No emoji match \"{query}\"."
+msgstr "Ніякіх эмодзі не адпавядаюць \"{query}\"."
+
+msgid "Couldn't save the sound. {error}"
+msgstr "Я не мог захаваць гук. {error}"
+
+msgid "Couldn't remove the sound. {error}"
+msgstr "Я не мог выдаліць гук. {error}"
+
+msgid "Couldn't play the sound. {error}"
+msgstr "Не ўдалося прайграць гук. {error}"
+
+msgid "Couldn't read the selected file. {error}"
+msgstr "Не мог прачытаць абраны файл. {error}"
+
+msgid "The selected file {error}."
+msgstr "Выбраны файл {error}."
+
+msgid "Use a sound no longer than {seconds} seconds."
+msgstr "Выкарыстоўвайце гук не даўжэй {seconds} секунд."
+
+msgid "Couldn't read the selected sound."
+msgstr "Я не мог прачытаць абраны гук."
+
+msgid "Stickers can be static (JPG, PNG) or animated (APNG, GIF). Stickers must be exactly 320 x 320 pixels and no larger than 512 KB. We will automatically resize static JPG, PNG and animated GIF stickers for you."
+msgstr "Налепкі могуць быць статычнымі (JPG, PNG) або анімаванымі (APNG, GIF). Налепкі павінны быць дакладна 320 x 320 пікселяў і не больш за 512 KB. Мы аўтаматычна зменім памер статычных JPG, PNG і анімаваных GIF налепкі для вас."
+
+msgid "Having mic issues? Start a test and say something fun, and Yapfast plays your voice back to you, with your noise suppression and volumes. Wear headphones, or it echoes."
+msgstr "Калі ў вас праблемы з мікрафонам? Пачніце тэст і скажыце што-небудзь веселае, і Yapfast гучыць ваш голас назад да вас, з вашай ціску і аб'ёмаў. Насіце навушнікі, або гэта адгукае."
+
+msgid "Name a game by its executable, a file name or a full path, and what to show after Playing. These come before the games Yapfast knows, but a game's Rich Presence comes first."
+msgstr "Назоўвайце гульню па яе выканаўчай, імя файла або поўны шлях, і што паказаць пасля гульні. Yapfast ведае, але багатасць гульні прыходзіць на першае месца."
+
+msgid "Choose how to confirm it's you."
+msgstr "Выберыце, як пацвердзіць, што гэта вы."
+
+msgid "Customize your profile for every server, from avatar decorations to bios. Only with Nitro."
+msgstr "Наладжвайце свой профіль для кожнага сервера, ад дэкарацый аватара да бія. Толькі з Nitro."
+
+msgid "Choose if server members can share image-based media detected by Discord's sensitive content filters. This setting will apply to channels that are not age-restricted."
+msgstr "Вызначце, ці могуць удзельнікі сервера дасылаць выявы, якія фільтры Discord пазначаюць як далікатны кантэнт. Налада дзейнічае ў каналах без узроставых абмежаванняў."
+
+msgid "Members use the color of the highest role they have on the roles list."
+msgstr "Члены выкарыстоўваюць колер найвышэйшай ролі, якую яны маюць у спісе роляў."
+
+msgid "Upload an image under 256 KB or use an emoji. We recommend at least 64x64 pixels. Members will see the icon for their highest role if they have multiple roles."
+msgstr "Загрузіце малюнак менш 256 KB або выкарыстоўвайце эмодзі. Мы рэкамендуем па меншай меры 64x64 пікселяў. Члены будуць бачыць ікону для іх найвышэйшай ролі, калі яны маюць некалькі роляў."
+
+msgid "Draw all of Yapfast in your own font. Choose its TTF, OTF, TTC or WOFF files, every weight and italic you have; WOFF2 isn't supported. Code and emoji keep their fonts."
+msgstr "Націсніце ўсе Yapfast у свой уласны шрыфт. Выберыце яго TTF, OTF, TTC або WOFF файлы, кожны вага і італью, якія вы маеце; WOFF2 не падтрымліваецца. Код і эмазі захоўваць свае шрыфты."
+
+msgid "Each as #rgb, #rrggbb or #rrggbbaa, or picked from its swatch. The window shows a change as you make it."
+msgstr "Кожная з іх з'яўляецца #rgb, #rrggbb або #rrggbbaa, або выбіраецца з яго сwatch."
+
+msgid "Yapfast itself wears the theme while you make it, behind these settings."
+msgstr "Yapfast сам носіць тэму, калі вы робіце яго, за гэтымі ўстаноўкамі."
+
+msgid "Each as #rgb, #rrggbb or #rrggbbaa. The window shows a change as you type it."
+msgstr "Кожны з іх з'яўляецца #rgb, #rrggbb або #rrggbbaa."
+
+msgid "Enter an executable and a name of up to 128 characters, without line breaks."
+msgstr "Увядзіце выканаўчую сістэму і імя да 128 знакаў, без парыў радкоў."
+
+msgid "Enter an executable or a name, without line breaks."
+msgstr "Увядзіце выканаўчую або імя, без перарываў радкоў."
+
+msgid "Enter the 6-digit code from your authenticator app."
+msgstr "Уведайце 6-значны код з вашага аптымізатара."
+
+msgid "6-digit code"
+msgstr "Шэсцьзначны код"
+
+msgid "Discord is sending a code to your phone."
+msgstr "Discord адпраўляе код на ваш тэлефон."
+
+msgid "Enter your password."
+msgstr "Увядзіце пароль."
+
+msgid "Password"
+msgstr "Пароль"
+
+msgid "Enter one of your 8-digit backup codes. Each works only once."
+msgstr "Уведайце адзін з васьмізначных кодаў рэзервовага запісу."
+
+msgid "Backup code"
+msgstr "Код рэзервовы"
+
+msgid "Use your authenticator app"
+msgstr "Выкарыстоўвайце прыкладанне аўтэнтыфікатара"
+
+msgid "Use a code sent to your phone"
+msgstr "Выкарыстоўвайце код, адпраўлены на ваш тэлефон"
+
+msgid "Use your password"
+msgstr "Выкарыстоўвайце пароль"
+
+msgid "Use a backup code"
+msgstr "Выкарыстоўвайце код рэзервовы"
+
+msgid "Use a passkey or security key"
+msgstr "Выкарыстоўвайце пароль або ключ бяспекі"
+
+msgid "Confirming..."
+msgstr "Пацвярджаючы..."
+
+msgid "Confirm"
+msgstr "Пацвердзіць"
+
+msgid "Enter the 6-digit code Discord sent to {phone}."
+msgstr "Уведайце 6-значны код Discord, адпраўлены ў {phone}."
+
+msgid "Linking {name}. Tap Log in on your phone to finish."
+msgstr "Звязаць {name}. Націсніце Запісвацца на тэлефон, каб скончыць."
+
+msgid "Otherwise you join muted, and unmute when you're ready."
+msgstr "У адваротным выпадку вы далучаецеся да нясмяротнага, і размяротны, калі вы гатовыя."
+
+msgid "Even out your voice"
+msgstr "Нават з тваім голасам"
+
+msgid "Keeps your voice steady as you lean towards the microphone or away from it. Whispers and shouts still come through as they are."
+msgstr "Падтрымлівайце голас, калі нахіляецеся да мікрафона ці ад яго."
+
+msgid "Voice activity"
+msgstr "Голасная дзейнасць"
+
+msgid "Push to talk"
+msgstr "Падштурхнуць да размовы"
+
+msgid "Yapfast sends your microphone only while you hold a key."
+msgstr "Yapfast адпраўляе ваш мікрафон толькі тады, калі вы трымаеце ключ."
+
+msgid "Yapfast sends your voice when it hears you speak."
+msgstr "Yapfast пасылае твой голас, калі ён чуе цябе гаварыць."
+
+msgid "Starting your camera..."
+msgstr "Пачынаючы камеру..."
+
+msgid "Your camera is off."
+msgstr "Твая камера выключана."
+
+msgid "Full"
+msgstr "Поўны"
+
+msgid "Medium"
+msgstr "Сярэдняя"
+
+msgid "Light"
+msgstr "Светлая"
+
+msgid "Full takes out the most noise, but can cut off giggles and breathy laughs. Medium and Light leave a little of the room's sound in, which can sound more natural, and let a little more noise through."
+msgstr "Поўны выключае большасць шуму, але можа спыніць смех і дыхаючы смех. Сярэдняя і святло пакідаюць трохі гуку пакоя, якая можа гучаць больш натуральна, і дазволіць трохі больш шуму праз."
+
+msgid "Soundboard volume"
+msgstr "Аб'ём гукавых гукаў"
+
+msgid "Take out your room's echo in Discord calls"
+msgstr "Выключыце эха вашага пакоя ў Discord званкі"
+
+msgid "For a bare or echoey room that makes your voice sound far away. Uses a little more processing, and your voice goes out 10 ms later."
+msgstr "Для голага ці эхае пакоя, які робіць ваш голас гучаць далёка, выкарыстоўвае крыху больш апрацоўкі, і ваш голас выходзіць праз 10 секунд."
+
+msgid "Let Windows process your microphone in Discord calls"
+msgstr "Дазвольце Windows апрацоўваць ваш мікрафон у Discord выкліках"
+
+msgid "Runs the effects Windows and your sound driver add to the microphone, such as their own noise suppression. Off, Yapfast skips them, as they can muffle your voice on top of Yapfast's. Turn it on if your microphone sounds worse without them, as some laptop microphones can."
+msgstr "Ужывае эфекты, якія Windows і гукавы драйвер дадаюць да мікрафона, напрыклад уласнае падаўленне шуму. Калі выключана, Yapfast прапускае іх, бо разам з апрацоўкай Yapfast яны могуць прыглушаць голас. Уключыце, калі без іх мікрафон гучыць горш, як бывае з некаторымі ноўтбукамі."
+
+msgid "All servers"
+msgstr "Усе серверы"
+
+msgid "Choose an entrance sound"
+msgstr "Выберыце гук уходу"
+
+msgid "Plays to everyone in a voice channel or DM call as you join it, outside stage channels. A server's own comes before the one for all servers."
+msgstr "Гуляе да ўсіх у голасным канале або DM званкі, як вы далучаецеся да яго, па-за сцэнай каналы."
+
+msgid "Entrance sounds play to everyone as you join a voice channel. They need Nitro."
+msgstr "Згукі ўваходу гучаць для ўсіх, калі вы далучаецеся да галасавога канала. Nitro."
+
+msgid "Press the keys to hold while you talk, together. Escape stops without changing it."
+msgstr "Націсніце клавішы, каб трымаць, пакуль вы размаўляеце, разам."
+
+msgid "Push to talk is on, but no keybind is set, so your microphone sends nothing."
+msgstr "Падштурхнуць, каб гаварыць, але ніякіх клавіятуры не ўсталёўваецца, так што ваш мікрафон не адпраўляе нічога."
+
+msgid "Push to talk release delay"
+msgstr "Дапусціць да размовы затрымкі выпуску"
+
+msgid "Discord voice and its level aren't available on this system yet."
+msgstr "Discord голас і яго ўзровень яшчэ не даступныя ў гэтай сістэме."
+
+msgid "Yapfast can't read this microphone. Check that it's connected, or choose another."
+msgstr "Yapfast не магу прачытаць гэты мікрафон. Праверце, ці ён падключаны, або выберыце іншы."
+
+msgid "Yapfast can't read this microphone."
+msgstr "Yapfast не магу прачытаць гэты мікрафон."
+
+msgid "Check that it's connected, or choose another."
+msgstr "Праверце, ці з'яўляецца ён падлучаны, або выберыце іншы."
+
+msgid "Yapfast can't play your voice back."
+msgstr "Yapfast не можа гуляць твой голас назад."
+
+msgid "Check your speakers, or choose others."
+msgstr "Праверце свае гукавікі, або выберыце іншыя."
+
+msgid "Yapfast isn't detecting any input from your mic."
+msgstr "Yapfast не выяўляе ніякіх ўваходаў з вашага мікрафона."
+
+msgid "Please check that you've selected the right input device."
+msgstr "Калі ласка, праверце, што вы выбралі правільнае прылада ўваходу."
+
+msgid "Playing back your beautiful voice"
+msgstr "Гуляючы назад твой цудоўны голас"
+
+msgid "Stop testing"
+msgstr "Спыніце тэставанне"
+
+msgid "Let's check"
+msgstr "Давайце праверыць"
+
+msgid "Readable text"
+msgstr "Чытальны тэкст"
+
+msgid "Messages, names, channels and what you type use Yapfast's own font in every theme. The theme's art, colours and layout stay."
+msgstr "Паведамленні, імёны, каналы і тое, што вы запісваеце выкарыстоўваць свой шрыфт Yapfast у кожнай тэме."
+
+msgid "Draw text glow"
+msgstr "Падрыхтаваць тэкст"
+
+msgid "The soft edge a theme puts round text. Off, text keeps its shadow and outline and takes less drawing."
+msgstr "Тэма на мяккім краю робіць тэкст круглым."
+
+msgid "Play profile effects"
+msgstr "Гуляць эфекты профілю"
+
+msgid "The animations some people put over their profile cards."
+msgstr "Анімацыі, якія некаторыя людзі паклалі на свае прафільныя карты."
+
+msgid "Show avatar decorations"
+msgstr "Паказаць дэкарацыі аватара"
+
+msgid "The pictures around people's avatars."
+msgstr "Фотаздымкі вакол аватараў людзей."
+
+msgid "Show nameplates"
+msgstr "Паказаць назвы"
+
+msgid "The pictures Discord members equip behind their rows in the member list and on your account card."
+msgstr "Карціны Discord членаў абсталяваць за іх радкі ў спісе членаў і на вашай карце рахунку."
+
+msgid "Animate decorations and nameplates"
+msgstr "Аніматныя ўпрыгожванні і назвы"
+
+msgid "They play when pointed at, as in Discord. Off, they hold still."
+msgstr "Яны гуляюць, калі ім паказваюць, як у Discord."
+
+msgid "Show name styles"
+msgstr "Паказаць стылі назвы"
+
+msgid "The fonts and colours people give their display names."
+msgstr "На шрифты і колеры людзі называюць свой дысплей."
+
+msgid "Draw role colour gradients"
+msgstr "Рол фарбавых прагрэдыентаў малюнка"
+
+msgid "The colours that run across a name with a gradient or holographic role colour. Off, the name keeps the role's first colour."
+msgstr "Колер, які праходзіць праз імя з грэдыентам або галаграфічным колерам ролі."
+
+msgid "Show server tags"
+msgstr "Паказаць тэгі сервера"
+
+msgid "The tag and its badge beside people's names."
+msgstr "Значок і значок побач з імёнамі людзей."
+
+msgid "Show profile frames"
+msgstr "Паказаць каркасы профіля"
+
+msgid "The frames some people put around their profile cards."
+msgstr "Карціны, якія некаторыя людзі паклалі вакол сваіх прафільных карт."
+
+msgid "Show badges"
+msgstr "Паказаць значкі"
+
+msgid "The badges Discord lists on a profile, and the levels its tooltips show. Off, neither their pictures nor their levels are asked for."
+msgstr "У адзнаках Discord спісы ў профілі, і ўзроўню, якія паказваюць яго інструментальныя дадаткі."
+
+msgid "Show profile backgrounds"
+msgstr "Паказаць фоны профілю"
+
+msgid "The banner picture at the top of a profile card, and its colour. Off, the top keeps the card's own colour and no banner is asked for."
+msgstr "Карціна сцяга ў верхняй частцы карты профілю, і яе колер."
+
+msgid "Show connections on profile cards"
+msgstr "Паказаць злучэнні на картах профілю"
+
+msgid "The accounts people link, such as Steam or GitHub, on the card as on the full profile."
+msgstr "Уліковы запіс, які людзі звязваюць, напрыклад, Steam або GitHub, на карце, як і ў поўным профілі."
+
+msgid "Show activity cards"
+msgstr "Паказаць карты дзейнасці"
+
+msgid "What people in the server are playing, above its member list. Off, only the Activity heading stays, and its eye shows them again."
+msgstr "Тое, што гуляюць людзі на серверы, вышэй за спіс членаў."
+
+msgid "Discord asks for a passkey or security key, which Yapfast can't use. Confirm in Discord's app, then try again."
+msgstr "Discord запытвае ключ доступу або ключ бяспекі, які Yapfast не падтрымлівае. Пацвердзіце запыт у праграме Discord і паўтарыце спробу."
+
+msgid "Backup codes can only be used one time each and are for emergency access to your account!"
+msgstr "Коды рэзервовага капіявання могуць быць выкарыстаны толькі адзін раз і для надзвычайнага доступу да вашага рахунку!"
+
+msgid "If you have access to any of your other methods, select ‘Verify with something else’ to go back."
+msgstr "Калі ў вас ёсць доступ да любога з вашых іншых метадаў, выберыце  ⁇ Верікаваць з чымсьці іншым ⁇  для вяртання."
+
+msgid "If you do not have access to any other methods, the button below will activate in {left} seconds."
+msgstr "Калі ў вас няма доступу да любых іншых метадаў, кнопка ніжэй будзе актывавацца за {left} секунды."
+
+msgid "If you do not have access to any other methods, use the other button below to proceed."
+msgstr "Калі ў вас няма доступу да іншых метадаў, выкарыстоўвайце другую кнопку ніжэй, каб працягнуць."
+
+msgid "On your phone, open Discord, go to Settings, tap Scan QR Code, and point the camera here. A new code replaces this one after a couple of minutes."
+msgstr "На тэлефоне, адкрыць Discord, зайсці ў Налады, націсніце Сканаваць QR код, і накіраваць камеру сюды. Новы код замяняе гэты праз пару хвілін."
+
+msgid "Use your Matrix recovery key, or verify Yapfast in another client and check again."
+msgstr "Выкарыстоўвайце ключ аднаўлення Matrix, або праверце Yapfast у іншым кліенце і праверце зноў."
+
+msgid "Join calls unmuted"
+msgstr "Далучайцеся да званкоў нецікава"
+
+msgid "Join calls undeafened"
+msgstr "Далучайцеся да заклікаў неглуха"
+
+msgid "Input options"
+msgstr "Варыянты ўводу"
+
+msgid "Output options"
+msgstr "Параметры вываду гуку"
+
+msgid "Settings"
+msgstr "Налады"
+
+msgid "Change custom status"
+msgstr "Змяніце набыты статус"
+
+msgid "Copy User ID"
+msgstr "Копія ID карыстальніка"
+
+msgid "User Settings"
+msgstr "Налады карыстальніка"
+
+msgid "Switch Accounts"
+msgstr "Перамены рахункаў"
+
+msgid "What's happening?"
+msgstr "Што адбываецца?"
+
+msgid "4 hours"
+msgstr "4 гадзіны"
+
+msgid "Today"
+msgstr "Сёння"
+
+msgid "You won't get message notifications."
+msgstr "Вы не атрымаеце паведамленні паведамленняў."
+
+msgid "Invisible"
+msgstr "Нябачны"
+
+msgid "You'll appear offline."
+msgstr "Вы з'явіцеся ў адключэнні."
+
+msgid "Microphone volume"
+msgstr "Аб'ём мікрафона"
+
+msgid "Speaker volume"
+msgstr "Аб'ём гульні"
+
+msgid "Stop video"
+msgstr "Спыніць відэа"
+
+msgid "Test video"
+msgstr "Тэставае відэа"
+
+msgid "Turn on your microphone when you join a call"
+msgstr "Пачынайце свой мікрафон, калі вы далучаецеся да званку"
+
+msgid "None"
+msgstr "Ніводнага"
+
+msgid "Yapfast sends your voice when it's louder than the handle, and other sounds when they're 18 dB louder still. The bar is your microphone after noise suppression and at its volume, as Yapfast hears it to decide."
+msgstr "Yapfast Пасылае голас, калі ён гучней за ручку, і іншыя гукі, калі яны 18 дБ гучней яшчэ. Yapfast Ён слухае яго, каб вырашыць."
+
+msgid "Click to copy"
+msgstr "Націсніце, каб скапіяваць"
+
+msgid "Off"
+msgstr "Выключыць"
+
+msgid "{count}m"
+msgstr "{count} хв"
+
+msgid "{count}h"
+msgstr "{count} г"
+
+msgid "{count}d"
+msgstr "{count} д"
+
+msgid "{time} elapsed"
+msgstr "{time} прайшло"
+
+msgid "{one} and {two}"
+msgstr "{one} і {two}"
+
+msgid "{one}, {two}, and 1 other"
+msgstr "{one}, {two}, і 1 іншы"
+
+msgid "{one}, {two}, and {count} others"
+msgstr "{one}, {two}, і {count} іншыя"
+
+msgid "In a Voice Channel"
+msgstr "На тэлеканале"
+
+msgid "{count} People"
+msgstr "{count} Людзі"
+
+msgid "Streaming {name}"
+msgstr "Паток {name}"
+
+msgid "Listening to {name}"
+msgstr "Слухае {name}"
+
+msgid "Watching {name}"
+msgstr "Глядзець {name}"
+
+msgid "Competing in {name}"
+msgstr "Канкурэнцыя ў {name}"
+
+msgid "with {name}"
+msgstr "з {name}"
+
+msgid "Show the application icon in the notification area. Turn this off to choose a separate tray icon."
+msgstr "Паказаць значок прыкладання ў вобласці паведамленняў. Выключыць гэта, каб выбраць асобную значок талеркі."
+
+msgid "Your desktop draws the window's title bar and buttons, as on its other windows. Off, Yapfast draws its own."
+msgstr "Ваш настольны старонка малюе галоўны бар акна і кнопкі, як і на іншых акнах, Yapfast прыцягвае свой."
+
+msgid "Show channels you can't access"
+msgstr "Пакажыце каналы, да якіх вы не можаце даступаць."
+
+msgid "They appear locked. Server admins hid them on purpose."
+msgstr "Яны з'яўляюцца зачыненымі. Адміністратары сервера хавалі іх наўмысна."
+
+msgid "Mark messages read on Discord"
+msgstr "Адзначыць паведамленні, прачытаныя на Discord"
+
+msgid "Channels you read in Yapfast show as read in the Discord apps too."
+msgstr "Каналы, якія вы чытаеце ў Yapfast паказваюць, як чытаюць у Discord прыкладанняў таксама."
+
+msgid "Show me as idle when I'm away"
+msgstr "Пакажыце мне, як няспраўна, калі я не з'яўляюся"
+
+msgid "After 10 minutes without using Yapfast, as in Discord. Either way, your phone gets notifications while you're away."
+msgstr "Пасля 10 хвілін без выкарыстання Yapfast, як у Discord. У любым выпадку, ваш тэлефон атрымлівае паведамленні, пакуль вы не знаходзіцеся."
+
+msgid "Hide messages from people you blocked"
+msgstr "Схаваць паведамленні ад людзей, якія вы блакавалі"
+
+msgid "Leaves them out entirely, rather than showing a line you can open."
+msgstr "Выключае іх цалкам, а не паказвае лінію, якую можна адкрыць."
+
+msgid "Share the game you play"
+msgstr "Падзяліцеся гульнёй вы гуляеце"
+
+msgid "Yapfast looks for games among the programs running, and on Linux takes the Rich Presence games send. Your Discord account keeps this setting, so it's the same in Discord's apps."
+msgstr "Yapfast шукае гульні сярод запушчаных праграм, а ў Linux таксама атрымлівае звесткі Rich Presence, якія дасылаюць гульні. Налада захоўваецца ва ўліковым запісе Discord і дзейнічае таксама ў праграмах Discord."
+
+msgid "Executable name or full path"
+msgstr "Выканальнае імя або поўны шлях"
+
+msgid "Text after Playing (up to 128 characters)"
+msgstr "Тэкст пасля гульні (да 128 знакаў)"
+
+msgid "Add game"
+msgstr "Дадаць гульню"
+
+msgid "Some programs Yapfast takes for games aren't. Name one by its executable, a file name or a full path, or by the name shown after Playing, and it isn't shown as the game you play."
+msgstr "Некаторыя праграмы Yapfast не патрабуюць для гульняў. Назоўвайце адзін па яго выканаўчы, імя файла або поўны шлях, або па назве, якая паказваецца пасля гульні, і яна не паказваецца ў якасці гульні, якую вы гуляеце."
+
+msgid "Executable, full path or name shown after Playing"
+msgstr "Выкананы, поўны шлях або імя, паказаныя пасля гульні"
+
+msgid "Enhanced live preview quality"
+msgstr "Палепшаная якасць прагляду на прамым месцы"
+
+msgid "Show your own preview at the stream's resolution and frame rate. Uses more resources and applies to the next stream."
+msgstr "Пакажыце свой прагляд у рэзалюцыі і хуткасці кадраў струмені. Выкарыстоўвае больш рэсурсаў і прымяняецца да наступнага струмені."
+
+msgid "Copy version"
+msgstr "Копія версіі"
+
+msgid "Check for updates"
+msgstr "Праверыць абнаўленні"
+
+msgid "Checks for new versions every 6 hours."
+msgstr "Праверка на новыя версіі кожныя 6 гадзін."
+
+msgid "Include nightly builds"
+msgstr "Уключаеце ў сябе начныя пабудовы"
+
+msgid "Get the newest features before release. Expect some bugs."
+msgstr "Атрымлівайце новыя функцыі перад выхадам."
+
+msgid "Install updates automatically"
+msgstr "Аўтаматычна ўсталёўваць абнаўленні"
+
+msgid "Not available yet."
+msgstr "Пакуль не даступны."
+
+msgid "Website"
+msgstr "Сайт"
+
+msgid "Keybinds mute, deafen or talk from any app. Add one, choose what it does, and record its keys."
+msgstr "Ключавікі не могуць гаварыць з любога прыкладання. Дадайце адзін, выберыце, што ён робіць, і запішыце ключы."
+
+msgid "The Discord token is stored in the OS credential store."
+msgstr "Discord токен захоўваецца ў краме крэдыентацый OS."
+
+msgid "Use the system title bar"
+msgstr "Выкарыстоўвайце шэраг назвы сістэмы"
+
+msgid "Development build"
+msgstr "Будаўніцтва развіцця"
+
+msgid "Someone joins the call"
+msgstr "Хтосьці далучаецца да званку"
+
+msgid "Someone leaves the call"
+msgstr "Хтосьці пакідае званок"
+
+msgid "Muting"
+msgstr "Замяншэнне"
+
+msgid "Unmuting"
+msgstr "Непаўторныя"
+
+msgid "Deafening"
+msgstr "Заглушальнае"
+
+msgid "Undeafening"
+msgstr "Непрыглушальнае"
+
+msgid "A message"
+msgstr "Паведамленне"
+
+msgid "A mention"
+msgstr "Згадаць"
+
+msgid "Someone starts watching a stream"
+msgstr "Хтосьці пачынае глядзець на струмень"
+
+msgid "Someone stops watching a stream"
+msgstr "Хтосьці перастае глядзець на струмень"
+
+msgid "Someone starts streaming"
+msgstr "Хто-то пачынае стрымліваць"
+
+msgid "Someone stops streaming"
+msgstr "Хто-то перастае перадаваць"
+
+msgid "Incoming call"
+msgstr "Паступны званок"
+
+msgid "Outgoing call"
+msgstr "Выходны званок"
+
+msgid "Custom"
+msgstr "Натуральныя"
+
+msgid "Uploaded file"
+msgstr "Загружаны файл"
+
+msgid "Adjust each sound"
+msgstr "Рэгулюйце кожны гук"
+
+msgid "Set how loud each one is, as a share of the volume above. 0% turns a sound off."
+msgstr "Усталюйце, наколькі гучна кожны з іх, у якасці часткі аб'ёму вышэй. 0% выключае гук."
+
+msgid "Play sound files of your own. Choose Custom in a sound's menu to pick its file."
+msgstr "Гуляйце ўласныя гукавыя файлы. Выберыце Паслугу ў меню гука, каб выбраць яго файл."
+
+msgid "Event volume"
+msgstr "Аб'ём падзей"
+
+msgid "Play"
+msgstr "Гуляць"
+
+msgid "Remove uploaded file"
+msgstr "Выдаліць загружаны файл"
+
+msgid "Installed"
+msgstr "Усталяваныя"
+
+msgid "Marketplace"
+msgstr "Рынок"
+
+msgid "No themes yet"
+msgstr "Ніякіх тэмаў пакуль"
+
+msgid "Find one in the Marketplace, add one from its GitHub repository, or make your own in Create."
+msgstr "Знайдзіце адзін на рынку, дадайце адзін з яго GitHub рэпазітэры, або зрабіце свой у Create."
+
+msgid "Make a theme of your own"
+msgstr "Зрабіце сваю тэму"
+
+msgid "Pick a colour or a picture and Yapfast works out the rest, keeping text readable. Then shape it: message style, corners, fonts, glass. It's saved with your themes, and Export makes it a package you can share."
+msgstr "Выберыце колер або малюнак, а Yapfast вырашае астатнія, трымаючы тэкст чытальным. Затым фарміруйце яго: стыль паведамлення, куты, шрыфты, шкло. Ён захоўваецца з вашымі тэмамі, і Export робіць яго пакетам, які вы можаце дзяліцца."
+
+msgid "Everything an installed theme has: every animation, at the rate it asks for."
+msgstr "Усё, што ўстаноўленая тэма мае: кожная анімацыя, у хуткасці, якую яна патрабуе."
+
+msgid "Heavy animations stay still, the rest run at up to 30 frames a second and pause while Yapfast isn't focused."
+msgstr "Цяжкія анімацыі застаюцца роўнымі, астатнія працуюць з хуткасцю да 30 кадраў у секунду і прыпыняюцца, пакуль Yapfast не сканцэнтраваны."
+
+msgid "Colours, fonts, shapes and spacing only: no theme animation, effect or motion."
+msgstr "Толькі колеры, шрыфты, формы і адлегласць: без анімацыі тэмы, эфекту або руху."
+
+msgid "Themes' animations, text effects and hover motion stay still, whatever Performance is set to, and GIFs, emoji and stickers stop playing. Accessibility has it too."
+msgstr "Анімацыі тэмаў, тэкставыя эфекты і паветраны рух застаюцца ў стане, нягледзячы на выкананне, і GIF, эмодзі і налепкі перастаюць гуляць."
+
+msgid "Transitions between channels"
+msgstr "Пераходы паміж каналамі"
+
+msgid "A theme's fade or dissolve when you change channel or server, at Full. Off, a channel shows at once."
+msgstr "Тэма знікае, калі вы змяняеце канал або сервер."
+
+msgid "Balanced"
+msgstr "Збалансаваны"
+
+msgid "Reduce motion"
+msgstr "Паменшыць рух"
+
+msgid "Show Keyboard Shortcuts List"
+msgstr "Паказаць спіс клавіятуры скароты"
+
+msgid "These shortcuts work when focused on a message. Alt + Up from the composer focuses messages."
+msgstr "Гэтыя спалучэнні працуюць, калі выбрана паведамленне. Націсніце Alt + Up у полі ўводу, каб перайсці да паведамленняў."
+
+msgid "Edit Message"
+msgstr "Паведамленне"
+
+msgid "Pin Message"
+msgstr "Паведамленне з пінкам"
+
+msgid "Add Reaction"
+msgstr "Дадаць рэакцыю"
+
+msgid "Forward Message"
+msgstr "Паведамленне наперад"
+
+msgid "Copy Text"
+msgstr "Копія тэксту"
+
+msgid "Focus text area"
+msgstr "Перайсці ў поле ўводу"
+
+msgid "Navigation"
+msgstr "Навігацыя"
+
+msgid "Navigate between servers"
+msgstr "Навігаваць паміж серверамі"
+
+msgid "Navigate forward and backward in page history"
+msgstr "Навігаваць наперад і назад у гісторыі старонкі"
+
+msgid "Navigate to current call"
+msgstr "Навігаваць да бягучага выкліку"
+
+msgid "Toggle QuickSwitcher"
+msgstr "Выключыце QuickSwitcher"
+
+msgid "Create or join a server"
+msgstr "Стварэнне або далучэнне сервера"
+
+msgid "Chat"
+msgstr "Чат"
+
+msgid "Toggle pins popout"
+msgstr "Пераўтвараць шпіны па-за"
+
+msgid "Toggle inbox popout"
+msgstr "Пераўтвараць выхад ад паштовай скрыні"
+
+msgid "Toggle channel member list or voice text chat"
+msgstr "Выключыце спіс членаў канала або тэкставы чат голасам"
+
+msgid "Toggle emoji picker"
+msgstr "Пераўтвараць выбарчык эмодзі"
+
+msgid "Toggle GIF picker"
+msgstr "Перакладчык GIF"
+
+msgid "Toggle sticker picker"
+msgstr "Падключыць налепку адборнік"
+
+msgid "Type anywhere"
+msgstr "Напішыце ў любым месцы"
+
+msgid "Upload a file"
+msgstr "Загрузіце файл"
+
+msgid "Copy channel link"
+msgstr "Копія канала спасылкі"
+
+msgid "Voice and Video"
+msgstr "Голас і відэа"
+
+msgid "Toggle mute"
+msgstr "Пераўтварыць нямы"
+
+msgid "Toggle deafen"
+msgstr "Пераклад глухіх"
+
+msgid "Answer incoming call"
+msgstr "Адкажыце на паступныя званкі"
+
+msgid "Start call in private message or group"
+msgstr "Пачынайце выклік у прыватным паведамленні або групе"
+
+msgid "Miscellaneous"
+msgstr "Разнастайныя"
+
+msgid "Search Bans by User Id or Username"
+msgstr "Забаранаванне пошуку па імя карыстальніка або імя карыстальніка"
+
+msgid "All Users"
+msgstr "Усе карыстальнікі"
+
+msgid "All Actions"
+msgstr "Усе дзеянні"
+
+msgid "Filter by User"
+msgstr "Фільтр па карыстальніку"
+
+msgid "Filter by Action"
+msgstr "Фільтраванне па дзеянні"
+
+msgid "In order to change this setting, you must have 2FA enabled on your account."
+msgstr "Для таго, каб змяніць гэта ўстаноўку, вы павінны мець 2FA ўключаны на вашым рахунку."
+
+msgid "Members of the server must meet the following criteria before they can send messages. If a member has an assigned role and server onboarding is not enabled, this does not apply."
+msgstr "Члены сервера павінны адпавядаць наступным крытэрыям, перш чым яны могуць адпраўляць паведамленні."
+
+msgid "Members of the server must meet the following criteria before they can send messages in text channels or initiate a direct message conversation. If a member has an assigned role and server onboarding is not enabled, this does not apply. We recommend setting a verification level for a Community Server."
+msgstr "Члены сервера павінны адпавядаць наступным крытэрыям, перш чым яны могуць адпраўляць паведамленні ў тэкставых каналах або пачынаць прамую суразмову паведамленняў. Калі члена мае прызначаны ролю і серверная ўбудова не ўключана, гэта не ўжываецца."
+
+msgid "Search by username or id"
+msgstr "Пошук па імя карыстальніка або ID"
+
+msgid "Recent Members"
+msgstr "Апошнія членаў"
+
+msgid "SERVER BANNER BACKGROUND"
+msgstr "ПАДПІС БАННЕРА СЕРВЕРА"
+
+msgid "SERVER INVITE BACKGROUND"
+msgstr "ПАДПІС ЗАПРАШЭННЯ СЕРВЕРА"
+
+msgid "Free Slots"
+msgstr "Бясплатныя слоты"
+
+msgid "IMAGE"
+msgstr "ВЫЯВА"
+
+msgid "UPLOADED BY"
+msgstr "ЗАГРУЖАНЫ"
+
+msgid "Unrestricted"
+msgstr "Неабмежаваныя"
+
+msgid "Low"
+msgstr "Нізкая"
+
+msgid "Must have a verified email on their Discord account."
+msgstr "Мусіць мець пацверджаную электронную пошту на сваім Discord рахунку."
+
+msgid "Must also be registered on Discord for longer than 5 minutes."
+msgstr "Таксама павінна быць зарэгістравана на Discord на працягу больш за 5 хвілін."
+
+msgid "High"
+msgstr "Высокая"
+
+msgid "Must also be a member of this server for longer than 10 minutes."
+msgstr "Таксама павінен быць членам гэтага сервера больш за 10 хвілін."
+
+msgid "Highest"
+msgstr "Найвышэйшы"
+
+msgid "Must have a verified phone on their Discord account."
+msgstr "Трэба мець пацверджаны тэлефон на сваім Discord рахунку."
+
+msgid "Filter messages from all members"
+msgstr "Фільтраваць паведамленні ад усіх членаў"
+
+msgid "All messages will be filtered for sensitive image-based media."
+msgstr "Усе паведамленні будуць адфільтраваны для адчувальных здымкаў на аснове медыя."
+
+msgid "Filter messages from server members without roles"
+msgstr "Фільтраваць паведамленні з членаў сервера без роляў"
+
+msgid "Messages from server members without a role will be filtered for sensitive image-based media."
+msgstr "Паведамленні з членаў сервера без ролі будуць фільтраваны для адчувальных на аснове малюнка медыя."
+
+msgid "Do not filter"
+msgstr "Не фільтруйце"
+
+msgid "Messages will not be filtered for sensitive image-based media."
+msgstr "Паведамленні не будуць фільтраваны для адчувальных абразаў на аснове медыя."
+
+msgid "Moderators must have two-factor authentication enabled to ban, kick, or timeout members and delete messages."
+msgstr "Мадэратары павінны мець двухфактарную аўтэнтыкацыю, каб забараніць, выкінуць або выкінуць членаў і выдаліць паведамленні."
+
+msgid "Only the server owner can change this setting if they have 2FA enabled."
+msgstr "Толькі ўладальнік сервера можа змяніць гэта ўстаноўку, калі яны маюць 2FA ўключаны."
+
+msgid "This option is not available for Community Servers."
+msgstr "Гэты варыянт не даступны для сервераў супольнасці."
+
+msgid "MEMBER SINCE"
+msgstr "ЧЛЕН З"
+
+msgid "JOINED DISCORD"
+msgstr "ЗЛУЧЭННЕ ДЫСКАРД"
+
+msgid "JOIN METHOD"
+msgstr "МЕТАД ДАЛУЧЭННЯ"
+
+msgid "SIGNALS"
+msgstr "СІГНАЛЫ"
+
+msgid "Member Since (Newest first)"
+msgstr "Член Пасля (Новейшы першы)"
+
+msgid "Member Since (Oldest first)"
+msgstr "Член З (Старыя ў першую чаргу)"
+
+msgid "Joined Discord (Newest first)"
+msgstr "Далучаны Discord (Найноўшы першы)"
+
+msgid "Joined Discord (Oldest first)"
+msgstr "Далучаны Discord (старэйшы першы)"
+
+msgid "Manual Verification"
+msgstr "Ручная праверка"
+
+msgid "Manual Verification ({code})"
+msgstr "Ручная праверка ({code})"
+
+msgid "just now"
+msgstr "Толькі цяпер"
+
+msgid "<1 day ago"
+msgstr "< 1 дзень таму"
+
+msgid "{count} min ago"
+msgstr "{count} хвілін таму"
+
+msgid "{count} mins ago"
+msgstr "{count} хвілін таму"
+
+msgid "{count} hr ago"
+msgstr "{count} гадзіну таму"
+
+msgid "{count} hrs ago"
+msgstr "{count} гадзіны таму"
+
+msgid "{count} day ago"
+msgstr "{count} дзень таму"
+
+msgid "{count} days ago"
+msgstr "{count} дзён таму"
+
+msgid "{count} month ago"
+msgstr "{count} месяц таму"
+
+msgid "{count} months ago"
+msgstr "{count} месяцы таму"
+
+msgid "{count} year ago"
+msgstr "{count} год таму"
+
+msgid "{count} years ago"
+msgstr "{count} гадоў таму"
+
+msgid "no slots available"
+msgstr "няма вольных месцаў"
+
+msgid "1 slot available"
+msgstr "1 вольнае месца"
+
+msgid "{count} slots available"
+msgstr "{count} прадугледжаныя працоўныя месцы"
+
+msgid "{free} of {total} slot available"
+msgstr "{free} з {total} размяшчэння"
+
+msgid "{free} of {total} slots available"
+msgstr "{free} з {total} працоўных месцаў"
+
+msgid "{count} Boosts"
+msgstr "{count} Павышэнне"
+
+msgid "Level {level}"
+msgstr "Узровень {level}"
+
+msgid "Add up to {count} custom emojis that anyone can use in this server. Animated GIF emojis may be used by members with Discord Nitro. Emoji names must be at least 2 characters long and can only contain alphanumeric characters and underscores. Emoji must be under 256 KB in size."
+msgstr "Дадаць да {count} прыдатныя эмазі, якія кожны можа выкарыстоўваць у гэтым серверы. Анімаваныя GIF эмазі могуць выкарыстоўвацца сябрамі з Discord Nitro. Імёны эмазі павінны мець па меншай меры 2 знакаў даўжынёй і могуць змяшчаць толькі алфанімэрычныя знакі і падкрэсліванні. Эмазі павінны мець памерам менш за 256 KB."
+
+msgid "Today at {time}"
+msgstr "Сёння ў {time}"
+
+msgid "Yesterday at {time}"
+msgstr "Учора ў {time}"
+
+msgid "Tomorrow at {time}"
+msgstr "Заўтра ў {time}"
+
+msgid "Last {day} at {time}"
+msgstr "Апошні {day} на {time}"
+
+msgid "{day} at {time}"
+msgstr "{day} на {time}"
+
+msgid "Monday"
+msgstr "У панядзелак"
+
+msgid "Tuesday"
+msgstr "У аўторак"
+
+msgid "Wednesday"
+msgstr "У сераду"
+
+msgid "Thursday"
+msgstr "Чацвер"
+
+msgid "Friday"
+msgstr "Пятніцу"
+
+msgid "Saturday"
+msgstr "Субота"
+
+msgid "Sunday"
+msgstr "У нядзелю"
+
+msgid " removed "
+msgstr " выдаленыя "
+
+msgid " updated channel overrides for "
+msgstr " абноўленыя перавароты канала для "
+
+msgid " created a voice channel "
+msgstr " стварыў галасавы канал "
+
+msgid " updated the role "
+msgstr " абнаўленне ролі "
+
+msgid " created the role "
+msgstr " стварыў ролю "
+
+msgid "Playing on Xbox"
+msgstr "Гуляць на Xbox"
+
+msgid "Playing on PlayStation"
+msgstr "Гуляць на PlayStation"
+
+msgid "Streaming"
+msgstr "Транслюе"
+
+msgid "Listening to"
+msgstr "Паслухаючы"
+
+msgid "Watching"
+msgstr "Глядзець"
+
+msgid "Competing in"
+msgstr "Канкурэнцыя ў"
+
+msgid "Bans by default are by account and IP.\nA user can circumvent an IP ban by using a proxy.\nBan circumvention can be made very hard by enabling phone verification in Safety Setup."
+msgstr "Замяншэнні па змаўчанні з'яўляюцца па рахунку і IP.\nКарыстальнік можа пераадолець забарону IP з дапамогай праксі.\nПераход ад забароны можа быць вельмі цяжка, дазваляючы тэлефонную праверку ў сістэме бяспекі."
+
+msgid "Update Channel"
+msgstr "Абнавіць канал"
+
+msgid "Update Channel Permissions"
+msgstr "Абнаўленне дазволаў каналу"
+
+msgid "Update Role"
+msgstr "Абноўленне ролі"
+
+msgid "Kick Member"
+msgstr "Член кідаючы"
+
+msgid "Unban Member"
+msgstr "Член Unban"
+
+msgid " kicked "
+msgstr " кідаецца "
+
+msgid " removed the ban for "
+msgstr " спыніў забарону на "
+
+msgid "Bot Invite"
+msgstr "Запрашаць ботаў"
+
+msgid "Integration"
+msgstr "Інтэграцыя"
+
+msgid "Twitch (Integration)"
+msgstr "Twitch (інтэграцыя)"
+
+msgid "YouTube (Integration)"
+msgstr "YouTube (інтэграцыя)"
+
+msgid "Server Discovery"
+msgstr "Адкрыццё сервера"
+
+msgid "Student Hub"
+msgstr "Студэнцкі цэнтр"
+
+msgid "Linked Channel"
+msgstr "Злучаны канал"
+
+msgid "Unknown"
+msgstr "Невядома"
+
+msgid "Update Server"
+msgstr "Абнаўленне сервера"
+
+msgid "Create Channel Permissions"
+msgstr "Стварэнне дазволаў на канал"
+
+msgid "Delete Channel Permissions"
+msgstr "Выдаліце дазволы на канал"
+
+msgid "Move Channel"
+msgstr "Перасоўваць канал"
+
+msgid "Prune Members"
+msgstr "Члены палоны"
+
+msgid "Ban Member"
+msgstr "Член забароны"
+
+msgid "Update Member"
+msgstr "Абнаўленне члена"
+
+msgid "Update Member Roles"
+msgstr "Абноўленне роляў членаў"
+
+msgid "Move Member"
+msgstr "Член перамяшчэння"
+
+msgid "Disconnect Member"
+msgstr "Член адключэння"
+
+msgid "Add Bot"
+msgstr "Дадаць Bot"
+
+msgid "Update Thread"
+msgstr "Падрабязнейшы Тэд"
+
+msgid "Delete Thread"
+msgstr "Знімайце нітак"
+
+msgid "Delete Role"
+msgstr "Знішчыць ролю"
+
+msgid "Move Role"
+msgstr "Рухомыя ролі"
+
+msgid "Create Customization Question"
+msgstr "Стварэнне пытання аб настройках"
+
+msgid "Update Customization Question"
+msgstr "Дадаваць пытанне аб настройках"
+
+msgid "Delete Customization Question"
+msgstr "Выдаліце пытанне аб настройках"
+
+msgid "Create Onboarding"
+msgstr "Стварэнне Onboarding"
+
+msgid "Update Onboarding"
+msgstr "Абнаўленне Onboarding"
+
+msgid "Create Server Guide"
+msgstr "Стварэнне кіраўніка сервера"
+
+msgid "Update Server Guide"
+msgstr "Абнаўленне кіраўніка сервера"
+
+msgid "Update Invite"
+msgstr "Абноўленне запрашэння"
+
+msgid "Delete Invite"
+msgstr "Выдаліць запрашэнне"
+
+msgid "Create Webhook"
+msgstr "Стварэнне Webhook"
+
+msgid "Update Webhook"
+msgstr "Абноўленне Webhook"
+
+msgid "Delete Webhook"
+msgstr "Выдаліць Webhook"
+
+msgid "Create Emoji"
+msgstr "Стварэнне эмажы"
+
+msgid "Update Emoji"
+msgstr "Абноўленне эможы"
+
+msgid "Delete Emoji"
+msgstr "Знімайце эмажы"
+
+msgid "Delete Messages"
+msgstr "Змяніць паведамленні"
+
+msgid "Bulk Delete Messages"
+msgstr "Шматлікія выдаленне паведамленняў"
+
+msgid "Unpin Message"
+msgstr "Паведамленне Unpin"
+
+msgid "Create Integration"
+msgstr "Стварэнне інтэграцыі"
+
+msgid "Update Integration"
+msgstr "Абноўленне інтэграцыі"
+
+msgid "Delete Integration"
+msgstr "Выдаліце інтэграцыю"
+
+msgid "Create Sticker"
+msgstr "Стварыць налепку"
+
+msgid "Update Sticker"
+msgstr "Абноўленне налепкі"
+
+msgid "Delete Sticker"
+msgstr "Выдаліць налепку"
+
+msgid "Start Stage"
+msgstr "Пачатак стадыі"
+
+msgid "Update Stage"
+msgstr "Стадыя абнаўлення"
+
+msgid "End Stage"
+msgstr "Канчатковы этап"
+
+msgid "Create Event"
+msgstr "Стварэнне падзеі"
+
+msgid "Update Event"
+msgstr "Падзея абнаўлення"
+
+msgid "Cancel Event"
+msgstr "Адмяніць падзею"
+
+msgid "Update Command Permissions"
+msgstr "Абнаўленне дазволаў каманды"
+
+msgid "AutoMod Block Message"
+msgstr "Паведамленне аб блоку AutoMod"
+
+msgid "Create AutoMod Rule"
+msgstr "Стварэнне правіла AutoMod"
+
+msgid "Update AutoMod Rule"
+msgstr "Абнаўленне правіла AutoMod"
+
+msgid "Cancel AutoMod Rule"
+msgstr "Адмяніць правіла AutoMod"
+
+msgid "Feature Item on Home"
+msgstr "Асобны пункт на хатніх умовах"
+
+msgid "Remove Item from Home"
+msgstr "Здымаць прадмет з дома"
+
+msgid "Create Soundboard Sound"
+msgstr "Стварэнне гукавых гукаў"
+
+msgid "Update Soundboard Sound"
+msgstr "Абнаўленне гукавой гукі гукавой дошкі"
+
+msgid "Delete Soundboard Sound"
+msgstr "Выдаліць гук гукавай дошкі"
+
+msgid "Create Voice Channel Status"
+msgstr "Стварэнне статусу галасавога канала"
+
+msgid "Delete Voice Channel Status"
+msgstr "Выдаліць статус галасавога канала"
+
+msgid "Show Discord's bar under it"
+msgstr "Паказаць Discord палачку пад ім"
+
+msgid "Back and Forward, where you are, the Inbox and Help, as Discord's app always shows them. Off, the desktop's title bar alone."
+msgstr "Наперад і назад, дзе вы знаходзіцеся, у паштовай скрынцы і дапамозе, як іх заўсёды паказвае прыкладанне Discord."
+
+msgid "With a notification, until you come back to Yapfast. The window's title counts mentions and DMs waiting either way."
+msgstr "З паведамленнем, пакуль вы не вяртаецеся да Yapfast. Назва акна лічыць згадкі і DM чакаюць у любым выпадку."
+
+msgid "Server Boost"
+msgstr "Павышэнне сервера"
+
+msgid "Boosts"
+msgstr "Павышэнне"
+
+msgid "Number keys for quick reactions"
+msgstr "Колькасныя ключы для хуткіх рэакцый"
+
+msgid "With a message's menu open, 1 to 4 add the four reactions at its top, each numbered in its corner."
+msgstr "Калі меню паведамлення адкрытае, ад 1 да 4 дадаць чатыры рэакцыі ў верхняй частцы, кожная з якіх нумарваная ў куце."
+
+msgid "Open or Create Thread"
+msgstr "Адкрыць або стварыць галінку"
+
+msgid "Mark top inbox channel read"
+msgstr "Адзначыць верхні канал у паштовай скрыні чытанне"
+
+msgid "View Friend Requests"
+msgstr "Глядзіце Запыты сяброў"
+
+msgid "Mark All as Read"
+msgstr "Пазначыць усё як чытаць"
+
+msgid "Show Discord's bar in it"
+msgstr "Пакажыце Discord палачку ў ім"
+
+msgid "Back and Forward, where you are, the Inbox and Help, as Discord's app always shows them."
+msgstr "За і наперад, дзе вы знаходзіцеся, скрынка па паведамленні і дапамога, як іх заўсёды паказвае прыкладанне Discord."
+
+msgid "Off, the desktop's title bar alone, and the Inbox and Help in the channel's header."
+msgstr "Выключана толькі галоўная палачка на настольным стале, а таксама паступная скрынка і дапамога ў загалоўку канала."
+
+msgid "Off, a slim bar keeps only the window's buttons, and the Inbox and Help go to the channel's header."
+msgstr "Выключана, тонкая палачка захоўвае толькі кнопкі акна, а паштовая скрынка і дапамога пераходзяць у загаловак канала."
+
+msgid "A or +"
+msgstr "A або +"
+
+msgid "U or Alt + Enter"
+msgstr "U або Alt + Enter"
+
+msgid "Customize"
+msgstr "Наладзіць"
+
+msgid "Privacy settings"
+msgstr "Налады прыватнасці"
+
+msgid "Soundboard"
+msgstr "Гукавая панэль"
+
+msgid "Loading server onboarding..."
+msgstr "Загрузка сервера на борце..."
+
+msgid "Nothing to complete right now."
+msgstr "Зараз няма чаго завяршыць."
+
+msgid "Question {current} of {total}"
+msgstr "Пытанне {current} з {total}"
+
+msgid "Required. Choose one."
+msgstr "Абавязкова. Выберыце адзін варыянт."
+
+msgid "Required. Choose at least one."
+msgstr "Выберыце па меншай меры адзін."
+
+msgid "Choose one."
+msgstr "Выберыце адзін."
+
+msgid "Choose all that apply."
+msgstr "Выберыце ўсе прыдатныя варыянты."
+
+msgid "Finish"
+msgstr "Завяршыць"
+
+msgid "Skip"
+msgstr "Прапусціць"
+
+msgid "Before you can talk here..."
+msgstr "Перад тым, як вы можаце гаварыць тут..."
+
+msgid "I have read and agree to the rules"
+msgstr "Я азнаёміўся з правіламі і прымаю іх"
+
+msgid "Write your answer..."
+msgstr "Напішыце свой адказ..."
+
+msgid "Submitting..."
+msgstr "Падаючы..."
+
+msgid "Submit"
+msgstr "Паднесці"
+
+msgid "You must complete a few more steps before you can talk in this server."
+msgstr "Вы павінны зрабіць яшчэ некалькі крокаў, перш чым вы можаце гаварыць у гэтым серверы."
+
+msgid "Complete"
+msgstr "Поўны"
+
+msgid "Finish this server's onboarding questions to customize your channels and roles."
+msgstr "Заканчвайце пытанні ўключэння гэтага сервера, каб наладзіць свае каналы і ролі."
+
+msgid "Start"
+msgstr "Пачаць"
+
+msgid "Upload Sound"
+msgstr "Загрузка гуку"
+
+msgid "No Sounds"
+msgstr "Няма гукаў"
+
+msgid "Get the party started by uploading a sound"
+msgstr "Атрымаць вечарыну пачынаецца загружаючы гук"
+
+msgid "Unavailable"
+msgstr "Недаступны"
+
+msgid "Edit Sound"
+msgstr "Выдаваць гук"
+
+msgid "Upload a Sound"
+msgstr "Загрузіце гук"
+
+msgid "Reading audio file..."
+msgstr "Чытанне аўдыёфайла..."
+
+msgid "SOUND NAME"
+msgstr "НАЗВА ГУКУ"
+
+msgid "SOUND VOLUME"
+msgstr "ГУЧНАСЦЬ ГУКУ"
+
+msgid "Optional emoji"
+msgstr "Факультатыўныя эмодзі"
+
+msgid "Delete '{name}'"
+msgstr "Знімаць \"{name}\""
+
+msgid "Are you sure you want to delete {name}? This action cannot be undone."
+msgstr "Вы ўпэўненыя, што хочаце выдаліць {name}?"
+
+msgid "⚡ {days}x Streak"
+msgstr "⁇  {days}x Стрэйк"
