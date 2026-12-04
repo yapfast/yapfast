@@ -1,32 +1,40 @@
+<!-- Conventional Commits title. Check open and draft PRs for overlap. -->
+
 ## Why
 
-<!-- Describe the problem and the resulting behavior. Link the related issue,
-if any. Keep this PR to one feature or fix and target main. For stacked PRs,
-name the PR that must merge first. -->
+<!-- Problem, expected behavior, and issue links. Use `Fixes #123` for
+completed issues or `Refs #123` for partial work. Link Discord threads or messages. -->
 
-## Dependencies and resource costs
+## Review notes
 
-**New dependencies:** <!-- name, why needed, license; or "none" -->
+<!-- One feature or fix. List prerequisite PRs in merge order, mechanical
+changes reviewers can skim, and reasons for Cargo.lock or CI changes. -->
 
-**Conditions:** <!-- CPU/OS, Rust version, build profile, tool, number of runs, cold/warm -->
+## Verification
 
-<!-- For caches, retained data or bundled files, report measured heap/file sizes
-as CONTRIBUTING.md describes. For performance improvements, include before/after
-measurements. Remove this section when not applicable. -->
+<!-- Steps, platforms, commands, results, and skipped checks. Say what ran
+against fake Discord. Remove unused sections below. -->
+
+## Performance and resource costs
+
+<!-- Optimizations require before/after revisions and numbers with units.
+Include tests or workloads, inputs, commands, hardware/OS, profile, and run
+count. Report heap or file costs for caches, retained data, or bundled files. -->
 
 | metric | before | after | delta |
 | ------ | ------ | ----- | ----- |
 | | | | |
 
-## Verification
+## Dependencies
 
-<!-- Commands actually run, outcomes, reproduction steps and untested platforms/live behavior. -->
+<!-- Dependency changes require cargo audit and cargo machete results. For new
+crates, give the version, license, and reason workspace crates cannot be reused. -->
 
 ## Risks / blockers
 
-<!-- Remove if none. Disclose failing/pending CI, unavailable evidence, migrations and live gates.
-Never claim synthetic evidence proves Discord interoperability. -->
+<!-- Failing or pending CI, missing evidence, migrations, live checks still needed.
+A fake Discord run does not prove it works with Discord. -->
 
 ## Screenshots / recordings
 
-<!-- For UI changes, show the result. Remove this section when not applicable. -->
+<!-- UI changes require comparable before/after screenshots or a recording of both. -->
