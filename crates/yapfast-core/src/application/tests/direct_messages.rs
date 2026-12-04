@@ -1070,21 +1070,34 @@ fn group_dm_owner_can_remove_members_and_transfer_ownership() {
     assert!(!own_choices.contains(&MenuChoice::RemoveFromGroup));
     assert!(!own_choices.contains(&MenuChoice::TransferGroupOwnership));
 
-    // Confirming RemoveFromGroup dispatches the backend command.
-    app.dispatch(Action::AskPerson {
-        user: "2".into(),
-        ask: PersonAsk::RemoveFromGroup,
-        location: "ContextMenu",
-    });
+    // Someone not in the group, such as one who wrote and left, has neither.
+    assert!(
+        !app.person_choices("3")
+            .contains(&MenuChoice::RemoveFromGroup)
+    );
+    assert!(
+        !app.person_choices("3")
+            .contains(&MenuChoice::TransferGroupOwnership)
+    );
+
+    // Remove From Group asks nothing first, as in Discord's client, and its
+    // failure shows as a notice.
     assert!(matches!(
-        app.dispatch(Action::AnswerPerson(String::new())).as_slice(),
+        app.dispatch(Action::RemoveFromGroup("2".into())).as_slice(),
         [Effect::Backend(Command::Discord(DiscordCommand::RemoveFromGroup { room, user }))]
             if *room == group && user == "2"
     ));
-    app.apply(Event::PersonSaved(Ok(())));
     assert!(app.state.person_dialog.is_none());
+    app.apply(Event::PersonSaved(Err(
+        "Could not remove them from the group: 403".into(),
+    )));
+    assert_eq!(
+        app.state.notice.as_deref(),
+        Some("Could not remove them from the group: 403")
+    );
+    assert!(app.dispatch(Action::RemoveFromGroup("3".into())).is_empty());
 
-    // Confirming TransferGroupOwnership dispatches the backend command.
+    // Make Group Owner asks first, then dispatches the backend command.
     app.dispatch(Action::AskPerson {
         user: "2".into(),
         ask: PersonAsk::TransferGroupOwnership,

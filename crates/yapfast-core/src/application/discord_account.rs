@@ -363,7 +363,7 @@ impl Application {
                 None => return vec![],
             },
             PersonAsk::Call | PersonAsk::Unfriend | PersonAsk::Block => Some(String::new()),
-            PersonAsk::RemoveFromGroup | PersonAsk::TransferGroupOwnership => {
+            PersonAsk::TransferGroupOwnership => {
                 if !self.can_manage_group_member(&user) {
                     return vec![];
                 }
@@ -395,6 +395,21 @@ impl Application {
         } else {
             vec![]
         }
+    }
+
+    /// Takes `user` out of the open group DM this account owns, with no
+    /// dialog first: Discord's client removes them as soon as Remove From
+    /// Group is chosen. A failure shows as a notice.
+    pub(super) fn remove_from_group(&self, user: String) -> Vec<Effect> {
+        if !self.can_manage_group_member(&user) {
+            return vec![];
+        }
+        let Some(room) = self.state.selected.clone() else {
+            return vec![];
+        };
+        vec![Effect::Backend(Command::Discord(
+            DiscordCommand::RemoveFromGroup { room, user },
+        ))]
     }
 
     /// Carries out what the person dialog asks for: saving the note or
@@ -431,12 +446,6 @@ impl Application {
                 self.state.person_dialog = None;
                 // Discord's client names a confirmation by the menu it came from.
                 return self.change_relationship(user, change, location);
-            }
-            PersonAsk::RemoveFromGroup => {
-                let Some(room) = dialog.server.clone() else {
-                    return vec![];
-                };
-                DiscordCommand::RemoveFromGroup { room, user }
             }
             PersonAsk::TransferGroupOwnership => {
                 let Some(room) = dialog.server.clone() else {

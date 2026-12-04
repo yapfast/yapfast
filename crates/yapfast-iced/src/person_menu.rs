@@ -242,7 +242,8 @@ pub fn choose_person(
         MenuChoice::TransferOwnership => {
             Some(Action::Ownership(OwnershipInput::Transfer(user.clone())))
         }
-        MenuChoice::RemoveFromGroup => Some(ask(PersonAsk::RemoveFromGroup)),
+        // Discord's client removes them at once, with nothing asked first.
+        MenuChoice::RemoveFromGroup => Some(Action::RemoveFromGroup(user.clone())),
         MenuChoice::TransferGroupOwnership => Some(ask(PersonAsk::TransferGroupOwnership)),
         MenuChoice::RemoveTimeout => place.map(|place| Action::ChangeMember {
             place,
@@ -532,20 +533,12 @@ fn prompt(state: &AppState, dialog: &yapfast_core::application::PersonDialog) ->
             "Block",
             true,
         ),
-        PersonAsk::RemoveFromGroup => (
-            format!("Remove {name} from group?"),
-            format!("Are you sure you want to remove {name} from this group?"),
-            "",
-            "Remove",
-            true,
-        ),
+        // Make Group Owner's confirmation, in Discord's words.
         PersonAsk::TransferGroupOwnership => (
-            "Transfer group ownership?".to_owned(),
-            format!(
-                "Are you sure you want to transfer ownership of this group to {name}? You will no longer be able to remove members or transfer ownership."
-            ),
+            "Transfer Group Ownership".to_owned(),
+            format!("Transfer ownership of this group to {name}?"),
             "",
-            "Transfer Ownership",
+            "Confirm",
             true,
         ),
         PersonAsk::ServerNickname if me => (
@@ -788,6 +781,9 @@ pub(crate) fn discord_rank(choice: MenuChoice) -> u8 {
         MenuChoice::AddNote => 5,
         MenuChoice::AddNickname | MenuChoice::EditNickname => 6,
         MenuChoice::EditServerProfile => 7,
+        // A group DM owner's, above Apps as in Discord's group DM menu.
+        MenuChoice::RemoveFromGroup => 8,
+        MenuChoice::TransferGroupOwnership => 9,
         MenuChoice::Apps => 10,
         MenuChoice::InviteToServer => 11,
         MenuChoice::AddFriend
