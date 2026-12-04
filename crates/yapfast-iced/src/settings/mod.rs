@@ -187,6 +187,7 @@ const GROUPS: [(&str, &[Section]); 3] = [
 /// Which dropdown is open, at most one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Drop {
+    LogLevel,
     Microphone,
     Speaker,
     Camera,
@@ -238,6 +239,7 @@ pub struct Settings {
     /// What the desktop says of starting at sign-in and Discord's links,
     /// read as Settings opens and after each change.
     pub platform: Platform,
+    logs: Option<Result<String, String>>,
 }
 
 /// Starting at sign-in and opening Discord's links here, where the build and
@@ -246,6 +248,14 @@ pub struct Settings {
 pub struct Platform {
     pub autostart: Option<Autostart>,
     pub discord_links: Option<bool>,
+}
+
+fn read_logs(root: &std::path::Path) -> Result<String, String> {
+    match yapfast_core::logging::recent(root) {
+        Ok(logs) => Ok(logs),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(error) => Err(format!("Could not read the log: {error}")),
+    }
 }
 
 impl Settings {
@@ -266,6 +276,9 @@ pub enum Event {
     Drop(Drop),
     CopyVersion,
     CopiedDone,
+    LogTick,
+    ClearLogs,
+    CopyLogs,
     EditProfile,
     /// A preference changed: see [`pages::Pref`].
     Pref(pages::Pref),
@@ -318,6 +331,7 @@ impl Settings {
         self.section = Some(section);
         self.open = None;
         self.record = None;
+        self.logs = (section == Section::Advanced).then(|| read_logs(cx.client.root()));
         if let Some(before) = before.filter(|before| *before != section) {
             leave_new(cx, before);
         }
@@ -377,6 +391,28 @@ impl Settings {
                 ]);
             }
             Event::CopiedDone => self.copied = false,
+            Event::LogTick => {
+                if let Some(Ok(current)) = &self.logs {
+                    let result = read_logs(cx.client.root());
+                    if result.as_ref().ok() != Some(current) {
+                        self.logs = Some(result);
+                        cx.touch();
+                    }
+                }
+            }
+            Event::ClearLogs => {
+                self.logs = Some(
+                    yapfast_core::logging::clear(cx.client.root())
+                        .map(|()| String::new())
+                        .map_err(|error| format!("Could not clear the log: {error}")),
+                );
+                cx.touch();
+            }
+            Event::CopyLogs => {
+                if let Some(Ok(logs)) = &self.logs {
+                    return iced::clipboard::write(logs.clone());
+                }
+            }
             // Settings close as the editor opens (`profile::editor::follow`).
             Event::EditProfile => cx.dispatch(Action::EditProfile),
             Event::Restart => cx.request(Request::Restart),

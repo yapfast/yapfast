@@ -318,6 +318,7 @@ pub struct Prefs {
     pub gpu_rendering: bool,
     pub close_to_tray: Option<bool>,
     pub multiple_windows: bool,
+    pub log_level: Option<yapfast_core::logging::LogLevel>,
     /// Advanced's Start minimized: the startup entry is the setting while
     /// it's on, and this keeps the choice while it's off, as Discord keeps
     /// `START_MINIMIZED` apart from opening on startup. Off until chosen.
