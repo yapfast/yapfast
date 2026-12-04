@@ -1,16 +1,22 @@
 //! Discord's HTTP API, called the way the web client calls it.
 
 use std::fmt::Write as _;
-use std::{path::Path, sync::RwLock};
+use std::{
+    path::Path,
+    sync::{Arc, RwLock},
+};
 use tokio::io::AsyncReadExt as _;
 
 use anyhow::{Context, Result, anyhow, bail};
-use reqwest::{Client, Method, RequestBuilder, Response, StatusCode, header};
+use reqwest::{
+    Client, Method, RequestBuilder, Response, StatusCode,
+    header::{self, HeaderName, HeaderValue},
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::{
-    captcha::Captcha,
+    captcha::{self, Captcha},
     client,
     limits::{self, Limits, Refusals, Stopped},
     mfa, scheduled_event, search,
@@ -305,6 +311,17 @@ pub fn may_work_later(error: &anyhow::Error) -> bool {
     }
 }
 
+type CaptchaCallback = Arc<dyn Fn(Option<&str>) + Send + Sync>;
+
+/// Clears the captcha notice when waiting for a browser solution ends or is dropped.
+struct ClearCaptcha<'a>(&'a CaptchaCallback);
+
+impl Drop for ClearCaptcha<'_> {
+    fn drop(&mut self) {
+        (self.0)(None);
+    }
+}
+
 pub struct Api {
     http: Client,
     /// Empty without a login; Discord may refresh it in READY.
@@ -318,6 +335,9 @@ pub struct Api {
     downloads: tokio::sync::Semaphore,
     /// [`STALL`], shorter in tests.
     stall: std::time::Duration,
+    /// Called with `Some(url)` when Discord asks for a captcha on any request
+    /// and with `None` once waiting ends.
+    on_captcha: Option<CaptchaCallback>,
 }
 
 /// The most files Yapfast downloads from Discord at once. They share one HTTP/2
@@ -350,7 +370,19 @@ impl Api {
             refusals: Refusals::default(),
             downloads: tokio::sync::Semaphore::new(DOWNLOADS),
             stall: STALL,
+            on_captcha: None,
         })
+    }
+
+    /// Opens Discord's captchas in the browser automatically on any request
+    /// that doesn't drive its own captcha loop: `on_captcha(Some(url))` shows
+    /// the local challenge page and `on_captcha(None)` signals it finished.
+    pub fn with_captcha(
+        mut self,
+        on_captcha: impl Fn(Option<&str>) + Send + Sync + 'static,
+    ) -> Self {
+        self.on_captcha = Some(Arc::new(on_captcha));
+        self
     }
 
     /// Without a login, for linking one.
@@ -456,7 +488,7 @@ impl Api {
                 request = request.header(name, value);
             }
         }
-        let answer = self.json(with_json(request, &body)).await?;
+        let answer = self.json_without_captcha(with_json(request, &body)).await?;
         answer["encrypted_token"]
             .as_str()
             .map(str::to_owned)
@@ -608,7 +640,7 @@ impl Api {
     /// autocomplete that was limited.
     pub async fn interact(&self, body: &Value, again: bool) -> Result<()> {
         let request = with_json(self.request(Method::POST, "/interactions"), body);
-        self.send_request(request, again).await.map(drop)
+        self.send_request(request, again, true).await.map(drop)
     }
 
     /// Sends a message, as a reply when `options` names one in the same
@@ -1148,6 +1180,12 @@ impl Api {
         let path = format!("/channels/{channel}/recipients/{user}");
         self.empty(with_json(self.request(Method::PUT, &path), &json!({})))
             .await
+    }
+
+    /// Removes `user` from a group DM (owner only).
+    pub async fn remove_recipient(&self, channel: &str, user: &str) -> Result<()> {
+        let path = format!("/channels/{channel}/recipients/{user}");
+        self.empty(self.request(Method::DELETE, &path)).await
     }
 
     /// Pins a message to its channel's pinned messages, or unpins it.
@@ -2260,7 +2298,7 @@ impl Api {
                 request = request.header(name, value);
             }
         }
-        self.json(request).await
+        self.json_without_captcha(request).await
     }
 
     /// Voice regions offered globally or for a particular guild.
@@ -2580,23 +2618,43 @@ impl Api {
         serde_json::from_slice(&body).context("could not understand Discord's answer")
     }
 
+    /// Like [`Self::json`], returning [`Captcha`] to callers that drive their
+    /// own captcha flow (`remote_auth_login`, `accept_invite`).
+    async fn json_without_captcha(&self, request: RequestBuilder) -> Result<Value> {
+        let response = self.send_request(request, true, false).await?;
+        let body = response
+            .bytes()
+            .await
+            .context("could not read Discord's answer")?;
+        serde_json::from_slice(&body).context("could not understand Discord's answer")
+    }
+
     async fn empty(&self, request: RequestBuilder) -> Result<()> {
         self.execute(request).await.map(drop)
     }
 
     /// Sends a request within Discord's rate limits; see [`crate::limits`].
     /// A 429 means Discord didn't act on it, so it goes once more after the
-    /// wait Discord asks for.
+    /// wait Discord asks for. When [`Self::with_captcha`] is set, a Discord
+    /// hCaptcha refusal opens in the browser and retries with its solution.
     async fn execute(&self, request: RequestBuilder) -> Result<Response> {
-        self.send_request(request, true).await
+        self.send_request(request, true, true).await
     }
 
-    /// [`Self::execute`], sent again after a 429 only with `again`.
-    async fn send_request(&self, request: RequestBuilder, again: bool) -> Result<Response> {
+    /// [`Self::execute`], sent again after a 429 only with `again`, and
+    /// solving captchas automatically only with `solve_captcha`.
+    async fn send_request(
+        &self,
+        request: RequestBuilder,
+        again: bool,
+        solve_captcha: bool,
+    ) -> Result<Response> {
         let (client, request) = request.build_split();
         let mut request = request.context("could not build the request")?;
         let route = limits::route(request.method(), request.url().path());
         let mut retried = !again;
+        let mut captcha_tries = 0usize;
+        let captcha_cb = solve_captcha.then_some(self.on_captcha.as_ref()).flatten();
         loop {
             match self.refusals.check() {
                 Ok(()) => {}
@@ -2612,7 +2670,11 @@ impl Api {
                     wait.as_secs()
                 );
             }
-            let again = if retried { None } else { request.try_clone() };
+            let backup = if !retried || captcha_cb.is_some() {
+                request.try_clone()
+            } else {
+                None
+            };
             let response = client
                 .execute(request)
                 .await
@@ -2634,12 +2696,44 @@ impl Api {
             }
             if status != StatusCode::TOO_MANY_REQUESTS {
                 self.limits.update(&route, response.headers());
-                return checked(response).await;
+                if status.is_success() {
+                    return Ok(response);
+                }
+                let body = body(response).await;
+                if status == StatusCode::BAD_REQUEST
+                    && let Some(show) = captcha_cb
+                    && let Some(captcha) = Captcha::from_body(&body)
+                    && let Some(mut next) = backup
+                {
+                    if captcha_tries >= captcha::TRIES {
+                        bail!("Discord didn't take the captcha. Try again.");
+                    }
+                    captcha_tries += 1;
+                    let page = captcha::Page::serve(&captcha).await?;
+                    show(Some(&page.url));
+                    let clear = ClearCaptcha(show);
+                    let solution = page.solution().await?;
+                    drop(clear);
+                    let headers = next.headers_mut();
+                    headers.remove("x-captcha-key");
+                    headers.remove("x-captcha-rqtoken");
+                    headers.remove("x-captcha-session-id");
+                    for (name, value) in captcha.headers(&solution) {
+                        let key = HeaderName::from_bytes(name.to_ascii_lowercase().as_bytes())
+                            .context("could not build captcha header name")?;
+                        let val = HeaderValue::from_str(value)
+                            .context("could not build captcha header value")?;
+                        headers.insert(key, val);
+                    }
+                    request = next;
+                    continue;
+                }
+                return Err(refusal(status, &body));
             }
             let headers = response.headers().clone();
             let body = body(response).await;
             self.limits.limited(&route, &headers, &body);
-            let Some(next) = again else {
+            let Some(next) = backup.filter(|_| !retried) else {
                 return Err(refusal(status, &body));
             };
             tracing::warn!(
@@ -2658,15 +2752,6 @@ pub(crate) enum GameList {
     Unchanged,
     /// A new list went to the file, with its version.
     Written(Option<String>),
-}
-
-/// Turns Discord's refusals into errors a person can act on.
-async fn checked(response: Response) -> Result<Response> {
-    let status = response.status();
-    if status.is_success() {
-        return Ok(response);
-    }
-    Err(refusal(status, &body(response).await))
 }
 
 /// An answer's JSON body, or null.
@@ -3336,6 +3421,78 @@ mod tests {
         assert_eq!(
             super::search_threads_path("15", Some("dark mode"), &["7".into()], false, 0),
             "/channels/15/threads/search?name=dark%20mode&tag=7&tag_setting=match_some"
+        );
+    }
+
+    #[tokio::test]
+    async fn retries_any_request_after_captcha_is_solved() {
+        use serde_json::json;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let captcha_body = json!({
+                "captcha_key": ["captcha-required"],
+                "captcha_service": "hcaptcha",
+                "captcha_sitekey": "site-key-123",
+                "captcha_rqdata": "rq-data",
+                "captcha_rqtoken": "rq-tok",
+                "captcha_session_id": "sess-id",
+            })
+            .to_string();
+            let mut seen_headers = String::new();
+            for attempt in 0..2 {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut buf = vec![0u8; 4096];
+                let n = stream.read(&mut buf).await.unwrap();
+                let req = String::from_utf8_lossy(&buf[..n]).into_owned();
+                if attempt == 0 {
+                    let resp = format!(
+                        "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        captcha_body.len(),
+                        captcha_body
+                    );
+                    stream.write_all(resp.as_bytes()).await.unwrap();
+                } else {
+                    seen_headers = req.to_ascii_lowercase();
+                    stream
+                        .write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                        .await
+                        .unwrap();
+                }
+            }
+            seen_headers
+        });
+
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Option<String>>();
+        let mut api = super::Api::new("tok".into())
+            .unwrap()
+            .with_captcha(move |url| {
+                let _ = tx.send(url.map(str::to_owned));
+            });
+        api.base = format!("http://127.0.0.1:{port}");
+
+        let call = tokio::spawn(async move { api.add_friend("42", "User Profile").await });
+
+        let page_url = rx.recv().await.unwrap().expect("expected captcha page URL");
+        reqwest::Client::new()
+            .post(&page_url)
+            .body("solved-token")
+            .send()
+            .await
+            .unwrap();
+
+        call.await.unwrap().unwrap();
+        assert_eq!(rx.recv().await.unwrap(), None);
+
+        let headers = server.await.unwrap();
+        assert!(headers.contains("x-captcha-key: solved-token"), "{headers}");
+        assert!(headers.contains("x-captcha-rqtoken: rq-tok"), "{headers}");
+        assert!(
+            headers.contains("x-captcha-session-id: sess-id"),
+            "{headers}"
         );
     }
 }
