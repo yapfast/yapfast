@@ -236,7 +236,7 @@ pub struct Settings {
     pub record: Option<keybinds::Recording>,
     /// How many people blocked the Discord page lists.
     pub blocked_shown: usize,
-    /// Inline username editor on My account while open.
+    /// The "Change your username" dialog over My account, while open.
     pub username_draft: Option<pages::UsernameDraft>,
     /// What the desktop says of starting at sign-in and Discord's links,
     /// read as Settings opens and after each change.
@@ -385,7 +385,15 @@ impl Settings {
             Event::Restart => cx.request(Request::Restart),
             Event::Pref(pref) => self.pref(pref, cx),
             Event::Sounds(event) => return self.sound_event(event, cx),
-            Event::Account(event) => self.account_event(event, cx),
+            Event::Account(event) => {
+                let editing = matches!(event, AccountEvent::EditUsername);
+                self.account_event(event, cx);
+                if editing {
+                    return iced::widget::operation::focus(iced::widget::Id::new(
+                        pages::USERNAME_FIELD,
+                    ));
+                }
+            }
             Event::Game(event) => self.game_event(event, cx),
             Event::Voice(event) => self.voice_event(event, cx),
             Event::DesktopIcon(event) => return self.desktop_icon_event(event, cx),
@@ -427,9 +435,13 @@ impl Settings {
     }
 
     /// Escape closes an open dropdown or colour picker, stops recording a
-    /// key, then closes Settings.
+    /// key, closes the username dialog, then closes Settings.
     pub fn escape(&mut self, cx: &mut Cx<'_>) {
         if self.open.take().is_some() {
+            return;
+        }
+        if self.username_draft.is_some() {
+            self.account_event(AccountEvent::CancelUsername, cx);
             return;
         }
         if let Some(editor) = self.editor.as_mut()
@@ -706,6 +718,9 @@ impl<'a> Page<'a> {
                 width,
                 crate::app::settings(Event::Marketplace(theme_marketplace::Event::CancelReview)),
             ));
+        }
+        if let Some(username) = self.username_dialog() {
+            layers.push(username);
         }
         if layers.len() == 1 {
             return layers.pop().expect("one layer");

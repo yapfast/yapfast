@@ -26,7 +26,7 @@ mod accessibility;
 pub(super) use accessibility::choose_reduced_motion;
 pub use accessibility::system_motion;
 mod account;
-pub(super) use account::BLOCKED_STEP;
+pub(super) use account::{BLOCKED_STEP, USERNAME_FIELD};
 mod advanced;
 mod discord;
 mod games;
@@ -120,7 +120,8 @@ pub enum Net {
     Proxy(String),
 }
 
-/// Draft fields for changing the Discord username on My account.
+/// What the "Change your username" dialog holds while open; `submitted`
+/// once Done sent it, so the dialog closes when Discord takes it.
 #[derive(Clone, Debug, Default)]
 pub struct UsernameDraft {
     pub username: String,

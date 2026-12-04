@@ -2535,7 +2535,7 @@ fn discords_bar_in_yapfasts_own_can_be_turned_off() {
 }
 
 #[test]
-fn my_account_opens_inline_username_editor_and_closes_after_save() {
+fn my_account_opens_the_username_dialog_and_closes_it_after_save() {
     let (mut app, _folder) = preview();
     super::change(&mut app, |state| {
         state.preview = false;
@@ -2551,7 +2551,7 @@ fn my_account_opens_inline_username_editor_and_closes_after_save() {
     let _ = app.update(crate::app::settings(Event::Account(
         crate::settings::AccountEvent::EditUsername,
     )));
-    assert!(shows(&app, "CHANGE USERNAME"));
+    assert!(shows(&app, "Change your username"));
     let _ = app.update(crate::app::settings(Event::Account(
         crate::settings::AccountEvent::UsernameInput("alice_2".into()),
     )));
@@ -2568,6 +2568,18 @@ fn my_account_opens_inline_username_editor_and_closes_after_save() {
         state.account_username = Some("alice_2".into());
     });
     let _ = app.sync();
-    assert!(!shows(&app, "CHANGE USERNAME"));
+    assert!(!shows(&app, "Change your username"));
     assert!(shows(&app, "alice_2"));
+
+    // Escape closes the dialog first, then Settings.
+    let _ = app.update(crate::app::settings(Event::Account(
+        crate::settings::AccountEvent::EditUsername,
+    )));
+    assert!(shows(&app, "Change your username"));
+    let _ = app.update(Message::Key(
+        Key::Named(key::Named::Escape),
+        Default::default(),
+    ));
+    assert!(!shows(&app, "Change your username"));
+    assert!(app.win.settings.is_open(), "Settings stays open");
 }
