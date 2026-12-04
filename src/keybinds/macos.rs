@@ -4,12 +4,13 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-use super::{Matcher, Reach, Report, Sink, Status, Watched};
+use super::{MOUSE_4, MOUSE_5, Matcher, Reach, Report, Sink, Status, Watched};
 
 unsafe extern "C" {
     fn yapfast_key_tap_new(
-        callback: extern "C" fn(*mut c_void, u32, bool),
+        callback: extern "C" fn(*mut c_void, u32, bool, bool),
         context: *mut c_void,
+        watch_mouse: bool,
     ) -> *mut c_void;
     fn yapfast_key_tap_drop(tap: *mut c_void);
     fn yapfast_request_input_monitoring();
@@ -22,10 +23,15 @@ pub(super) struct Tap {
 
 impl Tap {
     pub(super) fn start(watched: &[Watched], sink: Sink, report: &Report) -> Option<Self> {
-        let state = NonNull::from(Box::leak(Box::new((Matcher::new(watched), sink))));
+        let matcher = Matcher::new(watched);
+        let watch_mouse =
+            matcher.position(MOUSE_4).is_some() || matcher.position(MOUSE_5).is_some();
+        let state = NonNull::from(Box::leak(Box::new((matcher, sink))));
         // SAFETY: the app starts and drops its watcher on the event loop.
         // The callback has exclusive access to the boxed state until removal.
-        let native = NonNull::new(unsafe { yapfast_key_tap_new(key_event, state.cast().as_ptr()) });
+        let native = NonNull::new(unsafe {
+            yapfast_key_tap_new(key_event, state.cast().as_ptr(), watch_mouse)
+        });
         let Some(native) = native else {
             // SAFETY: no tap was installed, so only this code owns the box.
             drop(unsafe { Box::from_raw(state.as_ptr()) });
@@ -59,7 +65,17 @@ impl Drop for Tap {
     }
 }
 
-extern "C" fn key_event(context: *mut c_void, code: u32, down: bool) {
+extern "C" fn key_event(context: *mut c_void, code: u32, down: bool, mouse: bool) {
+    let code = if mouse {
+        // Core Graphics numbers buttons from zero, as AppKit does.
+        match code {
+            3 => MOUSE_4,
+            4 => MOUSE_5,
+            _ => return,
+        }
+    } else {
+        code
+    };
     // SAFETY: AppKit calls on the event loop where the watcher owns the context.
     let (matcher, sink) = unsafe { &mut *context.cast::<(Matcher, Sink)>() };
     let out = &mut |action, down| sink.act(action, down);

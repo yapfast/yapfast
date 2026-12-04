@@ -40,7 +40,7 @@ void yapfast_watch_reduced_motion(void (*changed)(bool)) {
     changed(workspace.accessibilityDisplayShouldReduceMotion);
 }
 
-typedef void (*YapfastKeyCallback)(void* context, uint32_t key, bool down);
+typedef void (*YapfastKeyCallback)(void* context, uint32_t key, bool down, bool mouse);
 
 typedef struct {
     CFMachPortRef port;
@@ -81,23 +81,26 @@ static CGEventRef key_event(CGEventTapProxy proxy, CGEventType type, CGEventRef 
     (void)proxy;
     YapfastKeyTap* tap = context;
     if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
-        tap->callback(tap->context, UINT32_MAX, false);
+        tap->callback(tap->context, UINT32_MAX, false, false);
         CGEventTapEnable(tap->port, true);
+    } else if (type == kCGEventOtherMouseDown || type == kCGEventOtherMouseUp) {
+        uint32_t button = (uint32_t)CGEventGetIntegerValueField(event, kCGMouseEventButtonNumber);
+        tap->callback(tap->context, button, type == kCGEventOtherMouseDown, true);
     } else {
         uint32_t key = (uint32_t)CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode);
         if (type == kCGEventFlagsChanged) {
             CGEventFlags mask = modifier_mask(key);
             if (mask) {
-                tap->callback(tap->context, key, (CGEventGetFlags(event) & mask) != 0);
+                tap->callback(tap->context, key, (CGEventGetFlags(event) & mask) != 0, false);
             }
         } else {
-            tap->callback(tap->context, key, type == kCGEventKeyDown);
+            tap->callback(tap->context, key, type == kCGEventKeyDown, false);
         }
     }
     return event;
 }
 
-void* yapfast_key_tap_new(YapfastKeyCallback callback, void* context) {
+void* yapfast_key_tap_new(YapfastKeyCallback callback, void* context, bool watch_mouse) {
     if (![NSThread isMainThread] || !CGPreflightListenEventAccess()) {
         return NULL;
     }
@@ -109,6 +112,9 @@ void* yapfast_key_tap_new(YapfastKeyCallback callback, void* context) {
     tap->context = context;
     CGEventMask mask =
         CGEventMaskBit(kCGEventKeyDown) | CGEventMaskBit(kCGEventKeyUp) | CGEventMaskBit(kCGEventFlagsChanged);
+    if (watch_mouse) {
+        mask |= CGEventMaskBit(kCGEventOtherMouseDown) | CGEventMaskBit(kCGEventOtherMouseUp);
+    }
     tap->port =
         CGEventTapCreate(kCGSessionEventTap, kCGHeadInsertEventTap, kCGEventTapOptionListenOnly, mask, key_event, tap);
     if (!tap->port) {

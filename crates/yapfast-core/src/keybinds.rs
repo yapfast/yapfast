@@ -11,11 +11,11 @@ use serde::{Deserialize, Serialize};
 /// The most keys one keybind holds together.
 pub const MOST_KEYS: usize = 4;
 
-/// Mouse buttons share the saved scan-code field, tagged above Windows' 16-bit
+/// Mouse buttons share the saved scan-code field, tagged above the native
 /// scan codes so keyboard bindings keep their meaning.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub const MOUSE_4: u32 = 0xFFFF_0004;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub const MOUSE_5: u32 = 0xFFFF_0005;
 
 /// Ctrl, Shift, Alt and Super: each side's scan code, as winit gives them,

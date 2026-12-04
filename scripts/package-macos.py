@@ -4,12 +4,31 @@ import json
 import os
 import plistlib
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 from release_package import ROOT, dependency_notices
+
+
+def write_bundle_icon(staging, destination):
+    """Reuse the PNG rendition embedded in the shared application icon."""
+    icon = (ROOT / "assets/icons/app/yapfast.ico").read_bytes()
+    count = struct.unpack_from("<H", icon, 4)[0]
+    for index in range(count):
+        entry = 6 + 16 * index
+        size, offset = struct.unpack_from("<II", icon, entry + 8)
+        png = icon[offset : offset + size]
+        if icon[entry : entry + 2] == b"\x00\x00" and png.startswith(b"\x89PNG\r\n\x1a\n"):
+            source = staging / "Yapfast.png"
+            source.write_bytes(png)
+            subprocess.run(
+                ["sips", "-s", "format", "icns", source, "--out", destination], check=True
+            )
+            return
+    raise RuntimeError("The application ICO is missing its 256 × 256 PNG")
 
 
 def main(target, test_build=False):
@@ -98,6 +117,7 @@ def main(target, test_build=False):
             info = plistlib.load(plist)
         info["CFBundleShortVersionString"] = info["CFBundleVersion"] = version.split("-", 1)[0]
         info["LSMinimumSystemVersion"] = os.environ["MACOSX_DEPLOYMENT_TARGET"]
+        write_bundle_icon(staging, resources / info["CFBundleIconFile"])
         with (contents / "Info.plist").open("wb") as plist:
             plistlib.dump(info, plist)
         subprocess.run(["codesign", "--force", "--sign", "-", app], check=True)

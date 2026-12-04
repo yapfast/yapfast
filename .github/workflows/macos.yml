@@ -6,6 +6,7 @@ on:
       - ".github/workflows/macos.yml"
       - ".github/workflows/nightly.yml"
       - "packaging/macos/**"
+      - "assets/icons/app/yapfast.ico"
       - "**/*macos*"
       - "build.rs"
       - "Cargo.toml"

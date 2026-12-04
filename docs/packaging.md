@@ -109,6 +109,8 @@ On a [macOS development machine](building.md#macos), run
 native Rust target and writes `Yapfast-VERSION-macos-ARCH.zip` under
 `target/dist/macos`. Each ZIP contains an ad-hoc-signed `Yapfast.app`
 for macOS 15 or newer, with the license and third-party notices inside.
+The bundle includes the standard Yapfast icon for Finder, converted from the
+shared application artwork.
 The packager verifies the Mach-O architecture, checks that the binary links
 only to system libraries, verifies the signature and runs the app's smoke test.
 

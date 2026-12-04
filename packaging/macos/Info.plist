@@ -10,8 +10,22 @@
     <string>yapfast</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
+    <key>CFBundleIconFile</key>
+    <string>Yapfast.icns</string>
     <key>CFBundleURLTypes</key>
     <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>io.github.yapfast.Yapfast.links</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Owner</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>yapfast</string>
+            </array>
+        </dict>
         <dict>
             <key>CFBundleURLName</key>
             <string>io.github.yapfast.Yapfast.discord</string>

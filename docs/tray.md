@@ -104,8 +104,9 @@ registry and starts no process.
   `x-scheme-handler/yapfast`. gio and xdg-open follow a default to an entry
   that doesn't declare the scheme, so the claim works, and without a Discord
   app installed the desktop doesn't fall back to Yapfast for Discord's links.
-- **macOS**: the packaged `Yapfast.app` declares `discord:` to Launch
-  Services. The switch requests a change to the default handler, which
+- **macOS**: the packaged `Yapfast.app` registers `yapfast:` and declares
+  `discord:` as an alternative handler with Launch Services. The switch
+  requests a change to the default `discord:` handler, which
   macOS may ask you to confirm. Turning it off restores the previous app if
   it is still installed, or selects another installed handler if available.
   URLs handed to Yapfast by macOS open through the same route as command-line
