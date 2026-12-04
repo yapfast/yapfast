@@ -154,7 +154,9 @@ pub fn browse_key(
             act(app, MenuAct::MarkUnread)
         }
         // Copying leaves the keys where they are.
-        (_, "c") if !message.body.is_empty() => Some(iced::clipboard::write(message.body.clone())),
+        (_, "c") if !message.body.is_empty() => {
+            Some(crate::desktop::copy_text(message.body.clone()))
+        }
         (_, "l") if !modifiers.command() && !modifiers.alt() => {
             let (link, _) = app.client.state().message_link(&item)?;
             Some(iced::clipboard::write(link))

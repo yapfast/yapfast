@@ -6,6 +6,27 @@
 
 use std::borrow::Cow;
 
+/// Publishes a standard Wayland clipboard selection and serves paste
+/// requests in the background until another selection replaces it.
+#[cfg(target_os = "linux")]
+pub fn wayland_text(text: String) -> Result<(), String> {
+    use wl_clipboard_rs::copy::{MimeType, Options, Source};
+
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        return Err(text);
+    }
+
+    // Keep the original for Iced if the compositor doesn't offer data control.
+    let source = Source::Bytes(text.as_bytes().into());
+    match Options::new().copy(source, MimeType::Text) {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            tracing::debug!(%error, "could not copy text through Wayland data control");
+            Err(text)
+        }
+    }
+}
+
 /// Puts `file`, a picture as it was downloaded, on the clipboard.
 pub fn picture(file: Vec<u8>) {
     let copying = std::thread::Builder::new()
