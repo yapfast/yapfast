@@ -1505,8 +1505,10 @@ fn folding<'a>(
     Fold::new(body, more, !whole, (line * 15.0, line * 12.0, 3.0)).into()
 }
 
-/// An invite card's height, for a row worked out before it's built.
+/// An invite card's height, for a row worked out before it's built, and
+/// its width, Discord's, in a timeline wide enough.
 pub const INVITE_CARD: f32 = 100.0;
+const INVITE_WIDTH: f32 = 432.0;
 
 /// The card of a Discord invite linked in a message, as Discord's client
 /// shows it under the message: Resolving Invite while it's looked up, the
@@ -1663,7 +1665,8 @@ fn invite_card<'a>(
         .spacing(10),
     )
     .padding(14)
-    .width(432.0)
+    .width(Length::Fill)
+    .max_width(INVITE_WIDTH)
     .style(move |_| container::Style {
         background: Some(theme.panel.into()),
         border: iced::Border {
