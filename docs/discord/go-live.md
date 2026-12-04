@@ -166,8 +166,8 @@ resends wait their turn (`rtp::Resends`) and go out eight at once, then a batch
 a turn of the loop at 2.5 times the target: a NACK names up to 128 packets
 because a burst just left a queue full, and answering it as one burst fills it
 again. A request repeated while its answer is still on its way, half the
-lowest round trip and no more than 100 ms (short of the 300 ms a viewer holds a
-gap for), is the same lost packet, not another, and isn't answered twice. The
+lowest round trip and no more than 100 ms (no longer than a viewer waits to ask
+again), is the same lost packet, not another, and isn't answered twice. The
 camera in a call still resends at once. An RTCP sender report goes out every
 second.
 
@@ -369,13 +369,19 @@ packets back in order (`rtp::Reorder`) and together into frames
 H265 single units, aggregation and fragmentation units, as Annex B; AV1's
 OBU elements as OBUs, the last without its size, as DAVE's decryptor needs
 it and dav1d takes it). As
-Discord's client does, it asks for a missing packet again at once with a
-generic NACK, again every 80 ms up to three times, and takes the resend from
-the streamer's RTX SSRC (RFC 4588); padding there, which probes the path, is
-dropped. Packets after a gap wait for it at most 300 ms. A frame still missing
-a packet is dropped, and so is everything after it until the next keyframe. So
-are frames while none has come yet, and after one the decoder was too far
-behind to take. The connection asks for a keyframe with a picture loss
+libwebrtc's `NackRequester` in Discord's native clients does, it asks for a
+missing packet at once with a generic NACK, then again every 100 ms (its
+default round trip, a viewer's own being unknown) up to ten times, and takes
+the resend from the streamer's RTX SSRC (RFC 4588); padding there, which
+probes the path, is dropped. Packets after a gap wait for it at most 1.1 s,
+the last ask and a round trip for its answer, and at most 2048 of them, as
+libwebrtc's packet buffer holds. A frame still missing a packet is dropped,
+and so is everything after it until the next keyframe. So are frames while
+none has come yet, and after one the decoder was too far behind to take: up
+to 144 whole frames wait for the decoder, since a repaired gap hands on every
+frame held behind it at once (66 at 60 fps).
+`stream_connection::loss_tests` streams through a fake server that drops
+packets in bursts and delays them, and checks the frames the viewer gets. The connection asks for a keyframe with a picture loss
 indication, at most every 500 ms. It sends a receiver report every second
 (packets lost, the highest received, and the streamer's last sender report
 echoed). A packet that comes after the frames went on without it, or a second
