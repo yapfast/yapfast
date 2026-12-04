@@ -65,7 +65,8 @@ struct Category {
 }
 
 /// Every category with the emoji Twemoji draws as one picture, in Unicode's
-/// order, up to Unicode 15.0; worked out once, the first time a picker
+/// order, up to Unicode 15.0, Symbols closing with the lone letters from Z to
+/// A as Discord's client lists them; worked out once, the first time a picker
 /// opens.
 fn catalog(system: &mut cosmic_text::FontSystem) -> &'static [Category] {
     static CATALOG: OnceLock<Vec<Category>> = OnceLock::new();
@@ -87,6 +88,7 @@ fn catalog(system: &mut cosmic_text::FontSystem) -> &'static [Category] {
                 emoji.extend(
                     names::regional_indicators()
                         .iter()
+                        .rev()
                         .map(|&(_, glyph)| glyph)
                         .filter(|glyph| paint::has_emoji(system, glyph)),
                 );
@@ -124,6 +126,15 @@ fn standalone_regional_indicators_are_drawn() {
     for &(name, glyph) in names::regional_indicators() {
         assert!(drawn(glyph), "{name}");
     }
+    let symbols = shared_catalog()
+        .iter()
+        .find(|category| category.name == "Symbols")
+        .expect("Symbols");
+    assert_eq!(
+        symbols.emoji[symbols.emoji.len() - 26..].first(),
+        Some(&"🇿")
+    );
+    assert_eq!(symbols.emoji.last(), Some(&"🇦"), "Z to A, as on Discord");
 }
 
 /// An emoji the grid shows.
