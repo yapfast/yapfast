@@ -1617,6 +1617,32 @@ fn a_member_grid_left_far_down_shows_a_shorter_one_whole() {
 }
 
 #[test]
+fn a_member_card_opens_beside_their_row_in_a_shorter_list_left_far_down() {
+    let (mut app, _folder) = super::preview();
+    crowd(&mut app, 150);
+    app.roster.scroll = crate::sync::Scroll {
+        offset: 4000.0,
+        height: 600.0,
+    };
+    keep_members(&mut app, 4);
+    let id = app
+        .roster
+        .lines
+        .iter()
+        .find_map(|line| match line {
+            crate::looks::MemberLine::Member(look) => Some(look.id.clone()),
+            _ => None,
+        })
+        .expect("a member");
+    let _ = crate::members::open_member(&mut app, &id);
+    let left_down = app.profiles.card.as_ref().expect("the card").at;
+    // The list that fits sits at its top, whatever offset it last reported.
+    app.roster.scroll.offset = 0.0;
+    let _ = crate::members::open_member(&mut app, &id);
+    assert_eq!(app.profiles.card.as_ref().expect("the card").at, left_down);
+}
+
+#[test]
 fn a_collapsed_strip_that_fits_shows_every_face_however_it_was_left() {
     let (mut app, _folder) = super::themed(
         serde_json::json!({ "layout": { "members": "collapsed" } }),

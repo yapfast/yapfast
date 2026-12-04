@@ -320,6 +320,17 @@ fn grid_line_in_view(at: f32, height: f32, scroll: &crate::sync::Scroll) -> bool
     at + height >= scroll.offset - MARGIN && at <= scroll.offset + scroll.height + MARGIN
 }
 
+/// As Slint: a theme's art after the last row when it reserves no room of
+/// its own, its own height and 8 px more, scrolling with the list.
+fn foot_height(themed: Option<&yapfast_core::themes::lists::MemberRows>) -> f32 {
+    themed
+        .filter(|rows| rows.reserve <= 0.0)
+        .and_then(|rows| rows.foot.as_ref())
+        .map_or(0.0, |foot| {
+            foot.size.map_or(48.0, |(_, height)| height) + 8.0
+        })
+}
+
 /// The strip's face pitch and the room over its first face.
 const STRIP_PITCH: f32 = 46.0;
 const STRIP_TOP: f32 = 8.0;
@@ -901,11 +912,8 @@ pub fn open_member(app: &mut App, id: &str) -> Task<Message> {
     else {
         return Task::none();
     };
-    let tops = Tops::of(
-        &app.theme,
-        app.themes.member_rows(&app.theme.id),
-        &app.roster.lines,
-    );
+    let themed_rows = app.themes.member_rows(&app.theme.id);
+    let tops = Tops::of(&app.theme, themed_rows, &app.roster.lines);
     let package = app.themes.package_layout(&app.theme.id);
     let grid = package.and_then(|layout| layout.members_style)
         == Some(yapfast_core::themes::layout::MembersStyle::Grid);
@@ -914,7 +922,14 @@ pub fn open_member(app: &mut App, id: &str) -> Task<Message> {
         // A grid's tiles sit in rows of their own: the tile pressed.
         app.pressed_spot(tile).y
     } else {
-        header::HEIGHT + 1.0 + activity_height(app) + tops.top(index) - app.roster.scroll.offset
+        // The list's offset held to its length, as the scrollable holds it
+        // for a shorter list without reporting it.
+        let total = tops.end()
+            + 10.0
+            + themed_rows.map_or(0.0, |rows| rows.reserve)
+            + foot_height(themed_rows);
+        let offset = app.roster.scroll.within(total).offset;
+        header::HEIGHT + 1.0 + activity_height(app) + tops.top(index) - offset
     };
     // Beside the list where it's laid out, as Slint's: a theme's right
     // rail and its panes' gap move it too.
@@ -1215,14 +1230,7 @@ impl<'a> View<'a> {
         // As the scrollable holds its offset to a shorter list (another
         // conversation's), before it reports it.
         let (first, last) = tops.in_view(&self.s.scroll.within(total));
-        // As Slint: a theme's art after the last row, its own height and
-        // 8 px more, scrolling with the list.
-        let foot_height = themed_rows
-            .filter(|rows| rows.reserve <= 0.0)
-            .and_then(|rows| rows.foot.as_ref())
-            .map_or(0.0, |foot| {
-                foot.size.map_or(48.0, |(_, height)| height) + 8.0
-            });
+        let foot_height = foot_height(themed_rows);
         let motion = self.active_motion();
         // Leaving rows hold their places while they fade, each a member's
         // pitch, and the lines under them stay that much lower.
@@ -1776,14 +1784,7 @@ impl<'a> View<'a> {
                 .sum::<f32>()
             + 10.0
             + reserve;
-        // As Slint: a theme's art after the last row when it reserves no
-        // room of its own.
-        let foot_height = themed
-            .filter(|rows| rows.reserve <= 0.0)
-            .and_then(|rows| rows.foot.as_ref())
-            .map_or(0.0, |foot| {
-                foot.size.map_or(48.0, |(_, height)| height) + 8.0
-            });
+        let foot_height = foot_height(themed);
         let total = total + foot_height;
         let viewport = self.s.scroll.within(total);
         let mut rows = Rows::new(total);
