@@ -2571,6 +2571,70 @@ impl Discord {
         self.api.send_guild_pincode(guild).await
     }
 
+    pub async fn guild_webhooks(&self, guild: &str) -> Result<Vec<server_settings::Webhook>> {
+        let value = self.api.guild_webhooks(guild).await?;
+        Ok(server_settings::parse_webhooks(&value))
+    }
+
+    pub async fn create_webhook(
+        &self,
+        channel: &str,
+        name: &str,
+    ) -> Result<server_settings::Webhook> {
+        let value = self.api.create_webhook(channel, name).await?;
+        server_settings::parse_webhook(&value)
+            .ok_or_else(|| anyhow!("Discord returned a webhook without an id"))
+    }
+
+    pub async fn delete_webhook(&self, webhook: &str) -> Result<()> {
+        self.api.delete_webhook(webhook).await
+    }
+
+    pub async fn guild_integrations(
+        &self,
+        guild: &str,
+    ) -> Result<Vec<server_settings::Integration>> {
+        let value = self.api.guild_integrations(guild).await?;
+        Ok(server_settings::parse_integrations(&value))
+    }
+
+    pub async fn guild_templates(
+        &self,
+        guild: &str,
+    ) -> Result<Vec<server_settings::GuildTemplate>> {
+        let value = self.api.guild_templates(guild).await?;
+        Ok(server_settings::parse_templates(&value))
+    }
+
+    pub async fn create_guild_template(
+        &self,
+        guild: &str,
+        name: &str,
+        description: &str,
+    ) -> Result<server_settings::GuildTemplate> {
+        let body = serde_json::json!({
+            "name": name,
+            "description": (!description.is_empty()).then_some(description),
+        });
+        let value = self.api.create_guild_template(guild, &body).await?;
+        server_settings::parse_template(&value)
+            .ok_or_else(|| anyhow!("Discord returned a template without a code"))
+    }
+
+    pub async fn sync_guild_template(
+        &self,
+        guild: &str,
+        code: &str,
+    ) -> Result<server_settings::GuildTemplate> {
+        let value = self.api.sync_guild_template(guild, code).await?;
+        server_settings::parse_template(&value)
+            .ok_or_else(|| anyhow!("Discord returned a template without a code"))
+    }
+
+    pub async fn delete_guild_template(&self, guild: &str, code: &str) -> Result<()> {
+        self.api.delete_guild_template(guild, code).await
+    }
+
     /// What Roles shows: the server's roles in full and how many members
     /// hold each.
     pub async fn roles_page(&self, guild: &str) -> Result<server_settings::Roles> {
