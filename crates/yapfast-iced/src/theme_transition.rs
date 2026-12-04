@@ -155,6 +155,7 @@ fn timeline_copy(timeline: &Timeline) -> Timeline {
         marks_for: timeline.marks_for.clone(),
         edge_changed: false,
         from_end: timeline.from_end,
+        moves: Default::default(),
         height: timeline.height,
         width: timeline.width,
         at_end: timeline.at_end,
