@@ -279,6 +279,35 @@ fn join_a_server_shows_the_invites_server_and_a_link_opens_it() {
     ] {
         assert!(shows(&app, words), "{words}");
     }
+    let _ = app.update(Message::ServerDialog(
+        crate::server_dialogs::Event::JoinLink("other".into()),
+    ));
+    assert!(!shows(&app, "Builders"));
+    interact(&mut app, |ui| {
+        ui.click("Find Invite").expect("look up the edited invite");
+    });
+    let join = app.client.state().join.as_ref().expect("open");
+    assert_eq!(join.code.as_deref(), Some("other"));
+    assert!(!join.joining);
+
+    change(&mut app, |state| {
+        state.join = Some(JoinDialog {
+            code: Some("abc".into()),
+            preview: Some(InvitePreview {
+                code: "abc".into(),
+                server: "discord:20".into(),
+                name: "Builders".into(),
+                icon: None,
+                room: "discord:20:21".into(),
+                channel: "general".into(),
+                channel_type: 0,
+                voice: false,
+                members: Some(42),
+                online: Some(7),
+            }),
+            ..Default::default()
+        });
+    });
     interact(&mut app, |ui| {
         ui.click("Join in Browser").expect("Join in Browser");
     });

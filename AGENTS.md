@@ -1,5 +1,15 @@
 # Yapfast
 
+- Search upstream PRs before starting. Follow [Before you start](CONTRIBUTING.md#before-you-start)
+  and [Scope and review](CONTRIBUTING.md#scope-and-review) for branch names,
+  focused diffs, and Conventional Commits.
+- Follow the [Rust design principles](docs/code-style.md#rust-design-principles).
+- For [dependency changes](CONTRIBUTING.md#dependency-changes), run
+  `cargo audit` and `cargo machete` as that section gives them.
+- Review the final diff. In the PR, link the GitHub or Discord issue, report
+  checks and gaps, and attach before/after UI evidence or reproducible
+  optimization measurements when applicable. See [Pull requests](CONTRIBUTING.md#pull-requests).
+
 - On Windows, build, run and test natively with Cargo, with the `fast`
   profile: `cargo build --locked --profile fast`. Use Developer PowerShell
   for VS with Visual Studio C++ Build Tools, a Windows SDK, LLVM/Clang
