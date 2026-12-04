@@ -170,10 +170,9 @@ The call's views and what they do are in `call/`.
   it away from the window's, where the pointer takes the shape that
   resizes, makes it larger or smaller, its 16:9 shape kept, as Discord's
   picture in picture: the width follows the pointer across only, 320 px
-  at first, between 200 and 960 px (20 past while dragged) and within the
-  window's room, and settles on the nearest 40 px when let go. The grip
-  takes its press before the stop button under it (the picture sat top
-  left). The width is kept in `layout.json` (`corner_width`), narrowed
+  at first, from 200 px up to the window's room (where Discord's stops at
+  960 px), and settles on the nearest 40 px when let go. The grip takes
+  its press before the stop button under it (the picture sat top left). The width is kept in `layout.json` (`corner_width`), narrowed
   while the window has less room, and its frames are made at it.
 - Sounds play as the core says (joining, leaving, muting, someone
   streaming), and a DM's call rings while it's incoming. Push to talk's
