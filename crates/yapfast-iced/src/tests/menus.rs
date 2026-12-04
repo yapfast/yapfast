@@ -126,6 +126,7 @@ fn a_servers_menu_shows_and_changes_its_notifications() {
             "Mark as read",
             "Mute server",
             "Notification settings",
+            "Privacy settings",
             "Hide muted channels",
             "Edit server profile",
             "Leave server",
@@ -134,7 +135,7 @@ fn a_servers_menu_shows_and_changes_its_notifications() {
     );
     let shown = rows(&app);
     assert_eq!(shown[2].1, "Only @mentions", "the server's default");
-    assert_eq!(shown[3].2, Check::Box(true));
+    assert_eq!(shown[4].2, Check::Box(true));
     assert_eq!(submenu(&app, "Mute server").len(), MUTE_TIMES.len());
     assert_eq!(
         submenu(&app, "Notification settings"),
@@ -176,8 +177,8 @@ fn a_servers_menu_shows_and_changes_its_notifications() {
         submenu(&app, "Notification settings")[4].1,
         Check::Box(false)
     );
-    let _ = app.update(Message::Menu(crate::menus::Event::Choose(3)));
-    assert_eq!(rows(&app)[3].2, Check::Box(false));
+    let _ = app.update(Message::Menu(crate::menus::Event::Choose(4)));
+    assert_eq!(rows(&app)[4].2, Check::Box(false));
     let _ = app.update(Message::Menu(crate::menus::Event::Choose(2)));
     let _ = app.update(Message::Menu(crate::menus::Event::SubChoose(2)));
     assert!(app.win.menu.is_none());
@@ -200,6 +201,7 @@ fn a_servers_menu_shows_and_changes_its_notifications() {
         [
             "Server Boost",
             "Notification settings",
+            "Privacy settings",
             "Edit server profile",
             "Hide muted channels",
             "Leave server"
@@ -261,11 +263,8 @@ fn the_bell_and_a_channels_menu_offer_the_same_notification_choices() {
     assert_eq!(rows(&app)[2].1, "Only @mentions");
 }
 
-/// A theme whose menus have art lays it and a ground under the rows:
-/// a submenu still opens level with its row.
-#[test]
-fn a_submenu_opens_beside_its_row_in_a_menu_with_art() {
-    let (mut app, folder) = discord_server(0, |_, _| {});
+/// Installs and chooses a theme whose menus have art.
+fn papery_menus(app: &mut App, folder: &std::path::Path) {
     let fetched = yapfast_core::themes::install::Fetched::new(
         "https://github.com/ada/papery".into(),
         String::new(),
@@ -281,11 +280,19 @@ fn a_submenu_opens_beside_its_row_in_a_menu_with_art() {
         },
     )
     .expect("a package");
-    yapfast_core::themes::install::Themes::open(folder.path())
+    yapfast_core::themes::install::Themes::open(folder)
         .install(&fetched)
         .expect("installed");
-    app.themes.refresh(folder.path(), &app.layout);
+    app.themes.refresh(folder, &app.layout);
     assert!(app.choose_theme("installed:dev.example.papery"));
+}
+
+/// A theme whose menus have art lays it and a ground under the rows:
+/// a submenu still opens level with its row.
+#[test]
+fn a_submenu_opens_beside_its_row_in_a_menu_with_art() {
+    let (mut app, folder) = discord_server(0, |_, _| {});
+    papery_menus(&mut app, folder.path());
     let surface = yapfast_core::themes::package::art::ArtSurface::Menu;
     assert_eq!(
         crate::theme_art::surface_content_index(app.ctx(), surface),
@@ -368,6 +375,91 @@ fn a_submenu_opens_beside_its_row_and_follows_the_keys() {
     let menu = app.win.menu.as_ref().expect("open");
     assert_eq!((menu.sub, menu.lit), (None, Some(1)));
     key(&mut app, key::Named::ArrowRight);
+    key(&mut app, key::Named::Enter);
+    assert!(app.win.menu.is_none());
+    assert_eq!(
+        changes(&mut app),
+        [(SERVER.into(), NotificationChange::Mute(Muting::Minutes(15)))]
+    );
+}
+
+#[test]
+fn a_submenu_folds_down_under_its_row_when_chosen() {
+    let (mut app, _folder) = discord_server(0, |_, _| {});
+    // Chosen in Appearance: submenus fold down inside the menu.
+    app.layout.submenus_beside = Some(false);
+    // Snapping, so its rows are in place at once.
+    app.layout.submenus_slide = Some(false);
+    let _ = crate::place_menus::open_place_menu(&mut app, SERVER, Point::new(100.0, 100.0), false);
+    // The pointer alone opens nothing; a click opens the list under its
+    // row, inside the menu, stood in from its edge.
+    let _ = app.update(Message::Menu(crate::menus::Event::Light(2)));
+    assert_eq!(app.win.menu.as_ref().and_then(|menu| menu.sub), None);
+    let _ = app.update(Message::Menu(crate::menus::Event::Choose(2)));
+    assert_eq!(app.win.menu.as_ref().and_then(|menu| menu.sub), Some(2));
+    let row = bounds(&app, "Notification settings");
+    let first = bounds(&app, "All messages");
+    assert!(
+        first.y > row.y + row.height / 2.0,
+        "under it: {first:?} {row:?}"
+    );
+    assert!(
+        first.x > row.x && first.x < row.x + row.width,
+        "inside: {first:?} {row:?}"
+    );
+    // The rows after it move down to make room.
+    let after = bounds(&app, "Hide muted channels");
+    assert!(after.y > bounds(&app, "Suppress all role @mentions").y);
+    // Mute server's, clicked, opens in its place: one at a time, and the
+    // click no longer mutes.
+    let _ = app.update(Message::Menu(crate::menus::Event::Choose(1)));
+    let menu = app.win.menu.as_ref().expect("open");
+    assert_eq!((menu.sub, menu.closing), (Some(1), Some(2)));
+    assert!(changes(&mut app).is_empty());
+    // Clicked again, it folds up.
+    let _ = app.update(Message::Menu(crate::menus::Event::Choose(1)));
+    assert_eq!(app.win.menu.as_ref().and_then(|menu| menu.sub), None);
+
+    // A level applies and the menu stays, ticked in place and said on its
+    // row.
+    let _ = app.update(Message::Menu(crate::menus::Event::Choose(2)));
+    let _ = app.update(Message::Menu(crate::menus::Event::SubChoose(2)));
+    assert!(app.win.menu.is_some());
+    assert_eq!(submenu(&app, "Notification settings")[2].1, Check::Current);
+    assert_eq!(submenu(&app, "Notification settings")[1].1, Check::None);
+    assert_eq!(rows(&app)[2].1, "Nothing");
+    assert_eq!(
+        changes(&mut app),
+        [(
+            SERVER.into(),
+            NotificationChange::Level(Some(NotifyLevel::Nothing))
+        )]
+    );
+
+    // The keys: Right opens the lit row's list, Down goes into it and on
+    // past its end, Up comes back up into it, Left folds it.
+    let _ = crate::place_menus::open_place_menu(&mut app, SERVER, Point::new(100.0, 100.0), false);
+    key(&mut app, key::Named::ArrowDown);
+    key(&mut app, key::Named::ArrowDown);
+    key(&mut app, key::Named::ArrowRight);
+    let menu = app.win.menu.as_ref().expect("open");
+    assert_eq!((menu.sub, menu.lit, menu.sub_lit), (Some(1), Some(1), None));
+    key(&mut app, key::Named::ArrowDown);
+    assert_eq!(app.win.menu.as_ref().and_then(|menu| menu.sub_lit), Some(0));
+    key(&mut app, key::Named::ArrowUp);
+    let menu = app.win.menu.as_ref().expect("open");
+    assert_eq!((menu.lit, menu.sub_lit), (Some(1), None));
+    key(&mut app, key::Named::ArrowLeft);
+    assert_eq!(app.win.menu.as_ref().and_then(|menu| menu.sub), None);
+    // Escape folds an open list first, then closes the menu.
+    key(&mut app, key::Named::Enter);
+    key(&mut app, key::Named::ArrowDown);
+    key(&mut app, key::Named::Escape);
+    let menu = app.win.menu.as_ref().expect("still open");
+    assert_eq!(menu.sub, None);
+    // Enter on a time mutes for it and closes the menu.
+    key(&mut app, key::Named::Enter);
+    key(&mut app, key::Named::ArrowDown);
     key(&mut app, key::Named::Enter);
     assert!(app.win.menu.is_none());
     assert_eq!(
@@ -913,6 +1005,45 @@ fn every_row_of_a_persons_and_a_places_menu_has_its_icon() {
         let _ = crate::place_menus::open_place_menu(&mut app, place, at, header);
         assert_eq!(iconless(&app), [""; 0], "{place}'s, {header}");
     }
+}
+
+/// Folded down in a menu with art, a server's own choices still open
+/// level with its row in the folder's Servers list.
+#[test]
+fn a_folded_lists_own_choices_open_level_with_their_row_in_a_menu_with_art() {
+    const FOLDER: &str = "discord-folder:7";
+    let (mut app, folder) = discord_server(0, |_, _| {});
+    app.layout.submenus_beside = Some(false);
+    app.layout.submenus_slide = Some(false);
+    papery_menus(&mut app, folder.path());
+    super::change(&mut app, |state| {
+        for server in &mut state.servers {
+            std::sync::Arc::make_mut(server).folder = Some(yapfast_core::chat::ServerFolder {
+                id: FOLDER.into(),
+                name: None,
+                color: None,
+            });
+        }
+    });
+    let _ = crate::place_menus::open_place_menu(&mut app, FOLDER, Point::new(100.0, 100.0), false);
+    let _ = app.update(Message::Menu(crate::menus::Event::Choose(3)));
+    let _ = app.update(Message::Menu(crate::menus::Event::SideOpen(0)));
+    let first = app
+        .win
+        .menu
+        .as_ref()
+        .and_then(|menu| menu.side.as_ref())
+        .expect("its own choices")
+        .1[0]
+        .label
+        .to_string();
+    let row = bounds(&app, "Test");
+    let choice = bounds(&app, &first);
+    assert!(choice.x > row.x + row.width, "to the right of the menu");
+    assert!(
+        (choice.y - row.y).abs() < 2.0,
+        "level with its row: {choice:?} {row:?}"
+    );
 }
 
 #[test]

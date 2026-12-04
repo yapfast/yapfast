@@ -30,6 +30,14 @@ permission:
   and each role's name, colour, icon, permissions and members.
 - [Invites](#invites), with Manage Server, under People: the server's
   invites, and pausing invites and DMs.
+- Integrations, with Manage Webhooks or Manage Server, under Apps: with
+  Manage Webhooks, the server's webhooks (`GET /guilds/{id}/webhooks`),
+  making one in a text channel (`POST /channels/{id}/webhooks`, named
+  "Spidey Bot" or "Captain Hook" when no name is typed, as Discord's client
+  names it), copying its URL, and deleting it (`DELETE /webhooks/{id}`)
+  after Discord's question; with Manage Server, the bots and apps in the
+  server (`GET /guilds/{id}/integrations`). Each list is asked for only
+  with its permission, as Discord's client does.
 - [Safety Setup](#safety-setup), with Manage Server, under Moderation: the
   verification level, whether moderators need two-factor authentication,
   and the sensitive content filter.
@@ -37,20 +45,26 @@ permission:
   what in the server.
 - [Bans](#bans), with Ban Members or View Audit Log, under Moderation: the
   server's bans, and revoking one, which takes Ban Members.
-- [Delete Server](#delete-server-and-transfer-ownership), last, in red
-  after a line, for the owner: deleting the server.
+- Server Template, with Manage Server, after a line with no heading: the
+  server's template (`GET /guilds/{id}/templates`), generating one from a
+  title of 2 to 100 characters and a description of up to 120 (`POST`),
+  syncing it while it is behind the server (`PUT
+  /guilds/{id}/templates/{code}`), copying its `https://discord.new/{code}`
+  link, and deleting it (`DELETE`) after Discord's question.
+- [Delete Server](#delete-server-and-transfer-ownership), last, in red,
+  for the owner: deleting the server.
 
 A heading with no page under it doesn't show, so someone who may only
 manage roles sees People alone.
 
-Discord's other pages, from Server Tag to Templates, are left out on
-purpose; the plan is kept outside the repository.
+Discord's other pages, such as Server Tag, AutoMod and Welcome Screen, are
+left out on purpose; the plan is kept outside the repository.
 
 Only the open page's settings are held, from when it opens to when it
 closes: opening a page asks Discord for it, and leaving it drops it. Each
-page but Members, Invites, Safety Setup, Audit Log and Bans, which act at
-once as Discord's do, edits a draft against what Discord sent. Once the draft differs,
-Discord's bar shows over the bottom of the page, "Careful — you have
+page but Members, Invites, Integrations, Safety Setup, Audit Log, Bans and
+Server Template, which act at once as Discord's do, edits a draft against
+what Discord sent. Once the draft differs, Discord's bar shows over the bottom of the page, "Careful — you have
 unsaved changes!", with Reset and Save Changes; until one is chosen,
 choosing another page, Escape and the close button shake the bar red
 instead, as Discord's does. Save Changes sends only what changed, and
@@ -221,6 +235,26 @@ file". Upload sends `POST` as multipart form data with `name`, `tags`,
 Discord's refusal shows in the form, in its words. GUILD_STICKERS_UPDATE
 keeps the open page current, keeping who uploaded each sticker, which it
 doesn't say.
+
+## Soundboard
+
+Soundboard lists the server's soundboard sounds from `GET
+/guilds/{id}/soundboard-sounds` with the slots left for the server's boost
+level (8, 24, 36 and 48 for levels 0 to 3), each sound's emoji, name and
+uploader. Manage Expressions edits or deletes any sound; Create
+Expressions uploads new sounds and edits or deletes its account's own.
+
+Upload Sound and the pencil open a dialog with the sound's name (2 to 32
+characters), volume slider (0% to 100%), optional Unicode emoji and, for new
+sounds, a file picker for MP3 or OGG files up to 512 KB. Upload encodes the
+audio as a data URI and sends `POST /guilds/{id}/soundboard-sounds`, Save sends
+`PATCH /guilds/{id}/soundboard-sounds/{sound}`, and the X asks first, as
+Discord's client does, then sends `DELETE /guilds/{id}/soundboard-sounds/{sound}`,
+stepping up for two-factor authentication if Discord asks.
+
+Unlike Discord's client, it neither plays a sound from its row nor trims or
+re-encodes a file: a clip longer than Discord allows goes up as it is, and
+Discord's refusal shows in the dialog.
 
 ## Members
 

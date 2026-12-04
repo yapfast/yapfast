@@ -127,7 +127,8 @@ takes its place, and it takes the call's clock's. A busy
 voice channel lists who is in it (the call this
 account is in, in the call's order: this account first; this account in
 the call from another client dimmed until pointed at, without its marks,
-its tooltip "Connected on another client") and how long the
+its tooltip "Connected on another client"; anyone else's, made only under the
+pointer, "In voice for 12m" when Yapfast saw them join) and how long the
 call has gone on, which a timer set for the next whole minute brings up
 to date only while one shows (the same timer as open polls', the
 Activity panel's cards' and Active Now's); under the pointer, a card beside its row names who is there
@@ -259,6 +260,11 @@ through a file beside it renamed over it (`yapfast_core::layout_file`).
 A key that doesn't read loses
 only itself, and a file that isn't a layout is kept aside as
 `layout.json.unread` rather than overwritten.
+
+A link, a mention or any other way into a conversation in another server
+or the DMs shows that conversation at once, as Discord's client goes
+straight to a link's channel: the channel last open there doesn't show
+on the way, so a forum there isn't read.
 
 Browse Channels (`browse_channels.rs`),
 from the top of a Community server's list, takes the conversation's place:

@@ -128,9 +128,10 @@ The call's views and what they do are in `call/`.
 - The dock (`call/dock.rs`) at the sidebar's foot: the connection's state
   and the call's time, the channel line (underlined under the pointer)
   that shows the call, noise suppression's toggle, which turns back on the
-  kind last used, leave; who else is in the call, up to eight rows then
-  "and N more", each a click from their card and a right click from their
-  voice menu (Yapfast's own list, not Discord's; see `docs/discord/voice.md`);
+  kind last used, leave; with Voice & video's switch on (`dock_people`, off
+  by default), who else is in the call, up to eight rows then "and N more",
+  each a click from their card and a right click from their voice menu
+  (Yapfast's own list, not Discord's; see `docs/discord/voice.md`);
   while sharing its state with a stop; the soundboard, camera and Go Live
   buttons; an error with Dismiss.
 - The connection's details (`call/details.rs`): once the call measures
@@ -175,7 +176,10 @@ The call's views and what they do are in `call/`.
   left). The width is kept in `layout.json` (`corner_width`), narrowed
   while the window has less room, and its frames are made at it.
 - Sounds play as the core says (joining, leaving, muting, someone
-  streaming), and a DM's call rings while it's incoming.
+  streaming), and a DM's call rings while it's incoming. Push to talk's
+  sounds are the window's own (`call::push_to_talk`): it hears the key
+  through `yapfast_core::push_to_talk::changes` only during a push-to-talk
+  call.
 - Push to talk and the other keybinds (the root `src/keybinds.rs`,
   started by `keybinds.rs`, which runs with Settings closed): the
   keybinds kept in `layout.json` are watched through the
