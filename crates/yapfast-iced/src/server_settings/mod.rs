@@ -13,11 +13,13 @@
 //! controls are in its module.
 
 mod expressions;
+mod extras;
 mod moderation;
 mod ownership;
 pub(crate) mod people;
 mod profile;
 pub(crate) mod roles;
+mod soundboard;
 
 use std::path::PathBuf;
 
@@ -28,8 +30,8 @@ use iced::{
 use yapfast_core::{
     application::{
         Action, AppState, AuditInput, BanInput, EmojiInput, InviteInput, MemberInput,
-        OwnershipInput, RoleInput, ServerSettings, SettingsChoice, SettingsPage, SettingsText,
-        SettingsToggle, StickerInput,
+        OwnershipInput, RoleInput, ServerExtraInput, ServerSettings, SettingsChoice, SettingsPage,
+        SettingsText, SettingsToggle, SoundInput, StickerInput,
     },
     chat::{ServerPicture, SettingsSection},
 };
@@ -60,6 +62,7 @@ pub enum Drop {
     InviteAge,
     InviteUses,
     PauseHours,
+    WebhookChannel,
 }
 
 /// The settings' own state while they're open.
@@ -111,8 +114,12 @@ pub enum Event {
     Audit(AuditInput),
     Emoji(EmojiInput),
     Sticker(StickerInput),
+    Soundboard(SoundInput),
+    PickSound,
     ExpressionLocal(expressions::Event),
     Ownership(OwnershipInput),
+    Extra(ServerExtraInput),
+    Copy(String),
 }
 
 fn message(event: Event) -> Message {
@@ -187,6 +194,7 @@ impl Screen {
                 urls.extend(expressions::emoji_pictures(page, &self.expressions, height));
             }
             Some(SettingsPage::Stickers(page)) => urls.extend(expressions::sticker_pictures(page)),
+            Some(SettingsPage::Soundboard(page)) => urls.extend(soundboard::pictures(page)),
             _ => {}
         }
         if let Some(ownership) = &core.ownership {
@@ -262,8 +270,15 @@ impl Screen {
             }
             Event::Emoji(input) => Action::Emoji(input),
             Event::Sticker(input) => Action::Stickers(input),
+            Event::Soundboard(input) => Action::Soundboard(input),
+            Event::PickSound => return pick_sound(),
             Event::ExpressionLocal(event) => return self.expressions_local(event, cx),
             Event::Ownership(input) => Action::Ownership(input),
+            Event::Extra(input) => {
+                self.open = None;
+                Action::ServerExtra(input)
+            }
+            Event::Copy(text) => return iced::clipboard::write(text),
         };
         cx.dispatch(action);
         Task::none()
@@ -334,6 +349,15 @@ fn dialog_cancel(core: Option<&ServerSettings>) -> Option<Event> {
         SettingsPage::Stickers(page) if page.draft.is_some() => {
             Some(Event::Sticker(StickerInput::Cancel))
         }
+        SettingsPage::Soundboard(page) if page.confirm.is_some() || page.draft.is_some() => {
+            Some(Event::Soundboard(SoundInput::Cancel))
+        }
+        SettingsPage::Integrations(page) if page.confirm.is_some() => {
+            Some(Event::Extra(ServerExtraInput::Cancel))
+        }
+        SettingsPage::Template(page) if page.confirm => {
+            Some(Event::Extra(ServerExtraInput::Cancel))
+        }
         _ => None,
     }
 }
@@ -376,6 +400,11 @@ impl<'a> View<'a> {
                 SettingsPage::Invites(page) => (self.invites_page(core, page, screen), true),
                 SettingsPage::Emoji(page) => (self.emoji_page(core, page, screen), true),
                 SettingsPage::Stickers(page) => (self.stickers_page(core, page), false),
+                SettingsPage::Soundboard(page) => (self.soundboard_page(core, page), false),
+                SettingsPage::Integrations(page) => {
+                    (self.integrations_page(core, page, screen), false)
+                }
+                SettingsPage::Template(page) => (self.template_page(page), false),
             };
             fill = fills;
             page = page.push(view);
@@ -428,6 +457,10 @@ impl<'a> View<'a> {
             Some(SettingsPage::Invites(page)) => dialogs.extend(self.security_dialog(page, screen)),
             Some(SettingsPage::Emoji(page)) => dialogs.extend(self.emoji_dialog(page)),
             Some(SettingsPage::Stickers(page)) => dialogs.extend(self.sticker_dialog(core, page)),
+            Some(SettingsPage::Soundboard(page)) => dialogs.extend(self.soundboard_dialog(page)),
+            Some(SettingsPage::Integrations(_) | SettingsPage::Template(_)) => {
+                dialogs.extend(self.extras_dialog(core));
+            }
             _ => {}
         }
         if let Some(ownership) = &core.ownership {
@@ -437,8 +470,8 @@ impl<'a> View<'a> {
     }
 
     /// The pages' column: the server's name over the pages this account may
-    /// change, under Discord's Expression, People and Moderation, then
-    /// Delete Server after a line for its owner. A heading with nothing
+    /// change, under Discord's Expression, People, Apps and Moderation,
+    /// then after a line Server Template and, for its owner, Delete Server. A heading with nothing
     /// under it goes, as the server's name does for someone who may only
     /// manage roles.
     fn server_nav(self, core: &'a ServerSettings) -> Vec<Nav<'a, Message>> {
@@ -452,18 +485,27 @@ impl<'a> View<'a> {
             .unwrap_or_default();
         let mut rows = vec![Nav::Heading(name.into())];
         let mut group = "";
+        let mut lined = false;
         for section in app.settings_sections(&core.server) {
             let heading = match section {
-                SettingsSection::Emoji | SettingsSection::Stickers => "EXPRESSION",
+                SettingsSection::Emoji
+                | SettingsSection::Stickers
+                | SettingsSection::Soundboard => "EXPRESSION",
                 SettingsSection::Members | SettingsSection::Roles | SettingsSection::Invites => {
                     "PEOPLE"
                 }
+                SettingsSection::Integrations => "APPS",
                 SettingsSection::Safety | SettingsSection::AuditLog | SettingsSection::Bans => {
                     "MODERATION"
                 }
                 _ => "",
             };
-            if heading != group {
+            if section == SettingsSection::Template {
+                // After a line with no heading, over Delete Server, as
+                // Discord's client has it.
+                rows.push(Nav::Line);
+                lined = true;
+            } else if heading != group {
                 group = heading;
                 rows.push(Nav::Heading(heading.into()));
             }
@@ -477,7 +519,9 @@ impl<'a> View<'a> {
             });
         }
         if app.may_give_up(&core.server) {
-            rows.push(Nav::Line);
+            if !lined {
+                rows.push(Nav::Line);
+            }
             rows.push(Nav::Page {
                 label: "Delete Server".into(),
                 icon: Icon::Trash,
@@ -517,12 +561,33 @@ fn section_look(section: SettingsSection) -> (&'static str, Icon) {
         SettingsSection::Members => ("Members", Icon::Users),
         SettingsSection::Roles => ("Roles", Icon::Shield),
         SettingsSection::Invites => ("Invites", Icon::Chain),
+        SettingsSection::Integrations => ("Integrations", Icon::Settings),
         SettingsSection::Safety => ("Safety Setup", Icon::Lock),
         SettingsSection::AuditLog => ("Audit Log", Icon::History),
         SettingsSection::Bans => ("Bans", Icon::Gavel),
         SettingsSection::Emoji => ("Emoji", Icon::Smile),
         SettingsSection::Stickers => ("Stickers", Icon::StickyNote),
+        SettingsSection::Soundboard => ("Soundboard", Icon::Soundboard),
+        SettingsSection::Template => ("Server Template", Icon::Copy),
     }
+}
+
+/// The system's file dialog for a soundboard sound (MP3 or OGG).
+fn pick_sound() -> Task<Message> {
+    Task::perform(
+        async move {
+            rfd::AsyncFileDialog::new()
+                .set_title("Upload Sound")
+                .add_filter("Audio", &["mp3", "ogg"][..])
+                .pick_file()
+                .await
+                .map(|file| file.path().to_owned())
+        },
+        move |path| match path {
+            Some(path) => message(Event::Soundboard(SoundInput::PickFile(path))),
+            None => Message::Nothing,
+        },
+    )
 }
 
 /// The system's file dialog for one of the server's pictures.

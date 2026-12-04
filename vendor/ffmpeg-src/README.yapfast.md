@@ -29,6 +29,10 @@ configured with clang-cl.
   C files to compile and the assembly to assemble (`sources.txt`,
   `asm.txt`), and configure's defines, include folders, NASM flags and
   system libraries, which `build.rs` uses as configure's makefiles would.
+  `gen/linux-aarch64/` has only the VA-API encoders and the HEVC decoder,
+  configured with `--disable-asm` (so no `config.asm` and no assembly), for
+  Apple silicon's encoder through libva-v4l2-request and other aarch64
+  VA-API drivers.
 - `gen/rename.h`: a `#define` giving each of FFmpeg's symbols, and the libva
   functions it calls, a `yf_` prefix. Not clang-cl's constants or the UCRT's
   inline stdio functions, which every Windows library defines alike.

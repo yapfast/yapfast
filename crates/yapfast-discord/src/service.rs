@@ -78,6 +78,9 @@ pub struct VoiceMember {
     /// This account, in the call on another client, such as Discord's app
     /// on a phone, rather than on this gateway session.
     pub elsewhere: bool,
+    /// When this session saw them join the channel, in Unix seconds; none
+    /// for those already there when it started.
+    pub joined: Option<u64>,
     /// The display name style they draw their name with in the call's
     /// server, or everywhere, and the server tag they wear by it, as their
     /// member row has them: voice states carry neither.
@@ -449,6 +452,9 @@ pub struct Snapshot {
     /// READY sends it again.
     #[serde(skip)]
     pub status_settings: Option<Arc<[u8]>>,
+    /// Per-server privacy restriction lists from `PreloadedUserSettings.privacy`.
+    #[serde(default)]
+    pub privacy: Arc<settings::PrivacySettings>,
     /// The game this account shows it plays now.
     #[serde(skip)]
     pub playing: Option<Arc<crate::own_activity::Playing>>,
@@ -570,6 +576,7 @@ pub enum Live {
         message: String,
         key: String,
         emoji: String,
+        animated: bool,
         me: bool,
         added: bool,
     },
@@ -622,6 +629,9 @@ pub enum Live {
         stream_key: String,
         reason: Option<String>,
     },
+    /// Discord asked for a captcha on an API request: `Some(url)` opens the
+    /// local challenge page in the browser, and `None` signals waiting ended.
+    Captcha(Option<String>),
     /// This account is in `channel`, a voice channel of `guild`: where it
     /// joined, or where someone such as a bot moved it.
     VoiceChannel {
@@ -739,6 +749,7 @@ struct ServerListWrite {
 }
 
 enum Request {
+    Reconnect,
     FileServer {
         server: String,
         source_folder: bool,
@@ -758,6 +769,8 @@ enum Request {
         thread: Option<Value>,
         beside: bool,
     },
+    /// Who the voice server says is connected to this account's call.
+    Heard(Option<tracker::Heard>),
     /// The thread shown beside the channel on screen, or none.
     Beside {
         guild: String,
@@ -1040,7 +1053,11 @@ impl Discord {
     /// Connects on the current Tokio runtime and keeps reconnecting until
     /// Discord rejects the token.
     pub fn start(token: String) -> Result<Self> {
-        let api = Arc::new(Api::new(token.clone())?);
+        let (live, _) = broadcast::channel(LIVE_BACKLOG);
+        let captcha_live = live.clone();
+        let api = Arc::new(Api::new(token.clone())?.with_captcha(move |page| {
+            let _ = captcha_live.send(Live::Captcha(page.map(str::to_owned)));
+        }));
         let (requests, receiver) = mpsc::unbounded_channel();
         // The account as last seen shows while Yapfast connects.
         let key = crate::token::cache_key()
@@ -1065,7 +1082,6 @@ impl Discord {
         let mut cached = cached;
         cached.names = SharedNames::new(names.clone());
         let (snapshots, watcher) = watch::channel(Arc::new(cached));
-        let (live, _) = broadcast::channel(LIVE_BACKLOG);
         let notes = Notes::default();
         // Sharing waits for READY unless an earlier session's settings said.
         let (show_game, shown) = watch::channel(watcher.borrow().show_game);
@@ -1097,6 +1113,7 @@ impl Discord {
                 inactive: None,
                 viewing: None,
                 beside: None,
+                heard: None,
             },
         ));
         let kept_commands = commands::Kept::watching(live.subscribe());
@@ -1127,6 +1144,12 @@ impl Discord {
 
     pub fn snapshots(&self) -> watch::Receiver<Arc<Snapshot>> {
         self.snapshots.clone()
+    }
+
+    pub fn reconnect(&self) {
+        if matches!(&self.snapshots.borrow().status, Status::Offline(_)) {
+            let _ = self.requests.send(Request::Reconnect);
+        }
     }
 
     /// Message events for every channel, from now on.
@@ -1804,6 +1827,18 @@ impl Discord {
         Ok(())
     }
 
+    /// Removes `user` from a group DM owned by this account.
+    pub async fn remove_from_group(&self, channel: &str, user: &str) -> Result<()> {
+        self.api.remove_recipient(channel, user).await
+    }
+
+    /// Transfers ownership of a group DM to `owner`.
+    pub async fn transfer_group_ownership(&self, channel: &str, owner: &str) -> Result<()> {
+        self.api
+            .edit_channel(channel, &serde_json::json!({ "owner": owner }))
+            .await
+    }
+
     /// Sends a message, or a reply in the same channel as `options` says,
     /// with files given as their names and contents.
     pub async fn send(
@@ -1818,6 +1853,43 @@ impl Discord {
         let sent = self
             .api
             .send(server(guild), channel, content, options, &uploads)
+            .await;
+        if sent.is_err() {
+            self.discard(&uploads).await;
+        }
+        let value = sent?;
+        self.write_names().learn_message(server(guild), &value);
+        message::parse(&value).ok_or_else(|| anyhow!("could not understand Discord's answer"))
+    }
+
+    /// Uploads and sends a voice message (Ogg Opus) in `channel`.
+    pub async fn send_voice_message(
+        &self,
+        guild: &str,
+        channel: &str,
+        ogg: Vec<u8>,
+        duration_secs: f32,
+        waveform: &[u8],
+        options: crate::api::Sending<'_>,
+    ) -> Result<Message> {
+        use base64::Engine as _;
+        let uploads = self
+            .upload(channel, vec![("voice-message.ogg".to_owned(), ogg)])
+            .await?;
+        let Some(upload) = uploads.first() else {
+            anyhow::bail!("could not upload the voice message");
+        };
+        let waveform_b64 = base64::engine::general_purpose::STANDARD.encode(waveform);
+        let sent = self
+            .api
+            .send_voice_message(
+                server(guild),
+                channel,
+                upload,
+                duration_secs,
+                &waveform_b64,
+                options,
+            )
             .await;
         if sent.is_err() {
             self.discard(&uploads).await;
@@ -2421,6 +2493,68 @@ impl Discord {
         self.api.delete_sticker(guild, sticker).await
     }
 
+    pub async fn guild_soundboard_sounds(
+        &self,
+        guild: &str,
+    ) -> Result<Vec<server_settings::GuildSoundboardSound>> {
+        let sounds = self.api.guild_soundboard_sounds(guild).await?;
+        let items = sounds["items"]
+            .as_array()
+            .or_else(|| sounds.as_array())
+            .into_iter()
+            .flatten();
+        Ok(items
+            .filter_map(server_settings::parse_soundboard_sound)
+            .collect())
+    }
+
+    pub async fn create_soundboard_sound(
+        &self,
+        guild: &str,
+        name: &str,
+        sound_data_uri: &str,
+        volume: f32,
+        emoji_name: Option<&str>,
+    ) -> Result<()> {
+        let mut body = serde_json::json!({
+            "name": name,
+            "sound": sound_data_uri,
+            "volume": volume,
+        });
+        if let Some(emoji) = emoji_name.filter(|s| !s.is_empty()) {
+            body["emoji_name"] = serde_json::json!(emoji);
+        }
+        self.api
+            .create_soundboard_sound(guild, &body)
+            .await
+            .map(drop)
+    }
+
+    pub async fn edit_soundboard_sound(
+        &self,
+        guild: &str,
+        sound: &str,
+        name: &str,
+        volume: f32,
+        emoji_id: Option<&str>,
+        emoji_name: Option<&str>,
+    ) -> Result<()> {
+        let body = serde_json::json!({
+            "name": name,
+            "volume": volume,
+            "emoji_id": emoji_id,
+            "emoji_name": emoji_name,
+        });
+        self.api
+            .edit_soundboard_sound(guild, sound, &body)
+            .await
+            .map(drop)
+    }
+
+    pub async fn delete_soundboard_sound(&self, guild: &str, sound: &str) -> Result<()> {
+        self.api.delete_soundboard_sound(guild, sound).await
+    }
+
     /// Pauses invites and DMs for `hours`, or resumes them; gives back when
     /// each pause ends, in Unix seconds.
     pub async fn pause_server(
@@ -2475,6 +2609,70 @@ impl Discord {
     /// Has Discord email this account the code that gives a server away.
     pub async fn send_guild_pincode(&self, guild: &str) -> Result<()> {
         self.api.send_guild_pincode(guild).await
+    }
+
+    pub async fn guild_webhooks(&self, guild: &str) -> Result<Vec<server_settings::Webhook>> {
+        let value = self.api.guild_webhooks(guild).await?;
+        Ok(server_settings::parse_webhooks(&value))
+    }
+
+    pub async fn create_webhook(
+        &self,
+        channel: &str,
+        name: &str,
+    ) -> Result<server_settings::Webhook> {
+        let value = self.api.create_webhook(channel, name).await?;
+        server_settings::parse_webhook(&value)
+            .ok_or_else(|| anyhow!("Discord returned a webhook without an id"))
+    }
+
+    pub async fn delete_webhook(&self, webhook: &str) -> Result<()> {
+        self.api.delete_webhook(webhook).await
+    }
+
+    pub async fn guild_integrations(
+        &self,
+        guild: &str,
+    ) -> Result<Vec<server_settings::Integration>> {
+        let value = self.api.guild_integrations(guild).await?;
+        Ok(server_settings::parse_integrations(&value))
+    }
+
+    pub async fn guild_templates(
+        &self,
+        guild: &str,
+    ) -> Result<Vec<server_settings::GuildTemplate>> {
+        let value = self.api.guild_templates(guild).await?;
+        Ok(server_settings::parse_templates(&value))
+    }
+
+    pub async fn create_guild_template(
+        &self,
+        guild: &str,
+        name: &str,
+        description: &str,
+    ) -> Result<server_settings::GuildTemplate> {
+        let body = serde_json::json!({
+            "name": name,
+            "description": (!description.is_empty()).then_some(description),
+        });
+        let value = self.api.create_guild_template(guild, &body).await?;
+        server_settings::parse_template(&value)
+            .ok_or_else(|| anyhow!("Discord returned a template without a code"))
+    }
+
+    pub async fn sync_guild_template(
+        &self,
+        guild: &str,
+        code: &str,
+    ) -> Result<server_settings::GuildTemplate> {
+        let value = self.api.sync_guild_template(guild, code).await?;
+        server_settings::parse_template(&value)
+            .ok_or_else(|| anyhow!("Discord returned a template without a code"))
+    }
+
+    pub async fn delete_guild_template(&self, guild: &str, code: &str) -> Result<()> {
+        self.api.delete_guild_template(guild, code).await
     }
 
     /// What Roles shows: the server's roles in full and how many members
@@ -3499,6 +3697,45 @@ impl Discord {
         self.api.redeem_gift_code(code, channel).await.map(drop)
     }
 
+    /// A server's onboarding prompts and options.
+    pub async fn guild_onboarding(&self, guild: &str) -> Result<crate::onboarding::Onboarding> {
+        let answer = self.api.guild_onboarding(guild).await?;
+        Ok(crate::onboarding::Onboarding::parse(&answer))
+    }
+
+    /// Submits this account's onboarding answers for `guild`.
+    pub async fn submit_onboarding(
+        &self,
+        guild: &str,
+        responses: &[String],
+        prompts_seen: &std::collections::HashMap<String, u64>,
+        responses_seen: &std::collections::HashMap<String, u64>,
+        update: bool,
+    ) -> Result<()> {
+        let body = crate::onboarding::responses_body(responses, prompts_seen, responses_seen);
+        self.api.submit_onboarding(guild, update, &body).await
+    }
+
+    /// A server's membership verification form (rules / questions).
+    pub async fn member_verification(
+        &self,
+        guild: &str,
+    ) -> Result<crate::onboarding::VerificationForm> {
+        let answer = self.api.member_verification(guild).await?;
+        Ok(crate::onboarding::VerificationForm::parse(&answer))
+    }
+
+    /// Submits this account's completed membership verification form for `guild`.
+    pub async fn submit_member_verification(
+        &self,
+        guild: &str,
+        version: Option<&str>,
+        fields: &[crate::onboarding::VerificationField],
+    ) -> Result<()> {
+        let body = crate::onboarding::verification_body(version, fields);
+        self.api.submit_member_verification(guild, &body).await
+    }
+
     /// What authorizing the application `request` names would do; see
     /// [`Api::oauth_preview`].
     pub async fn oauth_preview(&self, request: &oauth::Request) -> Result<oauth::Preview> {
@@ -3742,19 +3979,25 @@ impl Discord {
     /// A page of a server channel's threads, as its list of threads shows
     /// them: the archived ones, [`api::THREAD_PAGE`] from the `offset`th,
     /// those with the newest messages first; or with a `name`, the active
-    /// and archived ones Discord finds by it. Their owners' names are
-    /// learnt, waiting a while for them. Discord indexes a channel the
+    /// and archived ones Discord finds by it. In a forum, `tags` keeps the
+    /// posts with some of them, or all with `match_all`. Their owners' names
+    /// are learnt, waiting a while for them. Discord indexes a channel the
     /// first time it's searched, and asks to be asked again until it has.
     pub async fn threads(
         &self,
         guild: &str,
         channel: &str,
         name: Option<&str>,
+        tags: &[String],
+        match_all: bool,
         offset: u32,
     ) -> Result<ThreadPage> {
         let mut waited = Duration::ZERO;
         loop {
-            let answer = self.api.search_threads(channel, name, offset).await?;
+            let answer = self
+                .api
+                .search_threads(channel, name, tags, match_all, offset)
+                .await?;
             if let Some(found) = answer["threads"].as_array() {
                 return Ok(self.thread_page(guild, &answer, found).await);
             }
@@ -4459,6 +4702,19 @@ impl Discord {
             .map_err(|_| anyhow!("Discord disconnected while joining voice."))?
     }
 
+    /// Who the voice server of this account's call in `channel` of `guild`
+    /// says is connected, by Discord user id, as [`crate::voice::Call::connected`]
+    /// gives them; none once the call ends. The gateway's voice states may
+    /// miss some, who snapshots then list in that channel too.
+    pub fn heard_in_call(&self, guild: &str, channel: &str, users: &[u64]) {
+        let heard = (!users.is_empty()).then(|| tracker::Heard {
+            guild: guild.to_owned(),
+            channel: channel.to_owned(),
+            users: users.iter().map(u64::to_string).collect(),
+        });
+        let _ = self.requests.send(Request::Heard(heard));
+    }
+
     pub fn leave(&self, guild: &str) {
         let _ = self.requests.send(Request::Leave {
             guild: guild.into(),
@@ -4584,6 +4840,21 @@ impl Discord {
         let current = self.api.user_settings().await?;
         self.api
             .set_user_settings(&soundboard::write_volume(&current, volume))
+            .await
+    }
+
+    /// Sets a server's privacy switches (DMs, message requests, activity
+    /// status, activity joining) in `PreloadedUserSettings.privacy`.
+    pub async fn set_server_privacy(
+        &self,
+        guild: &str,
+        privacy: settings::ServerPrivacy,
+    ) -> Result<()> {
+        let current = self.api.user_settings().await?;
+        let raw = settings::privacy_field(&current).unwrap_or_default();
+        let next = settings::write_server_privacy(&raw, guild, privacy);
+        self.api
+            .set_user_settings(&settings::encode_privacy(&next))
             .await
     }
 

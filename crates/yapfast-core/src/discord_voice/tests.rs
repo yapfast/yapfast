@@ -34,6 +34,7 @@ fn the_own_stream_is_live_in_the_call_once_it_is() {
         streaming: false,
         video: false,
         elsewhere: false,
+        joined: None,
         style: None,
         tag: None,
     };

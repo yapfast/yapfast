@@ -110,6 +110,10 @@ pub enum Event {
     CommandFileChosen(usize, String),
     /// The commands' list scrolled to this far down.
     CommandsScrolled(f32),
+    /// Voice message recording controls in the composer.
+    StartVoiceRecording,
+    CancelVoiceRecording,
+    SendVoiceRecording,
 }
 
 /// What the composer shows for the open room, from the core's state.
@@ -232,6 +236,18 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             app.sync()
         }
         Event::Uploads(event) => crate::uploads::update(app, event),
+        Event::StartVoiceRecording => {
+            app.client.dispatch(Action::StartVoiceRecording);
+            app.sync()
+        }
+        Event::CancelVoiceRecording => {
+            app.client.dispatch(Action::CancelVoiceRecording);
+            Task::batch([app.sync(), refocus(app)])
+        }
+        Event::SendVoiceRecording => {
+            app.client.dispatch(Action::SendVoiceRecording);
+            Task::batch([app.sync(), refocus(app)])
+        }
         Event::CommandOption(index) => {
             Task::batch([crate::commands::focus_option(app, index), refocus(app)])
         }
@@ -519,10 +535,34 @@ fn paste(app: &App, which: Writing) -> Task<Message> {
         |staged: &[yapfast_core::chat::Staged]| staged.len() >= yapfast_core::chat::MAX_FILES;
     let files_go = match which {
         // A forum's files go with its post, as dropped ones do.
-        Writing::Draft | Writing::NewPost => state.can_attach() || full(state.staged()),
-        Writing::Aside => state.aside_can_attach() || full(state.aside_staged()),
+        Writing::Draft | Writing::NewPost => {
+            state.can_attach()
+                || state.can_write()
+                    && !state.preview
+                    && state.selected_room().is_some_and(|room| room.can_attach)
+                    && full(state.staged())
+        }
+        Writing::Aside => {
+            state.aside_can_attach()
+                || state
+                    .aside
+                    .as_ref()
+                    .is_some_and(|aside| state.can_write_in(&aside.room))
+                    && !state.preview
+                    && state.aside_room().is_some_and(|room| room.can_attach)
+                    && full(state.aside_staged())
+        }
         Writing::NewThread => {
-            state.can_attach_first() || state.new_thread().is_some_and(|form| full(&form.files))
+            state.can_attach_first()
+                || state.new_thread().is_some_and(|form| {
+                    !form.starting
+                        && !state.preview
+                        && state
+                            .rooms
+                            .iter()
+                            .any(|room| room.id == form.room && room.can_attach)
+                        && full(&form.files)
+                })
         }
         Writing::Edit => false,
     };
@@ -540,18 +580,23 @@ fn paste(app: &App, which: Writing) -> Task<Message> {
 }
 
 /// The + opens Discord's menu where threads or polls can start, and the
-/// file dialog elsewhere.
+/// file dialog elsewhere. Without Attach Files the menu leaves Upload a
+/// File out, as Discord's client does.
 fn plus(app: &mut App) -> Task<Message> {
     let look = composer_look(app.ctx());
     if !look.plus {
         return crate::uploads::attach(app);
     }
-    let mut rows = vec![MenuRow {
-        disabled: !look.attach,
-        subtitle: None,
-        check: crate::controls::Check::None,
-        ..MenuRow::new(MenuAct::Upload, "Upload a File", Icon::File)
-    }];
+    let mut rows = Vec::new();
+    let state = app.client.state();
+    if state.selected_room().is_some_and(|room| room.can_attach) {
+        rows.push(MenuRow {
+            disabled: !look.attach,
+            subtitle: None,
+            check: crate::controls::Check::None,
+            ..MenuRow::new(MenuAct::Upload, "Upload a File", Icon::File)
+        });
+    }
     if app.client.app.can_start_threads() {
         rows.push(MenuRow {
             disabled: false,
@@ -1134,7 +1179,7 @@ fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Messag
             opens(Tab::Stickers).filter(|_| state.can_pick_stickers()),
         )));
     }
-    let emoji = buttons.push(lift(keyed_button(
+    let mut buttons = buttons.push(lift(keyed_button(
         ctx,
         KeySlot::Emoji,
         Icon::Smile,
@@ -1143,6 +1188,23 @@ fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Messag
         tint(Tab::Emoji),
         opens(Tab::Emoji),
     )));
+    let can_voice = look.enabled && ctx.app.can_record_voice_messages();
+    if can_voice {
+        buttons = buttons.push(lift(
+            ctx.look
+                .icon_button(
+                    Icon::Mic,
+                    "Record voice message",
+                    Some(Message::Write(Event::StartVoiceRecording)),
+                )
+                .size(32.0, 22)
+                .into(),
+        ));
+    }
+    let recording = state
+        .voice_recording
+        .as_ref()
+        .filter(|rec| state.selected.as_deref() == Some(rec.room.as_str()));
     // A theme's prompt before the words, such as `$`.
     let prompt = ctx
         .themes
@@ -1158,16 +1220,72 @@ fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Messag
             )
             .padding(Padding::ZERO.bottom(12))
         });
-    let mut line = row![lift(plus)];
-    if let Some(prompt) = prompt {
-        line = line.push(prompt);
-    }
-    let line = line
-        .push(field)
-        .push(emoji)
-        .spacing(6)
-        .align_y(Alignment::End)
-        .padding(Padding::ZERO.left(INSET).right(8));
+    let line: Element<'a, Message> = if let Some(rec) = recording {
+        let secs = rec.duration_ms / 1000;
+        let clock = format!("{}:{:02}", secs / 60, secs % 60);
+        let mut bars = row![].spacing(2).align_y(Alignment::Center);
+        for &level in &rec.levels {
+            let h = 4.0 + (f32::from(level) / 255.0) * 18.0;
+            bars = bars.push(
+                container(Space::new().width(3).height(h))
+                    .style(move |_| crate::style::rounded(theme.accent, 1.5)),
+            );
+        }
+        let status: Element<'a, Message> = if rec.sending {
+            text("Sending voice message...")
+                .size(14)
+                .color(theme.muted)
+                .into()
+        } else {
+            row![
+                container(Space::new().width(10).height(10))
+                    .style(move |_| crate::style::rounded(theme.danger, 5)),
+                text(clock)
+                    .size(14)
+                    .font(crate::fonts::SEMIBOLD)
+                    .color(theme.text),
+                container(bars)
+                    .width(Length::Fill)
+                    .height(24)
+                    .align_y(Alignment::Center)
+                    .clip(true),
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center)
+            .into()
+        };
+        row![
+            ctx.look
+                .icon_button(
+                    Icon::Trash,
+                    "Cancel recording",
+                    (!rec.sending).then_some(Message::Write(Event::CancelVoiceRecording)),
+                )
+                .size(32.0, 20),
+            container(status).width(Length::Fill),
+            controls::action(
+                theme,
+                if rec.sending { "Sending..." } else { "Send" },
+                controls::Kind::Primary,
+                (!rec.sending).then_some(Message::Write(Event::SendVoiceRecording)),
+            ),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center)
+        .padding([6, 10])
+        .into()
+    } else {
+        let mut line = row![lift(plus)];
+        if let Some(prompt) = prompt {
+            line = line.push(prompt);
+        }
+        line.push(field)
+            .push(buttons)
+            .spacing(6)
+            .align_y(Alignment::End)
+            .padding(Padding::ZERO.left(INSET).right(8))
+            .into()
+    };
     let ground = if look.enabled {
         theme.token_colour("composer", theme.composer)
     } else {

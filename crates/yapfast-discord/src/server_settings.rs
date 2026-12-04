@@ -362,6 +362,44 @@ pub fn parse_sticker(sticker: &Value) -> Option<GuildSticker> {
     })
 }
 
+/// A server's soundboard sound, as Soundboard in its settings lists it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GuildSoundboardSound {
+    pub id: String,
+    pub name: String,
+    pub volume: f32,
+    pub emoji_id: Option<String>,
+    pub emoji_name: Option<String>,
+    pub available: bool,
+    /// Who uploaded it: a user, or only an id from the gateway.
+    pub user: Option<BannedUser>,
+    pub user_id: Option<String>,
+}
+
+/// A soundboard sound from `GET /guilds/{id}/soundboard-sounds`, `POST`, or `PATCH`.
+pub fn parse_soundboard_sound(sound: &Value) -> Option<GuildSoundboardSound> {
+    let text = |key: &str| {
+        sound[key]
+            .as_str()
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+    };
+    let user = parse_banned_user(&sound["user"]);
+    Some(GuildSoundboardSound {
+        id: text("sound_id")?,
+        name: text("name")?,
+        volume: sound["volume"].as_f64().unwrap_or(1.0).clamp(0.0, 1.0) as f32,
+        emoji_id: text("emoji_id"),
+        emoji_name: text("emoji_name"),
+        available: sound["available"].as_bool().unwrap_or(true),
+        user_id: user
+            .as_ref()
+            .map(|user| user.id.clone())
+            .or_else(|| text("user_id")),
+        user,
+    })
+}
+
 /// A role in full, as Roles in a server's settings shows and edits it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Role {
@@ -475,6 +513,105 @@ pub fn parse_roles(roles: &Value) -> Vec<Role> {
     roles
 }
 
+/// A server webhook, as Integrations shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Webhook {
+    pub id: String,
+    /// 1 incoming, 2 channel follower, 3 application.
+    pub kind: u8,
+    pub channel_id: Option<String>,
+    pub name: String,
+    pub token: Option<String>,
+}
+
+/// Parses `GET /guilds/{id}/webhooks` or a single created webhook.
+pub fn parse_webhook(value: &Value) -> Option<Webhook> {
+    Some(Webhook {
+        id: value["id"].as_str()?.to_owned(),
+        kind: value["type"].as_u64().unwrap_or(1) as u8,
+        channel_id: value["channel_id"].as_str().map(str::to_owned),
+        name: value["name"].as_str().unwrap_or("Webhook").to_owned(),
+        token: value["token"].as_str().map(str::to_owned),
+    })
+}
+
+pub fn parse_webhooks(value: &Value) -> Vec<Webhook> {
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(parse_webhook)
+        .collect()
+}
+
+/// A server integration (bot or connected service), as Integrations shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Integration {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub enabled: bool,
+    pub account_name: Option<String>,
+}
+
+pub fn parse_integrations(value: &Value) -> Vec<Integration> {
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|item| {
+            Some(Integration {
+                id: item["id"].as_str()?.to_owned(),
+                name: item["application"]["name"]
+                    .as_str()
+                    .or_else(|| item["name"].as_str())
+                    .unwrap_or("Integration")
+                    .to_owned(),
+                kind: item["type"].as_str().unwrap_or("discord").to_owned(),
+                enabled: item["enabled"].as_bool().unwrap_or(true),
+                account_name: item["account"]["name"].as_str().map(str::to_owned),
+            })
+        })
+        .collect()
+}
+
+/// A server template, as Server Template shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GuildTemplate {
+    pub code: String,
+    pub name: String,
+    pub description: String,
+    pub usage_count: u64,
+    pub creator_name: String,
+    pub is_dirty: bool,
+}
+
+pub fn parse_template(value: &Value) -> Option<GuildTemplate> {
+    let creator = &value["creator"];
+    let creator_name = creator["global_name"]
+        .as_str()
+        .or_else(|| creator["username"].as_str())
+        .unwrap_or_default()
+        .to_owned();
+    Some(GuildTemplate {
+        code: value["code"].as_str()?.to_owned(),
+        name: value["name"].as_str().unwrap_or_default().to_owned(),
+        description: value["description"].as_str().unwrap_or_default().to_owned(),
+        usage_count: value["usage_count"].as_u64().unwrap_or(0),
+        creator_name,
+        is_dirty: value["is_dirty"].as_bool().unwrap_or(false),
+    })
+}
+
+pub fn parse_templates(value: &Value) -> Vec<GuildTemplate> {
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(parse_template)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -550,5 +687,28 @@ mod tests {
         assert!(settings.progress_bar && settings.has("BANNER"));
         let update = parse_guild(&json!({"id": "1", "premium_tier": 1, "afk_timeout": 60}));
         assert_eq!((update.premium_tier, update.afk_timeout), (1, 60));
+    }
+
+    #[test]
+    fn a_soundboard_sound_reads_with_uploader_and_volume() {
+        let sound = parse_soundboard_sound(&json!({
+            "sound_id": "42",
+            "name": "Airhorn",
+            "volume": 0.75,
+            "emoji_id": null,
+            "emoji_name": "📯",
+            "available": true,
+            "user": {"id": "7", "username": "alice", "global_name": "Alice", "avatar": null}
+        }))
+        .expect("soundboard sound");
+        assert_eq!(sound.id, "42");
+        assert_eq!(sound.name, "Airhorn");
+        assert!((sound.volume - 0.75).abs() < 1e-6);
+        assert_eq!(sound.emoji_name.as_deref(), Some("📯"));
+        assert_eq!(sound.user_id.as_deref(), Some("7"));
+        assert_eq!(
+            sound.user.as_ref().map(|u| u.username.as_str()),
+            Some("alice")
+        );
     }
 }

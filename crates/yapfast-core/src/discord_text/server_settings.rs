@@ -17,8 +17,9 @@ use super::{
     *,
 };
 use crate::chat::{
-    Ban, BansAction, GuildSettings, MfaMethod, RoleMember, ServerPicture, ServerProfile,
-    ServerSettingsChange, ServerSettingsPage, SettingsSection,
+    Ban, BansAction, GuildSettings, MfaMethod, RoleMember, ServerIntegration, ServerPicture,
+    ServerProfile, ServerSettingsChange, ServerSettingsExtraAction, ServerSettingsExtraOutcome,
+    ServerSettingsPage, ServerTemplate, ServerWebhook, SettingsSection,
 };
 
 /// A server icon as Discord's client crops it, and its preview at the
@@ -157,6 +158,18 @@ pub(super) fn command(
                             })
                         })
                     }
+                    SettingsSection::Soundboard => {
+                        let (sounds, settings) = tokio::join!(
+                            super::expressions::sounds(&discord, &guild),
+                            discord.guild_settings(&guild)
+                        );
+                        sounds.and_then(|sounds| {
+                            Ok(ServerSettingsPage::Soundboard {
+                                sounds,
+                                settings: guild_settings(settings?),
+                            })
+                        })
+                    }
                     SettingsSection::Invites => {
                         let (invites, settings) = tokio::join!(
                             super::people::list(&discord, &guild),
@@ -175,6 +188,16 @@ pub(super) fn command(
                         .bans(&guild, None)
                         .await
                         .map(|bans| ServerSettingsPage::Bans(bans.into_iter().map(ban).collect())),
+                    // Its own command asks for it, by what this account
+                    // may see.
+                    SettingsSection::Integrations => {
+                        integrations(&discord, &guild, true, true).await
+                    }
+                    SettingsSection::Template => {
+                        discord.guild_templates(&guild).await.map(|list| {
+                            ServerSettingsPage::Template(list.into_iter().next().map(template))
+                        })
+                    }
                 };
                 let result = result.map_err(|error| {
                     tracing::warn!(
@@ -277,6 +300,53 @@ pub(super) fn command(
             };
             let (discord, guild) = (discord.clone(), guild.to_owned());
             tokio::spawn(async move { bans(&discord, &guild, server, action, &events).await });
+        }
+        DiscordCommand::ServerIntegrations {
+            server,
+            webhooks,
+            integrations: bots,
+        } => {
+            let section = SettingsSection::Integrations;
+            let (Ok(discord), Some(guild)) = (discord, discord::parse_server(&server)) else {
+                let why = discord.err().unwrap_or(NOT_DISCORD);
+                let _ = events.send(Event::ServerSettingsLoaded {
+                    server,
+                    section,
+                    result: Err(why.into()),
+                });
+                return None;
+            };
+            let (discord, guild) = (discord.clone(), guild.to_owned());
+            tokio::spawn(async move {
+                let result = integrations(&discord, &guild, webhooks, bots)
+                    .await
+                    .map_err(|error| {
+                        tracing::warn!(
+                            error = format!("{error:#}"),
+                            "could not fetch server settings"
+                        );
+                        format!("Discord didn't send the server's settings: {error}")
+                    });
+                let _ = events.send(Event::ServerSettingsLoaded {
+                    server,
+                    section,
+                    result,
+                });
+            });
+        }
+        DiscordCommand::ServerSettingsExtra { server, action } => {
+            let (Ok(discord), Some(guild)) = (discord, discord::parse_server(&server)) else {
+                let why = discord.err().unwrap_or(NOT_DISCORD).to_owned();
+                let _ = events.send(Event::ServerSettingsExtraDone {
+                    server,
+                    result: Err(why),
+                });
+                return None;
+            };
+            let (discord, guild) = (discord.clone(), guild.to_owned());
+            tokio::spawn(async move {
+                extra(&discord, &guild, server, *action, &events).await;
+            });
         }
         other => return Some(Command::Discord(other)),
     }
@@ -468,6 +538,104 @@ fn profile_body(change: &ServerSettingsChange) -> Value {
         body.insert("icon".into(), picture(icon));
     }
     Value::Object(body)
+}
+
+/// Integrations: the webhooks and the bots and apps, each only when asked
+/// for, as Discord's client fetches each with its own permission.
+async fn integrations(
+    discord: &Discord,
+    guild: &str,
+    webhooks: bool,
+    bots: bool,
+) -> anyhow::Result<ServerSettingsPage> {
+    let (hooks, apps) = tokio::join!(
+        async {
+            match webhooks {
+                true => discord.guild_webhooks(guild).await.map(Some),
+                false => Ok(None),
+            }
+        },
+        async {
+            match bots {
+                true => discord.guild_integrations(guild).await.map(Some),
+                false => Ok(None),
+            }
+        },
+    );
+    Ok(ServerSettingsPage::Integrations {
+        webhooks: hooks?.map(|list| list.into_iter().map(webhook).collect()),
+        integrations: apps?.map(|list| list.into_iter().map(integration).collect()),
+    })
+}
+
+async fn extra(
+    discord: &Discord,
+    guild: &str,
+    server: String,
+    action: ServerSettingsExtraAction,
+    events: &UnboundedSender<Event>,
+) {
+    let result = match action {
+        ServerSettingsExtraAction::CreateWebhook { channel_id, name } => discord
+            .create_webhook(&channel_id, &name)
+            .await
+            .map(|created| ServerSettingsExtraOutcome::WebhookCreated(webhook(created))),
+        ServerSettingsExtraAction::DeleteWebhook { id } => discord
+            .delete_webhook(&id)
+            .await
+            .map(|()| ServerSettingsExtraOutcome::WebhookDeleted(id)),
+        ServerSettingsExtraAction::CreateTemplate { name, description } => discord
+            .create_guild_template(guild, &name, &description)
+            .await
+            .map(|created| ServerSettingsExtraOutcome::TemplateChanged(Some(template(created)))),
+        ServerSettingsExtraAction::SyncTemplate { code } => discord
+            .sync_guild_template(guild, &code)
+            .await
+            .map(|synced| ServerSettingsExtraOutcome::TemplateChanged(Some(template(synced)))),
+        ServerSettingsExtraAction::DeleteTemplate { code } => discord
+            .delete_guild_template(guild, &code)
+            .await
+            .map(|()| ServerSettingsExtraOutcome::TemplateChanged(None)),
+    }
+    .map_err(|error| {
+        tracing::warn!(
+            error = format!("{error:#}"),
+            "server settings action failed"
+        );
+        format!("Discord refused the change: {error}")
+    });
+    let _ = events.send(Event::ServerSettingsExtraDone { server, result });
+}
+
+fn webhook(value: yapfast_discord::server_settings::Webhook) -> ServerWebhook {
+    ServerWebhook {
+        id: value.id,
+        kind: value.kind,
+        channel_id: value.channel_id,
+        name: value.name,
+        token: value.token,
+    }
+}
+
+fn integration(value: yapfast_discord::server_settings::Integration) -> ServerIntegration {
+    ServerIntegration {
+        id: value.id,
+        name: value.name,
+        kind: value.kind,
+        enabled: value.enabled,
+        account_name: value.account_name,
+    }
+}
+
+fn template(value: yapfast_discord::server_settings::GuildTemplate) -> ServerTemplate {
+    ServerTemplate {
+        code: value.code,
+        name: value.name,
+        description: value.description,
+        usage_count: value.usage_count,
+        creator_name: value.creator_name,
+        is_dirty: value.is_dirty,
+    }
 }
 
 #[cfg(test)]

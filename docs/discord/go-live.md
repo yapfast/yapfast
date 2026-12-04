@@ -82,7 +82,9 @@ as on Windows and in an X11 session such as XFCE's, the share menu lists the
 screens and windows libwebrtc's capturers find (`stream_worker::shareable`),
 and the worker captures the one picked by its id; see the
 [Windows guide](../windows-beta.md#go-live-on-windows). On X11 the capturers
-read the X server, and Yapfast's own windows are listed too.
+read the X server, and Yapfast's own windows are listed too. Libwebrtc
+composites the X11 cursor into the video when it is over the shared source.
+On Wayland, the PipeWire capturer includes the cursor from the portal stream.
 `stream_worker::portal_picks` makes the choice as libwebrtc does:
 `XDG_SESSION_TYPE` starting with `wayland` and `WAYLAND_DISPLAY` set. The
 ignored `glances_at_the_listed_screens` and `shares_a_listed_screen_and_window`
@@ -360,7 +362,7 @@ Watching works the same way in reverse. Clicking someone's LIVE badge, or their
 tile in the call, sends op 20 and starts a worker with a watch job, one for
 each stream. The worker
 connects as a viewer, offers AV1, H265, H264 and VP8 for decoding only (H265
-only where it's built, on Linux and Windows), and asks for video with op 15. It
+only where it's built with its assembly, on Windows and Linux x86-64), and asks for video with op 15. It
 learns the streamer's SSRCs and codec from op 12 and op 14, then puts RTP
 packets back in order (`rtp::Reorder`) and together into frames
 (`rtp::Assembler`: VP8 descriptors, H264 single units, STAP-A and FU-A, and

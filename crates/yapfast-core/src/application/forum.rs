@@ -25,8 +25,14 @@ const STARTERS_PER_ASK: usize = 10;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ForumView {
     /// Its archived posts and a search, as a channel's list of threads keeps
-    /// them.
+    /// them, and the tags they're filtered by.
     pub list: ThreadList,
+    /// Its posts sort by when they were made, rather than by their latest
+    /// message.
+    pub by_creation: bool,
+    /// Its posts show as a gallery, rather than a list (a media channel's
+    /// always do).
+    pub gallery: bool,
     /// Posts' first messages, by room id; none where it was deleted.
     pub starters: HashMap<String, Option<PostStarter>>,
     /// Posts whose first messages are on their way.
@@ -46,7 +52,7 @@ pub struct ForumPosts {
     /// Its active posts, pinned ones first, then by their latest message,
     /// or by when they were made, as the forum sorts them.
     pub active: Vec<ForumPost>,
-    /// Older, archived ones, by their latest message.
+    /// Older, archived ones, in the same order.
     pub older: Vec<ForumPost>,
     /// What a search of their titles found, while one shows: `None` while
     /// it's on its way, or why it failed.
@@ -71,6 +77,12 @@ pub struct ForumPost {
 pub struct ForumInfo {
     pub tags: Vec<ForumTag>,
     pub by_creation: bool,
+    /// Its posts show as a gallery by default; a media channel's always do.
+    pub gallery: bool,
+    /// A media channel, which has no list view.
+    pub media: bool,
+    /// Filtering by tags keeps the posts with all of them, not some.
+    pub match_all: bool,
     /// A post must take one of its tags.
     pub require_tag: bool,
     /// The emoji a post without reactions offers.
@@ -78,6 +90,11 @@ pub struct ForumInfo {
 }
 
 impl ForumView {
+    /// The tags its posts are filtered by, in the order picked.
+    pub fn tags(&self) -> &[String] {
+        &self.list.tags
+    }
+
     /// A page of posts, or first messages, is on its way.
     pub fn loading(&self) -> bool {
         self.list.loading || !self.asking.is_empty()
@@ -105,9 +122,12 @@ impl Application {
     /// any made while it shows, with the server's threads.
     pub(super) fn show_forum(&mut self, room: String) -> Vec<Effect> {
         let archived = self.may(&room, chat::Permission::ReadHistory);
-        let (list, mut effects) = ThreadList::open(room.clone(), archived);
+        let info = self.forum_info(&room).unwrap_or_default();
+        let (list, mut effects) = ThreadList::open_forum(room.clone(), archived, info.match_all);
         self.state.forum = Some(ForumView {
             list,
+            by_creation: info.by_creation,
+            gallery: info.gallery,
             shown: CARDS,
             read: self.forum_read(&room),
             ..ForumView::default()
@@ -117,6 +137,87 @@ impl Application {
         )));
         effects.extend(self.ask_starters());
         effects
+    }
+
+    /// Picks a tag to filter the forum's posts by, or drops it, as its
+    /// tags above the posts do.
+    pub(super) fn toggle_forum_tag(&mut self, tag: String) -> Vec<Effect> {
+        let known = self.state.forum().is_some_and(|forum| {
+            self.forum_info(&forum.list.room)
+                .is_some_and(|info| info.tags.iter().any(|known| known.id == tag))
+        });
+        if !known {
+            return vec![];
+        }
+        self.filter_forum(|tags| match tags.iter().position(|picked| *picked == tag) {
+            Some(at) => {
+                tags.remove(at);
+            }
+            None => tags.push(tag),
+        })
+    }
+
+    /// Drops the tags the forum's posts are filtered by.
+    pub(super) fn clear_forum_tags(&mut self) -> Vec<Effect> {
+        if self
+            .state
+            .forum()
+            .is_none_or(|forum| forum.list.tags.is_empty())
+        {
+            return vec![];
+        }
+        self.filter_forum(Vec::clear)
+    }
+
+    /// Changes the tags the forum on screen filters its posts by, and loads
+    /// its older posts and the search that shows again with them.
+    fn filter_forum(&mut self, change: impl FnOnce(&mut Vec<String>)) -> Vec<Effect> {
+        let Some(room) = self.state.forum().map(|forum| forum.list.room.clone()) else {
+            return vec![];
+        };
+        let archived = self.may(&room, chat::Permission::ReadHistory);
+        let Some(forum) = self.state.forum.as_mut() else {
+            return vec![];
+        };
+        change(&mut forum.list.tags);
+        forum.shown = CARDS;
+        forum.stalled = false;
+        let mut effects = forum.list.reload(archived);
+        effects.extend(self.ask_starters());
+        effects
+    }
+
+    /// Sorts the forum on screen by when its posts were made, or by their
+    /// latest message. Discord's client asks for the older ones the same
+    /// way either way and sorts those it has.
+    pub(super) fn set_forum_sort(&mut self, by_creation: bool) -> Vec<Effect> {
+        let room = self.state.selected.clone();
+        match self
+            .state
+            .forum
+            .as_mut()
+            .filter(|forum| Some(&forum.list.room) == room.as_ref())
+        {
+            Some(forum) if forum.by_creation != by_creation => {
+                forum.by_creation = by_creation;
+                forum.shown = CARDS;
+                forum.stalled = false;
+                self.ask_starters()
+            }
+            _ => vec![],
+        }
+    }
+
+    /// Switches between list view and gallery view for the open forum
+    /// (media channels always stay in gallery view).
+    pub(super) fn set_forum_gallery(&mut self, gallery: bool) {
+        let Some(room) = self.state.forum().map(|forum| forum.list.room.clone()) else {
+            return;
+        };
+        let media = self.forum_info(&room).is_some_and(|info| info.media);
+        if let Some(forum) = self.state.forum.as_mut() {
+            forum.gallery = media || gallery;
+        }
     }
 
     /// Forgets the forum, as another room shows.
@@ -162,6 +263,7 @@ impl Application {
         &mut self,
         room: String,
         query: Option<String>,
+        tags: &[String],
         offset: u32,
         result: Result<(Vec<ListedThread>, bool), String>,
         starters: PostStarters,
@@ -175,7 +277,7 @@ impl Application {
             return vec![];
         };
         forum.starters.extend(starters);
-        forum.list.came(query, offset, result);
+        forum.list.came(query, tags, offset, result);
         self.ask_starters()
     }
 
@@ -256,17 +358,36 @@ impl Application {
             new: !thread.archived && !thread.opened && created(thread) > forum.read,
             thread: thread.clone(),
         };
+        // The tags picked keep the posts with some of them, or all, as the
+        // forum's tag setting says, as Discord's client filters its posts.
+        let picked = &forum.list.tags;
+        let matches_tags = |post: &ForumPost| {
+            let has = |tag: &String| post.thread.tags.contains(tag);
+            picked.is_empty()
+                || match forum.list.match_all {
+                    true => picked.iter().all(has),
+                    false => picked.iter().any(has),
+                }
+        };
+        let order = |post: &ForumPost| match forum.by_creation {
+            true => created(&post.thread),
+            false => post.thread.last,
+        };
         let mut active: Vec<_> = sections
             .joined
             .iter()
             .chain(&sections.other)
             .map(post)
+            .filter(matches_tags)
             .collect();
-        let order = |post: &ForumPost| match info.by_creation {
-            true => created(&post.thread),
-            false => post.thread.last,
-        };
         active.sort_by_key(|post| (!post.thread.pinned, std::cmp::Reverse(order(post))));
+        let mut older: Vec<_> = sections
+            .older
+            .iter()
+            .map(post)
+            .filter(matches_tags)
+            .collect();
+        older.sort_by_key(|post| std::cmp::Reverse(order(post)));
         let found = forum.list.search.as_ref().map(|search| {
             let found = search.found.as_ref()?;
             #[cfg(feature = "discord")]
@@ -298,7 +419,7 @@ impl Application {
         });
         Some(ForumPosts {
             active,
-            older: sections.older.iter().map(post).collect(),
+            older,
             found,
         })
     }
@@ -307,14 +428,15 @@ impl Application {
     pub fn forum_info(&self, room: &str) -> Option<ForumInfo> {
         #[cfg(feature = "discord")]
         if let Some((server, Some(channel), _)) = self.discord_place(room)
-            && let Some(forum) = server
-                .server
-                .channel(channel)
-                .and_then(|channel| channel.forum.as_deref())
+            && let Some(channel) = server.server.channel(channel)
+            && let Some(forum) = channel.forum.as_deref()
         {
             return Some(ForumInfo {
                 tags: discord::forum_tags(forum),
                 by_creation: forum.by_creation,
+                gallery: forum.gallery || channel.media,
+                media: channel.media,
+                match_all: forum.match_all,
                 require_tag: forum.require_tag,
                 reaction: forum.reaction.as_ref().map(discord::shown_emoji),
             });

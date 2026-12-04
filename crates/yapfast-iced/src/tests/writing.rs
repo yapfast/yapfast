@@ -160,6 +160,24 @@ fn a_colon_word_suggests_emoji_and_enter_takes_the_first() {
 }
 
 #[test]
+fn standalone_regional_indicators_can_be_inserted_from_suggestions() {
+    let (mut app, _folder) = preview();
+    interact(&mut app, |ui| {
+        ui.click(Id::new(COMPOSER)).expect("the composer");
+        ui.typewrite(":regional_indicator_f");
+    });
+    let first = &app.composer.suggest.emoji[0];
+    assert_eq!(first.name, ":regional_indicator_f:");
+    assert_eq!(first.key, "🇫");
+    interact(&mut app, |ui| {
+        ui.click(Id::new(COMPOSER)).expect("the composer");
+        ui.tap_key(keyboard::Key::Named(key::Named::End));
+        ui.tap_key(keyboard::Key::Named(key::Named::Enter));
+    });
+    assert_eq!(app.composer.draft.text(), "🇫 ");
+}
+
+#[test]
 fn up_on_the_first_suggestion_goes_round_to_the_last() {
     let (mut app, _folder) = preview();
     interact(&mut app, |ui| {
@@ -191,24 +209,26 @@ fn up_on_the_first_suggestion_goes_round_to_the_last() {
 }
 
 #[test]
-fn the_emoji_pickers_search_puts_its_first_match_in_the_composer() {
-    let (mut app, _folder) = preview();
-    let _ = app.update(Message::OpenPicker(Target::Composer, Tab::Emoji));
-    assert!(app.win.picker.is_open());
-    interact(&mut app, |ui| {
-        ui.click(Id::new(FIELD)).expect("the picker's search");
-        ui.typewrite("grinning face");
-    });
-    interact(&mut app, |ui| {
-        ui.click(Id::new(FIELD)).expect("the picker's search");
-        ui.tap_key(keyboard::Key::Named(key::Named::Enter));
-    });
-    assert!(app.win.picker.get().is_none(), "picking closes the picker");
-    assert!(
-        app.composer.draft.text().contains('😀'),
-        "{:?}",
-        app.composer.draft.text()
-    );
+fn the_emoji_pickers_search_inserts_the_first_match_including_regional_indicators() {
+    for (query, glyph) in [("grinning face", '😀'), ("regional_indicator_f", '🇫')] {
+        let (mut app, _folder) = preview();
+        let _ = app.update(Message::OpenPicker(Target::Composer, Tab::Emoji));
+        assert!(app.win.picker.is_open());
+        interact(&mut app, |ui| {
+            ui.click(Id::new(FIELD)).expect("the picker's search");
+            ui.typewrite(query);
+        });
+        interact(&mut app, |ui| {
+            ui.click(Id::new(FIELD)).expect("the picker's search");
+            ui.tap_key(keyboard::Key::Named(key::Named::Enter));
+        });
+        assert!(app.win.picker.get().is_none(), "picking closes the picker");
+        assert!(
+            app.composer.draft.text().contains(glyph),
+            "{query} produced {:?}",
+            app.composer.draft.text()
+        );
+    }
 }
 
 #[test]
@@ -671,6 +691,11 @@ fn a_matrix_rooms_composer_says_whether_it_is_encrypted() {
 fn a_waiting_file_without_a_preview_shows_its_spoiler_cover() {
     use yapfast_core::application::Action;
     let (mut app, folder) = with_commands(0);
+    super::change(&mut app, |state| {
+        if let Some(room) = state.rooms.iter_mut().find(|r| r.id == "discord:10:11") {
+            std::sync::Arc::make_mut(room).can_attach = true;
+        }
+    });
     let notes = folder.path().join("notes.txt");
     std::fs::write(&notes, "plans").expect("a file");
     app.client.dispatch(Action::Stage(vec![notes]));
