@@ -4024,14 +4024,17 @@ impl Application {
             }
             Action::RetrySync => {
                 if self.state.busy || self.state.preview {
-                    vec![]
-                } else if self.state.discord_linked && !self.state.discord_online {
-                    vec![Effect::Backend(Command::Discord(DiscordCommand::Reconnect))]
-                } else if self.state.account.is_some() {
-                    vec![Effect::Backend(Command::RetrySync)]
-                } else {
-                    vec![]
+                    return vec![];
                 }
+                // Each account that is offline tries again.
+                let mut effects = vec![];
+                if self.state.discord_linked && !self.state.discord_online {
+                    effects.push(Effect::Backend(Command::Discord(DiscordCommand::Reconnect)));
+                }
+                if self.state.account.is_some() {
+                    effects.push(Effect::Backend(Command::RetrySync));
+                }
+                effects
             }
             Action::Logout => self.logout(),
             Action::Preview => self.start_preview(),
