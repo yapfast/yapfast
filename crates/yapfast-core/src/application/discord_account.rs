@@ -908,6 +908,7 @@ impl Application {
         self.state.browse = None;
         self.state.onboarding = None;
         self.pending_onboarding = None;
+        self.pending_server = None;
         self.dismissed_onboarding.clear();
         self.state.mfa.clear();
         self.state.friends.clear();

@@ -47,25 +47,24 @@ impl Application {
         vec![]
     }
 
-    /// Opens Create a Server, pre-filling the default server name from this account.
+    /// Opens Create a Server, its name "{name}'s server" after the Discord
+    /// account's name, or empty without one, as Discord's client suggests.
     pub(super) fn open_create_server(&mut self) -> Vec<Effect> {
         if !self.state.discord_online || self.state.preview {
             return vec![];
         }
         self.state.join = None;
-        let owner = self
+        let name = self
             .state
-            .account_name
-            .as_deref()
+            .discord_accounts
+            .iter()
+            .find(|account| account.id == self.state.discord_active)
+            .map(|account| account.name.as_str())
             .filter(|name| !name.is_empty())
-            .unwrap_or("My");
-        let default_name = if owner == "My" {
-            "My Server".to_owned()
-        } else {
-            format!("{owner}'s server")
-        };
+            .map(|name| format!("{name}'s server"))
+            .unwrap_or_default();
         self.state.create_server = Some(CreateServerDialog {
-            name: default_name.chars().take(SERVER_NAME_LIMIT).collect(),
+            name: name.chars().take(SERVER_NAME_LIMIT).collect(),
             ..CreateServerDialog::default()
         });
         vec![]
@@ -142,14 +141,22 @@ impl Application {
         ))]
     }
 
+    /// Closes Create a Server and opens the new server, now or once
+    /// Discord's GUILD_CREATE lists it, as Discord's client goes to it.
     pub(super) fn server_created(&mut self, result: Result<String, String>) -> Vec<Effect> {
         match result {
             Ok(guild) => {
                 self.state.create_server = None;
                 let server_id = discord::server_id(&guild);
-                if self.state.servers.iter().any(|server| server.id == server_id) {
+                if self
+                    .state
+                    .servers
+                    .iter()
+                    .any(|server| server.id == server_id)
+                {
                     return self.navigate(Navigation::Server(server_id));
                 }
+                self.pending_server = Some(server_id);
                 vec![]
             }
             Err(error) => {

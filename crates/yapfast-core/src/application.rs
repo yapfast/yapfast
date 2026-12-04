@@ -2854,6 +2854,8 @@ pub struct Application {
     /// A server just joined whose onboarding/verification form should open
     /// once Discord lists it.
     pending_onboarding: Option<String>,
+    /// A server just created, to open once Discord lists it.
+    pending_server: Option<String>,
     /// Servers whose onboarding screen the user dismissed this session so it
     /// does not re-open automatically on every click (the banner stays).
     dismissed_onboarding: HashSet<String>,
@@ -3394,6 +3396,12 @@ impl Application {
             effects.extend(self.open_onboarding(server, true));
         } else if let Navigation::Server(server) = self.state.navigation.clone() {
             effects.extend(self.maybe_open_onboarding(&server));
+        }
+        if let Some(server) = self
+            .pending_server
+            .take_if(|server| self.state.servers.iter().any(|listed| &listed.id == server))
+        {
+            effects.extend(self.navigate(Navigation::Server(server)));
         }
         effects.extend(self.send_pending_message());
         effects.extend(self.show_panel_profile());

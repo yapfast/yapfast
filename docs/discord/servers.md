@@ -223,7 +223,9 @@ card does; nothing joins until the Join in Browser click.
 - **Create a Server** lets the user enter a server name (2–100 characters) and
   optionally upload an icon (cropped to a 512×512 square off the UI thread with
   live preview), then sends `POST /guilds` with Discord's default template
-  (`2TffvPucqHkN`). Once `GUILD_CREATE` arrives, the server appears on the rail.
+  (`2TffvPucqHkN`), as Discord's "Create My Own" does. The name starts as
+  "{name}'s server" after the Discord account's name, as Discord's client
+  suggests, and the new server opens once its `GUILD_CREATE` lists it.
 
 An invite to a server the account is in opens the server instead of
 joining, at once for a link; the dialog says so and its button opens it.
