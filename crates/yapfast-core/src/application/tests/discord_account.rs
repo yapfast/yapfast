@@ -168,6 +168,56 @@ fn switches_between_linked_discord_accounts() {
     assert!(!app.state.can_go_back());
     assert_eq!(app.state.draft_in(&dm), "");
     assert_eq!(app.state.draft_in("!matrix:example.org"), "kept");
+    app.state
+        .drafts
+        .insert(dm.clone(), "account two's draft".into());
+    app.apply(Event::DiscordSwitched);
+    linked_accounts(&mut app, &["1", "2"], "1");
+    assert_eq!(app.state.draft_in(&dm), "from the account before");
+    // Each account has its own.
+    app.apply(Event::DiscordSwitched);
+    linked_accounts(&mut app, &["1", "2"], "2");
+    assert_eq!(app.state.draft_in(&dm), "account two's draft");
+    // An account logged out of takes its drafts with it, and unlinking
+    // takes the active one's.
+    linked_accounts(&mut app, &["2"], "2");
+    assert!(app.discord_composers.is_empty());
+    app.apply(Event::DiscordUnlinked);
+    assert_eq!(app.state.draft_in(&dm), "");
+    assert_eq!(app.state.draft_in("!matrix:example.org"), "kept");
+}
+
+#[test]
+#[cfg(feature = "discord")]
+fn reconnects_the_linked_discord_account_without_a_matrix_session() {
+    let mut app = Application::default();
+    app.state.discord_linked = true;
+    assert!(matches!(
+        app.dispatch(Action::RetrySync).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::Reconnect))]
+    ));
+    app.state.discord_online = true;
+    assert!(app.dispatch(Action::RetrySync).is_empty());
+}
+
+#[test]
+#[cfg(feature = "discord")]
+fn reconnect_retries_discord_and_restarts_the_matrix_sync() {
+    let mut app = Application::default();
+    app.state.discord_linked = true;
+    app.state.account = Some("@me:example.org".into());
+    assert!(matches!(
+        app.dispatch(Action::RetrySync).as_slice(),
+        [
+            Effect::Backend(Command::Discord(DiscordCommand::Reconnect)),
+            Effect::Backend(Command::RetrySync),
+        ]
+    ));
+    app.state.discord_online = true;
+    assert!(matches!(
+        app.dispatch(Action::RetrySync).as_slice(),
+        [Effect::Backend(Command::RetrySync)]
+    ));
 }
 
 #[test]
@@ -639,4 +689,24 @@ fn says_a_pasted_tokens_session_stays_signed_in_until_linking_again() {
     assert!(app.state.discord_session_kept);
     app.dispatch(Action::LinkDiscord);
     assert!(!app.state.discord_session_kept);
+}
+
+#[test]
+#[cfg(feature = "discord")]
+fn api_captcha_opens_browser_and_clears_notice_when_done() {
+    let mut app = connected();
+    let page = "http://127.0.0.1:9/captcha/42".to_owned();
+    assert!(matches!(
+        app.apply(Event::Captcha(Some(page.clone()))).as_slice(),
+        [Effect::OpenPage(opened)] if *opened == page
+    ));
+    assert!(app.state.notice.is_some());
+    assert!(app.apply(Event::Captcha(None)).is_empty());
+    assert_eq!(app.state.notice, None);
+
+    // Don't clear an unrelated notice that replaced the captcha banner.
+    app.apply(Event::Captcha(Some(page)));
+    app.state.notice = Some("Something else".into());
+    app.apply(Event::Captcha(None));
+    assert_eq!(app.state.notice.as_deref(), Some("Something else"));
 }

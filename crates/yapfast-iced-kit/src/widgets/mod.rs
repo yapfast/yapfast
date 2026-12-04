@@ -111,7 +111,7 @@ pub mod motion;
 mod picture;
 mod pointer;
 mod rows;
-mod select;
+pub(crate) mod select;
 mod settle;
 mod smooth;
 
