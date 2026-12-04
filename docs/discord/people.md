@@ -81,8 +81,10 @@ starts one. Yapfast opens it once its CHANNEL_CREATE lists it.
 conversation. It lists the account's friends from READY's relationships by
 name, each with their status dot and custom status or activity, under Online
 (for those online, idle or on do not disturb), All, Pending (which goes to the
-requests screen) and Blocked (which lists blocked accounts with search and
-Unblock). A search field filters the list by name, and "Add Friend" in the
+requests screen) and Blocked, which lists blocked accounts with Unblock and
+whose search also matches usernames. Discord's current client has no Blocked
+tab and lists them only in Settings; Yapfast keeps both on purpose. A search
+field filters the list by name, and "Add Friend" in the
 header selects a tab of that name, a pill tinted with the accent, and shows
 the add-friend page in place of the list: a title, and the username with "Send
 Friend Request" at the right in one 58px box. The other tabs close the page,
