@@ -79,23 +79,28 @@ impl Application {
         choices
     }
 
-    /// Whether this account owns the open Discord group DM and may remove or
-    /// transfer ownership to `user`.
+    /// Whether this account owns the open Discord group DM and may remove
+    /// `user` from it or make them its owner: someone else still in it, as
+    /// its member list has them. Discord's client offers both only to the
+    /// group's recipients, not to someone who wrote in it and has left.
     pub(super) fn can_manage_group_member(&self, user: &str) -> bool {
-        if !self.state.discord_online
-            || self.state.preview
-            || user.starts_with('@')
-            || self.state.discord_user.as_deref() == Some(user)
-            || self.state.person(user).is_none()
-        {
+        let Some(me) = self.state.discord_user.as_deref() else {
+            return false;
+        };
+        if !self.state.discord_online || self.state.preview || user.starts_with('@') || me == user {
             return false;
         }
-        self.state.selected_room().is_some_and(|room| {
-            room.direct
-                && room.person.is_none()
-                && room.capabilities.group_dms
-                && self.server_owner(&room.id).as_deref() == self.state.discord_user.as_deref()
-        })
+        let in_group = matches!(
+            &self.state.members,
+            Some(Ok(members)) if members.iter().any(|member| member.id == user)
+        );
+        in_group
+            && self.state.selected_room().is_some_and(|room| {
+                room.direct
+                    && room.person.is_none()
+                    && room.capabilities.group_dms
+                    && self.server_owner(&room.id).as_deref() == Some(me)
+            })
     }
 
     /// Someone's menu in a voice channel, from a right click on them in its
