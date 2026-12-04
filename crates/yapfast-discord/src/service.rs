@@ -1847,6 +1847,43 @@ impl Discord {
         files: Vec<(String, Vec<u8>)>,
     ) -> Result<Message> {
         let uploads = self.upload(channel, files).await?;
+        self.send_uploaded(guild, channel, content, options, uploads)
+            .await
+    }
+
+    /// Sends a message with files read from disk as their uploads proceed.
+    pub async fn send_files(
+        &self,
+        guild: &str,
+        channel: &str,
+        content: &str,
+        options: crate::api::Sending<'_>,
+        files: Vec<(String, std::path::PathBuf, u64)>,
+        progress: impl Fn(u64) + Send + Sync + 'static,
+    ) -> Result<Message> {
+        let progress = Arc::new(progress);
+        let uploads = self
+            .finish_uploads(files.into_iter().map(|(name, path, size)| {
+                let progress = progress.clone();
+                async move {
+                    self.api
+                        .upload_file(channel, &name, &path, size, move |bytes| progress(bytes))
+                        .await
+                }
+            }))
+            .await?;
+        self.send_uploaded(guild, channel, content, options, uploads)
+            .await
+    }
+
+    async fn send_uploaded(
+        &self,
+        guild: &str,
+        channel: &str,
+        content: &str,
+        options: crate::api::Sending<'_>,
+        uploads: Vec<crate::api::Upload>,
+    ) -> Result<Message> {
         let sent = self
             .api
             .send(server(guild), channel, content, options, &uploads)
@@ -1904,12 +1941,20 @@ impl Discord {
         channel: &str,
         files: Vec<(String, Vec<u8>)>,
     ) -> Result<Vec<crate::api::Upload>> {
-        let results = futures_util::future::join_all(
+        self.finish_uploads(
             files
                 .into_iter()
                 .map(|(name, data)| async move { self.api.upload(channel, &name, data).await }),
         )
-        .await;
+        .await
+    }
+
+    /// Keeps attachment order and cleans up partial success.
+    async fn finish_uploads(
+        &self,
+        uploads: impl IntoIterator<Item = impl Future<Output = Result<crate::api::Upload>>>,
+    ) -> Result<Vec<crate::api::Upload>> {
+        let results = futures_util::future::join_all(uploads).await;
         let mut uploads = Vec::with_capacity(results.len());
         let mut failed = None;
         for result in results {

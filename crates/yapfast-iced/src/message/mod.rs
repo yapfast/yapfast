@@ -7,9 +7,9 @@
 
 use iced::{
     Alignment, Element, Length, Padding, Point,
-    widget::{Space, button, column, container, mouse_area, row, span, stack, text},
+    widget::{Space, button, column, container, mouse_area, progress_bar, row, span, stack, text},
 };
-use std::sync::Arc;
+use std::{borrow::Cow, sync::Arc};
 
 use yapfast_core::chat::{self, ChatMessage, NoticeKind, Placement};
 use yapfast_core::themes::layout::MessageStyle;
@@ -1688,27 +1688,35 @@ fn thread_ago(at_ms: u64, now_ms: u64) -> String {
     }
 }
 
-/// How a message of one's own is going, under it: "Sending..." with Cancel
-/// while its files go, "Not sent yet" while the connection is down, or "Not
-/// sent" with Retry.
+/// Shows attachment upload progress, a paused send, or controls for a failed send.
 fn delivery_line<'a>(
     ctx: crate::ctx::Ctx<'a>,
     message: &ChatMessage,
 ) -> Option<Element<'a, Message>> {
     use crate::composer::Event;
     let theme = ctx.look.theme;
-    let (words, retry, cancel) = match message.delivery {
+    let (words, retry, cancel): (Cow<'_, str>, _, _) = match message.delivery {
         chat::Delivery::Sent => return None,
         chat::Delivery::Sending if message.attachments.is_empty() => return None,
-        chat::Delivery::Sending => ("Sending...", false, true),
+        chat::Delivery::Sending => ("Sending...".into(), false, true),
+        chat::Delivery::Uploading(100) => ("Sending message…".into(), false, false),
+        chat::Delivery::Uploading(percent) => {
+            (format!("Uploading… {percent}%").into(), false, false)
+        }
         chat::Delivery::Waiting => (
-            "Not sent yet. Yapfast sends it when the connection returns.",
+            "Not sent yet. Yapfast sends it when the connection returns.".into(),
             false,
             true,
         ),
         // An app's command, whose row says why.
-        chat::Delivery::Failed if message.item.starts_with("c:") => ("Not sent.", true, true),
-        chat::Delivery::Failed => ("Not sent. The server refused this message.", true, true),
+        chat::Delivery::Failed if message.item.starts_with("c:") => {
+            ("Not sent.".into(), true, true)
+        }
+        chat::Delivery::Failed => (
+            "Not sent. The server refused this message.".into(),
+            true,
+            true,
+        ),
     };
     let failed = message.delivery == chat::Delivery::Failed;
     let mut line = row![
@@ -1719,6 +1727,18 @@ fn delivery_line<'a>(
     ]
     .spacing(4)
     .align_y(Alignment::Center);
+    if let chat::Delivery::Uploading(percent) = message.delivery {
+        line = line.push(
+            progress_bar(0.0..=100.0, f32::from(percent))
+                .length(96.0)
+                .girth(4.0)
+                .style(move |_| progress_bar::Style {
+                    background: theme.accent_soft.into(),
+                    bar: theme.accent.into(),
+                    border: iced::border::rounded(2),
+                }),
+        );
+    }
     let item = &message.item;
     if retry {
         line = line.push(
