@@ -10,8 +10,9 @@ the right the section's title and the close button over its page, a
 column at most 696 px wide that starts at its top for each section. The
 account card's gear opens it on the section it last showed (My Account at
 first), a device menu's Voice Settings on Voice & Video. Edit Profile
-closes it under the profile editor. Escape closes an open dropdown, then stops recording a
-key, then Settings; so does a click outside or the close button.
+closes it under the profile editor. Escape closes an open dropdown, then the
+username dialog, then stops recording a key, then Settings; so does a click
+outside or the close button.
 
 It's a screen on the contract in [Screens](structure.md#screens): its
 state (`Settings`)
@@ -22,10 +23,12 @@ recording. Each change is kept at once in
 `layout::Voice` read them) and handed to the core.
 
 - My account (`pages/`, a file a page, with the preferences' changes in
-  its `mod.rs`): the account's card, where its login is kept,
-  Reconnect while offline, Edit profile, the custom status, and Sign out
-  (Back to sign in in the preview). Clicking the account's avatar opens
-  it in the image viewer.
+  its `mod.rs`): the account's card, the Discord username with Edit,
+  which opens Discord's "Change your username" dialog over Settings (see
+  [Changing one's username](../discord/people.md#changing-ones-username)),
+  where the login is kept, Reconnect while offline, Edit profile, the
+  custom status, and Sign out (Back to sign in in the preview). Clicking
+  the account's avatar opens it in the image viewer.
 - Voice & video (`voice.rs`): the microphone, speakers and camera, each a
   dropdown of the devices the core lists (listed again as the page shows),
   the microphone's and speakers' volumes, which play while dragged and are
