@@ -392,10 +392,14 @@ impl App {
         let zoom = self.shell.zoom;
         // What the window's settings take: the app's units.
         let size = Size::new(kept.width as f32 / zoom, kept.height as f32 / zoom);
-        self.shell.size = Some(Size::new(
+        let size = Size::new(
             size.width.clamp(MIN_SIZE.width, MOST),
             size.height.clamp(MIN_SIZE.height, MOST),
-        ));
+        );
+        self.shell.size = Some(size);
+        if !kept.maximized {
+            self.shell.frame = size;
+        }
         self.shell.position = kept.position;
         self.shell.maximized = kept.maximized;
     }
@@ -691,12 +695,14 @@ impl App {
             self.open_pending_link(),
             crate::window_bar::read_window_state(self),
             self.ask_blur(id, true),
-            window::scale_factor(id).map(move |scale| Message::Shell(Event::Scaled(id, scale))),
-            Self::read_monitor_scale(id),
         ];
         #[cfg(windows)]
         tasks.push(self.set_native_window_icon(id, self.desktop_unread()));
         let maximize = self.shell.maximized.then(|| window::maximize(id, true));
+        let scales = Task::batch([
+            window::scale_factor(id).map(move |scale| Message::Shell(Event::Scaled(id, scale))),
+            Self::read_monitor_scale(id),
+        ]);
         tasks.push(match self.shell.position {
             // Made hidden: put where the last one was, maximized on the
             // monitor that's on, and only then shown.
@@ -706,8 +712,12 @@ impl App {
             .discard()
             .chain(maximize.unwrap_or_else(Task::none))
             .chain(window::set_mode(id, window::Mode::Windowed))
-            .chain(Self::read_place(id)),
-            None => Task::batch([maximize.unwrap_or_else(Task::none), Self::read_place(id)]),
+            .chain(Task::batch([Self::read_place(id), scales])),
+            None => Task::batch([
+                maximize.unwrap_or_else(Task::none),
+                Self::read_place(id),
+                scales,
+            ]),
         });
         if crate::signin::workspace(self) && self.client.state().shows_text() {
             tasks.push(iced::widget::operation::focus(crate::composer::COMPOSER));
