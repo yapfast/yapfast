@@ -868,6 +868,20 @@ mod tests {
                     request.push(stream.read_u8().await.unwrap());
                 }
                 let body = if request.starts_with(b"POST /applications/22/external-assets ") {
+                    // Drain the request before replying so closing the socket
+                    // cannot reset the connection with unread data.
+                    let length = std::str::from_utf8(&request)
+                        .unwrap()
+                        .lines()
+                        .filter_map(|line| line.split_once(':'))
+                        .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+                        .unwrap()
+                        .1
+                        .trim()
+                        .parse()
+                        .unwrap();
+                    let mut payload = vec![0; length];
+                    stream.read_exact(&mut payload).await.unwrap();
                     // Discord holds the image lookup back, as behind a rate limit.
                     looking_up.send_replace(true);
                     released.clone().wait_for(|go| *go).await.unwrap();
