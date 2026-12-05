@@ -927,6 +927,7 @@ impl Application {
 
     /// Forgets the Discord account after it was unlinked.
     pub(super) fn forget_discord(&mut self) -> Vec<Effect> {
+        let dropped = self.drop_voice_recording();
         self.state
             .drafts
             .retain(|id, _| Network::of(id) != Network::Discord);
@@ -996,6 +997,8 @@ impl Application {
         self.state
             .typing
             .retain(|room, _| Network::of(room) != Network::Discord);
-        self.show_lists()
+        let mut effects = self.show_lists();
+        effects.extend(dropped);
+        effects
     }
 }
