@@ -388,9 +388,9 @@ on Windows and Linux where the driver and the stream's 8-bit 4:2:0 format
 are supported. On Windows it can also open Direct3D 11 Video Acceleration
 (D3D11VA) for H264, H265 and AV1, including on AMD and Intel adapters with
 driver support for the stream's codec and profile. Both read decoded 8-bit
-pictures back into I420 for the frame writer. If hardware decoding fails,
-the worker uses the software decoder and, if necessary, requests a new
-keyframe. The Stream tab shows the active decoder.
+pictures back into I420 for the frame writer. If NVDEC fails, the Windows
+worker tries D3D11VA before software decoding. When switching after a decode
+error, it requests a new keyframe. The Stream tab shows the active decoder.
 On the CPU the worker decodes with libvpx or with the FFmpeg H264 decoder in
 libwebrtc's archive (`native/decode.c`), AV1 with the dav1d in the same
 archive (`native/av1.c`), a picture out for each frame in, or H265 with the

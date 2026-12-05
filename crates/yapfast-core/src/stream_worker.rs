@@ -39,7 +39,7 @@ use livekit::webrtc::{
 };
 
 use crate::{
-    decode::Decoder,
+    decode::{Backend, Decoder},
     encode::{self, Effort, Encoder},
     frames::{Frames, Writer},
     picture::{I420, Turn, fit},
@@ -1022,7 +1022,7 @@ fn watch(
         .ok()
     });
     let mut decoder: Option<Decoder> = None;
-    let mut failed_hardware_codec = None;
+    let mut backends = [Backend::preferred(hardware); 4];
     // A frame that doesn't fit scales through this, a picture of the size
     // shown; one that does goes straight into the shared frame.
     let (mut scratch, mut turned) = (vec![], vec![]);
@@ -1092,8 +1092,8 @@ fn watch(
         let needs_decoder = decoder
             .as_ref()
             .is_none_or(|decoder| decoder.codec() != frame.codec);
-        let try_hardware = hardware && failed_hardware_codec != Some(frame.codec);
-        if (resting || (try_hardware && needs_decoder)) && !frame.keyframe {
+        let backend = &mut backends[frame.codec as usize];
+        if (resting || (*backend != Backend::Software && needs_decoder)) && !frame.keyframe {
             if asked.is_none_or(|asked| asked.elapsed() >= Duration::from_secs(1)) {
                 receiver.request_keyframe();
                 asked = Some(Instant::now());
@@ -1104,22 +1104,18 @@ fn watch(
         if needs_decoder {
             // Release the previous codec's surfaces before opening new ones.
             drop(decoder.take());
-            if try_hardware {
-                decoder = Decoder::hardware(frame.codec);
-                if decoder.is_none() {
-                    failed_hardware_codec = Some(frame.codec);
-                    tracing::debug!(codec = ?frame.codec, "hardware decoder unavailable, decoding on the CPU");
-                }
+            let opened = backend.open(frame.codec)?;
+            if *backend != opened.backend {
+                tracing::debug!(codec = ?frame.codec, engine = opened.engine(), "preferred decoder unavailable");
+                *backend = opened.backend;
             }
-            if decoder.is_none() {
-                decoder = Some(Decoder::new(frame.codec)?);
-            }
+            decoder = Some(opened);
             asked = None;
         }
         let Some(active) = decoder.as_mut() else {
             continue;
         };
-        let (was_hardware, engine) = (active.is_hardware(), active.engine());
+        let engine = active.engine();
         let picture = match active.decode(&frame.data) {
             Ok(Some(picture)) => {
                 decoded += 1;
@@ -1129,9 +1125,9 @@ fn watch(
             Ok(None) => continue,
             Err(error) => {
                 failures += 1;
-                if was_hardware {
-                    tracing::warn!(%error, engine, "hardware decoder failed, decoding on the CPU");
-                    failed_hardware_codec = Some(frame.codec);
+                if *backend != Backend::Software {
+                    *backend = backend.fallback();
+                    tracing::warn!(%error, engine, next = ?backend, "hardware decoder failed, requesting a keyframe for fallback");
                     decoder = None;
                     resting = true;
                     asked = Some(Instant::now());

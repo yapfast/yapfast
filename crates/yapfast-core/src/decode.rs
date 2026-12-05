@@ -95,12 +95,51 @@ pub const DECODES: &[Codec] = if cfg!(all(hevcdec, not(target_arch = "aarch64"))
     &[Codec::Av1, Codec::H264, Codec::Vp8]
 };
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Backend {
+    Nvdec,
+    D3d11va,
+    Software,
+}
+
+impl Backend {
+    pub(crate) fn preferred(hardware: bool) -> Self {
+        if hardware && cfg!(hwenc) {
+            Self::Nvdec
+        } else {
+            Self::Software
+        }
+    }
+
+    pub(crate) fn fallback(self) -> Self {
+        match self {
+            Self::Nvdec if cfg!(all(hwenc, windows)) => Self::D3d11va,
+            _ => Self::Software,
+        }
+    }
+
+    pub(crate) fn open(self, codec: Codec) -> Result<Decoder> {
+        let hardware = match self {
+            #[cfg(hwenc)]
+            Self::Nvdec => Decoder::nvdec(codec),
+            #[cfg(all(hwenc, windows))]
+            Self::D3d11va => Decoder::d3d11va(codec),
+            _ => None,
+        };
+        match hardware {
+            Some(decoder) => Ok(decoder),
+            None if self != Self::Software => self.fallback().open(codec),
+            None => Decoder::new(codec),
+        }
+    }
+}
+
 pub struct Decoder {
     raw: *mut Raw,
     codec: Codec,
     decode: DecodeFn,
     free: FreeFn,
-    hardware: Option<&'static str>,
+    pub(crate) backend: Backend,
 }
 
 // SAFETY: one thread uses the decoder at a time. NVDEC pushes and restores
@@ -166,32 +205,15 @@ impl Decoder {
             codec,
             decode,
             free,
-            hardware: None,
+            backend: Backend::Software,
         })
-    }
-
-    /// The watch worker can replace a failed hardware decoder at a keyframe.
-    pub fn hardware(codec: Codec) -> Option<Self> {
-        #[cfg(hwenc)]
-        {
-            let nvdec = Self::nvdec(codec);
-            #[cfg(windows)]
-            return nvdec.or_else(|| Self::d3d11va(codec));
-            #[cfg(not(windows))]
-            return nvdec;
-        }
-        #[cfg(not(hwenc))]
-        {
-            let _ = codec;
-            None
-        }
     }
 
     #[cfg(hwenc)]
     fn nvdec(codec: Codec) -> Option<Self> {
         Self::open_hardware(
             codec,
-            "NVDEC",
+            Backend::Nvdec,
             yapfast_nvdec_new,
             yapfast_nvdec_decode,
             yapfast_nvdec_free,
@@ -202,7 +224,7 @@ impl Decoder {
     fn d3d11va(codec: Codec) -> Option<Self> {
         Self::open_hardware(
             codec,
-            "D3D11VA",
+            Backend::D3d11va,
             yapfast_d3d11dec_new,
             yapfast_d3d11dec_decode,
             yapfast_d3d11dec_free,
@@ -212,7 +234,7 @@ impl Decoder {
     #[cfg(hwenc)]
     fn open_hardware(
         codec: Codec,
-        engine: &'static str,
+        backend: Backend,
         open: unsafe extern "C" fn(c_int) -> *mut Raw,
         decode: DecodeFn,
         free: FreeFn,
@@ -233,12 +255,8 @@ impl Decoder {
             codec,
             decode,
             free,
-            hardware: Some(engine),
+            backend,
         })
-    }
-
-    pub fn is_hardware(&self) -> bool {
-        self.hardware.is_some()
     }
 
     pub fn codec(&self) -> Codec {
@@ -247,13 +265,14 @@ impl Decoder {
 
     /// The library that decodes, as the Stream tab names it.
     pub fn engine(&self) -> &'static str {
-        if let Some(engine) = self.hardware {
-            return engine;
-        }
-        match self.codec {
-            Codec::Vp8 => "libvpx",
-            Codec::H264 | Codec::H265 => "FFmpeg",
-            Codec::Av1 => "dav1d",
+        match self.backend {
+            Backend::Nvdec => "NVDEC",
+            Backend::D3d11va => "D3D11VA",
+            Backend::Software => match self.codec {
+                Codec::Vp8 => "libvpx",
+                Codec::H264 | Codec::H265 => "FFmpeg",
+                Codec::Av1 => "dav1d",
+            },
         }
     }
 
@@ -380,7 +399,7 @@ mod tests {
             colours.len() > 3,
             "{codec:?} decoded to a picture, not a flat colour"
         );
-        if !decoder.is_hardware() {
+        if decoder.backend == Backend::Software {
             assert!(decoder.decode(b"not video").is_err() || codec != Codec::Vp8);
         }
     }
@@ -417,6 +436,22 @@ mod tests {
     fn decodes_the_recorded_streams() {
         check_vp8(Decoder::new(Codec::Vp8).unwrap());
         check_recordings(|codec| Decoder::new(codec).unwrap());
+    }
+
+    #[test]
+    fn hardware_fallback_reaches_software() {
+        assert_eq!(Backend::preferred(false), Backend::Software);
+        let next = Backend::Nvdec.fallback();
+        if cfg!(all(hwenc, windows)) {
+            assert_eq!(next, Backend::D3d11va);
+        } else {
+            assert_eq!(next, Backend::Software);
+        }
+        assert_eq!(next.fallback(), Backend::Software);
+        assert_eq!(
+            Backend::Software.open(Codec::H264).unwrap().backend,
+            Backend::Software
+        );
     }
 
     #[cfg(hwenc)]
