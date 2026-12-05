@@ -33,6 +33,8 @@ mod notify;
 mod paste;
 #[cfg(feature = "desktop")]
 mod protocol;
+#[cfg(all(feature = "desktop", target_os = "linux"))]
+mod taskbar;
 
 /// The window's app ID on Linux, and the name of its desktop entry and
 /// icon; keybinds' portal session goes by it too.
