@@ -23,6 +23,7 @@ use crate::{
 
 pub(crate) mod boosts;
 mod channels;
+pub(crate) mod destinations;
 mod dms;
 mod rows;
 mod top;
@@ -296,6 +297,9 @@ pub enum Event {
     FindConversation,
     Friends,
     Requests,
+    Nitro,
+    Shop,
+    Quests,
     Browse,
     /// The server's name: its menu, below it.
     Header,
@@ -433,6 +437,9 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::Requests => app
             .client
             .dispatch(Action::OpenDmScreen(DmScreen::Requests)),
+        Event::Nitro => app.client.dispatch(Action::OpenDmScreen(DmScreen::Nitro)),
+        Event::Shop => app.client.dispatch(Action::OpenDmScreen(DmScreen::Shop)),
+        Event::Quests => app.client.dispatch(Action::OpenDmScreen(DmScreen::Quests)),
         Event::Browse => app.client.dispatch(Action::BrowseChannels),
         Event::Header => {
             let Some(server) = app.sidebar.header.server.clone() else {

@@ -207,22 +207,26 @@ pub fn conversation(app: &App) -> Element<'_, Message> {
     let outline = app.theme.outline_chat;
     let line = bar(outline, Length::Fill, 1);
     if let Some(screen) = crate::friends::dm_screen(app) {
-        let page = match screen {
-            yapfast_core::application::DmScreen::Friends => {
-                crate::friends::friends_screen(app.ctx())
-            }
-            yapfast_core::application::DmScreen::Requests => {
-                crate::friends::requests::requests_screen(app.ctx())
-            }
+        let (header, page) = match screen {
+            yapfast_core::application::DmScreen::Friends => (
+                crate::friends::friends_header(app.ctx(), screen),
+                crate::friends::friends_screen(app.ctx()),
+            ),
+            yapfast_core::application::DmScreen::Requests => (
+                crate::friends::friends_header(app.ctx(), screen),
+                crate::friends::requests::requests_screen(app.ctx()),
+            ),
+            yapfast_core::application::DmScreen::Nitro
+            | yapfast_core::application::DmScreen::Shop
+            | yapfast_core::application::DmScreen::Quests => (
+                crate::sidebar::destinations::header(app.ctx(), screen),
+                crate::sidebar::destinations::page(app.ctx(), screen),
+            ),
         };
-        return column![
-            crate::friends::friends_header(app.ctx(), screen),
-            line,
-            page
-        ]
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into();
+        return column![header, line, page]
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into();
     }
     if let Some(screen) = crate::onboarding::view(app.ctx()) {
         return screen;

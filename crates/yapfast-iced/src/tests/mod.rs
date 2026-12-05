@@ -416,6 +416,7 @@ mod calls;
 mod cards;
 mod channel_settings;
 mod dialogs;
+mod dm_destinations;
 mod editor;
 mod header;
 mod link_dialogs;
