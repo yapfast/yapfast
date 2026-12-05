@@ -66,7 +66,7 @@ anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 yapfast-core = { path = "crates/yapfast-core", default-features = false }
-yapfast-iced = { path = "crates/yapfast-iced", default-features = false, optional = true }
+yapfast-iced = { path = "crates/yapfast-iced", optional = true }
 # Pictures copied from messages.
 arboard = { version = "3.6", default-features = false, features = ["image-data", "wayland-data-control"], optional = true }
 # Saves pictures pasted as pixels to PNG files to attach, after decoding the
@@ -145,8 +145,8 @@ serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "net"] }
-tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing = { version = "0.1", default-features = false, features = ["std"] }
+tracing-subscriber = "0.3"
 uuid = { version = "1", features = ["v4", "serde"] }
 url = "2"
 

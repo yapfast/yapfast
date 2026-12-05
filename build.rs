@@ -1,68 +1,40 @@
 //! Links the Windows executable's icon and version information with the
 //! available resource compiler. Tells the program which build it is.
 
-use std::{env, fs, path::PathBuf, process::Command};
+use std::{env, fs, io, path::PathBuf, process::Command};
 
-fn main() {
-    println!("cargo:rerun-if-changed=packaging/windows");
-    println!("cargo:rerun-if-changed=assets/icons/app/yapfast.ico");
+fn main() -> io::Result<()> {
+    println!("cargo:rerun-if-changed=build.rs");
     build_info();
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
-        windows_resources();
+        println!("cargo:rerun-if-changed=packaging/windows/yapfast.rc");
+        println!("cargo:rerun-if-changed=assets/icons/app/yapfast.ico");
+        windows_resources()?;
     }
+    Ok(())
 }
 
-/// Hands src/build_info.rs the commit and its date, and whether this is a
-/// release build. Nix's sandbox has no Git, so nix/package.nix gives the
-/// first two in `YAPFAST_COMMIT` and `YAPFAST_COMMIT_DATE`; a build in a
-/// checkout asks Git. Without either, the build names no commit. Only a
-/// release's packaging sets `YAPFAST_RELEASE`: every other build, such as
-/// `cargo run`, is a development build.
+// Nix packaging supplies the commit and its date because its sandbox has no Git.
 fn build_info() {
     for name in ["YAPFAST_COMMIT", "YAPFAST_COMMIT_DATE", "YAPFAST_RELEASE"] {
         println!("cargo:rerun-if-env-changed={name}");
     }
-    // Only this directory's own repository counts: source unpacked inside
-    // another one, as a package build may do, isn't at that one's commit.
-    // `--show-prefix` is empty at a repository's top, also in a worktree.
-    let checkout = git(&["rev-parse", "--show-prefix"]).is_some_and(|prefix| prefix.is_empty());
-    // A new commit or a checkout moves HEAD, and appends to its log, which
-    // also changes when HEAD stays on a branch that gains a commit. Edits to
-    // files aren't watched, so a build doesn't recompile the program for
-    // them: the commit named is the one the checkout is on, with or without
-    // changes on top.
-    if checkout {
-        for path in ["HEAD", "logs/HEAD"] {
-            if let Some(path) = git(&["rev-parse", "--git-path", path]).map(PathBuf::from)
-                && path.exists()
-            {
-                println!("cargo:rerun-if-changed={}", path.display());
-            }
-        }
+    let mut commit = env::var("YAPFAST_COMMIT")
+        .ok()
+        .filter(|value| !value.is_empty());
+    let mut date = env::var("YAPFAST_COMMIT_DATE")
+        .ok()
+        .filter(|value| !value.is_empty());
+    if (commit.is_none() || date.is_none())
+        && let Some((git_commit, git_date)) = checkout_info()
+    {
+        commit.get_or_insert(git_commit);
+        date.get_or_insert(git_date);
     }
-    let commit = env::var("YAPFAST_COMMIT")
-        .ok()
-        .filter(|commit| !commit.is_empty())
-        .or_else(|| git(&["rev-parse", "HEAD"]).filter(|_| checkout));
-    let date = env::var("YAPFAST_COMMIT_DATE")
-        .ok()
-        .filter(|date| !date.is_empty())
-        .or_else(|| {
-            // UTC, as Nix's `lastModifiedDate` is, so a commit has one date
-            // wherever it is built.
-            Command::new("git")
-                .args(["log", "-1", "--date=format-local:%Y-%m-%d", "--format=%cd"])
-                .env("TZ", "UTC")
-                .output()
-                .ok()
-                .filter(|output| checkout && output.status.success())
-                .and_then(|output| String::from_utf8(output.stdout).ok())
-                .map(|date| date.trim().to_owned())
-        });
-    if let Some(commit) = commit.filter(|commit| !commit.is_empty()) {
+    if let Some(commit) = commit {
         println!("cargo:rustc-env=YAPFAST_BUILD_COMMIT={commit}");
     }
-    if let Some(date) = date.filter(|date| !date.is_empty()) {
+    if let Some(date) = date {
         println!("cargo:rustc-env=YAPFAST_BUILD_DATE={date}");
     }
     if env::var_os("YAPFAST_RELEASE").is_some_and(|release| !release.is_empty()) {
@@ -70,18 +42,51 @@ fn build_info() {
     }
 }
 
-/// What `git` prints for `arguments`, when it runs here and succeeds.
+fn checkout_info() -> Option<(String, String)> {
+    let paths = git(&[
+        "rev-parse",
+        "--show-prefix",
+        "--git-path",
+        "HEAD",
+        "--git-path",
+        "logs/HEAD",
+    ])?;
+    let mut paths = paths.lines();
+    // A package unpacked inside another repository must not inherit its commit.
+    if !paths.next()?.is_empty() {
+        return None;
+    }
+    // The HEAD log also changes when the current branch advances.
+    for path in paths.map(PathBuf::from).filter(|path| path.exists()) {
+        println!("cargo:rerun-if-changed={}", path.display());
+    }
+    let info = git(&[
+        "log",
+        "-1",
+        "--date=format-local:%Y-%m-%d",
+        "--format=%H%n%cd",
+    ])?;
+    let mut lines = info.lines();
+    Some((lines.next()?.to_owned(), lines.next()?.to_owned()))
+}
+
 fn git(arguments: &[&str]) -> Option<String> {
-    let output = Command::new("git").args(arguments).output().ok()?;
+    let output = Command::new("git")
+        .args(arguments)
+        .env("TZ", "UTC")
+        .output()
+        .ok()?;
     if !output.status.success() {
         return None;
     }
-    let text = String::from_utf8(output.stdout).ok()?;
-    Some(text.trim().to_owned())
+    String::from_utf8(output.stdout).ok()
 }
 
-fn windows_resources() {
-    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+fn windows_resources() -> io::Result<()> {
+    let out = PathBuf::from(
+        env::var_os("OUT_DIR")
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Cargo did not set OUT_DIR"))?,
+    );
     let resources = out.join("yapfast.res");
     let script = out.join("yapfast.rc");
     let version = concat!(
@@ -92,11 +97,15 @@ fn windows_resources() {
         env!("CARGO_PKG_VERSION_PATCH"),
         ",0"
     );
-    // Expand the package version here so the resource compiler needs no preprocessor.
     let source = include_str!("packaging/windows/yapfast.rc")
         .replace("@VERSION_NUMBERS@", version)
         .replace("@VERSION_STRING@", env!("CARGO_PKG_VERSION"));
-    fs::write(&script, source).expect("could not write the Windows resource script");
+    fs::write(&script, source).map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!("could not write {}: {error}", script.display()),
+        )
+    })?;
     let status = match Command::new("llvm-rc")
         .current_dir("packaging/windows")
         .args(["-no-preprocess", "-FO"])
@@ -105,26 +114,37 @@ fn windows_resources() {
         .status()
     {
         Ok(status) => status,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            let rc = find_windows_rc().unwrap_or_else(|| {
-                panic!("could not find llvm-rc or the Windows SDK's rc.exe; install LLVM for Windows and add its bin directory to PATH")
-            });
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let rc = find_windows_rc().ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::NotFound,
+                    "could not find llvm-rc or the Windows SDK's rc.exe",
+                )
+            })?;
             Command::new(rc)
                 .current_dir("packaging/windows")
                 .args(["/fo"])
                 .arg(&resources)
                 .arg(&script)
                 .status()
-                .unwrap_or_else(|error| panic!("could not run the Windows SDK's rc.exe: {error}"))
+                .map_err(|error| {
+                    io::Error::new(error.kind(), format!("could not run rc.exe: {error}"))
+                })?
         }
-        Err(error) => panic!("could not run llvm-rc: {error}"),
+        Err(error) => {
+            return Err(io::Error::new(
+                error.kind(),
+                format!("could not run llvm-rc: {error}"),
+            ));
+        }
     };
-    assert!(
-        status.success(),
-        "resource compiler could not compile yapfast.rc"
-    );
-    // The MSVC linker takes compiled resources as an input.
+    if !status.success() {
+        return Err(io::Error::other(format!(
+            "resource compiler could not compile yapfast.rc ({status})"
+        )));
+    }
     println!("cargo:rustc-link-arg-bins={}", resources.display());
+    Ok(())
 }
 
 fn find_windows_rc() -> Option<PathBuf> {

@@ -1544,10 +1544,7 @@ impl Api {
 
     /// Closes a DM, which leaves the DM list until either side writes again.
     pub async fn close_dm(&self, channel: &str) -> Result<()> {
-        let path = format!("/channels/{channel}");
-        self.json(self.request(Method::DELETE, &path))
-            .await
-            .map(drop)
+        self.delete_channel_request(channel).await
     }
 
     /// Leaves a group DM; with `silent`, as its dialog's "Leave without
@@ -2321,6 +2318,10 @@ impl Api {
     /// Deletes a server's channel or category for good; Discord sends
     /// CHANNEL_DELETE, and moves a category's channels out of it.
     pub async fn delete_channel(&self, channel: &str) -> Result<()> {
+        self.delete_channel_request(channel).await
+    }
+
+    async fn delete_channel_request(&self, channel: &str) -> Result<()> {
         let path = format!("/channels/{channel}");
         self.json(self.request(Method::DELETE, &path))
             .await
@@ -3002,8 +3003,8 @@ fn message_body(content: &str, nonce: &str) -> Value {
     })
 }
 
-/// Uploaded files as a message's `attachments` name them.
-fn attachments(uploads: &[Upload]) -> Value {
+/// Uploaded files as messages and interactions name them, indexed from zero.
+pub(crate) fn attachments(uploads: &[Upload]) -> Value {
     uploads
         .iter()
         .enumerate()

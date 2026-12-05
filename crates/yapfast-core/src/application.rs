@@ -7,9 +7,9 @@ use std::{
 
 use crate::{
     chat::{
-        self, ChatMember, ChatMessage, ChatRoom, ChatServer, Command, Contact, DiscordCommand,
-        Event, ForwardFailure, MentionGroup, Picture, Profile, ProfileRole, Reaction, Reacts,
-        Reply, Role,
+        self, AccountPresence, ChatMember, ChatMessage, ChatRoom, ChatServer, Command, Contact,
+        DiscordCommand, Event, ForwardFailure, MentionGroup, Picture, Profile, ProfileRole,
+        Reaction, Reacts, Reply, Role,
     },
     discord,
     mention::{self, Candidate, Target},
@@ -615,7 +615,7 @@ pub struct AppState {
     pub discord_user: Option<String>,
     /// Its status as its settings keep it: `online`, `idle`, `dnd` or
     /// `invisible`.
-    pub discord_presence: Option<String>,
+    pub discord_presence: Option<AccountPresence>,
     /// Its friends, by user id, and friend requests waiting for an answer.
     pub discord_friends: Arc<[String]>,
     /// Those it blocked, by name, and those it ignores, by user id.
@@ -991,7 +991,7 @@ impl AppState {
     /// The Discord account's status is Do Not Disturb, `dnd`, which silences
     /// its notifications and ringing.
     pub fn do_not_disturb(&self) -> bool {
-        self.discord_presence.as_deref() == Some("dnd")
+        self.discord_presence == Some(AccountPresence::DoNotDisturb)
     }
 
     pub fn selected_room(&self) -> Option<&ChatRoom> {
@@ -2663,7 +2663,7 @@ pub enum Action {
     ClearCustomStatus,
     CloseStatusEditor,
     /// Set the Discord status: `online`, `idle`, `dnd` or `invisible`.
-    SetStatus(String),
+    SetStatus(AccountPresence),
     /// Drops a Discord server or folder in the rail.
     FileServer {
         server: String,
@@ -4648,7 +4648,7 @@ impl Application {
             Action::SetStatus(status) => {
                 if self.state.preview
                     || self.state.discord_user.is_none()
-                    || self.state.discord_presence.as_ref() == Some(&status)
+                    || self.state.discord_presence == Some(status)
                 {
                     return vec![];
                 }

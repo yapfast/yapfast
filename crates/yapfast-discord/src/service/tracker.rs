@@ -3248,7 +3248,7 @@ mod tests {
                 settings::Folder { servers: vec!["20".into()], ..Default::default() },
                 games.clone(),
                 settings::Folder { servers: vec!["30".into()], ..Default::default() },
-            ])}}),
+            ]).unwrap()}}),
         );
         assert_eq!(
             order(&tracker),

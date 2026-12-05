@@ -4,6 +4,7 @@ This is cosmic-text 0.15.0 from crates.io under its original MIT or
 Apache-2.0 licence (`LICENSE-MIT`, `LICENSE-APACHE`), without its tests,
 benchmarks, sample fonts and screenshots. iced shapes the iced client's text
 with it; the root `Cargo.toml` patches it in through `[patch.crates-io]`.
+HarfRust 0.12 and Skrifa 0.44 share the same read-fonts 0.41 as Swash.
 
 Changes, marked `Yapfast port` in the source:
 

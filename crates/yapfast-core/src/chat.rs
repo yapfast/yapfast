@@ -1298,6 +1298,46 @@ pub enum Presence {
     Offline,
 }
 
+/// The presence a Discord account can select.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AccountPresence {
+    #[default]
+    Online,
+    Idle,
+    DoNotDisturb,
+    Invisible,
+}
+
+impl AccountPresence {
+    pub fn from_wire(status: &str) -> Option<Self> {
+        match status {
+            "online" => Some(Self::Online),
+            "idle" => Some(Self::Idle),
+            "dnd" => Some(Self::DoNotDisturb),
+            "invisible" => Some(Self::Invisible),
+            _ => None,
+        }
+    }
+
+    pub fn as_wire(self) -> &'static str {
+        match self {
+            Self::Online => "online",
+            Self::Idle => "idle",
+            Self::DoNotDisturb => "dnd",
+            Self::Invisible => "invisible",
+        }
+    }
+
+    pub fn indicator(self) -> Presence {
+        match self {
+            Self::Online => Presence::Online,
+            Self::Idle => Presence::Idle,
+            Self::DoNotDisturb => Presence::DoNotDisturb,
+            Self::Invisible => Presence::Offline,
+        }
+    }
+}
+
 pub struct RoomIndex {
     pub rooms: Vec<ChatRoom>,
     pub servers: Vec<ChatServer>,
@@ -3614,7 +3654,7 @@ pub enum DiscordCommand {
     SetCustomStatus(Option<CustomStatus>),
     /// Set the Discord status: `online`, `idle`, `dnd` or `invisible`;
     /// [`Event::StatusSet`] follows.
-    SetStatus(String),
+    SetStatus(AccountPresence),
     /// Adds a Discord channel, DM or group DM to the account's Favorites, or
     /// takes it off; [`Event::ChannelFavorited`] follows.
     FavoriteChannel {
