@@ -14,6 +14,7 @@ use iced::{
     Alignment, Element, Length, Padding, Task,
     widget::{Space, button, column, container, operation, row, stack, text},
 };
+use yapfast_core::i18n::tr;
 use yapfast_core::{
     application::AppState,
     discord,
@@ -614,7 +615,7 @@ pub fn view<'a>(ctx: Ctx<'a>) -> Option<Element<'a, Message>> {
         // Unset: Discord's placeholder in the box.
         stack![
             pinned,
-            container(text("ex. True").size(15).color(theme.muted))
+            container(text(tr("ex. True")).size(15).color(theme.muted))
                 .padding(Padding::ZERO.left(12))
                 .height(crate::form::DROPDOWN)
                 .align_y(Alignment::Center)
@@ -652,7 +653,7 @@ pub fn view<'a>(ctx: Ctx<'a>) -> Option<Element<'a, Message>> {
         ),
         action(
             theme,
-            "Apply Filters",
+            tr("Apply Filters"),
             Kind::Primary,
             changed.then(|| message(FiltersEvent::Apply))
         ),
@@ -660,7 +661,7 @@ pub fn view<'a>(ctx: Ctx<'a>) -> Option<Element<'a, Message>> {
     .spacing(8)
     .align_y(Alignment::Center);
     let head = row![
-        text("Filters")
+        text(tr("Filters"))
             .size(20)
             .font(SEMIBOLD)
             .color(theme.text)
@@ -691,13 +692,15 @@ pub fn view<'a>(ctx: Ctx<'a>) -> Option<Element<'a, Message>> {
         return Some(card);
     }
     let note = column![
-        text("Unable to add filter")
+        text(tr("Unable to add filter"))
             .size(20)
             .font(SEMIBOLD)
             .color(theme.text),
-        text("You have reached the maximum length for a search query.")
-            .size(15)
-            .color(theme.secondary),
+        text(tr(
+            "You have reached the maximum length for a search query."
+        ))
+        .size(15)
+        .color(theme.secondary),
         crate::dialog::buttons([action(
             theme,
             "Back to editing",
@@ -806,7 +809,7 @@ fn chooser<'a>(
     let options = filters.options(ctx.state, server);
     if options.is_empty() {
         list = list.push(
-            container(text("No results").size(14).color(theme.muted))
+            container(text(tr("No results")).size(14).color(theme.muted))
                 .padding(Padding::from([8, 12])),
         );
     }
@@ -970,7 +973,7 @@ fn dates<'a>(ctx: Ctx<'a>, filters: &'a Filters) -> Element<'a, Message> {
     if filters.dates.len() < DATES {
         rows = rows.push(action(
             theme,
-            "Add date",
+            tr("Add date"),
             Kind::Plain,
             Some(message(FiltersEvent::AddDate)),
         ));

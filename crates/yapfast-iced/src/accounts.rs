@@ -10,6 +10,7 @@ use iced::{
     Alignment, Element, Length, Padding, Task,
     widget::{column, container, row, text},
 };
+use yapfast_core::i18n::tr;
 use yapfast_core::{
     application::{Action, AppState},
     chat::DiscordAccount,
@@ -178,7 +179,7 @@ pub fn view<'a>(accounts: &'a Accounts, cx: Ctx<'a>) -> Option<Element<'a, Messa
         parts.push(
             action(
                 theme,
-                "Add an account",
+                tr("Add an account"),
                 Kind::Plain,
                 Some(Message::Accounts(Event::Add)),
             )
@@ -208,7 +209,7 @@ fn card<'a>(cx: Ctx<'a>, account: &'a DiscordAccount, menu: bool) -> Element<'a,
     .width(Length::Fill);
     if active {
         names = names.push(
-            text("Active account")
+            text(tr("Active account"))
                 .size(13)
                 .font(SEMIBOLD)
                 .color(theme.live),

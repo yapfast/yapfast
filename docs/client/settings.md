@@ -87,8 +87,14 @@ recording. Each change is kept at once in
   a text field captures the key (but Ctrl+E a field took stays the
   field's, which opens the picker for it); chat actions wait while a dialog takes keys,
   and all built-ins rest while recording.
-- Messages: a message as the clock and text size show it; the clock and
-  its seconds, the date's order (message times are worked out again for
+- Language & Time (`pages/language_time.rs`), as Discord's page: Language
+  lists System language (follows the system, English when Yapfast has no
+  translation for it) and then every language that has translations; Time
+  Format is Auto, 12-hour or 24-hour, and Auto follows the clock the
+  system's regional settings use (`time_format.rs`). An older layout's
+  `twelve_hour_clock` still reads as 12-hour or 24-hour.
+- Messages: a message as the clock and text size show it; the clock's
+  seconds, the date's order (message times are worked out again for
   each), link previews (hidden ones leave "A card, hidden while link
   previews are off." where a card was the whole message), long messages
   folding, boost gems in the member list, sharing that this account types

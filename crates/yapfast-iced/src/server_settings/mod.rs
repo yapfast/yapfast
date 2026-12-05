@@ -34,6 +34,7 @@ use yapfast_core::{
         SettingsText, SettingsToggle, SoundInput, StickerInput,
     },
     chat::{ServerPicture, SettingsSection},
+    i18n::tr,
 };
 
 use crate::{
@@ -383,7 +384,7 @@ impl<'a> View<'a> {
         let mut page = column![].spacing(form::GAP).width(Length::Fill);
         let mut fill = false;
         if core.loading() {
-            page = page.push(form::note(theme, "Loading..."));
+            page = page.push(form::note(theme, tr("Loading...")));
         }
         if let Some(shown) = &core.page {
             let (view, fills) = match shown {
@@ -432,7 +433,7 @@ impl<'a> View<'a> {
             self.server_nav(core),
             page,
             message(Event::Close),
-            "Server settings",
+            tr("Server settings"),
         )
         .bar(bar)
         .fill(fill)
@@ -490,13 +491,13 @@ impl<'a> View<'a> {
             let heading = match section {
                 SettingsSection::Emoji
                 | SettingsSection::Stickers
-                | SettingsSection::Soundboard => "EXPRESSION",
+                | SettingsSection::Soundboard => tr("EXPRESSION"),
                 SettingsSection::Members | SettingsSection::Roles | SettingsSection::Invites => {
-                    "PEOPLE"
+                    tr("PEOPLE")
                 }
-                SettingsSection::Integrations => "APPS",
+                SettingsSection::Integrations => tr("APPS"),
                 SettingsSection::Safety | SettingsSection::AuditLog | SettingsSection::Bans => {
-                    "MODERATION"
+                    tr("MODERATION")
                 }
                 _ => "",
             };
@@ -523,7 +524,7 @@ impl<'a> View<'a> {
                 rows.push(Nav::Line);
             }
             rows.push(Nav::Page {
-                label: "Delete Server".into(),
+                label: tr("Delete Server").into(),
                 icon: Icon::Trash,
                 selected: false,
                 danger: true,
@@ -555,20 +556,20 @@ impl<'a> View<'a> {
 /// A page's name and icon in the column.
 fn section_look(section: SettingsSection) -> (&'static str, Icon) {
     match section {
-        SettingsSection::Profile => ("Server Profile", Icon::Pencil),
-        SettingsSection::Engagement => ("Engagement", Icon::Bell),
-        SettingsSection::BoostPerks => ("Boost Perks", Icon::Pin),
-        SettingsSection::Members => ("Members", Icon::Users),
-        SettingsSection::Roles => ("Roles", Icon::Shield),
-        SettingsSection::Invites => ("Invites", Icon::Chain),
-        SettingsSection::Integrations => ("Integrations", Icon::Settings),
-        SettingsSection::Safety => ("Safety Setup", Icon::Lock),
-        SettingsSection::AuditLog => ("Audit Log", Icon::History),
-        SettingsSection::Bans => ("Bans", Icon::Gavel),
-        SettingsSection::Emoji => ("Emoji", Icon::Smile),
-        SettingsSection::Stickers => ("Stickers", Icon::StickyNote),
-        SettingsSection::Soundboard => ("Soundboard", Icon::Soundboard),
-        SettingsSection::Template => ("Server Template", Icon::Copy),
+        SettingsSection::Profile => (tr("Server Profile"), Icon::Pencil),
+        SettingsSection::Engagement => (tr("Engagement"), Icon::Bell),
+        SettingsSection::BoostPerks => (tr("Boost Perks"), Icon::Pin),
+        SettingsSection::Members => (tr("Members"), Icon::Users),
+        SettingsSection::Roles => (tr("Roles"), Icon::Shield),
+        SettingsSection::Invites => (tr("Invites"), Icon::Chain),
+        SettingsSection::Integrations => (tr("Integrations"), Icon::Settings),
+        SettingsSection::Safety => (tr("Safety Setup"), Icon::Lock),
+        SettingsSection::AuditLog => (tr("Audit Log"), Icon::History),
+        SettingsSection::Bans => (tr("Bans"), Icon::Gavel),
+        SettingsSection::Emoji => (tr("Emoji"), Icon::Smile),
+        SettingsSection::Stickers => (tr("Stickers"), Icon::StickyNote),
+        SettingsSection::Soundboard => (tr("Soundboard"), Icon::Soundboard),
+        SettingsSection::Template => (tr("Server Template"), Icon::Copy),
     }
 }
 
@@ -577,7 +578,7 @@ fn pick_sound() -> Task<Message> {
     Task::perform(
         async move {
             rfd::AsyncFileDialog::new()
-                .set_title("Upload Sound")
+                .set_title(tr("Upload Sound"))
                 .add_filter("Audio", &["mp3", "ogg"][..])
                 .pick_file()
                 .await
@@ -596,15 +597,15 @@ fn pick(kind: ServerPicture) -> Task<Message> {
         async move {
             rfd::AsyncFileDialog::new()
                 .set_title(match kind {
-                    ServerPicture::Icon => "Change Server Icon",
-                    ServerPicture::Banner => "Upload Server Banner",
-                    ServerPicture::Splash => "Upload Invite Background",
-                    ServerPicture::RoleIcon => "Choose Role Icon",
-                    ServerPicture::Emoji => "Upload Emoji",
-                    ServerPicture::Sticker => "Upload Sticker",
+                    ServerPicture::Icon => tr("Change Server Icon"),
+                    ServerPicture::Banner => tr("Upload Server Banner"),
+                    ServerPicture::Splash => tr("Upload Invite Background"),
+                    ServerPicture::RoleIcon => tr("Choose Role Icon"),
+                    ServerPicture::Emoji => tr("Upload Emoji"),
+                    ServerPicture::Sticker => tr("Upload Sticker"),
                 })
                 .add_filter(
-                    "Pictures",
+                    tr("Pictures"),
                     // Discord's stickers are PNG, APNG, JPEG or GIF.
                     if kind == ServerPicture::Sticker {
                         &["png", "apng", "jpg", "jpeg", "gif"][..]

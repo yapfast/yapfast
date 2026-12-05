@@ -1618,10 +1618,14 @@ fn preferences_are_kept_across_a_restart() {
         *last = std::sync::Arc::new(message);
         state.messages = std::sync::Arc::new(messages);
     });
-    open(&mut app, Section::Messages);
+    open(&mut app, Section::LanguageTime);
     interact(&mut app, |ui| {
-        ui.click("12-hour").expect("the clock");
+        ui.click("Auto").expect("the time format");
     });
+    interact(&mut app, |ui| {
+        ui.click("12-hour").expect("the 12-hour clock");
+    });
+    open(&mut app, Section::Messages);
     interact(&mut app, |ui| {
         ui.click("Show seconds").expect("the switch");
     });
@@ -1635,7 +1639,7 @@ fn preferences_are_kept_across_a_restart() {
     let _ = app.update(crate::settings::pref_message(
         crate::settings::Pref::KeepTextPx,
     ));
-    assert!(app.layout.prefs.twelve_hour_clock && app.layout.prefs.clock_seconds);
+    assert!(app.layout.prefs.twelve_hour_clock() && app.layout.prefs.clock_seconds);
     // The timeline's times follow at once: 9:41:05 PM, say.
     let time = &app.timeline.looks.last().expect("a message").time;
     assert!(
@@ -1660,14 +1664,43 @@ fn preferences_are_kept_across_a_restart() {
     });
     let again = start(&folder, true);
     let prefs = &again.layout.prefs;
-    assert!(prefs.twelve_hour_clock && prefs.clock_seconds);
+    assert!(prefs.twelve_hour_clock() && prefs.clock_seconds);
     assert!(again.layout.collapse_long && again.layout.developer_mode);
     assert_eq!(prefs.text_px(), 18);
     assert_eq!(prefs.flash_taskbar, Some(false));
-    // `layout.json` keeps them under the keys older versions wrote.
+    // `layout.json` keeps them under the keys older versions wrote, and
+    // the time format under its own.
     let layout = stored(&folder);
-    assert_eq!(layout["twelve_hour_clock"], true);
+    assert_eq!(layout["time_format"], "12-hour");
     assert_eq!(layout["flash_taskbar"], false);
+}
+
+/// The language chosen in Language & Time reads at once in the page itself
+/// and is kept under the key older versions wrote; System language follows
+/// the system's again.
+#[test]
+fn the_language_chosen_in_language_and_time_changes_every_text_and_is_kept() {
+    let (mut app, folder) = preview();
+    open(&mut app, Section::LanguageTime);
+    assert!(shows(&app, "LANGUAGE"));
+    interact(&mut app, |ui| {
+        ui.click("System language").expect("the language");
+    });
+    interact(&mut app, |ui| {
+        ui.click("Deutsch").expect("German");
+    });
+    assert_eq!(app.layout.prefs.interface_language.as_deref(), Some("de"));
+    assert!(shows(&app, "SPRACHE"), "the heading in German");
+    assert!(!shows(&app, "LANGUAGE"), "none left in English");
+    assert_eq!(stored(&folder)["interface_language"], "de");
+    interact(&mut app, |ui| {
+        ui.click("Deutsch").expect("the language");
+    });
+    interact(&mut app, |ui| {
+        ui.click("Systemsprache").expect("the system's language");
+    });
+    assert_eq!(app.layout.prefs.interface_language, None);
+    assert!(stored(&folder)["interface_language"].is_null());
 }
 
 /// Appearance's Show activity cards says what the member list's eye left:
