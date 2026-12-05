@@ -101,6 +101,8 @@ pub enum Job {
     /// fit `width` by `height` to the frames file at `frames`.
     Watch {
         server: StreamServer,
+        #[serde(default)]
+        hardware: bool,
         frames: PathBuf,
         width: u32,
         height: u32,
@@ -532,6 +534,7 @@ fn serve(mut input: Box<dyn BufRead + Send>, report: &mut dyn FnMut(Report)) {
         }
         Job::Watch {
             server,
+            hardware,
             frames,
             width,
             height,
@@ -548,7 +551,15 @@ fn serve(mut input: Box<dyn BufRead + Send>, report: &mut dyn FnMut(Report)) {
                 volume: Arc::new(stream_audio::Volume::new(volume)),
                 controls: received,
             };
-            watch(server, writer, (width, height), sound, &stop, report)
+            watch(
+                server,
+                writer,
+                (width, height),
+                sound,
+                hardware,
+                &stop,
+                report,
+            )
         }
         Job::Play {
             file,
@@ -995,6 +1006,7 @@ fn watch(
     mut writer: Writer,
     (max_width, max_height): (u32, u32),
     sound: Sound,
+    hardware: bool,
     stop: &AtomicBool,
     report: &mut dyn FnMut(Report),
 ) -> Result<()> {
@@ -1010,6 +1022,7 @@ fn watch(
         .ok()
     });
     let mut decoder: Option<Decoder> = None;
+    let mut failed_hardware_codec = None;
     // A frame that doesn't fit scales through this, a picture of the size
     // shown; one that does goes straight into the shared frame.
     let (mut scratch, mut turned) = (vec![], vec![]);
@@ -1068,31 +1081,46 @@ fn watch(
             if !resting && since.elapsed() >= REST_AFTER {
                 tracing::info!("nothing shows the stream; decoding stops until something does");
                 resting = true;
+                decoder = None;
             }
             if resting {
                 continue;
             }
         } else {
             unseen_since = None;
-            if resting && !frame.keyframe {
-                if asked.is_none_or(|asked| asked.elapsed() >= Duration::from_secs(1)) {
-                    receiver.request_keyframe();
-                    asked = Some(Instant::now());
-                }
-                continue;
-            }
-            (resting, asked) = (false, None);
         }
-        if decoder
+        let needs_decoder = decoder
             .as_ref()
-            .is_none_or(|decoder| decoder.codec() != frame.codec)
-        {
-            decoder = Some(Decoder::new(frame.codec)?);
+            .is_none_or(|decoder| decoder.codec() != frame.codec);
+        let try_hardware = hardware && failed_hardware_codec != Some(frame.codec);
+        if (resting || (try_hardware && needs_decoder)) && !frame.keyframe {
+            if asked.is_none_or(|asked| asked.elapsed() >= Duration::from_secs(1)) {
+                receiver.request_keyframe();
+                asked = Some(Instant::now());
+            }
+            continue;
         }
-        let Some(decoder) = decoder.as_mut() else {
+        resting = false;
+        if needs_decoder {
+            // Release the previous codec's surfaces before opening new ones.
+            drop(decoder.take());
+            if try_hardware {
+                decoder = Decoder::hardware(frame.codec);
+                if decoder.is_none() {
+                    failed_hardware_codec = Some(frame.codec);
+                    tracing::debug!(codec = ?frame.codec, "hardware decoder unavailable, decoding on the CPU");
+                }
+            }
+            if decoder.is_none() {
+                decoder = Some(Decoder::new(frame.codec)?);
+            }
+            asked = None;
+        }
+        let Some(active) = decoder.as_mut() else {
             continue;
         };
-        let picture = match decoder.decode(&frame.data) {
+        let (was_hardware, engine) = (active.is_hardware(), active.engine());
+        let picture = match active.decode(&frame.data) {
             Ok(Some(picture)) => {
                 decoded += 1;
                 size = (picture.width, picture.height);
@@ -1101,6 +1129,15 @@ fn watch(
             Ok(None) => continue,
             Err(error) => {
                 failures += 1;
+                if was_hardware {
+                    tracing::warn!(%error, engine, "hardware decoder failed, decoding on the CPU");
+                    failed_hardware_codec = Some(frame.codec);
+                    decoder = None;
+                    resting = true;
+                    asked = Some(Instant::now());
+                    receiver.request_keyframe();
+                    continue;
+                }
                 // The first of a run, and then now and again.
                 if failures == 1 || failures.is_multiple_of(100) {
                     tracing::warn!(
@@ -1626,8 +1663,7 @@ mod base64_pixels {
     }
 }
 
-/// Whether streams encode on the GPU where it has an encoder: Settings'
-/// choice, on until the UI says.
+/// Whether new stream workers use hardware codecs when available.
 static HARDWARE: AtomicBool = AtomicBool::new(true);
 static ENHANCED_PREVIEW: AtomicBool = AtomicBool::new(false);
 
@@ -1635,8 +1671,7 @@ pub fn set_enhanced_preview(on: bool) {
     ENHANCED_PREVIEW.store(on, Ordering::Relaxed);
 }
 
-/// Encodes streams started from now on with the GPU's encoder, or not.
-pub fn set_hardware_encoding(on: bool) {
+pub fn set_hardware_acceleration(on: bool) {
     HARDWARE.store(on, Ordering::Relaxed);
 }
 
@@ -1725,6 +1760,7 @@ impl Worker {
         let frames = Frames::create(WATCH_WIDTH, WATCH_HEIGHT)?;
         let job = Job::Watch {
             server: server.clone(),
+            hardware: HARDWARE.load(Ordering::Relaxed),
             frames: frames.path().context("the video frames file has no name")?,
             width: WATCH_WIDTH,
             height: WATCH_HEIGHT,

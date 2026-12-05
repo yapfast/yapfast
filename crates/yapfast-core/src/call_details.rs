@@ -150,7 +150,12 @@ pub fn watching_rows(watching: &WatchStats) -> Vec<(&'static str, String)> {
     let decoder = if watching.decoder.is_empty() {
         "Starting".to_owned()
     } else {
-        format!("{} on the CPU", watching.decoder)
+        let device = if matches!(watching.decoder.as_str(), "NVDEC" | "D3D11VA") {
+            "GPU"
+        } else {
+            "CPU"
+        };
+        format!("{} on the {device}", watching.decoder)
     };
     vec![
         ("Decoder:", decoder),

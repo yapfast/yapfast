@@ -18,6 +18,8 @@ fn main() {
         "picture.c",
         "camera.cc",
         "hwenc.c",
+        "nvdec.c",
+        "d3d11dec.c",
         "hevc.c",
         "video_hevc.c",
         "video_hevc.h",
@@ -79,6 +81,9 @@ fn main() {
             .file("native/hevc.c")
             .file("native/video_hevc.c")
             .warnings(true);
+        if target_os == "windows" {
+            ffmpeg.file("native/d3d11dec.c");
+        }
         let folders = std::env::var_os("DEP_FFMPEG_INCLUDE").expect("ffmpeg-src's headers");
         ffmpeg.includes(std::env::split_paths(&folders));
         let rename = std::env::var("DEP_FFMPEG_RENAME").expect("ffmpeg-src's renames");
@@ -89,6 +94,13 @@ fn main() {
             ffmpeg.flag("-std=c17").flag("-include").flag(&rename);
         }
         ffmpeg.compile("yapfast_hwenc");
+        let mut nvdec = cc::Build::new();
+        use_clang_cl(&mut nvdec);
+        nvdec
+            .file("native/nvdec.c")
+            .includes(std::env::split_paths(&folders))
+            .std("c17")
+            .compile("yapfast_nvdec");
         println!("cargo:rustc-cfg=hwenc");
         println!("cargo:rustc-cfg=hevcdec");
     }

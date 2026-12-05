@@ -178,7 +178,7 @@ keeps for its mobile performance preset. A resolution taller than the screen
 picked is disabled, as scaling never enlarges, and a remembered one that is
 shares at Source for that stream. Its "Higher quality" checkbox, which
 Discord's client doesn't have, has the encoder work harder on each frame: x264
-with "Encode streams with the GPU" off, and with it on the GPU's encoder, or
+with "Hardware Acceleration" off, and with it on the GPU's encoder, or
 x264 where the GPU has none. Yapfast remembers the choice, the checkbox apart
 for each, beside the chosen audio devices (`devices.json`), and starts at
 1080p30 with both off.
@@ -383,7 +383,15 @@ time, is counted received once (the 256 sequence numbers below the highest
 are remembered), so reordering isn't reported as loss the streamer would back
 off for. With `YAPFAST_LOG=debug` it logs what it received every 5 s (`stream
 received`): packets out of order, resent, recovered, given up on, and keyframes
-asked for. The worker decodes with libvpx or with the FFmpeg H264 decoder in
+asked for. With Hardware Acceleration enabled, the worker tries NVIDIA NVDEC
+on Windows and Linux where the driver and the stream's 8-bit 4:2:0 format
+are supported. On Windows it can also open Direct3D 11 Video Acceleration
+(D3D11VA) for H264, H265 and AV1, including on AMD and Intel adapters with
+driver support for the stream's codec and profile. Both read decoded 8-bit
+pictures back into I420 for the frame writer. If hardware decoding fails,
+the worker uses the software decoder and, if necessary, requests a new
+keyframe. The Stream tab shows the active decoder.
+On the CPU the worker decodes with libvpx or with the FFmpeg H264 decoder in
 libwebrtc's archive (`native/decode.c`), AV1 with the dav1d in the same
 archive (`native/av1.c`), a picture out for each frame in, or H265 with the
 HEVC decoder of `vendor/ffmpeg-src`'s FFmpeg (`native/hevc.c`), which
@@ -441,7 +449,7 @@ buffer starved keyframes. Capped CRF ran past Discord's cap.
 
 ## Encoding on the GPU
 
-With "Encode streams with the GPU" in Settings, Advanced, on unless turned off,
+With "Hardware Acceleration" in Settings, Advanced, on unless turned off,
 a stream's H264 goes to the graphics card's encoder where it has one:
 `native/hwenc.c` opens FFmpeg's NVENC encoder, then on Windows its AMF one
 (AMD) and on Linux its VA-API one (AMD and Intel), and x264 when none opens.
@@ -491,7 +499,7 @@ first, AV1 before H265, as Discord's client orders them: each looks better
 than the one after it at the same bitrate. When the stream starts, the
 worker opens each to see that it opens, and keeps the first: an encoder
 FFmpeg has isn't enough, the GPU and its driver must encode the codec. There
-is no AV1 encoder on the processor, so with "Encode streams with the GPU"
+is no AV1 encoder on the processor, so with "Hardware Acceleration"
 off, the stream offers H264 alone. Discord picks the codec Yapfast offers
 first that every viewer's client decodes (op 4's `video_codec`), and when
 someone who can't decode it starts watching, switches the stream with op

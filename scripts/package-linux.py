@@ -127,7 +127,7 @@ def main():
             "ui_framework": "iced 0.14, with the patches in vendor/iced_wgpu and "
             "vendor/iced_tiny_skia",
             "renderer_default": "tiny-skia",
-            "renderers": "tiny-skia, wgpu (Settings: Render with the GPU)",
+            "renderers": "tiny-skia, wgpu (Settings: Hardware Acceleration)",
             "cargo_lock_sha256": digest(ROOT / "Cargo.lock"),
             "executable_sha256": digest(executable),
             "source_archive_sha256": digest(source_path),

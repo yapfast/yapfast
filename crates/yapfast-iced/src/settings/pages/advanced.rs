@@ -73,20 +73,14 @@ impl<'a> Page<'a> {
                 Pref::MultipleWindows,
             ),
             self.flip(
-                "Render with the GPU",
-                "Hardware acceleration. Off, Yapfast draws on the processor, which uses about half the memory.",
-                prefs.gpu_rendering,
-                Pref::GpuRendering,
+                "Hardware Acceleration",
+                "Use the GPU for the interface and for encoding and decoding streams when supported. Restart Yapfast to switch the interface renderer.",
+                self.cx.layout.hardware_acceleration(),
+                Pref::HardwareAcceleration,
             ),
         ]);
         parts.extend(self.restart_row());
         parts.extend([
-            self.flip(
-                "Encode streams with the GPU",
-                "Screen sharing uses the graphics card's video encoder, which takes almost no processor time and looks better at low bitrates. Off, or without one, Yapfast encodes on the processor.",
-                self.cx.layout.voice.gpu_encoding.unwrap_or(true),
-                Pref::GpuEncoding,
-            ),
             self.flip(
                 "Enhanced live preview quality",
                 "Show your own preview at the stream's resolution and frame rate. Uses more resources and applies to the next stream.",
@@ -226,7 +220,7 @@ impl<'a> Page<'a> {
     /// effect, and Restart Yapfast. The renderer is chosen once as Yapfast
     /// starts (`graphics::plan`).
     fn restart_row(self) -> Option<Element<'a, Message>> {
-        let gpu = self.cx.layout.prefs.gpu_rendering;
+        let gpu = self.cx.layout.hardware_acceleration();
         if gpu == crate::renderer::gpu() {
             return None;
         }

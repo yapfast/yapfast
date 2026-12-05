@@ -28,7 +28,7 @@ depends=(
 # The GPU setting draws through Vulkan, or OpenGL where there is none; without either Yapfast draws on
 # the processor. libwebrtc loads the rest at runtime for screen sharing (nix/native.nix).
 optdepends=(
-  'vulkan-icd-loader: drawing with the GPU (Settings, Render with the GPU)'
+  'vulkan-icd-loader: drawing with the GPU (Settings, Hardware Acceleration)'
   'libglvnd: drawing with the GPU through OpenGL, where there is no Vulkan'
   'pipewire: screen sharing through the desktop portal'
   'libdrm: screen sharing through the desktop portal'

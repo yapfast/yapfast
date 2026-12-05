@@ -295,6 +295,7 @@ impl App {
         // How calls send and play, as Voice's settings keep it; message
         // times on the clock Messages chose; the games named by hand.
         layout.voice.apply();
+        yapfast_core::stream_worker::set_hardware_acceleration(layout.hardware_acceleration());
         layout.prefs.apply_clock();
         yapfast_core::discord::set_custom_games(&layout.prefs.game_executables);
         layout.prefs.apply_blocked_games();

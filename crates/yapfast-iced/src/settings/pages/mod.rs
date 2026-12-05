@@ -69,8 +69,7 @@ pub enum Pref {
     SoundVolume(u32, bool),
     AdjustEach(bool),
     EachSound(usize, u32, bool),
-    GpuRendering(bool),
-    GpuEncoding(bool),
+    HardwareAcceleration(bool),
     EnhancedLivePreview(bool),
     CloseToTray(bool),
     MultipleWindows(bool),
@@ -314,14 +313,10 @@ impl Settings {
                     try_sound(cx, sound);
                 }
             }
-            Pref::GpuRendering(on) => {
-                prefs.gpu_rendering = on;
-                cx.keep("gpu_rendering", on);
-            }
-            Pref::GpuEncoding(on) => {
-                cx.layout.voice.gpu_encoding = Some(on);
-                yapfast_core::stream_worker::set_hardware_encoding(on);
-                cx.keep("gpu_encoding", on);
+            Pref::HardwareAcceleration(on) => {
+                prefs.hardware_acceleration = Some(on);
+                yapfast_core::stream_worker::set_hardware_acceleration(on);
+                cx.keep("hardware_acceleration", on);
             }
             Pref::EnhancedLivePreview(on) => {
                 cx.layout.voice.enhanced_live_preview = on;

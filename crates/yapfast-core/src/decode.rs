@@ -2,6 +2,7 @@
 //! both inside libwebrtc, through native/decode.c; AV1 with libwebrtc's
 //! dav1d, through native/av1.c; and H265 with the HEVC decoder of
 //! vendor/ffmpeg-src's FFmpeg, through native/hevc.c, where it's built.
+//! Go Live can also use NVIDIA NVDEC and Windows D3D11VA.
 
 use std::ffi::{c_int, c_uchar, c_uint};
 
@@ -57,8 +58,32 @@ unsafe extern "C" {
     fn yapfast_hevc_free(decoder: *mut Raw);
 }
 
+#[cfg(hwenc)]
+unsafe extern "C" {
+    fn yapfast_nvdec_new(codec: c_int) -> *mut Raw;
+    fn yapfast_nvdec_decode(
+        decoder: *mut Raw,
+        data: *const c_uchar,
+        size: usize,
+        picture: *mut RawPicture,
+    ) -> c_int;
+    fn yapfast_nvdec_free(decoder: *mut Raw);
+}
+
 type DecodeFn = unsafe extern "C" fn(*mut Raw, *const c_uchar, usize, *mut RawPicture) -> c_int;
 type FreeFn = unsafe extern "C" fn(*mut Raw);
+
+#[cfg(all(hwenc, windows))]
+unsafe extern "C" {
+    fn yapfast_d3d11dec_new(codec: c_int) -> *mut Raw;
+    fn yapfast_d3d11dec_decode(
+        decoder: *mut Raw,
+        data: *const c_uchar,
+        size: usize,
+        picture: *mut RawPicture,
+    ) -> c_int;
+    fn yapfast_d3d11dec_free(decoder: *mut Raw);
+}
 
 /// The codecs a viewer tells Discord it decodes, most wanted first: AV1
 /// everywhere, H265 only where FFmpeg's HEVC decoder is built in with its
@@ -75,9 +100,11 @@ pub struct Decoder {
     codec: Codec,
     decode: DecodeFn,
     free: FreeFn,
+    hardware: Option<&'static str>,
 }
 
-// SAFETY: no library keeps thread-local state; one thread uses the decoder at a time.
+// SAFETY: one thread uses the decoder at a time. NVDEC pushes and restores
+// its CUDA context around calls into the driver.
 unsafe impl Send for Decoder {}
 
 /// A decoded picture, valid until the decoder's next frame.
@@ -139,7 +166,79 @@ impl Decoder {
             codec,
             decode,
             free,
+            hardware: None,
         })
+    }
+
+    /// The watch worker can replace a failed hardware decoder at a keyframe.
+    pub fn hardware(codec: Codec) -> Option<Self> {
+        #[cfg(hwenc)]
+        {
+            let nvdec = Self::nvdec(codec);
+            #[cfg(windows)]
+            return nvdec.or_else(|| Self::d3d11va(codec));
+            #[cfg(not(windows))]
+            return nvdec;
+        }
+        #[cfg(not(hwenc))]
+        {
+            let _ = codec;
+            None
+        }
+    }
+
+    #[cfg(hwenc)]
+    fn nvdec(codec: Codec) -> Option<Self> {
+        Self::open_hardware(
+            codec,
+            "NVDEC",
+            yapfast_nvdec_new,
+            yapfast_nvdec_decode,
+            yapfast_nvdec_free,
+        )
+    }
+
+    #[cfg(all(hwenc, windows))]
+    fn d3d11va(codec: Codec) -> Option<Self> {
+        Self::open_hardware(
+            codec,
+            "D3D11VA",
+            yapfast_d3d11dec_new,
+            yapfast_d3d11dec_decode,
+            yapfast_d3d11dec_free,
+        )
+    }
+
+    #[cfg(hwenc)]
+    fn open_hardware(
+        codec: Codec,
+        engine: &'static str,
+        open: unsafe extern "C" fn(c_int) -> *mut Raw,
+        decode: DecodeFn,
+        free: FreeFn,
+    ) -> Option<Self> {
+        let id = match codec {
+            Codec::Vp8 => 0,
+            Codec::H264 => 1,
+            Codec::H265 => 2,
+            Codec::Av1 => 3,
+        };
+        // SAFETY: each shim takes the same codec IDs and owns its handle.
+        let raw = unsafe { open(id) };
+        if raw.is_null() {
+            return None;
+        }
+        Some(Self {
+            raw,
+            codec,
+            decode,
+            free,
+            hardware: Some(engine),
+        })
+    }
+
+    pub fn is_hardware(&self) -> bool {
+        self.hardware.is_some()
     }
 
     pub fn codec(&self) -> Codec {
@@ -148,6 +247,9 @@ impl Decoder {
 
     /// The library that decodes, as the Stream tab names it.
     pub fn engine(&self) -> &'static str {
+        if let Some(engine) = self.hardware {
+            return engine;
+        }
         match self.codec {
             Codec::Vp8 => "libvpx",
             Codec::H264 | Codec::H265 => "FFmpeg",
@@ -258,8 +360,8 @@ mod tests {
         .unwrap()
     }
 
-    fn check(codec: Codec, frame: &[u8]) {
-        let mut decoder = Decoder::new(codec).unwrap();
+    fn check(mut decoder: Decoder, frame: &[u8]) {
+        let codec = decoder.codec();
         let picture = decoder
             .decode(frame)
             .unwrap()
@@ -278,7 +380,9 @@ mod tests {
             colours.len() > 3,
             "{codec:?} decoded to a picture, not a flat colour"
         );
-        assert!(decoder.decode(b"not video").is_err() || codec != Codec::Vp8);
+        if !decoder.is_hardware() {
+            assert!(decoder.decode(b"not video").is_err() || codec != Codec::Vp8);
+        }
     }
 
     /// The first access unit of an Annex B recording: up to its second
@@ -311,27 +415,54 @@ mod tests {
 
     #[test]
     fn decodes_the_recorded_streams() {
+        check_vp8(Decoder::new(Codec::Vp8).unwrap());
+        check_recordings(|codec| Decoder::new(codec).unwrap());
+    }
+
+    #[cfg(hwenc)]
+    #[test]
+    #[ignore = "requires NVIDIA hardware that decodes VP8, H.264, H.265 and AV1"]
+    fn nvdec_decodes_the_recorded_streams() {
+        check_vp8(Decoder::nvdec(Codec::Vp8).expect("NVDEC supports VP8"));
+        check_recordings(|codec| Decoder::nvdec(codec).expect("NVDEC supports the recording"));
+    }
+
+    #[cfg(all(hwenc, windows))]
+    #[test]
+    #[ignore = "requires a D3D11 adapter that decodes H.264, H.265 and AV1"]
+    fn d3d11va_decodes_the_recorded_streams() {
+        assert!(Decoder::d3d11va(Codec::Vp8).is_none());
+        check_recordings(|codec| Decoder::d3d11va(codec).expect("D3D11VA supports the recording"));
+    }
+
+    fn check_vp8(decoder: Decoder) {
         let vp8 = fixture("stream-vp8.ivf");
         let header = usize::from(u16::from_le_bytes([vp8[6], vp8[7]]));
         let size = u32::from_le_bytes(vp8[header..header + 4].try_into().unwrap()) as usize;
-        check(Codec::Vp8, &vp8[header + 12..header + 12 + size]);
-        check(Codec::H264, first_unit(&fixture("stream-h264.h264"), 9));
+        check(decoder, &vp8[header + 12..header + 12 + size]);
+    }
+
+    fn check_recordings(open: impl Fn(Codec) -> Decoder) {
+        check(
+            open(Codec::H264),
+            first_unit(&fixture("stream-h264.h264"), 9),
+        );
         // AV1 as it comes, and as DAVE leaves it, the last OBU without its
         // size.
         let unit = first_temporal_unit(&fixture("stream-av1.obu"));
-        check(Codec::Av1, &unit);
+        check(open(Codec::Av1), &unit);
         let elements = yapfast_discord::rtp::obu_elements(&unit).unwrap();
         let last = elements.last().unwrap();
         // Its header, then a size of one LEB128 byte, or two from 128 on.
         let sized_last = 1 + last.len() + usize::from(last.len() > 128);
         check(
-            Codec::Av1,
+            open(Codec::Av1),
             &[&unit[..unit.len() - sized_last], last.as_slice()].concat(),
         );
         // H265's delimiter is NAL type 35.
         if cfg!(hevcdec) {
             check(
-                Codec::H265,
+                open(Codec::H265),
                 first_unit(&fixture("stream-h265.h265"), 35 << 1),
             );
         }
