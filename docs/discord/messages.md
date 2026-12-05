@@ -249,7 +249,11 @@ Yapfast is back, rather than showing an error.
   storage first and then named in the message. As in Discord's client,
   each file asks `POST /channels/{id}/attachments` for its upload URL and
   then `PUT`s itself there, all files at once; if one fails, the others
-  are deleted. Each file is limited as
+  are deleted. In server channels and DMs, the pending message shows a
+  progress bar based on the total attachment bytes passed to the HTTP client.
+  Files stream from disk in chunks. Once the bar fills, the row shows
+  “Sending message…” while Discord finishes the uploads and creates the
+  message. Each file is limited as
   Discord limits it: 20 MB without Nitro, 50 MB with
   Nitro Basic or the old Nitro Classic, and 500 MB with Nitro, by the
   account's `premium_type`. A server boosted to level 2 allows 50 MB and one
