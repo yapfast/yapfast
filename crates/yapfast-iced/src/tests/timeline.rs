@@ -1237,6 +1237,24 @@ fn a_right_click_on_a_link_adds_its_address_to_the_messages_menu() {
     let _ = app.update(Message::Menu(crate::menus::Event::Close));
     // A link that shows other words: where it goes, not what it says.
     says(&mut app, "[example.com](https://elsewhere.example/page)");
+    {
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+        let bounds = ui
+            .find("example.com")
+            .expect("the link")
+            .visible_bounds()
+            .expect("in view");
+        let under = iced::Rectangle::new(
+            iced::Point::new(bounds.x, bounds.y + bounds.height * 0.7),
+            iced::Size::new(90.0, bounds.height * 0.3 + 2.0),
+        );
+        assert!(super::hover_draws(
+            &mut ui,
+            iced::Point::new(bounds.x + 20.0, bounds.center_y()),
+            under,
+        ));
+    }
     // The text fills the row: the link is at its start.
     interact(&mut app, |ui| {
         let piece = ui.find("example.com").expect("the message");
