@@ -219,7 +219,7 @@ pub const RATE: u32 = 48_000;
 
 /// A sample a stream carries: 16-bit integers or 32-bit floats, in the
 /// machine's own byte order.
-pub trait Sample: Copy + Default + Send + 'static {
+pub trait Sample: bytemuck::Pod + Default + Send {
     #[doc(hidden)]
     const FLOAT: bool;
 }
@@ -261,13 +261,11 @@ impl Format {
 
 /// Samples as the bytes they're made of.
 fn bytes<S: Sample>(samples: &[S]) -> &[u8] {
-    // SAFETY: i16 and f32 have no padding and any alignment suits u8.
-    unsafe { std::slice::from_raw_parts(samples.as_ptr().cast(), size_of_val(samples)) }
+    bytemuck::cast_slice(samples)
 }
 
 fn bytes_mut<S: Sample>(samples: &mut [S]) -> &mut [u8] {
-    // SAFETY: as above, and every bit pattern is a valid i16 or f32.
-    unsafe { std::slice::from_raw_parts_mut(samples.as_mut_ptr().cast(), size_of_val(samples)) }
+    bytemuck::cast_slice_mut(samples)
 }
 
 /// Speakers Yapfast plays to, until dropped.

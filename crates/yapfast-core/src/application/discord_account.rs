@@ -601,8 +601,7 @@ impl Application {
             self.forget_activity_links();
         }
         self.state.discord_user.clone_from(&snapshot.user_id);
-        self.state.discord_presence =
-            Some(snapshot.presence.clone()).filter(|presence| !presence.is_empty());
+        self.state.discord_presence = crate::chat::AccountPresence::from_wire(&snapshot.presence);
         if !Arc::ptr_eq(&self.state.discord_friends, &snapshot.friends) {
             self.state.discord_friends = snapshot.friends.clone();
             self.state.people_changed();

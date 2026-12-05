@@ -3,10 +3,7 @@
 //! `yapfast --version` prints it, so a report says at once whether it comes
 //! from a stable release, a nightly or a build from source.
 //!
-//! The channel follows from how the build was made, not from a guess at its
-//! version: Cargo.toml's version is a stable release's only after
-//! `scripts/set-version`, so a checkout's would read as one. The release
-//! packaging (`scripts/build-windows`, `nix/package.nix`'s release build and
+//! The release packaging (`scripts/build-windows`, `nix/package.nix`'s release build and
 //! the Arch PKGBUILD) sets `YAPFAST_RELEASE`, and `build.rs` passes that on;
 //! every other build is a development build. A nightly's version names it.
 

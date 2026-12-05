@@ -1273,8 +1273,7 @@ impl Speaker {
             // is a missing frame like any other: Opus conceals 20 ms on from
             // the last frame that played, so the mix hears the sound carry on
             // rather than a hole where a word was. A stream's playout
-            // conceals a broken frame the same way and for the same reason;
-            // this is the slot a decode error used to leave empty.
+            // conceals a broken frame the same way.
             decoded => {
                 if let Err(error) = decoded {
                     tracing::debug!(%error, "a call's audio packet didn't decode");
