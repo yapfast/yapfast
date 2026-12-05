@@ -638,6 +638,65 @@ pub fn address_problem(address: IpAddr) -> Option<&'static str> {
     }
 }
 
+/// Whether `address` is on a range a fake-IP DNS proxy hands out for names.
+///
+/// Clash, mihomo and sing-box in "fake-ip" mode answer every DNS lookup with
+/// a made-up address from a pool, and their TUN interface catches the
+/// connection to it and dials the real host by name. The pools they ship:
+/// mihomo's `fake-ip-range` default is 198.18.0.1/16 (its `fake-ip-range6`
+/// has no default, and the example in its docs is inside fd00::/8, which
+/// stays refused); sing-box has no default, and its docs' example is
+/// 198.18.0.0/15 with 2001:2::/48 (already public to this gate) or, before
+/// 1.9, fc00::/18. So: 198.18.0.0/15 and fc00::/18.
+///
+/// This is safe to allow for a name because neither range is ever a home
+/// network: 198.18.0.0/15 is RFC 2544's benchmarking block, which no router
+/// hands out, and fc00::/8 is the half of unique local space RFC 4193 left
+/// undefined (home networks use fd00::/8, which stays refused). An address
+/// there leads nowhere but into the proxy, which sends it out to the public
+/// host the name was. A URL that writes such an address itself is still
+/// refused: no proxy made it, so nothing says where it goes.
+pub fn is_fake_ip(address: IpAddr) -> bool {
+    match address {
+        IpAddr::V4(v4) => {
+            let octets = v4.octets();
+            octets[0] == 198 && (octets[1] & 0xfe) == 18
+        }
+        IpAddr::V6(v6) => {
+            let segments = v6.segments();
+            segments[0] == 0xfc00 && segments[1] & 0xc000 == 0
+        }
+    }
+}
+
+/// Why an address a host NAME resolved to can't be connected to.
+///
+/// [`address_problem`], except that a fake-IP proxy's pool is allowed (see
+/// [`is_fake_ip`]). For an address written in the URL, use
+/// [`address_problem`].
+pub fn resolved_address_problem(address: IpAddr) -> Option<&'static str> {
+    if is_fake_ip(address) {
+        None
+    } else {
+        address_problem(address)
+    }
+}
+
+/// Why `host`'s `address` can't be connected to: [`address_problem`] when
+/// `host` is an address itself, [`resolved_address_problem`] when it's a name.
+pub fn host_address_problem(host: &str, address: IpAddr) -> Option<&'static str> {
+    let literal = host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .parse::<IpAddr>()
+        .is_ok();
+    if literal {
+        address_problem(address)
+    } else {
+        resolved_address_problem(address)
+    }
+}
+
 /// The cap a response is read under, from what the manifest asked for.
 ///
 /// A manifest that asks for nothing gets the default, and one that asks for
@@ -991,10 +1050,9 @@ impl NetworkGate {
             && permissions.allows(Capability::VoiceSoundboard)
         {
             let addresses = self.resolve(host, target.port()).await?;
-            if let Some((address, problem)) = addresses
-                .iter()
-                .find_map(|address| address_problem(*address).map(|problem| (address, problem)))
-            {
+            if let Some((address, problem)) = addresses.iter().find_map(|address| {
+                host_address_problem(host, *address).map(|problem| (address, problem))
+            }) {
                 return Err(Denial::new(format!(
                     "`{host}` resolves to {address}, which {problem}, so this request was refused"
                 )));
@@ -1034,7 +1092,7 @@ impl NetworkGate {
         }
         let addresses = self.resolve(host, target.port()).await?;
         for address in &addresses {
-            if let Some(problem) = address_problem(*address) {
+            if let Some(problem) = host_address_problem(host, *address) {
                 return Err(Denial::new(format!(
                     "`{host}` resolves to {address}, which {problem}, so this request was refused"
                 )));

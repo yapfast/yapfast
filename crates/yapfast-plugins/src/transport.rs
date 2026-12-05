@@ -596,4 +596,112 @@ pwmqnE4oTEVRnVO6XmSOAmeSOfoxy4KeWg7z8dQWhUALv1MTatMEvu8o
             assert_eq!(taken.load(Ordering::SeqCst), 1);
         });
     }
+
+    /// Every name as a fake-IP DNS proxy answers it, except the ones a test
+    /// names on purpose.
+    struct FakeIpDns;
+
+    impl crate::network::Resolver for FakeIpDns {
+        fn resolve(&self, host: String, _port: u16) -> BoxFuture<'static, Result<Vec<IpAddr>>> {
+            let address = match host.as_str() {
+                "below.example.com" => "198.17.255.255",
+                "above.example.com" => "198.20.0.0",
+                "lan.example.com" => "192.168.1.4",
+                "home.example.com" => "127.0.0.1",
+                "ula.example.com" => "fd00::1",
+                "fake6.example.com" => "fc00::41",
+                "past6.example.com" => "fc00:4000::1",
+                _ => "198.18.0.65",
+            };
+            let address: IpAddr = address.parse().expect("a test address");
+            Box::pin(async move { Ok(vec![address]) })
+        }
+    }
+
+    /// A transport that only writes down what it was handed.
+    #[derive(Default)]
+    struct Noting(std::sync::Mutex<Vec<ConnectPlan>>);
+
+    impl Transport for Noting {
+        fn send(&self, plan: ConnectPlan) -> BoxFuture<'static, Result<Served>> {
+            self.0.lock().expect("plans").push(plan);
+            Box::pin(async { Err(anyhow!("noted, not sent")) })
+        }
+    }
+
+    /// Behind mihomo/Clash/sing-box in fake-IP mode a public name resolves into
+    /// 198.18.0.0/15 (or fc00::/18), and the gate lets it through with that
+    /// address pinned; the edges of that range, a written address in it, and
+    /// every LAN answer are still refused before anything is sent.
+    #[test]
+    fn a_name_in_a_fake_ip_pool_passes_the_gate_and_nothing_else_does() {
+        use yapfast_plugin_api::capability::{Capability, Permissions};
+        let folder = tempfile::tempdir().expect("a folder");
+        let grants = Arc::new(
+            crate::grants::Grants::load(folder.path().join("grants.json")).expect("grants"),
+        );
+        let noting = Arc::new(Noting::default());
+        let gate =
+            crate::network::NetworkGate::new(grants, noting.clone(), folder.path().join("scratch"))
+                .with_resolver(Arc::new(FakeIpDns));
+        let plugin = yapfast_plugin_api::PluginId::parse("com.example.cover").expect("an id");
+        // `net.any`, allowed: no host is listed or asked about, so what decides
+        // is the address check alone.
+        gate.declare(
+            &plugin,
+            Permissions {
+                capabilities: vec![Capability::NetAny],
+                ..Permissions::default()
+            },
+        );
+        let fetch = |url: &str| {
+            let request = yapfast_plugin_api::call::HttpRequest::get(url.to_owned());
+            runtime().block_on(gate.fetch_reaching(&plugin, request, 0, true))
+        };
+        for (url, address) in [
+            ("https://i.scdn.co/image/ab67", "198.18.0.65"),
+            ("https://fake6.example.com/", "fc00::41"),
+        ] {
+            let before = noting.0.lock().expect("plans").len();
+            let error = fetch(url).expect_err("the noting transport fails every send");
+            assert!(
+                !error.to_string().contains("refused"),
+                "{url} was refused: {error}"
+            );
+            let plans = noting.0.lock().expect("plans");
+            assert_eq!(plans.len(), before + 1, "{url} was never handed over");
+            let address: IpAddr = address.parse().expect("a test address");
+            assert_eq!(plans[before].addresses, vec![address], "{url} isn't pinned");
+        }
+        // Just outside 198.18.0.0/15 is ordinary public space: the gate never
+        // refused it, and the fake-IP rule doesn't reach it either.
+        for (text, url) in [
+            ("198.17.255.255", "https://below.example.com/"),
+            ("198.20.0.0", "https://above.example.com/"),
+        ] {
+            let address: IpAddr = text.parse().expect("a test address");
+            assert!(!crate::network::is_fake_ip(address), "{text}");
+            assert_eq!(crate::network::address_problem(address), None, "{text}");
+            let before = noting.0.lock().expect("plans").len();
+            let _ = fetch(url);
+            let plans = noting.0.lock().expect("plans");
+            assert_eq!(plans[before].addresses, vec![address], "{url}");
+        }
+        for (url, why) in [
+            ("https://lan.example.com/", "is on a private network"),
+            ("https://home.example.com/", "loopback"),
+            ("https://ula.example.com/", "is on a private network"),
+            ("https://past6.example.com/", "is on a private network"),
+            ("https://198.18.0.65/", "benchmarking"),
+            ("https://[fc00::41]/", "is on a private network"),
+        ] {
+            let before = noting.0.lock().expect("plans").len();
+            let error = fetch(url).expect_err("refused before anything is sent");
+            let plans = noting.0.lock().expect("plans").len();
+            let error = error.to_string();
+            assert!(error.contains("refused"), "{url}: {error}");
+            assert!(error.contains(why), "{url}: {error}");
+            assert_eq!(plans, before, "{url} was handed to the transport");
+        }
+    }
 }

@@ -57,10 +57,12 @@ impl Drop for Handle {
 /// How a connection tells its plugin what happened.
 pub type Deliver = Arc<dyn Fn(SocketNews) + Send + Sync>;
 
-/// Whether `address` may be dialled: a public one always, and this computer
-/// or its network only for a plugin whose manifest says `socket-local`.
-pub fn reachable(address: IpAddr, local: bool) -> Result<(), String> {
-    match crate::network::address_problem(address) {
+/// Whether `address`, which `host` named, may be dialled: a public one
+/// always, and this computer or its network only for a plugin whose manifest
+/// says `socket-local`. A name may also resolve into a fake-IP proxy's pool
+/// (see [`crate::network::is_fake_ip`]); an address written as the host may not.
+pub fn reachable(host: &str, address: IpAddr, local: bool) -> Result<(), String> {
+    match crate::network::host_address_problem(host, address) {
         None => Ok(()),
         Some(_) if local => Ok(()),
         Some(why) => Err(format!(
@@ -135,7 +137,7 @@ async fn connect(request: &NetConnect, local: bool) -> Result<(Connection, Strin
     // Every address is checked before one is dialled: a name that answers a
     // public address and a private one is refused whole.
     for address in &addresses {
-        reachable(address.ip(), local)?;
+        reachable(&host, address.ip(), local)?;
     }
     let mut last = String::new();
     let mut opened = None;
@@ -310,12 +312,21 @@ mod tests {
         let loopback: IpAddr = "127.0.0.1".parse().unwrap();
         let private: IpAddr = "192.168.1.4".parse().unwrap();
         let public: IpAddr = "93.184.215.14".parse().unwrap();
-        assert!(reachable(public, false).is_ok());
-        let refused = reachable(loopback, false).unwrap_err();
+        assert!(reachable("example.com", public, false).is_ok());
+        let refused = reachable("example.com", loopback, false).unwrap_err();
         assert!(refused.contains("socket-local"), "{refused}");
-        assert!(reachable(private, false).is_err());
-        assert!(reachable(loopback, true).is_ok());
-        assert!(reachable(private, true).is_ok());
+        assert!(reachable("example.com", private, false).is_err());
+        assert!(reachable("example.com", loopback, true).is_ok());
+        assert!(reachable("example.com", private, true).is_ok());
+    }
+
+    #[test]
+    fn a_name_in_a_fake_ip_pool_is_dialled_and_a_written_one_is_not() {
+        let fake: IpAddr = "198.18.0.65".parse().unwrap();
+        assert!(reachable("dealer.spotify.com", fake, false).is_ok());
+        assert!(reachable("198.18.0.65", fake, false).is_err());
+        let private: IpAddr = "192.168.1.4".parse().unwrap();
+        assert!(reachable("dealer.spotify.com", private, false).is_err());
     }
 
     #[test]
