@@ -33,6 +33,14 @@ unsafe extern "C" {
         width: c_int,
         height: c_int,
     );
+    fn yapfast_nv12_to_rgba(
+        picture: *const RawPicture,
+        scratch: *mut c_uchar,
+        rgba: *mut c_uchar,
+        stride: c_int,
+        width: c_int,
+        height: c_int,
+    );
 }
 
 /// An I420 picture's planes, borrowed from whoever made it.
@@ -89,11 +97,20 @@ impl<'a> I420<'a> {
             height: self.height as c_int,
             y: self.y.as_ptr(),
             u: self.u.as_ptr(),
-            v: self.v.as_ptr(),
+            v: if self.v.is_empty() {
+                std::ptr::null()
+            } else {
+                self.v.as_ptr()
+            },
             y_stride: self.strides[0] as c_int,
             u_stride: self.strides[1] as c_int,
             v_stride: self.strides[2] as c_int,
         }
+    }
+
+    /// True when the picture holds NV12 (Y in `y`, interleaved UV in `u`, empty `v`).
+    pub fn is_nv12(&self) -> bool {
+        self.v.is_empty() && self.strides[2] == 0
     }
 
     /// Writes the picture scaled to `width` by `height` as RGBA into `rgba`,
@@ -103,6 +120,32 @@ impl<'a> I420<'a> {
         assert!(rgba.len() >= width as usize * height as usize * 4);
         // libyuv reads each plane at its stride, trusting it to be there.
         let (w, h) = (self.width as usize, self.height as usize);
+        if self.is_nv12() {
+            let y_stride = self.strides[0] as usize;
+            let uv_stride = self.strides[1] as usize;
+            let uv_rows = h.div_ceil(2);
+            let uv_min = w.div_ceil(2) * 2;
+            assert!(y_stride >= w && self.y.len() >= y_stride * h);
+            assert!(uv_stride >= uv_min && self.u.len() >= uv_stride * uv_rows);
+            if (width, height) != (self.width, self.height) {
+                let uv_out = width.div_ceil(2) as usize * 2 * height.div_ceil(2) as usize;
+                scratch.resize(width as usize * height as usize + uv_out, 0);
+            }
+            let raw = self.raw();
+            // SAFETY: the planes outlive the call, `scratch` holds an NV12
+            // picture of the target size when it's needed, and `rgba` its RGBA.
+            unsafe {
+                yapfast_nv12_to_rgba(
+                    &raw,
+                    scratch.as_mut_ptr(),
+                    rgba.as_mut_ptr(),
+                    (width * 4) as c_int,
+                    width as c_int,
+                    height as c_int,
+                );
+            }
+            return;
+        }
         let rows = [h, h.div_ceil(2), h.div_ceil(2)];
         let widths = [w, w.div_ceil(2), w.div_ceil(2)];
         for (index, plane) in [self.y, self.u, self.v].into_iter().enumerate() {
@@ -603,6 +646,107 @@ mod tests {
             "{rgba:?}"
         );
         assert_eq!(fit(1920, 1080, (640, 640)), (640, 360));
+    }
+
+    #[test]
+    fn converts_and_scales_nv12_matching_i420() {
+        // 4x2 picture with distinct luma and chroma; compare NV12 against the
+        // equivalent I420 at both native 4x2 and scaled 2x2.
+        let y = [40u8, 80, 160, 220, 50, 90, 170, 210];
+        let u = [90u8, 170];
+        let v = [190u8, 110];
+        let uv = [u[0], v[0], u[1], v[1]];
+        let i420 = I420 {
+            width: 4,
+            height: 2,
+            y: &y,
+            u: &u,
+            v: &v,
+            strides: [4, 2, 2],
+        };
+        let nv12 = I420 {
+            width: 4,
+            height: 2,
+            y: &y,
+            u: &uv,
+            v: &[],
+            strides: [4, 4, 0],
+        };
+        assert!(!i420.is_nv12());
+        assert!(nv12.is_nv12());
+        for (w, h, tol) in [(4, 2, 0u8), (2, 2, 4u8)] {
+            let mut s1 = vec![];
+            let mut s2 = vec![];
+            let mut rgba_i420 = vec![0; (w * h * 4) as usize];
+            let mut rgba_nv12 = vec![0; (w * h * 4) as usize];
+            i420.to_rgba(&mut s1, &mut rgba_i420, w, h);
+            nv12.to_rgba(&mut s2, &mut rgba_nv12, w, h);
+            assert!(
+                rgba_nv12
+                    .iter()
+                    .zip(&rgba_i420)
+                    .all(|(a, b)| a.abs_diff(*b) <= tol),
+                "NV12 vs I420 mismatch at {w}x{h} (tol {tol}): {rgba_nv12:?} vs {rgba_i420:?}"
+            );
+            assert!(rgba_nv12.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
+        }
+    }
+
+    #[test]
+    fn converts_odd_and_padded_stride_nv12_matching_i420() {
+        // Odd dimensions (5x3) with padded strides larger than width (y_stride=16, uv_stride=16).
+        let (w, h) = (5usize, 3usize);
+        let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
+        let (ys, uvs, ps) = (16usize, 16usize, 8usize);
+        let mut y = vec![0xAAu8; ys * h];
+        let mut u = vec![0xBBu8; ps * ch];
+        let mut v = vec![0xCCu8; ps * ch];
+        let mut uv = vec![0xDDu8; uvs * ch];
+        for r in 0..h {
+            for c in 0..w {
+                y[r * ys + c] = 30 + (r * 40 + c * 25) as u8;
+            }
+        }
+        for r in 0..ch {
+            for c in 0..cw {
+                let u_val = 80 + (r * 30 + c * 20) as u8;
+                let v_val = 180 - (r * 25 + c * 15) as u8;
+                u[r * ps + c] = u_val;
+                v[r * ps + c] = v_val;
+                uv[r * uvs + c * 2] = u_val;
+                uv[r * uvs + c * 2 + 1] = v_val;
+            }
+        }
+        let i420 = I420 {
+            width: w as u32,
+            height: h as u32,
+            y: &y,
+            u: &u,
+            v: &v,
+            strides: [ys as u32, ps as u32, ps as u32],
+        };
+        let nv12 = I420 {
+            width: w as u32,
+            height: h as u32,
+            y: &y,
+            u: &uv,
+            v: &[],
+            strides: [ys as u32, uvs as u32, 0],
+        };
+        for (tw, th, tol) in [(5, 3, 0u8), (3, 2, 4u8)] {
+            let (mut s1, mut s2) = (vec![], vec![]);
+            let (mut a, mut b) = (
+                vec![0; (tw * th * 4) as usize],
+                vec![0; (tw * th * 4) as usize],
+            );
+            i420.to_rgba(&mut s1, &mut a, tw, th);
+            nv12.to_rgba(&mut s2, &mut b, tw, th);
+            assert!(
+                b.iter().zip(&a).all(|(x, y)| x.abs_diff(*y) <= tol),
+                "odd/padded NV12 mismatch at {tw}x{th}"
+            );
+            assert!(b.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
+        }
     }
 
     #[test]

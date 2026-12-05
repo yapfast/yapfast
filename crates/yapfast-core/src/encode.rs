@@ -333,6 +333,7 @@ impl Encoder {
         if picture.width < self.width || picture.height < self.height {
             bail!("a picture smaller than the encoder's");
         }
+        debug_assert!(!picture.is_nv12(), "encoder requires planar I420");
         let [y_stride, u_stride, v_stride] = picture.strides;
         let encoded = self.encode_planes(
             [
