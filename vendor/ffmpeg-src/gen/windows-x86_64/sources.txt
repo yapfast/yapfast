@@ -228,3 +228,7 @@ libavutil/hwcontext_d3d11va.c
 libavcodec/dxva2_av1.c
 libavcodec/dxva2_h264.c
 libavcodec/dxva2_hevc.c
+libavcodec/qsv.c
+libavcodec/qsvenc.c
+libavcodec/qsvenc_h264.c
+libavutil/hwcontext_qsv.c

@@ -91,6 +91,7 @@ pub fn encoder(engine: &str) -> String {
     match name.rsplit_once('_') {
         Some((_, "nvenc")) => "NVENC on the GPU".to_owned(),
         Some((_, "amf")) => "AMF on the GPU".to_owned(),
+        Some((_, "qsv")) => "Quick Sync on the GPU".to_owned(),
         Some((_, "vaapi")) => match driver {
             Some(driver) => format!("VA-API on the GPU ({driver})"),
             None => "VA-API on the GPU".to_owned(),

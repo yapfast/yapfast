@@ -5,13 +5,14 @@ Linux and Windows, on Windows its AMF ones for AMD, and on Linux its VA-API
 ones for AMD and Intel, for H264, HEVC and AV1; and its HEVC decoder, for
 watching H265 streams and video attachments, which libwebrtc's FFmpeg can't decode, with its
 x86-64 assembly. The Windows build also includes D3D11VA and the H264 and AV1
-decoders that drive it, alongside HEVC. It builds no container formats or filters.
+decoders that drive it, alongside HEVC, and Quick Sync for H264 encoding on Intel.
+It builds no container formats or filters.
 `crates/yapfast-core/native/hwenc.c` drives the encoders and
 `native/hevc.c` the software stream decoder, `native/d3d11dec.c` the Windows GPU
 stream decoder, and `native/video_hevc.c` the file decoder.
 
-`update.sh` makes everything here except `src/` and `patches/`. It downloads
-FFmpeg's release, nv-codec-headers 12.0.16.1 and AMD's AMF headers 1.5.2
+`update.sh` refreshes the vendored sources and generated build inputs. It downloads
+FFmpeg's release, nv-codec-headers 12.0.16.1, AMD's AMF headers 1.5.2 and Intel VPL 2.17.0
 and checks their SHA-256, takes libva's headers from the development
 shell's nixpkgs, configures and builds FFmpeg for each target, and keeps
 what follows. Windows is built with clang-cl against the MSVC runtime and
@@ -26,6 +27,9 @@ configured with clang-cl.
 - `include/`: nv-codec-headers' `ffnvcodec/`, which loads NVIDIA's driver
   at run time, the AMF headers the Windows build read, `AMF/`, and libva's
   `va/`, all MIT (`include/NOTICE`).
+- `vpl/`: Intel VPL's API headers and Windows dispatcher sources, under MIT.
+  The dispatcher is linked statically and locates the Intel driver's runtime
+  when Quick Sync opens. `vpl-sources.txt` lists the dispatcher objects to build.
 - `gen/<os>-<arch>/`: what configure generated, `config.asm` among it, the
   C files to compile and the assembly to assemble (`sources.txt`,
   `asm.txt`), and configure's defines, include folders, NASM flags and

@@ -451,10 +451,11 @@ buffer starved keyframes. Capped CRF ran past Discord's cap.
 
 With "Hardware Acceleration" in Settings, Advanced, on unless turned off,
 a stream's H264 goes to the graphics card's encoder where it has one:
-`native/hwenc.c` opens FFmpeg's NVENC encoder, then on Windows its AMF one
-(AMD) and on Linux its VA-API one (AMD and Intel), and x264 when none opens.
+`native/hwenc.c` opens FFmpeg's NVENC encoder, then on Windows AMF (AMD)
+and Quick Sync (Intel), or on Linux VA-API (AMD and Intel). When none opens,
+it uses x264. Quick Sync uses the Intel VPL runtime from the graphics driver.
 It's on by default because it takes almost no processor time and looks better
-than x264 at low bitrates. Intel graphics encode with x264 on Windows so far.
+than x264 at low bitrates.
 The setting lives in `layout.json` and reaches the worker with each
 `Job::Share`; the camera stays on x264. When the GPU's H264 encoder fails
 during a stream, x264 takes over from that frame with a keyframe. The worker
@@ -489,8 +490,10 @@ asked, and variable bitrate capped at the target over half a second, which
 leaves a calm screen below the cap rather than padding it. NVENC, AMF and
 VA-API change their bitrate as they run, without the IDR frame FFmpeg would
 insert, with a patch to FFmpeg for each (AMF's sets the target, peak and buffer
-on the running encoder). "Higher quality" asks NVENC for p5, AMF for its
-quality preset and VA-API for compression level 1, and opens the usual preset
+on the running encoder). Quick Sync uses FFmpeg's QSV bitrate reset and
+processes one frame at a time, with lookahead off. "Higher quality" asks
+NVENC for p5, AMF for its quality preset, QSV for target usage 4 instead of
+6, and VA-API for compression level 1, and opens the usual preset
 where that fails. NVENC's slowest preset looked no better than p4; p5 hasn't
 been compared.
 

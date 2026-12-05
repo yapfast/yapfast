@@ -81,7 +81,9 @@ static void keep_error(void *context, int level, const char *format, va_list arg
 }
 
 static void set_rate(AVCodecContext *codec, unsigned kbps) {
-  codec->bit_rate = (int64_t)kbps * 1000;
+  /* QSV treats identical target and peak rates as CBR. Leave room for
+   * bursts under the transport's cap, including after a bitrate reset. */
+  codec->bit_rate = (int64_t)kbps * (strcmp(codec->codec->name, "h264_qsv") ? 1000 : 900);
   codec->rc_max_rate = (int64_t)kbps * 1000;
   codec->rc_buffer_size = (int)(kbps * 500);
 }
@@ -131,6 +133,7 @@ static int open_encoder(struct yapfast_hwenc *h, const AVCodec *found, struct va
                         unsigned codec_id, unsigned width, unsigned height, unsigned fps,
                         unsigned kbps, unsigned high_quality) {
   int vaapi = device.path != NULL, amf = strstr(found->name, "_amf") != NULL;
+  int qsv = strstr(found->name, "_qsv") != NULL;
   AVCodecContext *codec = h->codec = avcodec_alloc_context3(found);
   if (!codec) return AVERROR(ENOMEM);
   codec->width = (int)width;
@@ -140,7 +143,7 @@ static int open_encoder(struct yapfast_hwenc *h, const AVCodec *found, struct va
   /* A new viewer waits at most this long for a picture. */
   codec->gop_size = (int)fps * 3;
   codec->max_b_frames = 0;
-  codec->pix_fmt = vaapi ? AV_PIX_FMT_VAAPI : amf ? AV_PIX_FMT_NV12 : AV_PIX_FMT_YUV420P;
+  codec->pix_fmt = vaapi ? AV_PIX_FMT_VAAPI : (amf || qsv) ? AV_PIX_FMT_NV12 : AV_PIX_FMT_YUV420P;
   /* libyuv converts captured pixels with BT.601's limited range. */
   codec->color_primaries = AVCOL_PRI_SMPTE170M;
   codec->color_trc = AVCOL_TRC_SMPTE170M;
@@ -181,6 +184,14 @@ static int open_encoder(struct yapfast_hwenc *h, const AVCodec *found, struct va
       av_opt_set_int(options, "header_spacing", codec->gop_size, 0);
     }
     h->poll = 1;
+  } else if (qsv) {
+    /* FFmpeg creates a hardware QSV session on an Intel D3D11 adapter. */
+    ret = av_hwdevice_ctx_create(&codec->hw_device_ctx, AV_HWDEVICE_TYPE_QSV, NULL, NULL, 0);
+    if (ret < 0) return ret;
+    codec->compression_level = high_quality ? 4 : 6;
+    av_opt_set_int(options, "async_depth", 1, 0);
+    av_opt_set_int(options, "look_ahead", 0, 0);
+    av_opt_set_int(options, "forced_idr", 1, 0);
   } else {
     av_opt_set(options, "preset", high_quality ? "p5" : "p4", 0);
     av_opt_set(options, "tune", "ll", 0);
@@ -196,7 +207,7 @@ static int open_encoder(struct yapfast_hwenc *h, const AVCodec *found, struct va
   h->packet = av_packet_alloc();
   h->held = av_packet_alloc();
   if (!h->frame || !h->packet || !h->held) return AVERROR(ENOMEM);
-  h->frame->format = vaapi || amf ? AV_PIX_FMT_NV12 : AV_PIX_FMT_YUV420P;
+  h->frame->format = vaapi ? AV_PIX_FMT_NV12 : codec->pix_fmt;
   h->frame->width = (int)width;
   h->frame->height = (int)height;
   return av_frame_get_buffer(h->frame, 0);
@@ -204,8 +215,8 @@ static int open_encoder(struct yapfast_hwenc *h, const AVCodec *found, struct va
 
 /* The encoders to try for each codec, best first; each system builds in
  * those it has. */
-static const char *const ENCODERS[][4] = {
-    [CODEC_H264] = {"h264_nvenc", "h264_amf", "h264_vaapi", NULL},
+static const char *const ENCODERS[][5] = {
+    [CODEC_H264] = {"h264_nvenc", "h264_amf", "h264_qsv", "h264_vaapi", NULL},
     [CODEC_HEVC] = {"hevc_nvenc", "hevc_amf", "hevc_vaapi", NULL},
     [CODEC_AV1] = {"av1_nvenc", "av1_amf", "av1_vaapi", NULL},
 };
@@ -322,7 +333,7 @@ struct yapfast_hwenc *yapfast_hwenc_new(unsigned codec_id, unsigned width, unsig
 }
 
 /* Copies an I420 picture into the frame the encoder reads: as it is for
- * NVENC, with its chroma planes interleaved for VA-API's and AMF's NV12. */
+ * NVENC, with its chroma planes interleaved for VA-API, AMF and QSV. */
 static int fill(struct yapfast_hwenc *h, const uint8_t *y, int y_stride, const uint8_t *u,
                 int u_stride, const uint8_t *v, int v_stride) {
   AVFrame *frame = h->frame;

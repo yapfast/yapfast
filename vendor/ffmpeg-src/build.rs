@@ -43,6 +43,9 @@ fn main() {
     // inside it, such as Windows' compat/stdbit.
     let mut folders = vec![generated.clone(), root.clone(), include.clone()];
     folders.extend(lines("includes.txt").iter().map(|folder| root.join(folder)));
+    if os == "windows" {
+        folders.extend([manifest.join("vpl/api"), manifest.join("vpl/api/vpl")]);
+    }
     let joined = env::join_paths(&folders).expect("include folders");
     println!("cargo:include={}", joined.to_string_lossy());
     println!("cargo:rename={}", rename.display());
@@ -102,6 +105,32 @@ fn main() {
         println!("cargo:rustc-link-lib={library}");
     }
     cc::Build::new().objects(objects).compile("yapfast_ffmpeg");
+    if os == "windows" {
+        println!("cargo:rerun-if-changed=vpl");
+        println!("cargo:rerun-if-changed=vpl-sources.txt");
+        let vpl = manifest.join("vpl");
+        cc::Build::new()
+            .cpp(true)
+            .std("c++17")
+            .flag("/EHsc")
+            .flag("/utf-8")
+            .define("MFX_DEPRECATED_OFF", None)
+            .define("UNICODE", None)
+            .define("_UNICODE", None)
+            .include(&vpl)
+            .include(vpl.join("api"))
+            .include(vpl.join("api/vpl"))
+            .files(
+                include_str!("vpl-sources.txt")
+                    .lines()
+                    .map(|file| vpl.join(file)),
+            )
+            .warnings(false)
+            .compile("vpl");
+        for library in ["advapi32", "ole32", "cfgmgr32"] {
+            println!("cargo:rustc-link-lib={library}");
+        }
+    }
 }
 
 // FFmpeg's configured MSVC build uses GNU inline assembly in x86 code, which

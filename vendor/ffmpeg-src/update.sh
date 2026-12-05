@@ -20,9 +20,11 @@ NVH_SHA256=bfb3306f22c169fedcfc5489b344f414089eec796ffd528412677b0c872bc6e2
 # The oldest FFmpeg takes: the driver's AMF runtime must be as new.
 AMF_VERSION=1.5.2
 AMF_SHA256=d3c12eb324edf05e214608b6a395a51dd95770ed9d45520185d6c3a206811c99
+VPL_VERSION=2.17.0
+VPL_SHA256=4de3e2faf1e8307fb282e4a43f443191810f6a6b0a484fffa7995ba1c814c6ec
 # Hardware encoders, software HEVC for playback, and D3D11VA on Windows.
 LINUX_ENCODERS=h264_nvenc,hevc_nvenc,av1_nvenc,h264_vaapi,hevc_vaapi,av1_vaapi
-WINDOWS_ENCODERS=h264_nvenc,hevc_nvenc,av1_nvenc,h264_amf,hevc_amf,av1_amf
+WINDOWS_ENCODERS=h264_nvenc,hevc_nvenc,av1_nvenc,h264_amf,hevc_amf,av1_amf,h264_qsv
 # The legacy D3D11VA switches select the shared DXVA objects in FFmpeg's
 # makefile. The D3D11VA2 switches register the texture-based accelerators.
 WINDOWS_HWACCELS=h264_d3d11va,h264_d3d11va2,hevc_d3d11va,hevc_d3d11va2,av1_d3d11va,av1_d3d11va2
@@ -58,10 +60,21 @@ fetch "https://github.com/FFmpeg/nv-codec-headers/releases/download/n$NVH_VERSIO
   nvh.tar.gz "$NVH_SHA256"
 fetch "https://github.com/GPUOpen-LibrariesAndSDKs/AMF/releases/download/v$AMF_VERSION/AMF-headers-v$AMF_VERSION.tar.gz" \
   amf.tar.gz "$AMF_SHA256"
+fetch "https://codeload.github.com/intel/libvpl/tar.gz/refs/tags/v$VPL_VERSION" vpl.tar.gz "$VPL_SHA256"
 tar xf "$work/ffmpeg.tar.xz" -C "$work"
 tar xf "$work/nvh.tar.gz" -C "$work"
 mkdir "$work/amf"
 tar xf "$work/amf.tar.gz" -C "$work/amf" --strip-components=1
+tar xf "$work/vpl.tar.gz" -C "$work"
+vpl_src=$work/libvpl-$VPL_VERSION
+vpl=$work/vpl
+mkdir -p "$vpl/api" "$vpl/src" "$vpl/lib/pkgconfig"
+cp -r "$vpl_src/api/vpl" "$vpl/api/"
+cp "$vpl_src/LICENSE" "$vpl/"
+for folder in src src/windows src/mfx_config_interface; do
+  mkdir -p "$vpl/$folder"
+  cp "$vpl_src/libvpl/$folder"/*.{cpp,h} "$vpl/$folder/"
+done
 src=$work/ffmpeg-$FFMPEG_VERSION
 make -s -C "$work/nv-codec-headers-$NVH_VERSION" PREFIX="$work/nvh" install
 libva=$(nix build --no-link --print-out-paths --inputs-from "path:$root/nix" nixpkgs#libva.dev)
@@ -111,7 +124,7 @@ build() {  # target, nm, then configure's arguments
   # x86-64 doesn't need and which would be one more library to install.
   sed -n 's/^EXTRALIBS\(-avcodec\|-avutil\)\{0,1\}=//p' "$out/ffbuild/config.mak" | tr ' ' '\n' |
     sed -n -e 's/^-l//p' -e 's/\.lib$//p' -e 's/^-pthread$/pthread/p' |
-    grep -vxE 'va|va-drm|atomic' | sort -u > "$gen/libs.txt"
+    grep -vxE 'va|va-drm|atomic|vpl' | sort -u > "$gen/libs.txt"
   # Archives as on Linux, libraries as on Windows.
   local libraries=() library
   for library in libavcodec/libavcodec.a libavutil/libavutil.a libavcodec/avcodec.lib libavutil/avutil.lib; do
@@ -138,11 +151,28 @@ chmod +x "$work/bin/lib"
 (
   export PATH=$work/bin:$PATH
   export INCLUDE="$work/nvh/include;$work/amf;$xwin/crt/include;$xwin/sdk/include/ucrt;$xwin/sdk/include/um;$xwin/sdk/include/shared"
-  export LIB="$xwin/crt/lib/x86_64;$xwin/sdk/lib/um/x86_64;$xwin/sdk/lib/ucrt/x86_64"
+  export LIB="$vpl/lib;$xwin/crt/lib/x86_64;$xwin/sdk/lib/um/x86_64;$xwin/sdk/lib/ucrt/x86_64"
+  export PKG_CONFIG_PATH="$vpl/lib/pkgconfig:$PKG_CONFIG_PATH"
+  vpl_objects=()
+  while read -r file; do
+    object="$vpl/lib/$(basename "${file%.cpp}").obj"
+    clang-cl --target=x86_64-pc-windows-msvc /nologo /c /MT /EHsc /utf-8 /std:c++17 \
+      /DMFX_DEPRECATED_OFF /DUNICODE /D_UNICODE /I"$vpl" /I"$vpl/api" /I"$vpl/api/vpl" \
+      /Fo"$object" "$vpl/$file"
+    vpl_objects+=("$object")
+  done < "$here/vpl-sources.txt"
+  llvm-lib /OUT:"$vpl/lib/vpl.lib" "${vpl_objects[@]}"
+  cat > "$vpl/lib/pkgconfig/vpl.pc" <<EOF
+Name: vpl
+Description: Intel Video Processing Library dispatcher
+Version: $VPL_VERSION
+Cflags: -I$vpl/api -I$vpl/api/vpl
+Libs: -lvpl -ladvapi32 -lole32 -lcfgmgr32
+EOF
   windows="clang-cl --target=x86_64-pc-windows-msvc"
   build windows-x86_64 llvm-nm --toolchain=msvc --cc="$windows" --cxx="$windows" --ld=lld-link \
     --ar=lib --nm=llvm-nm --target-os=win64 --arch=x86_64 --enable-cross-compile \
-    --enable-ffnvcodec --enable-nvenc --enable-amf --enable-encoder="$WINDOWS_ENCODERS" \
+    --enable-ffnvcodec --enable-nvenc --enable-amf --enable-libvpl --enable-encoder="$WINDOWS_ENCODERS" \
     --enable-d3d11va --enable-decoder=hevc,h264,av1 \
     --enable-hwaccel="$WINDOWS_HWACCELS"
 )
@@ -185,6 +215,9 @@ chmod -R u+w "$here/include"
   sed -n '1,/\*\//p' "$here/include/va/va.h"
 } > "$here/include/NOTICE"
 cp -r "$work/gen" "$here/gen"
+rm -rf "$here/vpl"
+mkdir -p "$here/vpl"
+cp -r "$vpl/api" "$vpl/src" "$vpl/LICENSE" "$here/vpl/"
 
 # FFmpeg's own symbols get a prefix, and so do the libva functions it calls,
 # which src/va.c forwards to libva once it's loaded.
