@@ -1181,6 +1181,10 @@ msgstr "Ужыць"
 msgid "Apply Filters"
 msgstr "Выкарыстоўвайце фільтры"
 
+#: crates/yapfast-iced/src/server_settings/mod.rs
+msgid "APPS"
+msgstr ""
+
 #: crates/yapfast-iced/src/menus.rs crates/yapfast-iced/src/place_menus.rs
 msgid "Apps"
 msgstr "Прыкладанні"
@@ -3454,6 +3458,10 @@ msgstr ""
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Integration"
 msgstr "Інтэграцыя"
+
+#: crates/yapfast-iced/src/server_settings/mod.rs
+msgid "Integrations"
+msgstr ""
 
 #: crates/yapfast-iced/src/status.rs
 msgid "Invisible"
@@ -6182,6 +6190,10 @@ msgstr "Налады сервера"
 #: crates/yapfast-iced/src/profile/editor/menus.rs
 msgid "Server Tag"
 msgstr "Тэга сервера"
+
+#: crates/yapfast-iced/src/server_settings/mod.rs
+msgid "Server Template"
+msgstr ""
 
 #: crates/yapfast-iced/src/place_menus.rs
 msgid "Servers"

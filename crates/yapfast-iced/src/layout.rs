@@ -99,6 +99,9 @@ pub struct Layout {
     /// How calls are joined: unmuted unless turned off, and deafened.
     pub unmute_on_join: Option<bool>,
     pub deafen_on_join: bool,
+    /// The dock lists who else is in the call under its status; off
+    /// unless turned on, as Discord's "Show Voice Users".
+    pub dock_people: bool,
     /// The line over a call saying it stays connected while browsing,
     /// closed for good.
     pub hide_voice_hint: bool,

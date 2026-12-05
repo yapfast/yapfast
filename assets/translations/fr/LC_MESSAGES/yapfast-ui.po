@@ -1179,6 +1179,10 @@ msgstr "Appliquer"
 msgid "Apply Filters"
 msgstr "Appliquer les filtres"
 
+#: crates/yapfast-iced/src/server_settings/mod.rs
+msgid "APPS"
+msgstr "APPLIS"
+
 #: crates/yapfast-iced/src/menus.rs crates/yapfast-iced/src/place_menus.rs
 msgid "Apps"
 msgstr "Applications"
@@ -3450,6 +3454,10 @@ msgstr "INTÉGRATION"
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Integration"
 msgstr "Intégration"
+
+#: crates/yapfast-iced/src/server_settings/mod.rs
+msgid "Integrations"
+msgstr "Intégrations"
 
 #: crates/yapfast-iced/src/status.rs
 msgid "Invisible"
@@ -6178,6 +6186,10 @@ msgstr "Paramètres du serveur"
 #: crates/yapfast-iced/src/profile/editor/menus.rs
 msgid "Server Tag"
 msgstr "Tag du serveur"
+
+#: crates/yapfast-iced/src/server_settings/mod.rs
+msgid "Server Template"
+msgstr "Modèle de serveur"
 
 #: crates/yapfast-iced/src/place_menus.rs
 msgid "Servers"

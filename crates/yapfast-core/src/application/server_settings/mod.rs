@@ -19,6 +19,7 @@ mod bans;
 mod boost;
 mod engagement;
 mod expressions;
+mod extras;
 mod invites;
 mod members;
 mod ownership;
@@ -43,6 +44,7 @@ pub use expressions::{
     STICKER_DESCRIPTION_LIMIT, STICKER_NAME_LIMIT, StickerCard, StickerDraft, StickerInput,
     StickersPage, emoji_name,
 };
+pub use extras::{IntegrationsPage, ServerExtraInput, TemplatePage};
 pub use invites::{InviteInput, InvitesPage, PAUSE_HOURS, SecurityDraft};
 pub use members::{MEMBER_PAGE_SIZES, MEMBER_SORTS, MEMBERS_CHUNK, MemberInput, MembersPage};
 pub use ownership::{DeleteAsk, Ownership, OwnershipInput, TransferAsk};
@@ -92,6 +94,8 @@ pub enum Page {
     Safety(SafetyPage),
     AuditLog(Box<AuditLogPage>),
     Bans(Box<BansPage>),
+    Integrations(Box<IntegrationsPage>),
+    Template(Box<TemplatePage>),
 }
 
 /// A switch of a settings page: one of Engagement's system messages, by
@@ -141,9 +145,11 @@ impl ServerSettings {
             | Page::Soundboard(_)
             | Page::Members(_)
             | Page::Invites(_)
+            | Page::Integrations(_)
             | Page::Safety(_)
             | Page::AuditLog(_)
-            | Page::Bans(_) => None,
+            | Page::Bans(_)
+            | Page::Template(_) => None,
         }
     }
 
@@ -156,9 +162,11 @@ impl ServerSettings {
                 | SettingsSection::Soundboard
                 | SettingsSection::Members
                 | SettingsSection::Invites
+                | SettingsSection::Integrations
                 | SettingsSection::Safety
                 | SettingsSection::AuditLog
                 | SettingsSection::Bans
+                | SettingsSection::Template
         )
     }
 
@@ -174,9 +182,11 @@ impl ServerSettings {
             | Page::Soundboard(_)
             | Page::Members(_)
             | Page::Invites(_)
+            | Page::Integrations(_)
             | Page::Safety(_)
             | Page::AuditLog(_)
-            | Page::Bans(_) => None,
+            | Page::Bans(_)
+            | Page::Template(_) => None,
         }
     }
 
@@ -230,6 +240,12 @@ impl Application {
         if self.may(server, Permission::ManageServer) {
             sections.push(SettingsSection::Invites);
         }
+        // Discord's Apps.
+        if self.may(server, Permission::ManageWebhooks)
+            || self.may(server, Permission::ManageServer)
+        {
+            sections.push(SettingsSection::Integrations);
+        }
         // Discord's Moderation.
         if self.may(server, Permission::ManageServer) {
             sections.push(SettingsSection::Safety);
@@ -239,6 +255,10 @@ impl Application {
         }
         if self.may(server, Permission::Ban) || self.may(server, Permission::ViewAuditLog) {
             sections.push(SettingsSection::Bans);
+        }
+        // Discord's Server Template.
+        if self.may(server, Permission::ManageServer) {
+            sections.push(SettingsSection::Template);
         }
         sections
     }
@@ -270,7 +290,7 @@ impl Application {
             nudge: 0,
             ownership: None,
         });
-        load(server, section)
+        self.load_settings(server, section)
     }
 
     /// Goes to another page, unless the draft has changes, which the bar
@@ -302,7 +322,7 @@ impl Application {
         settings.page = None;
         settings.reading = None;
         settings.error = None;
-        load(server, section)
+        self.load_settings(server, section)
     }
 
     /// Closes the settings, unless the draft has changes.
@@ -874,9 +894,11 @@ impl Application {
                 | Page::Soundboard(_)
                 | Page::Members(_)
                 | Page::Invites(_)
+                | Page::Integrations(_)
                 | Page::Safety(_)
                 | Page::AuditLog(_)
-                | Page::Bans(_),
+                | Page::Bans(_)
+                | Page::Template(_),
             )
             | None => {}
         }
@@ -963,8 +985,10 @@ impl Application {
                 | Page::Soundboard(_)
                 | Page::Members(_)
                 | Page::Roles(_)
+                | Page::Integrations(_)
                 | Page::AuditLog(_)
-                | Page::Bans(_),
+                | Page::Bans(_)
+                | Page::Template(_),
             )
             | None => {}
         }
@@ -1001,6 +1025,20 @@ impl Application {
             page.follow(name, icon);
         }
         self.follow_emojis()
+    }
+
+    /// Asks Discord for a page. Integrations asks only for what this
+    /// account may see there.
+    fn load_settings(&self, server: String, section: SettingsSection) -> Vec<Effect> {
+        let command = match section {
+            SettingsSection::Integrations => DiscordCommand::ServerIntegrations {
+                webhooks: self.may(&server, Permission::ManageWebhooks),
+                integrations: self.may(&server, Permission::ManageServer),
+                server,
+            },
+            _ => DiscordCommand::ServerSettings { server, section },
+        };
+        vec![Effect::Backend(Command::Discord(command))]
     }
 
     /// The text channels a server's system messages may go to, or its
@@ -1065,14 +1103,17 @@ impl Page {
             (SettingsSection::Bans, ServerSettingsPage::Bans(bans)) => {
                 Self::Bans(Box::new(BansPage::new(bans)))
             }
+            (
+                SettingsSection::Integrations,
+                ServerSettingsPage::Integrations {
+                    webhooks,
+                    integrations,
+                },
+            ) => Self::Integrations(Box::new(IntegrationsPage::new(webhooks, integrations))),
+            (SettingsSection::Template, ServerSettingsPage::Template(template)) => {
+                Self::Template(Box::new(TemplatePage::new(template)))
+            }
             _ => return None,
         })
     }
-}
-
-/// Asks Discord for a page.
-fn load(server: String, section: SettingsSection) -> Vec<Effect> {
-    vec![Effect::Backend(Command::Discord(
-        DiscordCommand::ServerSettings { server, section },
-    ))]
 }
