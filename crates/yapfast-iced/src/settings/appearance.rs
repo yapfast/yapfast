@@ -322,6 +322,7 @@ impl Settings {
                 }
             }
             Event::Performance(index) => {
+                self.open = None;
                 let performance = Performance::from_index(index);
                 cx.layout.theme_performance = performance;
                 cx.keep("theme_performance", performance);
@@ -1483,15 +1484,13 @@ impl<'a> Page<'a> {
         let theme = self.cx.look.theme;
         let layout = self.cx.layout;
         let set = |pref: super::pages::Pref| Message::Settings(Box::new(SettingsEvent::Pref(pref)));
-        let mut group = vec![
+        let mut group = vec![self.right_dropdown(
             form::heading(theme, "SUBMENUS"),
-            crate::controls::choices(
-                theme,
-                &["Open beside", "Fold down"],
-                usize::from(crate::menus::folds(layout)),
-                move |index| set(super::pages::Pref::SubmenusBeside(index == 0)),
-            ),
-        ];
+            Drop::Submenus,
+            &["Open beside", "Fold down"],
+            usize::from(crate::menus::folds(layout)),
+            move |index| set(super::pages::Pref::SubmenusBeside(index == 0)),
+        )];
         if crate::menus::folds(layout) {
             let on = layout.submenus_slide.unwrap_or(true);
             group.push(

@@ -46,7 +46,7 @@ recording. Each change is kept at once in
   `soundboard::sound_board`, a click choosing one), the room's echo and, on Windows,
   Windows' own effects (the processing ones hidden while the microphone
   goes raw), and the voice modules (raw, stereo, bitrate and boost; see
-  [Voice modules](../discord/voice.md#voice-modules)); the input mode, and either the gate's sensitivity
+  [Voice modules](../discord/voice.md#voice-modules)); the Push to talk switch, and either the gate's sensitivity
   over the microphone's level as the gate hears it (read as it's drawn,
   twenty times a second, only while it shows) or push to talk's keybind and release delay. Where no global key works
   (the root crate's `keybinds` says why), the window's own key events
@@ -87,13 +87,15 @@ recording. Each change is kept at once in
   a text field captures the key (but Ctrl+E a field took stays the
   field's, which opens the picker for it); chat actions wait while a dialog takes keys,
   and all built-ins rest while recording.
-- Messages: a message as the clock and text size show it; the clock and
-  its seconds, the date's order (message times are worked out again for
-  each), link previews (hidden ones leave "A card, hidden while link
+- Messages: a message preview using the chosen clock and text size, link previews (hidden ones leave "A card, hidden while link
   previews are off." where a card was the whole message), long messages
   folding, boost gems in the member list, sharing that this account types
   (off, the core's typing commands go nowhere), mentioning those replied
   to and tracking taken out of links.
+- Language & Time: English is the only language in the list. Time Format offers
+  Auto (the system format read at startup), 12-hour and 24-hour, with a
+  Show seconds switch. Date Format selects the date order from a list. Message
+  timestamps update when a format changes.
 - Accessibility (`pages/accessibility.rs`), laid out as Discord's page
   with the parts Yapfast has: a preview of two messages at the text size,
   then Text Readability's text size in chat, a slider that stops only at
@@ -124,7 +126,7 @@ recording. Each change is kept at once in
   Visual Density, Color & Contrast, Always underline links, its separate
   GIF, emoji and sticker switches and Minimum notification duration aren't
   there; its Display Name Styles is Appearance's Show name styles.
-- Notifications, Sounds and Advanced. Sounds has the sound set (which
+- Notifications, Sounds and Advanced. Sounds has a dropdown for the sound set (which
   plays a sound when chosen), Event volume, each sound's own volume with
   its play button, and Custom sound set, off until turned on. With it on,
   the incoming and outgoing DM call tones and each sound get a menu:
@@ -173,12 +175,13 @@ recording. Each change is kept at once in
   that isn't a font is left out with the reason under the list, and Reset to
   default goes back to DM Sans. The paths are kept as `ui_font_files` in
   `layout.json` and loaded at startup; the rows are measured again as the
-  text size's change does. Font smoothing offers None, Grayscale
+  text size's change does. The Font smoothing list offers None, Grayscale
   (the default) and Subpixel. Changes take effect after restarting Yapfast.
   Subpixel uses horizontal RGB rendering in software and on GPUs that
   support dual-source blending. Unsupported GPUs use Grayscale. Application
   icon shows the colours of the built-in themes as preview tiles, with Yap
-  selected by default. The tray uses the application icon's selection by
+  selected by default. Similar application icon presets share a tile, and the custom
+  image is the last tile in the grid. The tray uses the application icon's selection by
   default. Turning off “Use the
   application icon in the tray” reveals the tray's own choices. A previously
   saved different preset or separate custom image starts with the switch

@@ -142,10 +142,10 @@ pub const PARTS: [&str; 5] = [
 #[serde(rename_all = "lowercase")]
 pub enum Performance {
     /// Everything, animations at the rate they ask for.
+    #[default]
     Full,
     /// Animations marked `heavy` stay still, the rest run at most 30 times a
     /// second and pause while Yapfast isn't the focused window.
-    #[default]
     Balanced,
     /// Colours, fonts, shapes and spacing; no declared animation, no text
     /// effect, and the stock hover and popup motion.

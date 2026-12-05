@@ -265,7 +265,8 @@ pub struct Prefs {
     /// `chat_text_size` in pixels; before it, older versions kept
     /// `text_size` (0 small, 1 default, 2 large), which counts while the
     /// pixels are unset ([`Prefs::text_px`]).
-    pub twelve_hour_clock: bool,
+    /// None follows the system. Older layouts store an explicit boolean.
+    pub twelve_hour_clock: Option<bool>,
     pub clock_seconds: bool,
     pub date_format: Option<i32>,
     pub text_size: Option<i32>,
@@ -505,6 +506,11 @@ impl Prefs {
         yapfast_core::discord::set_blocked_games(&active_blocked(&self.blocked_games));
     }
 
+    pub fn twelve_hour(&self) -> bool {
+        self.twelve_hour_clock
+            .unwrap_or_else(crate::system_clock::twelve_hour)
+    }
+
     /// Hands the date's order and the clock to what formats times.
     pub fn apply_clock(&self) {
         use yapfast_core::clock;
@@ -514,7 +520,7 @@ impl Prefs {
                 .copied()
         }));
         // After the date's order, which Discord's timestamps follow.
-        clock::set_twelve_hour_clock(self.twelve_hour_clock);
+        clock::set_twelve_hour_clock(self.twelve_hour());
     }
 }
 
