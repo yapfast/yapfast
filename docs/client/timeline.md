@@ -240,6 +240,11 @@ slash command, where one may write, is written in the composer
   anyone's, comes off from its row.
   Forward opens Discord's dialog (`forward.rs`): up to five conversations
   the core finds, an optional message, the slowmode warning, Send.
+  Delete Message opens a confirmation with the author's avatar, name and
+  time above the rendered message text and link previews. Long previews
+  scroll between the question and the action buttons. Close and Cancel
+  dismiss it. Holding Shift while clicking Delete Message skips confirmation.
+  Holding Delete and left-clicking a message you can delete also skips it.
 - The keyboard steps through messages (`timeline/keys.rs`): Alt+Up from the
   composer lands on the newest, lit with its hover bar and a 3 px
   marigold edge down its left (`Lanes::keyed`); the arrows, Page

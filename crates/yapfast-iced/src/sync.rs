@@ -267,6 +267,7 @@ impl App {
             self.make_lists();
         }
         let state = self.client.state();
+        self.delete_preview.sync(state, &self.theme);
         self.server = matches!(state.navigation, Navigation::Server(_));
         self.in_server = looks::in_server(state.selected.as_deref());
         let author = looks::post_author(state);

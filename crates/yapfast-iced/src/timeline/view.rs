@@ -384,7 +384,11 @@ pub fn timeline_row<'a>(ctx: crate::ctx::Ctx<'a>, index: usize) -> Element<'a, M
         let (lane, _) = ctx.lane_place(index);
         let origin = iced::Vector::new(lane.left, lane.top);
         Message::Timeline(Event::RowMenu(item.clone(), at + origin))
-    });
+    })
+    .intercept_left(
+        (ctx.delete_held && message.can_delete && !message.deleted)
+            .then(|| Message::QuickDelete(look.item.clone())),
+    );
     let content = if carded {
         content.into()
     } else {
