@@ -10,11 +10,11 @@ use iced::{
     Alignment, Border, Color, Element, Length,
     widget::{Space, column, container, image, row, stack, text},
 };
-use yapfast_core::themes::{Mode, options};
+use yapfast_core::themes::{Mode, Performance, options};
 use yapfast_iced_kit::theme_page as kit;
 
 use super::{
-    Page,
+    Drop, Page,
     appearance::{Event, marketplace_message, theme_message},
     theme_creator, theme_marketplace,
     theme_marketplace::{Spot, Tab},
@@ -934,10 +934,13 @@ impl<'a> Page<'a> {
             form::rule(theme),
             form::group([
                 form::heading(theme, "PERFORMANCE"),
-                controls::choices(theme, &["Full", "Balanced", "Light"], performance, |index| {
-                    theme_message(Event::Performance(index as i32))
-                }),
-                form::note(theme, said),
+                self.right_dropdown(
+                    form::note(theme, said),
+                    Drop::Performance,
+                    &Performance::ALL.map(Performance::name),
+                    performance,
+                    |index| theme_message(Event::Performance(index as i32)),
+                ),
             ]),
             column![
                 form::heading(theme, "MOTION"),

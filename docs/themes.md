@@ -90,7 +90,7 @@ the core remains visible under **Themes that couldn't be opened**, together
 with the verification error; it is never silently treated as uninstalled.
 
 The page also keeps `theme_performance` (`full`, `balanced`, or `light`) and
-`reduce_motion` in `layout.json`. Balanced is the default. These settings are
+`reduce_motion` in `layout.json`. Full is the default. These settings are
 shared by installed themes; Light still permits colours, fonts, shapes and
 spacing, while package animation is disabled. Reduce motion independently
 turns off package flourish; both choices keep the stock look's short transitions
