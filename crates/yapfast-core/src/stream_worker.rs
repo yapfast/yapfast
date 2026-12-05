@@ -1811,8 +1811,8 @@ impl Worker {
         command
             .arg(ARGUMENT)
             .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(crate::logging::for_worker());
+            .stdout(Stdio::piped());
+        crate::logging::configure_worker(&mut command);
         if crate::picture::wakes_for_frames() {
             command.env(FRAME_LINES, "1");
         }
@@ -1821,6 +1821,10 @@ impl Worker {
             .context("could not start the stream worker")?;
         let mut stdin = child.stdin.take();
         let stdout = child.stdout.take();
+        if let Some(stderr) = child.stderr.take() {
+            crate::logging::forward_worker_stderr(stderr)
+                .context("could not read the stream worker's diagnostics")?;
+        }
         let line = serde_json::to_string(job)?;
         if let Some(stdin) = stdin.as_mut() {
             writeln!(stdin, "{line}").context("could not reach the stream worker")?;
