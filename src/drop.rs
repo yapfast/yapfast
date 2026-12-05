@@ -1,15 +1,55 @@
-//! Files dragged onto the window from a file manager. winit reports them on
-//! X11 and Windows; on Wayland, where winit has no drag and drop, a data
-//! device of Yapfast's own on winit's connection does.
+//! Files and website links dragged onto the window. X11 gets file drops
+//! from winit, Windows uses an OLE target, and Wayland uses a data device
+//! on winit's connection.
 
 use std::path::PathBuf;
 
-/// A drag of files over the window.
+#[cfg(any(windows, target_os = "linux"))]
+fn website_links(list: &str) -> String {
+    let mut links = String::new();
+    for line in list.lines().map(str::trim) {
+        if !line.split_once("://").is_some_and(|(scheme, _)| {
+            scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")
+        }) || line.chars().any(char::is_whitespace)
+            || !url::Url::parse(line).is_ok_and(|url| url.has_host())
+        {
+            continue;
+        }
+        if !links.is_empty() {
+            links.push('\n');
+        }
+        links.push_str(line);
+    }
+    links
+}
+
+#[cfg(all(test, any(windows, target_os = "linux")))]
+mod tests {
+    use super::website_links;
+
+    #[test]
+    fn drop_extracts_only_website_links_and_preserves_their_spelling() {
+        let list = concat!(
+            "# browser\r\nfile:///tmp/picture.png\r\n",
+            "https://example.org/a%20b#anchor\r\nhttps://\r\n",
+            "https://example.org unrelated text\r\nhttp://example.net/path?q=1",
+        );
+        assert_eq!(
+            website_links(list),
+            "https://example.org/a%20b#anchor\nhttp://example.net/path?q=1",
+        );
+    }
+}
+
+#[cfg(windows)]
+pub mod windows;
+
+/// A drag over the window.
 #[cfg_attr(
     windows,
     allow(
         dead_code,
-        reason = "on Windows the window has iced's own drag events and asks only where the pointer is"
+        reason = "on Windows this type reports only the pointer position"
     )
 )]
 pub enum Drag {
@@ -22,6 +62,8 @@ pub enum Drag {
     Left,
     /// They were let go over it.
     Dropped(Vec<PathBuf>),
+    #[cfg(target_os = "linux")]
+    Links(String),
 }
 
 /// Where the pointer is over a window, for the drags winit reports without
@@ -128,7 +170,7 @@ pub mod wayland {
 
     const URI_LIST: &str = "text/uri-list";
 
-    /// Watches for files dragged over Yapfast's windows on the connection whose
+    /// Watches for URIs dragged over Yapfast's windows on the connection whose
     /// `wl_display` this is, reporting each step to `report` from a thread.
     ///
     /// # Safety
@@ -179,7 +221,7 @@ pub mod wayland {
         manager: Option<WlDataDeviceManager>,
         /// Seats announced before the manager, waiting for it.
         seats: Vec<WlSeat>,
-        /// The offer over a window, and whether it holds files.
+        /// The offer over a window, and whether it has a URI list.
         offer: Option<(WlDataOffer, bool)>,
         /// The offer a drag left with, kept until the next drag comes: Weston
         /// cancels a drag whose last offer is destroyed before another
@@ -187,7 +229,7 @@ pub mod wayland {
         left: Option<WlDataOffer>,
     }
 
-    /// Whether an offer holds files.
+    /// Whether an offer has a URI list.
     #[derive(Default)]
     struct Offered(AtomicBool);
 
@@ -241,10 +283,10 @@ pub mod wayland {
                     id: Some(offer),
                     ..
                 } => {
-                    let files = offer
+                    let supported = offer
                         .data::<Offered>()
                         .is_some_and(|offered| offered.0.load(Ordering::Relaxed));
-                    if files {
+                    if supported {
                         offer.accept(serial, Some(URI_LIST.into()));
                         if offer.version() >= 3 {
                             offer.set_actions(DndAction::Copy, DndAction::Copy);
@@ -255,7 +297,7 @@ pub mod wayland {
                     } else {
                         offer.accept(serial, None);
                     }
-                    let old = state.offer.replace((offer, files));
+                    let old = state.offer.replace((offer, supported));
                     for old in [old.map(|(old, _)| old), state.left.take()]
                         .into_iter()
                         .flatten()
@@ -264,27 +306,39 @@ pub mod wayland {
                     }
                 }
                 wl_data_device::Event::Motion { x, y, .. } => {
-                    if state.offer.as_ref().is_some_and(|(_, files)| *files) {
+                    if state
+                        .offer
+                        .as_ref()
+                        .is_some_and(|(_, supported)| *supported)
+                    {
                         (state.report)(Drag::Moved { x, y });
                     }
                 }
                 wl_data_device::Event::Leave => {
-                    if let Some((offer, files)) = state.offer.take() {
+                    if let Some((offer, supported)) = state.offer.take() {
                         state.left = Some(offer);
-                        if files {
+                        if supported {
                             (state.report)(Drag::Left);
                         }
                     }
                 }
                 wl_data_device::Event::Drop => {
-                    if let Some((offer, files)) = state.offer.take() {
-                        let paths = files.then(|| state.receive(&offer));
-                        if files && offer.version() >= 3 {
+                    if let Some((offer, supported)) = state.offer.take() {
+                        let list = supported.then(|| state.receive(&offer));
+                        if supported && offer.version() >= 3 {
                             offer.finish();
                         }
                         offer.destroy();
-                        if let Some(paths) = paths {
-                            (state.report)(Drag::Dropped(paths));
+                        if let Some(list) = list {
+                            let paths = crate::paste::files(&list);
+                            let links = super::website_links(&list);
+                            if !paths.is_empty() {
+                                (state.report)(Drag::Dropped(paths));
+                            }
+                            if !links.is_empty() {
+                                (state.report)(Drag::Links(links));
+                            }
+                            (state.report)(Drag::Left);
                         }
                     }
                 }
@@ -300,24 +354,24 @@ pub mod wayland {
     }
 
     impl State {
-        /// The files a dropped offer lists. The source writes them to a pipe,
+        /// The URIs a dropped offer lists. The source writes them to a pipe,
         /// read here as the source sends them.
-        fn receive(&self, offer: &WlDataOffer) -> Vec<std::path::PathBuf> {
+        fn receive(&self, offer: &WlDataOffer) -> String {
             let Ok((mut reader, writer)) = std::io::pipe() else {
-                return Vec::new();
+                return String::new();
             };
             offer.receive(URI_LIST.into(), std::os::fd::AsFd::as_fd(&writer));
             drop(writer);
             if let Err(error) = self.connection.flush() {
                 tracing::warn!(%error, "could not ask for the dropped files");
-                return Vec::new();
+                return String::new();
             }
             let mut list = String::new();
             match reader.read_to_string(&mut list) {
-                Ok(_) => crate::paste::files(&list),
+                Ok(_) => list,
                 Err(error) => {
                     tracing::warn!(%error, "could not read the dropped files");
-                    Vec::new()
+                    String::new()
                 }
             }
         }

@@ -37,12 +37,14 @@ folder removed as Yapfast closes; text otherwise; files are looked for
 even with ten waiting, so the core says why they can't go, and not where
 files never go, the preview or a channel not to write in, which take the
 text), or dropped on the
-window (winit's drops on X11 and Windows, the root crate's `drop.rs` on
-Wayland, whose data device winit doesn't take). Files over the thread
+window (winit's drops on X11, and the root crate's `drop.rs` on Windows
+and Wayland). Drop an HTTP or HTTPS link from a browser on Windows or
+Wayland to insert it at the draft's caret, in the channel or the thread
+under the pointer. Enter sends the draft as usual. Files over the thread
 beside below its head go to the thread instead, and over the New Thread
 form to its first message (`uploads.rs`'s `over_aside` and
-`drop_place`): on Wayland the desktop says where the drag is; on X11 and
-Windows, where winit says nothing of where, the root crate's
+`drop_place`): Wayland and Windows supply the drop position. On X11 and
+while files hover on Windows, the root crate's
 `drop::Pointer` asks the platform where the pointer is (`Desktop::pointer`,
 made once as files come over the window) every 40 ms while they hover
 and as they're let go. A drag

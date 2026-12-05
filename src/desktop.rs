@@ -232,6 +232,13 @@ impl yapfast_iced::Desktop for Shell {
     }
 
     #[cfg(windows)]
+    fn decorate(&self, window: &dyn yapfast_iced::Window, tell: Tell) {
+        if let Some(hwnd) = win32(window) {
+            crate::drop::windows::watch(hwnd, tell);
+        }
+    }
+
+    #[cfg(windows)]
     fn taskbar_unread(&self, window: &dyn yapfast_iced::Window, unread: u8) {
         if let Some(hwnd) = win32(window) {
             crate::icon::set_taskbar(hwnd, unread);
@@ -444,6 +451,7 @@ fn watch_wayland_drops(window: &dyn yapfast_iced::Window, tell: Tell) {
                 crate::drop::Drag::Entered => Drag::Entered,
                 crate::drop::Drag::Left => Drag::Left,
                 crate::drop::Drag::Dropped(files) => Drag::Dropped(files),
+                crate::drop::Drag::Links(links) => Drag::Links(links),
                 crate::drop::Drag::Moved { x, y } => Drag::Moved(x, y),
             };
             tell(Heard::Drag(drag));
