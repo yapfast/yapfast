@@ -418,7 +418,7 @@ fn the_share_menus_settings_are_rows_that_open_their_choices_beside_them() {
     interact(&mut app, |ui| {
         ui.click("Higher quality").expect("GPU quality");
     });
-    app.layout.voice.gpu_encoding = Some(false);
+    app.layout.prefs.hardware_acceleration = Some(false);
     assert!(shows(&app, "Sharper, at twice the CPU"));
     interact(&mut app, |ui| {
         ui.click("Higher quality").expect("CPU quality");

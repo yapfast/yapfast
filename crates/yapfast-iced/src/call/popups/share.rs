@@ -493,7 +493,7 @@ pub(in crate::call) fn share_event(app: &mut App, event: ShareEvent) -> Task<Mes
             }
         }
         ShareEvent::HighQuality => {
-            let gpu = app.layout.voice.gpu_encoding.unwrap_or(true);
+            let gpu = app.layout.hardware_acceleration();
             if let Some(share) = &mut app.call.share {
                 let quality = if gpu {
                     &mut share.quality.gpu_high_quality
@@ -642,7 +642,7 @@ pub(super) fn share_menu<'a>(
         );
     }
     if !share.switching {
-        let (hint, quality) = if ctx.layout.voice.gpu_encoding.unwrap_or(true) {
+        let (hint, quality) = if ctx.layout.hardware_acceleration() {
             (
                 "Quality preset for the GPU encoder",
                 share.quality.gpu_high_quality,

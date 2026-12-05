@@ -52,8 +52,8 @@ application icon chosen in Settings → Appearance.
 
 ## Rendering on Windows
 
-Yapfast draws on the CPU, with tiny-skia, unless "Render with the GPU" in
-Settings → Advanced is on. With it on, wgpu draws on the GPU: on Windows it
+Yapfast draws on the GPU by default. It uses tiny-skia on the CPU when
+Hardware Acceleration in Settings → Advanced is off. On Windows, wgpu
 has Direct3D 12, Vulkan and OpenGL to choose from, and `WGPU_BACKEND` names
 one for a start. If the GPU can't start, Yapfast restarts itself on the CPU,
 says so in the window and turns the setting off
@@ -152,7 +152,7 @@ Yapfast. Where Windows refuses process loopback, Yapfast shares without sound an
 logs why, as it does on Linux without a PulseAudio server.
 
 The stream's H264 goes to NVIDIA's NVENC, then AMD's AMF, through FFmpeg in
-`crates/yapfast-core/native/hwenc.c`, while "Encode streams with the GPU" is
+`crates/yapfast-core/native/hwenc.c`, while "Hardware Acceleration" is
 on, and to x264 when neither opens or the setting is off. Intel graphics
 encode with x264 on Windows. Where the card encodes AV1 or H265, the stream
 offers those first, in the same way. The camera always uses x264. AMF has

@@ -389,9 +389,9 @@ hell no.
 
 <br>
 
-It already keeps a 180 Hz monitor fed, and it takes less memory. There's a GPU
-renderer too, behind **Render with the GPU** in Settings, if you'd rather use
-that.
+The software renderer keeps a 180 Hz monitor fed and uses less memory. Disable
+**Hardware Acceleration** in Settings → Advanced to switch to it on the next
+start.
 
 </details>
 

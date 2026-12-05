@@ -313,9 +313,11 @@ pub struct Prefs {
     pub notifications: Option<bool>,
     pub notification_text: Option<bool>,
     pub flash_taskbar: Option<bool>,
-    /// Advanced: rendering with the GPU from the next start, closing to the
-    /// tray, starting another Yapfast rather than showing this one.
-    pub gpu_rendering: bool,
+    /// Advanced: GPU rendering and Go Live codecs, enabled by default.
+    pub hardware_acceleration: Option<bool>,
+    /// Previous preference, read when upgrading an existing layout.
+    pub gpu_rendering: Option<bool>,
+    /// Advanced: closing to the tray and allowing multiple windows.
     pub close_to_tray: Option<bool>,
     pub multiple_windows: bool,
     /// Advanced's Start minimized: the startup entry is the setting while
@@ -397,6 +399,12 @@ pub const TEXT_SIZES: [u8; 7] = [12, 14, 15, 16, 18, 20, 24];
 pub const DEFAULT_TEXT_SIZE: u8 = 15;
 
 impl Layout {
+    pub fn hardware_acceleration(&self) -> bool {
+        self.prefs.hardware_acceleration.unwrap_or(
+            self.prefs.gpu_rendering != Some(false) && self.voice.gpu_encoding != Some(false),
+        )
+    }
+
     /// Whether motion is reduced: the system's wish while synced to it, the
     /// person's choice otherwise.
     pub fn reduced_motion(&self) -> bool {
@@ -612,7 +620,7 @@ pub struct Voice {
     /// sounds it doesn't hear.
     pub muted_people: BTreeSet<String>,
     pub soundboard_muted_people: BTreeSet<String>,
-    /// Encoding a shared screen on the GPU; on unless turned off.
+    /// Previous encoding preference, read when upgrading an existing layout.
     pub gpu_encoding: Option<bool>,
     /// Shows the local stream preview at the outgoing resolution.
     pub enhanced_live_preview: bool,
@@ -678,7 +686,6 @@ impl Voice {
         for person in &self.soundboard_muted_people {
             volume::mute_soundboard(person, true);
         }
-        yapfast_core::stream_worker::set_hardware_encoding(self.gpu_encoding.unwrap_or(true));
         yapfast_core::stream_worker::set_enhanced_preview(self.enhanced_live_preview);
     }
 

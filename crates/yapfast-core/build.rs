@@ -18,6 +18,7 @@ fn main() {
         "picture.c",
         "camera.cc",
         "hwenc.c",
+        "nvdec.c",
         "hevc.c",
         "video_hevc.c",
         "video_hevc.h",
@@ -89,6 +90,13 @@ fn main() {
             ffmpeg.flag("-std=c17").flag("-include").flag(&rename);
         }
         ffmpeg.compile("yapfast_hwenc");
+        let mut nvdec = cc::Build::new();
+        use_clang_cl(&mut nvdec);
+        nvdec
+            .file("native/nvdec.c")
+            .includes(std::env::split_paths(&folders))
+            .std("c17")
+            .compile("yapfast_nvdec");
         println!("cargo:rustc-cfg=hwenc");
         println!("cargo:rustc-cfg=hevcdec");
     }

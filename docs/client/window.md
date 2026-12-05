@@ -15,7 +15,7 @@ instead of linking Discord. `--data-dir`, `--preview`, `--stream-worker`,
 `--background`, `--release-discord-links` and a `LINK` work in both.
 
 The renderer is chosen once as Yapfast starts (`graphics::plan`):
-Settings → Advanced → Render with the GPU, off by default, unless
+Settings → Advanced → Hardware Acceleration, on by default, unless
 `--renderer gpu|software` says otherwise for that start.
 The window system allows one renderer per process, so a changed setting
 applies from the next start, which Advanced's Restart Yapfast makes.
@@ -26,9 +26,11 @@ own format: tiny-skia premultiplied BGRA, wgpu straight RGBA. A GPU that
 can't start ends the window (`Exit::UseSoftware`); `main` starts Yapfast
 again on the CPU with the reason, and that start says so in a banner
 (over the conversation, the call, and the sign-in screen's card) and
-turns the setting off. wgpu opens the Vulkan loader, `libvulkan.so.1`, as
+turns Hardware Acceleration off. Former settings that explicitly disabled
+GPU rendering or encoding carry over as Hardware Acceleration off. New Go Live
+sessions use the switch immediately. wgpu opens the Vulkan loader, `libvulkan.so.1`, as
 the window opens; the dev shell and the Nix package put Nixpkgs' on the
-library path. The tests draw with tiny-skia, as wgpu is off until chosen.
+library path.
 
 Each frame the CPU renderer presents tells the compositor only what
 differs from the frame before (a scrolled list's part of the window, say),

@@ -57,6 +57,18 @@ unsafe extern "C" {
     fn yapfast_hevc_free(decoder: *mut Raw);
 }
 
+#[cfg(hwenc)]
+unsafe extern "C" {
+    fn yapfast_nvdec_new(codec: c_int) -> *mut Raw;
+    fn yapfast_nvdec_decode(
+        decoder: *mut Raw,
+        data: *const c_uchar,
+        size: usize,
+        picture: *mut RawPicture,
+    ) -> c_int;
+    fn yapfast_nvdec_free(decoder: *mut Raw);
+}
+
 type DecodeFn = unsafe extern "C" fn(*mut Raw, *const c_uchar, usize, *mut RawPicture) -> c_int;
 type FreeFn = unsafe extern "C" fn(*mut Raw);
 
@@ -75,9 +87,11 @@ pub struct Decoder {
     codec: Codec,
     decode: DecodeFn,
     free: FreeFn,
+    hardware: bool,
 }
 
-// SAFETY: no library keeps thread-local state; one thread uses the decoder at a time.
+// SAFETY: one thread uses the decoder at a time. NVDEC pushes and restores
+// its CUDA context around calls into the driver.
 unsafe impl Send for Decoder {}
 
 /// A decoded picture, valid until the decoder's next frame.
@@ -139,7 +153,39 @@ impl Decoder {
             codec,
             decode,
             free,
+            hardware: false,
         })
+    }
+
+    /// The watch worker can replace a failed hardware decoder at a keyframe.
+    pub fn hardware(codec: Codec) -> Option<Self> {
+        #[cfg(hwenc)]
+        {
+            let id = match codec {
+                Codec::Vp8 => 0,
+                Codec::H264 => 1,
+                Codec::H265 => 2,
+                Codec::Av1 => 3,
+            };
+            // SAFETY: a codec ID from the shim's enum.
+            let raw = unsafe { yapfast_nvdec_new(id) };
+            if !raw.is_null() {
+                return Some(Self {
+                    raw,
+                    codec,
+                    decode: yapfast_nvdec_decode,
+                    free: yapfast_nvdec_free,
+                    hardware: true,
+                });
+            }
+        }
+        #[cfg(not(hwenc))]
+        let _ = codec;
+        None
+    }
+
+    pub fn is_hardware(&self) -> bool {
+        self.hardware
     }
 
     pub fn codec(&self) -> Codec {
@@ -148,6 +194,9 @@ impl Decoder {
 
     /// The library that decodes, as the Stream tab names it.
     pub fn engine(&self) -> &'static str {
+        if self.hardware {
+            return "NVDEC";
+        }
         match self.codec {
             Codec::Vp8 => "libvpx",
             Codec::H264 | Codec::H265 => "FFmpeg",
@@ -258,8 +307,8 @@ mod tests {
         .unwrap()
     }
 
-    fn check(codec: Codec, frame: &[u8]) {
-        let mut decoder = Decoder::new(codec).unwrap();
+    fn check(mut decoder: Decoder, frame: &[u8]) {
+        let codec = decoder.codec();
         let picture = decoder
             .decode(frame)
             .unwrap()
@@ -278,7 +327,9 @@ mod tests {
             colours.len() > 3,
             "{codec:?} decoded to a picture, not a flat colour"
         );
-        assert!(decoder.decode(b"not video").is_err() || codec != Codec::Vp8);
+        if !decoder.is_hardware() {
+            assert!(decoder.decode(b"not video").is_err() || codec != Codec::Vp8);
+        }
     }
 
     /// The first access unit of an Annex B recording: up to its second
@@ -311,27 +362,41 @@ mod tests {
 
     #[test]
     fn decodes_the_recorded_streams() {
+        check_recordings(|codec| Decoder::new(codec).unwrap());
+    }
+
+    #[cfg(hwenc)]
+    #[test]
+    #[ignore = "requires NVIDIA hardware that decodes VP8, H.264, H.265 and AV1"]
+    fn nvdec_decodes_the_recorded_streams() {
+        check_recordings(|codec| Decoder::hardware(codec).expect("NVDEC supports the recording"));
+    }
+
+    fn check_recordings(open: impl Fn(Codec) -> Decoder) {
         let vp8 = fixture("stream-vp8.ivf");
         let header = usize::from(u16::from_le_bytes([vp8[6], vp8[7]]));
         let size = u32::from_le_bytes(vp8[header..header + 4].try_into().unwrap()) as usize;
-        check(Codec::Vp8, &vp8[header + 12..header + 12 + size]);
-        check(Codec::H264, first_unit(&fixture("stream-h264.h264"), 9));
+        check(open(Codec::Vp8), &vp8[header + 12..header + 12 + size]);
+        check(
+            open(Codec::H264),
+            first_unit(&fixture("stream-h264.h264"), 9),
+        );
         // AV1 as it comes, and as DAVE leaves it, the last OBU without its
         // size.
         let unit = first_temporal_unit(&fixture("stream-av1.obu"));
-        check(Codec::Av1, &unit);
+        check(open(Codec::Av1), &unit);
         let elements = yapfast_discord::rtp::obu_elements(&unit).unwrap();
         let last = elements.last().unwrap();
         // Its header, then a size of one LEB128 byte, or two from 128 on.
         let sized_last = 1 + last.len() + usize::from(last.len() > 128);
         check(
-            Codec::Av1,
+            open(Codec::Av1),
             &[&unit[..unit.len() - sized_last], last.as_slice()].concat(),
         );
         // H265's delimiter is NAL type 35.
         if cfg!(hevcdec) {
             check(
-                Codec::H265,
+                open(Codec::H265),
                 first_unit(&fixture("stream-h265.h265"), 35 << 1),
             );
         }
