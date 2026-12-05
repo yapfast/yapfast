@@ -1178,6 +1178,7 @@ impl App {
             .collect::<Vec<_>>()
             .into_iter()
             .chain(crate::settings::voice::entrance_pictures(self))
+            .chain(crate::settings::connected_apps_pictures(self))
         {
             want(Some(&url));
         }

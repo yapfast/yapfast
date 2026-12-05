@@ -29,6 +29,8 @@ pub use theme_keys::ThemeKey;
 pub use theme_page::trial_banner;
 pub mod updates;
 
+#[cfg(test)]
+pub use pages::AppsEvent;
 pub use pages::{block_game, message_size, open_detected_games_menu, system_motion};
 pub mod voice;
 
@@ -91,6 +93,25 @@ const EDITOR_COLUMN: f32 = 960.0;
 pub const SEARCH: &str = "settings-search";
 const PAGE: &str = "settings-page";
 
+/// The authorized apps' icons, while Connected Apps shows.
+pub fn connected_apps_pictures(app: &crate::app::App) -> Vec<String> {
+    let open = app
+        .win
+        .settings
+        .get()
+        .is_some_and(|settings| settings.section() == Section::ConnectedApps);
+    if !open {
+        return Vec::new();
+    }
+    app.client
+        .state()
+        .connected_apps
+        .apps
+        .iter()
+        .filter_map(|app| app.icon.clone())
+        .collect()
+}
+
 /// One of Settings' sections.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
@@ -105,6 +126,7 @@ pub enum Section {
     Appearance,
     Themes,
     Games,
+    ConnectedApps,
     Keybinds,
     About,
 }
@@ -132,6 +154,7 @@ impl Section {
             Section::Appearance => "Appearance",
             Section::Themes => "Themes",
             Section::Games => "Game Activity",
+            Section::ConnectedApps => "Connected Apps",
             Section::Keybinds => "Keybinds",
             Section::About => "About",
         }
@@ -150,6 +173,7 @@ impl Section {
             Section::Appearance => Icon::Palette,
             Section::Themes => Icon::Brush,
             Section::Games => Icon::Play,
+            Section::ConnectedApps => Icon::Chain,
             Section::Keybinds => Icon::Keyboard,
             Section::About => Icon::Help,
         }
@@ -176,6 +200,7 @@ const GROUPS: [(&str, &[Section]); 3] = [
         &[
             Section::Discord,
             Section::Games,
+            Section::ConnectedApps,
             Section::Themes,
             Section::Keybinds,
             Section::Advanced,
@@ -233,6 +258,8 @@ pub struct Settings {
     pub game: pages::GameDraft,
     /// The keybind being recorded, and the keys pressed so far.
     pub record: Option<keybinds::Recording>,
+    /// Connected Apps' search and the app opened there.
+    pub apps: pages::AppsView,
     /// How many people blocked the Discord page lists.
     pub blocked_shown: usize,
     /// What the desktop says of starting at sign-in and Discord's links,
@@ -273,6 +300,8 @@ pub enum Event {
     /// My Account's and the Discord page's buttons.
     Account(pages::AccountEvent),
     Game(pages::GameEvent),
+    /// Connected Apps' buttons, switches and search.
+    Apps(pages::AppsEvent),
     Voice(voice::Event),
     Theme(appearance::Event),
     DesktopIcon(desktop_icons::Event),
@@ -340,6 +369,9 @@ impl Settings {
         if section == Section::Voice && before != Some(Section::Voice) {
             self.enter_voice(cx);
         }
+        if section == Section::ConnectedApps && before != Some(Section::ConnectedApps) {
+            cx.dispatch(yapfast_core::application::Action::LoadConnectedApps);
+        }
         cx.touch();
         // Another page starts at its top.
         iced::widget::operation::snap_to(
@@ -384,6 +416,7 @@ impl Settings {
             Event::Sounds(event) => return self.sound_event(event, cx),
             Event::Account(event) => self.account_event(event, cx),
             Event::Game(event) => self.game_event(event, cx),
+            Event::Apps(event) => self.apps_event(event, cx),
             Event::Voice(event) => self.voice_event(event, cx),
             Event::DesktopIcon(event) => return self.desktop_icon_event(event, cx),
             Event::ThemeKey(key) => return self.theme_key(key, cx),
@@ -574,6 +607,7 @@ impl<'a> Page<'a> {
             Section::Appearance => self.appearance_page(),
             Section::Themes => self.themes_page(),
             Section::Games => self.games_page(),
+            Section::ConnectedApps => self.connected_apps_page(),
             Section::Keybinds => self.keybinds_page(),
             Section::About => self.about_page(),
         };
@@ -791,7 +825,10 @@ impl<'a> Page<'a> {
             }
             for &section in *sections {
                 // Discord's own sections, outside the preview.
-                let discord_only = matches!(section, Section::Discord | Section::Games);
+                let discord_only = matches!(
+                    section,
+                    Section::Discord | Section::Games | Section::ConnectedApps
+                );
                 if discord_only && self.cx.state.preview {
                     continue;
                 }

@@ -288,6 +288,8 @@ mod channel_settings;
 #[cfg(feature = "discord")]
 mod commands;
 mod composer;
+#[cfg(feature = "discord")]
+mod connected_apps;
 mod direct_messages;
 mod discord_account;
 #[cfg(feature = "discord")]
