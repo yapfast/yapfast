@@ -1,6 +1,7 @@
 //! The call's dock above the account's card: what the connection is doing
 //! and for how long, its channel's line (which opens the call), noise
-//! suppression and leaving; who's in the call, with their marks; while
+//! suppression and leaving; who's in the call, with their marks, when
+//! Settings turn the list on; while
 //! sharing, that it's live; the soundboard, camera and share buttons; and
 //! what went wrong, with a way to dismiss it.
 
@@ -183,7 +184,10 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
         right: 8.0,
         left: 0.0,
     });
-    if active && let Some(people) = people(ctx, voice) {
+    if active
+        && ctx.layout.dock_people
+        && let Some(people) = people(ctx, voice)
+    {
         dock = dock.push(people);
     }
     if active && let Some(sharing) = &voice.sharing {

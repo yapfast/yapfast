@@ -52,6 +52,7 @@ fn bits(permission: Permission) -> u64 {
         Permission::CreatePrivateThreads => permission::CREATE_PRIVATE_THREADS,
         Permission::ManageMessages => permission::MANAGE_MESSAGES,
         Permission::SendPolls => permission::SEND_POLLS,
+        Permission::SendVoiceMessages => permission::SEND_VOICE_MESSAGES,
         Permission::ManageThreads => permission::MANAGE_THREADS,
         Permission::Connect => permission::CONNECT,
         Permission::Settings => permission::SETTINGS,
@@ -65,6 +66,7 @@ fn bits(permission: Permission) -> u64 {
         Permission::UseExternalStickers => permission::USE_EXTERNAL_STICKERS,
         Permission::CreateEvents => permission::CREATE_EVENTS,
         Permission::Administrator => permission::ADMINISTRATOR,
+        Permission::ManageWebhooks => permission::MANAGE_WEBHOOKS,
     }
 }
 
