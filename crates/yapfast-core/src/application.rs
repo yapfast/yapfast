@@ -1833,6 +1833,11 @@ pub enum Relation {
 }
 
 pub enum Action {
+    MoreMembers {
+        prefetch: bool,
+        page: usize,
+        backwards: bool,
+    },
     UseButton {
         item: String,
         custom_id: String,
@@ -2975,9 +2980,8 @@ pub struct Application {
     /// [`AppState::seen`] is still to be checked against the selected room's
     /// timeline, once it comes.
     placing_seen: bool,
-    /// Discord channels shown lately, newest last: their timeline and
-    /// member list as they were left, shown again at once on going back
-    /// while the backend sends them afresh.
+    /// Discord channels shown lately, newest last: their timelines, shown
+    /// again at once while the backend sends them afresh.
     shown: Vec<Shown>,
     /// The addresses Discord gave for people's activities' Rich Presence
     /// buttons, for this account.
@@ -3002,7 +3006,6 @@ struct Seeking {
 struct Shown {
     room: String,
     messages: Arc<Vec<Arc<ChatMessage>>>,
-    members: Option<Result<Arc<Vec<ChatMember>>, &'static str>>,
 }
 
 /// Discord channels whose last view is kept, as many as the Discord side
@@ -3425,6 +3428,9 @@ impl Application {
     }
 
     pub fn dispatch(&mut self, action: Action) -> Vec<Effect> {
+        if matches!(action, Action::MoreMembers { .. }) {
+            return self.dispatch_action(action);
+        }
         // A keystroke in the composer shows no picture that wasn't on screen.
         let composing = matches!(
             action,
@@ -4795,6 +4801,25 @@ impl Application {
                 vec![]
             }
             Action::WindowFocused(focused) => self.window_focused(focused),
+            Action::MoreMembers {
+                prefetch,
+                page,
+                backwards,
+            } => self
+                .state
+                .selected
+                .as_ref()
+                .filter(|room| discord::parse_room(room).is_some_and(|(guild, _)| guild != "@me"))
+                .map(|room| {
+                    Effect::Backend(Command::Discord(DiscordCommand::MoreMembers {
+                        prefetch,
+                        room: room.clone(),
+                        page,
+                        backwards,
+                    }))
+                })
+                .into_iter()
+                .collect(),
             Action::ActivityCardsHidden(hidden) => self.set_activity_cards_hidden(hidden),
             Action::SkipCallPrompt(skip) => {
                 self.state.skip_call_prompt = skip;
@@ -5099,13 +5124,9 @@ impl Application {
                     profile_effects.remove(0);
                 }
             }
-            Event::Members { room, members } => {
-                // A list that came stays when a later check finds none came.
-                let listed = members.is_err() && matches!(self.state.members, Some(Ok(_)));
-                if self.state.selected.as_ref() == Some(&room) && !listed {
-                    self.state.members = Some(members.map(Arc::new));
-                }
-            }
+            Event::MemberPageLoading { .. } => {}
+            Event::RosterMembers { room, members, .. } => self.show_members(&room, Ok(members)),
+            Event::Members { room, members } => self.show_members(&room, members),
             Event::People {
                 query,
                 discord,
@@ -6020,6 +6041,14 @@ impl Application {
         }
     }
 
+    fn show_members(&mut self, room: &str, members: Result<Vec<ChatMember>, &'static str>) {
+        // A list that came stays when a later check finds none came.
+        let listed = members.is_err() && matches!(self.state.members, Some(Ok(_)));
+        if self.state.selected.as_deref() == Some(room) && !listed {
+            self.state.members = Some(members.map(Arc::new));
+        }
+    }
+
     /// Keeps the Discord channel on screen as it is, to show again at once.
     fn remember_view(&mut self) {
         let Some(room) = self.state.selected.clone() else {
@@ -6040,7 +6069,6 @@ impl Application {
         self.shown.push(Shown {
             room,
             messages: Arc::new(shelved(&self.state.messages)),
-            members: self.state.members.clone(),
         });
         if self.shown.len() > SHOWN {
             self.shown.remove(0);

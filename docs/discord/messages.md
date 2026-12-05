@@ -132,19 +132,24 @@ The open text channel lists its members on the right as Discord's sidebar
 does: under hoisted roles, then online, then offline, with offline members
 faded. Each shows a status dot for online, idle or do not disturb, their name
 in their highest coloured role's colour, and their custom status or what
-they're playing below it. Yapfast shows the list's first 100 rows, headings
-included. Discord keeps one list for all channels with the same readers, and
-its id says who they are: `everyone` when @everyone sees the channel and no
-overwrite hides it, else a MurmurHash3 of the overwrites that allow or deny
+they're playing below it. Yapfast loads 100 rows at a time, including group
+headings, and keeps the current page and one adjacent page in the roster cache,
+up to 200 people total. Opening a list asks for the first page only. The cache
+grows to two pages as the user scrolls. Returning to a cached page shows it
+immediately.
+Scrolling down prefetches the next page about one viewport ahead of the end.
+Scrolling to the bottom or top switches to the next or previous page. The Next page button also works when the rows fit without scrolling. The old page stays visible
+until the new one arrives. If the request takes more than 150 ms, the list
+shows animated placeholders. After eight seconds, scrolling can request the
+page again. Independently learned profiles and message authors stay in the
+shared names cache. The disk cache saves the first page if it is on screen.
+Discord keeps one list for all channels with the same readers, and its id
+says who they are: `everyone` when @everyone sees the channel and no overwrite
+hides it, else a MurmurHash3 of the overwrites that allow or deny
 seeing it, as Discord's client computes it. Yapfast keys its lists by that id, so
 moving between such channels shows the same list and asks Discord for
-nothing, and an update applies only to the list it names. Yapfast keeps the last
-40 lists. An INVALIDATE, by which Discord stops sending rows, leaves them as
-they were, to show when their channel is again. One Discord still sends, or
-sent within 10 minutes, shows without asking again. An older one shows at
-once while Yapfast subscribes, and Discord's sync replaces it. A list
-on screen that Discord doesn't send is asked for again once it's 10 minutes
-old. When no list comes within 8 seconds of opening a channel, the panel
+nothing, and an update applies only to the list it names. Switching to a
+channel with different readers releases the previous list. When no list comes within 8 seconds of opening a channel, the panel
 says Discord didn't send one instead of loading on, and the header says
 "Members" until a count is known. A build without Matrix shows the Discord
 account's name, avatar and connection in the bottom-left panel.

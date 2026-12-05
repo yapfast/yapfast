@@ -3711,7 +3711,13 @@ function gatewayMessage(ws: Socket, text: string) {
           send(ws, 0, { guild_id: guildId, id: listing, ops: [invalidate] }, "GUILD_MEMBER_LIST_UPDATE");
         }
         ws.data.listings.set(guildId, id);
-        send(ws, 0, envServer ? envMemberList(envServer, id) : memberList(id), "GUILD_MEMBER_LIST_UPDATE");
+        const list = envServer ? envMemberList(envServer, id) : memberList(id);
+        const items = list.ops[0]!.items;
+        const ranges: [number, number][] = subscription.channels[channel];
+        const ops = ranges.slice(0, 3).map(([start, end]) => ({
+          op: "SYNC", range: [start, end], items: items.slice(start, end + 1),
+        }));
+        send(ws, 0, { ...list, ops }, "GUILD_MEMBER_LIST_UPDATE");
       }
       break;
     }

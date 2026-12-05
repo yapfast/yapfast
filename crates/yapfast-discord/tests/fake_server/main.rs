@@ -249,15 +249,15 @@ impl Fixture {
     /// Starts the fake for the test `name`, logging to
     /// target/fake-discord-`name`.log, and Alice's session on it.
     async fn start(name: &str) -> Fixture {
-        Self::open(name, false).await
+        Self::open(name, false, 0).await
     }
 
     /// The same, with Rich Presence and game detection on.
     async fn start_with_games(name: &str) -> Fixture {
-        Self::open(name, true).await
+        Self::open(name, true, 0).await
     }
 
-    async fn open(name: &str, games: bool) -> Fixture {
+    async fn open(name: &str, games: bool, members: usize) -> Fixture {
         static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
         static PORT: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
         let turn = TURN.lock().await;
@@ -266,7 +266,13 @@ impl Fixture {
             std::fs::File::create(root.join(format!("target/fake-discord-{name}.log"))).unwrap();
         let port = PORT.get().copied().unwrap_or(0).to_string();
         let mut process = std::process::Command::new("bun")
-            .args(["testing/fake_discord.ts", "--port", &port])
+            .args([
+                "testing/fake_discord.ts",
+                "--port",
+                &port,
+                "--members",
+                &members.to_string(),
+            ])
             .current_dir(&root)
             .stdout(log.try_clone().unwrap())
             .stderr(std::process::Stdio::piped())

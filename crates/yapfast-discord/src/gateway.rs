@@ -478,19 +478,45 @@ impl Gateway {
     /// Subscribes to a server while one of its channels is on screen, as the
     /// web client does. Large servers send their messages only to subscribers.
     /// With `channel`, Discord also sends that channel's member list, its
-    /// first [`member_list::ROWS`] rows, as GUILD_MEMBER_LIST_UPDATE.
-    pub async fn subscribe(&mut self, guild_id: &str, channel: Option<&str>) -> Result<()> {
+    /// requested pages, as GUILD_MEMBER_LIST_UPDATE.
+    pub async fn subscribe(
+        &mut self,
+        guild_id: &str,
+        list: Option<(&str, usize, Option<usize>)>,
+    ) -> Result<()> {
         let mut subscription = json!({
             "typing": true,
             "activities": true,
             "threads": true,
         });
-        if let Some(channel) = channel {
-            subscription["channels"] = json!({channel: [[0, member_list::ROWS - 1]]});
+        if let Some((channel, page, neighbor)) = list {
+            let mut pages = vec![0, page];
+            pages.extend(neighbor);
+            pages.sort_unstable();
+            pages.dedup();
+            let ranges: Vec<_> = pages
+                .into_iter()
+                .map(|page| {
+                    let first = page * member_list::ROWS;
+                    [first, first + member_list::ROWS - 1]
+                })
+                .collect();
+            subscription["channels"] = json!({channel: ranges});
         }
         self.send(
             GUILD_SUBSCRIPTIONS_BULK,
             json!({"subscriptions": {guild_id: subscription}}),
+        )
+        .await
+    }
+
+    /// Releases the guild's member ranges while retaining its other subscriptions.
+    pub(crate) async fn clear_member_ranges(&mut self, guild: &str) -> Result<()> {
+        self.send(
+            GUILD_SUBSCRIPTIONS_BULK,
+            json!({
+                "subscriptions": { guild: { "channels": {} } },
+            }),
         )
         .await
     }

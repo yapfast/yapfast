@@ -517,10 +517,38 @@ impl App {
         match message {
             Message::Events(batch) => {
                 let events = std::mem::take(&mut *batch.lock().expect("event batch"));
+                let mut tasks = Vec::new();
                 for event in events {
-                    self.client.apply(event);
+                    match event {
+                        yapfast_core::chat::Event::MemberPageLoading {
+                            room,
+                            page,
+                            deadline,
+                        } => {
+                            tasks.push(crate::members::page_loading(self, &room, page, deadline));
+                        }
+                        event => {
+                            if let yapfast_core::chat::Event::RosterMembers {
+                                room,
+                                page,
+                                has_next,
+                                ..
+                            } = &event
+                            {
+                                tasks.extend(crate::members::page_position(
+                                    self, room, *page, *has_next,
+                                ));
+                            }
+                            self.client.apply(event);
+                        }
+                    }
                 }
-                self.sync()
+                let sync = self.sync();
+                if tasks.is_empty() {
+                    sync
+                } else {
+                    Task::batch(tasks.into_iter().chain([sync]))
+                }
             }
             Message::Stopped => {
                 self.client.stopped();

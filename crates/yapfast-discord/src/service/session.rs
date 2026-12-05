@@ -489,6 +489,24 @@ impl Session<'_> {
                 self.shared.beside = thread.map(|thread| (guild, thread));
                 Ok(())
             }
+            Request::MoreMembers {
+                prefetch,
+                guild,
+                channel,
+                page,
+                backwards,
+            } => {
+                let channel = self.tracker.listed_channel(&guild, channel);
+                if self
+                    .shared
+                    .lists
+                    .more(gateway, (&guild, &channel), page, backwards, prefetch)
+                    .await?
+                {
+                    self.shared.lists.publish(&self.tracker);
+                }
+                Ok(())
+            }
             Request::View { guild, channel } => {
                 self.shared.viewing = channel.clone().map(|channel| (guild.clone(), channel));
                 let threads = self.tracker.view(&guild, channel.as_deref());

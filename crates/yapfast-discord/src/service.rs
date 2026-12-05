@@ -600,10 +600,17 @@ pub enum Live {
     },
     /// Names were learned, so mentions and authors may render differently.
     Names,
+    /// Discord was asked for another roster page and can now answer.
+    MemberPageLoading {
+        channel: String,
+        page: usize,
+        deadline: std::time::Instant,
+    },
     /// The member list of the channel last viewed, as it stands now.
     Members {
         channel: String,
         members: Vec<ListedMember>,
+        page: Option<(usize, bool)>,
     },
     /// The account's favourite GIFs, all of them, as another client or this
     /// one changed them.
@@ -787,6 +794,13 @@ enum Request {
         mute: bool,
         deaf: bool,
         video: bool,
+    },
+    MoreMembers {
+        prefetch: bool,
+        guild: String,
+        channel: String,
+        page: usize,
+        backwards: bool,
     },
     View {
         guild: String,
@@ -1217,6 +1231,24 @@ impl Discord {
         let _ = self.requests.send(Request::View {
             guild: guild.into(),
             channel: channel.map(str::to_owned),
+        });
+    }
+
+    /// Requests another page for the member list at its current displayed size.
+    pub fn more_members(
+        &self,
+        guild: &str,
+        channel: &str,
+        page: usize,
+        backwards: bool,
+        prefetch: bool,
+    ) {
+        let _ = self.requests.send(Request::MoreMembers {
+            prefetch,
+            guild: guild.into(),
+            channel: channel.into(),
+            page,
+            backwards,
         });
     }
 
