@@ -22,6 +22,91 @@ impl Application {
         }
     }
 
+    /// Whether a voice message can be recorded in the open conversation, as
+    /// Discord's client shows its button: a Discord DM, or a channel that
+    /// isn't a forum where this account may write and send voice messages.
+    pub fn can_record_voice_messages(&self) -> bool {
+        !self.state.preview
+            && self.state.conversation_that(|_| true).is_some_and(|room| {
+                room.network == crate::network::Network::Discord
+                    && self.state.discord_online
+                    && self.state.forum().is_none()
+                    && self.state.can_write_in(&room.id)
+                    && (room.direct
+                        || self.may(&room.id, crate::chat::Permission::SendVoiceMessages))
+            })
+    }
+
+    /// Starts recording a Discord voice message in the open room.
+    pub(super) fn start_voice_recording(&mut self) -> Vec<Effect> {
+        if self.state.voice_recording.is_some() || !self.can_record_voice_messages() {
+            return vec![];
+        }
+        let Some(room_id) = self.state.selected.clone() else {
+            return vec![];
+        };
+        self.state.voice_recording = Some(VoiceRecording {
+            room: room_id.clone(),
+            ..VoiceRecording::default()
+        });
+        vec![Effect::Backend(Command::Discord(
+            DiscordCommand::StartVoiceRecording {
+                room: room_id,
+                device: self.state.voice.microphone.clone(),
+            },
+        ))]
+    }
+
+    /// Cancels and discards the active voice message recording.
+    pub(super) fn cancel_voice_recording(&mut self) -> Vec<Effect> {
+        let Some(recording) = self.state.voice_recording.take() else {
+            return vec![];
+        };
+        if recording.sending {
+            self.state.voice_recording = Some(recording);
+            return vec![];
+        }
+        vec![Effect::Backend(Command::Discord(
+            DiscordCommand::CancelVoiceRecording,
+        ))]
+    }
+
+    /// Throws away a voice message being recorded, as leaving its room or
+    /// account does, and lets go of the microphone; one already sending
+    /// goes on.
+    pub(super) fn drop_voice_recording(&mut self) -> Option<Effect> {
+        self.state
+            .voice_recording
+            .take_if(|recording| !recording.sending)
+            .map(|_| Effect::Backend(Command::Discord(DiscordCommand::CancelVoiceRecording)))
+    }
+
+    /// Stops recording and uploads/sends the recorded voice message.
+    pub(super) fn send_voice_recording(&mut self) -> Vec<Effect> {
+        let Some(recording) = self
+            .state
+            .voice_recording
+            .as_mut()
+            .filter(|recording| !recording.sending)
+        else {
+            return vec![];
+        };
+        let room = recording.room.clone();
+        recording.sending = true;
+        recording.error = None;
+        let (reply_to, reply_ping) = match self.state.compose.remove(&room) {
+            Some(Compose::Reply { item, ping, .. }) => (Some(item), ping),
+            _ => (None, true),
+        };
+        vec![Effect::Backend(Command::Discord(
+            DiscordCommand::SendVoiceRecording {
+                room,
+                reply_to,
+                reply_ping,
+            },
+        ))]
+    }
+
     pub(super) fn mention_query(&mut self, query: Option<(char, String)>) -> Vec<Effect> {
         self.state.mention_query.clone_from(&query);
         // Discord servers list only some members; ask for the rest by name.
