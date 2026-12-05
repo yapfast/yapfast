@@ -7,8 +7,40 @@ fn main() {
     println!("cargo:rerun-if-changed=packaging/windows");
     println!("cargo:rerun-if-changed=assets/icons/app/yapfast.ico");
     build_info();
-    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
-        windows_resources();
+    match env::var("CARGO_CFG_TARGET_OS").as_deref() {
+        Ok("windows") => windows_resources(),
+        Ok("macos") => {
+            if env::var_os("CARGO_FEATURE_DESKTOP").is_some() {
+                println!("cargo:rerun-if-changed=src/tray/status-item-macos.m");
+                println!("cargo:rerun-if-changed=src/desktop-macos.m");
+                cc::Build::new()
+                    .file("src/tray/status-item-macos.m")
+                    .file("src/desktop-macos.m")
+                    .flag("-fobjc-arc")
+                    .compile("yapfast_macos_desktop");
+                println!("cargo:rustc-link-lib=framework=AppKit");
+                println!("cargo:rustc-link-lib=framework=CoreGraphics");
+                println!("cargo:rustc-link-lib=framework=CoreFoundation");
+                println!("cargo:rustc-link-lib=framework=UserNotifications");
+            }
+            // Pull Objective-C categories out of the static WebRTC archive
+            // when linking the app, including its codec factory extensions.
+            println!("cargo:rustc-link-arg-bin=yapfast=-ObjC");
+            let plist = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap())
+                .join("packaging/macos/Info.plist");
+            println!("cargo:rerun-if-changed={}", plist.display());
+            // Terminal launches need the privacy usage strings too.
+            for arg in [
+                "-sectcreate",
+                "__TEXT",
+                "__info_plist",
+                plist.to_str().unwrap(),
+            ] {
+                println!("cargo:rustc-link-arg-bin=yapfast=-Xlinker");
+                println!("cargo:rustc-link-arg-bin=yapfast={arg}");
+            }
+        }
+        _ => {}
     }
 }
 

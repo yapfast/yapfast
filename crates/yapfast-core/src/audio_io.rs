@@ -7,7 +7,7 @@
 //! copy of their own.
 //!
 //! Linux goes through PulseAudio, or PipeWire's PulseAudio server, and
-//! Windows through WASAPI. Other systems have no sound here yet. Tests use
+//! Windows through WASAPI and macOS through Audio Queue Services. Tests use
 //! no device at all; see [`silence_audio`].
 
 use std::{
@@ -30,9 +30,14 @@ mod wasapi;
 #[cfg(target_os = "windows")]
 use wasapi as platform;
 
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+use macos as platform;
+
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 mod unsupported;
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 use unsupported as platform;
 
 mod silent;
@@ -212,7 +217,11 @@ fn windows_effects() -> bool {
 }
 
 /// Whether this system has sound here.
-pub const AVAILABLE: bool = cfg!(any(target_os = "linux", target_os = "windows"));
+pub const AVAILABLE: bool = cfg!(any(
+    target_os = "linux",
+    target_os = "windows",
+    target_os = "macos"
+));
 
 /// The rate every stream runs at, unless it asks for another.
 pub const RATE: u32 = 48_000;
@@ -465,14 +474,14 @@ pub fn window_audio(
     heard: impl FnMut(Heard<'_>) + Send + 'static,
     stop: Arc<AtomicBool>,
 ) -> Result<JoinHandle<()>> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         platform::window_audio(window, Box::new(heard), stop)
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = (window, heard, stop);
-        anyhow::bail!("Application audio capture is only supported on Windows")
+        anyhow::bail!("Application audio capture is unavailable on this platform")
     }
 }
 

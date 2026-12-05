@@ -1,7 +1,7 @@
 //! Yapfast's icon in the system tray, which keeps Yapfast running with its window
 //! closed: a StatusNotifierItem on Linux, on the session bus Yapfast is given,
-//! and a notification-area icon on Windows. Clicking it opens the window; its
-//! menu opens Yapfast, leaves a call, checks for updates, restarts and quits.
+//! a notification-area icon on Windows, and a status item on macOS. Its menu
+//! opens Yapfast, leaves a call, checks for updates, restarts and quits.
 
 use std::cell::Cell;
 
@@ -31,6 +31,13 @@ pub fn take_activation_token() -> Option<String> {
 /// started with, from the tray's own thread or window procedure: each window
 /// toolkit takes it onto its event loop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    not(any(target_os = "linux", target_os = "macos", windows)),
+    allow(
+        dead_code,
+        reason = "the platform-neutral callback is shared with platforms that have a tray"
+    )
+)]
 pub enum Choice {
     Open,
     Disconnect,
@@ -45,7 +52,11 @@ pub enum Choice {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Shown {
     /// A mention or a DM waits unread: the icon has a dot.
+    #[cfg(not(target_os = "macos"))]
     pub unread: bool,
+    /// Number of unread mentions and DMs, capped at 100 for the badge.
+    #[cfg(target_os = "macos")]
+    pub unread: u8,
     /// In a call: the menu offers Disconnect.
     pub call: bool,
 }
@@ -126,7 +137,12 @@ pub(crate) fn taskbar_badge(size: u32, count: u8) -> Option<crate::icon::Rgba> {
 
 #[cfg(target_os = "linux")]
 use linux as platform;
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(target_os = "macos")]
+#[path = "tray/macos.rs"]
+mod macos;
+#[cfg(target_os = "macos")]
+use macos as platform;
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 use none as platform;
 #[cfg(windows)]
 use windows as platform;
@@ -610,9 +626,9 @@ mod windows {
     }
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 mod none {
-    use super::{Artwork, Choice, Shown};
+    use super::{Artwork, Shown};
 
     pub struct Tray;
 

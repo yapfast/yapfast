@@ -1,7 +1,5 @@
-//! Decoding a watched Go Live stream: VP8 with libvpx and H264 with FFmpeg,
-//! both inside libwebrtc, through native/decode.c; AV1 with libwebrtc's
-//! dav1d, through native/av1.c; and H265 with the HEVC decoder of
-//! vendor/ffmpeg-src's FFmpeg, through native/hevc.c, where it's built.
+//! Decoding a watched Go Live stream: VP8 with libvpx, AV1 with dav1d,
+//! and H264 and H265 with FFmpeg or macOS VideoToolbox.
 
 use std::ffi::{c_int, c_uchar, c_uint};
 
@@ -45,7 +43,7 @@ unsafe extern "C" {
     fn yapfast_av1_free(decoder: *mut Raw);
 }
 
-#[cfg(hevcdec)]
+#[cfg(all(hevcdec, not(target_os = "macos")))]
 unsafe extern "C" {
     fn yapfast_hevc_new(threads: c_uint) -> *mut Raw;
     fn yapfast_hevc_decode(
@@ -57,14 +55,28 @@ unsafe extern "C" {
     fn yapfast_hevc_free(decoder: *mut Raw);
 }
 
+#[cfg(target_os = "macos")]
+unsafe extern "C" {
+    fn yapfast_vt_decoder_new(hevc: bool) -> *mut Raw;
+    fn yapfast_vt_decode(
+        decoder: *mut Raw,
+        data: *const c_uchar,
+        size: usize,
+        picture: *mut RawPicture,
+    ) -> c_int;
+    fn yapfast_vt_decoder_free(decoder: *mut Raw);
+}
+
 type DecodeFn = unsafe extern "C" fn(*mut Raw, *const c_uchar, usize, *mut RawPicture) -> c_int;
 type FreeFn = unsafe extern "C" fn(*mut Raw);
 
 /// The codecs a viewer tells Discord it decodes, most wanted first: AV1
-/// everywhere, H265 only where FFmpeg's HEVC decoder is built in with its
-/// assembly, on Windows and Linux x86-64. aarch64's is built without, which
-/// makes H265 cost several times H264, so it plays only files there.
-pub const DECODES: &[Codec] = if cfg!(all(hevcdec, not(target_arch = "aarch64"))) {
+/// everywhere, H265 through VideoToolbox on macOS or FFmpeg with assembly
+/// on Windows and Linux x86-64. Linux aarch64 uses FFmpeg HEVC for files.
+pub const DECODES: &[Codec] = if cfg!(any(
+    target_os = "macos",
+    all(hevcdec, not(target_arch = "aarch64"))
+)) {
     &[Codec::Av1, Codec::H265, Codec::H264, Codec::Vp8]
 } else {
     &[Codec::Av1, Codec::H264, Codec::Vp8]
@@ -108,13 +120,21 @@ impl Decoder {
                 yapfast_decoder_decode,
                 yapfast_decoder_free,
             ),
+            #[cfg(not(target_os = "macos"))]
             Codec::H264 => (
                 // SAFETY: plain values.
                 unsafe { yapfast_decoder_new(1, threads) },
                 yapfast_decoder_decode,
                 yapfast_decoder_free,
             ),
-            #[cfg(hevcdec)]
+            #[cfg(target_os = "macos")]
+            Codec::H264 | Codec::H265 => (
+                // SAFETY: plain value.
+                unsafe { yapfast_vt_decoder_new(codec == Codec::H265) },
+                yapfast_vt_decode,
+                yapfast_vt_decoder_free,
+            ),
+            #[cfg(all(hevcdec, not(target_os = "macos")))]
             Codec::H265 => (
                 // SAFETY: plain values.
                 unsafe { yapfast_hevc_new(threads) },
@@ -122,7 +142,7 @@ impl Decoder {
                 yapfast_hevc_free,
             ),
             // Not in DECODES, so Discord sends this viewer H264.
-            #[cfg(not(hevcdec))]
+            #[cfg(not(any(hevcdec, target_os = "macos")))]
             Codec::H265 => bail!("this build of Yapfast can't decode H265"),
             Codec::Av1 => (
                 // SAFETY: plain values.
@@ -150,6 +170,7 @@ impl Decoder {
     pub fn engine(&self) -> &'static str {
         match self.codec {
             Codec::Vp8 => "libvpx",
+            Codec::H264 | Codec::H265 if cfg!(target_os = "macos") => "VideoToolbox",
             Codec::H264 | Codec::H265 => "FFmpeg",
             Codec::Av1 => "dav1d",
         }
@@ -329,7 +350,7 @@ mod tests {
             &[&unit[..unit.len() - sized_last], last.as_slice()].concat(),
         );
         // H265's delimiter is NAL type 35.
-        if cfg!(hevcdec) {
+        if cfg!(any(hevcdec, target_os = "macos")) {
             check(
                 Codec::H265,
                 first_unit(&fixture("stream-h265.h265"), 35 << 1),

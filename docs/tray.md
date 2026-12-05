@@ -1,7 +1,7 @@
 # The tray
 
 Closing the window leaves Yapfast running in the system tray: the session, a call, notifications, ringing and sounds go on. The
-tray icon is Yapfast's logo in Yap's marigold, with a red dot cut into its
+tray icon on Linux and Windows is Yapfast's logo in Yap's marigold, with a red dot cut into its
 corner while a mention or a DM waits unread, as Discord counts them. Clicking
 it opens the window. Its menu has Open Yapfast, Disconnect during a call,
 Check for updates, Restart Yapfast and Quit; Discord's has Open Discord,
@@ -12,10 +12,20 @@ release, and not one that was skipped. Restart Yapfast does what Settings →
 Advanced's button does: it leaves any call and opens a new Yapfast window
 with the saved settings.
 
+On macOS, the menu bar status item shows the number of unread mentions and
+DMs beside its icon. The count disappears when those messages are read and
+shows `99+` from 100 onward. Open Yapfast in the status item's menu brings
+the window back. The Appearance icon choices update the Dock icon and the
+menu bar status item while Yapfast runs.
+
+The packaged macOS app sends alerts to Notification Center. macOS asks for
+permission on the first eligible alert. Clicking an alert opens its
+conversation when Yapfast is using the data folder that posted it.
+
 Settings → Appearance uses the application icon's choice in the tray by
 default. Turn off “Use the application icon in the tray” to choose a
-separate icon while Yapfast runs. A custom image keeps the unread dot in
-its lower-right corner. A separate choice is kept as `tray_icon` in
+separate icon while Yapfast runs. On Linux and Windows, a custom image keeps
+the unread dot in its lower-right corner. A separate choice is kept as `tray_icon` in
 `layout.json`, with an imported image saved as `tray-icon.png` beside it.
 
 Settings → Advanced has "Close to tray", on unless turned off
@@ -37,7 +47,7 @@ another `--data-dir` always starts. The preview never asks.
 
 The first start holds a lock on `instance.lock` in the folder, which the
 system lets go of when the process ends, so a crash leaves nothing to clean
-up. It listens on `instance.socket` beside it on Linux; on Windows on a
+up. It listens on `instance.socket` beside it on Linux and macOS. On Windows it uses a
 named event, `Local\yapfast-` and a hash of the folder's path. A later start
 that finds the lock taken asks for the window there, trying for 5 seconds
 while the first may still be starting or restarting with another renderer,
@@ -52,7 +62,7 @@ a new first start clears any left there by one that has gone.
 
 ## Links from other apps
 
-The desktop hands Yapfast a link after `--open-link`: Windows runs
+Windows and Linux hand Yapfast a link after `--open-link`. Windows runs
 `"…\yapfast.exe" --open-link "%1"`, and the desktop entry
 `yapfast --open-link %u`. Windows puts the link into that command line as it
 comes, quotes included, so one link can split into several arguments. Nothing
@@ -71,10 +81,9 @@ swaps what an Authorize, Redeem or Join click is for. The restart a changed rend
 makes doesn't open it again; the one after a failed GPU start does, as nothing
 opened it yet.
 
-Settings → Advanced → "Open Discord links in Yapfast" claims `discord://`
-for this Yapfast, and its own `yapfast://` with it; turning it off gives each
-back as it was (`src/protocol.rs`). Showing the switch reads a file or the
-registry and starts no process.
+Settings → Advanced → "Open Discord links in Yapfast" changes the handler
+for `discord:`. Each platform handles the association and restoration
+through its own desktop integration (`src/protocol.rs`).
 
 - **Windows**: the switch is the current user's
   `Software\Classes\discord` command. The one there before is kept, in its
@@ -94,6 +103,13 @@ registry and starts no process.
   `x-scheme-handler/yapfast`. gio and xdg-open follow a default to an entry
   that doesn't declare the scheme, so the claim works, and without a Discord
   app installed the desktop doesn't fall back to Yapfast for Discord's links.
+- **macOS**: the packaged `Yapfast.app` registers `yapfast:` and declares
+  `discord:` as an alternative handler with Launch Services. The switch
+  only changes the default `discord:` handler, which
+  macOS may ask you to confirm. Turning it off restores the previous app if
+  it is still installed, or selects another installed handler if available.
+  URLs handed to Yapfast by macOS open through the same route as command-line
+  links, including when Yapfast starts from the link.
 
 ## Starting at sign-in
 
@@ -117,6 +133,10 @@ the entry is off (as Discord keeps `START_MINIMIZED`), taken from the entry
 each time Settings reads one that's on, so one Task Manager turned off comes
 back as it was. The Windows installer's "Start Yapfast
 automatically when Windows starts" writes the same value, and uninstalling removes it.
+
+On macOS the switch writes Yapfast's plist in `~/Library/LaunchAgents` for
+the next sign-in. The entry opens the app bundle and passes the saved
+`--data-dir` and minimized option. Turning the switch off removes the plist.
 
 `--background` restores the saved session and goes to the tray without
 showing the window, or shows it when there's no session to restore, since

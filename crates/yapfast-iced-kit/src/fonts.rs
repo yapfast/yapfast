@@ -10,7 +10,8 @@
 //! its script's font lack (𝔟, ⓒ, ⠃: often the Common script's, which no
 //! script asks for) loads the system's font for that character the first
 //! time the shaper can't draw it ([`load_wanted`]). fontdb maps system font
-//! files rather than reading them, so nothing is copied.
+//! files rather than reading them, so nothing is copied. On macOS the
+//! database indexes the fonts shipped with the OS directly.
 
 use std::{
     borrow::Cow,
@@ -130,29 +131,41 @@ pub fn install(twemoji: &'static [u8]) {
     if !twemoji.is_empty() {
         db.load_font_source(cosmic_text::fontdb::Source::Binary(Arc::new(twemoji)));
     }
-    let found = monospace_file();
-    if let Some(path) = &found
-        && let Err(error) = db.load_font_file(path)
+    #[cfg(target_os = "macos")]
     {
-        tracing::warn!(%error, path, "could not load the monospace font");
+        db.load_fonts_dir("/System/Library/Fonts");
+        db.set_monospace_family("Menlo");
     }
-    let mono = db
-        .faces()
-        .find(|face| face.monospaced)
-        .map(|face| face.families[0].0.clone());
-    tracing::info!(?found, ?mono, faces = db.len(), "fonts");
-    if let Some(mono) = mono {
-        db.set_monospace_family(mono);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let found = monospace_file();
+        if let Some(path) = &found
+            && let Err(error) = db.load_font_file(path)
+        {
+            tracing::warn!(%error, path, "could not load the monospace font");
+        }
+        let mono = db
+            .faces()
+            .find(|face| face.monospaced)
+            .map(|face| face.families[0].0.clone());
+        tracing::info!(?found, ?mono, faces = db.len(), "fonts");
+        if let Some(mono) = mono {
+            db.set_monospace_family(mono);
+        }
     }
     db.set_sans_serif_family(FAMILY);
-    let fallback = Fallback(&[FAMILY, TWEMOJI]);
+    let locale = if cfg!(target_os = "macos") {
+        sys_locale::get_locale().unwrap_or_else(|| "en-US".into())
+    } else {
+        "en-US".into()
+    };
     let mut system = font_system().write().expect("font system");
     *system.raw() =
-        cosmic_text::FontSystem::new_with_locale_and_db_and_fallback("en-US".into(), db, fallback);
+        cosmic_text::FontSystem::new_with_locale_and_db_and_fallback(locale, db, Fallback);
 }
 
 /// The system's monospace face, as fontconfig ranks them.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn monospace_file() -> Option<String> {
     fc_match(&["-f", "%{file}", "monospace"]).filter(|path| !path.is_empty())
 }
@@ -210,14 +223,20 @@ fn monospace_file() -> Option<String> {
 }
 
 /// The fallback list, and the scripts the shaper asks about.
-struct Fallback(&'static [&'static str]);
+struct Fallback;
 
 impl cosmic_text::Fallback for Fallback {
     fn common_fallback(&self) -> &[&'static str] {
-        self.0
+        if cfg!(target_os = "macos") {
+            return &[FAMILY, TWEMOJI, "Helvetica", "Arial", "Apple Symbols"];
+        }
+        &[FAMILY, TWEMOJI]
     }
 
     fn forbidden_fallback(&self) -> &[&'static str] {
+        if cfg!(target_os = "macos") {
+            return cosmic_text::PlatformFallback.forbidden_fallback();
+        }
         &[]
     }
 
@@ -226,7 +245,10 @@ impl cosmic_text::Fallback for Fallback {
     /// outside the shaper's lock. The answer names the alias that font's
     /// face will have, so the script's text takes it ahead of any font
     /// chosen for single characters.
-    fn script_fallback(&self, script: unicode_script::Script, _locale: &str) -> &[&'static str] {
+    fn script_fallback(&self, script: unicode_script::Script, locale: &str) -> &[&'static str] {
+        if cfg!(target_os = "macos") {
+            return cosmic_text::PlatformFallback.script_fallback(script, locale);
+        }
         let Some(language) = script_language(script) else {
             return &[];
         };
@@ -239,7 +261,7 @@ impl cosmic_text::Fallback for Fallback {
     /// cluster DM Sans, Twemoji and the script's font lack, every time it
     /// shapes one, and tries the families named here next.
     fn missing(&self, cluster: &str, families: &mut Vec<&'static str>) {
-        if ask(cluster, families) {
+        if !cfg!(target_os = "macos") && ask(cluster, families) {
             wake();
         }
     }
@@ -1315,6 +1337,7 @@ mod tests {
 
     /// Each glyph of `text` in DM Sans at `weight`, upright or italic: its
     /// glyph id, and its face's file.
+    #[cfg(not(target_os = "macos"))]
     fn shape(text: &str, weight: u16, italic: bool) -> Vec<(u16, Option<std::path::PathBuf>)> {
         use cosmic_text::{Attrs, Buffer, Metrics, Shaping};
         let mut system = font_system().write().expect("font system");
@@ -1347,6 +1370,7 @@ mod tests {
     }
 
     /// How many faces the font system holds from `file`.
+    #[cfg(not(target_os = "macos"))]
     fn faces_from(file: &std::path::Path) -> usize {
         let mut system = font_system().write().expect("font system");
         system
@@ -1360,6 +1384,7 @@ mod tests {
     /// A character none of the window's own fonts has (Fraktur, of the
     /// Common script) gets the system's font for it, loaded once, and
     /// draws in it at every weight and in italics.
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn a_character_no_font_has_gets_the_systems_font_once() {
         crate::testing::install_fonts();

@@ -46,7 +46,7 @@ pub mod profile;
 pub mod profile_effect;
 pub mod ready;
 pub mod remote_auth;
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 mod rpc;
 pub mod rtp;
 pub mod scheduled_event;

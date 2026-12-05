@@ -88,9 +88,10 @@ updates, the window's icon and, on Wayland, files dragged over it. They
 tell the window what they hear through a `Tell`, from threads of their
 own, which a stream hands to the event loop as messages; nothing polls.
 
-- The tray (`shell.rs`): its icon, with the unread dot for a mention or an
-  unread DM, and Disconnect in its menu during a call; Open Yapfast, and a
-  click on it, brings the window back with the click's activation token.
+- The tray (`shell.rs`): the icon shows a dot on Linux and Windows and
+  a count in the macOS menu bar for unread mentions and DMs. Its menu
+  offers Disconnect during a call. Open Yapfast brings the window back,
+  using the click's activation token on Wayland.
   Closing to it closes Settings as their own button does, and the call's
   popup with the microphone its level reads; the call's cameras make no
   frames and its clocks don't tick until the window is back.

@@ -397,7 +397,12 @@ impl Settings {
             Pref::DiscordLinks(on) => {
                 let root = cx.client.root();
                 match crate::desktop::desktop().set_discord_links(root, on) {
-                    Ok(()) => tracing::info!(discord_links = on, "Discord link handling changed"),
+                    Ok(()) => {
+                        tracing::info!(
+                            discord_links = on,
+                            "requested Discord link handling change"
+                        );
+                    }
                     Err(error) => tracing::warn!(%error, "could not change Discord link handling"),
                 }
                 self.read_platform_choices(cx);

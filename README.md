@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/yapfast/yapfast/releases/latest"><img src="https://img.shields.io/github/v/release/yapfast/yapfast?label=beta&color=f0b232" alt="The latest release, a beta"></a>
-  <a href="#get-started"><img src="https://img.shields.io/badge/Windows%20%7C%20Linux-0078D4" alt="Windows and Linux"></a>
+  <a href="#get-started"><img src="https://img.shields.io/badge/Windows%20%7C%20Linux%20%7C%20macOS-0078D4" alt="Windows, Linux and macOS"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/yapfast/yapfast?color=blue" alt="License: GPL 3.0"></a>
   <a href="https://yapfast.com/discord-invite"><img src="https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white" alt="Join the Yapfast Discord server"></a>
 </p>
@@ -24,6 +24,8 @@
   <a href="#windows-10-and-11"><b>Download for Windows</b></a>
   &nbsp;·&nbsp;
   <a href="#linux"><b>Download for Linux</b></a>
+  &nbsp;·&nbsp;
+  <a href="#macos"><b>Download for macOS</b></a>
   &nbsp;·&nbsp;
   <a href="https://yapfast.com">yapfast.com</a>
 </p>
@@ -143,9 +145,9 @@ each color.
 
 ### Games on your profile
 
-The game you play, found among your running programs on Linux, Windows and
-macOS, Steam's and Wine's included, and on Linux and Windows the Rich Presence
-games send, with details, elapsed time, images and buttons.
+On Linux, Windows and macOS, Yapfast detects running games and shows the Rich
+Presence that games and other apps send, with details, elapsed time, images
+and buttons. Game detection includes Steam and Wine.
 
 **Settings → Game activity** turns sharing on and off as Discord's own setting
 does, names games Yapfast doesn't know, and lists programs it never shows as a
@@ -326,15 +328,29 @@ Then [build it yourself](#build-it-yourself).
 ### Updates
 
 Turn on **Check for updates** in **Settings → About**, and Yapfast tells you
-when a new release is out. The Windows installer's copy and the AppImage can
-then update themselves with **Update and restart**; they install only a
-release signed with Yapfast's key. Update the portable ZIP and the Arch
-package the way you installed them.
+when a new release is out. The Windows installer's copy, the AppImage and
+a macOS app bundle in a writable folder can update themselves with
+**Update and restart**. They install only releases verified with Yapfast's
+key. Update the Windows portable ZIP and the Arch package the way you
+installed them.
 
 ### macOS
 
-Not yet, sorry :( I'd love to make one, but I don't own an Apple machine to
-test it on.
+Yapfast requires macOS 15 or newer. If your chosen release includes macOS
+packages, download `macos-arm64` for Apple Silicon (M-series) or
+`macos-x86_64` for Intel. Extract the ZIP, move `Yapfast.app` to
+Applications and open it. [GitHub Releases](https://github.com/yapfast/yapfast/releases)
+
+The app uses ad-hoc signing. If Gatekeeper blocks the first launch, verify
+the download against the release's signed checksums. If you trust the
+download, you can use **Open Anyway** in **System Settings → Privacy &
+Security**. [Apple's instructions](https://support.apple.com/guide/mac-help/mh40617/mac)
+
+Allow Microphone and Camera access for calls, Screen & System Audio
+Recording for Go Live, and Input Monitoring for global keybinds. The
+packaged app asks for notification permission when it has an alert to show.
+See [the macOS build and test guide](docs/building.md#macos),
+[keybinds](docs/keybinds.md) and [the tray and links](docs/tray.md).
 
 <details>
 <summary><b>Nightly builds</b></summary>
@@ -349,6 +365,7 @@ marked **Pre-release**, newest first, each with a list of what changed:
 - **Windows:** the installer, or the portable ZIP for x64 or ARM64. Extract
   the ZIP and double-click `yapfast.exe`.
 - **Linux:** the AppImage for x86_64 or aarch64. `chmod +x` it and run it.
+- **macOS:** the Apple Silicon or Intel ZIP. Extract it and open `Yapfast.app`.
 - **Arch Linux:** the `.pkg.tar.zst`. Install it with `sudo pacman -U` and the
   file or its link.
 
@@ -433,6 +450,9 @@ UX to my muscle memory, so switching over hurts as little as it can.
 </details>
 
 ## Build it yourself
+
+On macOS, develop and run locally with native Cargo, Xcode and Homebrew.
+See [Building on macOS](docs/building.md#macos).
 
 On Windows, develop, build and test directly with Cargo. Install Visual
 Studio Build Tools with C++ and a Windows SDK, LLVM/Clang (including

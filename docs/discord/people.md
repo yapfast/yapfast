@@ -1191,12 +1191,11 @@ as its file chooser would.
 
 ## Rich Presence
 
-Games and tools on Linux and Windows tell Discord what they're doing through
+Games and tools on Linux, Windows and macOS tell Discord what they're doing through
 its local RPC socket or named pipe, which the discord-rpc library and
 Discord's game SDK use. While the account shares its game
 ([game detection](#game-detection)), Yapfast
-serves that IPC endpoint itself, so no bridge such as arRPC needs to run. The
-macOS socket isn't served yet.
+serves that IPC endpoint itself, so no bridge such as arRPC needs to run.
 
 On Windows, Yapfast serves the first free `\\.\pipe\discord-ipc-0` to
 `\\.\pipe\discord-ipc-9` in byte mode and rejects remote clients. It reserves
@@ -1205,13 +1204,13 @@ another program's pipe. Each connection has its own instance, and Windows
 releases the pipe when its last handle closes. Music players such as Liner
 can publish their current track as a Listening activity through this pipe.
 
-On Linux, the socket is the first free `discord-ipc-0` to `discord-ipc-9` in
+On Linux and macOS, the socket is the first free `discord-ipc-0` to `discord-ipc-9` in
 `XDG_RUNTIME_DIR`, or else in `TMPDIR`, `TMP`, `TEMP` or `/tmp`. A socket
 another program serves, such as Discord's own app, stays that program's, and
 a game that only tries `discord-ipc-0` talks to it instead. A socket left by
 an ended program of the same user is taken over. The socket has mode `0600`
 and takes only that user's programs. `YAPFAST_DISCORD_RPC=0` turns RPC off
-on both platforms. On Linux, `YAPFAST_DISCORD_RPC_DIR` puts it in another
+on every supported platform. `YAPFAST_DISCORD_RPC_DIR` puts it in another
 directory, for Wine or a sandboxed game that can't see the runtime directory;
 Yapfast doesn't change sandbox permissions or set up Wine's bridge.
 

@@ -236,8 +236,8 @@ pub fn window_talk_keys() -> iced::Subscription<Message> {
                     talk(Some(code), false);
                 }
             }
-            // Mouse 4 and 5, which keybinds hold on Windows.
-            #[cfg(windows)]
+            // Mouse 4 and 5, which keybinds hold on Windows and macOS.
+            #[cfg(any(windows, target_os = "macos"))]
             iced::Event::Mouse(
                 event @ (iced::mouse::Event::ButtonPressed(button)
                 | iced::mouse::Event::ButtonReleased(button)),

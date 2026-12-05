@@ -70,7 +70,7 @@ sends).
 
 Recording takes the keys pressed together, up to four, and ends once they're
 all up again; Escape, pressed first, stops without changing anything. On
-Windows, Mouse 4 (Back) and Mouse 5 (Forward) record too. While anything
+Windows and macOS, Mouse 4 (Back) and Mouse 5 (Forward) record too. While anything
 records, keybinds don't fire, so pressing a toggle's keys to record them
 doesn't toggle it; ones held already go on until their keys come up.
 `crates/yapfast-iced/src/settings/keybinds.rs` has the page and records the
@@ -133,6 +133,7 @@ included; Toggle VAD changes the Voice page's input mode.
 | Wayland | The xdg-desktop-portal GlobalShortcuts portal: one session binds a shortcut for each keybind, described by its action and offering its keys as the preferred trigger in the shortcuts specification's words (`CTRL+SHIFT+m`), and runs it from Activated to Deactivated. The desktop matches the keys, may ask to allow each shortcut or give it others, and the page says what it gave each. KDE Plasma, Hyprland and GNOME from 48 have the portal | Against a stand-in portal on a private bus (`the_portal_binds_the_keybinds_and_runs_them`); not on a real desktop |
 | X11 | XInput 2's raw key events on the root window, which come whatever window has the focus and leave the keys to it | Under Xvfb, with xdotool typing (`x11_hears_the_keys_whatever_has_the_focus`) |
 | Windows | A low-level keyboard hook (`WH_KEYBOARD_LL`), and a mouse hook (`WH_MOUSE_LL`) when Mouse 4 or 5 is bound, on a thread of their own, which see releases, unlike `RegisterHotKey`, and pass every event on | Keyboard under Wine 10.0 with `SendInput` (`the_hook_hears_the_keys_go_down_and_up`); scan codes and the mouse in unit tests; not on real Windows |
+| macOS | A listen-only Core Graphics event tap uses the same physical key codes as the recorder and watches Mouse 4 and 5 when bound. Allow Yapfast in System Settings → Privacy & Security → Input Monitoring and reopen it. Until permission is available, bindings work while Yapfast is focused. | Requires a macOS session with Input Monitoring permission |
 
 On Windows the hook names a key as winit does, so it matches what the window
 recorded: a key with a scan code of 0, as keyboard software and remappers

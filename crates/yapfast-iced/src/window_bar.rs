@@ -66,15 +66,14 @@ const EDGE: f32 = 5.0;
 const CORNER: f32 = 8.0;
 
 /// Whether Yapfast draws the title bar, as `system` (Appearance's choice)
-/// or else the desktop's way has it: on Linux where the desktop frames no
-/// windows, and on Windows, where Discord's look draws its own.
+/// or else the desktop's default. On Windows and macOS Yapfast draws its own.
 pub fn own(system: Option<bool>) -> bool {
     offered() && !system.unwrap_or_else(system_by_default)
 }
 
 /// Where Yapfast can draw its own title bar.
 pub fn offered() -> bool {
-    cfg!(any(target_os = "linux", windows))
+    cfg!(any(target_os = "linux", target_os = "macos", windows))
 }
 
 /// Whether the desktop draws the title bar unless the person chose: on a
@@ -82,7 +81,7 @@ pub fn offered() -> bool {
 /// none at all, as a tiling compositor's. The tests lay the window out
 /// without a bar wherever they run, unless one asks for it.
 fn system_by_default() -> bool {
-    cfg!(test) || (!cfg!(windows) && !crate::frame::desktop_frames())
+    cfg!(test) || (!cfg!(any(windows, target_os = "macos")) && !crate::frame::desktop_frames())
 }
 
 #[derive(Clone, Debug)]
@@ -1548,7 +1547,13 @@ fn caption_button(
 /// frame, while it isn't maximized: a layer over the window that only
 /// they take the pointer in.
 pub fn resize_edges(app: &App) -> Option<Element<'_, Message>> {
-    if !app.shell.own_title_bar || bar_height(app) == 0.0 || app.shell.maximized {
+    // AppKit handles the edges of resizable windows. winit's drag resize is
+    // unsupported on macOS.
+    if cfg!(target_os = "macos")
+        || !app.shell.own_title_bar
+        || bar_height(app) == 0.0
+        || app.shell.maximized
+    {
         return None;
     }
     use window::Direction;

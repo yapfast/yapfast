@@ -11,11 +11,11 @@ use serde::{Deserialize, Serialize};
 /// The most keys one keybind holds together.
 pub const MOST_KEYS: usize = 4;
 
-/// Mouse buttons share the saved scan-code field, tagged above Windows' 16-bit
+/// Mouse buttons share the saved scan-code field, tagged above the native
 /// scan codes so keyboard bindings keep their meaning.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub const MOUSE_4: u32 = 0xFFFF_0004;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub const MOUSE_5: u32 = 0xFFFF_0005;
 
 /// Ctrl, Shift, Alt and Super: each side's scan code, as winit gives them,
@@ -35,7 +35,14 @@ const MODIFIERS: [(u32, u32, &str); 4] = [
     (0x38, 0xE038, "ALT"),
     (0xE05B, 0xE05C, "LOGO"),
 ];
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(target_os = "macos")]
+const MODIFIERS: [(u32, u32, &str); 4] = [
+    (0x3b, 0x3e, "CTRL"),
+    (0x38, 0x3c, "SHIFT"),
+    (0x3a, 0x3d, "ALT"),
+    (0x37, 0x36, "LOGO"),
+];
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 const MODIFIERS: [(u32, u32, &str); 0] = [];
 
 /// The modifier `code` is a side of, if it's one.
@@ -421,6 +428,8 @@ mod tests {
     const SHIFT: u32 = 42;
     #[cfg(windows)]
     const LEFT_CTRL: u32 = 0x1D;
+    #[cfg(target_os = "macos")]
+    const LEFT_CTRL: u32 = 0x3b;
 
     #[test]
     fn recording_takes_the_keys_held_together_once_they_come_up() {
@@ -428,7 +437,7 @@ mod tests {
         // A key held from before recording began coming up changes nothing.
         assert_eq!(recorder.key(key(28, "Enter"), false), None);
         assert_eq!(recorder.key(key(M, "M"), true), None);
-        #[cfg(any(target_os = "linux", windows))]
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         {
             assert_eq!(recorder.key(key(LEFT_CTRL, "Left Ctrl"), true), None);
             assert_eq!(recorder.key(key(M, "M"), true), None, "a repeat");
@@ -439,7 +448,7 @@ mod tests {
             let alone = Shortcut::new(vec![key(LEFT_CTRL, "Left Ctrl")]).unwrap();
             assert_eq!(alone.name(), "Left Ctrl", "a key alone is its side");
         }
-        #[cfg(not(any(target_os = "linux", windows)))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
         assert!(recorder.key(key(M, "M"), false).is_some());
         assert!(recorder.is_empty());
     }

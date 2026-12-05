@@ -552,16 +552,18 @@ Mentions tab lists the messages themselves. A row opens its conversation, and
 clicking outside or Escape closes it. Its rows exist only while it shows.
 Pressing on it and
 moving moves the window, a double click maximizes it, and close does what
-the desktop's close button did. Without the desktop's frame, the window's
-outer 5px resize it, its 8px corners both ways, except while maximized. The
+the desktop's close button did. On Linux and Windows without the desktop's
+frame, the window's outer 5px resize it, its 8px corners both ways, except
+while maximized. On macOS, AppKit handles edge resizing. The Linux
 desktop doesn't say whether it would draw a title bar: KWin and Hyprland
 both answer xdg-decoration with server-side, and only KWin draws one. So
 `XDG_CURRENT_DESKTOP` decides (`frame.rs`): KDE, GNOME, Cinnamon, XFCE, MATE,
 LXQt, LXDE,
 Budgie, Pantheon, Deepin, COSMIC, Unity and Enlightenment get Yapfast's bar,
 and a tiling compositor such as Hyprland, sway or niri, or any desktop not
-listed, keeps whatever the desktop draws, which may be nothing. There, and
-under any desktop's title bar, Discord's bar stays without the window's
+listed, keeps whatever the desktop draws, which may be nothing. On macOS,
+Yapfast draws its own bar by default. Under the system title bar, or on a
+desktop that draws no frame, Discord's bar stays without the window's
 buttons, as Discord's client always shows it: where you are, back and
 forward, Inbox and Help; it neither moves nor resizes the window. Appearance's
 "Show Discord's bar under it", shown while the system title bar is used and
@@ -826,7 +828,9 @@ text. Without a selector those stay text, as Unicode has them.
 
 A character DM Sans and Twemoji lack, such as the styled letters of Unicode's
 mathematical alphabets that Discord names use (𝓯𝓪𝓷𝓬𝔂), takes the system's
-font for it, loaded the first time the shaper can't draw it (`char_fonts` in
+font for it. On macOS the shaper uses the fonts shipped in
+`/System/Library/Fonts`, with script-specific preferences. On Linux and
+Windows the font is loaded the first time the shaper can't draw it (`char_fonts` in
 `fonts.rs`): fontconfig's best match on Linux, or, when that lacks one of a
 cluster's characters, the first of its ranked list that has them all; on
 Windows, which has no fontconfig, the first of Segoe UI, Segoe UI Symbol,

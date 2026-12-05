@@ -399,6 +399,89 @@ development shell when you enter the folder, so commands need no
 `nix develop` prefix. On NixOS, `programs.direnv.enable = true;` installs direnv
 with nix-direnv, which caches the shell.
 
+## macOS
+
+Use macOS 15 or newer and the Rust toolchain pinned by `rust-toolchain.toml`.
+Install Xcode and Python 3, install Rust through rustup, and use native Homebrew
+(`/opt/homebrew` on Apple Silicon or `/usr/local` on Intel).
+Run these commands in a native terminal for your architecture:
+
+```sh
+sudo xcode-select --switch /Applications/Xcode.app/Contents/Developer
+brew install cmake nasm protobuf
+export LIBCLANG_PATH="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
+export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+export MACOSX_DEPLOYMENT_TARGET=15.0
+cargo build --locked --profile fast
+cargo run --locked --profile fast -- --preview --renderer gpu
+cargo run --locked --profile fast -- --preview --renderer software
+cargo test --locked --profile fast --workspace
+cargo clippy --locked --profile fast --all-targets --workspace -- -D warnings
+```
+
+Cargo downloads the pinned macOS WebRTC archive on the first build.
+`rustc -vV` reports `aarch64-apple-darwin` on Apple Silicon and
+`x86_64-apple-darwin` on Intel. Run `bash scripts/build-macos` to build the
+downloadable app on the same machine. See [Packaging](packaging.md#macos-packages).
+
+For Discord feature development, install Bun and start the fake server in one
+terminal:
+
+```sh
+bun testing/fake_discord.ts --port 18400
+```
+
+In a second terminal with the same build environment, use a separate data folder:
+
+```sh
+YAPFAST_DISCORD_TEST_SERVER=http://127.0.0.1:18400 \
+  cargo run --locked --profile fast -- --data-dir .local/fake-discord
+```
+
+`--preview` opens local sample conversations without signing in. In a virtual
+machine whose graphics adapter cannot open Metal, use `--renderer software`.
+
+Local MP4 and MOV playback on macOS uses VideoToolbox for H.264 and HEVC
+tracks with AVC or HEVC configuration records. VP8 and VP9 use libvpx and
+AV1 uses dav1d. The operating system determines which H.264 and HEVC
+profiles it can decode. AAC and Opus audio use Audio Toolbox and the Opus
+library in the WebRTC archive when the bundled FFmpeg lacks those decoders.
+
+### Testing a macOS package
+
+Launch Services links and Notification Center require a packaged
+`Yapfast.app`. Run the package checks on both Intel and Apple Silicon when
+validating a release.
+
+With the fake server running, start the executable inside the extracted
+bundle with an isolated data folder. Substitute the path to your copy.
+
+```sh
+YAPFAST_DISCORD_TEST_SERVER=http://127.0.0.1:18400 \
+  "/path/to/Yapfast.app/Contents/MacOS/yapfast" --data-dir .local/fake-macos
+```
+
+- Open the extracted app from Finder and check its icon. In Appearance,
+  toggle the system title bar, change the Dock and menu bar icons, and
+  check Cyrillic and other text that needs a system fallback font.
+- With the fake Discord session connected, open `yapfast://channels/@me`
+  from another app. Test the `discord:` handler after enabling it in
+  Advanced, with Yapfast already running and again from a cold start.
+  Check close-to-tray and sign-in startup, including minimized mode.
+- While another window has focus, send a test message from the fake and
+  open its notification. Enable Sync with computer setting in Accessibility
+  and change macOS Reduce Motion while Yapfast is running.
+- Grant Input Monitoring in **Privacy & Security**, reopen the app and try
+  Push to Talk from another app with a key and with Mouse 4 or 5.
+  For a call, grant Microphone and Camera access, switch devices, and
+  share a screen with audio. Grant Screen & System Audio Recording to the
+  app or the terminal that launched it when macOS asks.
+
+For RPC unit tests, run `cargo test --locked --profile fast -p yapfast-discord
+--lib rpc::tests`. Fake-server runs leave Rich Presence off unless you
+set `YAPFAST_DISCORD_RPC_DIR` to a private directory. A normal session
+uses the desktop socket while game activity sharing is enabled.
+
 ## Windows
 
 The Linux cross-build supplies the matching x64 or ARM64 Windows WebRTC
