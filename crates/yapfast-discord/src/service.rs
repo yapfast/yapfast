@@ -1891,6 +1891,43 @@ impl Discord {
         message::parse(&value).ok_or_else(|| anyhow!("could not understand Discord's answer"))
     }
 
+    /// Uploads and sends a voice message (Ogg Opus) in `channel`.
+    pub async fn send_voice_message(
+        &self,
+        guild: &str,
+        channel: &str,
+        ogg: Vec<u8>,
+        duration_secs: f32,
+        waveform: &[u8],
+        options: crate::api::Sending<'_>,
+    ) -> Result<Message> {
+        use base64::Engine as _;
+        let uploads = self
+            .upload(channel, vec![("voice-message.ogg".to_owned(), ogg)])
+            .await?;
+        let Some(upload) = uploads.first() else {
+            anyhow::bail!("could not upload the voice message");
+        };
+        let waveform_b64 = base64::engine::general_purpose::STANDARD.encode(waveform);
+        let sent = self
+            .api
+            .send_voice_message(
+                server(guild),
+                channel,
+                upload,
+                duration_secs,
+                &waveform_b64,
+                options,
+            )
+            .await;
+        if sent.is_err() {
+            self.discard(&uploads).await;
+        }
+        let value = sent?;
+        self.write_names().learn_message(server(guild), &value);
+        message::parse(&value).ok_or_else(|| anyhow!("could not understand Discord's answer"))
+    }
+
     /// Uploads files for a message in `channel`, given as their names and
     /// contents, all at once as Discord's client does; if one fails, the
     /// others are thrown away.
@@ -2601,6 +2638,70 @@ impl Discord {
     /// Has Discord email this account the code that gives a server away.
     pub async fn send_guild_pincode(&self, guild: &str) -> Result<()> {
         self.api.send_guild_pincode(guild).await
+    }
+
+    pub async fn guild_webhooks(&self, guild: &str) -> Result<Vec<server_settings::Webhook>> {
+        let value = self.api.guild_webhooks(guild).await?;
+        Ok(server_settings::parse_webhooks(&value))
+    }
+
+    pub async fn create_webhook(
+        &self,
+        channel: &str,
+        name: &str,
+    ) -> Result<server_settings::Webhook> {
+        let value = self.api.create_webhook(channel, name).await?;
+        server_settings::parse_webhook(&value)
+            .ok_or_else(|| anyhow!("Discord returned a webhook without an id"))
+    }
+
+    pub async fn delete_webhook(&self, webhook: &str) -> Result<()> {
+        self.api.delete_webhook(webhook).await
+    }
+
+    pub async fn guild_integrations(
+        &self,
+        guild: &str,
+    ) -> Result<Vec<server_settings::Integration>> {
+        let value = self.api.guild_integrations(guild).await?;
+        Ok(server_settings::parse_integrations(&value))
+    }
+
+    pub async fn guild_templates(
+        &self,
+        guild: &str,
+    ) -> Result<Vec<server_settings::GuildTemplate>> {
+        let value = self.api.guild_templates(guild).await?;
+        Ok(server_settings::parse_templates(&value))
+    }
+
+    pub async fn create_guild_template(
+        &self,
+        guild: &str,
+        name: &str,
+        description: &str,
+    ) -> Result<server_settings::GuildTemplate> {
+        let body = serde_json::json!({
+            "name": name,
+            "description": (!description.is_empty()).then_some(description),
+        });
+        let value = self.api.create_guild_template(guild, &body).await?;
+        server_settings::parse_template(&value)
+            .ok_or_else(|| anyhow!("Discord returned a template without a code"))
+    }
+
+    pub async fn sync_guild_template(
+        &self,
+        guild: &str,
+        code: &str,
+    ) -> Result<server_settings::GuildTemplate> {
+        let value = self.api.sync_guild_template(guild, code).await?;
+        server_settings::parse_template(&value)
+            .ok_or_else(|| anyhow!("Discord returned a template without a code"))
+    }
+
+    pub async fn delete_guild_template(&self, guild: &str, code: &str) -> Result<()> {
+        self.api.delete_guild_template(guild, code).await
     }
 
     /// What Roles shows: the server's roles in full and how many members

@@ -1066,11 +1066,12 @@ impl Application {
             self.state.search = None;
         }
         self.state.add_people = None;
+        let mut effects = self.close_threads();
+        effects.extend(self.drop_voice_recording());
         self.state.topic = None;
         self.searched.clear();
         // The list of threads goes, as the popout does in Discord's client,
         // and so does a new thread's form.
-        let mut effects = self.close_threads();
         effects.extend(self.close_forum());
         self.state.new_thread = None;
         if self.state.preview {
@@ -1147,6 +1148,7 @@ impl Application {
         self.held_unread = None;
         let mut effects = self.close_threads();
         effects.extend(self.close_forum());
+        effects.extend(self.drop_voice_recording());
         self.remember_view();
         self.state.selected = None;
         self.state.confirm_delete = None;
