@@ -1,53 +1,8 @@
 name: macOS packages
 
 on:
-  pull_request:
-    paths:
-      - ".github/workflows/macos.yml"
-      - ".github/workflows/nightly.yml"
-      - "packaging/macos/**"
-      - "assets/icons/app/yapfast.ico"
-      - "**/*macos*"
-      - "build.rs"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
-      - "scripts/release-env"
-      - "scripts/release_package.py"
-      - "src/update/**"
-      - "src/update.rs"
-      - "src/main.rs"
-      - "src/desktop.rs"
-      - "src/autostart.rs"
-      - "src/icon.rs"
-      - "src/motion.rs"
-      - "src/notify.rs"
-      - "src/protocol.rs"
-      - "crates/yapfast-core/src/keybinds.rs"
-      - "src/tray.rs"
-      - "src/drop.rs"
-      - "src/keybinds.rs"
-      - "crates/yapfast-iced/src/window_bar.rs"
-      - "crates/yapfast-iced-kit/src/fonts.rs"
-      - "crates/yapfast-iced-kit/tests/script_fallback.rs"
-      - "crates/yapfast-core/src/decode.rs"
-      - "crates/yapfast-core/src/video.rs"
-      - "crates/yapfast-core/native/video.c"
-      - "crates/yapfast-core/native/video_hevc.h"
-      - "crates/yapfast-core/src/camera.rs"
-      - "crates/yapfast-core/src/picture.rs"
-      - "crates/yapfast-discord/src/rpc.rs"
-      - "crates/yapfast-discord/src/rpc/**"
-      - "crates/yapfast-discord/src/own_activity.rs"
-      - "crates/yapfast-discord/src/api.rs"
-      - "crates/yapfast-discord/src/lib.rs"
-      - "crates/yapfast-discord/Cargo.toml"
-      - "crates/yapfast-core/build.rs"
-      - "vendor/webrtc-sys/build.rs"
-      - "vendor/x264-src/build.rs"
   push:
     tags: ["v*"]
-  workflow_dispatch:
   workflow_call:
     inputs:
       commit:
@@ -64,11 +19,11 @@ jobs:
   package:
     name: macOS (${{ matrix.arch }})
     runs-on: ${{ matrix.arch == 'x86_64' && 'macos-15-intel' || 'macos-15' }}
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 90 || 60 }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        arch: ${{ fromJSON(github.event_name == 'pull_request' && '["x86_64"]' || '["x86_64","arm64"]') }}
+        arch: [x86_64, arm64]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -92,37 +47,10 @@ jobs:
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
           test "$GITHUB_REF_NAME" = "v$version"
       - name: Build and smoke-test package
-        if: github.event_name != 'pull_request'
         run: |
           test "$(uname -m)" = "${{ matrix.arch }}"
           bash scripts/build-macos
-      - name: Test the native build
-        if: github.event_name == 'pull_request'
-        env:
-          MACOSX_DEPLOYMENT_TARGET: "15.0"
-          CARGO_INCREMENTAL: "0"
-          # # Resolve features once so these tests share compiled dependencies.
-          # cargo test --locked --profile fast \
-          #   -p yapfast -p yapfast-core -p yapfast-discord -p yapfast-iced-kit \
-          #   --lib --bin yapfast --test script_fallback -- \
-          #   update decode::tests::decodes_the_recorded_streams \
-          #   encode::tests::encodes_av1_when_available \
-          #   video::tests::decodes_videos_into_animations \
-          #   video::tests::plays_pictures_and_sound_and_moves_back \
-          #   macos_displays_cyrillic_and_symbols_with_system_fonts rpc::tests
-        run: |
-          test "$(uname -m)" = x86_64
-
-          python3 -B scripts/package-macos.py x86_64-apple-darwin --test-build
       - uses: actions/upload-artifact@v7
-        if: github.event_name == 'pull_request'
-        with:
-          name: macos-x86_64-test
-          path: target/dist/macos/Yapfast-*-macos-x86_64-test.zip
-          if-no-files-found: error
-          compression-level: 0
-      - uses: actions/upload-artifact@v7
-        if: github.event_name != 'pull_request'
         with:
           name: macos-${{ matrix.arch }}
           path: target/dist/macos/Yapfast-*.zip

@@ -114,9 +114,8 @@ shared application artwork.
 The packager verifies the Mach-O architecture, checks that the binary links
 only to system libraries, verifies the signature and runs the app's smoke test.
 
-Release tags and nightlies build ZIPs for Apple Silicon and Intel. Pull
-requests that match the workflow's paths run the Intel tests and upload
-an Intel test ZIP, named `macos-x86_64-test` in Actions.
+The macOS packaging workflow runs for release tags and nightlies, building ZIPs
+for Apple Silicon and Intel.
 
 Download the two ZIP artifacts from the tag run and add them to the stable
 release alongside the other platform packages and the source snapshot.

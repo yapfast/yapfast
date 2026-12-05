@@ -31,11 +31,9 @@ def write_bundle_icon(staging, destination):
     raise RuntimeError("The application ICO is missing its 256 × 256 PNG")
 
 
-def main(target, test_build=False):
+def main(target):
     architecture = {"aarch64-apple-darwin": "arm64", "x86_64-apple-darwin": "x86_64"}[target]
-    options = ["--locked"]
-    if not test_build:
-        options += ["--no-default-features", "--features", "desktop"]
+    options = ["--locked", "--no-default-features", "--features", "desktop"]
     metadata = json.loads(
         subprocess.check_output(
             ["cargo", "metadata", *options, "--format-version", "1", "--filter-platform", target],
@@ -53,7 +51,9 @@ def main(target, test_build=False):
             "cargo",
             "build",
             *options,
-            *(["--profile", "fast"] if test_build else ["--release", "--target", target]),
+            "--release",
+            "--target",
+            target,
             "--bin",
             "yapfast",
             "--message-format=json",
@@ -98,15 +98,10 @@ def main(target, test_build=False):
         shutil.copy2(binary, executable)
         shutil.copy2(ROOT / "LICENSE", resources)
         repository = os.environ.get("GITHUB_REPOSITORY", "yapfast/yapfast")
-        source = (
-            f"https://github.com/{repository}/tree/{os.environ['GITHUB_SHA']}\n"
-            if test_build
-            else f"https://github.com/{repository}/releases/tag/v{version}\n"
-                 f"  Yapfast-{version}-source.zip\n"
-        )
         (resources / "SOURCE.txt").write_text(
             f"Source for Yapfast {version}:\n\n"
-            f"  {source}",
+            f"  https://github.com/{repository}/releases/tag/v{version}\n"
+            f"  Yapfast-{version}-source.zip\n",
             encoding="utf-8",
         )
         notices = dependency_notices(metadata, resources, resources / "licenses", webrtc)
@@ -123,8 +118,7 @@ def main(target, test_build=False):
         subprocess.run(["codesign", "--force", "--sign", "-", app], check=True)
         subprocess.run(["codesign", "--verify", "--strict", app], check=True)
         subprocess.run([executable, "--smoke-test"], check=True)
-        suffix = "-test" if test_build else ""
-        archive = staging / f"Yapfast-{version}-macos-{architecture}{suffix}.zip"
+        archive = staging / f"Yapfast-{version}-macos-{architecture}.zip"
         subprocess.run(["ditto", "-c", "-k", "--keepParent", app, archive], check=True)
         destination = dist / archive.name
         archive.replace(destination)
@@ -132,4 +126,4 @@ def main(target, test_build=False):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], "--test-build" in sys.argv[2:])
+    main(sys.argv[1])
