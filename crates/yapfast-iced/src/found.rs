@@ -23,6 +23,7 @@ use crate::{
     style::hex,
     timeline::{LINE_HEIGHT, Laid},
 };
+use yapfast_core::i18n::{self, tr};
 
 /// Its pictures' gallery at its widest, its text at its most lines, its
 /// avatar.
@@ -104,10 +105,11 @@ pub fn found_view<'a>(
         .width(Length::Fill)
         .on_press(jump.clone())
         .style(controls::outlined_lit_style(rest, lit, edge, edge, 8.0));
-    let jump_button = container(controls::action(theme, "Jump", Kind::Plain, Some(jump)).small())
-        .width(Length::Fill)
-        .padding(8)
-        .align_x(Alignment::End);
+    let jump_button =
+        container(controls::action(theme, tr("Jump"), Kind::Plain, Some(jump)).small())
+            .width(Length::Fill)
+            .padding(8)
+            .align_x(Alignment::End);
     crate::widgets::Hover::new(card, jump_button).into()
 }
 
@@ -170,7 +172,7 @@ pub fn found_words<'a>(
                     .fit(crate::media::Fit::Contain)
                     .bare(),
             ),
-            None => elide(format!("Sticker: {}", sticker.name))
+            None => elide(i18n::fill(tr("Sticker: {}"), &[&sticker.name]))
                 .size(14)
                 .color(theme.secondary)
                 .into(),
