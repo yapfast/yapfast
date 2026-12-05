@@ -1204,6 +1204,8 @@ the pipe name before accepting clients, so it never adds an instance to
 another program's pipe. Each connection has its own instance, and Windows
 releases the pipe when its last handle closes. Music players such as Liner
 can publish their current track as a Listening activity through this pipe.
+Apps such as DAWPresence that parse one response per pipe read receive the
+frame header and JSON payload together in a single write.
 
 On Linux, the socket is the first free `discord-ipc-0` to `discord-ipc-9` in
 `XDG_RUNTIME_DIR`, or else in `TMPDIR`, `TMP`, `TEMP` or `/tmp`. A socket
@@ -1215,14 +1217,24 @@ on both platforms. On Linux, `YAPFAST_DISCORD_RPC_DIR` puts it in another
 directory, for Wine or a sandboxed game that can't see the runtime directory;
 Yapfast doesn't change sandbox permissions or set up Wine's bridge.
 
-Yapfast answers the handshake with READY, PING with PONG, and CLOSE and
+In the [logs](../building.md#logs), `Discord RPC listening` gives the exact
+socket or pipe Yapfast claimed. If it cannot bind, `Discord RPC could not bind`
+gives the directory and the reason, including why each attempted slot was
+skipped when none could be claimed. If Yapfast is listening on a numbered slot
+other than zero, apps that only try slot zero may be talking to another client.
+
+Yapfast accepts RPC version 1 as a number or as the string `"1"` used by
+Seanime. It answers the handshake with READY, PING with PONG, and CLOSE and
 SET_ACTIVITY, where `activity: null` clears the activity; other commands get
 an error. As Discord's desktop client does when a game connects, it asks
 `GET /oauth2/applications/{id}/rpc` for the application's name, and the
 first time the game names an image, `GET /oauth2/applications/{id}/assets`
 for its images' ids. Images given by https address go to
 `POST /applications/{id}/external-assets` and show through the media proxy
-as `mp:` assets; each client's cache holds up to 32 addresses. When it fills,
+as `mp:` assets; each client's cache holds up to 32 addresses. An unknown
+image key or failed image lookup omits that image and its hover text. The
+activity still publishes with its details, timestamps and any resolved image.
+When the cache fills,
 older images are dropped while keeping both pictures the current activity
 uses. Timestamps in
 seconds become the gateway's milliseconds, and buttons become labels with
@@ -1239,18 +1251,19 @@ detection found. The activity lasts through reconnecting to the gateway and
 is never saved. Presence updates keep to Discord's limit, as every other
 presence change does.
 
-Disconnects and CLOSE are read while an image lookup is in flight, so closing
-an application restores the previous RPC activity without waiting for HTTP
-or the game detector's next scan. Completed clients are removed before queued
+Yapfast publishes validated activity with any cached images and replies to the
+app immediately. It adds newly resolved images to the current activity without
+changing which app has priority. A newer valid update, a clear, or a disconnect
+cancels the older lookup. Closing an application restores the previous RPC
+activity without waiting for HTTP or the game detector's next scan.
+Completed clients are removed before queued
 updates are applied. If no RPC activity remains, the process detector verifies
 its fallback immediately, and what shows stays until that scan replaces
 it. A closed application needs no second periodic scan before another running
 application takes its place. The local Playing label is reserved for
 activities of type Playing. Local cards follow these changes with the snapshot publisher's
 100 ms batching. Sending the update to other users still
-obeys the Gateway limit of five presence updates per 20 seconds. At most four
-commands and 64 KiB of payload wait behind an in-flight lookup per client;
-exceeding that bound closes the connection.
+obeys the Gateway limit of five presence updates per 20 seconds.
 
 ## Listening to Spotify
 
