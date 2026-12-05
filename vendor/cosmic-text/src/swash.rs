@@ -91,7 +91,8 @@ fn swash_image(
         if mask_mode == FontSmoothing::Subpixel
             && !cache_key.flags.contains(CacheKeyFlags::PIXEL_FONT)
         {
-            Format::Subpixel
+            // Narrow the RGB sampling span to reduce color fringes on glyph edges.
+            Format::CustomSubpixel([-0.05, 0.0, 0.05])
         } else {
             Format::Alpha
         },
