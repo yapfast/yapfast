@@ -599,6 +599,10 @@ msgstr "AppImages gibt es nur für Linux."
 msgid "Apply"
 msgstr "Anwenden"
 
+#: crates/yapfast-iced/src/server_settings/mod.rs
+msgid "APPS"
+msgstr "APPS"
+
 #: crates/yapfast-iced/src/menus.rs crates/yapfast-iced/src/place_menus.rs
 msgid "Apps"
 msgstr "Apps"
@@ -2530,6 +2534,10 @@ msgstr "INTEGRATION"
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Integration"
 msgstr "Integration"
+
+#: crates/yapfast-iced/src/server_settings/mod.rs
+msgid "Integrations"
+msgstr "Integrationen"
 
 #: crates/yapfast-iced/src/status.rs
 msgid "Invisible"
@@ -4962,6 +4970,10 @@ msgstr "Servereinstellungen"
 #: crates/yapfast-iced/src/profile/editor/menus.rs
 msgid "Server Tag"
 msgstr "Server-Tag"
+
+#: crates/yapfast-iced/src/server_settings/mod.rs
+msgid "Server Template"
+msgstr "Servervorlage"
 
 #: crates/yapfast-iced/src/place_menus.rs
 msgid "Servers"

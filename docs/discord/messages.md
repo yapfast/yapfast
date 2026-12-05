@@ -421,7 +421,14 @@ Yapfast is back, rather than showing an error.
   it stays paused; another voice message waits there paused in place of the
   one playing. Moved, its thread seeks the
   recording 80 ms early, Opus's pre-roll, and leaves out what's before the
-  time.
+  time. In writable Discord DMs, and in server channels other than forums
+  where this account may send voice messages (Send Voice Messages, as
+  Discord's client asks there, not Attach Files), the composer's microphone
+  button records 48 kHz mono audio directly into an
+  RFC 7845 Ogg Opus stream (32 kbps, capped at 5 minutes) with live elapsed
+  time and waveform bars, uploads `voice-message.ogg`, and sends it with
+  `IS_VOICE_MESSAGE` (`1 << 13`), `duration_secs`, and a 256-point base64
+  `waveform`.
 - Markdown shows as Discord's client shows it. Bold, italics, strikethrough,
   inline code, lists and links are runs of styled text
   (`crates/yapfast-iced/src/markdown.rs`, which reads them with
