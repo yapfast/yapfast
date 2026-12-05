@@ -666,6 +666,36 @@ impl Api {
             .await
     }
 
+    /// Sends a Discord voice message (`IS_VOICE_MESSAGE` flag `1 << 13`) with
+    /// its uploaded Ogg Opus attachment, duration in seconds, and base64 waveform.
+    pub async fn send_voice_message(
+        &self,
+        guild: Option<&str>,
+        channel: &str,
+        upload: &Upload,
+        duration_secs: f32,
+        waveform_b64: &str,
+        options: Sending<'_>,
+    ) -> Result<Value> {
+        let mut body = message_body("", options.nonce);
+        let mut flags = 1u64 << 13; // IS_VOICE_MESSAGE
+        if options.silent {
+            flags |= SUPPRESS_NOTIFICATIONS;
+        }
+        body["flags"] = flags.into();
+        body["attachments"] = json!([{
+            "id": "0",
+            "filename": upload.filename,
+            "uploaded_filename": upload.uploaded_filename,
+            "duration_secs": duration_secs,
+            "waveform": waveform_b64,
+        }]);
+        reply_to(&mut body, guild, channel, &options);
+        let path = format!("/channels/{channel}/messages");
+        self.json(with_json(self.request(Method::POST, &path), &body))
+            .await
+    }
+
     /// Posts a poll, a message with nothing else.
     pub async fn send_poll(&self, channel: &str, poll: &NewPoll, nonce: &str) -> Result<Value> {
         let mut body = message_body("", nonce);
@@ -2374,6 +2404,61 @@ impl Api {
             &json!({"lurking": false}),
         ))
         .await
+    }
+
+    /// Lists a server's webhooks (`GET /guilds/{id}/webhooks`).
+    pub async fn guild_webhooks(&self, guild: &str) -> Result<Value> {
+        let path = format!("/guilds/{guild}/webhooks");
+        self.json(self.request(Method::GET, &path)).await
+    }
+
+    /// Creates an incoming webhook in a channel (`POST /channels/{id}/webhooks`).
+    pub async fn create_webhook(&self, channel: &str, name: &str) -> Result<Value> {
+        let path = format!("/channels/{channel}/webhooks");
+        self.json(with_json(
+            self.request(Method::POST, &path),
+            &json!({ "name": name }),
+        ))
+        .await
+    }
+
+    /// Deletes a webhook (`DELETE /webhooks/{id}`).
+    pub async fn delete_webhook(&self, webhook: &str) -> Result<()> {
+        let path = format!("/webhooks/{webhook}");
+        self.empty(self.request(Method::DELETE, &path)).await
+    }
+
+    /// Lists a server's integrations (`GET /guilds/{id}/integrations`).
+    pub async fn guild_integrations(&self, guild: &str) -> Result<Value> {
+        let path = format!("/guilds/{guild}/integrations");
+        self.json(self.request(Method::GET, &path)).await
+    }
+
+    /// Lists a server's templates (`GET /guilds/{id}/templates`).
+    pub async fn guild_templates(&self, guild: &str) -> Result<Value> {
+        let path = format!("/guilds/{guild}/templates");
+        self.json(self.request(Method::GET, &path)).await
+    }
+
+    /// Creates a server template (`POST /guilds/{id}/templates`).
+    pub async fn create_guild_template(&self, guild: &str, body: &Value) -> Result<Value> {
+        let path = format!("/guilds/{guild}/templates");
+        self.json(with_json(self.request(Method::POST, &path), body))
+            .await
+    }
+
+    /// Syncs a server template to the server's current state (`PUT /guilds/{id}/templates/{code}`).
+    pub async fn sync_guild_template(&self, guild: &str, code: &str) -> Result<Value> {
+        let path = format!("/guilds/{guild}/templates/{code}");
+        self.json(self.request(Method::PUT, &path)).await
+    }
+
+    /// Deletes a server template (`DELETE /guilds/{id}/templates/{code}`).
+    pub async fn delete_guild_template(&self, guild: &str, code: &str) -> Result<()> {
+        let path = format!("/guilds/{guild}/templates/{code}");
+        self.json(self.request(Method::DELETE, &path))
+            .await
+            .map(drop)
     }
 
     /// Changes the region of an active private call.
