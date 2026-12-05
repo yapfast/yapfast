@@ -2848,3 +2848,96 @@ fn the_tags_dropdown_says_each_tag_one_way() {
     }
     assert!(!present(&app, "sample (4)"));
 }
+
+/// A right click on a custom emoji in a message's text adds the `emoji`
+/// target's rows to the message's menu, the emoji named by its markup as a
+/// reaction's is; a click on a link that isn't an emoji, or on an emoji the
+/// message doesn't have, adds none.
+#[test]
+fn a_custom_emoji_in_a_messages_text_takes_the_emoji_rows() {
+    use crate::menus::MenuAct;
+    use crate::timeline::Event;
+    use yapfast_core::plugins::Input;
+
+    let (mut app, _data) = preview();
+    let source = folder_plugin_with(
+        r#""menus": [{ "target": "emoji", "label": "Clone emoji", "action": "emoji" }],"#,
+    );
+    load(&mut app, source.path());
+    super::change(&mut app, |state| {
+        let mut messages: Vec<_> = state.messages.iter().cloned().collect();
+        let last = messages.last_mut().expect("a message");
+        *last = std::sync::Arc::new(yapfast_core::chat::ChatMessage {
+            body: "so :pog:".into(),
+            emoji: vec![yapfast_core::chat::CustomEmoji {
+                text: ":pog:".into(),
+                id: "42".into(),
+                animated: true,
+                usable: true,
+                picture: "https://cdn.discordapp.com/emojis/42.gif".into(),
+            }],
+            ..(**last).clone()
+        });
+        state.messages = std::sync::Arc::new(messages);
+    });
+    let item: std::sync::Arc<str> = app
+        .client
+        .state()
+        .messages
+        .last()
+        .expect("a message")
+        .item
+        .as_str()
+        .into();
+    let at = iced::Point::new(100.0, 100.0);
+    let clone_rows = |app: &App| -> Vec<(String, String)> {
+        app.win
+            .menu
+            .as_ref()
+            .map(|menu| {
+                menu.rows
+                    .iter()
+                    .filter_map(|row| match &row.act {
+                        MenuAct::Plugin(Input::Menu {
+                            target,
+                            action,
+                            emoji: Some(emoji),
+                            ..
+                        }) if row.label == "Clone emoji" => Some((
+                            format!(
+                                "{target} {}",
+                                if emoji.animated { "moving" } else { "still" }
+                            ),
+                            action.clone(),
+                        )),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let press = |app: &mut App, link: &str| {
+        app.win.menu = None;
+        let _ = crate::timeline::update(app, Event::RowLink(link.to_owned()));
+        let _ = crate::timeline::update(app, Event::RowMenu(item.clone(), at));
+    };
+
+    press(&mut app, &yapfast_core::emoji::card::custom_link("42"));
+    assert_eq!(
+        clone_rows(&app),
+        [("pog:42 moving".to_owned(), "emoji".to_owned())],
+        "named as a reaction's emoji is, as it moves"
+    );
+
+    press(&mut app, &yapfast_core::emoji::card::custom_link("7"));
+    assert!(app.win.menu.is_some(), "the message's own menu");
+    assert!(clone_rows(&app).is_empty(), "an emoji the message lacks");
+
+    press(&mut app, &yapfast_core::emoji::card::unicode_link("😭"));
+    assert!(clone_rows(&app).is_empty(), "a unicode emoji");
+
+    // No link under the press: the message's menu alone.
+    app.win.menu = None;
+    let _ = crate::timeline::update(&mut app, Event::RowMenu(item.clone(), at));
+    assert!(clone_rows(&app).is_empty());
+}

@@ -1344,6 +1344,42 @@ pub fn add_link_rows(app: &mut App, link: &str) {
     menu.rows.splice(at..at, rows);
 }
 
+/// Adds the rows plugins give an emoji to the message's menu just opened, for
+/// the custom emoji in its text the pointer was on (`link` is the emoji's own
+/// link), before Delete and Copy Message ID: what Discord's message menu
+/// offers on a custom emoji (favourite, and what Vencord's plugins add).
+/// The emoji is named as a reaction's is, by its markup.
+#[cfg(feature = "plugins")]
+pub fn add_emoji_rows(app: &mut App, item: &str, link: &str) {
+    use yapfast_core::emoji::card::{self, Target};
+    let Some(Target::Custom(id)) = card::target(link) else {
+        return;
+    };
+    let Some(markup) = app.client.state().message(item).and_then(|message| {
+        let known = message.emoji.iter().find(|known| known.id == id)?;
+        let kind = if known.animated { "a" } else { "" };
+        Some(format!("<{kind}:{}:{id}>", known.text.trim_matches(':')))
+    }) else {
+        return;
+    };
+    let mut rows =
+        crate::plugins_ui::rows_here(app, yapfast_core::plugins::ui::Target::Emoji, &markup);
+    let Some(menu) = &mut app.win.menu else {
+        return;
+    };
+    if rows.is_empty() {
+        return;
+    }
+    rows[0].separated = true;
+    let at = menu
+        .rows
+        .iter()
+        .position(|row| row.separated)
+        .unwrap_or(menu.rows.len());
+    menu.rows.splice(at..at, rows);
+    menu.rows = plugin_rows_tidied(std::mem::take(&mut menu.rows));
+}
+
 /// What a menu's row, or the button of a message's hover bar, does:
 /// to the message `item`, or the place `place`, opened at `at`.
 pub fn act(
