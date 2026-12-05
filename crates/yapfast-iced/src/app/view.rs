@@ -617,7 +617,7 @@ impl App {
         if let Some(window) = crate::reactions::view(&self.reactions, self.ctx()) {
             layers = layers.push(self.popup(L(Layer::Reactions), window));
         }
-        if let Some(modal) = crate::dialogs::delete_view(self.confirm_focus, self.ctx()) {
+        if let Some(modal) = self.delete_preview.view(self.confirm_focus, self.ctx()) {
             layers = layers.push(modal);
         }
         if let Some(dialog) = crate::person_menu::view(&self.person, self.ctx()) {

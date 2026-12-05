@@ -30,7 +30,7 @@ use crate::{
 
 pub mod attachments;
 mod beside;
-mod embed;
+pub(crate) mod embed;
 pub mod hover_bar;
 mod reaction_chips;
 
@@ -291,7 +291,13 @@ pub fn message_content<'a>(
         for (place, embed) in message.embeds.iter().enumerate() {
             if let Some(laid) = look.body.embeds.get(place) {
                 content = content.push(crate::message::embed::embed(
-                    ctx, index, message, place, embed, laid,
+                    ctx,
+                    index,
+                    message,
+                    place,
+                    embed,
+                    laid,
+                    content_width_of(ctx, index),
                 ));
             }
         }
