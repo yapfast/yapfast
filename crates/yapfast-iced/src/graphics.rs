@@ -71,15 +71,16 @@ mod tests {
     }
 
     #[test]
-    fn new_layouts_enable_acceleration_and_legacy_opt_outs_carry_over() {
+    fn new_and_legacy_layouts_enable_acceleration_by_default() {
         let folder = tempfile::tempdir().expect("a folder");
         assert!(plan(folder.path(), None, None).gpu);
+        crate::layout::store(folder.path(), "gpu_rendering", false);
         crate::layout::store(folder.path(), "gpu_encoding", false);
         crate::layout::flush(folder.path());
-        assert!(!plan(folder.path(), None, None).gpu);
-        crate::layout::store(folder.path(), "hardware_acceleration", true);
-        crate::layout::flush(folder.path());
         assert!(plan(folder.path(), None, None).gpu);
+        crate::layout::store(folder.path(), "hardware_acceleration", false);
+        crate::layout::flush(folder.path());
+        assert!(!plan(folder.path(), None, None).gpu);
     }
 
     #[test]

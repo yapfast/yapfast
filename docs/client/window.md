@@ -26,8 +26,8 @@ own format: tiny-skia premultiplied BGRA, wgpu straight RGBA. A GPU that
 can't start ends the window (`Exit::UseSoftware`); `main` starts Yapfast
 again on the CPU with the reason, and that start says so in a banner
 (over the conversation, the call, and the sign-in screen's card) and
-turns Hardware Acceleration off. Former settings that explicitly disabled
-GPU rendering or encoding carry over as Hardware Acceleration off. New Go Live
+turns Hardware Acceleration off. Layouts without the new setting start with
+Hardware Acceleration enabled, including when upgrading. New Go Live
 sessions use the switch immediately. wgpu opens the Vulkan loader, `libvulkan.so.1`, as
 the window opens; the dev shell and the Nix package put Nixpkgs' on the
 library path.

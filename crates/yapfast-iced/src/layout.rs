@@ -315,8 +315,6 @@ pub struct Prefs {
     pub flash_taskbar: Option<bool>,
     /// Advanced: GPU rendering and Go Live codecs, enabled by default.
     pub hardware_acceleration: Option<bool>,
-    /// Previous preference, read when upgrading an existing layout.
-    pub gpu_rendering: Option<bool>,
     /// Advanced: closing to the tray and allowing multiple windows.
     pub close_to_tray: Option<bool>,
     pub multiple_windows: bool,
@@ -400,9 +398,7 @@ pub const DEFAULT_TEXT_SIZE: u8 = 15;
 
 impl Layout {
     pub fn hardware_acceleration(&self) -> bool {
-        self.prefs.hardware_acceleration.unwrap_or(
-            self.prefs.gpu_rendering != Some(false) && self.voice.gpu_encoding != Some(false),
-        )
+        self.prefs.hardware_acceleration.unwrap_or(true)
     }
 
     /// Whether motion is reduced: the system's wish while synced to it, the
@@ -620,8 +616,6 @@ pub struct Voice {
     /// sounds it doesn't hear.
     pub muted_people: BTreeSet<String>,
     pub soundboard_muted_people: BTreeSet<String>,
-    /// Previous encoding preference, read when upgrading an existing layout.
-    pub gpu_encoding: Option<bool>,
     /// Shows the local stream preview at the outgoing resolution.
     pub enhanced_live_preview: bool,
     /// Yapfast's sounds: their instrument, how loud as a slider's
