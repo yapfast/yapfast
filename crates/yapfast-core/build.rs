@@ -19,6 +19,7 @@ fn main() {
         "camera.cc",
         "hwenc.c",
         "nvdec.c",
+        "d3d11dec.c",
         "hevc.c",
         "video_hevc.c",
         "video_hevc.h",
@@ -80,6 +81,9 @@ fn main() {
             .file("native/hevc.c")
             .file("native/video_hevc.c")
             .warnings(true);
+        if target_os == "windows" {
+            ffmpeg.file("native/d3d11dec.c");
+        }
         let folders = std::env::var_os("DEP_FFMPEG_INCLUDE").expect("ffmpeg-src's headers");
         ffmpeg.includes(std::env::split_paths(&folders));
         let rename = std::env::var("DEP_FFMPEG_RENAME").expect("ffmpeg-src's renames");

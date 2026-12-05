@@ -1006,7 +1006,7 @@ fn watch(
     mut writer: Writer,
     (max_width, max_height): (u32, u32),
     sound: Sound,
-    mut hardware: bool,
+    hardware: bool,
     stop: &AtomicBool,
     report: &mut dyn FnMut(Report),
 ) -> Result<()> {
@@ -1022,6 +1022,7 @@ fn watch(
         .ok()
     });
     let mut decoder: Option<Decoder> = None;
+    let mut failed_hardware_codec = None;
     // A frame that doesn't fit scales through this, a picture of the size
     // shown; one that does goes straight into the shared frame.
     let (mut scratch, mut turned) = (vec![], vec![]);
@@ -1091,7 +1092,8 @@ fn watch(
         let needs_decoder = decoder
             .as_ref()
             .is_none_or(|decoder| decoder.codec() != frame.codec);
-        if (resting || (hardware && needs_decoder)) && !frame.keyframe {
+        let try_hardware = hardware && failed_hardware_codec != Some(frame.codec);
+        if (resting || (try_hardware && needs_decoder)) && !frame.keyframe {
             if asked.is_none_or(|asked| asked.elapsed() >= Duration::from_secs(1)) {
                 receiver.request_keyframe();
                 asked = Some(Instant::now());
@@ -1100,16 +1102,16 @@ fn watch(
         }
         resting = false;
         if needs_decoder {
-            if hardware {
-                // Release the previous codec's surfaces before opening new ones.
-                drop(decoder.take());
+            // Release the previous codec's surfaces before opening new ones.
+            drop(decoder.take());
+            if try_hardware {
                 decoder = Decoder::hardware(frame.codec);
                 if decoder.is_none() {
-                    hardware = false;
-                    tracing::debug!(codec = ?frame.codec, "NVDEC unavailable, decoding on the CPU");
+                    failed_hardware_codec = Some(frame.codec);
+                    tracing::debug!(codec = ?frame.codec, "hardware decoder unavailable, decoding on the CPU");
                 }
             }
-            if !hardware {
+            if decoder.is_none() {
                 decoder = Some(Decoder::new(frame.codec)?);
             }
             asked = None;
@@ -1117,7 +1119,7 @@ fn watch(
         let Some(active) = decoder.as_mut() else {
             continue;
         };
-        let was_hardware = active.is_hardware();
+        let (was_hardware, engine) = (active.is_hardware(), active.engine());
         let picture = match active.decode(&frame.data) {
             Ok(Some(picture)) => {
                 decoded += 1;
@@ -1128,8 +1130,8 @@ fn watch(
             Err(error) => {
                 failures += 1;
                 if was_hardware {
-                    tracing::warn!(%error, "NVDEC failed, decoding on the CPU");
-                    hardware = false;
+                    tracing::warn!(%error, engine, "hardware decoder failed, decoding on the CPU");
+                    failed_hardware_codec = Some(frame.codec);
                     decoder = None;
                     resting = true;
                     asked = Some(Instant::now());

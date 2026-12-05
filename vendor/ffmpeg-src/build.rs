@@ -1,6 +1,7 @@
 //! Builds FFmpeg's libavcodec and libavutil from ffmpeg/, as update.sh
-//! configured them for the target: its hardware encoders and HEVC decoder
-//! and what they use, with the x86-64 assembly, which NASM assembles ($NASM,
+//! configured them for the target: its hardware encoders, HEVC decoder,
+//! Windows D3D11VA decoders and what they use, with the x86-64 assembly,
+//! which NASM assembles ($NASM,
 //! or nasm on the PATH). gen/<target>/ holds configure's output: the files
 //! to compile and assemble, its defines, include folders and system
 //! libraries. Every FFmpeg C file is compiled with gen/rename.h included

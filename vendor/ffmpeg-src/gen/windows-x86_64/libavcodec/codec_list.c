@@ -6,4 +6,6 @@ static const FFCodec * const codec_list[] = {
     &ff_hevc_amf_encoder,
     &ff_hevc_nvenc_encoder,
     &ff_hevc_decoder,
+    &ff_h264_decoder,
+    &ff_av1_decoder,
     NULL };
