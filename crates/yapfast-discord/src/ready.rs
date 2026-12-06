@@ -1637,6 +1637,10 @@ fn apply_partial_server(known: &Server, guild: &Value) -> Server {
     if let Some(count) = guild["member_count"].as_u64() {
         server.member_count = Some(count);
     }
+    // Beside `properties`, which comes only when they changed.
+    if let Some(count) = guild["premium_subscription_count"].as_u64() {
+        server.boosts = u32::try_from(count).unwrap_or(u32::MAX);
+    }
     if let Some(joined) = guild["joined_at"].as_str() {
         server.joined_at = Some(joined.to_owned());
     }
@@ -3271,6 +3275,7 @@ mod tests {
                 "version": 43,
                 "data_mode": "partial",
                 "member_count": 6,
+                "premium_subscription_count": 3,
                 "partial_updates": {
                     "deleted_channel_ids": ["12"],
                     "channels": [{"id": "13", "name": "new-room", "type": 0, "position": 1}],
