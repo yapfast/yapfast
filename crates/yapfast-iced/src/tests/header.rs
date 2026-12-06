@@ -223,6 +223,64 @@ fn in_search_box(app: &mut crate::app::App, keys: &dyn Fn(&mut iced_test::Simula
     }
 }
 
+#[test]
+fn the_search_box_accepts_japanese_text() {
+    let (mut app, _folder) = in_general();
+    in_search_box(&mut app, &|ui| {
+        ui.typewrite("あ");
+    });
+    assert_eq!(app.searching.text, "あ");
+    assert_eq!(app.searching.caret, "あ".len());
+    in_search_box(&mut app, &|ui| {
+        ui.tap_key(keyboard::Key::Named(key::Named::End));
+        ui.typewrite("\u{3000}日本語");
+    });
+    in_search_box(&mut app, &|ui| {
+        ui.tap_key(keyboard::Key::Named(key::Named::Enter));
+    });
+    assert_eq!(
+        app.client
+            .state()
+            .search
+            .as_ref()
+            .map(|search| search.query.as_str()),
+        Some("あ\u{3000}日本語")
+    );
+}
+
+/// An input method composes in the box over several frames, each drawn
+/// afresh, and then commits what it composed.
+#[test]
+fn the_search_box_takes_an_input_methods_text() {
+    use iced::advanced::input_method::Event as Ime;
+    let (mut app, _folder) = in_general();
+    let messages = {
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+        ui.click(iced::widget::Id::new(crate::search::FIELD))
+            .expect("the box");
+        ui.simulate([
+            iced::Event::InputMethod(Ime::Opened),
+            iced::Event::InputMethod(Ime::Preedit("あ".to_owned(), Some(3..3))),
+        ]);
+        // The next frame's view, which doesn't take the preedit out.
+        drop(app.view());
+        assert_eq!(app.searching.text, "", "a preedit isn't typed yet");
+        ui.simulate([iced::Event::InputMethod(Ime::Preedit(
+            "あい".to_owned(),
+            Some(6..6),
+        ))]);
+        drop(app.view());
+        ui.simulate([iced::Event::InputMethod(Ime::Commit("あい".to_owned()))]);
+        ui.into_messages().collect::<Vec<_>>()
+    };
+    for message in messages {
+        let _ = app.update(message);
+    }
+    assert_eq!(app.searching.text, "あい");
+    assert_eq!(app.searching.caret, "あい".len());
+}
+
 /// Discord's popout under the box: a filter's answers with the first lit,
 /// which Enter takes and searches; the search kept in the place's
 /// history, which the empty box offers.

@@ -1454,7 +1454,7 @@ const messages = new Map<string, Message[]>([
 ]);
 
 // DMs and group DMs by channel id, with everyone in them besides Alice.
-type Private = { type: 1 | 3; recipients: User[]; name?: string; icon?: string | null; request?: boolean; spam?: boolean };
+type Private = { type: 1 | 3; recipients: User[]; name?: string; icon?: string | null; owner?: string; request?: boolean; spam?: boolean };
 const privates = new Map<string, Private>();
 const byId = new Map<string, Message>();
 let lastId = 0n;
@@ -1546,7 +1546,11 @@ function wireMessage(message: Message, origin: string, nested = false): Record<s
   }
   if (message.reactions.length) {
     wire.reactions = message.reactions.map((reaction) => ({
-      emoji: { id: reaction.id, name: reaction.name },
+      emoji: {
+        id: reaction.id,
+        name: reaction.name,
+        ...(isAnimatedEmoji(reaction.id) ? { animated: true } : {}),
+      },
       count: reaction.users.size,
       count_details: { burst: 0, normal: reaction.users.size },
       burst_colors: [],
@@ -1688,7 +1692,7 @@ function wirePrivate(id: string, channel: Private, users: "ids" | "objects") {
     type: channel.type,
     last_message_id: messages.get(id)!.at(-1)?.id ?? null,
     flags: 0,
-    ...(channel.type === 3 ? { name: channel.name ?? null, icon: channel.icon ?? null, owner_id: channel.recipients[0]!.id } : {}),
+    ...(channel.type === 3 ? { name: channel.name ?? null, icon: channel.icon ?? null, owner_id: channel.owner ?? channel.recipients[0]?.id ?? ALICE } : {}),
     ...(channel.request
       ? { is_message_request: true, is_message_request_timestamp: iso(timeOf(messages.get(id)![0]!.id)), is_spam: !!channel.spam }
       : {}),
@@ -2649,6 +2653,10 @@ const expressions = {
   made: 0,
   pictures: new Map<string, { type: string; data: Uint8Array }>(),
 };
+
+function isAnimatedEmoji(id: string | null): boolean {
+  return id !== null && expressions.emojis.some((emoji) => emoji.id === id && emoji.animated);
+}
 
 // Discord's default sticker packs, as GET /sticker-packs lists them: PNG, GIF
 // and Lottie stickers, all served from the CDN like the server's own.
@@ -6938,7 +6946,7 @@ async function api(req: Request, path: string, origin: string): Promise<Response
       channel_id: message.channel,
       message_id: message.id,
       ...guildOf(message.channel),
-      emoji: { id, name },
+      emoji: { id, name, ...(isAnimatedEmoji(id) ? { animated: true } : {}) },
       burst: false,
       type: 0,
       ...(add && !privates.has(message.channel) ? { member: memberIn(guildOf(message.channel).guild_id, users.alice) } : {}),
@@ -7055,6 +7063,23 @@ async function api(req: Request, path: string, origin: string): Promise<Response
         "MESSAGE_CREATE",
         dispatched(post(m[1]!, users.alice, "", Date.now(), { type: 1, mentions: [user] }), origin),
       );
+    }
+    return new Response(null, { status: 204 });
+  }
+
+  // Removing someone from a group DM (owner only).
+  if (method === "DELETE" && (m = path.match(/^\/channels\/(\d+)\/recipients\/(\d+)$/))) {
+    const channel = privates.get(m[1]!);
+    const user = userById.get(m[2]!);
+    if (channel?.type !== 3) return notFound("Unknown Channel", 10003);
+    if ((channel.owner ?? channel.recipients[0]?.id) !== ALICE) {
+      return json({ message: "Missing Permissions", code: 50013 }, 403);
+    }
+    if (!user) return notFound("Unknown User", 10013);
+    const index = channel.recipients.indexOf(user);
+    if (index >= 0) {
+      channel.recipients.splice(index, 1);
+      dispatch("CHANNEL_RECIPIENT_REMOVE", { channel_id: m[1]!, user: wireUser(user) });
     }
     return new Response(null, { status: 204 });
   }
@@ -7634,7 +7659,7 @@ async function api(req: Request, path: string, origin: string): Promise<Response
     dispatch("CHANNEL_UPDATE", channel());
     return empty();
   }
-  // Renaming a group DM or changing/removing its icon.
+  // Renaming a group DM, changing/removing its icon, or transferring ownership.
   if (method === "PATCH" && (m = path.match(/^\/channels\/(\d+)$/)) && privates.get(m[1]!)?.type === 3) {
     const id = m[1]!;
     const channel = privates.get(id)!;
@@ -7659,6 +7684,16 @@ async function api(req: Request, path: string, origin: string): Promise<Response
         channel.icon = kept.hash;
         iconChanged = true;
       }
+    }
+    if ("owner" in body) {
+      if ((channel.owner ?? channel.recipients[0]?.id) !== ALICE) {
+        return json({ message: "Missing Permissions", code: 50013 }, 403);
+      }
+      const next = String(body.owner);
+      if (!channel.recipients.some((user) => user.id === next)) {
+        return json({ message: "Invalid Form Body", code: 50035 }, 400);
+      }
+      channel.owner = next;
     }
     const wire = wirePrivate(id, channel, "objects");
     dispatch("CHANNEL_UPDATE", wire);
