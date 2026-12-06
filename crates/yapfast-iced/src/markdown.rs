@@ -849,7 +849,7 @@ impl<'c> crate::ctx::Ctx<'c> {
         }
         if run.code {
             piece = piece
-                .background(theme.wash(0.07))
+                .background(theme.token_colour("code", theme.wash(0.07)))
                 .border(crate::style::edge(theme.wash(0.22), 3))
                 .padding(Padding::from([0, 2]));
         }
