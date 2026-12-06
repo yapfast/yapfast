@@ -181,7 +181,10 @@ fn an_unknown_invite_says_so() {
 fn server_discovery_loads_filters_paginates_and_opens_servers() {
     let mut app = discord_server();
     app.dispatch(Action::Navigate(Navigation::Server("discord:10".into())));
-    assert_eq!(app.state.navigation, Navigation::Server("discord:10".into()));
+    assert_eq!(
+        app.state.navigation,
+        Navigation::Server("discord:10".into())
+    );
     let effects = app.dispatch(Action::OpenDiscover);
     assert_eq!(app.state.navigation, Navigation::DirectMessages);
     assert_eq!(app.state.dm_screen, Some(DmScreen::Discover));
@@ -226,11 +229,13 @@ fn server_discovery_loads_filters_paginates_and_opens_servers() {
     // Switching category dispatches a filtered fetch.
     assert!(matches!(
         app.dispatch(Action::DiscoverCategory(1)).as_slice(),
-        [Effect::Backend(Command::Discord(DiscordCommand::DiscoverServers {
-            category: Some(1),
-            offset: 0,
-            ..
-        }))]
+        [Effect::Backend(Command::Discord(
+            DiscordCommand::DiscoverServers {
+                category: Some(1),
+                offset: 0,
+                ..
+            }
+        ))]
     ));
 }
 

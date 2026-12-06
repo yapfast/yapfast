@@ -1137,7 +1137,10 @@ pub(super) fn command(
                         .collect(),
                 })
                 .map_err(|error| {
-                    tracing::warn!(error = format!("{error:#}"), "could not load server discovery");
+                    tracing::warn!(
+                        error = format!("{error:#}"),
+                        "could not load server discovery"
+                    );
                     format!("Could not load discoverable servers: {error}")
                 });
             let _ = events.send(Event::DiscoverLoaded {

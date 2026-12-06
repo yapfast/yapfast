@@ -119,7 +119,12 @@ impl Application {
 
     pub(super) fn open_discovered_server(&mut self, guild_id: String) -> Vec<Effect> {
         let server_id = discord::server_id(&guild_id);
-        if self.state.servers.iter().any(|server| server.id == server_id) {
+        if self
+            .state
+            .servers
+            .iter()
+            .any(|server| server.id == server_id)
+        {
             return self.navigate(Navigation::Server(server_id));
         }
         let vanity = self

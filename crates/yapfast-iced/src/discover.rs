@@ -5,11 +5,7 @@ use iced::{
     Alignment, Element, Length, Padding, Task,
     widget::{Space, column, container, row, text},
 };
-use yapfast_core::{
-    application::Action,
-    chat::DiscoverableServer,
-    discord,
-};
+use yapfast_core::{application::Action, chat::DiscoverableServer, discord};
 
 use crate::{
     app::{App, Message},
@@ -225,9 +221,14 @@ fn server_card<'a>(ctx: Ctx<'a>, guild: &'a DiscoverableServer) -> Element<'a, M
         .into(),
     };
 
-    let mut title_row = row![elide(guild.name.as_str()).size(15).font(BOLD).color(theme.text)]
-        .spacing(6)
-        .align_y(Alignment::Center);
+    let mut title_row = row![
+        elide(guild.name.as_str())
+            .size(15)
+            .font(BOLD)
+            .color(theme.text)
+    ]
+    .spacing(6)
+    .align_y(Alignment::Center);
     if guild.verified || guild.partnered {
         title_row = title_row.push(ctx.look.glyph(Icon::Verified, 14, theme.live));
     }
