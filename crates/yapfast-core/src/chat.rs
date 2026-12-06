@@ -3745,6 +3745,9 @@ pub enum DiscordCommand {
         server: Option<String>,
         change: Box<ProfileChange>,
     },
+    /// Change this account's Discord username with its current password;
+    /// [`Event::UsernameChanged`] follows.
+    ChangeUsername { username: String, password: String },
     /// Confirm a request Discord held back for two-factor authentication,
     /// by its prompt's id, with a code, password or backup code;
     /// [`Event::MfaFinished`] follows, and the request goes again.
@@ -5049,6 +5052,8 @@ pub enum Event {
         server: Option<String>,
         result: Result<(), String>,
     },
+    /// Whether Discord accepted the new username, or why not.
+    UsernameChanged(Result<String, String>),
     /// Discord holds a request back until this account confirms with
     /// two-factor authentication, by one of `methods` in Discord's order;
     /// [`DiscordCommand::FinishMfa`] or [`DiscordCommand::CancelMfa`]

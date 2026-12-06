@@ -7794,6 +7794,20 @@ async function api(req: Request, path: string, origin: string): Promise<Response
       alice.avatar = null;
     }
     if ("global_name" in body) alice.global_name = body.global_name || null;
+    if ("username" in body) {
+      const next = String(body.username ?? "");
+      const password = String(body.password ?? "");
+      if (!password || password === "wrong") {
+        return json({ message: "Invalid Form Body", code: 50035, errors: { password: { _errors: [{ code: "INVALID_PASSWORD", message: "Password does not match." }] } } }, 400);
+      }
+      if (next.length < 2 || next.length > 32 || !/^[a-z0-9_.]+$/.test(next) || next.includes("..")) {
+        return json({ message: "Invalid Form Body", code: 50035, errors: { username: { _errors: [{ code: "USERNAME_INVALID", message: "Username is invalid." }] } } }, 400);
+      }
+      if (next === "taken" || Object.values(users).some((u) => u.id !== ALICE && u.username === next)) {
+        return json({ message: "Invalid Form Body", code: 50035, errors: { username: { _errors: [{ code: "USERNAME_ALREADY_TAKEN", message: "Username is unavailable." }] } } }, 400);
+      }
+      alice.username = next;
+    }
     const wire = { ...wireUser(users.alice), premium_type: nitro ? 2 : 0 };
     dispatch("USER_UPDATE", wire);
     return json(wire);

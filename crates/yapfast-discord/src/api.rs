@@ -459,6 +459,10 @@ impl Api {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    pub(crate) fn current_token(&self) -> String {
+        self.token().clone()
+    }
+
     /// Asks with `token` from now on: Discord refreshed the login to it.
     pub fn relogin(&self, token: &str) {
         token.clone_into(

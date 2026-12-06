@@ -240,6 +240,26 @@ pub(super) fn command(
                 let _ = events.send(Event::ProfileSaved { server, result });
             });
         }
+        DiscordCommand::ChangeUsername { username, password } => {
+            let Ok(discord) = discord else {
+                let _ = events.send(Event::UsernameChanged(Err(NOT_DISCORD.into())));
+                return None;
+            };
+            let discord = discord.clone();
+            tokio::spawn(async move {
+                let result = discord
+                    .change_username(&username, &password)
+                    .await
+                    .map_err(|error| {
+                        tracing::warn!(
+                            error = format!("{error:#}"),
+                            "could not change Discord username"
+                        );
+                        error.to_string()
+                    });
+                let _ = events.send(Event::UsernameChanged(result));
+            });
+        }
         other => return Some(Command::Discord(other)),
     }
     None
