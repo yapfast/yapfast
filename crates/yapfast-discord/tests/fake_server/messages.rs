@@ -752,8 +752,21 @@ async fn shows_embeds_and_media() {
             .await
             .is_err()
     );
-    // Suppressing embeds sets SUPPRESS_EMBEDS without marking the message
-    // edited, removes the preview, and restores the hidden link text.
+    // Suppressing embeds on someone else's message requires Manage Messages
+    // (Mods); once granted, it sets SUPPRESS_EMBEDS without marking the
+    // message edited, removes the preview, and restores the hidden link text.
+    assert!(
+        discord
+            .suppress_embeds(&general, &gif.id, gif.flags)
+            .await
+            .is_err()
+    );
+    let alice = discord.snapshots().borrow().user_id.clone().unwrap();
+    let mods = "1400000000000000110";
+    discord
+        .member_role(&guild, &alice, mods, true)
+        .await
+        .unwrap();
     let suppressed = discord
         .suppress_embeds(&general, &gif.id, gif.flags)
         .await
@@ -772,6 +785,10 @@ async fn shows_embeds_and_media() {
     .await;
     assert_ne!(updated.flags & yapfast_discord::message::SUPPRESS_EMBEDS, 0);
     assert!(updated.attachments.is_empty());
+    discord
+        .member_role(&guild, &alice, mods, false)
+        .await
+        .unwrap();
 
     // An attached video plays from its file, which downloads as it plays,
     // under a poster the media proxy makes.
