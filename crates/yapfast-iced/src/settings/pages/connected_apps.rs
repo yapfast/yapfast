@@ -28,22 +28,39 @@ const SEARCH: &str = "settings-apps-search";
 const TILE: f32 = 44.0;
 const CARD_TILE: f32 = 32.0;
 
-/// What the page keeps of its own: the search, and the app opened to show
-/// what it may do.
+/// What the page keeps of its own: the search, the app opened to show
+/// what it may do, and the account or app whose unlinking or
+/// deauthorizing asks to be sure.
 #[derive(Default)]
 pub struct AppsView {
     pub search: String,
     pub expanded: Option<String>,
+    /// A linked account's [`account_key`] or an app's id.
+    pub confirming: Option<String>,
 }
 
 #[derive(Clone, Debug)]
 pub enum AppsEvent {
     Link(String),
-    Remove { kind: String, id: String },
-    OnProfile { kind: String, id: String, on: bool },
-    Activity { kind: String, id: String, on: bool },
+    Remove {
+        kind: String,
+        id: String,
+    },
+    OnProfile {
+        kind: String,
+        id: String,
+        on: bool,
+    },
+    Activity {
+        kind: String,
+        id: String,
+        on: bool,
+    },
     Search(String),
     Expand(String),
+    /// Ask to be sure before unlinking the account or deauthorizing the
+    /// app with this key, as Discord's client does; or, with none, don't.
+    Confirm(Option<String>),
     Deauthorize(String),
     Retry,
     Open(String),
@@ -57,7 +74,10 @@ impl Settings {
     pub(in crate::settings) fn apps_event(&mut self, event: AppsEvent, cx: &mut Cx<'_>) {
         let action = match event {
             AppsEvent::Link(kind) => Action::LinkAccount(kind),
-            AppsEvent::Remove { kind, id } => Action::RemoveLinkedAccount { kind, id },
+            AppsEvent::Remove { kind, id } => {
+                self.apps.confirming = None;
+                Action::RemoveLinkedAccount { kind, id }
+            }
             AppsEvent::OnProfile { kind, id, on } => Action::SetLinkedAccount {
                 kind,
                 id,
@@ -78,7 +98,14 @@ impl Settings {
                 self.apps.expanded = (self.apps.expanded.as_ref() != Some(&id)).then_some(id);
                 return;
             }
-            AppsEvent::Deauthorize(id) => Action::Deauthorize(id),
+            AppsEvent::Confirm(key) => {
+                self.apps.confirming = key;
+                return;
+            }
+            AppsEvent::Deauthorize(id) => {
+                self.apps.confirming = None;
+                Action::Deauthorize(id)
+            }
             AppsEvent::Retry => Action::LoadConnectedApps,
             AppsEvent::Open(url) => {
                 crate::browser::open(&url);
@@ -241,12 +268,9 @@ impl<'a> Page<'a> {
             .busy
             .contains(&account_key(&account.kind, &account.id));
         let (kind, id) = (account.kind.clone(), account.id.clone());
-        let remove = (!busy).then(|| {
-            message(AppsEvent::Remove {
-                kind: kind.clone(),
-                id: id.clone(),
-            })
-        });
+        let key = account_key(&account.kind, &account.id);
+        let confirming = self.s.apps.confirming.as_deref() == Some(key.as_str());
+        let remove = (!busy && !confirming).then(|| message(AppsEvent::Confirm(Some(key))));
         let mut name = row![
             text(account.name.as_str())
                 .size(16)
@@ -271,12 +295,29 @@ impl<'a> Page<'a> {
             .width(Length::Fill),
             self.cx
                 .look
-                .icon_button(Icon::X, "Remove", remove)
+                .icon_button(Icon::X, "Disconnect", remove)
                 .size(28.0, 16),
         ]
         .spacing(12)
         .align_y(Alignment::Center);
         let mut body = column![head].spacing(12);
+        if confirming {
+            let service = service_name(&account.kind);
+            let unlink = (!busy).then(|| {
+                message(AppsEvent::Remove {
+                    kind: kind.clone(),
+                    id: id.clone(),
+                })
+            });
+            body = body.push(self.confirm(
+                format!("Unlink {service}"),
+                format!(
+                    "You will no longer be able to access features of the \"{service}\" connection on your Discord account. You will also be removed from servers that require it."
+                ),
+                "Unlink",
+                unlink,
+            ));
+        }
         if account.revoked {
             body = body.push(form::error(
                 theme,
@@ -313,6 +354,7 @@ impl<'a> Page<'a> {
         let theme = self.cx.look.theme;
         let expanded = self.s.apps.expanded.as_deref() == Some(app.id.as_str());
         let busy = self.cx.state.connected_apps.busy.contains(&app.id);
+        let confirming = self.s.apps.confirming.as_deref() == Some(app.id.as_str());
         let authorized = yapfast_core::clock::day(app.authorized_ms / 1000);
         let head = row![
             self.cx
@@ -404,11 +446,54 @@ impl<'a> Page<'a> {
                         "Deauthorize"
                     },
                     Kind::Danger,
-                    (!busy).then(|| message(AppsEvent::Deauthorize(app.id.clone()))),
+                    (!busy && !confirming)
+                        .then(|| message(AppsEvent::Confirm(Some(app.id.clone())))),
                 )
                 .small()
             ]);
+            if confirming {
+                body = body.push(self.confirm(
+                    "Deauthorize Application".to_owned(),
+                    format!(
+                        "This action will remove the link between your Discord account and {}",
+                        app.name
+                    ),
+                    "Deauthorize",
+                    (!busy).then(|| message(AppsEvent::Deauthorize(app.id.clone()))),
+                ));
+            }
         }
         form::card(theme, body)
+    }
+
+    /// The question Discord's client asks before unlinking or
+    /// deauthorizing, in the card: its title, what it means, Cancel and
+    /// the red button that does it.
+    fn confirm(
+        self,
+        title: String,
+        words: String,
+        label: &'static str,
+        sure: Option<Message>,
+    ) -> Element<'a, Message> {
+        let theme = self.cx.look.theme;
+        column![
+            text(title).size(16).font(SEMIBOLD).color(theme.text),
+            form::note(theme, words),
+            row![
+                Space::new().width(Length::Fill),
+                action(
+                    theme,
+                    "Cancel",
+                    Kind::Ghost,
+                    Some(message(AppsEvent::Confirm(None)))
+                )
+                .small(),
+                action(theme, label, Kind::Danger, sure).small(),
+            ]
+            .spacing(8),
+        ]
+        .spacing(8)
+        .into()
     }
 }

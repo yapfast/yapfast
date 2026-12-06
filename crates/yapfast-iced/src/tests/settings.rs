@@ -2644,6 +2644,16 @@ fn connected_apps_lists_accounts_and_apps() {
     )));
     assert!(shows(&app, "Deauthorize"));
     assert!(shows(&app, "Access your username, avatar, and banner"));
+    // Deauthorize asks to be sure first, as Discord's client does.
+    let _ = app.update(crate::app::settings(Event::Apps(
+        crate::settings::AppsEvent::Confirm(Some("tok1".into())),
+    )));
+    assert!(shows(&app, "Deauthorize Application"));
+    assert!(!app.client.state().connected_apps.busy.contains("tok1"));
+    let _ = app.update(crate::app::settings(Event::Apps(
+        crate::settings::AppsEvent::Confirm(None),
+    )));
+    assert!(!shows(&app, "Deauthorize Application"));
     let _ = app.update(crate::app::settings(Event::Apps(
         crate::settings::AppsEvent::Search("nothing".into()),
     )));

@@ -1275,7 +1275,9 @@ status", for Spotify, Xbox, PlayStation and Crunchyroll as in the client,
 `show_activity`, each with
 `PATCH /users/@me/connections/{type}/{id}`. The switch moves as it's
 clicked, and if Discord refuses, the list loads again to show what it has.
-The × unlinks with `DELETE` on the same path. A link Discord no longer
+`visibility` goes as a boolean, as the client sends it. The ×
+asks "Unlink {service}" first, as the client does, then unlinks with
+`DELETE` on the same path. A link Discord no longer
 trusts (`revoked`) says to link it again.
 
 **Authorized Apps.** Each app, the latest authorized first, shows its icon,
@@ -1283,7 +1285,8 @@ name and the day it was authorized, which Discord's client reads from the
 authorization's id. A search keeps those whose names hold it. The ⋯ opens
 it: its description, its terms and privacy links, and what it may do, in the
 words of Discord's authorization page (`oauth::scope_wants`), then
-Deauthorize, which sends `DELETE /oauth2/tokens/{id}`.
+Deauthorize, which asks to be sure as the client does, then sends
+`DELETE /oauth2/tokens/{id}`.
 
 ## Listening to Spotify
 
