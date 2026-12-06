@@ -14,7 +14,12 @@ fn main() -> io::Result<()> {
     Ok(())
 }
 
-// Nix packaging supplies the commit and its date because its sandbox has no Git.
+/// Hands src/build_info.rs the commit and its date, and whether this is a
+/// release build. Nix's sandbox has no Git, so nix/package.nix gives the
+/// first two in `YAPFAST_COMMIT` and `YAPFAST_COMMIT_DATE`; a build in a
+/// checkout asks Git for what they leave out. Without either, the build
+/// names no commit. Only a release's packaging sets `YAPFAST_RELEASE`: every
+/// other build, such as `cargo run`, is a development build.
 fn build_info() {
     for name in ["YAPFAST_COMMIT", "YAPFAST_COMMIT_DATE", "YAPFAST_RELEASE"] {
         println!("cargo:rerun-if-env-changed={name}");
@@ -42,6 +47,11 @@ fn build_info() {
     }
 }
 
+/// The commit this directory's own repository is at, and its date in UTC,
+/// as Nix's `lastModifiedDate` is, so a commit has one date wherever it is
+/// built. Edits to files aren't watched, so a build doesn't recompile the
+/// program for them: the commit named is the one the checkout is on, with or
+/// without changes on top.
 fn checkout_info() -> Option<(String, String)> {
     let paths = git(&[
         "rev-parse",
@@ -52,11 +62,14 @@ fn checkout_info() -> Option<(String, String)> {
         "logs/HEAD",
     ])?;
     let mut paths = paths.lines();
-    // A package unpacked inside another repository must not inherit its commit.
+    // Only this directory's own repository counts: source unpacked inside
+    // another one, as a package build may do, isn't at that one's commit.
+    // `--show-prefix` is empty at a repository's top, also in a worktree.
     if !paths.next()?.is_empty() {
         return None;
     }
-    // The HEAD log also changes when the current branch advances.
+    // A new commit or a checkout moves HEAD, and appends to its log, which
+    // also changes when HEAD stays on a branch that gains a commit.
     for path in paths.map(PathBuf::from).filter(|path| path.exists()) {
         println!("cargo:rerun-if-changed={}", path.display());
     }
@@ -70,6 +83,7 @@ fn checkout_info() -> Option<(String, String)> {
     Some((lines.next()?.to_owned(), lines.next()?.to_owned()))
 }
 
+/// What `git` prints for `arguments`, when it runs here and succeeds.
 fn git(arguments: &[&str]) -> Option<String> {
     let output = Command::new("git")
         .args(arguments)
@@ -97,6 +111,7 @@ fn windows_resources() -> io::Result<()> {
         env!("CARGO_PKG_VERSION_PATCH"),
         ",0"
     );
+    // Expand the package version here so the resource compiler needs no preprocessor.
     let source = include_str!("packaging/windows/yapfast.rc")
         .replace("@VERSION_NUMBERS@", version)
         .replace("@VERSION_STRING@", env!("CARGO_PKG_VERSION"));
@@ -143,6 +158,7 @@ fn windows_resources() -> io::Result<()> {
             "resource compiler could not compile yapfast.rc ({status})"
         )));
     }
+    // The MSVC linker takes compiled resources as an input.
     println!("cargo:rustc-link-arg-bins={}", resources.display());
     Ok(())
 }
