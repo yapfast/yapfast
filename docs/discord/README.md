@@ -195,7 +195,10 @@ The relay knows hCaptcha's five hosts (`js`, `newassets`, `api`, `imgs` and
 `accounts`), sends along only the headers that say what the browser wants, and
 gives the origin as hCaptcha's frames'. If Discord rejects the ticket with code 20042, Yapfast asks you to
 start again with a new QR code. [Joining by invite](servers.md#joining-by-invite)
-shows Discord's captchas the same way.
+shows Discord's captchas the same way. Other Discord API requests (such as
+friend requests, opening DMs, or sending messages) also open the challenge page
+in the browser through `Api::with_captcha`, show a notice until the challenge
+ends, and retry the request with the solution headers.
 
 Store the Discord token in the OS credential store, next to the Matrix session.
 The token gives full control of the account, so it never goes into Matrix, not
@@ -267,14 +270,10 @@ out" notice.
 In rough order. The browser covers these until then.
 
 - Renaming and recolouring server folders.
-- Discord's voice settings beyond those above, and push-to-talk's sounds,
-  key combinations as its key, and more than one key.
+- Discord's voice settings beyond those above.
 - Activities, and the rest of a server's settings.
 - [Mirroring into Matrix](#mirroring-into-matrix).
 - The blocked on the friends page, beside Online and All.
-- Animated custom emoji, which show their first frame.
-- Copying custom emoji: copied text has their private code points, not
-  `:name:`.
 - A custom status's end while Yapfast is closed, or set from a device whose
   clock is off: Yapfast trusts the time Discord gives.
 - Opening embed pictures from a card in the viewer with their neighbours.
