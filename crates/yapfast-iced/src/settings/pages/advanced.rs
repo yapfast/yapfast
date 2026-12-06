@@ -11,7 +11,7 @@ use super::{Pref, pref};
 use crate::settings::{Event, Page};
 use crate::{
     app::Message,
-    controls::{Kind, action, slider},
+    controls::{Kind, action},
     desktop::Autostart,
     form::{self, switch},
     pictures::Icon,
@@ -108,76 +108,11 @@ impl<'a> Page<'a> {
         form::page(parts)
     }
 
-    /// NETWORK: for places where Discord is blocked or slowed. Packets sent
-    /// before a call connects, as Discord Drover sends them, and a proxy
-    /// for Discord's connections; each says it's off Discord's own path.
+    /// The proxy for Discord’s connections.
     fn network_section(self) -> Element<'a, Message> {
-        use super::Net;
-        use yapfast_core::yapfast_discord::net::MOST_DELAY;
         let theme = self.cx.look.theme;
         let network = &self.cx.layout.network;
-        let net = |change: Net| pref(Pref::Network(change));
-        let mut parts = vec![
-            form::heading(theme, "NETWORK"),
-            form::note(
-                theme,
-                "For places where Discord or its calls are blocked. These change how Yapfast talks to Discord in ways Discord's own app doesn't, so leave them off unless you need them.",
-            ),
-            switch(
-                "Send packets before joining a call",
-                network.voice_prime,
-                Some(net(Net::Prime(!network.voice_prime))),
-            )
-            .description(
-                "Before a call connects, sends a few small packets to the voice server, then waits, as Discord Drover does. Some networks that block calls let them through then. Joining a call takes the wait longer.",
-            )
-            .view(self.cx.look),
-        ];
-        if network.voice_prime {
-            parts.push(
-                column![
-                    text("Packets, in hex, set apart by commas")
-                        .size(14)
-                        .color(theme.text),
-                    form::field(
-                        theme,
-                        "settings-network-packets",
-                        yapfast_core::yapfast_discord::net::DROVER_PACKETS,
-                        network.packets_text(),
-                    )
-                    .on_input(move |text| net(Net::Packets(text))),
-                    text("A packet of your own, in hex, sent first (optional)")
-                        .size(14)
-                        .color(theme.text),
-                    form::field(
-                        theme,
-                        "settings-network-extra",
-                        "Empty: none",
-                        &network.prime_extra,
-                    )
-                    .on_input(move |text| net(Net::Extra(text))),
-                ]
-                .spacing(8)
-                .into(),
-            );
-            let most = MOST_DELAY.as_millis() as u32;
-            parts.push(
-                slider(
-                    "Wait before connecting",
-                    network.delay_ms(),
-                    most,
-                    move |ms| net(Net::Delay(ms)),
-                )
-                .step(10)
-                // Milliseconds: no 100% to mark or snap to.
-                .mark(false)
-                .shown(format!("{} ms", network.delay_ms()))
-                .view(theme),
-            );
-            if let Err(error) = network.prime() {
-                parts.push(form::error(theme, error).into());
-            }
-        }
+        let mut parts = vec![form::heading(theme, "NETWORK")];
         parts.push(
             column![
                 text("Proxy").size(14).color(theme.text),
@@ -187,7 +122,7 @@ impl<'a> Page<'a> {
                     "socks5h://127.0.0.1:1080 or http://user:password@host:8080",
                     &network.proxy,
                 )
-                .on_input(move |text| net(Net::Proxy(text))),
+                .on_input(|text| pref(Pref::NetworkProxy(text))),
             ]
             .spacing(8)
             .into(),

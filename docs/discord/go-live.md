@@ -363,7 +363,9 @@ tile in the call, sends op 20 and starts a worker with a watch job, one for
 each stream. The worker
 connects as a viewer, offers AV1, H265, H264 and VP8 for decoding only (H265
 only where it's built with its assembly, on Windows and Linux x86-64), and asks for video with op 15. It
-learns the streamer's SSRCs and codec from op 12 and op 14, then puts RTP
+learns the streamer's SSRCs and codec from op 12 and op 14, taking the RTX
+SSRC from the entry in `streams` that matches the advertised video SSRC.
+It then puts RTP
 packets back in order (`rtp::Reorder`) and together into frames
 (`rtp::Assembler`: VP8 descriptors, H264 single units, STAP-A and FU-A, and
 H265 single units, aggregation and fragmentation units, as Annex B; AV1's

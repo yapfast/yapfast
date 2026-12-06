@@ -512,6 +512,7 @@ pub(crate) async fn call(
         Chosen::write(remembered, state);
         state.can_film = cfg!(any(target_os = "linux", windows));
         state.phase = Phase::Connected;
+        state.server_host = Some(voice_server_host(&server.endpoint).into());
         let link = call.stats();
         state.link = Some(Link::new({
             let (link, sending, receiving) = (link.clone(), sending.clone(), receiving.clone());
@@ -1098,7 +1099,9 @@ pub(crate) async fn call(
                             tracing::info!("Discord moved the call to another voice server");
                             match tokio::time::timeout(MOVE_TIMEOUT, call.move_to(&next, &channel)).await {
                                 Ok(Ok(())) => {
+                                    state.server_host = Some(voice_server_host(&next.endpoint).into());
                                     server = next;
+                                    snapshots.send_replace(state.clone());
                                 }
                                 Ok(Err(error)) => {
                                     tracing::warn!(error = format!("{error:#}"), "could not follow the call to its new voice server");
@@ -1387,3 +1390,18 @@ fn alone(snapshot: &yapfast_discord::service::Snapshot, channel: &str, me: &str)
 
 #[cfg(test)]
 mod tests;
+
+fn voice_server_host(endpoint: &str) -> &str {
+    let endpoint = endpoint
+        .strip_prefix("wss://")
+        .or_else(|| endpoint.strip_prefix("ws://"))
+        .unwrap_or(endpoint);
+    let authority = endpoint.split('/').next().unwrap_or(endpoint);
+    let host = authority
+        .rsplit_once(':')
+        .filter(|(_, port)| port.parse::<u16>().is_ok())
+        .map_or(authority, |(host, _)| host);
+    host.strip_suffix(".discord.media")
+        .or_else(|| host.strip_suffix(".discord.gg"))
+        .unwrap_or(host)
+}

@@ -7,7 +7,7 @@ use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
 };
-use yapfast_discord::net::{self, Prime, Proxy};
+use yapfast_discord::net::{self, Proxy};
 
 use super::*;
 
@@ -63,7 +63,6 @@ async fn counting_socks5() -> (String, Arc<AtomicUsize>) {
 async fn connects_through_a_proxy_and_primes_voice() {
     let (proxy, tunnels) = counting_socks5().await;
     net::set_proxy(Some(Proxy::parse(&proxy).unwrap()));
-    net::set_prime(Some(Prime::drover()));
     let Fixture {
         _fake,
         discord,
@@ -90,6 +89,5 @@ async fn connects_through_a_proxy_and_primes_voice() {
     let primes: Vec<String> =
         serde_json::from_str(&control(server, "GET", "/_control/voice-primes", "")).unwrap();
     assert_eq!(primes[..3], ["00", "01", "discovery"], "{primes:?}");
-    net::set_prime(None);
     net::set_proxy(None);
 }

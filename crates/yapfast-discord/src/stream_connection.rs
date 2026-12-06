@@ -939,16 +939,27 @@ struct Streamer {
 impl Streamer {
     fn learn(&mut self, op: u64, data: &Value) {
         match op {
-            // Video: the streamer's SSRCs.
+            // Video: the server puts the RTX SSRC in the matching stream.
             12 => {
                 let ssrc = |value: &Value| {
                     value
                         .as_u64()
+                        .and_then(|ssrc| u32::try_from(ssrc).ok())
                         .filter(|&ssrc| ssrc != 0)
-                        .map(|ssrc| ssrc as u32)
                 };
-                self.video = ssrc(&data["video_ssrc"]).or(self.video);
-                self.rtx = ssrc(&data["rtx_ssrc"]).or(self.rtx);
+                let Some(video) = ssrc(&data["video_ssrc"]) else {
+                    return;
+                };
+                let stream = data["streams"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|stream| ssrc(&stream["ssrc"]) == Some(video));
+                self.rtx = stream
+                    .and_then(|stream| ssrc(&stream["rtx_ssrc"]))
+                    .or_else(|| ssrc(&data["rtx_ssrc"]))
+                    .or_else(|| self.rtx.filter(|_| self.video == Some(video)));
+                self.video = Some(video);
             }
             // Session update: the codec may change.
             14 => {
@@ -1397,6 +1408,40 @@ mod tests {
             "retransmissions aren't frames"
         );
         assert_eq!(streamer.codec(&packet(30, 96)), None);
+    }
+
+    #[test]
+    fn routes_hevc_retransmissions_from_the_matching_stream() {
+        let mut streamer = Streamer::default();
+        streamer.learn(
+            12,
+            &json!({
+                "video_ssrc": 626714,
+                "streams": [
+                    {"ssrc": 626712, "rtx_ssrc": 626716},
+                    {"ssrc": 626714, "rtx_ssrc": 626715}
+                ]
+            }),
+        );
+        let packet = rtp::Packet {
+            payload_type: rtp::H265_RTX,
+            marker: true,
+            sequence: 90,
+            timestamp: 3000,
+            ssrc: 626715,
+            payload: &[0, 42, 0x26, 1, 9],
+            orientation: None,
+        };
+        assert_eq!(streamer.rtx, Some(packet.ssrc));
+        let repaired = rtp::Held::unwrap_rtx(&packet, streamer.video.unwrap()).unwrap();
+        assert_eq!(repaired.ssrc, 626714);
+        assert_eq!(repaired.sequence, 42);
+        assert_eq!(streamer.codec(&repaired.packet()), Some(Codec::H265));
+
+        streamer.learn(12, &json!({"video_ssrc": 626714}));
+        assert_eq!(streamer.rtx, Some(626715));
+        streamer.learn(12, &json!({"video_ssrc": 626720}));
+        assert_eq!(streamer.rtx, None);
     }
 
     #[test]

@@ -985,15 +985,11 @@ fn the_signal_opens_the_connections_details_with_their_tabs() {
     assert_eq!(app.call.details.tab, LinkTab::Connection);
 }
 
-/// A Discord DM call's region is in the call's details, not above the
-/// call: Automatic until someone in the call picks one, then its name,
-/// and its menu closes with the details.
+/// Connection details show the voice host. A Discord DM's region picker
+/// opens from the call options.
 #[test]
-fn a_dm_calls_region_shows_in_its_details() {
+fn a_dm_calls_region_is_available_from_call_options() {
     let (mut app, _folder, _) = in_call();
-    let _ = crate::call::update(&mut app, Event::Open(Popup::Link));
-    assert!(!shows(&app, "Region:"), "a server's channel has none here");
-    let _ = crate::call::update(&mut app, Event::Close);
     super::change(&mut app, |state| {
         let riley = state
             .rooms
@@ -1004,6 +1000,7 @@ fn a_dm_calls_region_shows_in_its_details() {
         riley.capabilities.dm_calls = true;
         assert!(riley.direct);
         state.voice.room = Some("riley".into());
+        state.voice.server_host = Some("c-otp01-cc88ee98".into());
         state.discord_online = true;
         state.call_regions = Some(Ok(vec![
             yapfast_core::chat::VoiceRegion {
@@ -1020,6 +1017,9 @@ fn a_dm_calls_region_shows_in_its_details() {
     let _ = app.sync();
     assert!(!shows(&app, "Region"), "nothing above the DM's call");
     let _ = crate::call::update(&mut app, Event::Open(Popup::Link));
+    assert!(shows(&app, "c-otp01-cc88ee98"));
+    assert!(!shows(&app, "Region:"));
+    let _ = crate::call::update(&mut app, Event::Open(Popup::DmOptions));
     assert!(shows(&app, "Region:"));
     assert!(shows(&app, "Automatic"));
     super::change(&mut app, |state| {
@@ -1035,7 +1035,7 @@ fn a_dm_calls_region_shows_in_its_details() {
     assert_eq!(app.call.region_picker.as_deref(), Some("riley"));
     assert!(shows(&app, "Tel Aviv"), "the menu lists Discord's regions");
     let _ = crate::call::update(&mut app, Event::Close);
-    assert_eq!(app.call.region_picker, None, "closes with the details");
+    assert_eq!(app.call.region_picker, None, "closes with call options");
     assert!(!shows(&app, "Region:"));
 }
 

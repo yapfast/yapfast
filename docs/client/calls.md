@@ -134,15 +134,16 @@ The call's views and what they do are in `call/`.
   (Yapfast's own list, not Discord's; see `docs/discord/voice.md`);
   while sharing its state with a stop; the soundboard, camera and Go Live
   buttons; an error with Dismiss.
+- More call options (…): in an active Discord DM or group DM call, toggle
+  the local camera tile and the tiles of participants without video. Both
+  are shown by default. Hiding those tiles only affects this window.
+  The menu opens Voice & Video settings and provides the call’s Region
+  picker, which displays Automatic until a region is chosen.
 - The connection's details (`call/details.rs`): once the call measures
-  its connection, its signal (the
-  dock's, and the header's in the call's conversation) shows the last ping
-  as its tooltip, and a click on it or the dock's status opens the details
-  under it, or above without room: Connection, a graph of the last five
-  minutes of pings with its top and middle marked, the average and last
-  ping, the packets lost and, in a Discord DM or group call, its Region:
-  the region someone chose, else Automatic, with a menu that changes it
-  for everyone in the call; Privacy, while the call is end-to-end
+  its connection, the dock's signal shows the last ping as its tooltip. A
+  click on the signal or the dock's status opens the details above the dock.
+  Connection shows a ping graph for the last five minutes, the average and
+  last ping, the Discord voice server’s name and packet loss. Privacy, while the call is end-to-end
   encrypted with someone else in it, the voice privacy code in groups of
   five with Copy; Stream, while this account's screen is live, its
   encoder, codec, what's captured, size, bitrate sent and aimed for,
