@@ -18,7 +18,7 @@ use crate::{
     desktop::Autostart,
     fonts::BOLD,
     form::switch,
-    layout::Animate,
+    layout::{Animate, AnimationKind},
 };
 
 mod about;
@@ -36,7 +36,12 @@ mod notifications;
 pub(super) mod sounds;
 
 /// The choices of Accessibility's animations, in the order they show.
-const ANIMATES: [Animate; 3] = [Animate::Focused, Animate::Always, Animate::Never];
+const ANIMATES: [Animate; 4] = [
+    Animate::Focused,
+    Animate::Always,
+    Animate::Never,
+    Animate::Hover,
+];
 
 /// A preference changed, by a switch, a choice or a slider (with whether
 /// the slider was let go, when it's kept).
@@ -50,6 +55,7 @@ pub enum Pref {
     TextPx(u8),
     KeepTextPx,
     Animate(usize),
+    AnimateKind(AnimationKind, bool),
     ReducedMotion(bool),
     ScrollSpeed(usize),
     SyncReducedMotion(bool),
@@ -219,7 +225,8 @@ impl Settings {
                 }
             }
             Pref::Animate(index) => {
-                let animate = ANIMATES[index.min(2)];
+                self.open = None;
+                let animate = ANIMATES[index.min(ANIMATES.len() - 1)];
                 prefs.animate = animate;
                 cx.keep("animate", animate);
                 // Chosen again: reduced motion no longer stills them.
@@ -227,6 +234,10 @@ impl Settings {
                     cx.layout.animate_stilled = false;
                     cx.keep("animate_stilled", false);
                 }
+            }
+            Pref::AnimateKind(kind, on) => {
+                let key = kind.set(prefs, on);
+                cx.keep(key, on);
             }
             Pref::ScrollSpeed(index) => {
                 if let Some(&speed) = crate::layout::SCROLL_SPEEDS.get(index) {

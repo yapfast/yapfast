@@ -187,6 +187,7 @@ const GROUPS: [(&str, &[Section]); 3] = [
 /// Which dropdown is open, at most one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Drop {
+    Animations,
     Microphone,
     Speaker,
     Camera,

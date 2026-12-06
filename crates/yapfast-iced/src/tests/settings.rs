@@ -2067,17 +2067,37 @@ fn accessibility_keeps_the_text_size_and_the_animations() {
         "REDUCED MOTION",
         "Enable Reduced Motion",
         "Sync with computer setting",
-        "PLAY GIFS, EMOJI AND STICKERS",
+        "ANIMATIONS",
     ] {
         assert!(shows(&app, words), "{words}");
     }
     open(&mut app, Section::Messages);
-    assert!(!shows(&app, "PLAY GIFS, EMOJI AND STICKERS"), "moved");
+    assert!(!shows(&app, "ANIMATIONS"), "moved");
     open(&mut app, Section::Accessibility);
+    interact(&mut app, |ui| {
+        ui.click("Never").expect("the animation dropdown");
+    });
     interact(&mut app, |ui| {
         ui.click("Always").expect("the animations");
     });
     assert_eq!(app.layout.prefs.animate, crate::layout::Animate::Always);
+    interact(&mut app, |ui| {
+        ui.click("Always").expect("the animation dropdown");
+    });
+    interact(&mut app, |ui| {
+        ui.click("On hover").expect("hover playback");
+    });
+    assert_eq!(app.layout.animate(), crate::layout::Animate::Hover);
+    assert_eq!(stored(&folder)["animate"], "hover");
+    let _ = app.update(crate::settings::pref_message(
+        crate::settings::Pref::AnimateKind(crate::layout::AnimationKind::Sticker, false),
+    ));
+    let prefs = &app.layout.prefs;
+    assert!(!crate::layout::AnimationKind::Sticker.enabled(prefs));
+    assert!(crate::layout::AnimationKind::Gif.enabled(prefs));
+    assert!(crate::layout::AnimationKind::Emoji.enabled(prefs));
+    assert!(crate::layout::AnimationKind::Other.enabled(prefs));
+    assert_eq!(stored(&folder)["animate_stickers"], false);
     // A size between two marks goes to the nearest, and is kept as the
     // slider's let go.
     let _ = app.update(crate::settings::pref_message(
@@ -2100,12 +2120,16 @@ fn accessibility_keeps_scroll_speed() {
     let (mut app, folder) = preview();
     assert_eq!(app.layout.prefs.scroll_speed(), 100);
     open(&mut app, Section::Accessibility);
-    interact(&mut app, |ui| {
-        ui.click("300%").expect("the scroll speed preset");
-    });
-    assert_eq!(app.layout.prefs.scroll_speed(), 300);
-    assert_eq!(stored(&folder)["scroll_speed"], 300);
-    assert_eq!(start(&folder, true).layout.prefs.scroll_speed(), 300);
+    for (label, speed) in [("25%", 25), ("250%", 250), ("300%", 300)] {
+        interact(&mut app, |ui| {
+            let mark = super::last(ui, label);
+            ui.point_at(iced::Point::new(mark.x, mark.y - 24.0));
+            let _ = ui.simulate(iced_test::simulator::click());
+        });
+        assert_eq!(app.layout.prefs.scroll_speed(), speed);
+        assert_eq!(stored(&folder)["scroll_speed"], speed);
+        assert_eq!(start(&folder, true).layout.prefs.scroll_speed(), speed);
+    }
 }
 
 /// Enable Reduced Motion stills GIFs, emoji and stickers as Discord's
@@ -2131,6 +2155,9 @@ fn reduced_motion_stills_animations_and_can_follow_the_desktop() {
     ));
     assert_eq!(stored(&folder)["reduce_motion"], true);
     // Chosen again, they play with reduced motion on.
+    interact(&mut app, |ui| {
+        ui.click("Never").expect("the animation dropdown");
+    });
     interact(&mut app, |ui| {
         ui.click("Always").expect("the animations");
     });
