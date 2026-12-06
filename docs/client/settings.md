@@ -213,10 +213,11 @@ recording. Each change is kept at once in
   (`blocked_games`), which detection takes at once,
   and a menu of the games detected now to choose one from
   (`Request::DetectedGamesMenu`, `MenuAct::BlockGame`).
-- Game Overlay (`pages/overlay.rs`), on Windows: whether the people in a
-  call show over a game, its corner, avatar size, Display Names and
-  Display Users, as Discord's page; a note says it needs Game Activity's
-  sharing on while that's off. What it shows is in
+- Game Overlay (`pages/overlay.rs`), on Windows: opt-in switch (off by
+  default), corner, avatar size, background opacity slider (`30%`–`100%`),
+  Display Names, Display Users, and a note pointing to Settings → Keybinds for
+  `Toggle Game Overlay` and `Toggle Overlay Lock`; a note says it needs Game
+  Activity's sharing on while that's off. What it shows is in
   [Calls](calls.md).
 - About: the build with Copy version, the update switches, the releases
   (Updates in [the window](window.md#the-window-and-the-desktop)), and

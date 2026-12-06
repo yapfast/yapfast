@@ -329,12 +329,13 @@ pub struct Prefs {
     /// Programs and games never shown as the game played, while each is
     /// on: an executable or the name shown after Playing.
     pub blocked_games: Vec<BlockedGame>,
-    /// Game Overlay, on Windows: shown over a game during a call (on until
-    /// turned off), its corner, its avatars' size, and when it shows names
-    /// and people.
+    /// Game Overlay, on Windows: shown over a game during a call (off until
+    /// turned on), its corner, its avatars' size, its opacity (30..=100%), and
+    /// when it shows names and people.
     pub overlay: Option<bool>,
     pub overlay_corner: OverlayCorner,
     pub overlay_small: bool,
+    pub overlay_opacity: Option<u8>,
     pub overlay_names: OverlayShow,
     pub overlay_users: OverlayShow,
     /// About: looking for releases, nightlies among them, the release
@@ -477,7 +478,24 @@ fn font_smoothing_reads_existing_layouts() {
     }
 }
 
+/// Game Overlay opacity bounds and default (in percent).
+pub const OVERLAY_OPACITY_MIN: u8 = 30;
+pub const OVERLAY_OPACITY_MAX: u8 = 100;
+pub const DEFAULT_OVERLAY_OPACITY: u8 = 85;
+
 impl Prefs {
+    /// Whether Game Overlay is enabled: opt-in (off by default).
+    pub fn overlay_enabled(&self) -> bool {
+        self.overlay.unwrap_or(false)
+    }
+
+    /// Game Overlay background opacity, in percent (`30..=100`).
+    pub fn overlay_opacity(&self) -> u8 {
+        self.overlay_opacity
+            .unwrap_or(DEFAULT_OVERLAY_OPACITY)
+            .clamp(OVERLAY_OPACITY_MIN, OVERLAY_OPACITY_MAX)
+    }
+
     pub fn font_smoothing(&self) -> FontSmoothing {
         self.font_smoothing.unwrap_or(match self.font_antialiasing {
             Some(false) => FontSmoothing::None,

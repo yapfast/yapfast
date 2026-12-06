@@ -74,28 +74,34 @@ The call's views and what they do are in `call/`.
   call. With every tile out the stage says All Participants Are Popped
   Out. A pop-out's frames are made at its size.
 - Game Overlay, on Windows, as Discord's voice widget over a game
-  (`call/overlay.rs`): while in a call, playing a game (as Game Activity
-  detects it) with Yapfast's window not in front, the people in the call
-  show in a corner of the screen, each by their avatar, ringed green while
-  they speak, then their name with a red muted or deafened mark on a dark
-  chip. It doesn't touch the game: it's a window of its own, 320 by 480,
-  see-through (its theme, `overlay::theme`, gives it a clear ground), kept
-  over every other window, which the pointer passes through and which
-  never takes the focus and isn't in the taskbar or Alt+Tab
-  (`Desktop::float_overlay`: `WS_EX_NOACTIVATE`, `WS_EX_TOOLWINDOW`,
-  `WS_EX_LAYERED` and `WS_EX_TRANSPARENT` with its layer set opaque, which
-  winit's own passthrough doesn't set, so nothing drawn would show; shown
-  with `SW_SHOWNOACTIVATE`). So it shows over games in a window or
-  borderless, not in exclusive full screen, where Discord draws into the
-  game itself. It's made hidden as the call starts, put in its corner of
-  the screen it opened on once that screen's size is known, then shown,
-  and it closes with the call or when the setting goes off; while there's
-  no game, or Yapfast is in front, it draws nothing. Settings → Game
-  Overlay has Discord's choices: the switch (on until turned off), the
-  corner (top left first), Large or Small avatars (32 or 24 px), Display
-  Names (Always, Only while speaking, Never) and Display Users (Always,
-  Only while speaking), kept in `layout.json` (`overlay`,
-  `overlay_corner`, `overlay_small`, `overlay_names`, `overlay_users`).
+  (`call/overlay.rs`): opt-in (disabled by default); when turned on, while in
+  a call and playing a game (as Game Activity detects it) with Yapfast's window
+  not in front, the people in the call show in a corner of the screen, each by
+  their avatar, ringed green while they speak, then their name with a red muted
+  or deafened mark on a dark chip. It never injects into games so it stays
+  anti-cheat safe: it's a window of its own, 320 by 480, see-through (its
+  theme, `overlay::theme`, gives it a clear ground), kept over every other
+  window, out of the taskbar and Alt+Tab (`Desktop::float_overlay`:
+  `WS_EX_TOOLWINDOW`, `WS_EX_LAYERED` with its layer set opaque, and in
+  click-through HUD mode `WS_EX_NOACTIVATE` and `WS_EX_TRANSPARENT` shown with
+  `SW_SHOWNOACTIVATE`). So it shows over games in a window or borderless
+  fullscreen, not in exclusive fullscreen, where hooks into the game would be
+  required. Two global keybinds in Settings → Keybinds control it while
+  playing: `Toggle Game Overlay` hides or restores the HUD, and
+  `Toggle Overlay Lock` switches between click-through mode and an interactive
+  panel (clearing `WS_EX_NOACTIVATE` and `WS_EX_TRANSPARENT` and focusing the
+  overlay) with call controls (mute, deafen, disconnect) and quick chat for the
+  currently selected channel without Alt+Tabbing; Escape, the Lock button, or
+  focusing Yapfast's main window locks it again and frees its draft. It's made
+  hidden when a call starts or when unlocked interactively, placed in its
+  corner once the monitor's size is known, and closed when neither in a call
+  nor interactive (or when turned off). Settings → Game Overlay has the switch
+  (off until turned on), corner (top left first), Large or Small avatars (32 or
+  24 px), Background opacity (`30%`–`100%`, default `85%`, applied to HUD chips
+  and the themed interactive panel), Display Names (Always, Only while
+  speaking, Never) and Display Users (Always, Only while speaking), kept in
+  `layout.json` (`overlay`, `overlay_corner`, `overlay_small`,
+  `overlay_opacity`, `overlay_names`, `overlay_users`).
 - Participants whose speaking permission Discord denies show a red blocked
   microphone. The local microphone control shows the restriction in both
   the account panel and the call stage.

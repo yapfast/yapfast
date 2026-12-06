@@ -66,11 +66,14 @@ pub enum Pref {
     Notifications(bool),
     NotificationText(bool),
     FlashTaskbar(bool),
-    /// Game Overlay: on, its corner, small avatars, when names and people
-    /// show (indices into their choices).
+    /// Game Overlay: on, its corner, small avatars, opacity (as dragged and
+    /// kept on release), when names and people show (indices into their
+    /// choices).
     Overlay(bool),
     OverlayCorner(usize),
     OverlaySmall(bool),
+    OverlayOpacity(u8),
+    KeepOverlayOpacity,
     OverlayNames(usize),
     OverlayUsers(usize),
     SoundSet(usize),
@@ -297,6 +300,16 @@ impl Settings {
             Pref::OverlaySmall(on) => {
                 prefs.overlay_small = on;
                 cx.keep("overlay_small", on);
+            }
+            Pref::OverlayOpacity(opacity) => {
+                prefs.overlay_opacity = Some(opacity.clamp(
+                    crate::layout::OVERLAY_OPACITY_MIN,
+                    crate::layout::OVERLAY_OPACITY_MAX,
+                ));
+            }
+            Pref::KeepOverlayOpacity => {
+                let opacity = prefs.overlay_opacity();
+                cx.keep("overlay_opacity", opacity);
             }
             Pref::OverlayNames(index) => {
                 let show = crate::layout::OverlayShow::ALL[index.min(2)];

@@ -1,21 +1,30 @@
-//! Game Overlay: its window made with the call and gone with it or when
-//! turned off, the people it shows only over a game with Yapfast in the
-//! background, Display Names and Display Users, and its corners.
+//! Game Overlay: opt-in by default, its window made with the call or
+//! interactive unlock and gone when unused or turned off, global keybinds
+//! (Toggle Game Overlay / Toggle Overlay Lock), opacity clamping, Display Names
+//! and Display Users, interactive quick chat without touching the main
+//! composer, and its corners.
 
-use iced::{Point, Settings, Size};
+use iced::{Point, Settings, Size, keyboard};
 use iced_test::Simulator;
-use yapfast_core::{application::Action, chat::Playing, voice};
+use yapfast_core::{application::Action, chat::Playing, keybinds::Action as KeybindAction, voice};
 
 use super::{change, preview};
 use crate::{
-    app::App,
-    call::overlay::{self, SIZE},
-    layout::{OverlayCorner, OverlayShow},
+    app::{App, Message},
+    call::{
+        Event as CallEvent,
+        overlay::{self, SIZE},
+    },
+    layout::{
+        DEFAULT_OVERLAY_OPACITY, OVERLAY_OPACITY_MAX, OVERLAY_OPACITY_MIN, OverlayCorner,
+        OverlayShow,
+    },
 };
 
-/// In the preview's call in Lounge.
+/// In the preview's call in Lounge, with Game Overlay opted in.
 fn in_call() -> (App, tempfile::TempDir) {
     let (mut app, folder) = preview();
+    app.layout.prefs.overlay = Some(true);
     app.client.dispatch(Action::SelectRoom("lounge".into()));
     let _ = app.sync();
     assert!(app.client.state().voice.active(), "the preview joins");
@@ -46,6 +55,25 @@ fn names(app: &App) -> Vec<String> {
         .iter()
         .map(|person| person.user.clone())
         .collect()
+}
+
+#[test]
+fn the_overlay_is_disabled_by_default() {
+    let (mut app, _folder) = preview();
+    assert!(!app.layout.prefs.overlay_enabled());
+    app.client.dispatch(Action::SelectRoom("lounge".into()));
+    let _ = app.sync();
+    assert!(app.client.state().voice.active());
+    assert!(!overlay::wanted(&app));
+    assert!(app.call.overlay.is_none());
+    // Keybinds do nothing while Game Overlay is turned off.
+    let _ = crate::keybinds::keybinds_told(
+        &mut app,
+        0,
+        crate::keybinds::Told::Toggled(KeybindAction::ToggleOverlayLock),
+    );
+    assert!(!app.call.overlay_interactive);
+    assert!(app.call.overlay.is_none());
 }
 
 #[test]
@@ -86,6 +114,104 @@ fn the_overlay_shows_the_call_only_over_a_game_with_yapfast_behind() {
     app.shell.focused = true;
     assert!(!overlay::showing(&app));
     assert!(!reads(&app, &first));
+}
+
+#[test]
+fn toggle_overlay_keybind_hides_and_restores_hud() {
+    let (mut app, _folder) = in_call();
+    playing(&mut app);
+    assert!(overlay::showing(&app));
+    let _ = crate::keybinds::keybinds_told(
+        &mut app,
+        0,
+        crate::keybinds::Told::Toggled(KeybindAction::ToggleOverlay),
+    );
+    assert!(app.call.overlay_hidden);
+    assert!(!overlay::showing(&app));
+    let _ = crate::keybinds::keybinds_told(
+        &mut app,
+        0,
+        crate::keybinds::Told::Toggled(KeybindAction::ToggleOverlay),
+    );
+    assert!(!app.call.overlay_hidden);
+    assert!(overlay::showing(&app));
+}
+
+#[test]
+fn interactive_overlay_sends_messages_and_locks_cleanly() {
+    let (mut app, _folder) = preview();
+    app.layout.prefs.overlay = Some(true);
+    app.shell.focused = false;
+    let room = app
+        .client
+        .state()
+        .rooms
+        .iter()
+        .find(|room| !room.voice && !room.read_only)
+        .expect("a writable text channel in preview")
+        .id
+        .clone();
+    app.client.dispatch(Action::SelectRoom(room.clone()));
+    app.client
+        .dispatch(Action::SetDraft("kept main draft".into()));
+    let _ = app.sync();
+    // Not in a call: no overlay window until unlocked interactively.
+    assert!(!app.client.state().voice.active());
+    assert!(app.call.overlay.is_none());
+
+    // Unlock via ToggleOverlayLock keybind: window opens and shows quick chat.
+    let _ = crate::keybinds::keybinds_told(
+        &mut app,
+        0,
+        crate::keybinds::Told::Toggled(KeybindAction::ToggleOverlayLock),
+    );
+    assert!(app.call.overlay_interactive);
+    assert!(overlay::showing(&app));
+    assert!(app.call.overlay.is_some());
+
+    // Type and send from the overlay quick chat without clobbering the main draft.
+    let _ = app.update(Message::Call(CallEvent::OverlayDraft("gg wp".into())));
+    let _ = app.update(Message::Call(CallEvent::OverlaySend));
+    assert!(app.call.overlay_draft.is_empty());
+    assert!(
+        app.client
+            .state()
+            .messages
+            .iter()
+            .any(|msg| msg.body == "gg wp"),
+        "overlay quick chat sent message to selected channel"
+    );
+    assert_eq!(
+        app.client.state().draft_in(&room),
+        "kept main draft",
+        "main composer draft stays untouched"
+    );
+    assert!(reads(&app, "gg wp"));
+
+    // Escape locks interactive mode, clears any draft, and closes the window
+    // since we aren't in a call.
+    let _ = app.update(Message::Call(CallEvent::OverlayDraft("unsent".into())));
+    let _ = app.update(Message::Key(
+        keyboard::Key::Named(keyboard::key::Named::Escape),
+        keyboard::Modifiers::empty(),
+    ));
+    assert!(!app.call.overlay_interactive);
+    assert!(app.call.overlay_draft.is_empty());
+    assert!(app.call.overlay.is_none());
+}
+
+#[test]
+fn overlay_opacity_defaults_and_clamps() {
+    let (mut app, _folder) = preview();
+    assert_eq!(app.layout.prefs.overlay_opacity(), DEFAULT_OVERLAY_OPACITY);
+    assert!((overlay::opacity_alpha(&app) - 0.85).abs() < 0.001);
+
+    app.layout.prefs.overlay_opacity = Some(5);
+    assert_eq!(app.layout.prefs.overlay_opacity(), OVERLAY_OPACITY_MIN);
+
+    app.layout.prefs.overlay_opacity = Some(250);
+    assert_eq!(app.layout.prefs.overlay_opacity(), OVERLAY_OPACITY_MAX);
+    assert!((overlay::opacity_alpha(&app) - 1.0).abs() < 0.001);
 }
 
 #[test]

@@ -246,9 +246,9 @@ impl yapfast_iced::Desktop for Shell {
     }
 
     #[cfg(windows)]
-    fn float_overlay(&self, window: &dyn yapfast_iced::Window) {
+    fn float_overlay(&self, window: &dyn yapfast_iced::Window, interactive: bool) {
         if let Some(hwnd) = win32(window) {
-            float_overlay(hwnd);
+            float_overlay(hwnd, interactive);
         }
     }
 
@@ -423,40 +423,43 @@ impl yapfast_iced::Desktop for Shell {
     }
 }
 
-/// Game Overlay's window: never activated (its showing leaves the game in
-/// front), a tool window (out of the taskbar and Alt+Tab), the pointer
-/// passing through it (layered and transparent to it, with its layer
-/// fully opaque: winit's own passthrough sets no layer, and nothing it
-/// draws then shows), topmost, and shown without taking the focus. winit
-/// made it hidden.
+/// Game Overlay's window: a topmost tool window (out of the taskbar and
+/// Alt+Tab) using `WS_EX_LAYERED` with an opaque layer so transparent iced
+/// rendering stays visible. When `interactive` is false, adds
+/// `WS_EX_NOACTIVATE | WS_EX_TRANSPARENT` and shows with `SW_SHOWNOACTIVATE`
+/// so pointer and focus stay with the game; when `interactive` is true, clears
+/// them and focuses the overlay so the user can interact without Alt+Tabbing.
 #[cfg(windows)]
-fn float_overlay(hwnd: windows_sys::Win32::Foundation::HWND) {
+fn float_overlay(hwnd: windows_sys::Win32::Foundation::HWND, interactive: bool) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GWL_EXSTYLE, GetWindowLongPtrW, HWND_TOPMOST, LWA_ALPHA, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
-        SWP_NOMOVE, SWP_NOSIZE, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos,
-        ShowWindow, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+        GWL_EXSTYLE, GetWindowLongPtrW, HWND_TOPMOST, LWA_ALPHA, SW_SHOW, SW_SHOWNOACTIVATE,
+        SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow,
+        SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, WS_EX_LAYERED,
+        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
     };
     // SAFETY: `hwnd` is a live window of this thread's, as winit hands it.
     unsafe {
+        let base = (WS_EX_TOOLWINDOW | WS_EX_LAYERED) as isize;
+        let passthrough = (WS_EX_NOACTIVATE | WS_EX_TRANSPARENT) as isize;
         let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        SetWindowLongPtrW(
-            hwnd,
-            GWL_EXSTYLE,
-            style
-                | (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT)
-                    as isize,
-        );
+        let next = if interactive {
+            (style | base) & !passthrough
+        } else {
+            style | base | passthrough
+        };
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next);
         SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
-        SetWindowPos(
-            hwnd,
-            HWND_TOPMOST,
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-        );
-        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        let mut flags = SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED;
+        if !interactive {
+            flags |= SWP_NOACTIVATE;
+        }
+        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, flags);
+        if interactive {
+            ShowWindow(hwnd, SW_SHOW);
+            SetForegroundWindow(hwnd);
+        } else {
+            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        }
     }
 }
 

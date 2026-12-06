@@ -8,21 +8,21 @@ use super::{Pref, pref};
 use crate::settings::Page;
 use crate::{
     app::Message,
-    controls::choices,
+    controls::{choices, slider},
     form::{self, switch},
-    layout::{OverlayCorner, OverlayShow},
+    layout::{OVERLAY_OPACITY_MAX, OVERLAY_OPACITY_MIN, OverlayCorner, OverlayShow},
 };
 
 impl<'a> Page<'a> {
     pub(in crate::settings) fn overlay_page(self) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
         let prefs = &self.cx.layout.prefs;
-        let on = prefs.overlay.unwrap_or(true);
+        let on = prefs.overlay_enabled();
         let mut parts = vec![
             form::title(theme, "Game Overlay"),
             switch("Enable in-game overlay", on, Some(pref(Pref::Overlay(!on))))
                 .description(
-                    "While you're in a call and playing a game, the people in the call show in a corner of the screen, ringed while they speak. It shows over games in a window or borderless window, not in exclusive full screen.",
+                    "Disabled by default. Shows a lightweight, click-through voice HUD over games in a window or borderless fullscreen (never injects into games, so it stays anti-cheat safe; exclusive fullscreen is not supported). Use a keybind to toggle visibility or unlock interactive chat and call controls without Alt+Tabbing.",
                 )
                 .view(self.cx.look),
         ];
@@ -44,6 +44,30 @@ impl<'a> Page<'a> {
             .position(|show| *show == prefs.overlay_names)
             .unwrap_or(0);
         let users = usize::from(prefs.overlay_users != OverlayShow::Always);
+        let opacity = prefs.overlay_opacity();
+        let opacity_slider = slider(
+            "Background opacity",
+            u32::from(opacity - OVERLAY_OPACITY_MIN),
+            u32::from(OVERLAY_OPACITY_MAX - OVERLAY_OPACITY_MIN),
+            |value| {
+                pref(Pref::OverlayOpacity(
+                    OVERLAY_OPACITY_MIN.saturating_add(value as u8),
+                ))
+            },
+        )
+        .step(5)
+        .marks(vec![
+            (0, "30%".into()),
+            (20, "50%".into()),
+            (45, "75%".into()),
+            (
+                u32::from(OVERLAY_OPACITY_MAX - OVERLAY_OPACITY_MIN),
+                "100%".into(),
+            ),
+        ])
+        .shown(format!("{opacity}%"))
+        .on_release(pref(Pref::KeepOverlayOpacity))
+        .view(theme);
         parts.extend([
             form::rule(theme),
             form::group([
@@ -65,6 +89,14 @@ impl<'a> Page<'a> {
                 ),
             ]),
             form::group([
+                form::heading(theme, "OPACITY"),
+                opacity_slider,
+                form::note(
+                    theme,
+                    "Adjusts the opacity of the overlay chips and interactive panel. Appearance follows your active Yapfast theme.",
+                ),
+            ]),
+            form::group([
                 form::heading(theme, "DISPLAY NAMES"),
                 choices(
                     theme,
@@ -78,6 +110,14 @@ impl<'a> Page<'a> {
                 choices(theme, &["Always", "Only while speaking"], users, |index| {
                     pref(Pref::OverlayUsers(index))
                 }),
+            ]),
+            form::rule(theme),
+            form::group([
+                form::heading(theme, "KEYBINDS"),
+                form::note(
+                    theme,
+                    "Configure global shortcuts for Toggle Game Overlay (show/hide HUD) and Toggle Overlay Lock (interact with chat and voice controls) in Settings → Keybinds.",
+                ),
             ]),
         ]);
         form::page(parts)

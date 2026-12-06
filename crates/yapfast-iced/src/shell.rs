@@ -222,11 +222,20 @@ impl App {
             Event::CloseRequested(id) if crate::call::popout::find(self, id).is_some() => {
                 crate::call::popout::close(self, id)
             }
+            Event::CloseRequested(id) if crate::call::overlay::find(self, id) => {
+                crate::call::overlay::set_interactive(self, false)
+            }
             Event::CloseRequested(_) => Task::none(),
             Event::Focused(id, focused) if self.shell.window == Some(id) => {
                 self.focus_changed(focused);
                 crate::call::stage::place_videos(self);
                 if focused {
+                    // Focusing the main window locks the interactive overlay.
+                    let overlay = if self.call.overlay_interactive {
+                        crate::call::overlay::set_interactive(self, false)
+                    } else {
+                        Task::none()
+                    };
                     // The desktop's reduced motion may have changed while
                     // Yapfast was in the background.
                     let motion = if self.layout.sync_reduced_motion {
@@ -234,7 +243,11 @@ impl App {
                     } else {
                         Task::none()
                     };
-                    return Task::batch([window::request_user_attention(id, None), motion]);
+                    return Task::batch([
+                        window::request_user_attention(id, None),
+                        motion,
+                        overlay,
+                    ]);
                 }
                 // Alt may be let go elsewhere.
                 self.modifiers = iced::keyboard::Modifiers::default();
