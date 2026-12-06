@@ -66,7 +66,7 @@ body:
     attributes:
       label: Checklist
       options:
-        - label: I have searched existing issues and discussions to verify this has not been reported before.
+        - label: I have searched existing issues to verify this has not been reported before.
           required: true
         - label: I have verified that no private Discord tokens, credentials, or sensitive personal data are included.
           required: true
