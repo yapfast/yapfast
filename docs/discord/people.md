@@ -1375,7 +1375,8 @@ later with the ETag, so an unchanged list costs a 304; a failed download keeps
 the old list and tries again an hour later. Memory holds only a hash of each
 executable's file name. A process whose name has one has the file read again
 for that name's rules, once per scan for all such processes, and the rules are
-kept for the next scans.
+kept for the next scans. On Windows, lookups use a temporary disk copy so the
+shared cache can be replaced while game detection is running.
 
 Discord's list names many games only by their Windows executable. Steam's
 `libraryfolders.vdf` and `appmanifest_*.acf` fill in: a process under a
