@@ -426,3 +426,24 @@ fn the_tabs_move_between_the_main_profile_and_the_servers_to_choose_from() {
     assert!(shows(&app, "Choose a server"));
     assert!(!shows(&app, "PREVIEW"));
 }
+
+#[test]
+fn escape_on_profiles_closes_a_theme_colours_pad_before_settings() {
+    use crate::profile::editor::Pop;
+    let mut app = open_server_page();
+    // The main profile's, with Nitro, which its theme takes.
+    change(&mut app, |state| {
+        let core = state.profile_editor.as_mut().expect("open");
+        core.server = None;
+        core.server_name.clear();
+        core.premium = 2;
+    });
+    let _ = app.settle();
+    let _ = app.update(edit(EditorEvent::Pop(Some(Pop::Top))));
+    assert!(shows(&app, "#rrggbb"), "the pad is open");
+    escape(&mut app);
+    assert!(!shows(&app, "#rrggbb"), "Escape closes the pad");
+    assert!(app.win.settings.get().is_some(), "and leaves Settings open");
+    escape(&mut app);
+    assert!(app.win.settings.get().is_none(), "then closes Settings");
+}

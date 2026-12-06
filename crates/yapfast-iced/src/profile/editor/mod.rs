@@ -507,14 +507,22 @@ impl Editor {
         if crate::profile::name_style::escape(self) {
             return Task::none();
         }
-        let editor = self;
-        if editor.editing.is_some() || editor.colour_open || editor.pop.is_some() {
-            editor.editing = None;
-            editor.colour_open = false;
-            editor.pop = None;
-            return operation::focus(crate::app::NOBODY);
+        if let Some(closed) = self.close_open() {
+            return closed;
         }
-        editor.update(Event::Close, cx)
+        self.update(Event::Close, cx)
+    }
+
+    /// Closes what's being edited or open in it, a theme colour's pad on
+    /// Settings' page among them, if anything is.
+    pub(crate) fn close_open(&mut self) -> Option<Task<Message>> {
+        if self.editing.is_none() && !self.colour_open && self.pop.is_none() {
+            return None;
+        }
+        self.editing = None;
+        self.colour_open = false;
+        self.pop = None;
+        Some(operation::focus(crate::app::NOBODY))
     }
 }
 

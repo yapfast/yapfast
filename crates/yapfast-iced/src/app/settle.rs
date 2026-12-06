@@ -124,6 +124,14 @@ impl App {
     }
 
     pub fn settings_escape(&mut self) -> Task<Message> {
+        // A theme colour's pad open on Profiles' form closes first, as on
+        // the card's editor.
+        if let Some(editor) = self.profiles.editor.get_mut()
+            && editor.page
+            && let Some(closed) = editor.close_open()
+        {
+            return Task::batch([closed, self.settle()]);
+        }
         let mut cx = cx!(self);
         let task = match self.win.settings.get_mut() {
             Some(settings) => settings.escape(&mut cx),
