@@ -127,6 +127,7 @@ unsafe extern "C" {
         keyframe: c_int,
         is_key: *mut c_int,
     ) -> c_long;
+    fn yapfast_hwenc_error(code: c_int, report: *mut std::ffi::c_char, size: usize);
     fn yapfast_hwenc_drain(encoder: *mut Raw, out: *mut c_uchar, capacity: usize) -> c_long;
     fn yapfast_hwenc_set_bitrate(encoder: *mut Raw, kbps: c_uint) -> c_int;
     fn yapfast_hwenc_free(encoder: *mut Raw);
@@ -394,6 +395,16 @@ impl Encoder {
             )
         };
         match written {
+            #[cfg(hwenc)]
+            ..0 if self.hardware() => {
+                let mut report = [0; 256];
+                // SAFETY: the buffer is writable, and the native encoder's
+                // error belongs to the encode call above on this thread.
+                unsafe { yapfast_hwenc_error(written as c_int, report.as_mut_ptr(), report.len()) };
+                // SAFETY: the native formatter always NUL-terminates this buffer.
+                let detail = unsafe { std::ffi::CStr::from_ptr(report.as_ptr()) }.to_string_lossy();
+                bail!("{:?} encoding failed ({written}): {detail}", self.codec);
+            }
             ..0 => bail!("{:?} encoding failed ({written})", self.codec),
             0 => Ok(None),
             _ => Ok(Some((written as usize, is_key != 0))),
