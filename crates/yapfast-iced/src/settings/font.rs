@@ -9,6 +9,8 @@ use iced::{
     widget::{column, row, text},
 };
 
+use yapfast_core::i18n::tr;
+
 use super::{Event, Page, Settings};
 use crate::{
     app::Message,
@@ -99,8 +101,8 @@ fn choose_files() -> Task<Message> {
     Task::perform(
         async {
             rfd::AsyncFileDialog::new()
-                .set_title("Choose font files")
-                .add_filter("Fonts", &["ttf", "otf", "ttc", "woff"])
+                .set_title(tr("Choose font files"))
+                .add_filter(tr("Fonts"), &["ttf", "otf", "ttc", "woff"])
                 .pick_files()
                 .await
                 .map(|files| {
@@ -145,7 +147,9 @@ impl<'a> Page<'a> {
             form::heading(theme, "FONT"),
             form::note(
                 theme,
-                "Draw all of Yapfast in your own font. Choose its TTF, OTF, TTC or WOFF files, every weight and italic you have; WOFF2 isn't supported. Code and emoji keep their fonts.",
+                tr(
+                    "Draw all of Yapfast in your own font. Choose its TTF, OTF, TTC or WOFF files, every weight and italic you have; WOFF2 isn't supported. Code and emoji keep their fonts.",
+                ),
             ),
         ];
         let any = !entries.is_empty();
@@ -161,7 +165,7 @@ impl<'a> Page<'a> {
                             .wrapping(text::Wrapping::None),
                         action(
                             theme,
-                            "Remove",
+                            tr("Remove"),
                             Kind::Plain,
                             Some(font_message(FontEvent::Remove(index)))
                         )
@@ -185,7 +189,7 @@ impl<'a> Page<'a> {
         let mut buttons = vec![
             action(
                 theme,
-                "Choose font files",
+                tr("Choose font files"),
                 Kind::Plain,
                 Some(font_message(FontEvent::Choose)),
             )
@@ -200,7 +204,7 @@ impl<'a> Page<'a> {
             buttons.push(
                 action(
                     theme,
-                    "Reset to default",
+                    tr("Reset to default"),
                     Kind::Plain,
                     Some(font_message(FontEvent::Reset)),
                 )
@@ -216,10 +220,10 @@ impl<'a> Page<'a> {
             FontSmoothing::Grayscale,
             FontSmoothing::Subpixel,
         ];
-        parts.push(form::heading(theme, "FONT SMOOTHING"));
+        parts.push(form::heading(theme, tr("FONT SMOOTHING")));
         parts.push(choices(
             theme,
-            &["None", "Grayscale", "Subpixel"],
+            &[tr("None"), tr("Grayscale"), tr("Subpixel")],
             smoothing as usize,
             |index| font_message(FontEvent::Smoothing(SMOOTHINGS[index])),
         ));
@@ -230,12 +234,14 @@ impl<'a> Page<'a> {
         {
             let ink = crate::theme::rgb(theme.text);
             parts.push(form::beside(
-                text("Font smoothing changes when Yapfast restarts. Restarting leaves any call.")
-                    .size(14)
-                    .color(theme.text),
+                text(tr(
+                    "Font smoothing changes when Yapfast restarts. Restarting leaves any call.",
+                ))
+                .size(14)
+                .color(theme.text),
                 action(
                     theme,
-                    "Restart Yapfast",
+                    tr("Restart Yapfast"),
                     Kind::Plain,
                     Some(crate::app::settings(Event::Restart)),
                 )

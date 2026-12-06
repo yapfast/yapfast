@@ -12,7 +12,11 @@ use iced::{
     widget::{Space, column, container, row, stack},
     window,
 };
-use yapfast_core::{application::Action, voice::SharePhase};
+use yapfast_core::{
+    application::Action,
+    i18n::{self, tr},
+    voice::SharePhase,
+};
 
 use crate::{
     app::{App, Message},
@@ -87,7 +91,7 @@ pub fn tile_of_key(key: &str) -> Option<Focus> {
 /// someone's without one.
 pub fn pop_out_label(app: &App, tile: &Focus) -> &'static str {
     match tile {
-        Focus::OwnScreen | Focus::Stream(_) => "Pop Out Stream",
+        Focus::OwnScreen | Focus::Stream(_) => tr("Pop Out Stream"),
         Focus::Person(id) => {
             let filming = app
                 .client
@@ -97,9 +101,9 @@ pub fn pop_out_label(app: &App, tile: &Focus) -> &'static str {
                 .iter()
                 .any(|person| &person.id == id && person.video.is_some());
             if filming {
-                "Pop Out Video"
+                tr("Pop Out Video")
             } else {
-                "Pop Out User"
+                tr("Pop Out User")
             }
         }
     }
@@ -234,9 +238,9 @@ pub fn title(app: &App, id: window::Id) -> String {
         |found: Option<&yapfast_core::voice::Participant>| found.map(|person| person.user.clone());
     let named = find(app, id).and_then(|popout| match &popout.tile {
         Focus::OwnScreen => name_of(voice.participants.iter().find(|person| person.local))
-            .map(|name| format!("{name}'s Stream")),
+            .map(|name| i18n::fill(tr("{}'s Stream"), &[&name])),
         Focus::Stream(user) => name_of(voice.participants.iter().find(|person| &person.id == user))
-            .map(|name| format!("{name}'s Stream")),
+            .map(|name| i18n::fill(tr("{}'s Stream"), &[&name])),
         Focus::Person(user) => name_of(voice.participants.iter().find(|person| &person.id == user)),
     });
     named.unwrap_or_else(|| "Yapfast".to_owned())
@@ -308,7 +312,7 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
                 Tile::new(size, content, Some(Color::BLACK)).chip(tile::chip(
                     look,
                     Vec::new(),
-                    "Your screen",
+                    tr("Your screen"),
                     live,
                     note,
                 )),
@@ -335,7 +339,7 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
                     container(
                         column![
                             look.glyph(Icon::ScreenShare, 30, NOTE),
-                            tile::pill("Watch Stream", theme.danger, theme.on_danger),
+                            tile::pill(tr("Watch Stream"), theme.danger, theme.on_danger),
                         ]
                         .spacing(10)
                         .align_x(Alignment::Center),
@@ -386,8 +390,9 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
                 marks.push((Icon::HeadphoneOff, theme.danger));
             }
             let said = stage::status(person);
-            let note =
-                (!matches!(said, "Muted" | "Deafened" | "Speaking" | "Listening")).then_some(said);
+            let note = (![tr("Muted"), tr("Deafened"), tr("Speaking"), tr("Listening")]
+                .contains(&said))
+            .then_some(said);
             (
                 Tile::new(size, content, Some(ground))
                     .ring(stage::speaking(person).then_some(theme.live))
@@ -414,9 +419,9 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
             tile = tile.top_right(stage::zoom_controls(app, popout.zoom, Some(id)));
         }
         let (icon, label) = if popout.on_top {
-            (Icon::PinOff, "Remove From Top")
+            (Icon::PinOff, tr("Remove From Top"))
         } else {
-            (Icon::Pin, "Stay On Top")
+            (Icon::Pin, tr("Stay On Top"))
         };
         tile = tile.top_right(
             row![
@@ -424,7 +429,7 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
                 tile::glass_button(
                     look,
                     Icon::WindowReturn,
-                    "Return to Yapfast",
+                    tr("Return to Yapfast"),
                     Message::Call(Event::PopoutReturn(id)),
                 ),
             ]
