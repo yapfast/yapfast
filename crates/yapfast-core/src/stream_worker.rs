@@ -356,7 +356,8 @@ pub enum Report {
     Ready,
     /// Audio could not be captured; video continues without it.
     AudioError(String),
-    /// Whether the stream is using x264 because GPU H264 was unavailable.
+    /// Whether the stream is on x264 after a GPU encoder it had failed, or
+    /// gave way to an H264 the GPU doesn't encode.
     GpuEncodingFallback { active: bool },
     /// Frames are flowing, at this size after scaling.
     Sharing { width: u32, height: u32 },
@@ -626,6 +627,10 @@ struct Sink {
 struct Video {
     sender: StreamSender,
     encoder: Encoder,
+    /// Whether this share has had a GPU encoder: x264 after one is a
+    /// fallback the voice panel warns about, x264 from the start is not.
+    gpu_used: bool,
+    /// Whether the voice panel was last told the stream fell back to x264.
     cpu_fallback: bool,
     /// Other applications' sound, while sharing a screen.
     sound: Option<stream_audio::Capture>,
@@ -744,9 +749,12 @@ impl Sink {
             } else {
                 None
             };
+            let gpu_used =
+                encoder.hardware() || self.video.as_ref().is_some_and(|video| video.gpu_used);
             self.video = Some(Video {
                 sender,
                 encoder,
+                gpu_used,
                 cpu_fallback: self.video.as_ref().is_some_and(|video| video.cpu_fallback),
                 sound,
                 measured: (Instant::now(), 0),
@@ -765,6 +773,7 @@ impl Sink {
             let video = self.video.as_mut().expect("checked above");
             match opened {
                 Ok(encoder) => {
+                    video.gpu_used |= encoder.hardware();
                     video.encoder = encoder;
                     if resized {
                         video.sender.resize(width, height);
@@ -923,7 +932,7 @@ impl Sink {
             _ => self.lost = None,
         }
         if let Some(video) = self.video.as_mut() {
-            let cpu_fallback = self.hardware.is_some() && video.encoder.engine() == "x264";
+            let cpu_fallback = video.gpu_used && !video.encoder.hardware();
             if cpu_fallback != video.cpu_fallback {
                 video.cpu_fallback = cpu_fallback;
                 report(Report::GpuEncodingFallback {

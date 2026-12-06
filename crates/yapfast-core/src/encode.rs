@@ -232,7 +232,8 @@ impl Encoder {
         &self.engine
     }
 
-    fn hardware(&self) -> bool {
+    /// Whether the GPU encodes.
+    pub(crate) fn hardware(&self) -> bool {
         !matches!(self.engine.as_str(), "libvpx" | "x264")
     }
 

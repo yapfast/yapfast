@@ -449,9 +449,10 @@ It's on by default because it takes almost no processor time and looks better
 than x264 at low bitrates. Intel graphics encode with x264 on Windows so far.
 The setting lives in `layout.json` and reaches the worker with each
 `Job::Share`; the camera stays on x264. When the GPU's H264 encoder fails
-during a stream, x264 takes over from that frame with a keyframe. If GPU
-encoding was enabled and H264 falls back to x264, the voice panel shows a
-warning while the stream uses CPU encoding. The worker
+during a stream, x264 takes over from that frame with a keyframe. When a
+stream that had a GPU encoder goes on with x264, the voice panel shows a
+warning while it does; one on x264 from the start, as on Intel graphics on
+Windows, shows none. The worker
 logs which encoder each stream got ("encoding the stream", `engine` and
 `codec`), and for each codec none opened for, why each GPU encoder failed
 ("no GPU encoder opened"). The call's Stream tab shows the encoder and the
