@@ -1558,7 +1558,9 @@ impl ClientState {
             let Some(id) = guild["id"].as_str() else {
                 continue;
             };
-            if !available.contains(id) {
+            // Discord couldn't say what was deleted since the version sent:
+            // without its version, the next READY brings it in full.
+            if !available.contains(id) || guild["unable_to_sync_deletes"].as_bool() == Some(true) {
                 continue;
             }
             if let Some(version) = guild["version"]
@@ -3301,5 +3303,18 @@ mod tests {
         assert_eq!(emoji_names, ["keep_emoji", "wave"]);
         let sticker_names: Vec<&str> = s.stickers.iter().map(|st| st.name.as_str()).collect();
         assert_eq!(sticker_names, ["Hi"]);
+        assert_eq!(s.boosts, 3, "beside properties, which didn't come");
+
+        // Discord couldn't say what was deleted: the next READY asks for
+        // the server in full.
+        let merged_arcs: Vec<Arc<Server>> = merged.into_iter().map(Arc::new).collect();
+        let unsynced = json!({"guilds": [{
+            "id": "10",
+            "version": 44,
+            "data_mode": "partial",
+            "unable_to_sync_deletes": true,
+        }]});
+        let state = ClientState::from_ready(&unsynced, &state, 999, &merged_arcs);
+        assert!(state.guild_versions.is_empty());
     }
 }

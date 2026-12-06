@@ -81,8 +81,11 @@ Yapfast follows the rules Discord documents for every client:
   notification state. When identifying with a local cache, it sends those
   versions in `client_state` (with `user_settings_version: -1` and
   `private_channels_version: "0"`) and merges `data_mode: "partial"` guilds
-  and partial `read_state` / `user_guild_settings` payloads onto the cached
-  snapshot, keeping READY smaller on restarts and reconnects.
+  (with their `channel_updates`, the newest message of each channel that had
+  one since) and partial `read_state` / `user_guild_settings` payloads onto
+  the cached snapshot, keeping READY smaller on restarts and reconnects. A
+  partial guild with `unable_to_sync_deletes` loses its version, so the next
+  READY brings it in full; Discord's client asks for its deleted ids instead.
 - **Gateway send limit.** A connection may send 120 commands a minute and is
   closed with 4008 past that. Yapfast holds commands back at 110, so heartbeats
   always fit. The connection runs in a task of its own, so heartbeats go on
