@@ -69,7 +69,7 @@ impl Application {
         discover.loading = true;
         discover.error = None;
         let category = (discover.category > 0).then_some(discover.category);
-        let query = discover.query.trim().to_owned();
+        let query = discover.searched.clone();
         if self.state.preview {
             discover.loading = false;
             return vec![];
@@ -94,7 +94,7 @@ impl Application {
             return;
         };
         if (discover.category > 0).then_some(discover.category) != category
-            || discover.query.trim() != query.trim()
+            || discover.searched != query
         {
             return;
         }

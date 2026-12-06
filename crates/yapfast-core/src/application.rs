@@ -550,7 +550,12 @@ pub enum DmScreen {
 pub struct DiscoverState {
     /// 0 = All, 1 = Gaming, 2 = Music, 3 = Entertainment, 5 = Science & Tech, 6 = Education.
     pub category: u32,
+    /// What the search field holds, as typed.
     pub query: String,
+    /// The query the results are for, set when a search is submitted;
+    /// categories and Load more keep to it, as Discord's client keeps to
+    /// its fetched query.
+    pub searched: String,
     pub loading: bool,
     pub guilds: Vec<chat::DiscoverableServer>,
     pub total: u64,
@@ -3877,7 +3882,12 @@ impl Application {
                 }
                 vec![]
             }
-            Action::DiscoverSearch => self.discover_search(false),
+            Action::DiscoverSearch => {
+                if let Some(discover) = &mut self.state.discover {
+                    discover.searched = discover.query.trim().to_owned();
+                }
+                self.discover_search(false)
+            }
             Action::DiscoverMore => self.discover_search(true),
             Action::OpenDiscoveredServer(guild_id) => self.open_discovered_server(guild_id),
             Action::BrowseChannels => self.open_browse(),

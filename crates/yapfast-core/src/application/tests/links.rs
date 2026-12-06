@@ -220,6 +220,57 @@ fn server_discovery_loads_filters_paginates_and_opens_servers() {
     assert_eq!(discover.guilds.len(), 1);
     assert_eq!(discover.total, 2);
 
+    // Typed but not searched, the field leaves Load more on the shown
+    // results' query.
+    app.dispatch(Action::DiscoverQuery("chess".into()));
+    assert!(matches!(
+        app.dispatch(Action::DiscoverMore).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::DiscoverServers {
+            category: None,
+            query,
+            offset: 1,
+        }))] if query.is_empty()
+    ));
+    app.apply(Event::DiscoverLoaded {
+        category: None,
+        query: String::new(),
+        offset: 1,
+        result: Ok(chat::DiscoveryPage {
+            total: 2,
+            guilds: vec![chat::DiscoverableServer {
+                id: "501".into(),
+                name: "Go Hub".into(),
+                ..Default::default()
+            }],
+        }),
+    });
+    let discover = app.state.discover.as_ref().unwrap();
+    assert!(!discover.loading);
+    assert_eq!(discover.guilds.len(), 2);
+    // Submitted, it searches from the top.
+    assert!(matches!(
+        app.dispatch(Action::DiscoverSearch).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::DiscoverServers {
+            query,
+            offset: 0,
+            ..
+        }))] if query == "chess"
+    ));
+    app.apply(Event::DiscoverLoaded {
+        category: None,
+        query: "chess".into(),
+        offset: 0,
+        result: Ok(chat::DiscoveryPage {
+            total: 1,
+            guilds: vec![chat::DiscoverableServer {
+                id: "500".into(),
+                name: "Rust Hub".into(),
+                vanity_url: Some("rusthub".into()),
+                ..Default::default()
+            }],
+        }),
+    });
+
     // Clicking Join opens the vanity invite in browser.
     assert!(matches!(
         app.dispatch(Action::OpenDiscoveredServer("500".into())).as_slice(),
