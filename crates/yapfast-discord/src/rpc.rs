@@ -490,11 +490,6 @@ fn normalize_images(
     for (image_key, text_key) in [("large_image", "large_text"), ("small_image", "small_text")] {
         if let Some(value) = images.get(image_key).filter(|v| !v.is_null()) {
             let text = value.as_str().context("asset must be text")?;
-            let hover = images
-                .get(text_key)
-                .filter(|value| !value.is_null())
-                .map(|value| value.as_str().context("asset must be text"))
-                .transpose()?;
             let resolved = if web_address(text, usize::MAX) {
                 addresses.get(text).map(String::as_str)
             } else if !text.is_empty() {
@@ -507,10 +502,12 @@ fn normalize_images(
             };
             if let Some(resolved) = resolved {
                 converted.insert(image_key.into(), json!(resolved));
-                if let Some(hover) = hover {
-                    converted.insert(text_key.into(), json!(hover));
-                }
             }
+        }
+        // As Discord's client does, an unresolved image keeps its hover text.
+        if let Some(hover) = images.get(text_key).filter(|v| !v.is_null()) {
+            let hover = hover.as_str().context("asset must be text")?;
+            converted.insert(text_key.into(), json!(hover));
         }
     }
     Ok((!converted.is_empty()).then_some(Value::Object(converted)))
@@ -783,7 +780,7 @@ mod tests {
             assert_eq!(shown["timestamps"]["start"], 1700000000000_u64);
             assert_eq!(
                 shown["assets"],
-                json!({"small_image":"42","small_text":"DAW"})
+                json!({"large_text":"Missing","small_image":"42","small_text":"DAW"})
             );
         }
     }

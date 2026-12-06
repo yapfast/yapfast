@@ -1231,9 +1231,9 @@ an error. As Discord's desktop client does when a game connects, it asks
 first time the game names an image, `GET /oauth2/applications/{id}/assets`
 for its images' ids. Images given by https address go to
 `POST /applications/{id}/external-assets` and show through the media proxy
-as `mp:` assets; each client's cache holds up to 32 addresses. An unknown
-image key or failed image lookup omits that image and its hover text. The
-activity still publishes with its details, timestamps and any resolved image.
+as `mp:` assets; each client's cache holds up to 32 addresses. As in Discord's
+client, an unknown image key or failed image lookup omits that image but keeps
+its hover text. The activity still publishes with its details, timestamps and any resolved image.
 When the cache fills,
 older images are dropped while keeping both pictures the current activity
 uses. Timestamps in
