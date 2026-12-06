@@ -271,7 +271,13 @@ closed! {
 
 closed! {
     /// How the server rail shows servers.
-    RailMode { Icons => "icons", Text => "text" }
+    RailMode {
+        Icons => "icons",
+        Text => "text",
+        /// The text rail with each row's icon before its name, as a
+        /// vertical tab bar: the server's picture, else its initials.
+        Hybrid => "hybrid",
+    }
 }
 
 closed! {
@@ -497,7 +503,13 @@ impl Chrome {
 
     /// Whether the rail lists servers as text.
     pub fn rail_text(&self) -> bool {
-        self.rail == Some(RailMode::Text) || self.hide.contains(&Hide::ServerIcons)
+        matches!(self.rail, Some(RailMode::Text) | Some(RailMode::Hybrid))
+            || self.hide.contains(&Hide::ServerIcons)
+    }
+
+    /// Whether the text rail shows each row's icon before its name.
+    pub fn rail_hybrid(&self) -> bool {
+        self.rail == Some(RailMode::Hybrid)
     }
 
     /// What it changes, in a few words each, for `yapfast theme check`.
@@ -513,7 +525,9 @@ impl Chrome {
         for hidden in &self.hide {
             parts.push(format!("no {}", hidden.name()));
         }
-        if self.rail_text() {
+        if self.rail_hybrid() {
+            parts.push("hybrid rail".into());
+        } else if self.rail_text() {
             parts.push("text rail".into());
         }
         if self.caret == Some(Caret::Block) {
