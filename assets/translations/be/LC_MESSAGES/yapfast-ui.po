@@ -1405,7 +1405,7 @@ msgstr ""
 msgid "Bot Invite"
 msgstr "Запрашаць ботаў"
 
-#: crates/yapfast-iced/src/server_settings/expressions.rs crates/yapfast-iced/src/server_settings/soundboard.rs
+#: crates/yapfast-iced/src/server_settings/expressions.rs crates/yapfast-iced/src/server_settings/soundboard.rs crates/yapfast-iced/src/settings/pages/games.rs
 msgid "Browse"
 msgstr "Агляд"
 
@@ -4436,8 +4436,8 @@ msgid "NAME"
 msgstr "НАЗВА"
 
 #: crates/yapfast-iced/src/settings/pages/games.rs
-msgid "Name a game by its executable, a file name or a full path, and what to show after Playing. These come before the games Yapfast knows, but a game's Rich Presence comes first."
-msgstr "Назоўвайце гульню па яе выканаўчай, імя файла або поўны шлях, і што паказаць пасля гульні. Yapfast ведае, але багатасць гульні прыходзіць на першае месца."
+msgid "Name a game by its executable, a file name or a full path (Browse finds one), and what to show after Playing. These come before the games Yapfast knows, but a game's Rich Presence comes first."
+msgstr ""
 
 #: crates/yapfast-iced/src/profile/editor/styles.rs
 msgid "Nameplate"
@@ -6460,8 +6460,8 @@ msgid "Solve the captcha in your browser"
 msgstr "Вырашыць captcha ў браўзэры"
 
 #: crates/yapfast-iced/src/settings/pages/games.rs
-msgid "Some programs Yapfast takes for games aren't. Name one by its executable, a file name or a full path, or by the name shown after Playing, and it isn't shown as the game you play."
-msgstr "Некаторыя праграмы Yapfast не патрабуюць для гульняў. Назоўвайце адзін па яго выканаўчы, імя файла або поўны шлях, або па назве, якая паказваецца пасля гульні, і яна не паказваецца ў якасці гульні, якую вы гуляеце."
+msgid "Some programs Yapfast takes for games aren't. Name one by its executable, a file name or a full path (Browse finds one), or by the name shown after Playing, and it isn't shown as the game you play."
+msgstr ""
 
 #: crates/yapfast-iced/src/call/dm.rs
 msgid "someone"

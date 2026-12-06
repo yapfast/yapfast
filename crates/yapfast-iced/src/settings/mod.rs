@@ -391,7 +391,7 @@ impl Settings {
             Event::Pref(pref) => self.pref(pref, cx),
             Event::Sounds(event) => return self.sound_event(event, cx),
             Event::Account(event) => self.account_event(event, cx),
-            Event::Game(event) => self.game_event(event, cx),
+            Event::Game(event) => return self.game_event(event, cx),
             Event::Voice(event) => self.voice_event(event, cx),
             Event::DesktopIcon(event) => return self.desktop_icon_event(event, cx),
             Event::ThemeKey(key) => return self.theme_key(key, cx),
