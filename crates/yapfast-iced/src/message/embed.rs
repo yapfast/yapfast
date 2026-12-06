@@ -1,8 +1,10 @@
 //! A link's or a bot's embed, as Discord's client draws one: its colour
 //! bar, author, title, text, fields, pictures and footer.
 
+use std::sync::Arc;
+
 use iced::{
-    Color, Element, Length, Padding, Point, Size,
+    Alignment, Color, Element, Length, Padding, Point, Size,
     widget::{button, column, container, row, text},
 };
 use yapfast_core::chat::{self, ChatMessage, Placement};
@@ -13,11 +15,35 @@ use crate::{
     fonts::{MEDIUM, REGULAR, SEMIBOLD},
     markdown::Look,
     media::{self, Fit, Gallery, Shot},
+    pictures::Icon,
     style::{hex, rounded},
     timeline::EmbedText,
 };
 
 use super::{EMBED_BAR, EMBED_PADDING, EMBED_PARTS, EMBED_WIDTH, PICTURE_RADIUS, THUMBNAIL};
+
+/// The `×` button beside an embed card or linked media preview that suppresses
+/// all embeds on the message for everyone in the channel.
+pub(super) fn suppress_button<'a>(
+    ctx: crate::ctx::Ctx<'a>,
+    item: Arc<str>,
+) -> Element<'a, Message> {
+    let theme = ctx.look.theme;
+    ctx.look
+        .icon_button(
+            Icon::X,
+            "Remove all embeds",
+            Message::Timeline(crate::timeline::Event::SuppressEmbeds(item)),
+        )
+        .size(SUPPRESS_BUTTON, 14)
+        .ink(theme.muted)
+        .hover_wash(theme.wash(0.1))
+        .into()
+}
+
+/// The `×` suppress-embeds button's side, and its gap from the embed.
+pub(super) const SUPPRESS_BUTTON: f32 = 22.0;
+pub(super) const SUPPRESS_GAP: f32 = 4.0;
 
 /// What a message whose only content is a card says while link previews are
 /// off.
@@ -268,5 +294,26 @@ pub(super) fn embed<'a>(
     // A theme's ground, art or outline round the card takes the room it's
     // given, so the card's cap holds them too: else a packaged theme's card
     // runs to the timeline's right edge in a wide window.
-    container(shown).max_width(EMBED_WIDTH).into()
+    let cap = if message.can_suppress_embeds {
+        EMBED_WIDTH.min(
+            (crate::message::content_width_of(ctx, index) - SUPPRESS_BUTTON - SUPPRESS_GAP)
+                .max(120.0),
+        )
+    } else {
+        EMBED_WIDTH
+    };
+    let suppress =
+        message.can_suppress_embeds && crate::message::hover_bar::lit(ctx, &message.item);
+    let card = container(shown).max_width(cap);
+    if suppress {
+        row![
+            card,
+            container(suppress_button(ctx, ctx.row_item(index))).padding(Padding::ZERO.top(4)),
+        ]
+        .spacing(SUPPRESS_GAP)
+        .align_y(Alignment::Start)
+        .into()
+    } else {
+        card.into()
+    }
 }

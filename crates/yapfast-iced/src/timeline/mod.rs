@@ -403,6 +403,8 @@ pub enum Event {
         room: String,
         item: String,
     },
+    /// Suppress all embeds on a Discord message for everyone in the channel.
+    SuppressEmbeds(Arc<str>),
 }
 
 /// What each of the timeline's events does.
@@ -548,6 +550,11 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::JumpInRoom { room, item } => {
             app.client.dispatch(Action::JumpInRoom { room, item });
+            app.sync()
+        }
+        Event::SuppressEmbeds(item) => {
+            app.client
+                .dispatch(Action::SuppressEmbeds(item.to_string()));
             app.sync()
         }
     }

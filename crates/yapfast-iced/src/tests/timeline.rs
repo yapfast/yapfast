@@ -651,6 +651,7 @@ fn a_link_preview_and_a_file_show_in_their_cards() {
             preview: None,
             preview_failed: false,
             placement: yapfast_core::chat::Placement::Message,
+            from_embed: false,
             spoiler: false,
             video: false,
             audio: false,
@@ -672,6 +673,56 @@ fn a_link_preview_and_a_file_show_in_their_cards() {
     ] {
         assert!(shows(&app, text), "{text:?} shows");
     }
+}
+
+#[test]
+fn suppressing_embeds_removes_the_card_and_leaves_the_raw_link() {
+    let (mut app, _folder) = preview();
+    app.client
+        .dispatch(yapfast_core::application::Action::SetDraft(
+            "https://youtu.be/PasFAWtRWCs?t=720".into(),
+        ));
+    app.client.dispatch(yapfast_core::application::Action::Send);
+    let _ = app.sync();
+    let item = app
+        .client
+        .state()
+        .messages
+        .last()
+        .expect("sent message")
+        .item
+        .clone();
+    change(&mut app, |state| {
+        let mut messages = (*state.messages).clone();
+        let message = Arc::make_mut(messages.last_mut().expect("sent message"));
+        message.can_suppress_embeds = true;
+        message.embeds = vec![yapfast_core::chat::Embed {
+            provider: "YouTube".into(),
+            title: "Deadpool & Wolverine".into(),
+            url: "https://youtu.be/PasFAWtRWCs?t=720".into(),
+            ..Default::default()
+        }];
+        state.messages = Arc::new(messages);
+    });
+    assert!(shows(&app, "Deadpool & Wolverine"));
+    assert!(shows(&app, "https://youtu.be/PasFAWtRWCs?t=720"));
+    // Hovering the message shows the suppress button; triggering it removes the embed.
+    app.pointed.message = Some(Arc::from(item.as_str()));
+    let _ = app.update(crate::app::Message::Timeline(
+        crate::timeline::Event::SuppressEmbeds(Arc::from(item.as_str())),
+    ));
+    let updated = app
+        .client
+        .state()
+        .messages
+        .iter()
+        .find(|message| message.item == item)
+        .expect("message remains");
+    assert!(updated.embeds.is_empty());
+    assert!(!updated.can_suppress_embeds);
+    assert_eq!(updated.flags & (1 << 2), 1 << 2);
+    assert!(!shows(&app, "Deadpool & Wolverine"));
+    assert!(shows(&app, "https://youtu.be/PasFAWtRWCs?t=720"));
 }
 
 #[test]
@@ -772,6 +823,7 @@ fn animate_the_newest(app: &mut crate::app::App) -> Arc<yapfast_core::chat::Pict
             preview: Some(shown),
             preview_failed: false,
             placement: Placement::Message,
+            from_embed: false,
             gif: None,
             spoiler: false,
             video: false,

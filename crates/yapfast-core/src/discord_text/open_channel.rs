@@ -991,6 +991,27 @@ impl OpenChannel {
         });
     }
 
+    /// Suppresses every embed on a message for everyone in the channel.
+    pub fn suppress_embeds(&mut self, discord: &Discord, done: &UnboundedSender<Done>, item: &str) {
+        let Some(id) = sent_id(item).map(str::to_owned) else {
+            return;
+        };
+        let flags = id
+            .parse::<u64>()
+            .ok()
+            .and_then(|order| self.shown.messages.get(&order))
+            .map_or(0, |message| message.flags);
+        let (discord, done) = (discord.clone(), done.clone());
+        let (room, channel) = (self.room.clone(), self.channel.clone());
+        tokio::spawn(async move {
+            let result = discord
+                .suppress_embeds(&channel, &id, flags)
+                .await
+                .map_err(|error| format!("Could not remove the embeds: {error}"));
+            let _ = done.send(Done::EmbedsSuppressed { room, result });
+        });
+    }
+
     /// Marks a message pinned or not, as Discord said it now is, ahead of
     /// the gateway's update.
     pub fn pinned(&mut self, id: &str, pinned: bool) {
@@ -1709,6 +1730,7 @@ impl OpenChannel {
                         preview: None,
                         preview_failed: false,
                         placement: Placement::Message,
+                        from_embed: false,
                         gif: None,
                         url: None,
                         spoiler: file.spoiler,
@@ -1795,6 +1817,7 @@ impl OpenChannel {
                         Shown::Sticker => Placement::Sticker,
                         Shown::Component(slot) => Placement::Component(slot),
                     },
+                    from_embed: attachment.from_embed,
                     spoiler: attachment.spoiler,
                     video: attachment.video_url.is_some(),
                     audio: attachment.audio,
@@ -1867,6 +1890,16 @@ impl OpenChannel {
         // Discord's client: Discord has no copy to reply to, react to, pin
         // or delete.
         let shared = !message.ephemeral;
+        let has_embeds = !message.embeds.is_empty()
+            || message
+                .attachments
+                .iter()
+                .any(|attachment| attachment.from_embed);
+        let may_suppress = match self.rendered_with.deletes {
+            yapfast_discord::ready::Deletes::Any => true,
+            yapfast_discord::ready::Deletes::Own => own,
+            yapfast_discord::ready::Deletes::None => false,
+        };
         ChatMessage {
             id,
             item: format!("d:{}", message.id),
@@ -1948,6 +1981,11 @@ impl OpenChannel {
             can_forward: message.forwardable && self.rendered_with.may_forward,
             pinned: message.pinned,
             can_pin: ordinary && shared && self.rendered_with.may_pin,
+            can_suppress_embeds: shared
+                && !message.forwarded
+                && has_embeds
+                && message.flags & yapfast_discord::message::SUPPRESS_EMBEDS == 0
+                && may_suppress,
             thread: self.thread_link(&snapshot.names, server, message),
             poll: message.poll.as_ref().map(|poll| chat_poll(poll, own)),
             voice: chat_voice(message),
