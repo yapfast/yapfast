@@ -3726,7 +3726,8 @@ impl Discord {
     ) -> Result<crate::connected_apps::Connection> {
         let mut body = serde_json::Map::new();
         if let Some(on) = on_profile {
-            body.insert("visibility".into(), Value::from(u8::from(on)));
+            // A boolean, as Discord's client sends it.
+            body.insert("visibility".into(), Value::from(on));
         }
         if let Some(on) = show_activity {
             body.insert("show_activity".into(), Value::from(on));

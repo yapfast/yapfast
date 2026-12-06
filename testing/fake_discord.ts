@@ -8328,7 +8328,8 @@ async function api(req: Request, path: string, origin: string): Promise<Response
     if (method === "DELETE") {
       connections.splice(at, 1);
     } else {
-      if (typeof body.visibility === "number") connections[at].visibility = body.visibility;
+      // Discord's client sends a boolean; the list answers a number.
+      if (typeof body.visibility === "boolean") connections[at].visibility = body.visibility ? 1 : 0;
       if (typeof body.show_activity === "boolean") connections[at].show_activity = body.show_activity;
     }
     dispatch("USER_CONNECTIONS_UPDATE", {});

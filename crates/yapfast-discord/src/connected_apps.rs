@@ -85,7 +85,10 @@ impl Connection {
             name: value["name"].as_str().unwrap_or_default().to_owned(),
             verified: value["verified"].as_bool().unwrap_or(false),
             revoked: value["revoked"].as_bool().unwrap_or(false),
-            on_profile: value["visibility"].as_u64() == Some(1),
+            // A number in what Discord sends, a boolean in what its client
+            // sends back.
+            on_profile: value["visibility"].as_u64() == Some(1)
+                || value["visibility"].as_bool() == Some(true),
             show_activity: value["show_activity"].as_bool().unwrap_or(false),
         })
     }

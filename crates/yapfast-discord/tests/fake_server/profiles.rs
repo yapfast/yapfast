@@ -669,7 +669,7 @@ async fn lists_and_changes_connected_apps() {
     let changes: serde_json::Value =
         serde_json::from_str(&control(server, "GET", "/_control/connection-changes", "")).unwrap();
     assert_eq!(changes[0]["method"], "PATCH");
-    assert_eq!(changes[0]["body"], serde_json::json!({"visibility": 1}));
+    assert_eq!(changes[0]["body"], serde_json::json!({"visibility": true}));
     assert_eq!(changes[1]["method"], "DELETE");
     assert_eq!(
         changes[1]["path"],
