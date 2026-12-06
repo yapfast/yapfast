@@ -1067,6 +1067,7 @@ impl Application {
             self.state.search = None;
         }
         self.state.add_people = None;
+        self.state.group_edit = None;
         let mut effects = self.close_threads();
         effects.extend(self.drop_voice_recording());
         self.state.topic = None;

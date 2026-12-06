@@ -476,7 +476,7 @@ pub fn plain(text: &str) -> Body {
 /// what it tells of, a pin's with links to the message and to the pinned
 /// messages; then when, which shows in `muted`.
 pub fn notice(message: &ChatMessage, notice: &Notice, text: u32, muted: u32) -> Body {
-    use crate::links::{AUTHOR_LINK, JUMP_LINK, PINS_LINK};
+    use crate::links::{AUTHOR_LINK, EDIT_GROUP_LINK, JUMP_LINK, PINS_LINK};
     let strong = |words: &str, rgb: u32, link: Option<&str>| {
         let words = format!("**{}**", links::escape_markdown(words));
         let words = match link {
@@ -500,6 +500,48 @@ pub fn notice(message: &ChatMessage, notice: &Notice, text: u32, muted: u32) -> 
                 strong("a message", text, jump.as_deref()),
                 strong("pinned messages", text, Some(PINS_LINK)),
             )
+        }
+        NoticeKind::RecipientAdd { target, group } => {
+            let place = if *group { "group" } else { "thread" };
+            match target {
+                Some((id, name)) => {
+                    let link = format!("{AUTHOR_LINK}{id}");
+                    format!(" added {} to the {place}.", strong(name, text, Some(&link)))
+                }
+                None => format!(" added someone to the {place}."),
+            }
+        }
+        NoticeKind::RecipientRemove { target, group } => {
+            let place = if *group { "group" } else { "thread" };
+            match target {
+                Some((id, name)) => {
+                    let link = format!("{AUTHOR_LINK}{id}");
+                    format!(
+                        " removed {} from the {place}.",
+                        strong(name, text, Some(&link))
+                    )
+                }
+                None => format!(" left the {place}."),
+            }
+        }
+        NoticeKind::ChannelNameChange { name, group } => {
+            let edit = if *group {
+                format!(" [Edit Group](<{EDIT_GROUP_LINK}>)")
+            } else {
+                String::new()
+            };
+            let noun = if *group { "group" } else { "channel" };
+            if name.is_empty() {
+                format!(" cleared the {noun} name.{edit}")
+            } else {
+                format!(
+                    " changed the {noun} name: {}.{edit}",
+                    strong(name, text, None)
+                )
+            }
+        }
+        NoticeKind::ChannelIconChange => {
+            format!(" changed the group icon. [Edit Group](<{EDIT_GROUP_LINK}>)")
         }
         // A possessive follows the name without a space.
         _ if notice.text.starts_with('\'') => links::escape_markdown(&notice.text),
@@ -1224,6 +1266,44 @@ mod tests {
                 .all(|run| !run.link.as_deref().is_some_and(pilled)),
             "none on a pill"
         );
+    }
+
+    #[test]
+    fn group_dm_notices_link_targets_and_edit_group() {
+        use yapfast_core::chat::{ChatMessage, Notice, NoticeKind};
+        let message = ChatMessage {
+            author: "Ann".into(),
+            sender: "discord:5".into(),
+            time: "21:57".into(),
+            ..Default::default()
+        };
+        let renamed = Notice {
+            kind: NoticeKind::ChannelNameChange {
+                name: "coup d'état".into(),
+                group: true,
+            },
+            text: String::new(),
+        };
+        let body = notice(&message, &renamed, 0xffffff, 0x808080);
+        let runs = &body.parts[0].runs;
+        assert!(runs.iter().any(|run| run.text == "coup d'état" && run.bold));
+        assert!(runs.iter().any(|run| {
+            run.text == "Edit Group"
+                && run.link.as_deref() == Some(crate::links::EDIT_GROUP_LINK)
+                && run.color.is_none()
+        }));
+
+        let added = Notice {
+            kind: NoticeKind::RecipientAdd {
+                target: Some(("9".into(), "Bob".into())),
+                group: true,
+            },
+            text: String::new(),
+        };
+        let body = notice(&message, &added, 0xffffff, 0x808080);
+        assert!(body.parts[0].runs.iter().any(|run| {
+            run.text == "Bob" && run.link.as_deref() == Some("yapfast:author/9")
+        }));
     }
 
     #[test]

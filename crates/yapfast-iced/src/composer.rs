@@ -285,6 +285,9 @@ pub fn refocus(app: &App) -> Task<Message> {
     if app.client.state().thread_list().is_some() {
         return operation::focus(crate::header_popovers::THREADS_SEARCH);
     }
+    if app.client.state().group_edit.is_some() {
+        return operation::focus(crate::header_popovers::GROUP_NAME_FIELD);
+    }
     if crate::header_popovers::popover_open(app) {
         return operation::focus(crate::header_popovers::PEOPLE_FIELD);
     }

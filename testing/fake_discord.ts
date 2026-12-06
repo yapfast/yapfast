@@ -1427,6 +1427,8 @@ type Message = {
   starter?: string;
   /** A notice that a thread was made: the thread. */
   notice?: string;
+  /** Explicit mentioned users (e.g. RECIPIENT_ADD / RECIPIENT_REMOVE notices). */
+  mentions?: User[];
   /** A forward: the message it carries a copy of, which its own content,
    * files and embeds are empty for. */
   forward?: string;
@@ -1452,7 +1454,7 @@ const messages = new Map<string, Message[]>([
 ]);
 
 // DMs and group DMs by channel id, with everyone in them besides Alice.
-type Private = { type: 1 | 3; recipients: User[]; name?: string; owner?: string; request?: boolean; spam?: boolean };
+type Private = { type: 1 | 3; recipients: User[]; name?: string; icon?: string | null; owner?: string; request?: boolean; spam?: boolean };
 const privates = new Map<string, Private>();
 const byId = new Map<string, Message>();
 let lastId = 0n;
@@ -1487,10 +1489,12 @@ function post(
 }
 
 function wireMessage(message: Message, origin: string, nested = false): Record<string, unknown> {
-  const mentions = [...message.content.matchAll(/<@!?(\d+)>/g)]
-    .map((match) => userById.get(match[1]!))
-    .filter((user) => user !== undefined)
-    .map(wireUser);
+  const mentions = message.mentions
+    ? message.mentions.map(wireUser)
+    : [...message.content.matchAll(/<@!?(\d+)>/g)]
+        .map((match) => userById.get(match[1]!))
+        .filter((user) => user !== undefined)
+        .map(wireUser);
   // As Discord, only roles and @everyone that the author may mention count;
   // here, Bob and the bots may mention anything.
   const mayMention = message.author.id === users.bob.id || !!message.author.bot || !!world;
@@ -1688,7 +1692,7 @@ function wirePrivate(id: string, channel: Private, users: "ids" | "objects") {
     type: channel.type,
     last_message_id: messages.get(id)!.at(-1)?.id ?? null,
     flags: 0,
-    ...(channel.type === 3 ? { name: channel.name ?? null, icon: null, owner_id: channel.owner ?? channel.recipients[0]?.id ?? ALICE } : {}),
+    ...(channel.type === 3 ? { name: channel.name ?? null, icon: channel.icon ?? null, owner_id: channel.owner ?? channel.recipients[0]?.id ?? ALICE } : {}),
     ...(channel.request
       ? { is_message_request: true, is_message_request_timestamp: iso(timeOf(messages.get(id)![0]!.id)), is_spam: !!channel.spam }
       : {}),
@@ -7055,6 +7059,10 @@ async function api(req: Request, path: string, origin: string): Promise<Response
     if (!channel.recipients.includes(user)) {
       channel.recipients.push(user);
       dispatch("CHANNEL_RECIPIENT_ADD", { channel_id: m[1]!, user: wireUser(user) });
+      dispatch(
+        "MESSAGE_CREATE",
+        dispatched(post(m[1]!, users.alice, "", Date.now(), { type: 1, mentions: [user] }), origin),
+      );
     }
     return new Response(null, { status: 204 });
   }
@@ -7651,11 +7659,32 @@ async function api(req: Request, path: string, origin: string): Promise<Response
     dispatch("CHANNEL_UPDATE", channel());
     return empty();
   }
-  // Transferring ownership of a group DM.
+  // Renaming a group DM, changing/removing its icon, or transferring ownership.
   if (method === "PATCH" && (m = path.match(/^\/channels\/(\d+)$/)) && privates.get(m[1]!)?.type === 3) {
     const id = m[1]!;
     const channel = privates.get(id)!;
     const body: any = await req.json().catch(() => ({}));
+    if ("name" in body && body.name !== null && (typeof body.name !== "string" || body.name.length > 100)) {
+      return json({ message: "Invalid Form Body", code: 50035 }, 400);
+    }
+    let nameChanged: string | undefined;
+    if ("name" in body) {
+      const next = body.name ? String(body.name).trim() : "";
+      const prev = channel.name ?? "";
+      if (next !== prev) {
+        channel.name = next || undefined;
+        nameChanged = next;
+      }
+    }
+    let iconChanged = false;
+    if ("icon" in body) {
+      const kept = body.icon === null ? { hash: null } : keepPicture(body.icon);
+      if ("error" in kept) return json({ message: kept.error, code: 50035 }, 400);
+      if ((channel.icon ?? null) !== kept.hash) {
+        channel.icon = kept.hash;
+        iconChanged = true;
+      }
+    }
     if ("owner" in body) {
       if ((channel.owner ?? channel.recipients[0]?.id) !== ALICE) {
         return json({ message: "Missing Permissions", code: 50013 }, 403);
@@ -7668,6 +7697,12 @@ async function api(req: Request, path: string, origin: string): Promise<Response
     }
     const wire = wirePrivate(id, channel, "objects");
     dispatch("CHANNEL_UPDATE", wire);
+    if (nameChanged !== undefined) {
+      dispatch("MESSAGE_CREATE", dispatched(post(id, users.alice, nameChanged, Date.now(), { type: 4 }), origin));
+    }
+    if (iconChanged) {
+      dispatch("MESSAGE_CREATE", dispatched(post(id, users.alice, "", Date.now(), { type: 5 }), origin));
+    }
     return json(wire);
   }
   if ((m = path.match(/^\/channels\/(\d+)$/)) && guildChannels().some((channel) => channel.id === m![1])) {
