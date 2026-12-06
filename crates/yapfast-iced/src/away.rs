@@ -11,9 +11,10 @@
 //!
 //! Input in the window while someone is using it costs no message: the
 //! event filter notes the time in [`LAST_USE`], and one timer, due
-//! [`QUIET`] after the last check, reads it with the system's. Once quiet,
-//! the window's first input comes as a message, and so does the system's:
-//! it is read every [`POLL`] while the build can ask it.
+//! [`QUIET`] after the last check, reads it with the system's, as one
+//! message, since each message builds the view again. Once quiet, the
+//! window's first input comes as a message, and so does the system's: it
+//! is read every [`POLL`] while the build can ask it.
 
 use std::{
     sync::atomic::{AtomicU64, Ordering},
@@ -31,8 +32,9 @@ use crate::app::{App, Message};
 pub const QUIET: Duration = Duration::from_secs(15);
 
 /// How often the system is asked while quiet, whether anyone is back in
-/// another app.
-const POLL: Duration = Duration::from_secs(5);
+/// another app: Discord's desktop client reads its idle time every 10 s
+/// (`IdleStore`).
+const POLL: Duration = Duration::from_secs(10);
 
 /// How far past the start of the quiet an input has to be to count as
 /// someone back: the readings of the system's idle time differ by a tick.
@@ -43,11 +45,9 @@ pub(crate) static LAST_USE: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Copy, Debug)]
 pub enum Event {
-    /// The timer of the watch that started as the number says: ask the
-    /// system how long it has been since anyone used it.
-    Check(u32),
-    /// The system's answer, to that watch's question: how long since anyone
-    /// used the computer, or none where it can't say.
+    /// The timer of the watch that started as the number says, with the
+    /// system's answer: how long since anyone used the computer, or none
+    /// where it can't say.
     Read(u32, Option<Duration>),
     /// Someone used the window after it went quiet.
     Used,
@@ -125,14 +125,15 @@ pub(crate) fn judge(quiet_since: Option<u64>, last: u64, now: u64) -> Verdict {
 /// Watches for nobody using the computer, from now.
 pub fn watch_away() -> Task<Message> {
     LAST_USE.store(now(), Ordering::Relaxed);
-    crate::after(QUIET, Message::Away(Event::Check(0)))
+    ask(0, QUIET)
 }
 
-/// Asks the system, off the window's thread, as its answer may wait on D-Bus
-/// or the display.
-fn ask(watch: u32) -> Task<Message> {
+/// Asks the system after `delay`, off the window's thread, as its answer
+/// may wait on D-Bus or the display.
+fn ask(watch: u32, delay: Duration) -> Task<Message> {
     Task::perform(
-        async {
+        async move {
+            tokio::time::sleep(delay).await;
             tokio::task::spawn_blocking(|| crate::desktop::desktop().system_idle())
                 .await
                 .ok()
@@ -144,8 +145,6 @@ fn ask(watch: u32) -> Task<Message> {
 
 pub fn update(app: &mut App, event: Event) -> Task<Message> {
     match event {
-        Event::Check(watch) if watch != app.away.watch => Task::none(),
-        Event::Check(watch) => ask(watch),
         Event::Read(watch, _) if watch != app.away.watch => Task::none(),
         Event::Read(watch, system) => {
             let now = now();
@@ -155,13 +154,13 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             // window's first input ends it.
             let again = || {
                 if system.is_some() {
-                    crate::after(POLL, Message::Away(Event::Check(watch)))
+                    ask(watch, POLL)
                 } else {
                     Task::none()
                 }
             };
             match judge(quiet_since, last, now) {
-                Verdict::Busy(wait) => crate::after(wait, Message::Away(Event::Check(watch))),
+                Verdict::Busy(wait) => ask(watch, wait),
                 Verdict::Quiet(since) => {
                     app.away.inactive = true;
                     app.away.since = since;
@@ -190,10 +189,7 @@ fn back(app: &mut App) -> Task<Message> {
     app.away.inactive = false;
     app.away.watch = app.away.watch.wrapping_add(1);
     tell_away(app);
-    Task::batch([
-        app.sync(),
-        crate::after(QUIET, Message::Away(Event::Check(app.away.watch))),
-    ])
+    Task::batch([app.sync(), ask(app.away.watch, QUIET)])
 }
 
 /// Tells Discord again, as Show idle changed.

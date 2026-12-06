@@ -60,7 +60,7 @@ fn quiet_ends_at_input_after_it_and_not_at_a_reading_of_the_same_input() {
 }
 
 /// A person at a made-up system's idle time, polled as the window does:
-/// every 5 s while quiet, and when the 15 s timer says before.
+/// every 10 s while quiet, and when the 15 s timer says before.
 fn run(inputs: &[(u64, u64)], until: u64) -> Vec<(u64, &'static str)> {
     // `inputs` are the spans, in seconds, someone presses something every
     // second in; the window never sees any of it.
@@ -84,9 +84,9 @@ fn run(inputs: &[(u64, u64)], until: u64) -> Vec<(u64, &'static str)> {
             Verdict::Quiet(since) => {
                 quiet_since = Some(since);
                 told.push(((since - 1_000_000_000) / 1000, "quiet"));
-                next += 5;
+                next += 10;
             }
-            Verdict::Away => next += 5,
+            Verdict::Away => next += 10,
             Verdict::Back => {
                 quiet_since = None;
                 told.push(((last - 1_000_000_000) / 1000, "back"));
@@ -100,8 +100,10 @@ fn run(inputs: &[(u64, u64)], until: u64) -> Vec<(u64, &'static str)> {
 #[test]
 fn a_game_for_ten_minutes_never_goes_quiet_and_leaving_it_does_since_the_last_key() {
     // Keys until 600 s, nothing until 900 s, keys again from 900 s to 960 s.
+    // Quiet from 615 s and read every 10 s: the reading at 905 s finds them
+    // back.
     let told = run(&[(0, 600), (900, 960)], 1000);
-    assert_eq!(told, vec![(600, "quiet"), (900, "back"), (960, "quiet")]);
+    assert_eq!(told, vec![(600, "quiet"), (905, "back"), (960, "quiet")]);
 }
 
 #[test]
@@ -119,7 +121,6 @@ fn a_stale_watch_is_let_go() {
     app.away.since = 1;
     let _ = away::update(&mut app, Event::Read(old, Some(Duration::ZERO)));
     assert!(app.away.inactive, "an old answer is let go");
-    let _ = away::update(&mut app, Event::Check(old));
 }
 
 #[test]

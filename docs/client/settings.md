@@ -217,7 +217,7 @@ recording. Each change is kept at once in
   system counts the window's input alone. Input in the window while someone
   is using it costs no message, only a time noted; one timer checks it
   against the system's, and while nobody is using it the system's is read
-  every 5 s to see who is back.
+  every 10 s, as Discord's client reads it, to see who is back.
 - Game Activity: sharing the game played (Discord keeps it), the games
   named by hand, added, edited and removed, and the programs never shown as
   a game, added, removed and switched off to allow one again
