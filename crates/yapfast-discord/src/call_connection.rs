@@ -44,8 +44,9 @@ const MICROPHONE: u8 = 1;
 /// The speaking flag of someone talking as a priority speaker: while they
 /// talk, everyone else in the call plays quieter.
 const PRIORITY: u64 = 4;
-/// How loud everyone else plays under a priority speaker, about 10 dB down.
-const DUCKED: f32 = 0.3;
+/// How loud everyone else plays under a priority speaker, 20 dB down, as
+/// Discord's web client plays them.
+const DUCKED: f32 = 0.1;
 /// How often UDP carries a keepalive, so a quiet connection stays open
 /// through NAT, as songbird, which ran calls before, sent one.
 const KEEPALIVE: Duration = Duration::from_secs(5);
@@ -1698,7 +1699,7 @@ mod tests {
         media.learn(5, &json!({"user_id": "8", "ssrc": 200, "speaking": 1}));
         let voice = [1000_i16; 4];
         let quieter = ducked(&[(7, &voice[..]), (8, &voice[..])], &media.priority).unwrap();
-        assert_eq!(quieter, [(7, voice.to_vec()), (8, vec![300; 4])]);
+        assert_eq!(quieter, [(7, voice.to_vec()), (8, vec![100; 4])]);
         assert!(
             ducked(&[(8, &voice[..])], &media.priority).is_none(),
             "nobody's quieter while the priority speaker is silent"
