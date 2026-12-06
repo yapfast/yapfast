@@ -821,7 +821,7 @@ pub fn parse(value: &Value) -> Option<Message> {
         CHANNEL_NAME_CHANGE => {
             let name = renamed.as_deref().unwrap_or_default();
             Some(if name.is_empty() {
-                "cleared the group name.".to_owned()
+                "removed the custom group name.".to_owned()
             } else {
                 format!("changed the group name: {name}.")
             })
@@ -2675,7 +2675,10 @@ mod tests {
             "author": {"id": "2", "username": "bob"},
         }))
         .unwrap();
-        assert_eq!(cleared.system.as_deref(), Some("cleared the group name."));
+        assert_eq!(
+            cleared.system.as_deref(),
+            Some("removed the custom group name.")
+        );
         assert_eq!(
             cleared.notice,
             Some(Notice::ChannelNameChange(String::new()))

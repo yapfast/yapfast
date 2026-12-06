@@ -524,22 +524,19 @@ pub fn notice(message: &ChatMessage, notice: &Notice, text: u32, muted: u32) -> 
                 None => format!(" left the {place}."),
             }
         }
-        NoticeKind::ChannelNameChange { name, group } => {
-            let edit = if *group {
-                format!(" [Edit Group](<{EDIT_GROUP_LINK}>)")
-            } else {
-                String::new()
-            };
-            let noun = if *group { "group" } else { "channel" };
-            if name.is_empty() {
-                format!(" cleared the {noun} name.{edit}")
-            } else {
-                format!(
-                    " changed the {noun} name: {}.{edit}",
-                    strong(name, text, None)
-                )
+        // As Discord's client words it: only a group's has a full stop
+        // and Edit Group.
+        NoticeKind::ChannelNameChange { name, group, post } => match (*group, *post) {
+            (true, _) if name.is_empty() => {
+                format!(" removed the custom group name. [Edit Group](<{EDIT_GROUP_LINK}>)")
             }
-        }
+            (true, _) => format!(
+                " changed the group name: {}. [Edit Group](<{EDIT_GROUP_LINK}>)",
+                strong(name, text, None)
+            ),
+            (false, true) => format!(" changed the post title: {}", strong(name, text, None)),
+            (false, false) => format!(" changed the channel name: {}", strong(name, text, None)),
+        },
         NoticeKind::ChannelIconChange => {
             format!(" changed the group icon. [Edit Group](<{EDIT_GROUP_LINK}>)")
         }
@@ -1281,6 +1278,7 @@ mod tests {
             kind: NoticeKind::ChannelNameChange {
                 name: "coup d'état".into(),
                 group: true,
+                post: false,
             },
             text: String::new(),
         };

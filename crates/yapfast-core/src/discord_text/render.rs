@@ -91,7 +91,7 @@ pub(super) fn found(
     let ordinary = message.system.is_none();
     let timestamp = message.timestamp();
     let (body, mentions) = rendered(discord, server, &message.content);
-    let notice = chat_notice(discord, guild, message);
+    let notice = chat_notice(discord, guild, server, message);
     let body = match notice
         .as_ref()
         .map(|notice| notice.text.as_str())
@@ -212,10 +212,13 @@ pub(super) fn chat_voice(message: &Message) -> Option<crate::chat::VoiceMessage>
         })
 }
 
-/// A Discord message's notice, as the timeline marks it.
+/// A Discord message's notice, as the timeline marks it. `guild` is the
+/// message's server, none in a DM; `server` is that server as far as it's
+/// known, which tells a forum post's renaming from a thread's.
 pub(super) fn chat_notice(
     discord: &Discord,
     guild: Option<&str>,
+    server: Option<&yapfast_discord::ready::Server>,
     message: &Message,
 ) -> Option<crate::chat::Notice> {
     use crate::chat::NoticeKind;
@@ -256,17 +259,23 @@ pub(super) fn chat_notice(
             };
             (NoticeKind::RecipientRemove { target, group }, text)
         }
+        // As Discord's client words it: only a group's has a full stop.
         Notice::ChannelNameChange(name) => {
-            let noun = if group { "group" } else { "channel" };
-            let text = if name.is_empty() {
-                format!("cleared the {noun} name.")
-            } else {
-                format!("changed the {noun} name: {name}.")
+            let post = !group
+                && server
+                    .and_then(|server| server.parent(server.channel(&message.channel_id)?))
+                    .is_some_and(|parent| parent.forum.is_some());
+            let text = match (group, post) {
+                (true, _) if name.is_empty() => "removed the custom group name.".to_owned(),
+                (true, _) => format!("changed the group name: {name}."),
+                (false, true) => format!("changed the post title: {name}"),
+                (false, false) => format!("changed the channel name: {name}"),
             };
             (
                 NoticeKind::ChannelNameChange {
                     name: name.clone(),
                     group,
+                    post,
                 },
                 text,
             )

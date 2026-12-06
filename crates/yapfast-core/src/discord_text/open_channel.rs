@@ -1749,7 +1749,7 @@ impl OpenChannel {
         let server = server.map(|server| &*server.server);
         let (body, mentions) = rendered(discord, server, &message.content);
         let guild = (self.guild != yapfast_discord::ready::PRIVATE).then_some(self.guild.as_str());
-        let notice = chat_notice(discord, guild, message);
+        let notice = chat_notice(discord, guild, server, message);
         let body = match notice
             .as_ref()
             .map(|notice| notice.text.as_str())

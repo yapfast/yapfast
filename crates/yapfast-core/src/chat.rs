@@ -2301,10 +2301,12 @@ pub enum NoticeKind {
         target: Option<(String, String)>,
         group: bool,
     },
-    /// Its author renamed a group DM (`group`) or thread (empty when cleared).
+    /// Its author renamed a group DM (`group`, empty when cleared), a
+    /// thread, or a forum post (`post`).
     ChannelNameChange {
         name: String,
         group: bool,
+        post: bool,
     },
     /// Its author changed a group DM's icon.
     ChannelIconChange,
