@@ -4,7 +4,6 @@ This is cosmic-text 0.15.0 from crates.io under its original MIT or
 Apache-2.0 licence (`LICENSE-MIT`, `LICENSE-APACHE`), without its tests,
 benchmarks, sample fonts and screenshots. iced shapes the iced client's text
 with it; the root `Cargo.toml` patches it in through `[patch.crates-io]`.
-HarfRust 0.12 and Skrifa 0.44 share the same read-fonts 0.41 as Swash.
 
 Changes, marked `Yapfast port` in the source:
 
@@ -41,3 +40,7 @@ Changes, marked `Yapfast port` in the source:
    the default font's and the script's. Stock, the first font with the
    character won, so DM Sans drew ©️, ↔️ and 1️⃣ as text
    (`crates/yapfast-iced-kit/src/fonts.rs`).
+6. `Cargo.toml`, `src/shape.rs`: HarfRust 0.12 and Skrifa 0.44 in place of
+   0.3 and 0.37, so they share read-fonts with Swash; `shape_fallback` passes
+   the cached plan and the features to `Shaper::shape` through
+   `ShapeOptions`, which replaced `shape_with_plan`.
