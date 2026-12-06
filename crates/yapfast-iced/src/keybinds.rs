@@ -189,6 +189,8 @@ fn toggled(app: &mut App, action: Action) -> Task<Message> {
             app.requests.push(Request::Changed(Pref::Keybinds));
             Task::none()
         }
+        Action::ToggleOverlay => crate::call::overlay::toggle_visible(app),
+        Action::ToggleOverlayLock => crate::call::overlay::toggle_interactive(app),
         Action::Unassigned | Action::PushToTalk | Action::PushToMute => Task::none(),
     }
 }

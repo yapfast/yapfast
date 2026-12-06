@@ -168,6 +168,10 @@ pub enum Action {
     ToggleDeafen,
     /// Switches between push to talk and voice activity.
     ToggleVoiceMode,
+    /// Shows or hides the in-game overlay HUD.
+    ToggleOverlay,
+    /// Switches the in-game overlay between click-through and interactive mode.
+    ToggleOverlayLock,
     /// Does nothing, as a keybind just added; an action from a later
     /// build reads as this, so it's last.
     #[default]
@@ -177,13 +181,15 @@ pub enum Action {
 
 impl Action {
     /// The actions settings offer, in Discord's order.
-    pub const OFFERED: [Action; 6] = [
+    pub const OFFERED: [Action; 8] = [
         Action::Unassigned,
         Action::PushToTalk,
         Action::PushToMute,
         Action::ToggleMute,
         Action::ToggleDeafen,
         Action::ToggleVoiceMode,
+        Action::ToggleOverlay,
+        Action::ToggleOverlayLock,
     ];
 
     /// Its name, as Discord's settings give it; the portal shows it.
@@ -195,6 +201,8 @@ impl Action {
             Action::ToggleMute => "Toggle Mute",
             Action::ToggleDeafen => "Toggle Deafen",
             Action::ToggleVoiceMode => "Toggle VAD",
+            Action::ToggleOverlay => "Toggle Game Overlay",
+            Action::ToggleOverlayLock => "Toggle Overlay Lock",
         }
     }
 
@@ -216,6 +224,10 @@ impl Action {
             }
             Action::ToggleVoiceMode => {
                 "Toggle to switch between Push To Talk and Voice Activity mode."
+            }
+            Action::ToggleOverlay => "Show or hide the in-game overlay HUD while playing a game.",
+            Action::ToggleOverlayLock => {
+                "Unlock the in-game overlay to use chat and call controls without Alt+Tabbing, or lock it back into click-through mode."
             }
         }
     }

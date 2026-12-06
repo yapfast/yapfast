@@ -763,7 +763,14 @@ impl App {
         )
     }
 
-    pub fn window_style(&self, _: &iced::Theme) -> iced::theme::Style {
+    pub fn window_style(&self, theme: &iced::Theme) -> iced::theme::Style {
+        // Game Overlay's window shows only the people on it.
+        if crate::call::overlay::is_theme(theme) {
+            return iced::theme::Style {
+                background_color: iced::Color::TRANSPARENT,
+                text_color: iced::Color::WHITE,
+            };
+        }
         iced::theme::Style {
             // See-through, the panes' own grounds are all the window has.
             background_color: if self.theme.clear > 0.0 {

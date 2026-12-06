@@ -59,8 +59,10 @@ Discord's does. Disabling a row preserves its action and keys,
 but stops watching it; `enabled` is kept with the binding in `layout.json`,
 and older bindings without the field remain enabled.
 The actions offered are Discord's Push to Talk
-(Normal), Push to Mute, Toggle Mute, Toggle Deafen and Toggle VAD (push to
-talk or voice activity). Push to Talk does something only in push to talk,
+(Normal), Push to Mute, Toggle Mute, Toggle Deafen, Toggle VAD (push to
+talk or voice activity), Toggle Game Overlay (show/hide the in-game HUD) and
+Toggle Overlay Lock (switch between click-through and interactive overlay
+mode). Push to Talk does something only in push to talk,
 as in Discord, and is watched only then.
 
 Settings → Voice & video records the push-to-talk keybind, as Discord's page
@@ -124,7 +126,8 @@ keybinds change.
 Push to talk and push to mute set `yapfast_core::push_to_talk`'s atomics
 from that thread, so the microphone never waits on the window. Toggles go to
 the window's event loop and run as its mute and deafen buttons do, sounds
-included; Toggle VAD changes the Voice page's input mode.
+included; Toggle VAD changes the Voice page's input mode, and Toggle Game
+Overlay / Toggle Overlay Lock control the Windows Game Overlay.
 
 ## Hearing keys in other apps
 
