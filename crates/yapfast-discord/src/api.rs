@@ -1472,6 +1472,44 @@ impl Api {
             .await
     }
 
+    /// Changes the linked account `id` of `kind`: `body` holds the fields
+    /// that change, such as `visibility` or `show_activity`.
+    pub async fn modify_connection(&self, kind: &str, id: &str, body: &Value) -> Result<Value> {
+        let path = format!("/users/@me/connections/{}/{}", encode(kind), encode(id));
+        self.json(with_json(self.request(Method::PATCH, &path), body))
+            .await
+    }
+
+    /// Unlinks the account `id` of `kind`.
+    pub async fn remove_connection(&self, kind: &str, id: &str) -> Result<()> {
+        let path = format!("/users/@me/connections/{}/{}", encode(kind), encode(id));
+        self.empty(self.request(Method::DELETE, &path)).await
+    }
+
+    /// Where to sign in to `kind` to link an account of it; Discord's site
+    /// finishes the link and tells the gateway.
+    pub async fn authorize_connection(&self, kind: &str) -> Result<String> {
+        let path = format!("/connections/{}/authorize", encode(kind));
+        let answer = self.json(self.request(Method::GET, &path)).await?;
+        answer["url"]
+            .as_str()
+            .filter(|url| url.starts_with("https://"))
+            .map(str::to_owned)
+            .context("Discord's answer had no address to sign in at")
+    }
+
+    /// The applications this account authorized, the latest authorization
+    /// of each.
+    pub async fn oauth_tokens(&self) -> Result<Value> {
+        self.json(self.request(Method::GET, "/oauth2/tokens")).await
+    }
+
+    /// Takes back the authorization `id`.
+    pub async fn revoke_oauth_token(&self, id: &str) -> Result<()> {
+        let path = format!("/oauth2/tokens/{}", encode(id));
+        self.empty(self.request(Method::DELETE, &path)).await
+    }
+
     /// A token for the linked Spotify account `id`, which Discord renews.
     pub(crate) async fn spotify_access_token(&self, id: &str) -> Result<String> {
         let path = format!("/users/@me/connections/spotify/{}/access-token", encode(id));

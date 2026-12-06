@@ -185,6 +185,8 @@ pub(super) struct Tracker {
     /// Whether the account shares the game it plays, from the settings, and
     /// the game it shows.
     pub(super) show_game: bool,
+    /// How many times Discord said this account's linked accounts changed.
+    connections_changed: u64,
     /// The settings' `status`, as Discord last sent it: what a change to the
     /// status, custom status or game sharing starts from.
     status_settings: Option<Arc<[u8]>>,
@@ -293,6 +295,7 @@ impl Tracker {
             afk_timeout: settings::AFK_TIMEOUT,
             // As in Discord's apps, until the settings say otherwise.
             show_game: true,
+            connections_changed: 0,
             status_settings: None,
             privacy: Arc::default(),
             playing: None,
@@ -420,6 +423,10 @@ impl Tracker {
     fn apply_servers(&mut self, event: &Event, data: &Value) -> bool {
         match event {
             Event::SessionsReplace => self.sessions(data),
+            Event::UserConnectionsUpdate => {
+                self.connections_changed += 1;
+                true
+            }
             Event::ReadySupplemental => {
                 // The DMs left out of READY to make it smaller.
                 for channel in data["lazy_private_channels"]
@@ -2405,6 +2412,7 @@ impl Tracker {
                 .clone()
                 .filter(|custom| !custom.expired(now_ms())),
             show_game: self.show_game,
+            connections_changed: self.connections_changed,
             status_settings: self.status_settings.clone(),
             privacy: self.privacy.clone(),
             soundboard_volume: self.soundboard_volume,

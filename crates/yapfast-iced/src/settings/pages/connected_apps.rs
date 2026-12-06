@@ -1,0 +1,407 @@
+//! Connected Apps, as Discord's settings have it under Games & Apps: the
+//! accounts on other services linked to this one, with a grid to link more,
+//! then the apps it authorized; and what their buttons do. See "Connected
+//! Apps" in docs/discord/people.md.
+
+use iced::{
+    Alignment, Element, Length,
+    widget::{Space, column, container, row, text},
+};
+use yapfast_core::{
+    application::{Action, account_key},
+    chat::{ADDABLE_SERVICES, AuthorizedApp, LinkedAccount, service_colour, service_name},
+};
+
+use crate::settings::{Event, Page, Settings};
+use crate::{
+    app::Message,
+    controls::{Kind, action},
+    ctx::Cx,
+    fonts::{BOLD, SEMIBOLD},
+    form::{self, switch},
+    pictures::Icon,
+};
+
+/// The search field over the authorized apps.
+const SEARCH: &str = "settings-apps-search";
+/// A service's tile in the grid, and in a linked account's card.
+const TILE: f32 = 44.0;
+const CARD_TILE: f32 = 32.0;
+
+/// What the page keeps of its own: the search, and the app opened to show
+/// what it may do.
+#[derive(Default)]
+pub struct AppsView {
+    pub search: String,
+    pub expanded: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub enum AppsEvent {
+    Link(String),
+    Remove { kind: String, id: String },
+    OnProfile { kind: String, id: String, on: bool },
+    Activity { kind: String, id: String, on: bool },
+    Search(String),
+    Expand(String),
+    Deauthorize(String),
+    Retry,
+    Open(String),
+}
+
+fn message(event: AppsEvent) -> Message {
+    crate::app::settings(Event::Apps(event))
+}
+
+impl Settings {
+    pub(in crate::settings) fn apps_event(&mut self, event: AppsEvent, cx: &mut Cx<'_>) {
+        let action = match event {
+            AppsEvent::Link(kind) => Action::LinkAccount(kind),
+            AppsEvent::Remove { kind, id } => Action::RemoveLinkedAccount { kind, id },
+            AppsEvent::OnProfile { kind, id, on } => Action::SetLinkedAccount {
+                kind,
+                id,
+                on_profile: Some(on),
+                show_activity: None,
+            },
+            AppsEvent::Activity { kind, id, on } => Action::SetLinkedAccount {
+                kind,
+                id,
+                on_profile: None,
+                show_activity: Some(on),
+            },
+            AppsEvent::Search(search) => {
+                self.apps.search = search;
+                return;
+            }
+            AppsEvent::Expand(id) => {
+                self.apps.expanded = (self.apps.expanded.as_ref() != Some(&id)).then_some(id);
+                return;
+            }
+            AppsEvent::Deauthorize(id) => Action::Deauthorize(id),
+            AppsEvent::Retry => Action::LoadConnectedApps,
+            AppsEvent::Open(url) => {
+                crate::browser::open(&url);
+                return;
+            }
+        };
+        cx.dispatch(action);
+    }
+}
+
+/// A service's tile: its initials on its brand colour.
+fn tile<'a>(kind: &str, side: f32) -> Element<'a, Message> {
+    let name = service_name(kind);
+    let initials: String = name
+        .split([' ', '.'])
+        .filter_map(|word| word.chars().next())
+        .take(2)
+        .collect();
+    let [r, g, b] = {
+        let colour = service_colour(kind);
+        [(colour >> 16) as u8, (colour >> 8) as u8, colour as u8]
+    };
+    let ground = iced::Color::from_rgb8(r, g, b);
+    container(
+        text(initials)
+            .size(side * 0.36)
+            .font(BOLD)
+            .color(iced::Color::WHITE),
+    )
+    .center_x(side)
+    .center_y(side)
+    .style(move |_| crate::style::rounded(ground, side * 0.25))
+    .into()
+}
+
+impl<'a> Page<'a> {
+    pub(in crate::settings) fn connected_apps_page(self) -> Element<'a, Message> {
+        let theme = self.cx.look.theme;
+        let page = &self.cx.state.connected_apps;
+        let mut parts = vec![
+            form::title(theme, "Connections"),
+            form::note(
+                theme,
+                "These are accounts from other platforms. Connecting them here can unlock new features on Discord, like the ability to share what you're currently listening to.",
+            ),
+        ];
+        if let Some(error) = page.error.as_deref() {
+            parts.push(
+                row![
+                    container(form::error(theme, error)).width(Length::Fill),
+                    action(
+                        theme,
+                        "Try again",
+                        Kind::Plain,
+                        Some(message(AppsEvent::Retry))
+                    )
+                    .small()
+                ]
+                .spacing(12)
+                .align_y(Alignment::Center)
+                .into(),
+            );
+        }
+        parts.push(form::heading(theme, "Add a new connection"));
+        parts.push(self.service_grid());
+        if let Some(kind) = page.linked_in_browser.as_deref() {
+            parts.push(form::note(
+                theme,
+                format!(
+                    "Finish linking {} in your browser, signed in to Discord there. It shows here once Discord has it.",
+                    service_name(kind)
+                ),
+            ));
+        }
+        if page.loading && page.accounts.is_empty() && page.apps.is_empty() {
+            parts.push(form::note(theme, "Loading..."));
+            return form::page(parts);
+        }
+        if !page.accounts.is_empty() {
+            let count = page.accounts.len();
+            parts.push(
+                text(format!(
+                    "{count} {}",
+                    if count == 1 {
+                        "connection"
+                    } else {
+                        "connections"
+                    }
+                ))
+                .size(16)
+                .font(SEMIBOLD)
+                .color(theme.text)
+                .into(),
+            );
+            for account in &page.accounts {
+                parts.push(self.account_card(account));
+            }
+        }
+        parts.push(form::rule(theme));
+        parts.push(form::title(theme, "Authorized Apps"));
+        parts.push(form::note(
+            theme,
+            "These include third-party services you've given permission to access your Discord account. You can review what each app can do and revoke access anytime.",
+        ));
+        parts.push(
+            form::field(theme, SEARCH, "Search installed apps", &self.s.apps.search)
+                .on_input(|search| message(AppsEvent::Search(search)))
+                .into(),
+        );
+        let search = self.s.apps.search.trim().to_lowercase();
+        let apps: Vec<&AuthorizedApp> = page
+            .apps
+            .iter()
+            .filter(|app| search.is_empty() || app.name.to_lowercase().contains(&search))
+            .collect();
+        if apps.is_empty() {
+            parts.push(form::note(
+                theme,
+                if page.apps.is_empty() {
+                    "You haven't authorized any apps."
+                } else {
+                    "No apps match your search."
+                },
+            ));
+        }
+        for app in apps {
+            parts.push(self.app_card(app));
+        }
+        form::page(parts)
+    }
+
+    /// The services to link, as Discord's client lays them out, each
+    /// naming itself under the pointer.
+    fn service_grid(self) -> Element<'a, Message> {
+        let linking = self.cx.state.connected_apps.linking.as_deref();
+        let mut grid = row![].spacing(8);
+        for (kind, name, _) in ADDABLE_SERVICES {
+            let ask = linking
+                .is_none()
+                .then(|| message(AppsEvent::Link((*kind).to_owned())));
+            let face = container(tile(kind, TILE)).padding(4);
+            grid = grid.push(self.cx.look.face_button(face, TILE + 8.0, *name, ask));
+        }
+        grid.wrap().vertical_spacing(8).into()
+    }
+
+    fn account_card(self, account: &'a LinkedAccount) -> Element<'a, Message> {
+        let theme = self.cx.look.theme;
+        let busy = self
+            .cx
+            .state
+            .connected_apps
+            .busy
+            .contains(&account_key(&account.kind, &account.id));
+        let (kind, id) = (account.kind.clone(), account.id.clone());
+        let remove = (!busy).then(|| {
+            message(AppsEvent::Remove {
+                kind: kind.clone(),
+                id: id.clone(),
+            })
+        });
+        let mut name = row![
+            text(account.name.as_str())
+                .size(16)
+                .font(SEMIBOLD)
+                .color(theme.text)
+                .wrapping(text::Wrapping::None)
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center);
+        if account.verified {
+            name = name.push(self.cx.look.glyph(Icon::Check, 14, theme.secondary));
+        }
+        let head = row![
+            tile(&account.kind, CARD_TILE),
+            column![
+                container(name).width(Length::Fill).clip(true),
+                text(service_name(&account.kind))
+                    .size(13)
+                    .color(theme.secondary)
+            ]
+            .spacing(2)
+            .width(Length::Fill),
+            self.cx
+                .look
+                .icon_button(Icon::X, "Remove", remove)
+                .size(28.0, 16),
+        ]
+        .spacing(12)
+        .align_y(Alignment::Center);
+        let mut body = column![head].spacing(12);
+        if account.revoked {
+            body = body.push(form::error(
+                theme,
+                "Discord no longer trusts this link. Remove it and link the account again.",
+            ));
+        }
+        let profile = {
+            let (kind, id, on) = (kind.clone(), id.clone(), !account.on_profile);
+            (!busy).then(|| message(AppsEvent::OnProfile { kind, id, on }))
+        };
+        body =
+            body.push(switch("Display on profile", account.on_profile, profile).view(self.cx.look));
+        if account.has_activity {
+            let status = (!busy).then(|| {
+                message(AppsEvent::Activity {
+                    kind,
+                    id,
+                    on: !account.show_activity,
+                })
+            });
+            body = body.push(
+                switch(
+                    format!("Display {} as your status", service_name(&account.kind)),
+                    account.show_activity,
+                    status,
+                )
+                .view(self.cx.look),
+            );
+        }
+        form::card(theme, body)
+    }
+
+    fn app_card(self, app: &'a AuthorizedApp) -> Element<'a, Message> {
+        let theme = self.cx.look.theme;
+        let expanded = self.s.apps.expanded.as_deref() == Some(app.id.as_str());
+        let busy = self.cx.state.connected_apps.busy.contains(&app.id);
+        let authorized = yapfast_core::clock::day(app.authorized_ms / 1000);
+        let head = row![
+            self.cx
+                .avatar(app.icon.as_deref(), &app.name, 40.0, 12.0, 1.0),
+            column![
+                text(app.name.as_str())
+                    .size(16)
+                    .font(SEMIBOLD)
+                    .color(theme.text)
+                    .wrapping(text::Wrapping::None),
+                text(format!("Authorized on {authorized}"))
+                    .size(13)
+                    .color(theme.secondary)
+            ]
+            .spacing(2)
+            .width(Length::Fill),
+            self.cx
+                .look
+                .icon_button(
+                    if expanded {
+                        Icon::ChevronDown
+                    } else {
+                        Icon::Ellipsis
+                    },
+                    if expanded { "Less" } else { "More" },
+                    message(AppsEvent::Expand(app.id.clone())),
+                )
+                .size(32.0, 18),
+        ]
+        .spacing(12)
+        .align_y(Alignment::Center);
+        let mut body = column![head].spacing(12);
+        if expanded {
+            if !app.description.is_empty() {
+                body = body.push(form::heading(theme, "About"));
+                body = body.push(text(app.description.as_str()).size(14).color(theme.text));
+            }
+            let mut links = row![].spacing(8);
+            for (label, url) in [
+                ("Terms of Service", app.terms_url.as_ref()),
+                ("Privacy Policy", app.privacy_url.as_ref()),
+            ] {
+                if let Some(url) = url {
+                    links = links.push(
+                        action(
+                            theme,
+                            label,
+                            Kind::Ghost,
+                            Some(message(AppsEvent::Open(url.clone()))),
+                        )
+                        .small(),
+                    );
+                }
+            }
+            if app.terms_url.is_some() || app.privacy_url.is_some() {
+                body = body.push(links);
+            }
+            let count = app.permissions.len();
+            body = body.push(form::heading(
+                theme,
+                format!(
+                    "Permissions: {count} {}",
+                    if count == 1 {
+                        "permission enabled"
+                    } else {
+                        "permissions enabled"
+                    }
+                ),
+            ));
+            let mut permissions = column![].spacing(6);
+            for permission in &app.permissions {
+                permissions = permissions.push(
+                    row![
+                        self.cx.look.glyph(Icon::Check, 14, theme.secondary),
+                        text(permission.as_str()).size(14).color(theme.text)
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+                );
+            }
+            body = body.push(permissions);
+            body = body.push(row![
+                Space::new().width(Length::Fill),
+                action(
+                    theme,
+                    if busy {
+                        "Deauthorizing..."
+                    } else {
+                        "Deauthorize"
+                    },
+                    Kind::Danger,
+                    (!busy).then(|| message(AppsEvent::Deauthorize(app.id.clone()))),
+                )
+                .small()
+            ]);
+        }
+        form::card(theme, body)
+    }
+}
