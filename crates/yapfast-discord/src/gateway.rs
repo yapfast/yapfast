@@ -1392,9 +1392,9 @@ mod tests {
             &mut Reconnects::default(),
             limiter(),
         )
-            .await
-            .err()
-            .unwrap();
+        .await
+        .err()
+        .unwrap();
         assert!(error.to_string().contains("didn't answer"), "{error:#}");
         assert!(started.elapsed() < IO_TIMEOUT * 2);
         silent.abort();
@@ -1415,9 +1415,9 @@ mod tests {
             &mut Reconnects::default(),
             limiter(),
         )
-            .await
-            .err()
-            .unwrap();
+        .await
+        .err()
+        .unwrap();
         assert!(error.to_string().contains("didn't greet"), "{error:#}");
         silent.abort();
     }

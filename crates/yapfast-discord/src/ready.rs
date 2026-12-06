@@ -1725,7 +1725,8 @@ fn apply_partial_server(known: &Server, guild: &Value) -> Server {
         {
             details.joined = true;
         }
-        threads.sort_by_cached_key(|thread| std::cmp::Reverse(thread.id.parse::<u64>().unwrap_or(0)));
+        threads
+            .sort_by_cached_key(|thread| std::cmp::Reverse(thread.id.parse::<u64>().unwrap_or(0)));
         threads.dedup_by(|later, earlier| later.id == earlier.id);
         server.threads = threads;
     }
@@ -1817,14 +1818,13 @@ fn apply_guild_properties(server: &mut Server, guild: &Value) {
     server.onboarding = has("GUILD_ONBOARDING") && has("GUILD_ONBOARDING_HAS_PROMPTS");
     server.member_verification = has("MEMBER_VERIFICATION_GATE_ENABLED");
     server.invites_disabled = has("INVITES_DISABLED");
-    server.invites_paused_until = crate::server_settings::parse_incidents(
-        if guild["incidents_data"].is_null() {
+    server.invites_paused_until =
+        crate::server_settings::parse_incidents(if guild["incidents_data"].is_null() {
             &guild["properties"]["incidents_data"]
         } else {
             &guild["incidents_data"]
-        },
-    )
-    .0;
+        })
+        .0;
     server.rules_channel = guild["rules_channel_id"]
         .as_str()
         .or_else(|| guild["properties"]["rules_channel_id"].as_str())
@@ -3240,7 +3240,8 @@ mod tests {
         });
         let full = servers(&initial_ready);
         let full_arcs: Vec<Arc<Server>> = full.into_iter().map(Arc::new).collect();
-        let state = ClientState::from_ready(&initial_ready, &ClientState::default(), 999, &full_arcs);
+        let state =
+            ClientState::from_ready(&initial_ready, &ClientState::default(), 999, &full_arcs);
         assert_eq!(state.guild_versions.get("10"), Some(&42));
         assert_eq!(state.read_state_version, 7);
         assert_eq!(state.user_guild_settings_version, 3);
