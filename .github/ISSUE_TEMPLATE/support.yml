@@ -1,7 +1,7 @@
 name: Support
 description: Get help setting up or using Yapfast.
 title: "[Support]: "
-labels: ["help wanted"]
+labels: ["question"]
 body:
   - type: markdown
     attributes:
