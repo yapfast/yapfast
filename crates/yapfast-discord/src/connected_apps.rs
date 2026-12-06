@@ -98,20 +98,7 @@ impl Connection {
     pub fn has_activity(&self) -> bool {
         matches!(
             self.kind.as_str(),
-            "spotify"
-                | "xbox"
-                | "playstation"
-                | "playstation-stg"
-                | "battlenet"
-                | "riotgames"
-                | "leagueoflegends"
-                | "twitch"
-                | "youtube"
-                | "crunchyroll"
-                | "amazon-music"
-                | "steam"
-                | "epicgames"
-                | "roblox"
+            "spotify" | "xbox" | "playstation" | "playstation-stg" | "crunchyroll"
         )
     }
 }

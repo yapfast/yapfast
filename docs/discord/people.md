@@ -1268,7 +1268,8 @@ finishes the link; the page says so until the account shows up. Linking
 needs the browser signed in to Discord. Each linked account, contact sync
 left out, is a card with its name, a check if verified, and its service:
 "Display on profile" sets `visibility`, and "Display {service} as your
-status", for services that share what one does, `show_activity`, each with
+status", for Spotify, Xbox, PlayStation and Crunchyroll as in the client,
+`show_activity`, each with
 `PATCH /users/@me/connections/{type}/{id}`. The switch moves as it's
 clicked, and if Discord refuses, the list loads again to show what it has.
 The × unlinks with `DELETE` on the same path. A link Discord no longer
