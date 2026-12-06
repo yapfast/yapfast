@@ -95,6 +95,11 @@ impl Unreads {
             },
             None => Self::default(),
         };
+        // Before the guilds, whose joined threads count as read up to when
+        // this account joined them.
+        if ready["read_state"]["partial"].as_bool() != Some(true) {
+            unreads.reads.clear();
+        }
         for guild in ready["guilds"].as_array().into_iter().flatten() {
             if guild["data_mode"].as_str() == Some("partial") {
                 unreads.learn_partial_server(guild);
@@ -104,9 +109,6 @@ impl Unreads {
         }
         for channel in ready["private_channels"].as_array().into_iter().flatten() {
             unreads.learn_channel(channel);
-        }
-        if ready["read_state"]["partial"].as_bool() != Some(true) {
-            unreads.reads.clear();
         }
         for read in entries(&ready["read_state"]) {
             // Other read state types track features, not messages.
