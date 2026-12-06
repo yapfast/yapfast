@@ -1166,21 +1166,27 @@ impl Api {
         limit: u32,
         offset: u32,
     ) -> Result<DiscoveryPage> {
+        // Discord's client asks the directory for `categories` and reads
+        // `total`, and asks search for `category_id` and reads `total_count`.
         let trimmed = query.trim();
-        let mut path = if trimmed.is_empty() {
-            format!("/discoverable-guilds?limit={limit}&offset={offset}")
-        } else {
+        let search = !trimmed.is_empty();
+        let mut path = if search {
             format!(
                 "/discoverable-guilds/search?query={}&limit={limit}&offset={offset}",
                 encode(trimmed)
             )
+        } else {
+            format!("/discoverable-guilds?limit={limit}&offset={offset}")
         };
         if let Some(cat) = category.filter(|&cat| cat > 0) {
             use std::fmt::Write as _;
-            let _ = write!(path, "&categories={cat}");
+            let key = if search { "category_id" } else { "categories" };
+            let _ = write!(path, "&{key}={cat}");
         }
         let body = self.json(self.request(Method::GET, &path)).await?;
-        let total = body["total"].as_u64().unwrap_or(0);
+        let total = body[if search { "total_count" } else { "total" }]
+            .as_u64()
+            .unwrap_or(0);
         let cdn = crate::ready::cdn();
         let guilds = body["guilds"]
             .as_array()
