@@ -801,8 +801,13 @@ pub fn parse(value: &Value) -> Option<Message> {
         .as_ref()
         .filter(|(id, _)| Some(id.as_str()) != value["author"]["id"].as_str())
         .cloned();
-    let renamed = (kind == CHANNEL_NAME_CHANGE)
-        .then(|| value["content"].as_str().unwrap_or_default().trim().to_owned());
+    let renamed = (kind == CHANNEL_NAME_CHANGE).then(|| {
+        value["content"]
+            .as_str()
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
+    });
     let system = match kind {
         kind if written(kind) => None,
         RECIPIENT_ADD => Some(match recipient.as_ref() {

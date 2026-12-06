@@ -1133,10 +1133,7 @@ pub(super) fn command(
                         )
                         .await
                         .map_err(|error| {
-                            tracing::warn!(
-                                error = format!("{error:#}"),
-                                "could not edit group DM"
-                            );
+                            tracing::warn!(error = format!("{error:#}"), "could not edit group DM");
                             format!("Could not update the group: {error}")
                         })
                 }

@@ -311,8 +311,8 @@ impl Application {
             return vec![];
         };
         let trimmed = edit.name.trim();
-        let name = (edit.name_edited && trimmed != edit.initial_name.trim())
-            .then(|| trimmed.to_owned());
+        let name =
+            (edit.name_edited && trimmed != edit.initial_name.trim()).then(|| trimmed.to_owned());
         let icon = edit.icon.clone();
         if name.is_none() && icon.is_none() {
             self.state.group_edit = None;

@@ -252,9 +252,11 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         ctx.face(
             Face::new(header.avatar.as_deref(), &header.name, AVATAR)
                 .group(header.group_icon.as_ref().map(GroupIcon::as_face))
-                .dot(header.presence.map(|presence| {
-                    (presence, rgb(theme.chat), iced::Point::new(14.0, 14.0))
-                })),
+                .dot(
+                    header
+                        .presence
+                        .map(|presence| (presence, rgb(theme.chat), iced::Point::new(14.0, 14.0))),
+                ),
         )
     });
     if !header.can_edit_group
@@ -318,9 +320,7 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
             ctx.spot(
                 button(container(group).clip(true))
                     .padding([4, 6])
-                    .on_press(Message::Popover(
-                        crate::header_popovers::Event::EditGroup,
-                    ))
+                    .on_press(Message::Popover(crate::header_popovers::Event::EditGroup))
                     .style(controls::lit_style(None, theme.hover, 6.0)),
             ),
             controls::tip(theme, "Edit Group"),

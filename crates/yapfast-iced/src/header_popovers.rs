@@ -1186,13 +1186,12 @@ impl<'a> View<'a> {
         let header = self.cx.header;
         let width = GROUP_EDIT_WIDTH.min(self.cx.look.window.width - 2.0 * MARGIN);
         let top = crate::header::HEIGHT + GAP;
-        let anchor_x = if self.s.group_under.width > 0.0
-            && self.s.group_under.y < crate::header::HEIGHT
-        {
-            self.s.group_under.x
-        } else {
-            self.s.right - width / 2.0
-        };
+        let anchor_x =
+            if self.s.group_under.width > 0.0 && self.s.group_under.y < crate::header::HEIGHT {
+                self.s.group_under.x
+            } else {
+                self.s.right - width / 2.0
+            };
         let x = anchor_x
             .min(self.cx.look.window.width - width - MARGIN)
             .max(MARGIN);
@@ -1253,9 +1252,7 @@ impl<'a> View<'a> {
         if let Some(note) = icon_note {
             icon_info = icon_info.push(elide(note).size(12).color(theme.muted));
         }
-        let icon_row = row![face, icon_info]
-            .spacing(12)
-            .align_y(Alignment::Center);
+        let icon_row = row![face, icon_info].spacing(12).align_y(Alignment::Center);
 
         let name_field = controls::field(
             theme,
@@ -1279,10 +1276,7 @@ impl<'a> View<'a> {
         let mut body = column![
             icon_row,
             column![
-                text("GROUP NAME")
-                    .size(11)
-                    .font(BOLD)
-                    .color(theme.muted),
+                text("GROUP NAME").size(11).font(BOLD).color(theme.muted),
                 name_field,
             ]
             .spacing(6),

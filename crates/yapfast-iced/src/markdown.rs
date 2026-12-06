@@ -1301,9 +1301,11 @@ mod tests {
             text: String::new(),
         };
         let body = notice(&message, &added, 0xffffff, 0x808080);
-        assert!(body.parts[0].runs.iter().any(|run| {
-            run.text == "Bob" && run.link.as_deref() == Some("yapfast:author/9")
-        }));
+        assert!(
+            body.parts[0].runs.iter().any(|run| {
+                run.text == "Bob" && run.link.as_deref() == Some("yapfast:author/9")
+            })
+        );
     }
 
     #[test]
