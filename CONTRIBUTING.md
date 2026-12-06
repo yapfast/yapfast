@@ -5,6 +5,9 @@ building in an issue or on the
 [Yapfast Discord server](https://yapfast.com/discord-invite). A small fix can go
 straight to a pull request.
 
+Follow the [Code of Conduct](CODE_OF_CONDUCT.md) when taking part in the
+project. Use the [Security Policy](SECURITY.md) to report a vulnerability privately.
+
 ## Before you start
 
 - Search [open and draft PRs](https://github.com/yapfast/yapfast/pulls) by issue,
