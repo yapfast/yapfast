@@ -995,6 +995,7 @@ fn spoilers_cover_again_when_the_channel_opens_again() {
 #[test]
 fn an_invite_link_shows_its_servers_card_which_joins() {
     use crate::app::Message;
+    use std::collections::HashMap;
     use yapfast_core::{application::InlineInvite, chat::InvitePreview};
     let (mut app, _folder) = preview();
     let server = InvitePreview {
