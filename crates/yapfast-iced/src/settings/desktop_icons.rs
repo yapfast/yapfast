@@ -40,6 +40,7 @@ pub(super) struct Icons {
 struct Grid {
     presets: Vec<Tile>,
     custom: Option<image::Handle>,
+    legacy: Option<(&'static str, Tile)>,
 }
 
 struct Tile {
@@ -54,8 +55,14 @@ impl Icons {
             return None;
         }
         Some(Self {
-            application: Grid::new(root, IconTarget::Application),
-            tray: (!prefs.tray_uses_application_icon()).then(|| Grid::new(root, IconTarget::Tray)),
+            application: Grid::new(root, IconTarget::Application, &prefs.application_icon),
+            tray: (!prefs.tray_uses_application_icon()).then(|| {
+                Grid::new(
+                    root,
+                    IconTarget::Tray,
+                    prefs.tray_icon.as_ref().unwrap_or(&IconChoice::Default),
+                )
+            }),
             picker: None,
             error: None,
         })
@@ -70,26 +77,50 @@ impl Icons {
 }
 
 impl Grid {
-    fn new(root: &Path, target: IconTarget) -> Self {
+    fn new(root: &Path, target: IconTarget, choice: &IconChoice) -> Self {
+        let tile = |preset: &yapfast_core::theme::BuiltIn| {
+            let icon = if preset.id == YAP {
+                IconChoice::Default
+            } else {
+                IconChoice::Theme(preset.id.into())
+            };
+            Tile {
+                preview: thumbnail(root, target, &icon),
+                name: preset.name,
+                icon,
+            }
+        };
+        let legacy = match choice {
+            IconChoice::Theme(id) if target == IconTarget::Application => {
+                let representative = similar_application_icon(id);
+                representative
+                    .zip(yapfast_core::theme::find(id))
+                    .map(|(id, preset)| (id, tile(preset)))
+            }
+            _ => None,
+        };
         let presets = BUILT_IN
             .iter()
-            .map(|preset| {
-                let icon = if preset.id == YAP {
-                    IconChoice::Default
-                } else {
-                    IconChoice::Theme(preset.id.into())
-                };
-                Tile {
-                    preview: thumbnail(root, target, &icon),
-                    name: preset.name,
-                    icon,
-                }
+            .filter(|preset| {
+                target != IconTarget::Application || similar_application_icon(preset.id).is_none()
             })
+            .map(tile)
             .collect();
         Self {
             presets,
+            legacy,
             custom: thumbnail(root, target, &IconChoice::Custom),
         }
+    }
+}
+
+// Keep one representative of the closest color variants in the application grid.
+fn similar_application_icon(id: &str) -> Option<&'static str> {
+    match id {
+        "graphite" | "void" => Some("bonfire"),
+        "catppuccin-frappe" | "catppuccin-macchiato" | "dracula" => Some("catppuccin-mocha"),
+        "one-light" => Some("tokyo-day"),
+        _ => None,
     }
 }
 
@@ -126,7 +157,8 @@ impl Settings {
             Event::FollowApplication(on) => {
                 cx.layout.prefs.tray_uses_application_icon = Some(on);
                 cx.keep("tray_uses_application_icon", on);
-                icons.tray = (!on).then(|| Grid::new(cx.client.root(), IconTarget::Tray));
+                icons.tray = (!on)
+                    .then(|| Grid::new(cx.client.root(), IconTarget::Tray, &IconChoice::Default));
                 cx.request(Request::Changed(Pref::DesktopIcon(IconTarget::Tray)));
                 return Task::none();
             }
@@ -255,20 +287,31 @@ impl<'a> Page<'a> {
             let fit = ((size.width + TILE_GAP) / (MIN_TILE_WIDTH + TILE_GAP)).floor() as usize;
             let columns = fit.clamp(1, MAX_COLUMNS);
             let width = (size.width - (columns - 1) as f32 * TILE_GAP) / columns as f32;
-            column(grid.presets.chunks(columns).map(|tiles| {
-                row(tiles
-                    .iter()
-                    .map(|tile| self.icon_tile(target, tile, tile.icon == *chosen, enabled, width)))
+            let count = grid.presets.len() + 1;
+            column((0..count).step_by(columns).map(|first| {
+                row((first..(first + columns).min(count)).map(|index| {
+                    let Some(tile) = grid.presets.get(index) else {
+                        return self.custom_icon(
+                            target,
+                            grid.custom.as_ref(),
+                            *chosen == IconChoice::Custom,
+                            enabled,
+                            width,
+                        );
+                    };
+                    let tile = grid
+                        .legacy
+                        .as_ref()
+                        .filter(|(id, legacy)| {
+                            legacy.icon == *chosen
+                                && matches!(&tile.icon, IconChoice::Theme(theme) if theme == id)
+                        })
+                        .map_or(tile, |(_, legacy)| legacy);
+                    self.icon_tile(target, tile, tile.icon == *chosen, enabled, width)
+                }))
                 .spacing(TILE_GAP)
                 .into()
             }))
-            .push(self.custom_icon(
-                target,
-                grid.custom.as_ref(),
-                *chosen == IconChoice::Custom,
-                enabled,
-                width,
-            ))
             .spacing(TILE_GAP)
             .into()
         })
