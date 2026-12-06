@@ -149,7 +149,7 @@ impl<'a> Page<'a> {
             form::title(theme, "Connections"),
             form::note(
                 theme,
-                "These are accounts from other platforms. Connecting them here can unlock new features on Discord, like the ability to share what you're currently listening to.",
+                "These are accounts from other platforms. Connecting them here can unlock new features on Discord, like the ability to share what you're currently listening to, get paid safely and securely, and more.",
             ),
         ];
         if let Some(error) = page.error.as_deref() {
@@ -184,7 +184,22 @@ impl<'a> Page<'a> {
             parts.push(form::note(theme, "Loading..."));
             return form::page(parts);
         }
-        if !page.accounts.is_empty() {
+        if page.accounts.is_empty() {
+            parts.push(
+                column![
+                    text("No Connections")
+                        .size(16)
+                        .font(SEMIBOLD)
+                        .color(theme.text),
+                    form::note(
+                        theme,
+                        "Connect your accounts to unlock special Discord integrations"
+                    ),
+                ]
+                .spacing(4)
+                .into(),
+            );
+        } else {
             let count = page.accounts.len();
             parts.push(
                 text(format!(
