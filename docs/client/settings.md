@@ -4,8 +4,8 @@ Settings (`settings/`) is a card over the window dimmed by 70%, 72 px in
 from its
 edges and at most 1400 px wide, centred; on its left, on the chat's ground, the account with Edit Profile,
 a search that keeps the sections whose names hold it, the sections under
-Account, Experience and App Settings (Discord and Game Activity only
-outside the preview), and which build this is, which a click copies; on
+Account, Experience and App Settings (Profiles, Discord and Game Activity
+only outside the preview, and Profiles only with Discord linked), and which build this is, which a click copies; on
 the right the section's title and the close button over its page, a
 column at most 696 px wide that starts at its top for each section. The
 account card's gear opens it on the section it last showed (My Account at
@@ -28,6 +28,16 @@ recording. Each change is kept at once in
   (Back to sign in in the preview). Clicking the account's avatar opens
   it in the image viewer. Switching Discord accounts keeps unsent text,
   replies and staged files per account for this run.
+- Profiles (`pages/profiles.rs`, the form in `profile/editor/page.rs`), as
+  Discord's page: a Main Profile tab and a Per-server Profiles tab with a
+  dropdown of the account's servers, each field under its heading with the
+  card it makes beside it as a preview, and the bar that asks to save over its foot
+  (it shakes, and the page stays, when a tab, a server, another section, Close
+  or Escape would lose what's written). It opens the core's profile editor
+  in its page form (`ProfileEditor::page`), which a server's Edit server
+  profile menu entry asks for too (`Request::OpenSettings`); the card's Edit
+  Profile still opens the card editor over the window. See
+  [Editing one's server profile](../discord/people.md#editing-ones-server-profile).
 - Voice & video (`voice.rs`): the microphone, speakers and camera, each a
   dropdown of the devices the core lists (listed again as the page shows),
   the microphone's and speakers' volumes, which play while dragged and are

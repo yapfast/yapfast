@@ -125,10 +125,11 @@ impl App {
 
     pub fn settings_escape(&mut self) -> Task<Message> {
         let mut cx = cx!(self);
-        if let Some(settings) = self.win.settings.get_mut() {
-            settings.escape(&mut cx);
-        }
-        self.settle()
+        let task = match self.win.settings.get_mut() {
+            Some(settings) => settings.escape(&mut cx),
+            None => Task::none(),
+        };
+        Task::batch([task, self.settle()])
     }
 
     /// Whether a keybind is being recorded, so the keys go to it.
@@ -205,6 +206,12 @@ impl App {
             for request in std::mem::take(&mut self.requests) {
                 match request {
                     Request::Close(screen) => self.close_screen(screen, Why::User),
+                    Request::OpenSettings(section) => {
+                        let mut cx = cx!(self);
+                        let settings = self.win.settings.open(|| Settings::open(&mut cx));
+                        tasks.push(settings.show(section, &mut cx));
+                        self.win.settings_section = section;
+                    }
                     Request::CloseMenus => self.win.menu = None,
                     Request::ClosePopups => {
                         crate::call::popups::close_popup(self);

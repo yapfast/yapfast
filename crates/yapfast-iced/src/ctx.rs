@@ -127,6 +127,8 @@ pub struct Open {
 pub enum Request {
     /// A screen the window opened closes, its own close run.
     Close(Screen),
+    /// Settings open on a section, as a profile's editor in them asks.
+    OpenSettings(crate::settings::Section),
     /// The menu open, if any, closes.
     CloseMenus,
     /// The call's popups close, and the signal's pointer is let go.

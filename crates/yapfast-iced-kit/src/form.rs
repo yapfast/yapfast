@@ -457,6 +457,7 @@ pub struct Dropdown<'a, M> {
     width: Length,
     height: f32,
     enabled: bool,
+    placeholder: &'a str,
 }
 
 pub fn dropdown<'a, M: Clone + 'a>(
@@ -475,6 +476,7 @@ pub fn dropdown<'a, M: Clone + 'a>(
         width: Length::Fill,
         height: DROPDOWN,
         enabled: true,
+        placeholder: "",
     }
 }
 
@@ -490,6 +492,12 @@ impl<'a, M: Clone + 'a> Dropdown<'a, M> {
         self
     }
 
+    /// What the box says while nothing is chosen, in the muted ink.
+    pub fn placeholder(mut self, placeholder: &'a str) -> Self {
+        self.placeholder = placeholder;
+        self
+    }
+
     /// Greyed, its list closed, while not `enabled`.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
@@ -499,12 +507,17 @@ impl<'a, M: Clone + 'a> Dropdown<'a, M> {
     pub fn view(self, look: Look<'a>) -> Element<'a, M> {
         let theme = look.theme;
         let enabled = self.enabled && !self.options.is_empty();
-        let shown = self
-            .current
-            .and_then(|index| self.options.get(index))
+        let chosen = self.current.and_then(|index| self.options.get(index));
+        let shown = chosen
             .cloned()
-            .unwrap_or_default();
-        let ink = if enabled { theme.text } else { theme.faint };
+            .unwrap_or_else(|| self.placeholder.to_owned());
+        let ink = if !enabled {
+            theme.faint
+        } else if chosen.is_none() {
+            theme.muted
+        } else {
+            theme.text
+        };
         // The chevron keeps its place however long the choice's name.
         let face = row![
             container(

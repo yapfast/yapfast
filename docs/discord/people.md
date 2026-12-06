@@ -1116,10 +1116,10 @@ account's own profile lists it doing.
 ## Editing one's server profile
 
 Edit server profile, in a server's menu, its header's dropdown and one's
-own entry in its member list, opens Yapfast's version of Discord's "Per-server
-Profiles" settings page (`application/profile_editor.rs`, the same card
-as the [main profile's](#editing-ones-main-profile)). Discord's client
-offers it to everyone; it reads the profile with `GET
+own entry in its member list, opens Settings on Profiles, its Per-server
+Profiles tab, with that server chosen (`application/profile_editor.rs`, the
+same editor as the [main profile's](#editing-ones-main-profile)). Discord's
+client offers it to everyone; it reads the profile with `GET
 /users/@me/profile?guild_id=...` and edits:
 
 - Server Nickname, up to 32 characters, with no pencil without Change
@@ -1129,11 +1129,25 @@ offers it to everyone; it reads the profile with `GET
 - Profile Banner, with Change Banner and Reset Banner.
 - Bio, Markdown up to 190 characters, with what's left counted under it.
 
-The card shows the profile as the server will, the main profile's name,
+Settings' Profiles is Discord's own page: a Main Profile tab and a
+Per-server Profiles tab, whose dropdown lists the servers this account is
+in, each field under its heading (Display Name or Server Nickname, Pronouns,
+Avatar, Banner, Profile Theme on the main profile, About Me), and the card
+beside it as a preview, under it where the window is narrow. The bar that asks to save
+sits over the page's foot once something changed; leaving the page by its
+tabs, the server list, another section, Close or Escape while it shows
+shakes it instead, as Discord's does, until Save Changes or Reset. What
+Nitro takes shows locked, and its button opens Discord's offer. The main
+profile's tab leaves the name style, server tag, profile effect and avatar
+decoration to the card's Edit Profile, which is unchanged.
+
+The preview shows the profile as the server will, the main profile's name,
 pronouns, bio, avatar and banner standing in for each field left empty,
 as Discord merges them: an empty text and a missing picture both go by
 the main profile. Reset shows in a picture's menu only when the server
-has a picture of its own, as it stands or newly chosen.
+has a picture of its own, as it stands or newly chosen. On the page, Change
+Avatar and Change Banner are buttons, and Reset Avatar and Reset Banner sit
+beside them in the same way.
 
 The nickname and pronouns are free. The avatar, banner and bio take
 Discord's full Nitro: the client checks `canUsePremiumProfileCustomization`,
