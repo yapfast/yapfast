@@ -96,6 +96,8 @@ pub enum Message {
     ),
     /// Shift, Ctrl, Alt or the logo key went down or up.
     Modifiers(keyboard::Modifiers),
+    DeleteKey(bool),
+    QuickDelete(std::sync::Arc<str>),
     /// Fallback fonts the shaper wanted are in (`fonts::load_wanted`): the
     /// view is built and its text laid out again.
     FontsLoaded,

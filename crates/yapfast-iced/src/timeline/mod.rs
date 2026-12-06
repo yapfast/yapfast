@@ -39,6 +39,7 @@ pub use rows::{
     Edge, EmbedText, Intro, Laid, Marks, RowLook, body_of, continues, row_height, row_looks,
     same_text,
 };
+pub(crate) use rows::{embed_text, message_body};
 
 /// The timeline's scrollable, for the app's scroll tasks.
 pub const TIMELINE: &str = "timeline";

@@ -221,17 +221,15 @@ pub fn same_text(a: &ChatMessage, b: &ChatMessage) -> bool {
             .all(|(a, b)| a.description == b.description && a.fields == b.fields)
 }
 
-/// A message's text laid out: a notice's words, plain text as typed, or
-/// its Markdown with mentions in `mention` (`0xrrggbb`) and its spoilers
-/// covered but those `revealed`; and its embeds' Markdown.
-pub fn body_of(
+/// The message's own text, with mentions and covered spoilers.
+pub fn message_body(
     message: &ChatMessage,
     mention: u32,
     text: u32,
     muted: u32,
     revealed: impl Fn(usize) -> bool,
-) -> Laid {
-    let body = if let Some(notice) = &message.notice {
+) -> Body {
+    if let Some(notice) = &message.notice {
         markdown::notice(message, notice, text, muted)
     } else if !message.formatted {
         markdown::plain(&message.body)
@@ -246,20 +244,19 @@ pub fn body_of(
         markdown::with_emoji(&mut body, &message.emoji);
         markdown::link_emoji(&mut body, &message.emoji, crate::picker::drawn);
         body
-    };
-    let laid = |markdown: &str| markdown::parse(markdown, &[], mention, &message.item, |_| true);
-    let embeds = message
-        .embeds
-        .iter()
-        .map(|embed| EmbedText {
-            description: laid(&embed.description),
-            fields: embed
-                .fields
-                .iter()
-                .map(|field| (laid(&field.name), laid(&field.value)))
-                .collect(),
-        })
-        .collect();
+    }
+}
+
+/// A message's own text and the text of its embeds, cards and reply.
+pub fn body_of(
+    message: &ChatMessage,
+    mention: u32,
+    text: u32,
+    muted: u32,
+    revealed: impl Fn(usize) -> bool,
+) -> Laid {
+    let body = message_body(message, mention, text, muted, revealed);
+    let embeds = embed_text(message, mention);
     let cards = message
         .cards
         .iter()
@@ -282,6 +279,22 @@ pub fn body_of(
         cards,
         reply,
     }
+}
+
+pub fn embed_text(message: &ChatMessage, mention: u32) -> Vec<EmbedText> {
+    let laid = |markdown: &str| markdown::parse(markdown, &[], mention, &message.item, |_| true);
+    message
+        .embeds
+        .iter()
+        .map(|embed| EmbedText {
+            description: laid(&embed.description),
+            fields: embed
+                .fields
+                .iter()
+                .map(|field| (laid(&field.name), laid(&field.value)))
+                .collect(),
+        })
+        .collect()
 }
 
 /// What the history's edge shows, at the timeline's first row.
