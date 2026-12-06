@@ -1810,6 +1810,19 @@ impl Discord {
         })
     }
 
+    /// Fetches public discoverable servers for Server Discovery.
+    pub async fn discover_servers(
+        &self,
+        category: Option<u32>,
+        query: &str,
+        limit: u32,
+        offset: u32,
+    ) -> Result<crate::api::DiscoveryPage> {
+        self.api
+            .discoverable_guilds(category, query, limit, offset)
+            .await
+    }
+
     /// Makes a group DM with `users`; returns its channel id. The DM list
     /// has it once Discord's CHANNEL_CREATE arrives.
     pub async fn create_group(&self, users: &[String]) -> Result<String> {

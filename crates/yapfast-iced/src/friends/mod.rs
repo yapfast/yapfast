@@ -208,6 +208,14 @@ pub fn friends_pictures(app: &App) -> Vec<String> {
                 urls.extend(request.avatar.map(str::to_owned));
             }
         }
+        Some(DmScreen::Discover) => {
+            if let Some(discover) = &app.client.state().discover {
+                for guild in &discover.guilds {
+                    urls.extend(guild.icon.clone());
+                    urls.extend(guild.splash.clone());
+                }
+            }
+        }
         None => {}
     }
     urls
@@ -247,6 +255,7 @@ pub fn friends_header<'a>(ctx: crate::ctx::Ctx<'a>, screen: DmScreen) -> Element
     let (icon, name) = match screen {
         DmScreen::Friends => (Icon::Users, "Friends"),
         DmScreen::Requests => (Icon::Inbox, "Requests"),
+        DmScreen::Discover => (Icon::Community, "Discover"),
     };
     let mut head = row![
         ctx.look.glyph(icon, 22, theme.channel_read),
