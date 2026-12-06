@@ -777,7 +777,10 @@ impl Media {
             self.users.insert(ssrc as u32, user);
         }
         if let (5, Some(user)) = (op, user) {
-            if data["speaking"].as_u64().unwrap_or(0) & PRIORITY != 0 {
+            // Discord's web client counts a priority speaker only while
+            // their flags say they speak by voice too.
+            let flags = u64::from(MICROPHONE) | PRIORITY;
+            if data["speaking"].as_u64().unwrap_or(0) & flags == flags {
                 self.priority.insert(user);
             } else {
                 self.priority.remove(&user);
@@ -1706,6 +1709,8 @@ mod tests {
         );
         media.learn(5, &json!({"user_id": "7", "ssrc": 100, "speaking": 1}));
         assert!(media.priority.is_empty(), "no longer a priority speaker");
+        media.learn(5, &json!({"user_id": "7", "ssrc": 100, "speaking": 2 | 4}));
+        assert!(media.priority.is_empty(), "priority counts only by voice");
     }
 
     /// Plays `seconds` of someone talking without a pause, their packets
