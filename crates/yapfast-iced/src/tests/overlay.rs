@@ -248,6 +248,79 @@ fn display_names_and_users_follow_who_speaks() {
 }
 
 #[test]
+fn streaming_and_stream_watchers_show_on_the_overlay() {
+    let (mut app, _folder) = in_call();
+    playing(&mut app);
+    let streamer_id = "streamer-1".to_owned();
+    let watcher_id = "watcher-2".to_owned();
+    let watcher_name = "Bob".to_owned();
+    change(&mut app, |state| {
+        let base = state.voice.participants[0].clone();
+        state.voice.participants.push(voice::Participant {
+            id: streamer_id.clone(),
+            user: "Alice".into(),
+            person: streamer_id.clone(),
+            local: false,
+            muted: true,
+            deafened: false,
+            streaming: true,
+            connected: true,
+            speaking: false,
+            ..base.clone()
+        });
+        state.voice.participants.push(voice::Participant {
+            id: watcher_id.clone(),
+            user: watcher_name.clone(),
+            person: watcher_id.clone(),
+            local: false,
+            muted: false,
+            deafened: true,
+            streaming: false,
+            connected: true,
+            speaking: false,
+            ..base
+        });
+        state.voice.watching.push(voice::Watching {
+            user: streamer_id.clone(),
+            name: "Alice".into(),
+            opening: false,
+            frames: None,
+            viewers: vec![streamer_id.clone(), watcher_id.clone()],
+        });
+    });
+
+    let voice = &app.client.state().voice;
+    let streamer = voice
+        .participants
+        .iter()
+        .find(|person| person.id == streamer_id)
+        .unwrap();
+    let watcher = voice
+        .participants
+        .iter()
+        .find(|person| person.id == watcher_id)
+        .unwrap();
+    assert!(overlay::is_streaming(voice, streamer));
+    assert_eq!(overlay::stream_viewer_count(voice, streamer), 1);
+    assert!(!overlay::is_watching_stream(voice, streamer));
+    assert!(overlay::is_watching_stream(voice, watcher));
+    assert_eq!(overlay::stream_watchers(voice), vec![watcher_name.as_str()]);
+
+    assert!(reads(&app, "LIVE"));
+    assert!(reads(&app, "Watching: Bob"));
+
+    // Even when Display Users is "Only while speaking" and nobody speaks,
+    // active stream watchers remain listed.
+    change(&mut app, |state| {
+        for person in &mut state.voice.participants {
+            person.speaking = false;
+        }
+    });
+    app.layout.prefs.overlay_users = OverlayShow::Speaking;
+    assert!(reads(&app, "Watching: Bob"));
+}
+
+#[test]
 fn each_corner_keeps_the_window_on_the_screen_with_a_margin() {
     let screen = Size::new(1920.0, 1080.0);
     let at = |corner| overlay::place(corner, screen);

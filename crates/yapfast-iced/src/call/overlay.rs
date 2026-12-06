@@ -358,6 +358,9 @@ pub fn view(app: &App) -> Element<'_, Message> {
     for person in shown_people(app) {
         people = people.push(person_row(app, person, alpha));
     }
+    if let Some(watchers) = watchers_chip(app, alpha) {
+        people = people.push(watchers);
+    }
     container(people)
         .width(Length::Fill)
         .height(Length::Fill)
@@ -464,6 +467,9 @@ fn interactive_view(app: &App) -> Element<'_, Message> {
                 strip = strip.push(person_row(app, person, alpha));
             }
             voice_section = voice_section.push(strip);
+        }
+        if let Some(watchers) = watchers_chip(app, alpha) {
+            voice_section = voice_section.push(watchers);
         }
         let voice_ground = Color {
             a: (alpha * 0.6).min(1.0),
@@ -650,8 +656,134 @@ fn overlay_icon_button<'a>(
         .into()
 }
 
+/// Whether `person` is currently sharing their screen in `voice`.
+pub fn is_streaming(
+    voice: &yapfast_core::voice::State,
+    person: &yapfast_core::voice::Participant,
+) -> bool {
+    person.streaming || (person.local && voice.sharing.is_some())
+}
+
+/// How many people (excluding the streamer) are currently known to be watching
+/// `person`'s stream.
+pub fn stream_viewer_count(
+    voice: &yapfast_core::voice::State,
+    person: &yapfast_core::voice::Participant,
+) -> usize {
+    if person.local {
+        voice.sharing.as_ref().map_or(0, |sharing| {
+            sharing
+                .viewers
+                .iter()
+                .filter(|id| id.as_str() != person.id)
+                .count()
+        })
+    } else {
+        voice
+            .watching
+            .iter()
+            .find(|watching| watching.user == person.id)
+            .map_or(0, |watching| {
+                watching
+                    .viewers
+                    .iter()
+                    .filter(|id| id.as_str() != person.id)
+                    .count()
+            })
+    }
+}
+
+/// Whether `person` is currently watching a stream in `voice` (your own share,
+/// or a stream you are watching).
+pub fn is_watching_stream(
+    voice: &yapfast_core::voice::State,
+    person: &yapfast_core::voice::Participant,
+) -> bool {
+    if person.local && !voice.watching.is_empty() {
+        return true;
+    }
+    if voice
+        .sharing
+        .as_ref()
+        .is_some_and(|sharing| !person.local && sharing.viewers.contains(&person.id))
+    {
+        return true;
+    }
+    voice
+        .watching
+        .iter()
+        .any(|watching| watching.user != person.id && watching.viewers.contains(&person.id))
+}
+
+/// Display names of active stream watchers (for your own share when sharing,
+/// otherwise for the stream(s) you're watching), in call order.
+pub fn stream_watchers(voice: &yapfast_core::voice::State) -> Vec<&str> {
+    if let Some(sharing) = &voice.sharing {
+        return voice
+            .participants
+            .iter()
+            .filter(|person| !person.local && sharing.viewers.contains(&person.id))
+            .map(|person| person.user.as_str())
+            .collect();
+    }
+    if voice.watching.is_empty() {
+        return Vec::new();
+    }
+    voice
+        .participants
+        .iter()
+        .filter(|person| {
+            voice
+                .watching
+                .iter()
+                .any(|watching| watching.user != person.id && watching.viewers.contains(&person.id))
+        })
+        .map(|person| person.user.as_str())
+        .collect()
+}
+
+/// Compact chip listing who is watching the active stream, so watchers remain
+/// visible even when Display Users is set to "Only while speaking".
+fn watchers_chip(app: &App, alpha: f32) -> Option<Element<'_, Message>> {
+    let voice = &app.client.state().voice;
+    let names = stream_watchers(voice);
+    if names.is_empty() {
+        return None;
+    }
+    let small = app.layout.prefs.overlay_small;
+    let glyph = if small { 12 } else { 13 };
+    let label = if names.len() <= 3 {
+        format!("Watching: {}", names.join(", "))
+    } else {
+        format!("Watching: {} +{}", names[..3].join(", "), names.len() - 3)
+    };
+    let chip_ground = Color { a: alpha, ..CHIP };
+    let line = row![
+        app.look().glyph(Icon::Eye, glyph, Color::WHITE),
+        text(label)
+            .size(if small { 11.0 } else { 12.0 })
+            .font(SEMIBOLD)
+            .color(Color::WHITE)
+            .wrapping(text::Wrapping::None),
+    ]
+    .spacing(5)
+    .align_y(Alignment::Center);
+    Some(
+        container(
+            container(line)
+                .padding([3.0, 7.0])
+                .max_width(SIZE.width - 12.0)
+                .clip(true)
+                .style(move |_| style::rounded(chip_ground, 4.0)),
+        )
+        .padding([0, 3])
+        .into(),
+    )
+}
+
 /// Someone's row: their avatar, ringed green while they speak, then their
-/// name and marks on a dark chip.
+/// name and status marks (muted, deafened, LIVE streaming, stream watcher) on
+/// a dark chip.
 fn person_row<'a>(
     app: &'a App,
     person: &'a yapfast_core::voice::Participant,
@@ -659,6 +791,7 @@ fn person_row<'a>(
 ) -> Element<'a, Message> {
     let theme = &app.theme;
     let prefs = &app.layout.prefs;
+    let voice = &app.client.state().voice;
     let small = prefs.overlay_small;
     let side = if small { 24.0 } else { 32.0 };
     let speaking = crate::call::speaking(person);
@@ -702,7 +835,7 @@ fn person_row<'a>(
         OverlayShow::Never => false,
     };
     let look = app.look();
-    let glyph = if small { 12 } else { 14 };
+    let glyph: u32 = if small { 12 } else { 14 };
     let mut chip = row![].spacing(4).align_y(Alignment::Center);
     if named {
         chip = chip.push(
@@ -717,7 +850,38 @@ fn person_row<'a>(
         );
     }
     let mut marked = false;
-    if person.speaking_blocked || (person.muted && !person.deafened) {
+    if is_streaming(voice, person) {
+        let live_bg = theme.danger;
+        let live_pill = container(
+            text("LIVE")
+                .size(if small { 9.0 } else { 10.0 })
+                .font(BOLD)
+                .color(Color::WHITE),
+        )
+        .padding([1.0, 5.0])
+        .style(move |_| style::rounded(live_bg, 3.0));
+        chip = chip.push(live_pill);
+        let viewers = stream_viewer_count(voice, person);
+        if viewers > 0 {
+            chip = chip.push(
+                row![
+                    look.glyph(Icon::Eye, glyph.saturating_sub(1), Color::WHITE),
+                    text(viewers.to_string())
+                        .size(if small { 10.0 } else { 11.0 })
+                        .font(BOLD)
+                        .color(Color::WHITE),
+                ]
+                .spacing(2)
+                .align_y(Alignment::Center),
+            );
+        }
+        marked = true;
+    }
+    if is_watching_stream(voice, person) {
+        chip = chip.push(look.glyph(Icon::Eye, glyph, Color::WHITE));
+        marked = true;
+    }
+    if person.speaking_blocked || person.muted || person.deafened {
         chip = chip.push(look.glyph(Icon::MicOff, glyph, theme.danger));
         marked = true;
     }

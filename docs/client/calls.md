@@ -77,8 +77,11 @@ The call's views and what they do are in `call/`.
   (`call/overlay.rs`): opt-in (disabled by default); when turned on, while in
   a call and playing a game (as Game Activity detects it) with Yapfast's window
   not in front, the people in the call show in a corner of the screen, each by
-  their avatar, ringed green while they speak, then their name with a red muted
-  or deafened mark on a dark chip. It never injects into games so it stays
+  their avatar, ringed green while they speak, then their name with red muted
+  and deafened marks, a red `LIVE` badge (with viewer count) while streaming,
+  and an eye mark while watching a stream on a dark chip, plus a compact
+  `Watching: …` chip listing active stream watchers even when Display Users is
+  set to Only while speaking. It never injects into games so it stays
   anti-cheat safe: it's a window of its own, 320 by 480, see-through (its
   theme, `overlay::theme`, gives it a clear ground), kept over every other
   window, out of the taskbar and Alt+Tab (`Desktop::float_overlay`:
