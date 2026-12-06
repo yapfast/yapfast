@@ -1658,11 +1658,14 @@ fn apply_partial_server(known: &Server, guild: &Value) -> Server {
         {
             server.remove_channel(id);
         }
+        // Sorted once at the end, as `server` does, rather than for each
+        // channel as `put_channel` would.
         for channel in updates["channels"].as_array().into_iter().flatten() {
             if is_thread(channel) {
                 server.put_thread(channel);
-            } else {
-                server.put_channel(channel);
+            } else if let Some(id) = channel["id"].as_str() {
+                server.forget(id);
+                server.add_channel(channel);
             }
         }
         for id in updates["deleted_role_ids"]
