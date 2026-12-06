@@ -169,6 +169,12 @@ impl Unreads {
                 self.learn_channel(channel);
             }
         }
+        // The unchanged channels that had messages since
+        // `highest_last_message_id`, each with its id and newest message:
+        // Discord's client takes them as the guild's `channelTimestampUpdates`.
+        for channel in guild["channel_updates"].as_array().into_iter().flatten() {
+            self.learn_channel(channel);
+        }
         for thread in guild["threads"].as_array().into_iter().flatten() {
             self.learn_thread(thread);
         }
@@ -818,6 +824,7 @@ mod tests {
                 "partial_updates": {
                     "channels": [{"id": "13", "type": 0, "last_message_id": "700"}],
                 },
+                "channel_updates": [{"id": "11", "last_message_id": "800"}],
             }],
             "read_state": {
                 "version": 6,
@@ -833,7 +840,8 @@ mod tests {
             },
         });
         let merged = Unreads::from_ready_with_cache(&partial, Some(&saved));
-        assert_eq!(merged.highest_last_message_id(), 700);
+        assert_eq!(merged.highest_last_message_id(), 800);
+        assert_eq!(merged.last_messages["11"], 800, "a new message while away");
         assert_eq!(merged.last_read("10", "11"), 500, "kept from cache");
         assert_eq!(merged.last_read("10", "12"), 600, "updated by partial");
         assert!(merged.settings["10"].mute.muted, "kept from cache");

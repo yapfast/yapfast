@@ -3010,6 +3010,7 @@ if (args.folders && !env) {
 
 function ready(ws: Socket, clientState?: {
   guild_versions?: Record<string, number>;
+  highest_last_message_id?: string;
   read_state_version?: number;
   user_guild_settings_version?: number;
 }) {
@@ -3020,6 +3021,7 @@ function ready(ws: Socket, clientState?: {
   };
   const fullGuilds = world ? world.guilds.map(envGuild) : [...(leftServer ? [] : [guild()]), ...fillers];
   const guildVersions = clientState?.guild_versions ?? {};
+  const highest = BigInt(clientState?.highest_last_message_id ?? "0");
   const guilds = fullGuilds.map((g: any) => {
     if (typeof g.version === "number" && guildVersions[g.id] === g.version) {
       return {
@@ -3027,6 +3029,10 @@ function ready(ws: Socket, clientState?: {
         version: g.version,
         data_mode: "partial",
         partial_updates: {},
+        // As Discord: the channels with messages newer than the client knew.
+        channel_updates: (g.channels ?? [])
+          .filter((channel: any) => channel.last_message_id != null && BigInt(channel.last_message_id) > highest)
+          .map((channel: any) => ({ id: channel.id, last_message_id: channel.last_message_id })),
         threads: g.threads ?? [],
         stage_instances: g.stage_instances ?? [],
         guild_scheduled_events: g.guild_scheduled_events ?? [],
