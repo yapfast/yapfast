@@ -403,7 +403,7 @@ fn face<'a>(ctx: crate::ctx::Ctx<'a>, key: &str, size: u32, plays: bool) -> Elem
             }
             emoji.and_then(|emoji| ctx.picture(&emoji.picture, size, size, false))
         }
-        None => emojis::get(key).and_then(|emoji| ctx.emoji_picture(emoji.as_str(), size)),
+        None => emoji::unicode_glyph(key).and_then(|glyph| ctx.emoji_picture(glyph, size)),
     };
     match handle {
         Some(handle) => Pic::square(handle, side).into(),
