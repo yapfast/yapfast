@@ -207,12 +207,21 @@ impl Selection {
             .max_by_key(|f| (f.identity.started, f.identity.pid));
         if let Some(active) = &mut self.active {
             if current_found {
-                active.missed = 0;
-                return Some(active.activity.clone());
-            }
-            active.missed += 1;
-            if active.missed < 2 {
-                return Some(active.activity.clone());
+                // The game shown stays while it runs, unless one started
+                // after it: what shows is the game launched last, not the
+                // first one found, which may linger in the background.
+                let newer = next
+                    .as_ref()
+                    .is_some_and(|found| found.identity != active.found.identity);
+                if !newer {
+                    active.missed = 0;
+                    return Some(active.activity.clone());
+                }
+            } else {
+                active.missed += 1;
+                if active.missed < 2 {
+                    return Some(active.activity.clone());
+                }
             }
         }
         self.active = next.map(|found| {
@@ -786,7 +795,7 @@ mod tests {
         assert_eq!(first["timestamps"]["start"], 100_000);
         let unchanged = state
             .update(
-                vec![found(10, 100, "Game"), found(20, 200, "Other")],
+                vec![found(10, 100, "Game"), found(20, 50, "Older")],
                 300_000,
             )
             .unwrap();
@@ -807,6 +816,37 @@ mod tests {
         assert_eq!(restarted["timestamps"]["start"], 200_000);
         assert!(state.update(vec![], 300_000).is_some());
         assert!(state.update(vec![], 300_000).is_none());
+    }
+
+    #[test]
+    fn a_game_started_later_replaces_one_still_running() {
+        // A game left running in the background, such as Roblox, gives way
+        // at once to the one launched after it, then comes back when that
+        // one closes.
+        let mut state = Selection::default();
+        let roblox = state.update([found(10, 100, "Roblox")], 300_000).unwrap();
+        let minecraft = state
+            .update(
+                [found(10, 100, "Roblox"), found(20, 200, "Minecraft")],
+                300_000,
+            )
+            .unwrap();
+        assert_eq!(minecraft["name"], "Minecraft");
+        let again = state
+            .update(
+                [found(10, 100, "Roblox"), found(20, 200, "Minecraft")],
+                300_000,
+            )
+            .unwrap();
+        assert!(Arc::ptr_eq(&minecraft, &again), "the newer game stays");
+        assert_eq!(
+            state.update([found(10, 100, "Roblox")], 300_000),
+            Some(minecraft),
+            "one missed scan is tolerated"
+        );
+        let back = state.update([found(10, 100, "Roblox")], 300_000).unwrap();
+        assert_eq!(back["name"], "Roblox");
+        assert_eq!(back["timestamps"], roblox["timestamps"]);
     }
 
     #[test]
