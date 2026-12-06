@@ -769,6 +769,9 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
                 })
             });
         let translation = bounds.position() - Point::ORIGIN;
+        // Struck text's and the hovered link's lines go over the selection,
+        // as a browser paints text decoration over `::selection`.
+        let mut lines: Vec<(Rectangle, Color)> = Vec::new();
         for (index, span) in self.spans.iter().enumerate() {
             let under = hovered == Some(index);
             if span.highlight.is_none() && !span.strikethrough && !under {
@@ -808,16 +811,13 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
             let color = span.color.unwrap_or(self.color);
             for region in &regions {
                 let mut line = |y: f32| {
-                    renderer.fill_quad(
-                        renderer::Quad {
-                            bounds: Rectangle::new(
-                                region.position() + translation + iced::Vector::new(0.0, y),
-                                Size::new(region.width, 1.0),
-                            ),
-                            ..Default::default()
-                        },
+                    lines.push((
+                        Rectangle::new(
+                            region.position() + translation + iced::Vector::new(0.0, y),
+                            Size::new(region.width, 1.0),
+                        ),
                         color,
-                    );
+                    ));
                 };
                 if under {
                     line(baseline - size * 0.08);
@@ -873,6 +873,15 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
                     );
                 }
             }
+        }
+        for (bounds, color) in lines {
+            renderer.fill_quad(
+                renderer::Quad {
+                    bounds,
+                    ..Default::default()
+                },
+                color,
+            );
         }
         let active_light = state.hover_light.as_ref().unwrap_or(&state.light);
         let active_para = state.hover_paragraph.as_ref().unwrap_or(&state.paragraph);
