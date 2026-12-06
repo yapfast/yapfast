@@ -668,6 +668,8 @@ pub enum Permission {
     ManageMessages,
     /// Post polls, besides sending messages.
     SendPolls,
+    /// Send voice messages, besides sending messages.
+    SendVoiceMessages,
     /// Manage threads and forum posts, and give posts a forum's moderated
     /// tags.
     ManageThreads,
@@ -695,6 +697,8 @@ pub enum Permission {
     /// Administrator, which Discord's client asks before showing its
     /// Server Boosts row.
     Administrator,
+    /// Managing a server's webhooks, which opens Integrations in Server Settings.
+    ManageWebhooks,
 }
 
 /// Which messages notify, in a Discord server or channel.
@@ -2462,6 +2466,7 @@ pub enum Command {
     /// as a message of its own, if any. On Discord, `silent` notifies
     /// nobody of either, as `@silent` does.
     Forward {
+        request: u64,
         room: String,
         item: String,
         target: String,
@@ -2551,6 +2556,7 @@ pub enum Command {
     /// Download an image attachment at viewing size; it arrives as
     /// [`Event::Image`].
     ViewImage {
+        request: u64,
         room: String,
         item: String,
         index: usize,
@@ -3356,6 +3362,31 @@ pub enum DiscordCommand {
         room: Option<String>,
         users: Vec<String>,
     },
+    /// Start recording a Discord voice message from `device` (or default mic).
+    StartVoiceRecording {
+        room: String,
+        device: Option<String>,
+    },
+    /// Cancel and discard the active voice message recording.
+    CancelVoiceRecording,
+    /// Stop the active recording for `room`, upload, and send as a voice message.
+    SendVoiceRecording {
+        room: String,
+        reply_to: Option<String>,
+        reply_ping: bool,
+    },
+    /// Remove a member from a Discord group DM owned by this account;
+    /// [`Event::PersonSaved`] follows.
+    RemoveFromGroup {
+        room: String,
+        user: String,
+    },
+    /// Transfer ownership of a Discord group DM to another member;
+    /// [`Event::PersonSaved`] follows.
+    TransferGroupOwnership {
+        room: String,
+        user: String,
+    },
     /// Mute a Discord DM or group DM, or unmute it.
     Mute {
         room: String,
@@ -3626,6 +3657,8 @@ pub enum DiscordCommand {
     /// of the one running: after linking another, which becomes the active
     /// one. [`Event::DiscordAccounts`] follows.
     Start,
+    /// Retry a disconnected gateway without resetting its limits.
+    Reconnect,
     /// Make the linked Discord account with this id the active one and
     /// connect it in place of the one running; [`Event::DiscordSwitched`]
     /// and [`Event::DiscordAccounts`] follow, or [`Event::Error`] when it
@@ -3808,6 +3841,20 @@ pub enum DiscordCommand {
     /// [`Event::ServerSoundFile`] follows.
     ServerSoundFile {
         path: PathBuf,
+    },
+    /// Ask Discord for Integrations: the server's webhooks when `webhooks`,
+    /// its bots and apps when `integrations`;
+    /// [`Event::ServerSettingsLoaded`] follows.
+    ServerIntegrations {
+        server: String,
+        webhooks: bool,
+        integrations: bool,
+    },
+    /// What Integrations or Server Template in Server Settings asks of
+    /// Discord; [`Event::ServerSettingsExtraDone`] follows.
+    ServerSettingsExtra {
+        server: String,
+        action: Box<ServerSettingsExtraAction>,
     },
 }
 
@@ -3997,9 +4044,11 @@ pub enum SettingsSection {
     Members,
     Roles,
     Invites,
+    Integrations,
     Safety,
     AuditLog,
     Bans,
+    Template,
 }
 
 /// A picture of a Discord server's.
@@ -4053,6 +4102,64 @@ pub enum ServerSettingsPage {
         sounds: Vec<ServerSound>,
         settings: GuildSettings,
     },
+    /// Each list is `None` when this account may not see it: webhooks take
+    /// Manage Webhooks, bots and apps Manage Server, as Discord's client
+    /// asks for them.
+    Integrations {
+        webhooks: Option<Vec<ServerWebhook>>,
+        integrations: Option<Vec<ServerIntegration>>,
+    },
+    Template(Option<ServerTemplate>),
+}
+
+/// A webhook listed in Server Settings > Integrations.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerWebhook {
+    pub id: String,
+    /// 1 incoming, 2 channel follower, 3 application.
+    pub kind: u8,
+    pub channel_id: Option<String>,
+    pub name: String,
+    pub token: Option<String>,
+}
+
+/// A connected bot or integration listed in Server Settings > Integrations.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerIntegration {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub enabled: bool,
+    pub account_name: Option<String>,
+}
+
+/// A server template listed in Server Settings > Server Template.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerTemplate {
+    pub code: String,
+    pub name: String,
+    pub description: String,
+    pub usage_count: u64,
+    pub creator_name: String,
+    pub is_dirty: bool,
+}
+
+/// What Integrations and Server Template change.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ServerSettingsExtraAction {
+    CreateWebhook { channel_id: String, name: String },
+    DeleteWebhook { id: String },
+    CreateTemplate { name: String, description: String },
+    SyncTemplate { code: String },
+    DeleteTemplate { code: String },
+}
+
+/// Result of a [`ServerSettingsExtraAction`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ServerSettingsExtraOutcome {
+    WebhookCreated(ServerWebhook),
+    WebhookDeleted(String),
+    TemplateChanged(Option<ServerTemplate>),
 }
 
 /// A page of a Discord server's audit log, as Discord sends it: its
@@ -4753,6 +4860,7 @@ pub enum Event {
     VoiceMessage(Option<VoicePlayback>),
     /// An image [`Command::ViewImage`] asked for, or why it can't show.
     Image {
+        request: u64,
         room: String,
         item: String,
         index: usize,
@@ -4895,6 +5003,14 @@ pub enum Event {
     /// The group [`DiscordCommand::AddToGroup`] made or added to, by room id,
     /// or why it couldn't.
     GroupChanged(Result<String, String>),
+    /// Live elapsed time and recent amplitude bars while recording a voice message.
+    VoiceRecordingProgress {
+        room: String,
+        duration_ms: u64,
+        levels: Vec<u8>,
+    },
+    /// Voice recording finished sending, or failed to start/record/send.
+    VoiceRecordingEnded(Result<(), String>),
     CallRegions(Result<Vec<VoiceRegion>, String>),
     /// A Discord channel's settings [`DiscordCommand::ChannelSettings`]
     /// asked for, by its room id, or why they didn't come.
@@ -4983,6 +5099,11 @@ pub enum Event {
     ServerSettingsSaved {
         server: String,
         result: Result<ServerSettingsPage, String>,
+    },
+    /// Outcome of [`DiscordCommand::ServerSettingsExtra`].
+    ServerSettingsExtraDone {
+        server: String,
+        result: Result<ServerSettingsExtraOutcome, String>,
     },
     /// A role was made or changed elsewhere, or by this account, as
     /// GUILD_ROLE_CREATE and GUILD_ROLE_UPDATE give it, for an open Roles
@@ -5169,6 +5290,9 @@ pub enum Event {
         code: String,
         page: String,
     },
+    /// Discord asked for a captcha on an API action: `Some(page)` opens the
+    /// challenge in the browser, and `None` clears the waiting notice.
+    Captcha(Option<String>),
     /// The server [`DiscordCommand::JoinServer`] joined by the invite with
     /// this code, or why it didn't.
     ServerJoined {
@@ -5301,6 +5425,7 @@ pub enum Event {
     /// A message was forwarded to `room`, with the message added to it, or
     /// what fell short.
     Forwarded {
+        request: u64,
         room: String,
         result: Result<(), ForwardFailure>,
     },
@@ -6371,6 +6496,7 @@ mod tests {
             files: vec![],
         };
         let forward = |room: &String, target: &String| Command::Forward {
+            request: 1,
             room: room.clone(),
             item: "1".into(),
             target: target.clone(),

@@ -277,7 +277,8 @@ Yapfast is back, rather than showing an error.
   open in the browser. Other pictures, the thumbnail beside the text too,
   open in the image viewer, where a right click on the picture
   offers Copy Image, Save Image, Copy Link and Open Link, as the message's
-  menu does. A linked image or GIF
+  menu does. Editing the message's attachment list closes its open viewer.
+  A linked image or GIF
   shows with the message's images, without its address when that's all the
   message says. A link straight to a video file, which Discord embeds as the
   video alone, plays under the message as an attached video does, its first
@@ -420,7 +421,14 @@ Yapfast is back, rather than showing an error.
   it stays paused; another voice message waits there paused in place of the
   one playing. Moved, its thread seeks the
   recording 80 ms early, Opus's pre-roll, and leaves out what's before the
-  time.
+  time. In writable Discord DMs, and in server channels other than forums
+  where this account may send voice messages (Send Voice Messages, as
+  Discord's client asks there, not Attach Files), the composer's microphone
+  button records 48 kHz mono audio directly into an
+  RFC 7845 Ogg Opus stream (32 kbps, capped at 5 minutes) with live elapsed
+  time and waveform bars, uploads `voice-message.ogg`, and sends it with
+  `IS_VOICE_MESSAGE` (`1 << 13`), `duration_secs`, and a 256-point base64
+  `waveform`.
 - Markdown shows as Discord's client shows it. Bold, italics, strikethrough,
   inline code, lists and links are runs of styled text
   (`crates/yapfast-iced/src/markdown.rs`, which reads them with
@@ -1254,7 +1262,9 @@ may send in, but not forums, whose posts start with a title, nor Matrix
 rooms. Once each conversation answers, Yapfast says "Message forwarded.",
 or opens the dialog again with those it failed in chosen, the message
 added kept, and Discord's reason, so Send retries them. If the forward went
-but the message added didn't, a notice says where.
+but the message added didn't, a notice says where. Each send tracks its
+own results even when multiple forwards to the same destination are in
+flight.
 
 The dialog lists places in the order Discord's client does. Before a
 search, it lists those chosen, the latest first, as they were when the

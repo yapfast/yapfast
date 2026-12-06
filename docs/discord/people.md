@@ -200,6 +200,15 @@ Right-clicking a DM offers, besides Profile and copying, these:
   /channels/{id}` with `silent` true or false, which Discord's client always
   sends; Discord posts no "left the group" message with true. CHANNEL_DELETE
   takes the group out of the list.
+- Group DM owner actions: in a group DM owned by this account, right-clicking
+  another member still in it offers, above Apps, **Remove From Group**
+  (`DELETE /channels/{id}/recipients/{user}`), which acts at once as
+  Discord's client does, and **Make Group Owner** (`PATCH /channels/{id}`
+  with `owner`), which asks first in a Transfer Group Ownership dialog. On
+  `CHANNEL_UPDATE`, Yapfast keeps the known recipient list rather than
+  replacing it from the update payload, as Discord's client does, because
+  Discord builds `recipients` from the acting user's view and omits whoever
+  triggered the edit or ownership transfer.
 
 - [Invite to server](servers.md#invite-to-server) sends them an invite to one of this
   account's servers, chosen in its submenu.
@@ -325,8 +334,9 @@ threads](servers.md#a-channels-list-of-threads).
   typed it offers "Search for" them, then the people and the server's
   channels the word under the caret may be, three of each under "From
   User", "In Channel" and "Mentions User", which turn the word into that
-  filter. After a key it lists that filter's answers, ten at most with the
-  first lit: `@me` and people for `from:` and `mentions:` (the place's
+  filter. Whitespace, including full-width spaces, separates words for
+  these suggestions. After a key it lists that filter's answers, ten at
+  most with the first lit: `@me` and people for `from:` and `mentions:` (the place's
   members and authors and those the member search finds; in a one-to-one
   DM its other person), the server's channels, voice channels and threads
   for `in:` (the open one first), `has:`'s nine, `authorType:`'s three,
@@ -1322,8 +1332,9 @@ isn't matched again. Wine and Proton processes match by the Windows program
 in their command line, and runtime helpers, crash reporters and anti-cheat
 services don't count. Automatic detection also skips Wallpaper Engine's
 executables and processes running from its `wallpaper_engine` folder.
-The game started last shows and stays while it runs.
-One that ended clears after two scans without it, up to 30 s. Only the
+The game started last shows: it stays while it runs, and a game launched
+after it replaces it on the next scan, even while the first one runs on in
+the background. One that ended clears after two scans without it, up to 30 s. Only the
 game's name, its application id and when it started go to Discord.
 
 Rich Presence comes first, then the custom games, Discord's list and Steam.

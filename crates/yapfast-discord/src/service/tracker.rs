@@ -751,9 +751,12 @@ impl Tracker {
                 let Some(id) = data["id"].as_str() else {
                     return false;
                 };
-                self.private.retain(|private| private.id != id);
-                if *event != Event::ChannelDelete {
-                    self.put_private(data);
+                match *event {
+                    Event::ChannelDelete => {
+                        self.private.retain(|private| private.id != id);
+                    }
+                    Event::ChannelUpdate => self.update_private(data),
+                    _ => self.put_private(data),
                 }
                 true
             }
@@ -1318,6 +1321,33 @@ impl Tracker {
         }
         self.private.retain(|known| known.id != private.id);
         self.private.push(private);
+    }
+
+    /// Updates an existing DM or group DM on `CHANNEL_UPDATE` without letting
+    /// its `recipients` list overwrite membership: Discord builds a group DM's
+    /// `CHANNEL_UPDATE` payload from the acting user's view (omitting that user
+    /// from `recipients` and including this account instead), while membership
+    /// changes come through `CHANNEL_RECIPIENT_ADD` / `_REMOVE`.
+    fn update_private(&mut self, channel: &Value) {
+        let Some(mut updated) = ready::private_channel(channel) else {
+            return;
+        };
+        updated.recipients.retain(|id| id != &self.me);
+        for user in channel["recipients"].as_array().into_iter().flatten() {
+            self.learn_user(user);
+        }
+        if let Some(known) = self.private.iter_mut().find(|known| known.id == updated.id) {
+            known.name = updated.name;
+            known.icon = updated.icon;
+            known.owner = updated.owner;
+            known.request = updated.request;
+            known.spam = updated.spam;
+            if known.recipients.is_empty() && !updated.recipients.is_empty() {
+                known.recipients = updated.recipients;
+            }
+        } else {
+            self.private.push(updated);
+        }
     }
 
     /// Whether the snapshot shows `user`'s presence: the DM list shows
@@ -4394,5 +4424,63 @@ mod tests {
             tracker.snapshot().account.as_ref().unwrap().username,
             "alice_new"
         );
+    }
+
+    #[test]
+    fn group_dm_channel_update_preserves_recipients_when_owner_transfers() {
+        let names = Arc::new(RwLock::new(Names::default()));
+        let mut tracker = Tracker::from_ready(
+            "1".into(),
+            &json!({
+                "user": {"id": "1", "username": "me"},
+                "users": [
+                    {"id": "2", "username": "bob"},
+                    {"id": "3", "username": "cara"},
+                ],
+                "guilds": [],
+                "private_channels": [{
+                    "id": "50",
+                    "type": 3,
+                    "name": "Crew",
+                    "owner_id": "2",
+                    "recipient_ids": ["2", "3"],
+                }],
+            }),
+            names,
+        );
+
+        // Bob (user 2) transfers ownership to me (user 1). Discord broadcasts
+        // CHANNEL_UPDATE from Bob's perspective: `recipients` lists me and Cara
+        // and omits Bob. Bob must remain in the group's member list.
+        tracker.apply(
+            &Event::ChannelUpdate,
+            &json!({
+                "id": "50",
+                "type": 3,
+                "name": "Crew",
+                "owner_id": "1",
+                "recipients": [
+                    {"id": "1", "username": "me"},
+                    {"id": "3", "username": "cara"},
+                ],
+            }),
+        );
+
+        let snap = tracker.snapshot();
+        let group = snap.conversations.iter().find(|dm| dm.id == "50").unwrap();
+        assert_eq!(group.owner.as_deref(), Some("1"));
+        assert_eq!(group.people, 3);
+        let ids: Vec<_> = tracker
+            .group_members("50")
+            .unwrap()
+            .into_iter()
+            .map(|member| member.user_id)
+            .collect();
+        assert!(ids.contains(&"1".to_owned()));
+        assert!(
+            ids.contains(&"2".to_owned()),
+            "former owner must stay listed"
+        );
+        assert!(ids.contains(&"3".to_owned()));
     }
 }
