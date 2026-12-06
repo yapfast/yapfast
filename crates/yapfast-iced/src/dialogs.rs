@@ -14,7 +14,7 @@ use crate::{
     controls::{Kind, action},
     ctx::Ctx,
     dialog::{CONFIRM_WIDTH, dialog},
-    fonts::{BOLD, MEDIUM},
+    fonts::{BOLD, MEDIUM, SEMIBOLD},
 };
 
 /// The dialogs' answers.
@@ -178,10 +178,20 @@ impl DeletePreview {
                 .push(container(preview).max_height((cx.look.window.height - 272.0).max(60.0)))
                 .push(crate::form::rule(theme));
         }
+        // Discord's protip, word for word, "delete message" in bold.
+        let tip: iced::widget::text::Rich<'_, (), Message> = iced::widget::rich_text![
+            iced::widget::span("You can hold down shift when clicking "),
+            iced::widget::span("delete message").font(BOLD),
+            iced::widget::span(" to bypass this confirmation entirely."),
+        ]
+        .size(14)
+        .line_height(iced::Pixels(16.0))
+        .color(theme.text);
         let footer = column![
-            text("Hold Shift when choosing Delete Message, or hold Delete and click the message.")
-                .size(13)
-                .color(theme.secondary),
+            column![
+                text("Protip:").size(14).font(SEMIBOLD).color(theme.live),
+                tip
+            ],
             row![
                 action(theme, "Cancel", Kind::Plain, Some(cancel.clone()))
                     .wide(38.0)
