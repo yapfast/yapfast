@@ -6,7 +6,8 @@ building in an issue or on the
 straight to a pull request.
 
 Follow the [Code of Conduct](CODE_OF_CONDUCT.md) when taking part in the
-project. Use the [Security Policy](SECURITY.md) to report a vulnerability privately.
+project. Use the [Security Policy](SECURITY.md) to report a vulnerability
+privately.
 
 ## Before you start
 

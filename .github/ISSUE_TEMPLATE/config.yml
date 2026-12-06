@@ -5,7 +5,7 @@ contact_links:
     about: Use Report a vulnerability to contact the maintainers privately. Keep security details out of public issues.
   - name: Discord server
     url: https://yapfast.com/discord-invite
-    about: Come chat, ask for help, or share an idea(or just yap about smth else).
+    about: Come chat, ask for help, or share an idea (or just yap about smth else).
   - name: Documentation & architecture
     url: https://github.com/yapfast/yapfast#readme
     about: Consult the README, client compatibility, and platform support.
