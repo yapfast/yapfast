@@ -271,7 +271,13 @@ closed! {
 
 closed! {
     /// How the server rail shows servers.
-    RailMode { Icons => "icons", Text => "text" }
+    RailMode {
+        Icons => "icons",
+        Text => "text",
+        /// The text rail with each row's icon before its name, as a
+        /// vertical tab bar: the server's picture, else its initials.
+        Hybrid => "hybrid",
+    }
 }
 
 closed! {
@@ -497,7 +503,13 @@ impl Chrome {
 
     /// Whether the rail lists servers as text.
     pub fn rail_text(&self) -> bool {
-        self.rail == Some(RailMode::Text) || self.hide.contains(&Hide::ServerIcons)
+        matches!(self.rail, Some(RailMode::Text) | Some(RailMode::Hybrid))
+            || self.hide.contains(&Hide::ServerIcons)
+    }
+
+    /// Whether the text rail shows each row's icon before its name.
+    pub fn rail_hybrid(&self) -> bool {
+        self.rail == Some(RailMode::Hybrid)
     }
 
     /// What it changes, in a few words each, for `yapfast theme check`.
@@ -513,7 +525,9 @@ impl Chrome {
         for hidden in &self.hide {
             parts.push(format!("no {}", hidden.name()));
         }
-        if self.rail_text() {
+        if self.rail_hybrid() {
+            parts.push("hybrid rail".into());
+        } else if self.rail_text() {
             parts.push("text rail".into());
         }
         if self.caret == Some(Caret::Block) {
@@ -1211,6 +1225,19 @@ mod tests {
             hex.resolve(Mode::Dark).unwrap().chrome.tree_colour,
             Some(0xff2e7d45)
         );
+    }
+
+    #[test]
+    fn a_hybrid_rail_is_a_text_rail_with_icons() {
+        let package = theme(r#"{ "rail": { "mode": "hybrid" } }"#).unwrap();
+        assert!(package.notes.is_empty(), "{:?}", package.notes);
+        let chrome = package.resolve(Mode::Dark).unwrap().chrome;
+        assert!(chrome.rail_text() && chrome.rail_hybrid());
+        assert!(chrome.summary().contains(&"hybrid rail".to_owned()));
+        assert!(!chrome.summary().contains(&"text rail".to_owned()));
+        let text = theme(r#"{ "rail": { "mode": "text" } }"#).unwrap();
+        let chrome = text.resolve(Mode::Dark).unwrap().chrome;
+        assert!(chrome.rail_text() && !chrome.rail_hybrid());
     }
 
     #[test]

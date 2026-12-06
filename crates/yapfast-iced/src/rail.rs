@@ -1273,6 +1273,7 @@ impl<'a> View<'a> {
             .chrome(&theme.id)
             .expect("a text rail belongs to installed chrome");
         let width = self.rail_width();
+        let hybrid = chrome.rail_hybrid();
         let role = chrome
             .font
             .map_or("small", yapfast_core::themes::package::Role::name);
@@ -1298,6 +1299,14 @@ impl<'a> View<'a> {
         );
         let tree_rail =
             crate::theme_chrome::tree(self.cx, yapfast_core::themes::chrome::TreeList::Rail);
+        let home_icon = hybrid.then(|| {
+            let ink = if self.s.home.selected {
+                theme.on_accent
+            } else {
+                theme.accent
+            };
+            self.text_rail_glyph(Icon::Logo, ink)
+        });
         content = content.push(self.tree_button(
             String::new(),
             if tree_rail {
@@ -1305,6 +1314,7 @@ impl<'a> View<'a> {
             } else {
                 String::new()
             },
+            home_icon,
             home,
             self.s.home.selected,
             self.s.home.unread,
@@ -1383,6 +1393,20 @@ impl<'a> View<'a> {
                 ),
                 Kind::Divider | Kind::Add | Kind::Discover => unreachable!(),
             };
+            let icon = hybrid.then(|| {
+                let lit = selected || self.cx.pointed.rail.as_deref() == Some(item.id.as_str());
+                match &item.kind {
+                    Kind::Folder { tint, .. } => {
+                        let ink = if selected {
+                            theme.on_accent
+                        } else {
+                            hex(*tint)
+                        };
+                        self.text_rail_glyph(Icon::Folder, ink)
+                    }
+                    _ => self.text_rail_icon(item, lit),
+                }
+            });
             let line = match (tree_rail, nested) {
                 (true, true) => format!("│   {}", branch(index + 1 == count)),
                 (true, false) => branch(index + 1 == count),
@@ -1392,6 +1416,7 @@ impl<'a> View<'a> {
             rows = rows.push(self.tree_button(
                 item.id.clone(),
                 line,
+                icon,
                 label,
                 selected,
                 unread,
@@ -1405,10 +1430,12 @@ impl<'a> View<'a> {
                 .style(scrollbar(theme)),
         );
         if self.cx.state.discord_online || self.cx.state.preview {
+            // The hybrid rail draws the plus as the join line's icon.
             content = content.push(self.tree_button(
                 "+".into(),
                 String::new(),
-                "+ join".into(),
+                hybrid.then(|| self.text_rail_glyph(Icon::Plus, theme.secondary)),
+                if hybrid { "join" } else { "+ join" }.into(),
                 false,
                 false,
                 "",
@@ -1420,6 +1447,14 @@ impl<'a> View<'a> {
             content = content.push(self.tree_button(
                 DISCOVER.into(),
                 String::new(),
+                hybrid.then(|| {
+                    let ink = if discover_selected {
+                        theme.on_accent
+                    } else {
+                        theme.secondary
+                    };
+                    self.text_rail_glyph(Icon::Community, ink)
+                }),
                 "discover".into(),
                 discover_selected,
                 false,
@@ -1546,6 +1581,61 @@ impl<'a> View<'a> {
             .into()
     }
 
+    /// A glyph in the hybrid text rail's 20 px icon column.
+    fn text_rail_glyph(self, icon: Icon, ink: Color) -> Element<'a, Message> {
+        container(self.cx.look.glyph(icon, 14, ink))
+            .center_x(20.0)
+            .center_y(20.0)
+            .into()
+    }
+
+    /// A row's icon in the hybrid text rail: its picture, else its group
+    /// face, else its initials on the raised ground (the accent while lit),
+    /// 20 px across with 6 px corners; faded while out of reach.
+    fn text_rail_icon(self, item: &RailItem, lit: bool) -> Element<'a, Message> {
+        const SIDE: f32 = 20.0;
+        const RADIUS: f32 = 6.0;
+        let theme = self.cx.look.theme;
+        let opacity = if item.unavailable { 0.5 } else { 1.0 };
+        if let Some(picture) = item
+            .icon
+            .as_deref()
+            .and_then(|url| self.cx.picture(url, SIDE as u32, SIDE as u32, true))
+        {
+            return Pic::square(picture, SIDE)
+                .radius(RADIUS)
+                .opacity(opacity)
+                .into();
+        }
+        if item.icon.is_none()
+            && let Some(group_icon) = &item.group_icon
+        {
+            return match group_icon {
+                GroupIcon::Placeholder(ground) => {
+                    self.cx.group_placeholder(*ground, SIDE, RADIUS, opacity)
+                }
+                GroupIcon::Pair(pair) => self.cx.group_pair(pair, SIDE, opacity),
+            };
+        }
+        let (ground, ink) = if lit {
+            (theme.accent, theme.on_accent)
+        } else {
+            (theme.raised, theme.text)
+        };
+        let letters = tile_initials(item);
+        let size = acronym_size(&letters, SIDE).max(10.0);
+        container(
+            text(letters)
+                .size(size)
+                .font(theme.font("body", MEDIUM))
+                .color(crate::style::faded(ink, opacity)),
+        )
+        .center_x(SIDE)
+        .center_y(SIDE)
+        .style(move |_| crate::style::rounded(crate::style::faded(ground, opacity), RADIUS))
+        .into()
+    }
+
     #[allow(
         clippy::too_many_arguments,
         reason = "each part it draws is its own input"
@@ -1554,6 +1644,7 @@ impl<'a> View<'a> {
         self,
         id: String,
         branch: String,
+        icon: Option<Element<'a, Message>>,
         label: String,
         selected: bool,
         unread: bool,
@@ -1587,6 +1678,9 @@ impl<'a> View<'a> {
                         crate::theme_chrome::tree_ink(self.cx)
                     }),
             );
+        }
+        if let Some(icon) = icon {
+            line = line.push(icon);
         }
         line = line.push(
             crate::elide::elide(label)
