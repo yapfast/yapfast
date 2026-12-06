@@ -270,7 +270,6 @@ out" notice.
 In rough order. The browser covers these until then.
 
 - Renaming and recolouring server folders.
-- Invite cards in messages.
 - Discord's voice settings beyond those above.
 - Activities, and the rest of a server's settings.
 - [Mirroring into Matrix](#mirroring-into-matrix).

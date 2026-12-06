@@ -6,6 +6,17 @@
 use super::*;
 use crate::chat::{InvitePreview, JoinedServer};
 
+/// Maximum number of inline invite previews kept in memory at once.
+const MAX_INLINE_INVITES: usize = 64;
+
+/// State of an inline invite card cached for message links.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InlineInvite {
+    Loading,
+    Valid(InvitePreview),
+    Invalid,
+}
+
 /// The Join a Server dialog, while it's open.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct JoinDialog {
@@ -87,11 +98,63 @@ impl Application {
         ))]
     }
 
+    pub(super) fn resolve_inline_invite(&mut self, code: String) -> Vec<Effect> {
+        if !self.state.discord_online
+            || self.state.preview
+            || self.state.inline_invites.contains_key(&code)
+        {
+            return vec![];
+        }
+        if self.state.inline_invites.len() >= MAX_INLINE_INVITES {
+            self.state.inline_invites.clear();
+        }
+        self.state
+            .inline_invites
+            .insert(code.clone(), InlineInvite::Loading);
+        self.resolve(code, None)
+    }
+
+    pub(super) fn accept_inline_invite(&mut self, code: String) -> Vec<Effect> {
+        let Some(InlineInvite::Valid(preview)) = self.state.inline_invites.get(&code).cloned()
+        else {
+            return vec![];
+        };
+        let member = self
+            .state
+            .servers
+            .iter()
+            .any(|server| server.id == preview.server);
+        if member {
+            return self.open_joined(&preview.server, preview.room);
+        }
+        if self.state.preview {
+            return vec![];
+        }
+        self.pending_open = Some(preview.room);
+        vec![Effect::OpenPage(format!(
+            "https://discord.gg/{}",
+            preview.code
+        ))]
+    }
+
     pub(super) fn invite_resolved(
         &mut self,
         code: String,
         result: Result<InvitePreview, String>,
     ) -> Vec<Effect> {
+        if let Some(slot) = self.state.inline_invites.get_mut(&code) {
+            *slot = match &result {
+                Ok(preview) => InlineInvite::Valid(preview.clone()),
+                Err(_) => InlineInvite::Invalid,
+            };
+        } else if let Ok(preview) = &result {
+            if self.state.inline_invites.len() >= MAX_INLINE_INVITES {
+                self.state.inline_invites.clear();
+            }
+            self.state
+                .inline_invites
+                .insert(code.clone(), InlineInvite::Valid(preview.clone()));
+        }
         let Some(join) = self
             .state
             .join

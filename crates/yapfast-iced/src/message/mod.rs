@@ -295,6 +295,11 @@ pub fn message_content<'a>(
                 ));
             }
         }
+        for code in &look.body.invites {
+            if let Some(card) = invite_card(ctx, message.own, code) {
+                content = content.push(container(card).padding(Padding::ZERO.top(4)));
+            }
+        }
     } else if let Some(hidden) = embed::hidden_card(message) {
         // A bot's card can be the whole message: say it's there.
         content = content.push(
@@ -1494,6 +1499,159 @@ fn folding<'a>(
     .style(controls::ink_style(theme.link, theme.text));
     let line = line_height(ctx);
     Fold::new(body, more, !whole, (line * 15.0, line * 12.0, 3.0)).into()
+}
+
+/// An inline Discord server invite card shown under a message containing an
+/// invite link (`discord.gg/...` or `discord.com/invite/...`).
+fn invite_card<'a>(
+    ctx: crate::ctx::Ctx<'a>,
+    own: bool,
+    code: &'a str,
+) -> Option<Element<'a, Message>> {
+    use yapfast_core::application::InlineInvite;
+    let theme = ctx.look.theme;
+    let state = ctx.state.inline_invites.get(code)?;
+    let (heading, body): (&str, Element<'a, Message>) = match state {
+        InlineInvite::Loading => return None,
+        InlineInvite::Invalid => {
+            let icon = container(ctx.look.glyph(Icon::Link, 24, theme.muted))
+                .width(48)
+                .height(48)
+                .center_x(48)
+                .center_y(48)
+                .style(move |_| crate::style::rounded(theme.raised, 12));
+            let info = column![
+                text("Invalid Invite")
+                    .size(15)
+                    .font(SEMIBOLD)
+                    .color(theme.text),
+                text("This invite may be expired, or you might not have permission to join.")
+                    .size(13)
+                    .color(theme.muted),
+            ]
+            .spacing(2)
+            .width(Length::Fill);
+            (
+                "INVALID INVITE",
+                row![icon, info]
+                    .spacing(12)
+                    .align_y(Alignment::Center)
+                    .into(),
+            )
+        }
+        InlineInvite::Valid(preview) => {
+            let member = ctx
+                .state
+                .servers
+                .iter()
+                .any(|server| server.id == preview.server);
+            let icon: Element<'a, Message> = match preview
+                .icon
+                .as_deref()
+                .and_then(|url| ctx.picture(url, 48, 48, true))
+            {
+                Some(handle) => crate::widgets::Pic::new(handle, iced::Size::new(48.0, 48.0))
+                    .radius(12.0)
+                    .into(),
+                None => container(
+                    text(crate::pictures::initials(&preview.name))
+                        .size(16)
+                        .font(SEMIBOLD)
+                        .color(theme.text),
+                )
+                .width(48)
+                .height(48)
+                .center_x(48)
+                .center_y(48)
+                .style(move |_| crate::style::rounded(theme.raised, 12))
+                .into(),
+            };
+            let mut stats = row![].spacing(10).align_y(Alignment::Center);
+            if let Some(online) = preview.online {
+                stats = stats.push(
+                    row![
+                        container(Space::new().width(8).height(8))
+                            .style(move |_| crate::style::rounded(theme.live, 4)),
+                        text(format!("{online} Online"))
+                            .size(13)
+                            .color(theme.muted),
+                    ]
+                    .spacing(5)
+                    .align_y(Alignment::Center),
+                );
+            }
+            if let Some(members) = preview.members {
+                stats = stats.push(
+                    row![
+                        container(Space::new().width(8).height(8))
+                            .style(move |_| crate::style::rounded(theme.faint, 4)),
+                        text(format!("{members} Members"))
+                            .size(13)
+                            .color(theme.muted),
+                    ]
+                    .spacing(5)
+                    .align_y(Alignment::Center),
+                );
+            }
+            let info = column![
+                crate::elide::elide(preview.name.as_str())
+                    .size(15)
+                    .font(SEMIBOLD)
+                    .color(theme.text),
+                stats,
+            ]
+            .spacing(3)
+            .width(Length::Fill);
+            let button_label = if member { "Joined" } else { "Join" };
+            let button_kind = if member {
+                controls::Kind::Plain
+            } else {
+                controls::Kind::Success
+            };
+            let join = controls::action(
+                theme,
+                button_label,
+                button_kind,
+                Some(Message::Timeline(crate::timeline::Event::AcceptInvite(
+                    code.to_owned(),
+                ))),
+            );
+            let heading = if own {
+                "YOU SENT AN INVITE TO JOIN A SERVER"
+            } else {
+                "YOU'VE BEEN INVITED TO JOIN A SERVER"
+            };
+            (
+                heading,
+                row![icon, info, join]
+                    .spacing(12)
+                    .align_y(Alignment::Center)
+                    .into(),
+            )
+        }
+    };
+    let card = container(
+        column![
+            text(heading)
+                .size(11)
+                .font(crate::fonts::BOLD)
+                .color(theme.muted),
+            body,
+        ]
+        .spacing(10),
+    )
+    .padding(14)
+    .width(432.0)
+    .style(move |_| container::Style {
+        background: Some(theme.panel.into()),
+        border: iced::Border {
+            color: theme.line,
+            width: 1.0,
+            radius: 8.0.into(),
+        },
+        ..Default::default()
+    });
+    Some(card.into())
 }
 
 /// Before this thread (by its snowflake, July 2022), Discord counted a
