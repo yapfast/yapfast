@@ -1370,6 +1370,32 @@ fn select_and_copy(app: &mut App, line: iced::Rectangle) -> (Vec<String>, iced::
 }
 
 #[test]
+fn repeated_left_clicks_select_a_word_or_line_in_the_timeline() {
+    use iced::mouse::{Button, Event as Mouse};
+
+    for (clicks, expected) in [(2, "Yep"), (3, RILEYS)] {
+        let (mut app, _folder) = preview();
+        let body = text_bounds(&app, RILEYS);
+        interact(&mut app, |ui| {
+            ui.point_at(Point::new(body.x + 6.0, body.center_y()));
+            ui.simulate((0..clicks).flat_map(|_| {
+                [
+                    iced::Event::Mouse(Mouse::ButtonPressed(Button::Left)),
+                    iced::Event::Mouse(Mouse::ButtonReleased(Button::Left)),
+                ]
+            }));
+        });
+        interact(&mut app, |ui| {
+            ui.simulate([iced::Event::Mouse(Mouse::ButtonReleased(Button::Left))]);
+        });
+        assert_eq!(
+            crate::timeline::selection::copied_selection(&app).as_deref(),
+            Some(expected)
+        );
+    }
+}
+
+#[test]
 fn a_cards_username_selects_and_ctrl_c_copies_it_not_the_timelines_selection() {
     let (mut app, _folder) = preview();
     // Riley's message selected in the timeline first: a press on it, then
@@ -1543,6 +1569,103 @@ fn keep_members(app: &mut App, count: usize) {
         }
     });
     app.show_roster(false);
+}
+
+/// The member texts the window builds.
+fn members_built(app: &App) -> Vec<String> {
+    let mut ui = Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+    let mut built = Vec::new();
+    let _ = ui.find(|candidate: iced_test::selector::Candidate<'_>| {
+        if let iced_test::selector::Candidate::Text { content, .. } = candidate
+            && content.starts_with("Member ")
+        {
+            built.push(content.to_owned());
+        }
+        None::<()>
+    });
+    built
+}
+
+#[test]
+fn a_member_list_left_far_down_shows_a_shorter_one_whole() {
+    let (mut app, _folder) = super::preview();
+    // Far down a big server's list, then a conversation with few members
+    // (a group DM): the list that fits never reports where it is.
+    crowd(&mut app, 150);
+    app.roster.scroll = crate::sync::Scroll {
+        offset: 4000.0,
+        height: 600.0,
+    };
+    assert!(!members_built(&app).iter().any(|name| name == "Member 0"));
+    keep_members(&mut app, 4);
+    let kept: Vec<String> = app
+        .roster
+        .lines
+        .iter()
+        .filter_map(|line| match line {
+            crate::looks::MemberLine::Member(look) => Some(look.name.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(!kept.is_empty());
+    let shown = names_shown(&app);
+    for name in &kept {
+        assert!(shown.contains(name), "{name} shows ({shown:?})");
+    }
+    crowd(&mut app, 1);
+    app.roster.scroll = crate::sync::Scroll {
+        offset: 4000.0,
+        height: 600.0,
+    };
+    assert!(
+        members_built(&app).iter().any(|name| name == "Member 0"),
+        "the short list's rows are built"
+    );
+}
+
+#[test]
+fn a_member_grid_left_far_down_shows_a_shorter_one_whole() {
+    let (mut app, _folder) = super::themed(
+        serde_json::json!({
+            "layout": { "members_style": "grid", "grid": { "columns": 3, "size": 50 } }
+        }),
+        &[],
+    );
+    crowd(&mut app, 150);
+    app.roster.scroll = crate::sync::Scroll {
+        offset: 4000.0,
+        height: 600.0,
+    };
+    keep_members(&mut app, 3);
+    crowd(&mut app, 1);
+    assert!(names_shown(&app).iter().any(|name| name == "Member 0"));
+    assert!(members_built(&app).iter().any(|name| name == "Member 0"));
+}
+
+#[test]
+fn a_member_card_opens_beside_their_row_in_a_shorter_list_left_far_down() {
+    let (mut app, _folder) = super::preview();
+    crowd(&mut app, 150);
+    app.roster.scroll = crate::sync::Scroll {
+        offset: 4000.0,
+        height: 600.0,
+    };
+    keep_members(&mut app, 4);
+    let id = app
+        .roster
+        .lines
+        .iter()
+        .find_map(|line| match line {
+            crate::looks::MemberLine::Member(look) => Some(look.id.clone()),
+            _ => None,
+        })
+        .expect("a member");
+    let _ = crate::members::open_member(&mut app, &id);
+    let left_down = app.profiles.card.as_ref().expect("the card").at;
+    // The list that fits sits at its top, whatever offset it last reported.
+    app.roster.scroll.offset = 0.0;
+    let _ = crate::members::open_member(&mut app, &id);
+    assert_eq!(app.profiles.card.as_ref().expect("the card").at, left_down);
 }
 
 #[test]
@@ -1786,6 +1909,30 @@ fn someone_in_voice_wears_their_server_tag() {
     let _ = app.sync();
     assert!(shows(&app, "Riley"), "Riley under Party");
     assert!(shows(&app, "GUYS"), "with her server tag");
+}
+
+/// A status of emoji alone shows big, on a profile's bubble and in the
+/// account popover; words, or emoji among words, keep their size.
+#[test]
+fn a_status_of_emoji_alone_is_big() {
+    use crate::looks::Status;
+    let alone = |words: &str, emoji: Option<&str>| {
+        crate::profile::body::emoji_alone(&Status {
+            words: words.into(),
+            emoji: emoji.map(str::to_owned),
+            ..Status::default()
+        })
+    };
+    assert!(alone("🍵", None));
+    assert!(alone("🍵 ✨", None));
+    assert!(alone("", Some("https://cdn.discordapp.com/emojis/1.png")));
+    assert!(!alone("tea 🍵", None));
+    assert!(!alone("brb", None));
+    assert!(!alone(
+        "brb",
+        Some("https://cdn.discordapp.com/emojis/1.png")
+    ));
+    assert!(!alone("", None));
 }
 
 #[test]

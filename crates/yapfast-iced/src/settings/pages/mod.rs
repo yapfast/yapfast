@@ -87,6 +87,9 @@ pub enum Pref {
     StartMinimized(bool),
     DiscordLinks(bool),
     SystemTitleBar(bool),
+    /// Appearance's Submenus.
+    SubmenusBeside(bool),
+    SubmenusSlide(bool),
     DiscordBar(bool),
     SeeThrough(See),
     Network(Net),
@@ -145,11 +148,24 @@ pub struct GameDraft {
     pub blocked_invalid: bool,
 }
 
+/// The Game Activity fields an executable can be browsed for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GameField {
+    /// A custom game's executable.
+    Custom,
+    /// A program never shown as a game.
+    Blocked,
+}
+
 #[derive(Clone, Debug)]
 pub enum GameEvent {
     Show(bool),
     Executable(String),
     Name(String),
+    /// The system's file dialog opens to choose an executable for a field,
+    /// and what it gave: the executable as kept (`games::picked_executable`).
+    Browse(GameField),
+    Picked(GameField, String),
     Edit(usize),
     Remove(usize),
     Save,
@@ -405,6 +421,14 @@ impl Settings {
                 cx.layout.system_title_bar = Some(on);
                 cx.keep("system_title_bar", on);
                 cx.request(Request::TitleBar(on));
+            }
+            Pref::SubmenusBeside(on) => {
+                cx.layout.submenus_beside = Some(on);
+                cx.keep("submenus_beside", on);
+            }
+            Pref::SubmenusSlide(on) => {
+                cx.layout.submenus_slide = Some(on);
+                cx.keep("submenus_slide", on);
             }
             Pref::DiscordBar(on) => {
                 cx.layout.discord_bar = Some(on);

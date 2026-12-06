@@ -83,6 +83,7 @@ pub enum Event {
     MicTest,
     Volume(bool, u32, bool),
     UnmuteOnJoin(bool),
+    DockPeople(bool),
     LevelVoice(bool),
     Dereverb(bool),
     WindowsEffects(bool),
@@ -135,12 +136,15 @@ impl Settings {
         }
     }
 
-    /// Starts the mic test, as Discord's does: a call going on is
-    /// deafened (and so muted) while it runs, unless it already is.
+    /// Starts the mic test, as Discord's does: a connected call is
+    /// deafened (and so muted) while it runs, unless it already is. A
+    /// call still joining isn't; it ends the test once it connects
+    /// undeafened.
     fn start_mic_test(&mut self, cx: &mut Cx<'_>) {
         let voice = &cx.state().voice;
-        self.voice.test_saw = (voice.active(), voice.deafened);
-        if voice.active() && !voice.deafened {
+        let ready = crate::call::voice_ready(voice);
+        self.voice.test_saw = (ready, voice.deafened);
+        if ready && !voice.deafened {
             self.voice.test_deafened = true;
             cx.dispatch(Action::Voice(Command::Deafen(true)));
         }
@@ -173,7 +177,7 @@ impl Settings {
             return;
         }
         let voice = &cx.state().voice;
-        let now = (voice.active(), voice.deafened);
+        let now = (crate::call::voice_ready(voice), voice.deafened);
         let before = std::mem::replace(&mut self.voice.test_saw, now);
         let hears = now == (true, false);
         if hears && (before == (true, true) || !before.0) {
@@ -267,6 +271,10 @@ impl Settings {
             Event::UnmuteOnJoin(on) => {
                 cx.layout.unmute_on_join = Some(on);
                 crate::layout::store(&root, "unmute_on_join", on);
+            }
+            Event::DockPeople(on) => {
+                cx.layout.dock_people = on;
+                crate::layout::store(&root, "dock_people", on);
             }
             Event::LevelVoice(on) => {
                 voice.level_voice = Some(on);
@@ -418,7 +426,13 @@ impl Settings {
         self.voice.tries += 1;
         match yapfast_core::camera::Camera::open(camera, Box::new(feed.sink())) {
             Ok(camera) => self.voice.camera = Some((camera, feed)),
-            Err(error) => self.voice.camera_note = error.to_string(),
+            Err(error) => {
+                self.voice.camera_note = yapfast_core::voice::said(
+                    &error.to_string(),
+                    "Could not start your camera.",
+                    "No camera found. Connect one and try again.",
+                );
+            }
         }
     }
 }
@@ -536,6 +550,16 @@ impl<'a> Page<'a> {
                 Some(voice_message(Event::UnmuteOnJoin(!unmute))),
             )
             .description("Otherwise you join muted, and unmute when you're ready.")
+            .view(self.cx.look),
+        );
+        let people = self.cx.layout.dock_people;
+        parts.push(
+            switch(
+                "Show who's in the call under Voice Connected",
+                people,
+                Some(voice_message(Event::DockPeople(!people))),
+            )
+            .description("Lists the first eight people in your call at the sidebar's foot, so you can see them from anywhere in the app.")
             .view(self.cx.look),
         );
         let level = voice.level_voice.unwrap_or(true);
@@ -1138,7 +1162,7 @@ impl<'a> Page<'a> {
             .align_y(Alignment::Start)
             .into(),
         ];
-        if !testing && self.cx.state.voice.active() {
+        if !testing && crate::call::voice_ready(&self.cx.state.voice) {
             group.push(form::note(
                 theme,
                 "You'll be muted and deafened in your call while you test.",

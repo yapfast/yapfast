@@ -2,11 +2,11 @@
 //! device gone away, the share menu in a short window, its settings' rows
 //! with their choices beside them, the application remembered for the
 //! stream's audio, the microphone's level only while its menu shows, the
-//! dock's channel line and who it lists, the call's hint closed for good, a
-//! voice channel's Join, someone's volumes and menu from their tile, a
-//! camera's tile before its first frame, the corner picture's grip resizing
-//! it, the call's own order under its channel, and a tile popped out into a
-//! window of its own.
+//! dock's channel line and who it lists once turned on, the call's hint
+//! closed for good, a voice channel's Join, someone's volumes and menu from
+//! their tile, a camera's tile before its first frame, the corner picture's
+//! grip resizing it, the call's own order under its channel, and a tile
+//! popped out into a window of its own.
 
 use iced::{Point, Rectangle, Size};
 use yapfast_core::{
@@ -66,6 +66,37 @@ fn undeafening_leaves_the_mute_as_it_was() {
         deafen(&mut app);
         assert_eq!(call(&app), (!unmute, false), "and so each time");
     }
+}
+
+#[test]
+fn push_to_talk_sounds_activate_and_deactivate_only_while_unmuted_in_ptt_call() {
+    let (mut app, _folder, _room) = in_call();
+    // Silence output so tests don't play audio on the host.
+    app.layout.voice.sound_volume = Some(0);
+    // Unmute the call.
+    app.client
+        .dispatch(Action::Voice(voice::Command::Mute(false)));
+    let _ = app.sync();
+    assert!(!app.client.state().voice.muted);
+
+    // Voice activity mode: pressing PTT does not trigger PTT sound state.
+    app.layout.voice.input_mode = crate::layout::InputMode::VoiceActivity;
+    let _ = app.update(crate::app::Message::PushToTalk(true));
+    assert!(!app.call.ptt_sounded);
+
+    // Push-to-talk mode: pressing activates, releasing deactivates.
+    app.layout.voice.input_mode = crate::layout::InputMode::PushToTalk;
+    let _ = app.update(crate::app::Message::PushToTalk(true));
+    assert!(app.call.ptt_sounded);
+    let _ = app.update(crate::app::Message::PushToTalk(false));
+    assert!(!app.call.ptt_sounded);
+
+    // While muted, pressing PTT does not activate.
+    app.client
+        .dispatch(Action::Voice(voice::Command::Mute(true)));
+    let _ = app.sync();
+    let _ = app.update(crate::app::Message::PushToTalk(true));
+    assert!(!app.call.ptt_sounded);
 }
 
 #[test]
@@ -747,7 +778,7 @@ fn the_calls_stays_connected_hint_closes_for_good() {
 }
 
 #[test]
-fn the_dock_lists_whos_in_the_call_and_opens_their_menu() {
+fn the_dock_lists_whos_in_the_call_once_turned_on_and_opens_their_menu() {
     let (mut app, _folder, room) = in_call();
     super::change(&mut app, |state| {
         let mut bob = state.voice.participants[0].clone();
@@ -759,11 +790,15 @@ fn the_dock_lists_whos_in_the_call_and_opens_their_menu() {
         bob.speaking = true;
         state.voice.participants.push(bob);
     });
-    // Away from the channel, only the dock lists them.
+    // Away from the channel, nothing lists them unless the dock's list
+    // is turned on.
     app.client
         .dispatch(Action::Navigate(Navigation::DirectMessages));
     let _ = app.sync();
     assert_ne!(app.client.state().selected.as_deref(), Some(room.as_str()));
+    assert!(!app.layout.dock_people, "off by default");
+    assert!(!super::present(&app, "Bobbington"));
+    app.layout.dock_people = true;
     assert!(shows(&app, "Bobbington"));
     interact(&mut app, |ui| super::right_click(ui, "Bobbington"));
     let volumes = app.win.menu.as_ref().and_then(|menu| menu.volumes.as_ref());
@@ -1246,6 +1281,7 @@ fn the_call_this_account_is_in_lists_it_first_under_its_channel() {
         streaming: false,
         video: false,
         elsewhere: false,
+        joined: None,
         style: None,
         tag: None,
     };

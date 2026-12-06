@@ -1203,6 +1203,7 @@ fn only_as_many_frequent_emoji_as_discord_keeps_stay() {
     assert_eq!(frequent[0], "emoji000");
 }
 
+#[cfg(feature = "discord")]
 #[test]
 fn the_accounts_favourite_and_used_stickers_come_with_its_settings() {
     let mut app = discord_server();

@@ -1036,6 +1036,7 @@ impl<'a> Page<'a> {
             .view(self.cx.look),
             self.desktop_icons(),
             self.title_bar_switch(),
+            self.menus(),
             self.see_through_section(),
             column![
                 form::heading(theme, "PROFILES"),
@@ -1476,6 +1477,36 @@ fn preview<'a>(palette: &palette::Theme, width: f32) -> Element<'a, Message> {
 }
 
 impl<'a> Page<'a> {
+    /// Appearance's Submenus: a row's submenu opens beside the menu (the
+    /// default) or folds down inside it, and whether folding slides.
+    fn menus(self) -> Element<'a, Message> {
+        let theme = self.cx.look.theme;
+        let layout = self.cx.layout;
+        let set = |pref: super::pages::Pref| Message::Settings(Box::new(SettingsEvent::Pref(pref)));
+        let mut group = vec![
+            form::heading(theme, "SUBMENUS"),
+            crate::controls::choices(
+                theme,
+                &["Open beside", "Fold down"],
+                usize::from(crate::menus::folds(layout)),
+                move |index| set(super::pages::Pref::SubmenusBeside(index == 0)),
+            ),
+        ];
+        if crate::menus::folds(layout) {
+            let on = layout.submenus_slide.unwrap_or(true);
+            group.push(
+                switch(
+                    "Slide submenus open",
+                    on,
+                    Some(set(super::pages::Pref::SubmenusSlide(!on))),
+                )
+                .description("Off, a menu's lists open and fold at once.")
+                .view(self.cx.look),
+            );
+        }
+        form::group(group)
+    }
+
     /// Appearance's "Use the system title bar", where Yapfast can draw its
     /// own: the desktop's way until it's chosen; then "Show Discord's bar
     /// under it" under the desktop's, or "Show Discord's bar in it" in
