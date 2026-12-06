@@ -791,7 +791,7 @@ msgstr "BOT"
 msgid "Bot Invite"
 msgstr "Invitation de bot"
 
-#: crates/yapfast-iced/src/server_settings/expressions.rs crates/yapfast-iced/src/server_settings/soundboard.rs
+#: crates/yapfast-iced/src/server_settings/expressions.rs crates/yapfast-iced/src/server_settings/soundboard.rs crates/yapfast-iced/src/settings/pages/games.rs
 msgid "Browse"
 msgstr "Parcourir"
 
@@ -1914,6 +1914,10 @@ msgstr "Tous ceux qui sont en ligne ici"
 #: crates/yapfast-iced/src/settings/pages/games.rs
 msgid "Executable name or full path"
 msgstr "Nom de l'exécutable ou chemin complet"
+
+#: crates/yapfast-iced/src/settings/pages/games.rs
+msgid "Executable, full path or name shown after Playing"
+msgstr "Exécutable, chemin complet ou nom affiché après Joue à"
 
 #: crates/yapfast-iced/src/thread.rs
 msgid "Exit"
@@ -3368,8 +3372,8 @@ msgid "NAME"
 msgstr "NOM"
 
 #: crates/yapfast-iced/src/settings/pages/games.rs
-msgid "Name a game by its executable, a file name or a full path, and what to show after Playing. These come before the games Yapfast knows, but a game's Rich Presence comes first."
-msgstr "Nommez un jeu par son exécutable, un nom de fichier ou un chemin complet, et ce qu'il faut afficher après Joue à. Ils passent avant les jeux que Yapfast connaît, mais la Rich Presence d'un jeu passe en premier."
+msgid "Name a game by its executable, a file name or a full path (Browse finds one), and what to show after Playing. These come before the games Yapfast knows, but a game's Rich Presence comes first."
+msgstr "Nommez un jeu par son exécutable, un nom de fichier ou un chemin complet (Parcourir en trouve un), et ce qu'il faut afficher après Joue à. Ils passent avant les jeux que Yapfast connaît, mais la Rich Presence d'un jeu passe en premier."
 
 #: crates/yapfast-iced/src/profile/editor/styles.rs
 msgid "Nameplate"
@@ -5226,6 +5230,10 @@ msgstr "Uni"
 #: crates/yapfast-iced/src/signin.rs
 msgid "Solve the captcha in your browser"
 msgstr "Résolvez le captcha dans votre navigateur"
+
+#: crates/yapfast-iced/src/settings/pages/games.rs
+msgid "Some programs Yapfast takes for games aren't. Name one by its executable, a file name or a full path (Browse finds one), or by the name shown after Playing, and it isn't shown as the game you play."
+msgstr "Certains programmes que Yapfast prend pour des jeux n'en sont pas. Indiquez-en un par son exécutable, un nom de fichier ou un chemin complet (Parcourir en trouve un), ou par le nom affiché après Joue à, et il ne sera plus affiché comme votre jeu."
 
 #: crates/yapfast-iced/src/call/dm.rs
 msgid "someone"

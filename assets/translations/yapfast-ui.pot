@@ -792,7 +792,7 @@ msgstr ""
 msgid "Bot Invite"
 msgstr ""
 
-#: crates/yapfast-iced/src/server_settings/expressions.rs crates/yapfast-iced/src/server_settings/soundboard.rs
+#: crates/yapfast-iced/src/server_settings/expressions.rs crates/yapfast-iced/src/server_settings/soundboard.rs crates/yapfast-iced/src/settings/pages/games.rs
 msgid "Browse"
 msgstr ""
 
@@ -1914,6 +1914,10 @@ msgstr ""
 
 #: crates/yapfast-iced/src/settings/pages/games.rs
 msgid "Executable name or full path"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/games.rs
+msgid "Executable, full path or name shown after Playing"
 msgstr ""
 
 #: crates/yapfast-iced/src/thread.rs
@@ -3369,7 +3373,7 @@ msgid "NAME"
 msgstr ""
 
 #: crates/yapfast-iced/src/settings/pages/games.rs
-msgid "Name a game by its executable, a file name or a full path, and what to show after Playing. These come before the games Yapfast knows, but a game's Rich Presence comes first."
+msgid "Name a game by its executable, a file name or a full path (Browse finds one), and what to show after Playing. These come before the games Yapfast knows, but a game's Rich Presence comes first."
 msgstr ""
 
 #: crates/yapfast-iced/src/profile/editor/styles.rs
@@ -5226,6 +5230,10 @@ msgstr ""
 
 #: crates/yapfast-iced/src/signin.rs
 msgid "Solve the captcha in your browser"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/games.rs
+msgid "Some programs Yapfast takes for games aren't. Name one by its executable, a file name or a full path (Browse finds one), or by the name shown after Playing, and it isn't shown as the game you play."
 msgstr ""
 
 #: crates/yapfast-iced/src/call/dm.rs

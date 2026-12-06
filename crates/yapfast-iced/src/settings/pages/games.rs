@@ -1,12 +1,14 @@
 //! Game Activity: the games Yapfast knows and the ones added by hand.
 
+use std::path::Path;
+
 use iced::{
-    Alignment, Element, Length,
+    Alignment, Element, Length, Task,
     widget::{column, row, text},
 };
 use yapfast_core::application::Action;
 
-use super::{GameDraft, GameEvent};
+use super::{GameDraft, GameEvent, GameField};
 use crate::settings::{Event, Page, Settings};
 use crate::{
     app::{App, Message},
@@ -85,6 +87,62 @@ pub fn add_blocked(blocked: &mut Vec<BlockedGame>, entry: &str) -> bool {
     true
 }
 
+/// The executable kept for a file chosen in the system's dialog: its whole
+/// path, with links followed as the running program's path has them, so
+/// it's this one game and not every program of that name. A Windows
+/// program chosen elsewhere runs under Wine, which names it by a path of
+/// its own (`C:\…` or `Z:\…`), so only its file name is kept.
+pub fn picked_executable(path: &Path, windows: bool) -> Option<String> {
+    let exe = path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"));
+    let kept = if exe && !windows {
+        path.file_name()?.to_str()?.to_owned()
+    } else {
+        path.to_str()?.to_owned()
+    };
+    (!kept.chars().any(char::is_control)).then_some(kept)
+}
+
+/// The text after Playing a chosen file suggests: its name without the
+/// extension, at most 128 characters.
+fn suggested_name(executable: &str) -> String {
+    let file = executable.rsplit(['/', '\\']).next().unwrap_or(executable);
+    let stem = match file.rsplit_once('.') {
+        Some((stem, _)) if !stem.is_empty() => stem,
+        _ => file,
+    };
+    stem.chars().take(GAME_NAME).collect()
+}
+
+/// The system's file dialog for an executable for `field`:
+/// `GameEvent::Picked` with it, or nothing if it's closed.
+fn browse(field: GameField) -> Task<Message> {
+    let title = match field {
+        GameField::Custom => "Choose a game",
+        GameField::Blocked => "Choose a program never shown as a game",
+    };
+    Task::perform(
+        async move {
+            let mut dialog = rfd::AsyncFileDialog::new().set_title(title);
+            if cfg!(target_os = "windows") {
+                dialog = dialog
+                    .add_filter("Programs", &["exe"])
+                    .add_filter("All files", &["*"]);
+            }
+            let file = dialog.pick_file().await?;
+            let path = file.path();
+            // Links are followed as the running program's path has them.
+            let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+            picked_executable(&path, cfg!(target_os = "windows"))
+        },
+        move |picked| match picked {
+            Some(executable) => game_message(GameEvent::Picked(field, executable)),
+            None => Message::Nothing,
+        },
+    )
+}
+
 impl GameDraft {
     /// The custom game's fields cleared, and what is being written for the
     /// games never shown left as it is.
@@ -98,12 +156,30 @@ impl GameDraft {
 }
 
 impl Settings {
-    pub(in crate::settings) fn game_event(&mut self, event: GameEvent, cx: &mut Cx<'_>) {
+    pub(in crate::settings) fn game_event(
+        &mut self,
+        event: GameEvent,
+        cx: &mut Cx<'_>,
+    ) -> Task<Message> {
         let draft = &mut self.game;
         match event {
             GameEvent::Show(on) => cx.dispatch(Action::ShowGame(on)),
             GameEvent::Executable(text) => draft.executable = text,
             GameEvent::Name(text) => draft.name = text,
+            GameEvent::Browse(field) => return browse(field),
+            GameEvent::Picked(GameField::Custom, executable) => {
+                if draft.name.trim().is_empty() {
+                    draft.name = suggested_name(&executable);
+                }
+                draft.executable = executable;
+                draft.invalid = false;
+                cx.touch();
+            }
+            GameEvent::Picked(GameField::Blocked, executable) => {
+                draft.blocked = executable;
+                draft.blocked_invalid = false;
+                cx.touch();
+            }
             GameEvent::Edit(index) => {
                 if let Some((executable, name)) = cx.layout.prefs.game_executables.get(index) {
                     *draft = GameDraft {
@@ -167,6 +243,7 @@ impl Settings {
                 }
             }
         }
+        Task::none()
     }
 }
 
@@ -232,7 +309,7 @@ impl<'a> Page<'a> {
             form::heading(theme, tr("CUSTOM GAMES")),
             form::note(
                 theme,
-                tr("Name a game by its executable, a file name or a full path, and what to show after Playing. These come before the games Yapfast knows, but a game's Rich Presence comes first."),
+                tr("Name a game by its executable, a file name or a full path (Browse finds one), and what to show after Playing. These come before the games Yapfast knows, but a game's Rich Presence comes first."),
             ),
         ];
         for (index, (executable, name)) in self.cx.layout.prefs.game_executables.iter().enumerate()
@@ -269,13 +346,23 @@ impl<'a> Page<'a> {
             );
         }
         parts.push(
-            form::field(
-                theme,
-                "settings-game-executable",
-                tr("Executable name or full path"),
-                &draft.executable,
-            )
-            .on_input(|text| game_message(GameEvent::Executable(text)))
+            row![
+                form::field(
+                    theme,
+                    "settings-game-executable",
+                    tr("Executable name or full path"),
+                    &draft.executable,
+                )
+                .on_input(|text| game_message(GameEvent::Executable(text))),
+                action(
+                    theme,
+                    tr("Browse"),
+                    Kind::Plain,
+                    Some(game_message(GameEvent::Browse(GameField::Custom)))
+                ),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center)
             .into(),
         );
         parts.push(
@@ -323,7 +410,7 @@ impl<'a> Page<'a> {
         parts.push(form::heading(theme, "NEVER SHOW AS A GAME"));
         parts.push(form::note(
             theme,
-            "Some programs Yapfast takes for games aren't. Name one by its executable, a file name or a full path, or by the name shown after Playing, and it isn't shown as the game you play.",
+            tr("Some programs Yapfast takes for games aren't. Name one by its executable, a file name or a full path (Browse finds one), or by the name shown after Playing, and it isn't shown as the game you play."),
         ));
         for (index, entry) in self.cx.layout.prefs.blocked_games.iter().enumerate() {
             // On, it's hidden; off, it's allowed to show as a game again,
@@ -364,13 +451,23 @@ impl<'a> Page<'a> {
             );
         }
         parts.push(
-            form::field(
-                theme,
-                "settings-game-blocked",
-                "Executable, full path or name shown after Playing",
-                &draft.blocked,
-            )
-            .on_input(|text| game_message(GameEvent::Blocked(text)))
+            row![
+                form::field(
+                    theme,
+                    "settings-game-blocked",
+                    tr("Executable, full path or name shown after Playing"),
+                    &draft.blocked,
+                )
+                .on_input(|text| game_message(GameEvent::Blocked(text))),
+                action(
+                    theme,
+                    tr("Browse"),
+                    Kind::Plain,
+                    Some(game_message(GameEvent::Browse(GameField::Blocked)))
+                ),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center)
             .into(),
         );
         if draft.blocked_invalid {
@@ -411,6 +508,32 @@ impl<'a> Page<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_chosen_file_is_kept_by_its_path_or_under_wine_by_its_file_name() {
+        let native = Path::new("/home/me/Games/Celeste/Celeste");
+        assert_eq!(
+            picked_executable(native, false).as_deref(),
+            Some("/home/me/Games/Celeste/Celeste")
+        );
+        let wine = Path::new("/home/me/.wine/drive_c/Games/Hades/Hades.EXE");
+        assert_eq!(picked_executable(wine, false).as_deref(), Some("Hades.EXE"));
+        let windows = Path::new("C:\\Games\\Hades\\Hades.exe");
+        assert_eq!(
+            picked_executable(windows, true).as_deref(),
+            Some("C:\\Games\\Hades\\Hades.exe")
+        );
+        assert_eq!(picked_executable(Path::new("/two\nlines"), false), None);
+    }
+
+    #[test]
+    fn a_chosen_file_suggests_its_name_without_the_extension() {
+        assert_eq!(suggested_name("/home/me/Games/Celeste/Celeste"), "Celeste");
+        assert_eq!(suggested_name("C:\\Games\\Hades\\Hades.exe"), "Hades");
+        assert_eq!(suggested_name("Game.x86_64"), "Game");
+        assert_eq!(suggested_name("/games/.hidden"), ".hidden");
+        assert_eq!(suggested_name(&"a".repeat(200)).len(), GAME_NAME);
+    }
 
     #[test]
     fn a_blocked_entry_is_trimmed_kept_once_and_refused_when_empty_or_broken() {
