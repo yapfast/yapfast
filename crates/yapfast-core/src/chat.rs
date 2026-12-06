@@ -3657,6 +3657,8 @@ pub enum DiscordCommand {
     /// of the one running: after linking another, which becomes the active
     /// one. [`Event::DiscordAccounts`] follows.
     Start,
+    /// Refresh the linked accounts without interrupting the active connection.
+    ListAccounts,
     /// Retry a disconnected gateway without resetting its limits.
     Reconnect,
     /// Make the linked Discord account with this id the active one and
@@ -6148,6 +6150,9 @@ pub async fn run(
                         if replacing {
                             let _ = events.send(Event::DiscordSwitched);
                         }
+                        send_discord_accounts(&events);
+                    }
+                    Command::Discord(DiscordCommand::ListAccounts) => {
                         send_discord_accounts(&events);
                     }
                     Command::Discord(DiscordCommand::SwitchAccount(id)) => {

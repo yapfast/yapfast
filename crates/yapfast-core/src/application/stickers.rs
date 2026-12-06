@@ -749,8 +749,9 @@ impl Application {
             {
                 let most = yapfast_discord::frecency::MOST_FAVORITE_STICKERS;
                 if self.state.stickers.discord_favorites.len() >= most {
-                    self.state.notice =
-                        Some(format!("You can have up to {most} favourite stickers."));
+                    self.state.notice = Some(super::Notice::Error(format!(
+                        "You can have up to {most} favourite stickers."
+                    )));
                     return vec![];
                 }
                 self.state.stickers.discord_favorites.push(id);
@@ -778,7 +779,7 @@ impl Application {
             return;
         }
         if let Err(error) = result {
-            self.state.notice = Some(error);
+            self.state.notice = Some(super::Notice::Error(error));
         }
     }
 
