@@ -140,6 +140,20 @@ fn a_voice_channels_chat_marks_its_server_only_by_mentions() {
 }
 
 #[test]
+fn home_on_the_rail_leaves_server_discovery() {
+    use crate::rail::Event;
+    use yapfast_core::application::DmScreen;
+    let (mut app, _folder) = preview();
+    let _ = app.update(Message::Rail(Event::Discover));
+    assert_eq!(app.client.state().dm_screen, Some(DmScreen::Discover));
+    assert!(!crate::rail::home(app.client.state()).selected);
+    let _ = app.update(Message::Rail(Event::Home));
+    assert_eq!(app.client.state().navigation, Navigation::DirectMessages);
+    assert_eq!(app.client.state().dm_screen, Some(DmScreen::Friends));
+    assert!(crate::rail::home(app.client.state()).selected);
+}
+
+#[test]
 fn a_folder_on_the_rail_holds_its_servers_until_opened_and_stays_so() {
     use crate::rail::{Event, Kind};
     let (mut app, folder) = preview();

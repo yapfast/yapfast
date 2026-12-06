@@ -904,8 +904,17 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             return app.sync();
         }
         Event::Home => {
-            app.client
-                .dispatch(Action::Navigate(Navigation::DirectMessages));
+            // Server Discovery stands in the direct messages without being
+            // Home, so Home leaves it for the friends list.
+            let state = app.client.state();
+            let discover = state.navigation == Navigation::DirectMessages
+                && state.dm_screen == Some(DmScreen::Discover);
+            if discover {
+                app.client.dispatch(Action::OpenDmScreen(DmScreen::Friends));
+            } else {
+                app.client
+                    .dispatch(Action::Navigate(Navigation::DirectMessages));
+            }
         }
         Event::Server(id) => {
             app.client.dispatch(Action::Navigate(if id == "@favorites" {
