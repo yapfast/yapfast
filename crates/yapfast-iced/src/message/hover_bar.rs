@@ -37,6 +37,14 @@ pub fn kept(ctx: crate::ctx::Ctx<'_>, item: &str) -> bool {
     opened_from(ctx, item) || ctx.state.confirm_delete.as_deref() == Some(item)
 }
 
+/// Whether the message `item`'s bar over its row steps aside: while a drag
+/// selects, unless what it opened keeps it, as it floats over the text the
+/// drag selects under it, a grouped message's one line. A bubble's bar,
+/// beside it, covers none and stays.
+pub fn steps_aside(ctx: crate::ctx::Ctx<'_>, item: &str) -> bool {
+    ctx.lanes.timeline.selecting && !kept(ctx, item)
+}
+
 /// Whether the message `item` looks as it does under the pointer, its tint
 /// and its bar: while pointed at, and while what it opened is open, so a
 /// right click's menu shows which message it's for.
@@ -54,11 +62,6 @@ pub fn lit(ctx: crate::ctx::Ctx<'_>, item: &str) -> bool {
 pub fn hover_bar<'a>(ctx: crate::ctx::Ctx<'a>, index: usize) -> Option<Element<'a, Message>> {
     let message = ctx.row_message(index)?;
     if message.deleted || message.delivery != chat::Delivery::default() {
-        return None;
-    }
-    // Gone while a drag selects, so the text it floats over, a grouped
-    // message's one line, can be selected and seen.
-    if ctx.lanes.timeline.selecting && !kept(ctx, &message.item) {
         return None;
     }
     let theme = ctx.look.theme;

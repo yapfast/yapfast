@@ -213,7 +213,10 @@ slash command, where one may write, is written in the composer
   its picker or the question whether to delete it, wherever the pointer
   goes (`hover_bar::kept`), and so does the row's look under the pointer:
   its tint, a follow-up's time beside it and a bubble's or mention's
-  lit tint (`hover_bar::lit`).
+  lit tint (`hover_bar::lit`). While a drag selects text the bar steps
+  aside, unless what it opened keeps it, so the line under it, a grouped
+  message's only one, shows its selection; it comes back when the button
+  is let go. A bubble's bar, beside it, stays.
 - A message's reaction chips (`message/reaction_chips.rs`) are 30 px
   tall and wrap onto as
   many lines as its width asks; after the last one, Discord's add
