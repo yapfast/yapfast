@@ -369,6 +369,10 @@ impl yapfast_iced::Desktop for Shell {
         crate::motion::reduced()
     }
 
+    fn system_idle(&self) -> Option<std::time::Duration> {
+        crate::idle::time()
+    }
+
     #[cfg(target_os = "linux")]
     fn color_schemes(&self) -> Option<yapfast_iced::ColorSchemes> {
         Some(crate::color_scheme::changes())

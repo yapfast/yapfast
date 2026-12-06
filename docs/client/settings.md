@@ -206,11 +206,18 @@ recording. Each change is kept at once in
   then Unlink in a build with Matrix, hidden channels, reads marked on
   Discord, idle while away, blocked people's messages hidden, and those
   blocked, five more at a time, each with Unblock. Whether someone is
-  using Yapfast (`away.rs`): a key, a click or the
-  wheel counts; once nobody has for 15 s, Discord hears since when, with
+  using the computer (`away.rs`): a key, a click or the
+  wheel in the window counts, and so does any input anywhere on the
+  computer, as Discord's client reads it from the system (`system_idle`,
+  `src/idle.rs`: Windows' last input time; on Wayland the compositor's
+  idle notification, else GNOME's idle monitor; on X11 the screensaver
+  extension); once nobody has for 15 s, Discord hears since when, with
   idle while away, and goes AFK and idle on its own clock, and moving
-  pictures hold still until someone is back. Input while someone is using
-  it costs no message, only a time noted; one timer checks it.
+  pictures hold still until someone is back. A build that can't ask the
+  system counts the window's input alone. Input in the window while someone
+  is using it costs no message, only a time noted; one timer checks it
+  against the system's, and while nobody is using it the system's is read
+  every 5 s to see who is back.
 - Game Activity: sharing the game played (Discord keeps it), the games
   named by hand, added, edited and removed, and the programs never shown as
   a game, added, removed and switched off to allow one again
