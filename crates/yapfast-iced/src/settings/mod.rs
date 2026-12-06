@@ -57,6 +57,7 @@ use appearance::Editor;
 #[cfg(test)]
 pub(crate) use appearance::{COLOUR_CODE as THEME_COLOUR_CODE, Event as ThemeEvent};
 pub(crate) use font::FontEvent;
+use yapfast_core::i18n::{later, tr};
 
 /// What a theme editor's change sends.
 #[cfg(test)]
@@ -102,6 +103,7 @@ pub enum Section {
     Discord,
     Sounds,
     Advanced,
+    LanguageTime,
     Appearance,
     Themes,
     Games,
@@ -121,19 +123,20 @@ impl Section {
     /// The page's title in the header.
     fn title(self) -> &'static str {
         match self {
-            Section::Account => "My Account",
-            Section::Voice => "Voice & Video",
-            Section::Messages => "Messages",
-            Section::Accessibility => "Accessibility",
-            Section::Notifications => "Notifications",
+            Section::Account => tr("My Account"),
+            Section::Voice => tr("Voice & Video"),
+            Section::Messages => tr("Messages"),
+            Section::Accessibility => tr("Accessibility"),
+            Section::Notifications => tr("Notifications"),
             Section::Discord => "Discord",
-            Section::Sounds => "Sounds",
-            Section::Advanced => "Advanced",
-            Section::Appearance => "Appearance",
-            Section::Themes => "Themes",
-            Section::Games => "Game Activity",
-            Section::Keybinds => "Keybinds",
-            Section::About => "About",
+            Section::Sounds => tr("Sounds"),
+            Section::Advanced => tr("Advanced"),
+            Section::LanguageTime => tr("Language & Time"),
+            Section::Appearance => tr("Appearance"),
+            Section::Themes => tr("Themes"),
+            Section::Games => tr("Game Activity"),
+            Section::Keybinds => tr("Keybinds"),
+            Section::About => tr("About"),
         }
     }
 
@@ -147,6 +150,7 @@ impl Section {
             Section::Discord => Icon::Discord,
             Section::Sounds => Icon::Volume,
             Section::Advanced => Icon::Settings,
+            Section::LanguageTime => Icon::Languages,
             Section::Appearance => Icon::Palette,
             Section::Themes => Icon::Brush,
             Section::Games => Icon::Play,
@@ -159,9 +163,9 @@ impl Section {
 /// The column's groups and their sections, as Discord's settings group
 /// them.
 const GROUPS: [(&str, &[Section]); 3] = [
-    ("Account", &[Section::Account]),
+    (later("Account"), &[Section::Account]),
     (
-        "Experience",
+        later("Experience"),
         &[
             Section::Voice,
             Section::Messages,
@@ -172,12 +176,13 @@ const GROUPS: [(&str, &[Section]); 3] = [
         ],
     ),
     (
-        "App Settings",
+        later("App Settings"),
         &[
             Section::Discord,
             Section::Games,
             Section::Themes,
             Section::Keybinds,
+            Section::LanguageTime,
             Section::Advanced,
             Section::About,
         ],
@@ -192,6 +197,9 @@ pub enum Drop {
     Camera,
     Entrance,
     Start,
+    /// Language & Time's language and time format.
+    Language,
+    TimeFormat,
     ThemeImport,
     /// A keybind's action, by its row.
     Keybind(usize),
@@ -571,6 +579,7 @@ impl<'a> Page<'a> {
             Section::Discord => self.discord_page(),
             Section::Sounds => self.sounds_page(),
             Section::Advanced => self.advanced_page(),
+            Section::LanguageTime => self.language_time_page(),
             Section::Appearance => self.appearance_page(),
             Section::Themes => self.themes_page(),
             Section::Games => self.games_page(),
@@ -589,7 +598,7 @@ impl<'a> Page<'a> {
                     .look
                     .icon_button(
                         Icon::X,
-                        "Close Settings",
+                        tr("Close Settings"),
                         crate::app::settings(Event::Close)
                     )
                     .size(32.0, 18)
@@ -732,7 +741,7 @@ impl<'a> Page<'a> {
                 button(
                     container(
                         row![
-                            text("Edit Profile").size(13),
+                            text(tr("Edit Profile")).size(13),
                             self.cx.look.glyph(Icon::Pencil, 12, theme.muted)
                         ]
                         .spacing(4)
@@ -764,7 +773,7 @@ impl<'a> Page<'a> {
             controls::field(
                 theme,
                 SEARCH,
-                "Search settings",
+                tr("Search settings"),
                 &settings.query,
                 false,
                 true,
@@ -779,7 +788,7 @@ impl<'a> Page<'a> {
         for (index, (group, sections)) in GROUPS.iter().enumerate() {
             if query.is_empty() {
                 entries = entries.push(
-                    container(text(*group).size(12).color(theme.muted))
+                    container(text(tr(group)).size(12).color(theme.muted))
                         .padding(iced::Padding {
                             top: if index == 0 { 0.0 } else { 16.0 },
                             left: 8.0,
@@ -988,7 +997,7 @@ impl<'a> Page<'a> {
         let tint = build_tint(theme, build.tone);
         let mut second = row![
             text(if copied {
-                "Copied"
+                tr("Copied")
             } else {
                 build.channel.as_str()
             })
@@ -1020,7 +1029,7 @@ impl<'a> Page<'a> {
         .style(|_, _| button::Style::default());
         let face = iced::widget::tooltip(
             face,
-            controls::tip(theme, "Click to copy"),
+            controls::tip(theme, tr("Click to copy")),
             iced::widget::tooltip::Position::Top,
         );
         column![bar(theme.line, Length::Fill, 1), face]

@@ -21,6 +21,7 @@ use serde::Deserialize;
 use yapfast_core::{
     application::{Application, StickerUse},
     chat::Sticker,
+    i18n::{Language, set_language},
     keybinds::{Binding, Shortcut},
     ring::{self, Tone},
     theme::Custom,
@@ -257,15 +258,24 @@ impl KeptSticker {
 #[derive(Default, serde::Deserialize)]
 #[serde(default)]
 pub struct Prefs {
-    /// Messages: the clock, its seconds, the date's order (an index into
-    /// `clock::DateFormat::ALL`, following the clock unless chosen), link
+    /// Language & Time's language: Discord's code for it, following the
+    /// system's unless chosen.
+    pub interface_language: Option<String>,
+    /// Language & Time's time format; unset, the clock older versions kept
+    /// as `twelve_hour_clock`, and Auto when that is unset too
+    /// ([`Prefs::time_format`]).
+    pub time_format: Option<crate::time_format::TimeFormat>,
+    #[serde(rename = "twelve_hour_clock")]
+    legacy_twelve_hour_clock: Option<bool>,
+    /// Messages: the clock's seconds, the date's order (an index into
+    /// `clock::DateFormat::ALL`, following the clock unless chosen; the
+    /// language's own order when it isn't English), link
     /// previews, boost gems, mentioning those replied to, tracking taken out
     /// of links sent, sharing that this account types; and Accessibility's
     /// text size in chat and when animations play. The text size is
     /// `chat_text_size` in pixels; before it, older versions kept
     /// `text_size` (0 small, 1 default, 2 large), which counts while the
     /// pixels are unset ([`Prefs::text_px`]).
-    pub twelve_hour_clock: bool,
     pub clock_seconds: bool,
     pub date_format: Option<i32>,
     pub text_size: Option<i32>,
@@ -500,6 +510,52 @@ impl Prefs {
         }
     }
 
+    /// The language the window reads in: the one chosen if it has
+    /// translations, else the system's, else English.
+    pub fn language(&self) -> Language {
+        self.interface_language
+            .as_deref()
+            .and_then(Language::from_code)
+            .filter(|language| language.is_offered())
+            .unwrap_or_else(Language::system)
+    }
+
+    /// The choice Language & Time shows: 0 for the system's language while
+    /// none is chosen, else the language's place among those offered, after it.
+    pub fn language_place(&self) -> usize {
+        if self.interface_language.is_none() {
+            return 0;
+        }
+        let language = self.language();
+        Language::offered()
+            .iter()
+            .position(|&offered| offered == language)
+            .map_or(0, |place| place + 1)
+    }
+
+    /// The time format chosen, or the one an older version's clock carries over.
+    pub fn time_format(&self) -> crate::time_format::TimeFormat {
+        use crate::time_format::TimeFormat::{Auto, Hour12, Hour24};
+        self.time_format
+            .unwrap_or(match self.legacy_twelve_hour_clock {
+                None => Auto,
+                Some(true) => Hour12,
+                Some(false) => Hour24,
+            })
+    }
+
+    /// Whether times read on a 12-hour clock.
+    pub fn twelve_hour_clock(&self) -> bool {
+        self.time_format().twelve_hour()
+    }
+
+    /// Hands the language to every text, and what words the dates and times
+    /// in it.
+    pub fn apply_language(&self) {
+        set_language(self.language());
+        self.apply_clock();
+    }
+
     /// Tells detection which games on the list are never shown: those on.
     pub fn apply_blocked_games(&self) {
         yapfast_core::discord::set_blocked_games(&active_blocked(&self.blocked_games));
@@ -514,7 +570,7 @@ impl Prefs {
                 .copied()
         }));
         // After the date's order, which Discord's timestamps follow.
-        clock::set_twelve_hour_clock(self.twelve_hour_clock);
+        clock::set_twelve_hour_clock(self.twelve_hour_clock());
     }
 }
 
