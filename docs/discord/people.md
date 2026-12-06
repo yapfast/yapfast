@@ -1261,8 +1261,11 @@ Games & Apps. Opening it asks `GET /users/@me/connections` and `GET
 links changed while it's open (the snapshot's `connections_changed`).
 
 **Connections.** "Add a new connection" shows the services Discord's client
-offers, in its order, each a tile of its initials on its brand colour that
-names it under the pointer. A click asks `GET /connections/{type}/authorize`
+offers, in its order with those already linked last, each a tile of its
+initials on its brand colour that names it under the pointer. Like the
+client, it leaves out Battle.net, Riot Games and League of Legends, which
+now link through their apps, and Domain, which the client links in a dialog
+of its own. A click asks `GET /connections/{type}/authorize`
 and opens the sign-in page it answers in the browser, where Discord's site
 finishes the link; the page says so until the account shows up. Linking
 needs the browser signed in to Discord. Each linked account, contact sync

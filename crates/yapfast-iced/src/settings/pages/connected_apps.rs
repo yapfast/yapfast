@@ -210,17 +210,24 @@ impl<'a> Page<'a> {
         form::page(parts)
     }
 
-    /// The services to link, as Discord's client lays them out, each
-    /// naming itself under the pointer.
+    /// The services to link, as Discord's client lays them out, those
+    /// already linked last, each naming itself under the pointer.
     fn service_grid(self) -> Element<'a, Message> {
-        let linking = self.cx.state.connected_apps.linking.as_deref();
+        let page = &self.cx.state.connected_apps;
+        let linking = page.linking.as_deref();
+        let mut kinds: Vec<&str> = ADDABLE_SERVICES.to_vec();
+        kinds.sort_by_key(|kind| page.accounts.iter().any(|account| account.kind == *kind));
         let mut grid = row![].spacing(8);
-        for (kind, name, _) in ADDABLE_SERVICES {
+        for kind in kinds {
             let ask = linking
                 .is_none()
-                .then(|| message(AppsEvent::Link((*kind).to_owned())));
+                .then(|| message(AppsEvent::Link(kind.to_owned())));
             let face = container(tile(kind, TILE)).padding(4);
-            grid = grid.push(self.cx.look.face_button(face, TILE + 8.0, *name, ask));
+            grid = grid.push(
+                self.cx
+                    .look
+                    .face_button(face, TILE + 8.0, service_name(kind), ask),
+            );
         }
         grid.wrap().vertical_spacing(8).into()
     }
