@@ -114,7 +114,8 @@ static KEY: Mutex<Option<Key>> = Mutex::new(None);
 /// The member lists to save with the account, as the service last kept them.
 static LISTS: Mutex<Vec<MemberList>> = Mutex::new(Vec::new());
 /// The READY `client_state` versions and unread state to save with the account.
-static READY_STATE: Mutex<Option<(ClientState, SavedUnreads)>> = Mutex::new(None);
+/// Shared, so a save doesn't copy the unread maps.
+static READY_STATE: Mutex<Option<Arc<(ClientState, SavedUnreads)>>> = Mutex::new(None);
 
 #[derive(Deserialize)]
 struct Saved {
@@ -660,7 +661,10 @@ pub(crate) fn load(token: &str, key: Option<Key>) -> Loaded {
     for conversation in &mut snapshot.conversations {
         Arc::make_mut(conversation).call = false;
     }
-    *lock(&READY_STATE) = Some((saved.client_state.clone(), saved.unreads.clone()));
+    *lock(&READY_STATE) = Some(Arc::new((
+        saved.client_state.clone(),
+        saved.unreads.clone(),
+    )));
     Loaded {
         snapshot,
         names: Names::restore(saved.names),
@@ -772,7 +776,7 @@ pub(crate) fn keep_lists(lists: Vec<MemberList>) {
 
 /// The READY `client_state` versions and unread state to save with the account.
 pub(crate) fn keep_ready_state(client_state: ClientState, unreads: SavedUnreads) {
-    *lock(&READY_STATE) = Some((client_state, unreads));
+    *lock(&READY_STATE) = Some(Arc::new((client_state, unreads)));
 }
 
 /// Saves the account while connected, a while after it changes, until the
@@ -809,9 +813,10 @@ async fn keep_for(
             continue;
         };
         let (names, lists) = (names.clone(), lock(&LISTS).clone());
-        let (client_state, unreads) = lock(&READY_STATE).clone().unwrap_or_default();
+        let ready_state = lock(&READY_STATE).clone().unwrap_or_default();
         let written = tokio::task::spawn_blocking(move || {
-            save(&file, &snapshot, &names, &lists, &client_state, &unreads)
+            let (client_state, unreads) = &*ready_state;
+            save(&file, &snapshot, &names, &lists, client_state, unreads)
         })
         .await;
         if let Ok(Err(error)) = written {

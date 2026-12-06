@@ -256,13 +256,17 @@ async fn connected_session(
         return Ended::Failed(anyhow!("Discord's READY had no user"));
     };
     let earlier = shared.snapshots.borrow().servers.clone();
+    // The tracker's unreads take over; the saved ones come back when the
+    // session ends, rather than lasting through it beside them.
+    let saved_unreads = std::mem::take(&mut shared.saved_unreads);
     let mut tracker = Tracker::from_ready_with_cache(
         me,
         &ready,
         shared.names.clone(),
         &earlier,
-        Some(&shared.saved_unreads),
+        Some(&saved_unreads),
     );
+    drop(saved_unreads);
     shared
         .spotify
         .send_if_modified(|accounts| accounts.keep(&tracker.me, &ready["connected_accounts"]));
@@ -288,11 +292,10 @@ async fn connected_session(
         tracker.keep_thread(&earlier, guild, channel);
     }
     drop(earlier);
-    shared.saved_unreads = tracker.unreads.save();
     shared
         .client_state
         .retain_servers(&tracker.servers, tracker.unreads.highest_last_message_id());
-    cache::keep_ready_state(shared.client_state.clone(), shared.saved_unreads.clone());
+    cache::keep_ready_state(shared.client_state.clone(), tracker.unreads.save());
     if let Some((guild, channel)) = &shared.viewing {
         tracker.view(guild, Some(channel));
     }
@@ -324,6 +327,7 @@ async fn connected_session(
         previews: mpsc::unbounded_channel(),
     };
     if let Err(error) = session.connect().await {
+        session.save_ready_state();
         return Ended::Failed(error);
     }
     session.run(requests).await
