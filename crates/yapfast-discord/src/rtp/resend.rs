@@ -182,6 +182,18 @@ impl Resends {
         self.pace.wrote(now);
     }
 
+    /// Takes back the packet [`Self::next`] gave last, which didn't go out
+    /// after all: a repeat of its request is a request to answer.
+    pub fn unsent(&mut self, sequence: u16) {
+        if self
+            .lately
+            .back()
+            .is_some_and(|&(last, _)| last == sequence)
+        {
+            self.lately.pop_back();
+        }
+    }
+
     /// The next packet to send, longest waiting first, noting that it went out
     /// at `now`, which a repeat of its request is measured from.
     pub fn next(&mut self, now: Instant) -> Option<u16> {

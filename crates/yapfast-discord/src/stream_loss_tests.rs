@@ -199,15 +199,222 @@ async fn gateway(
     }
 }
 
-/// What the path did, both ways.
+/// What the path did, both ways, and what the fake server made of the
+/// viewer's transport-wide feedback.
 #[derive(Debug, Default)]
 pub(crate) struct PathCounts {
     pub down: (u64, u64),
     pub up: (u64, u64),
+    /// Feedback packets from the viewer, and the bandwidth estimates (REMB)
+    /// sent to the streamer, with the lowest of them.
+    pub feedback: u64,
+    pub estimates: u64,
+    pub lowest_estimate: Option<u64>,
 }
+
+/// The fake server's leg to the viewer, as an SFU measures one from the
+/// viewer's transport-wide feedback: what it sent, by the number it gave each
+/// packet, and its estimate of what the leg carries.
+///
+/// The estimate is a small version of libwebrtc's send-side estimator
+/// (GoogCC), which an SFU running libwebrtc's transport code has: on loss over
+/// 10% or a queue building (one-way delay 60 ms over the lowest), 85% of what
+/// the viewer said it received over the last half second; otherwise, with
+/// under 2% lost and no queue, up 8% a second, to at most 1.5 times what was
+/// received. The server sends it to the streamer as a REMB, the only way a
+/// server that forwards one layer can slow a stream down for a viewer.
+struct Downlink {
+    origin: Instant,
+    next: u16,
+    /// By number, modulo its size: the number, when it went out, its size,
+    /// and what feedback said of it so far: nothing (0), lost (1), arrived (2).
+    sent: Vec<Option<(u16, Instant, usize, u8)>>,
+    /// Arrivals reported over the last half second, on the viewer's clock, with
+    /// their bytes; and the statuses reported, by when the feedback came.
+    acked: std::collections::VecDeque<(i64, usize)>,
+    statuses: std::collections::VecDeque<(Instant, bool)>,
+    /// The one-way delays (viewer's arrival clock less the send clock) of the
+    /// last 10 s, by when they were measured.
+    offsets: std::collections::VecDeque<(Instant, i64)>,
+    estimate: Option<u64>,
+    held_until: Option<Instant>,
+    updated: Instant,
+}
+
+const SENT_SLOTS: usize = 8192;
+
+impl Downlink {
+    fn new() -> Self {
+        Self {
+            origin: Instant::now(),
+            next: 1,
+            sent: vec![None; SENT_SLOTS],
+            acked: Default::default(),
+            statuses: Default::default(),
+            offsets: Default::default(),
+            estimate: None,
+            held_until: None,
+            updated: Instant::now(),
+        }
+    }
+
+    /// Numbers a packet going out to the viewer, `bytes` long.
+    fn number(&mut self, bytes: usize) -> u16 {
+        let sequence = self.next;
+        self.next = self.next.wrapping_add(1);
+        self.sent[usize::from(sequence) % SENT_SLOTS] = Some((sequence, Instant::now(), bytes, 0));
+        sequence
+    }
+
+    /// Takes one feedback packet from the viewer.
+    fn feedback(&mut self, feedback: &rtp::Feedback, now: Instant) {
+        let mut offsets = vec![];
+        for &(sequence, arrival) in &feedback.packets {
+            let Some((number, sent_at, bytes, reported)) =
+                &mut self.sent[usize::from(sequence) % SENT_SLOTS]
+            else {
+                continue;
+            };
+            if *number != sequence {
+                continue;
+            }
+            match arrival {
+                Some(arrival) if *reported != 2 => {
+                    *reported = 2;
+                    self.acked.push_back((arrival, *bytes));
+                    self.statuses.push_back((now, true));
+                    let sent = sent_at.duration_since(self.origin).as_micros() as i64;
+                    offsets.push(arrival - sent);
+                }
+                None if *reported == 0 => {
+                    *reported = 1;
+                    self.statuses.push_back((now, false));
+                }
+                _ => {}
+            }
+        }
+        while self
+            .statuses
+            .front()
+            .is_some_and(|&(at, _)| now - at > Duration::from_millis(500))
+        {
+            self.statuses.pop_front();
+        }
+        if let Some(&(newest, _)) = self.acked.back() {
+            while self
+                .acked
+                .front()
+                .is_some_and(|&(at, _)| newest - at > 500_000)
+            {
+                self.acked.pop_front();
+            }
+        }
+        if let Some(average) = offsets
+            .iter()
+            .sum::<i64>()
+            .checked_div(offsets.len() as i64)
+        {
+            self.offsets.push_back((now, average));
+        }
+        while self
+            .offsets
+            .front()
+            .is_some_and(|&(at, _)| now - at > Duration::from_secs(10))
+        {
+            self.offsets.pop_front();
+        }
+        self.update(now);
+    }
+
+    /// What the viewer received over the last half second, in bit/s.
+    fn received(&self) -> Option<u64> {
+        let (first, last) = (self.acked.front()?.0, self.acked.back()?.0);
+        let span = (last - first).max(0) as u64;
+        (span >= 200_000).then(|| {
+            self.acked
+                .iter()
+                .map(|&(_, bytes)| bytes as u64)
+                .sum::<u64>()
+                * 8
+                * 1_000_000
+                / span
+        })
+    }
+
+    fn update(&mut self, now: Instant) {
+        let elapsed = (now - self.updated).as_secs_f64();
+        self.updated = now;
+        let lost = self
+            .statuses
+            .iter()
+            .filter(|&&(_, arrived)| !arrived)
+            .count();
+        let loss = lost as f64 / self.statuses.len().max(1) as f64;
+        let lowest = self.offsets.iter().map(|&(_, offset)| offset).min();
+        let queue = self
+            .offsets
+            .back()
+            .zip(lowest)
+            .map_or(0, |(&(_, offset), lowest)| offset - lowest);
+        let received = self.received();
+        let held = self.held_until.is_some_and(|until| now < until);
+        if (loss > 0.10 || queue > 60_000) && !held {
+            if let Some(received) = received {
+                let lower = received * 85 / 100;
+                self.estimate = Some(
+                    self.estimate
+                        .map_or(lower, |estimate| estimate.min(lower))
+                        .max(100_000),
+                );
+                self.held_until = Some(now + Duration::from_millis(300));
+            }
+        } else if loss < 0.02
+            && queue < 25_000
+            && !held
+            && let (Some(estimate), Some(received)) = (self.estimate, received)
+        {
+            let ceiling = received * 3 / 2 + 10_000;
+            let higher = (estimate as f64 * (1.0 + 0.08 * elapsed)) as u64;
+            self.estimate = Some(higher.min(ceiling.max(estimate)));
+        }
+    }
+}
+
+/// A REMB (RTCP 206/15) from `sender`: `bitrate` bit/s for `ssrcs`.
+fn remb(sender: u32, bitrate: u64, ssrcs: &[u32]) -> Vec<u8> {
+    let mut exponent = 0u32;
+    while bitrate >> exponent > 0x3_ffff {
+        exponent += 1;
+    }
+    let mantissa = (bitrate >> exponent) as u32;
+    let mut packet = vec![0x8f, 206];
+    packet.extend_from_slice(&(4 + ssrcs.len() as u16).to_be_bytes());
+    packet.extend_from_slice(&sender.to_be_bytes());
+    packet.extend_from_slice(&0u32.to_be_bytes());
+    packet.extend_from_slice(b"REMB");
+    packet.push(ssrcs.len() as u8);
+    packet.extend_from_slice(&((exponent << 18 | mantissa) & 0x00ff_ffff).to_be_bytes()[1..]);
+    for ssrc in ssrcs {
+        packet.extend_from_slice(&ssrc.to_be_bytes());
+    }
+    packet
+}
+
+/// The fake server's own SSRC, which its REMB comes from.
+const SERVER_SSRC: u32 = 1;
 
 /// A fake stream server with one streamer and one viewer: the servers to
 /// give each, and what its path dropped.
+///
+/// Down, it does what an SFU does with the streamer's packets: opens each,
+/// numbers it on its own leg to the viewer (extension 5), seals it again and
+/// sends it down the path. Up, it keeps the viewer's transport-wide feedback
+/// for its estimate of that leg, and passes the rest of the viewer's RTCP on
+/// to the streamer. On a policed path it sends the streamer a REMB of its
+/// estimate every 250 ms once it has one. A path that loses packets at random
+/// isn't a slow one, and whether Discord's server lowers a stream for random
+/// loss, as libwebrtc's older loss-based estimate does, isn't known, so there
+/// it estimates and doesn't send.
 async fn fake_server(
     loss: Loss,
     delay: Duration,
@@ -248,6 +455,11 @@ async fn fake_server(
 
     let counts = Arc::new(Mutex::new(PathCounts::default()));
     let clients: Arc<Mutex<(Option<SocketAddr>, Option<SocketAddr>)>> = Arc::default();
+    let downlink = Arc::new(Mutex::new(Downlink::new()));
+    let transport = || Arc::new(Mutex::new(rtp::Transport::new(MODE, &key).unwrap()));
+    let (to_viewer, to_sender) = (transport(), transport());
+    let sender_line = delay_line(sender_udp.clone());
+    let estimates = loss.policer.is_some();
     // Down: the streamer's packets to the viewer, sent from the viewer's
     // server socket. Up: the viewer's RTCP to the streamer.
     for (from, to, down, seed) in [
@@ -259,8 +471,13 @@ async fn fake_server(
             seed.rotate_left(17) ^ 0x9e37_79b9,
         ),
     ] {
-        let (clients, counts) = (clients.clone(), counts.clone());
-        let line = delay_line(to);
+        let (clients, counts, downlink) = (clients.clone(), counts.clone(), downlink.clone());
+        let (to_viewer, to_sender) = (to_viewer.clone(), to_sender.clone());
+        let line = if down {
+            delay_line(to)
+        } else {
+            sender_line.clone()
+        };
         tokio::spawn(async move {
             let mut path = Path::new(loss, delay, seed);
             let mut datagram = vec![0u8; 2048];
@@ -268,7 +485,7 @@ async fn fake_server(
                 let Ok((length, peer)) = from.recv_from(&mut datagram).await else {
                     return;
                 };
-                let packet = &datagram[..length];
+                let packet = &mut datagram[..length];
                 if let Some(answer) = discovery_answer(packet, peer) {
                     {
                         let mut known = lock(&clients);
@@ -286,7 +503,13 @@ async fn fake_server(
                     if down { known.1 } else { known.0 }
                 };
                 let Some(target) = target else { continue };
-                let dropped = path.drops(length);
+                let packet = if down {
+                    renumber(packet, &to_viewer, &downlink)
+                } else {
+                    take_feedback(packet, &to_sender, &downlink, &counts)
+                };
+                let Some(packet) = packet else { continue };
+                let dropped = path.drops(packet.len());
                 {
                     let mut counts = lock(&counts);
                     let side = if down {
@@ -297,12 +520,96 @@ async fn fake_server(
                     *side = (path.sent, path.dropped);
                 }
                 if !dropped {
-                    let _ = line.send((Instant::now() + path.delay, packet.to_vec(), target));
+                    let _ = line.send((Instant::now() + path.delay, packet, target));
                 }
             }
         });
     }
+    // The estimate, to the streamer, four times a second once there is one.
+    if estimates {
+        let counts = counts.clone();
+        tokio::spawn(async move {
+            let mut every = tokio::time::interval(Duration::from_millis(250));
+            loop {
+                every.tick().await;
+                let estimate = lock(&downlink).estimate;
+                let (Some(estimate), Some(sender)) = (estimate, lock(&clients).0) else {
+                    continue;
+                };
+                let mut packet = remb(SERVER_SSRC, estimate, &[STREAMER_SSRC + 1]);
+                if lock(&to_sender).seal(&mut packet, rtp::RTCP_CLEAR).is_err() {
+                    continue;
+                }
+                {
+                    let mut counts = lock(&counts);
+                    counts.estimates += 1;
+                    counts.lowest_estimate = Some(
+                        counts
+                            .lowest_estimate
+                            .map_or(estimate, |lowest| lowest.min(estimate)),
+                    );
+                }
+                let _ = sender_line.send((Instant::now(), packet, sender));
+            }
+        });
+    }
     (sending, watching, counts)
+}
+
+/// A streamer's packet on its way to the viewer: RTCP as it came, RTP
+/// opened, numbered on the server's leg to the viewer, and sealed again.
+fn renumber(
+    packet: &mut [u8],
+    transport: &Mutex<rtp::Transport>,
+    downlink: &Mutex<Downlink>,
+) -> Option<Vec<u8>> {
+    if rtp::is_rtcp(packet) {
+        return Some(packet.to_vec());
+    }
+    let length = packet.len();
+    let clear = rtp::rtp_clear_len(packet)?;
+    let mut plain = lock(transport).open(packet, clear)?.to_vec();
+    if rtp::transport_sequence(&plain).is_some() {
+        let sequence = lock(downlink).number(length);
+        rtp::set_transport_sequence(&mut plain, sequence);
+    }
+    lock(transport).seal(&mut plain, clear).ok()?;
+    Some(plain)
+}
+
+/// The viewer's RTCP on its way to the streamer: its transport-wide feedback
+/// kept for the server's estimate, the rest passed on.
+fn take_feedback(
+    packet: &mut [u8],
+    transport: &Mutex<rtp::Transport>,
+    downlink: &Mutex<Downlink>,
+    counts: &Mutex<PathCounts>,
+) -> Option<Vec<u8>> {
+    if !rtp::is_rtcp(packet) {
+        return Some(packet.to_vec());
+    }
+    let rtcp = lock(transport).open(packet, rtp::RTCP_CLEAR)?.to_vec();
+    let now = Instant::now();
+    let mut rest = vec![];
+    let mut left = &rtcp[..];
+    while left.len() >= 4 {
+        let length = (usize::from(u16::from_be_bytes([left[2], left[3]])) + 1) * 4;
+        let one = &left[..length.min(left.len())];
+        if one[1] == 205 && one[0] & 0x1f == 15 {
+            for feedback in rtp::transport_feedback(one) {
+                lock(counts).feedback += 1;
+                lock(downlink).feedback(&feedback, now);
+            }
+        } else {
+            rest.extend_from_slice(one);
+        }
+        left = left.get(length..).unwrap_or_default();
+    }
+    if rest.len() < rtp::RTCP_CLEAR {
+        return None;
+    }
+    lock(transport).seal(&mut rest, rtp::RTCP_CLEAR).ok()?;
+    Some(rest)
 }
 
 /// A frame as x264 lays one out, Annex B: an IDR or a slice NAL unit of
@@ -339,6 +646,10 @@ pub(crate) struct Watched {
     pub keyframes_sent: u64,
     pub received: ReceivedSoFar,
     pub path: PathCounts,
+    /// The streamer's target each second, in kbit/s.
+    pub targets: Vec<u64>,
+    /// What the streamer sent: video packets and bytes, and resends.
+    pub sent_so_far: SentSoFar,
 }
 
 /// Streams `seconds` of 1080p at `fps` across a path with `loss` each way
@@ -349,6 +660,7 @@ pub(crate) fn stream_across(
     fps: u32,
     seconds: u64,
     seed: u64,
+    feedback: bool,
 ) -> Watched {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -358,6 +670,9 @@ pub(crate) fn stream_across(
     let (sending, watching, counts) = runtime.block_on(fake_server(loss, delay, seed));
     let sender = StreamSender::start(sending, 1920, 1080, fps, vec![Codec::H264]).unwrap();
     let receiver = StreamReceiver::start(watching, vec![Codec::H264]).unwrap();
+    if !feedback {
+        receiver.without_feedback();
+    }
     let wait = Instant::now();
     while sender.link() != Link::Connected || receiver.link() != Link::Connected {
         assert!(
@@ -376,16 +691,30 @@ pub(crate) fn stream_across(
             let mut since_keyframe = u64::MAX;
             let period = Duration::from_secs(1) / fps;
             let mut index = 0u64;
+            let mut targets = vec![];
+            let mut vbv = usize::MAX / 2;
             while Instant::now() < end {
+                if index.is_multiple_of(u64::from(fps)) {
+                    targets.push(sender.target() / 1000);
+                }
                 let keyframe =
                     sender.take_keyframe_request() || since_keyframe >= u64::from(fps) * 3;
-                // x264 at the target, a keyframe twelve frames' worth.
-                let frame_bytes = (sender.target() / 8 / u64::from(fps)) as usize;
-                let length = if keyframe {
+                // x264 at the target, a keyframe twelve frames' worth, within
+                // the VBV Yapfast gives it (h264.c: the target as the most,
+                // half a second's worth as the buffer): a keyframe takes from
+                // the buffer and the frames after it pay it back, down to an
+                // eighth of a frame.
+                let target = sender.target();
+                let frame_bytes = (target / 8 / u64::from(fps)) as usize;
+                let buffer = (target / 8 / 2) as usize;
+                vbv = (vbv + frame_bytes).min(buffer);
+                let wanted = if keyframe {
                     frame_bytes * 12
                 } else {
                     frame_bytes
                 };
+                let length = wanted.min(vbv).max(frame_bytes / 8);
+                vbv = vbv.saturating_sub(length);
                 since_keyframe = if keyframe { 0 } else { since_keyframe + 1 };
                 keyframes += u64::from(keyframe);
                 lock(&sent).insert(index, (keyframe, length));
@@ -400,7 +729,7 @@ pub(crate) fn stream_across(
                     (started + period * index as u32).saturating_duration_since(Instant::now()),
                 );
             }
-            (index, keyframes, sender)
+            (index, keyframes, sender, targets)
         })
     };
     let mut shown = 0;
@@ -437,7 +766,8 @@ pub(crate) fn stream_across(
     if let Some((_, at)) = last {
         longest_freeze = longest_freeze.max(end.saturating_duration_since(at));
     }
-    let (sent_frames, keyframes_sent, _sender) = encoder.join().unwrap();
+    let (sent_frames, keyframes_sent, sender, targets) = encoder.join().unwrap();
+    let sent_so_far = sender.sent();
     let received = receiver.received();
     let path = std::mem::take(&mut *lock(&counts));
     drop(receiver);
@@ -451,6 +781,8 @@ pub(crate) fn stream_across(
         keyframes_sent,
         received,
         path,
+        targets,
+        sent_so_far,
     }
 }
 
@@ -458,7 +790,8 @@ fn describe(name: &str, watched: &Watched) -> String {
     let loss = |(sent, dropped): (u64, u64)| 100.0 * dropped as f64 / sent.max(1) as f64;
     format!(
         "{name}: shown {}/{} frames ({:.0}%), first picture {:?} ms, longest freeze {} ms, broken {}, \
-         keyframes {}, path lost {:.1}% down / {:.1}% up, viewer lost {} repaired {} keyframe requests {} behind {} unreadable {}",
+         keyframes {}, path lost {:.1}% down / {:.1}% up, viewer lost {} repaired {} keyframe requests {} behind {} unreadable {}, \
+         feedback {} estimates {} lowest {:?} kbit/s, targets {:?}, sent {} kbit/s in {} packets and {} resent",
         watched.shown,
         watched.sent,
         100.0 * watched.shown as f64 / watched.sent.max(1) as f64,
@@ -473,6 +806,13 @@ fn describe(name: &str, watched: &Watched) -> String {
         watched.received.keyframe_requests,
         watched.received.behind,
         watched.received.unreadable,
+        watched.path.feedback,
+        watched.path.estimates,
+        watched.path.lowest_estimate.map(|lowest| lowest / 1000),
+        watched.targets,
+        watched.sent_so_far.video_bytes * 8 / 1000 / watched.targets.len().max(1) as u64,
+        watched.sent_so_far.video_packets,
+        watched.sent_so_far.resent,
     )
 }
 
@@ -506,7 +846,7 @@ fn a_stream_survives_bursty_loss() {
                     average * 100.0,
                     delay.as_millis()
                 ),
-                stream_across(loss, delay, 60, 10, seed * 0x5851_f42d),
+                stream_across(loss, delay, 60, 10, seed * 0x5851_f42d, true),
             )
         })
     })
@@ -534,15 +874,14 @@ fn a_stream_survives_bursty_loss() {
     );
 }
 
-/// A measurement, not a check: a stream through a policed path, which
-/// Discord's clients adapt to with libwebrtc's congestion control on the
-/// server's transport-wide feedback. This fake server relays only the
-/// viewer's RTCP and sends none of its own, so what the sender does here
-/// isn't what it does against Discord's. Run with `--ignored --nocapture`.
+/// 1080p60 for 15 s through a path policed at 1 and 2 Mbit/s, under the 2.5
+/// Mbit/s a stream starts at, as a viewer's slow or throttled downlink: with
+/// the viewer's transport-wide feedback the server's estimate brings the stream
+/// under the policer, and the viewer gets a picture within 4 s, at least 75%
+/// of frames, and never waits a second and a half for the next.
 #[test]
-#[ignore = "a measurement"]
-fn a_stream_through_a_policer() {
-    let runs: Vec<_> = [(1_000_000, 1), (2_000_000, 2), (4_000_000, 3)]
+fn a_stream_fits_a_policed_path() {
+    let runs: Vec<_> = [(1_000_000, 7), (2_000_000, 8)]
         .into_iter()
         .map(|(rate, seed)| {
             std::thread::spawn(move || {
@@ -553,13 +892,82 @@ fn a_stream_through_a_policer() {
                 };
                 (
                     format!("policed at {} kbit/s", rate / 1000),
-                    stream_across(loss, Duration::from_millis(50), 60, 20, seed),
+                    stream_across(loss, Duration::from_millis(50), 60, 15, seed, true),
                 )
             })
         })
         .collect();
+    let mut failures = vec![];
     for run in runs {
         let (name, watched) = run.join().unwrap();
-        eprintln!("{}", describe(&name, &watched));
+        let line = describe(&name, &watched);
+        eprintln!("{line}");
+        let shown = watched.shown as f64 / watched.sent.max(1) as f64;
+        if watched.broken > 0
+            || watched
+                .first_picture
+                .is_none_or(|first| first > Duration::from_secs(4))
+            || watched.longest_freeze > Duration::from_millis(1500)
+            || shown < 0.75
+            || watched.path.feedback == 0
+        {
+            failures.push(line);
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "streams that didn't fit the policer:\n{}",
+        failures.join("\n")
+    );
+}
+
+/// A measurement, not a check: a stream through a policed path at 1, 2 and 4
+/// Mbit/s, with the viewer's transport-wide feedback and without it, as before
+/// Yapfast sent it. The fake server estimates its leg to the viewer from the
+/// feedback and sends the streamer a REMB, as an SFU that forwards one layer
+/// can; without feedback it has nothing to estimate from, and the streamer
+/// goes by the viewer's receiver reports alone. Run with `--ignored
+/// --nocapture`.
+#[test]
+#[ignore = "a measurement"]
+fn a_stream_through_a_policer() {
+    let mut lines = vec![];
+    // Three runs of each, six streams at once.
+    for seed in 1..=3u64 {
+        let runs: Vec<_> = [1_000_000, 2_000_000, 4_000_000]
+            .into_iter()
+            .flat_map(|rate| [(rate, false), (rate, true)])
+            .map(|(rate, feedback)| {
+                std::thread::spawn(move || {
+                    let loss = Loss {
+                        average: 0.0,
+                        burst: 1.0,
+                        policer: Some((rate, rate / 8 / 10)),
+                    };
+                    let name = format!(
+                        "policed at {} kbit/s, {}, run {seed}",
+                        rate / 1000,
+                        if feedback { "feedback" } else { "no feedback" }
+                    );
+                    let watched = stream_across(
+                        loss,
+                        Duration::from_millis(50),
+                        60,
+                        20,
+                        seed * 0x5851_f42d + rate,
+                        feedback,
+                    );
+                    (name, watched)
+                })
+            })
+            .collect();
+        for run in runs {
+            let (name, watched) = run.join().unwrap();
+            lines.push(describe(&name, &watched));
+        }
+    }
+    lines.sort();
+    for line in lines {
+        eprintln!("{line}");
     }
 }
