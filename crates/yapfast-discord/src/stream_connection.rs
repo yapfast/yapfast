@@ -40,6 +40,13 @@ const LOG_EVERY: Duration = Duration::from_secs(5);
 const RESENDS: usize = 128;
 /// The most video SSRCs a watched stream puts frames together for.
 const MAX_SSRCS: usize = 4;
+/// Whole frames waiting for the decoder. A missing packet holds the frames
+/// after it for up to [`rtp::GIVE_UP`], and once it comes they all go to the
+/// decoder at once: 66 at 60 fps, 132 at 120. Only past that many is the
+/// decoder behind, and then the frames after wait for a keyframe. They're
+/// encoded frames, a few kilobytes each, and wait only while the decoder
+/// catches up.
+const DECODE_QUEUE: usize = 144;
 /// A frame's packets past the first `BURST` go out paced, at
 /// [`pacing_rate`]: a 1080p keyframe sent at once can overflow buffers on
 /// the way, and fills the uplink's queue.
@@ -55,6 +62,21 @@ const ECHOED: usize = 4;
 fn pacing_rate(target: u64, bytes: usize, fps: u32) -> u64 {
     let within = bytes as u64 * 8 * u64::from(fps.max(1)) / 2;
     (target * 5 / 2).max(within).max(1)
+}
+
+/// The most of the target that resends take from the encoder, in hundredths:
+/// libwebrtc's `FecControllerDefault` caps its protection overhead at half.
+const MOST_RESENT: u64 = 50;
+
+/// The bit/s the encoder gets of `target`: what the resends of the last half
+/// second didn't take of what went out, as libwebrtc's FEC controller gives
+/// its encoder the estimate less the share NACK resends took. Resends that
+/// go out on top of a full encoder fill a path the target was set to fit.
+fn encoder_rate(target: u64, resent: u64, sending: Option<u64>) -> u64 {
+    let share = sending
+        .filter(|&sending| sending > 0)
+        .map_or(0, |sending| (resent * 100 / sending).min(MOST_RESENT));
+    target * (100 - share) / 100
 }
 
 /// When each of a frame's packets is due, from `started`: the first
@@ -173,6 +195,9 @@ struct Shared {
     video_packets: AtomicU64,
     /// Receiving: what came in so far, as of the last second.
     received: Mutex<ReceivedSoFar>,
+    /// Receiving, in tests: no transport-wide feedback, as before it was sent.
+    #[cfg(test)]
+    no_feedback: AtomicBool,
 }
 
 impl Shared {
@@ -190,6 +215,8 @@ impl Shared {
             resent: AtomicU64::new(0),
             video_packets: AtomicU64::new(0),
             received: Mutex::default(),
+            #[cfg(test)]
+            no_feedback: AtomicBool::new(false),
         })
     }
 }
@@ -384,7 +411,7 @@ impl StreamReceiver {
         let shared = Shared::new((0, 0));
         *lock(&shared.offers) = decodes;
         // Frames waiting to be decoded; more means decoding can't keep up.
-        let (frames, receiver) = channel::sync_channel(4);
+        let (frames, receiver) = channel::sync_channel(DECODE_QUEUE);
         // Opus frames waiting to be played: 320 ms.
         let (sounds, heard) = channel::sync_channel(16);
         let (stop, stopped) = oneshot::channel();
@@ -419,6 +446,12 @@ impl StreamReceiver {
     /// It ends with the connection.
     pub fn take_sounds(&mut self) -> Option<channel::Receiver<ReceivedSound>> {
         self.sounds.take()
+    }
+
+    /// Stops the transport-wide feedback, to measure a viewer without it.
+    #[cfg(test)]
+    pub(crate) fn without_feedback(&self) {
+        self.shared.no_feedback.store(true, Ordering::Relaxed);
     }
 
     /// Asks the streamer for a keyframe, as after a frame that wouldn't decode.
@@ -595,6 +628,8 @@ async fn send(
     let mut history = rtp::History::default();
     // The packets viewers asked for again, waiting their turn on the wire.
     let mut again = rtp::Resends::default();
+    // Resends at most at the target's rate, as libwebrtc's limiter keeps them.
+    let mut resend_limit = rtp::ResendLimit::default();
     // When a keyframe was last made for a viewer, which is how often one may
     // be made; see `keyframe_due`.
     let mut answered: Option<std::time::Instant> = None;
@@ -624,12 +659,17 @@ async fn send(
                     let _ = connection.ws.close(None).await;
                     return Ok(());
                 };
+                let now = std::time::Instant::now();
+                shared.target.store(
+                    encoder_rate(pacing.target(), resend_limit.rate(now), pacing.sending(now)),
+                    Ordering::Relaxed,
+                );
                 let wanted = *lock(&shared.size);
                 if wanted != size {
                     size = wanted;
                     send_json(&mut connection.ws, 12, video_attributes(ssrc, video, rtx, size, fps)).await?;
                     if let Some(reason) = pacing.set_cap(max_bitrate(size.1).into(), std::time::Instant::now()) {
-                        retarget(shared, &pacing, reason, None);
+                        retarget(&pacing, reason, None);
                     }
                 }
                 let encrypting = connection.dave.encrypting();
@@ -790,7 +830,7 @@ async fn send(
                 if let Some(estimate) = rtp::bandwidth_estimate(rtcp, video)
                     && let Some(reason) = pacing.set_estimate(estimate, std::time::Instant::now())
                 {
-                    retarget(shared, &pacing, reason, None);
+                    retarget(&pacing, reason, None);
                 }
                 if let Some(reception) = rtp::reception(rtcp, video) {
                     let now = std::time::Instant::now();
@@ -802,7 +842,7 @@ async fn send(
                         sent.round_trip_ms = Some(trip.as_millis() as u32);
                     }
                     if let Some(reason) = pacing.report(now, trip, &reception) {
-                        retarget(shared, &pacing, reason, Some((trip, reception.fraction_lost)));
+                        retarget(&pacing, reason, Some((trip, reception.fraction_lost)));
                     }
                 }
                 // Answered when their turn comes, a batch a turn: a NACK names
@@ -828,10 +868,17 @@ async fn send(
                     let Some(lost) = again.next(now) else {
                         break;
                     };
-                    let Some(mut packet) = history
-                        .get(lost, now)
-                        .and_then(|original| packetizer.retransmit(original, rtx))
-                    else {
+                    let Some(original) = history.get(lost, now) else {
+                        sent.too_late += 1;
+                        continue;
+                    };
+                    // Its RTX copy is two bytes longer.
+                    if !resend_limit.allows(original.len() + 2, pacing.target(), now) {
+                        again.unsent(lost);
+                        sent.limited += 1;
+                        continue;
+                    }
+                    let Some(mut packet) = packetizer.retransmit(original, rtx) else {
                         sent.too_late += 1;
                         continue;
                     };
@@ -860,16 +907,14 @@ async fn send(
     }
 }
 
-/// Hands the encoder the controller's new target, and logs why it changed,
-/// with what the receiver report that changed it said: the round trip it
-/// measured, and the packets lost out of 256.
+/// Logs why the controller's target changed, with what the receiver report
+/// that changed it said: the round trip it measured, and the packets lost out
+/// of 256. The encoder gets it, less what resends take, with the next frame.
 fn retarget(
-    shared: &Shared,
     pacing: &Controller,
     reason: congestion::Reason,
     report: Option<(Option<Duration>, u8)>,
 ) {
-    shared.target.store(pacing.target(), Ordering::Relaxed);
     tracing::debug!(
         kbps = pacing.target() / 1000,
         %reason,
@@ -902,6 +947,8 @@ struct Sent {
     /// gone from the history or too old to be worth sending.
     resent: u32,
     too_late: u32,
+    /// Resends not made because they'd have passed the target's rate.
+    limited: u32,
     /// RTCP that wouldn't decrypt.
     unopened: u32,
     /// RTP, which a streamer isn't sent.
@@ -1008,6 +1055,12 @@ struct Received {
     behind: u64,
     /// The picture's bytes, as RTP payloads.
     video_bytes: u64,
+    /// Packets that carried a transport-wide sequence number (extension 5),
+    /// and the feedback packets sent about them.
+    numbered: u64,
+    feedback: u64,
+    /// The header extension ids packets carried, as bits.
+    extensions: u16,
     payload_types: std::collections::BTreeSet<u8>,
     ssrcs: std::collections::BTreeSet<u32>,
 }
@@ -1024,6 +1077,17 @@ impl Received {
             behind: self.behind,
         }
     }
+}
+
+/// Whether a viewer sends transport-wide feedback: always, outside the tests
+/// that measure one that doesn't.
+fn transport_feedback(shared: &Shared) -> bool {
+    #[cfg(test)]
+    if shared.no_feedback.load(Ordering::Relaxed) {
+        return false;
+    }
+    let _ = shared;
+    true
 }
 
 /// One SSRC's video on its way to frames.
@@ -1090,6 +1154,12 @@ async fn receive_stream(
     // nothing arrives.
     let mut repairs = tokio::time::interval(Duration::from_millis(20));
     let mut reports = tokio::time::interval(Duration::from_secs(1));
+    // Transport-wide feedback: when each numbered packet arrived, sent every
+    // 100 ms as libwebrtc's receivers send it, about the SSRC of the last
+    // numbered packet, as theirs name it.
+    let mut arrivals = rtp::Arrivals::default();
+    let mut numbered_ssrc = None;
+    let mut feedbacks = tokio::time::interval(rtp::FEEDBACK_EVERY);
     // The streamer's last sender report, as its NTP time's middle and when
     // it came, which receiver reports echo for the round trip.
     let mut last_report: Option<(u32, std::time::Instant)> = None;
@@ -1118,6 +1188,17 @@ async fn receive_stream(
             }
             _ = keyframes.tick() => {}
             _ = repairs.tick() => {}
+            _ = feedbacks.tick() => {
+                let Some(media) = numbered_ssrc else { continue };
+                if !transport_feedback(shared) {
+                    continue;
+                }
+                for mut feedback in arrivals.feedback(connection.ssrc, media) {
+                    connection.transport.seal(&mut feedback, rtp::RTCP_CLEAR)?;
+                    connection.udp.send(&feedback).await?;
+                    received.feedback += 1;
+                }
+            }
             _ = reports.tick() => {
                 *lock(&shared.received) = received.so_far();
                 let Some(media) = streamer.video else { continue };
@@ -1154,6 +1235,7 @@ async fn receive_stream(
             }
             length = connection.udp.recv(&mut datagram) => {
                 let packet = &mut datagram[..length?];
+                let arrived = std::time::Instant::now();
                 received.packets += 1;
                 if rtp::is_rtcp(packet) {
                     received.rtcp += 1;
@@ -1173,6 +1255,13 @@ async fn receive_stream(
                     received.unopened += 1;
                     continue;
                 };
+                // Every numbered packet counts for the path, whatever it carries.
+                received.extensions |= rtp::extension_ids(plain);
+                if let Some(sequence) = rtp::transport_sequence(plain) {
+                    arrivals.arrived(sequence, arrived);
+                    received.numbered += 1;
+                    numbered_ssrc = plain.get(8..12).map(|ssrc| u32::from_be_bytes([ssrc[0], ssrc[1], ssrc[2], ssrc[3]]));
+                }
                 let Some(packet) = rtp::parse(plain) else {
                     received.unparsed += 1;
                     continue;
@@ -1287,6 +1376,10 @@ async fn receive_stream(
 }
 
 #[cfg(test)]
+#[path = "stream_loss_tests.rs"]
+mod loss_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1337,6 +1430,21 @@ mod tests {
             }
         }
         assert_eq!(Video::new(Codec::H264).orientation, Orientation::default());
+    }
+
+    #[test]
+    fn the_encoder_gets_what_resends_leave() {
+        assert_eq!(encoder_rate(4_000_000, 0, Some(4_000_000)), 4_000_000);
+        assert_eq!(
+            encoder_rate(4_000_000, 1_000_000, Some(4_000_000)),
+            3_000_000
+        );
+        assert_eq!(
+            encoder_rate(4_000_000, 3_000_000, Some(4_000_000)),
+            2_000_000,
+            "half at most"
+        );
+        assert_eq!(encoder_rate(4_000_000, 1_000_000, None), 4_000_000);
     }
 
     #[test]
