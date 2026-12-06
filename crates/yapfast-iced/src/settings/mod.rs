@@ -21,6 +21,7 @@ mod desktop_icons;
 mod font;
 pub mod keybinds;
 mod pages;
+#[cfg(test)]
 pub use pages::AccountEvent;
 pub(crate) mod theme_creator;
 mod theme_keys;
