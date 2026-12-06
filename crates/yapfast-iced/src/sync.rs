@@ -223,6 +223,13 @@ impl App {
     /// Takes in what changed in the client's state; returns the work that
     /// follows (a scroll, pictures to ask for, rows to report).
     pub fn sync(&mut self) -> Task<Message> {
+        let generation = self.client.state().storefront_generation;
+        if self.pages.generation != generation {
+            self.pages = crate::sidebar::destinations::Pages {
+                generation,
+                ..Default::default()
+            };
+        }
         // Discord's Mentions inbox fills the inbox's tab as it first shows
         // (`window_bar.rs`), again after Discord went away and came back,
         // and while only one server's list, once another room opened, as
@@ -1155,6 +1162,9 @@ impl App {
             want(Some(url));
         }
         for url in crate::friends::friends_pictures(self) {
+            want(Some(&url));
+        }
+        for url in crate::sidebar::destinations::pictures(self) {
             want(Some(&url));
         }
         for url in crate::reactions::pictures(self.client.state()) {

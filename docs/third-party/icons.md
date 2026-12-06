@@ -78,6 +78,7 @@ sketches: a comic shout balloon with typing dots cut out of it.
 - Drawn for Yapfast: eyedropper, for the name style window's own colour.
 - Drawn for Yapfast: moon and sun, for the name style preview light and dark switch.
 - Drawn for Yapfast: shop, for the profile editor.
+- Drawn for Yapfast: orbs (a ring round a four-pointed star), for Discord's Orbs currency on the Shop screen.
 - Drawn for Yapfast: pen, for the profile editor name field.
 - Drawn for Yapfast: brush and chevrons-right, for the profile editor's Show
   Styles and Hide Styles.

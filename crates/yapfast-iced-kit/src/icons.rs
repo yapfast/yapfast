@@ -327,6 +327,8 @@ pub enum Icon {
     /// An empty box, an unticked choice's.
     Square,
     Gem,
+    /// Discord's Orbs: a ring round a four-pointed star.
+    Orbs,
     Hand,
     Discord,
     PhoneOff,
@@ -577,6 +579,7 @@ impl Icon {
             Icon::GitHub => icon!("github.svg"),
             Icon::Image => icon!("image.svg"),
             Icon::Shop => icon!("shop.svg"),
+            Icon::Orbs => icon!("orbs.svg"),
             Icon::Brush => icon!("brush.svg"),
             Icon::Pen => icon!("pen.svg"),
             Icon::ChevronsRight => icon!("chevrons-right.svg"),
