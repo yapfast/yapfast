@@ -3657,7 +3657,7 @@ impl Discord {
     /// Yapfast doesn't join, is refused.
     pub async fn invite(&self, code: &str, typed: Option<&str>) -> Result<invite::Preview> {
         let invite = self.api.resolve_invite(code, typed).await?;
-        invite::Preview::of(&invite).context("This invite isn't to a server.")
+        invite::Preview::of(&invite).context(invite::NOT_A_SERVER)
     }
 
     /// Joins a server by the invite `preview` shows, as Discord's client

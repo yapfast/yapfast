@@ -73,7 +73,7 @@ pub use forum::{ForumInfo, ForumPost, ForumPosts, ForumView};
 pub use gifs::{AskedPicture, GifPicker, GifPicture, GifView};
 pub use gift::GiftDialog;
 pub use interactions::{InteractionModal, Interactions, ModalField, SelectChoice, SelectMenu};
-pub use join::JoinDialog;
+pub use join::{InlineInvite, JoinDialog};
 pub use link_prompts::{EventPrompt, GiftPrompt, OAuthPrompt, permission_names};
 pub use members::{BAN_HISTORY, RoleChoice, TIMEOUT_TIMES};
 #[cfg(all(feature = "discord", any(test, feature = "test-fixtures")))]
@@ -945,6 +945,8 @@ pub struct AppState {
     /// The sticker picker, and Discord's default packs once they came.
     pub stickers: StickerPicker,
     pub add_people: Option<AddPeople>,
+    /// Resolved inline invite cards for invite links seen in messages (bounded).
+    pub inline_invites: HashMap<String, InlineInvite>,
     /// The selected Discord channel's topic, once the backend has said it.
     pub topic: Option<Arc<chat::Topic>>,
     /// The image viewer, open over the selected room.
@@ -2474,6 +2476,10 @@ pub enum Action {
     FindInvite(String),
     EditInvite(String),
     OpenInviteLink(String),
+    /// Resolve a Discord invite code seen in a message for its inline card.
+    ResolveInlineInvite(String),
+    /// Click Join / Joined on an inline invite card in a message.
+    AcceptInlineInvite(String),
     JoinServer,
     OpenJoinCaptcha,
     CloseJoin,
@@ -4380,6 +4386,8 @@ impl Application {
             Action::FindInvite(typed) => self.find_invite(typed),
             Action::EditInvite(typed) => self.edit_invite(&typed),
             Action::OpenInviteLink(code) => self.open_invite_link(code),
+            Action::ResolveInlineInvite(code) => self.resolve_inline_invite(code),
+            Action::AcceptInlineInvite(code) => self.accept_inline_invite(code),
             Action::JoinServer => self.join_server(),
             Action::OpenJoinCaptcha => self.open_join_captcha(),
             Action::CloseJoin => {

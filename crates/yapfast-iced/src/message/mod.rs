@@ -241,6 +241,15 @@ pub fn message_content<'a>(
                 .color(theme.muted),
         );
     }
+    // Invite cards come before the files and the link previews, as in
+    // Discord's client.
+    if ctx.layout.prefs.link_previews.unwrap_or(true) {
+        for code in &look.body.invites {
+            if let Some(card) = invite_card(ctx, message.own, code) {
+                content = content.push(container(card).padding(Padding::ZERO.top(4)));
+            }
+        }
+    }
     let gallery = Gallery::of(
         &message.attachments,
         Placement::Message,
@@ -1494,6 +1503,180 @@ fn folding<'a>(
     .style(controls::ink_style(theme.link, theme.text));
     let line = line_height(ctx);
     Fold::new(body, more, !whole, (line * 15.0, line * 12.0, 3.0)).into()
+}
+
+/// An invite card's height, for a row worked out before it's built, and
+/// its width, Discord's, in a timeline wide enough.
+pub const INVITE_CARD: f32 = 100.0;
+const INVITE_WIDTH: f32 = 432.0;
+
+/// The card of a Discord invite linked in a message, as Discord's client
+/// shows it under the message: Resolving Invite while it's looked up, the
+/// server it's to with Join (Joined in a server this account is in), or
+/// Invalid Invite. None for an invite to a friend or a group DM.
+fn invite_card<'a>(
+    ctx: crate::ctx::Ctx<'a>,
+    own: bool,
+    code: &'a str,
+) -> Option<Element<'a, Message>> {
+    use yapfast_core::{application::InlineInvite, emoji::card::grouped};
+    let theme = ctx.look.theme;
+    let square = |inside: Element<'a, Message>| {
+        container(inside)
+            .width(48)
+            .height(48)
+            .center_x(48)
+            .center_y(48)
+            .style(move |_| crate::style::rounded(theme.raised, 12))
+    };
+    let (heading, body): (&str, Element<'a, Message>) = match ctx.state.inline_invites.get(code)? {
+        InlineInvite::NotAServer => return None,
+        InlineInvite::Loading => (
+            "RESOLVING INVITE",
+            row![
+                square(Space::new().into()),
+                container(Space::new().width(160).height(16))
+                    .style(move |_| crate::style::rounded(theme.raised, 8)),
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center)
+            .into(),
+        ),
+        InlineInvite::Invalid => {
+            // Discord's client words it by who sent the invite.
+            let (heading, ask) = if own {
+                ("YOU SENT AN INVITE, BUT", "Try sending a new invite")
+            } else {
+                ("YOU'VE BEEN INVITED, BUT", "Ask for a new invite")
+            };
+            let info = column![
+                text("Invalid Invite")
+                    .size(15)
+                    .font(SEMIBOLD)
+                    .color(theme.text),
+                text(ask).size(13).color(theme.muted),
+            ]
+            .spacing(2)
+            .width(Length::Fill);
+            (
+                heading,
+                row![
+                    square(ctx.look.glyph(Icon::Link, 24, theme.muted).into()),
+                    info
+                ]
+                .spacing(12)
+                .align_y(Alignment::Center)
+                .into(),
+            )
+        }
+        InlineInvite::Valid(preview) => {
+            let member = ctx
+                .state
+                .servers
+                .iter()
+                .any(|server| server.id == preview.server);
+            let icon: Element<'a, Message> = match preview
+                .icon
+                .as_deref()
+                .and_then(|url| ctx.picture(url, 48, 48, true))
+            {
+                Some(handle) => crate::widgets::Pic::new(handle, iced::Size::new(48.0, 48.0))
+                    .radius(12.0)
+                    .into(),
+                None => square(
+                    text(crate::pictures::initials(&preview.name))
+                        .size(16)
+                        .font(SEMIBOLD)
+                        .color(theme.text)
+                        .into(),
+                )
+                .into(),
+            };
+            let count = |dot: iced::Color, words: String| {
+                row![
+                    container(Space::new().width(8).height(8))
+                        .style(move |_| crate::style::rounded(dot, 4)),
+                    text(words).size(13).color(theme.muted),
+                ]
+                .spacing(5)
+                .align_y(Alignment::Center)
+            };
+            // Discord's client counts a server of five or more members, or
+            // with someone online, and names the channel of a smaller one.
+            let online = preview.online.filter(|&online| online > 0);
+            let mut detail = row![].spacing(10).align_y(Alignment::Center);
+            if online.is_some() || preview.members.is_some_and(|members| members >= 5) {
+                if let Some(online) = online {
+                    detail = detail.push(count(theme.live, format!("{} Online", grouped(online))));
+                }
+                if let Some(members) = preview.members {
+                    let noun = if members == 1 { "Member" } else { "Members" };
+                    detail =
+                        detail.push(count(theme.faint, format!("{} {noun}", grouped(members))));
+                }
+            } else if !preview.channel.is_empty() {
+                let channel = if preview.voice {
+                    preview.channel.clone()
+                } else {
+                    format!("#{}", preview.channel)
+                };
+                detail = detail.push(text(channel).size(13).color(theme.muted));
+            }
+            let info = column![
+                crate::elide::elide(preview.name.as_str())
+                    .size(15)
+                    .font(SEMIBOLD)
+                    .color(theme.text),
+                detail,
+            ]
+            .spacing(3)
+            .width(Length::Fill);
+            // Green either way, as Discord's client has it.
+            let join = controls::action(
+                theme,
+                if member { "Joined" } else { "Join" },
+                controls::Kind::Success,
+                Some(Message::Timeline(crate::timeline::Event::AcceptInvite(
+                    code.to_owned(),
+                ))),
+            );
+            let heading = if own {
+                "YOU SENT AN INVITE TO JOIN A SERVER"
+            } else {
+                "YOU'VE BEEN INVITED TO JOIN A SERVER"
+            };
+            (
+                heading,
+                row![icon, info, join]
+                    .spacing(12)
+                    .align_y(Alignment::Center)
+                    .into(),
+            )
+        }
+    };
+    let card = container(
+        column![
+            text(heading)
+                .size(11)
+                .font(crate::fonts::BOLD)
+                .color(theme.muted),
+            body,
+        ]
+        .spacing(10),
+    )
+    .padding(14)
+    .width(Length::Fill)
+    .max_width(INVITE_WIDTH)
+    .style(move |_| container::Style {
+        background: Some(theme.panel.into()),
+        border: iced::Border {
+            color: theme.line,
+            width: 1.0,
+            radius: 8.0.into(),
+        },
+        ..Default::default()
+    });
+    Some(card.into())
 }
 
 /// Before this thread (by its snowflake, July 2022), Discord counted a
