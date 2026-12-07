@@ -170,10 +170,11 @@ pub struct ChatRoom {
     pub forum: bool,
     /// What a Discord channel's icon shows besides.
     pub mark: ChannelMark,
-    /// A Discord server's text channel its channel list leaves out unless
-    /// it's open or mentions this account, as Discord's client does with
-    /// Show All Channels off for one this account doesn't follow; or a
-    /// thread of one.
+    /// A Discord server's channel its channel list leaves out unless it's
+    /// open or mentions this account, as Discord's client does with Show
+    /// All Channels off for one this account doesn't follow; or a thread of
+    /// one. A voice channel left out lists in a section of its own after
+    /// the categories instead, as `AppState::unfollowed_voice` gives them.
     pub unlisted: bool,
     /// The server tag the other person in a one-to-one DM wears by their
     /// name, as the DM list shows it.
@@ -1309,6 +1310,8 @@ pub enum Delivery {
     #[default]
     Sent,
     Sending,
+    /// Percentage of attachment bytes supplied to the upload requests.
+    Uploading(u8),
     /// A connection problem paused the queue; Yapfast sends it when the connection returns.
     Waiting,
     /// The server refused it; it stays until the user retries or cancels it.
