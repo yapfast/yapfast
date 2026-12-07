@@ -1,12 +1,13 @@
 //! Message Markdown as Discord's client lays it out, for the timeline and
 //! the header's topic: the core's blocks (headings, subtext, quotes, fenced
 //! code) apart, and in each the inline styles as runs: bold, italic,
-//! strikethrough, inline code, links, mentions in their colour, and
-//! spoilers covered until clicked.
+//! underline, strikethrough, inline code, links, mentions in their colour,
+//! and spoilers covered until clicked.
 //!
 //! Discord's rules, not CommonMark's, where they differ: every line break
 //! and blank line shows, and what CommonMark would make a heading, a rule
-//! or indented code beyond Discord's shows as typed. `__text__` is bold.
+//! or indented code beyond Discord's shows as typed. `__text__` is
+//! underlined, as Discord's `u` rule has it, where CommonMark makes it bold.
 //! Custom emoji ([`with_emoji`]) take the room of their picture in the
 //! text, which is drawn there.
 
@@ -39,6 +40,7 @@ pub struct Run {
     pub text: String,
     pub bold: bool,
     pub italic: bool,
+    pub underline: bool,
     pub strike: bool,
     pub code: bool,
     /// Where a click goes: a web address, a mention's target, a spoiler.
@@ -165,6 +167,7 @@ impl Run {
     fn same_style(&self, other: &Run) -> bool {
         self.bold == other.bold
             && self.italic == other.italic
+            && self.underline == other.underline
             && self.strike == other.strike
             && self.code == other.code
             && self.link == other.link
@@ -563,6 +566,7 @@ fn spacing(blocks: &[Block], index: usize) -> (f32, f32) {
 struct Style {
     bold: u8,
     italic: u8,
+    underline: u8,
     strike: u8,
     links: Vec<String>,
     colors: Vec<u32>,
@@ -589,6 +593,7 @@ fn inline(markdown: &str) -> Vec<Run> {
             text: String::new(),
             bold: style.bold > 0,
             italic: style.italic > 0,
+            underline: style.underline > 0,
             strike: style.strike > 0,
             code,
             hidden: link
@@ -695,6 +700,14 @@ fn inline(markdown: &str) -> Vec<Run> {
             Event::End(TagEnd::Item) => {
                 ended = Some(end(&range));
             }
+            // `__text__` is Discord's underline; CommonMark reads it as
+            // strong, so the delimiter tells them apart.
+            Event::Start(Tag::Strong) if markdown[range.start..].starts_with("__") => {
+                style.underline += 1;
+            }
+            Event::End(TagEnd::Strong) if markdown[range.start..].starts_with("__") => {
+                style.underline = style.underline.saturating_sub(1);
+            }
             Event::Start(Tag::Strong) => style.bold += 1,
             Event::End(TagEnd::Strong) => style.bold = style.bold.saturating_sub(1),
             Event::Start(Tag::Emphasis) => style.italic += 1,
@@ -710,7 +723,16 @@ fn inline(markdown: &str) -> Vec<Run> {
                 push(&mut runs, &style, &markdown[range.clone()], false);
                 typed = Some(range);
             }
-            Event::Text(text) => push(&mut runs, &style, &text, false),
+            Event::Text(text) => {
+                // Discord's `emoticon` rule keeps the shrug's backslash,
+                // which CommonMark takes as an escape.
+                if markdown[..range.start].ends_with(SHRUG_ESCAPED)
+                    && markdown[range.start..].starts_with(SHRUG_REST)
+                {
+                    push(&mut runs, &style, "\\", false);
+                }
+                push(&mut runs, &style, &text, false);
+            }
             Event::Code(code) => push(&mut runs, &style, &code, true),
             Event::SoftBreak | Event::HardBreak => push(&mut runs, &style, "\n", false),
             Event::InlineHtml(html) | Event::Html(html) => {
@@ -727,6 +749,10 @@ fn inline(markdown: &str) -> Vec<Run> {
     }
     runs
 }
+
+/// The shrug, `¯\_(ツ)_/¯`, either side of its backslash, which Discord keeps.
+const SHRUG_ESCAPED: &str = "\u{af}\\";
+const SHRUG_REST: &str = "_(\u{30c4})_/\u{af}";
 
 // Discord leaves Setext underlines visible and still styles the text above them.
 fn setext_underline(heading: &str) -> Option<&str> {
@@ -815,6 +841,7 @@ impl<'c> crate::ctx::Ctx<'c> {
         }
         let mut piece = span(run.text.as_str())
             .font(themed)
+            .underline(run.underline)
             .strikethrough(run.strike);
         if let Some(link) = run.link.as_deref() {
             piece = piece.link(link);
@@ -1150,7 +1177,28 @@ mod tests {
         assert!(find("it").italic);
         assert!(find("gone").strike);
         assert!(find("code").code);
-        assert!(find("under").bold);
+        assert!(find("under").underline && !find("under").bold);
+    }
+
+    #[test]
+    fn double_underscores_underline_as_discord_draws_them() {
+        let runs = runs("__**both**__ ___it___ `__code__`");
+        let find = |text: &str| runs.iter().find(|run| run.text == text).unwrap().clone();
+        assert!(find("both").underline && find("both").bold);
+        assert!(find("it").underline && find("it").italic);
+        assert!(!find("__code__").underline);
+    }
+
+    #[test]
+    fn the_shrug_keeps_its_backslash() {
+        let body = parse(
+            "¯\\_(ツ)_/¯ and `¯\\_(ツ)_/¯` and \\_x",
+            &[],
+            0,
+            "m",
+            |_| false,
+        );
+        assert_eq!(body.plain(), "¯\\_(ツ)_/¯ and ¯\\_(ツ)_/¯ and _x");
     }
 
     #[test]

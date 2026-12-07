@@ -19,6 +19,10 @@ pub const PINS_LINK: &str = "yapfast:pins";
 /// web address opens in the browser (a masked one once asked).
 pub fn follow_link(app: &mut App, link: &str, at: iced::Point) -> Task<Message> {
     if let Some((item, index)) = yapfast_core::spoiler::target(link) {
+        if item == crate::composer::PREVIEW_ITEM {
+            crate::composer::reveal_preview(app, index);
+            return Task::none();
+        }
         app.timeline.revealed.insert(format!("{item}/{index}"));
         let found = |messages: &Messages| messages.iter().position(|message| message.item == item);
         if let Some(row) = found(&app.timeline.messages)
