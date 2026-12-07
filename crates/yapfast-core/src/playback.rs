@@ -178,6 +178,7 @@ impl Playback {
             }
             Wake::Report(Some(
                 Report::AudioError(_)
+                | Report::GpuEncodingFallback { .. }
                 | Report::Sharing { .. }
                 | Report::Sending(_)
                 | Report::Receiving(_)

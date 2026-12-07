@@ -130,8 +130,6 @@ pub struct Shape {
     pub shadow: Option<ShapeShadow>,
     pub inset: Option<(f32, f32)>,
     pub inset_top: Option<f32>,
-    pub width: Option<f32>,
-    pub hover_width: Option<f32>,
     pub ground: Option<Background>,
     pub text: Option<Color>,
     pub bar: Option<Background>,
@@ -895,17 +893,6 @@ impl Theme {
             Some(2) => Cow::Owned(words.to_uppercase()),
             _ => Cow::Borrowed(words),
         }
-    }
-
-    pub fn surface_widths(&self, surface: &str) -> (Option<f32>, Option<f32>) {
-        self.metrics()
-            .and_then(|metrics| {
-                metrics
-                    .shapes
-                    .get(surface)
-                    .map(|shape| (shape.width, shape.hover_width))
-            })
-            .unwrap_or_default()
     }
 
     pub fn spacing(&self) -> Spacing {

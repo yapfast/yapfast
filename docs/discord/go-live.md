@@ -449,7 +449,10 @@ It's on by default because it takes almost no processor time and looks better
 than x264 at low bitrates. Intel graphics encode with x264 on Windows so far.
 The setting lives in `layout.json` and reaches the worker with each
 `Job::Share`; the camera stays on x264. When the GPU's H264 encoder fails
-during a stream, x264 takes over from that frame with a keyframe. The worker
+during a stream, x264 takes over from that frame with a keyframe. When a
+stream that had a GPU encoder goes on with x264, the voice panel shows a
+warning while it does; one on x264 from the start, as on Intel graphics on
+Windows, shows none. The worker
 logs which encoder each stream got ("encoding the stream", `engine` and
 `codec`), and for each codec none opened for, why each GPU encoder failed
 ("no GPU encoder opened"). The call's Stream tab shows the encoder and the
@@ -498,8 +501,15 @@ someone who can't decode it starts watching, switches the stream with op
 14; Yapfast then opens the other encoder and starts it with a keyframe,
 dropping frames still in the old codec. When AV1 or H265 fails mid-stream,
 or doesn't open again for a new size or after a switch, Yapfast withdraws
-it with its own op 14 `codecs`, marking it not to encode, and goes on in the
-next codec offered, H264 last. Another Yapfast watching keeps the stream in
+it with its own op 14 `codecs`, marking it not to encode. The update can go
+out even while no video frames are being produced. Yapfast keeps the initial
+offer for the handshake, so an encoder failure during setup can be handled
+with the same update. After H265 fails, H264 is the only remaining offer.
+If Discord hasn't selected an available codec after five seconds, Yapfast
+ends the share with an error instead of leaving the video frozen. Encoder
+failures log the operation and the FFmpeg error.
+When Discord selects H264, Yapfast tries the GPU's H264 encoder before
+falling back to x264. Another Yapfast watching keeps the stream in
 AV1 or H265. Which of Discord's own clients decode H265 and AV1 isn't
 checked yet.
 

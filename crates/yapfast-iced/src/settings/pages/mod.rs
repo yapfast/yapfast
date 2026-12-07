@@ -18,7 +18,7 @@ use crate::{
     desktop::Autostart,
     fonts::BOLD,
     form::switch,
-    layout::Animate,
+    layout::{Animate, AnimationKind},
 };
 
 mod about;
@@ -28,6 +28,8 @@ pub use accessibility::system_motion;
 mod account;
 pub(super) use account::BLOCKED_STEP;
 mod advanced;
+mod connected_apps;
+pub use connected_apps::{AppsEvent, AppsView};
 mod discord;
 mod games;
 pub use games::{block_game, open_detected_games_menu};
@@ -37,7 +39,12 @@ pub(super) mod profiles;
 pub(super) mod sounds;
 
 /// The choices of Accessibility's animations, in the order they show.
-const ANIMATES: [Animate; 3] = [Animate::Focused, Animate::Always, Animate::Never];
+const ANIMATES: [Animate; 4] = [
+    Animate::Focused,
+    Animate::Always,
+    Animate::Never,
+    Animate::Hover,
+];
 
 /// A preference changed, by a switch, a choice or a slider (with whether
 /// the slider was let go, when it's kept).
@@ -51,6 +58,7 @@ pub enum Pref {
     TextPx(u8),
     KeepTextPx,
     Animate(usize),
+    AnimateKind(AnimationKind, bool),
     ReducedMotion(bool),
     ScrollSpeed(usize),
     SyncReducedMotion(bool),
@@ -130,6 +138,8 @@ pub enum AccountEvent {
     Unlink,
     Unblock(String),
     MoreBlocked,
+    Unignore(String),
+    MoreIgnored,
     Open(&'static str),
 }
 
@@ -220,7 +230,8 @@ impl Settings {
                 }
             }
             Pref::Animate(index) => {
-                let animate = ANIMATES[index.min(2)];
+                self.open = None;
+                let animate = ANIMATES[index.min(ANIMATES.len() - 1)];
                 prefs.animate = animate;
                 cx.keep("animate", animate);
                 // Chosen again: reduced motion no longer stills them.
@@ -228,6 +239,10 @@ impl Settings {
                     cx.layout.animate_stilled = false;
                     cx.keep("animate_stilled", false);
                 }
+            }
+            Pref::AnimateKind(kind, on) => {
+                let key = kind.set(prefs, on);
+                cx.keep(key, on);
             }
             Pref::ScrollSpeed(index) => {
                 if let Some(&speed) = crate::layout::SCROLL_SPEEDS.get(index) {
