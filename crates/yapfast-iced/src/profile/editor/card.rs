@@ -62,17 +62,14 @@ pub(super) fn editor_middle<'a>(
     }
     body = body.push(editor_bio(ctx, editor, core, inks, ready));
     let profile = editor.shown.look.profile();
-    let member_since = if main {
-        profile
-            .created
-            .as_deref()
-            .map(|created| Element::from(text(created).size(13).color(inks.ink)))
-    } else {
-        (profile.created.is_some() || profile.joined.is_some())
-            .then(|| crate::profile::body::member_since(ctx, &editor.shown, inks, false))
-    };
-    if let Some(member_since) = member_since {
-        body = body.push(column![heading(main, "Member Since", inks), member_since].spacing(6));
+    if profile.created.is_some() || profile.joined.is_some() {
+        body = body.push(
+            column![
+                heading(main, "Member Since", inks),
+                crate::profile::body::member_since(ctx, &editor.shown, inks, false)
+            ]
+            .spacing(6),
+        );
     }
     if main {
         let mut connections = column![heading(main, "Connections", inks)].spacing(6);

@@ -415,11 +415,11 @@ Appearance's "Show connections on profile cards" is on (off by default): then
 it lists them too, from the same answer, asking for nothing more. Each
 connection shows its service mark, or a chain link when there is no icon for
 the service. The main profile editor's preview lists the accounts above
-"Add Connection". This preview shows the account's "Member Since" date as
-plain text. The full profile, the DM's panel and the server profile editor
-show the dates under "Member Since" in one row: the Discord logo and the
-account's date, then a bullet, the server's icon (its initial without one) and the date
-of joining it; a profile not asked for a server has only the first. A
+"Add Connection". The full profile, the DM's panel and the profile editor's
+preview show the dates under "Member Since" in one row, as the client does:
+the Discord logo and the account's date, then a bullet, the server's icon
+(its initial without one) and the date of joining it; a profile not asked
+for a server has only the first. A
 friend's full profile, not the DM's panel, also shows "Friends Since", from
 `since` on their relationship in READY, RELATIONSHIP_ADD and
 RELATIONSHIP_UPDATE, kept for friends alone. These dates read as
