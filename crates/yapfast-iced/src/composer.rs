@@ -720,13 +720,15 @@ fn draft_preview(app: &App, which: Writing, revealed: Vec<usize>) -> Option<Prev
     if draft.trim().is_empty() {
         return None;
     }
-    let body = crate::markdown::message(
+    // Laid out as the timeline lays out a sent message, by Discord's rules.
+    let mut body = crate::markdown::parse(
         &draft,
         &[],
         crate::theme::rgb(app.theme.mention),
         PREVIEW_ITEM,
         |index| revealed.contains(&index),
     );
+    crate::markdown::link_emoji(&mut body, &[], crate::picker::drawn);
     Some(Preview {
         which,
         body,

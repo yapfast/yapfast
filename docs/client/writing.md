@@ -22,8 +22,10 @@ the desktop's primary selection, and a middle click pastes it at the
 pointer, taking no autoscroll; the field that took the keys last, by any
 button, holds them alone.
 
-The eye button (Preview formatting) shows a separate live preview above
-the editor. Enter sends the original text.
+The eye button (Preview formatting) by a composer shows its draft above
+it, laid out as the timeline will show the message, by Discord's rules
+(`composer::draft_preview`); it follows the typing and closes when the
+draft empties. Enter sends the text as typed.
 
 Typing with no field focused takes the text reported by the keyboard layout
 into the composer. A dead key waits for the next key to produce text.

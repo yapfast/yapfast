@@ -612,10 +612,7 @@ impl Application {
 
 /// Preview messages render as Markdown when they contain its punctuation.
 pub(super) fn has_markdown(body: &str) -> bool {
-    body.contains([
-        '*', '_', '`', '~', '[', '#', '>', '<', '-', '+', '.', ')', '|', '=', '\\', '&', '\t',
-    ]) || body.starts_with("    ")
-        || body.contains("\n    ")
+    body.contains(['*', '_', '`', '~', '['])
 }
 
 /// Adds files to a message's, up to as many and as large as it takes:

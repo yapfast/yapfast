@@ -711,15 +711,9 @@ impl App {
                     return old_looks[before].body.clone();
                 }
                 let message = &messages[index];
-                Arc::new(timeline::body_of(
-                    message,
-                    mention,
-                    ink,
-                    muted,
-                    self.timeline
-                        .shows_markup(&message.item, prefs.message_markup),
-                    |spoiler| revealed.contains(&format!("{}/{spoiler}", message.item)),
-                ))
+                Arc::new(timeline::body_of(message, mention, ink, muted, |spoiler| {
+                    revealed.contains(&format!("{}/{spoiler}", message.item))
+                }))
             },
         );
         // A log's text column, which its rows' text wraps from.

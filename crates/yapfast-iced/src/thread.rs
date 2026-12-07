@@ -452,7 +452,7 @@ fn new_thread_sync(app: &mut App) -> Task<Message> {
 }
 
 /// Works out the thread's rows as the timeline's are (`measured_rows`).
-pub(crate) fn measure_aside(app: &mut App, old: &Messages, edge_changed: bool) {
+fn measure_aside(app: &mut App, old: &Messages, edge_changed: bool) {
     let Some(aside) = &app.aside else {
         return;
     };

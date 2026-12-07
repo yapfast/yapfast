@@ -229,17 +229,14 @@ pub fn message_body(
     mention: u32,
     text: u32,
     muted: u32,
-    show_markup: bool,
     revealed: impl Fn(usize) -> bool,
 ) -> Body {
     if let Some(notice) = &message.notice {
         markdown::notice(message, notice, text, muted)
-    } else if !show_markup {
-        markdown::source(&message.body)
     } else if !message.formatted {
         markdown::plain(&message.body)
     } else {
-        let mut body = markdown::message(
+        let mut body = markdown::parse(
             &message.body,
             &message.mentions,
             mention,
@@ -258,10 +255,9 @@ pub fn body_of(
     mention: u32,
     text: u32,
     muted: u32,
-    show_markup: bool,
     revealed: impl Fn(usize) -> bool,
 ) -> Laid {
-    let body = message_body(message, mention, text, muted, show_markup, revealed);
+    let body = message_body(message, mention, text, muted, revealed);
     let embeds = embed_text(message, mention);
     let cards = message
         .cards
