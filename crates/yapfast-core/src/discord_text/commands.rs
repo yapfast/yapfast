@@ -482,6 +482,7 @@ pub fn finished(
     let room = match &finished {
         Done::History { room, .. }
         | Done::Original { room, .. }
+        | Done::UploadProgress { room, .. }
         | Done::Sent { room, .. }
         | Done::Edited { room, .. }
         | Done::Deleted { room, .. }
@@ -601,6 +602,14 @@ pub fn finished(
             history_loaded = history.map(|history| (room, direction, history));
         }
         (_, None) => {}
+        (Done::UploadProgress { nonce, percent, .. }, Some(channel)) => {
+            if let Some(pending) = channel.pending.iter_mut().find(|pending| {
+                pending.nonce == nonce && !pending.failed && pending.upload_percent < percent
+            }) {
+                pending.upload_percent = percent;
+                changed = true;
+            }
+        }
         (Done::Sent { nonce, result, .. }, Some(channel)) => {
             if let Some(error) = channel.sent(&nonce, result) {
                 let _ = events.send(Event::RoomError {

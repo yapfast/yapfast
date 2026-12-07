@@ -18,7 +18,7 @@ use crate::{
     desktop::Autostart,
     fonts::BOLD,
     form::switch,
-    layout::Animate,
+    layout::{Animate, AnimationKind},
 };
 
 mod about;
@@ -36,7 +36,12 @@ mod notifications;
 pub(super) mod sounds;
 
 /// The choices of Accessibility's animations, in the order they show.
-const ANIMATES: [Animate; 3] = [Animate::Focused, Animate::Always, Animate::Never];
+const ANIMATES: [Animate; 4] = [
+    Animate::Focused,
+    Animate::Always,
+    Animate::Never,
+    Animate::Hover,
+];
 
 /// A preference changed, by a switch, a choice or a slider (with whether
 /// the slider was let go, when it's kept).
@@ -50,6 +55,7 @@ pub enum Pref {
     TextPx(u8),
     KeepTextPx,
     Animate(usize),
+    AnimateKind(AnimationKind, bool),
     ReducedMotion(bool),
     ScrollSpeed(usize),
     SyncReducedMotion(bool),
@@ -129,6 +135,8 @@ pub enum AccountEvent {
     Unlink,
     Unblock(String),
     MoreBlocked,
+    Unignore(String),
+    MoreIgnored,
     Open(&'static str),
 }
 
@@ -146,11 +154,24 @@ pub struct GameDraft {
     pub blocked_invalid: bool,
 }
 
+/// The Game Activity fields an executable can be browsed for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GameField {
+    /// A custom game's executable.
+    Custom,
+    /// A program never shown as a game.
+    Blocked,
+}
+
 #[derive(Clone, Debug)]
 pub enum GameEvent {
     Show(bool),
     Executable(String),
     Name(String),
+    /// The system's file dialog opens to choose an executable for a field,
+    /// and what it gave: the executable as kept (`games::picked_executable`).
+    Browse(GameField),
+    Picked(GameField, String),
     Edit(usize),
     Remove(usize),
     Save,
@@ -206,7 +227,8 @@ impl Settings {
                 }
             }
             Pref::Animate(index) => {
-                let animate = ANIMATES[index.min(2)];
+                self.open = None;
+                let animate = ANIMATES[index.min(ANIMATES.len() - 1)];
                 prefs.animate = animate;
                 cx.keep("animate", animate);
                 // Chosen again: reduced motion no longer stills them.
@@ -214,6 +236,10 @@ impl Settings {
                     cx.layout.animate_stilled = false;
                     cx.keep("animate_stilled", false);
                 }
+            }
+            Pref::AnimateKind(kind, on) => {
+                let key = kind.set(prefs, on);
+                cx.keep(key, on);
             }
             Pref::ScrollSpeed(index) => {
                 if let Some(&speed) = crate::layout::SCROLL_SPEEDS.get(index) {

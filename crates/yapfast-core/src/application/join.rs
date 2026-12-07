@@ -19,6 +19,18 @@ pub struct CreateServerDialog {
     pub error: Option<String>,
 }
 
+/// An invite linked in a message, for its card under the message. Kept for
+/// the session, as Discord's client keeps the invites it looked up: a list
+/// that let go of some would look them up again with each new message.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InlineInvite {
+    Loading,
+    Valid(InvitePreview),
+    Invalid,
+    /// To a friend or a group DM, which get no card here.
+    NotAServer,
+}
+
 /// The Join a Server dialog, while it's open.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct JoinDialog {
@@ -225,11 +237,58 @@ impl Application {
         ))]
     }
 
+    pub(super) fn resolve_inline_invite(&mut self, code: String) -> Vec<Effect> {
+        if !self.state.discord_online
+            || self.state.preview
+            || self.state.inline_invites.contains_key(&code)
+        {
+            return vec![];
+        }
+        self.state
+            .inline_invites
+            .insert(code.clone(), InlineInvite::Loading);
+        self.resolve(code, None)
+    }
+
+    pub(super) fn accept_inline_invite(&mut self, code: String) -> Vec<Effect> {
+        let Some(InlineInvite::Valid(preview)) = self.state.inline_invites.get(&code).cloned()
+        else {
+            return vec![];
+        };
+        let member = self
+            .state
+            .servers
+            .iter()
+            .any(|server| server.id == preview.server);
+        if member {
+            return self.open_joined(&preview.server, preview.room);
+        }
+        if self.state.preview {
+            return vec![];
+        }
+        self.pending_open = Some(preview.room);
+        vec![Effect::OpenPage(format!(
+            "https://discord.gg/{}",
+            preview.code
+        ))]
+    }
+
     pub(super) fn invite_resolved(
         &mut self,
         code: String,
         result: Result<InvitePreview, String>,
     ) -> Vec<Effect> {
+        if let Some(slot) = self.state.inline_invites.get_mut(&code) {
+            *slot = match &result {
+                Ok(preview) => InlineInvite::Valid(preview.clone()),
+                Err(error) if not_a_server(error) => InlineInvite::NotAServer,
+                Err(_) => InlineInvite::Invalid,
+            };
+        } else if let Ok(preview) = &result {
+            self.state
+                .inline_invites
+                .insert(code.clone(), InlineInvite::Valid(preview.clone()));
+        }
         let Some(join) = self
             .state
             .join
@@ -353,6 +412,19 @@ impl Application {
         }
         self.pending_open = Some(room);
         vec![]
+    }
+}
+
+/// The lookup's error says the invite is to a friend or a group DM.
+fn not_a_server(error: &str) -> bool {
+    #[cfg(feature = "discord")]
+    {
+        error == yapfast_discord::invite::NOT_A_SERVER
+    }
+    #[cfg(not(feature = "discord"))]
+    {
+        let _ = error;
+        false
     }
 }
 

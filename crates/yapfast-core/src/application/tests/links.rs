@@ -255,6 +255,104 @@ fn creating_a_server_validates_name_reads_icon_and_dispatches_create() {
 
 #[test]
 #[cfg(feature = "discord")]
+fn inline_invite_cards_extract_deduplicate_cache_and_join() {
+    assert_eq!(
+        discord::invite_codes(
+            "Join https://discord.gg/abc123 and `https://discord.gg/code` or <https://discord.gg/suppressed> and https://discord.com/invite/xyz789 plus https://discord.gg/abc123!"
+        ),
+        vec![
+            "abc123".to_owned(),
+            "suppressed".to_owned(),
+            "xyz789".to_owned()
+        ]
+    );
+
+    let mut app = discord_server();
+    // First resolution dispatches ResolveInvite; second is deduplicated.
+    assert!(matches!(
+        app.dispatch(Action::ResolveInlineInvite("abc123".into())).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::ResolveInvite { code, typed: None }))]
+            if code == "abc123"
+    ));
+    assert!(
+        app.dispatch(Action::ResolveInlineInvite("abc123".into()))
+            .is_empty()
+    );
+    assert_eq!(
+        app.state.inline_invites.get("abc123"),
+        Some(&InlineInvite::Loading)
+    );
+
+    // Resolving caches the preview without opening JoinDialog.
+    let preview = invite_to("abc123", "99", "999");
+    app.apply(Event::InviteResolved {
+        code: "abc123".into(),
+        result: Ok(preview.clone()),
+    });
+    assert!(app.state.join.is_none());
+    assert_eq!(
+        app.state.inline_invites.get("abc123"),
+        Some(&InlineInvite::Valid(preview))
+    );
+
+    // Accepting a non-member invite opens the browser invite page.
+    assert!(matches!(
+        app.dispatch(Action::AcceptInlineInvite("abc123".into())).as_slice(),
+        [Effect::OpenPage(url)] if url == "https://discord.gg/abc123"
+    ));
+
+    // Invalid invite caches as Invalid.
+    app.dispatch(Action::ResolveInlineInvite("dead".into()));
+    app.apply(Event::InviteResolved {
+        code: "dead".into(),
+        result: Err("expired".into()),
+    });
+    assert_eq!(
+        app.state.inline_invites.get("dead"),
+        Some(&InlineInvite::Invalid)
+    );
+
+    // A friend's invite gets no card, rather than an Invalid Invite one.
+    app.dispatch(Action::ResolveInlineInvite("friend".into()));
+    app.apply(Event::InviteResolved {
+        code: "friend".into(),
+        result: Err(yapfast_discord::invite::NOT_A_SERVER.into()),
+    });
+    assert_eq!(
+        app.state.inline_invites.get("friend"),
+        Some(&InlineInvite::NotAServer)
+    );
+}
+
+#[test]
+#[cfg(feature = "discord")]
+fn invite_links_are_found_as_discords_client_finds_them() {
+    let codes = |body: &str| discord::invite_codes(body);
+    // Without https:// at a word's start, but not glued to other text.
+    assert_eq!(codes("discord.gg/bare"), ["bare"]);
+    assert_eq!(codes("see discord.com/invite/web."), ["web"]);
+    assert!(codes("xdiscord.gg/glued").is_empty());
+    // Ended by brackets and quotes, trailing punctuation left off.
+    assert_eq!(codes("[here](https://discord.gg/masked)"), ["masked"]);
+    assert_eq!(
+        codes("(https://discord.gg/paren), \"https://discord.gg/q\"?"),
+        ["paren", "q"]
+    );
+    // Code blocks and spans, but not a lone backtick.
+    assert!(codes("```\nhttps://discord.gg/fenced\n```").is_empty());
+    assert!(codes("``https://discord.gg/double``").is_empty());
+    assert!(codes("```https://discord.gg/unclosed").is_empty());
+    assert_eq!(codes("it` https://discord.gg/after"), ["after"]);
+    // Ten at most.
+    let many: Vec<String> = (0..12)
+        .map(|n| format!("https://discord.gg/c{n}"))
+        .collect();
+    assert_eq!(codes(&many.join(" ")).len(), 10);
+    assert!(codes("https://example.com/invite/nope").is_empty());
+}
+
+#[test]
+#[cfg(feature = "discord")]
 fn an_event_link_shows_the_event_and_marks_interest_on_the_click() {
     let event = |interested: bool, over: bool| chat::EventPreview {
         event: "11".into(),

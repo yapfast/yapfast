@@ -44,6 +44,7 @@ struct Kept {
     blocked: Option<(u64, Arc<[String]>)>,
     blocked_list: Option<(u64, Arc<[BlockedUser]>)>,
     ignored: Option<(u64, Arc<[String]>)>,
+    ignored_list: Option<(u64, Arc<[BlockedUser]>)>,
     friend_requests: Option<(u64, Arc<[FriendRequest]>)>,
 }
 
@@ -55,6 +56,7 @@ struct People {
     blocked: Arc<[String]>,
     blocked_list: Arc<[BlockedUser]>,
     ignored: Arc<[String]>,
+    ignored_list: Arc<[BlockedUser]>,
     friend_requests: Arc<[FriendRequest]>,
 }
 
@@ -1825,7 +1827,15 @@ impl Tracker {
             names.username(user).hash(&mut hasher);
         }
         let blocked_list = shared(&mut kept.blocked_list, hasher.finish(), || {
-            self.blocked_list(names).into()
+            Self::user_list(&self.blocked, names).into()
+        });
+        let mut hasher = DefaultHasher::new();
+        for user in &self.ignored {
+            shown(&mut hasher, user);
+            names.username(user).hash(&mut hasher);
+        }
+        let ignored_list = shared(&mut kept.ignored_list, hasher.finish(), || {
+            Self::user_list(&self.ignored, names).into()
         });
         let mut hasher = DefaultHasher::new();
         for (user, request) in &self.requests {
@@ -1842,6 +1852,7 @@ impl Tracker {
             blocked,
             blocked_list,
             ignored,
+            ignored_list,
             friend_requests,
         }
     }
@@ -1893,10 +1904,9 @@ impl Tracker {
         friends
     }
 
-    /// Those this account blocked, by name.
-    fn blocked_list(&self, names: &Names) -> Vec<BlockedUser> {
-        let mut blocked: Vec<BlockedUser> = self
-            .blocked
+    /// People (blocked or ignored) sorted by display name.
+    fn user_list(ids: &[String], names: &Names) -> Vec<BlockedUser> {
+        let mut list: Vec<BlockedUser> = ids
             .iter()
             .map(|user| {
                 let name = names.user_name(user).unwrap_or("Discord user");
@@ -1912,8 +1922,8 @@ impl Tracker {
                 }
             })
             .collect();
-        blocked.sort_by_cached_key(|user| (user.name.to_lowercase(), user.user_id.clone()));
-        blocked
+        list.sort_by_cached_key(|user| (user.name.to_lowercase(), user.user_id.clone()));
+        list
     }
 
     /// DMs and group DMs, the latest conversation first. Each one the
@@ -2399,6 +2409,7 @@ impl Tracker {
             blocked: people.blocked,
             blocked_list: people.blocked_list,
             ignored: people.ignored,
+            ignored_list: people.ignored_list,
             presence: self.status.clone(),
             custom_status: self
                 .custom_status
@@ -3406,6 +3417,22 @@ mod tests {
         tracker.apply(&Event::RelationshipRemove, &json!({"id": "2", "type": 2}));
         assert!(tracker.snapshot().blocked.is_empty());
         assert!(tracker.notifies(&from("2")));
+
+        // Ignoring Bob populates ignored_list with his name.
+        tracker.apply(
+            &Event::RelationshipAdd,
+            &json!({"id": "3", "type": 1, "user_ignored": true}),
+        );
+        assert_eq!(*tracker.snapshot().ignored, ["3"]);
+        let ignored = &tracker.snapshot().ignored_list[0];
+        assert_eq!(ignored.user_id, "3");
+        assert_eq!(ignored.name, "bob");
+        assert_eq!(ignored.username, None);
+        tracker.apply(
+            &Event::RelationshipUpdate,
+            &json!({"id": "3", "type": 1, "user_ignored": false}),
+        );
+        assert!(tracker.snapshot().ignored_list.is_empty());
 
         // Do Not Disturb silences everyone, until the status changes.
         tracker.status = DO_NOT_DISTURB.into();
