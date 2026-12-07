@@ -616,9 +616,7 @@ async fn streams_av1_with_viewer_fallback_and_encoder_withdrawal(
     assert_eq!(av1_again["badRetransmissions"], 0);
 
     sender.withdraw(Codec::Av1);
-    // The next frame carries the offer update and is dropped until Discord
-    // acknowledges the new codec.
-    send_recording(&sender, Codec::H265, 9, 1).await;
+    // The withdrawal must reach Discord even if no encoder supplies a frame.
     wait_for_stream_video(discord, server, &mine.stream_key, |video| {
         video["codec"] == "H265"
     })
@@ -648,7 +646,6 @@ async fn streams_av1_with_viewer_fallback_and_encoder_withdrawal(
     );
 
     sender.withdraw(Codec::H265);
-    send_recording(&sender, Codec::H264, 12, 1).await;
     wait_for_stream_video(discord, server, &mine.stream_key, |video| {
         video["codec"] == "H264"
     })
@@ -1094,6 +1091,34 @@ async fn calls_and_goes_live() {
     }
 
     streams_av1_with_viewer_fallback_and_encoder_withdrawal(&discord, server, &mine).await;
+
+    post_control(server, "/_control/drop-stream-codec-update", "");
+    let sender =
+        StreamSender::start(mine.clone(), 320, 180, 30, vec![Codec::H265, SEND_CODEC]).unwrap();
+    timeout(WAIT, async {
+        while sender.codec() != Some(Codec::H265) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("Discord chose H265 before the encoder failed");
+    sender.withdraw(Codec::H265);
+    let reason = timeout(WAIT, async {
+        loop {
+            if let Link::Ended(reason) = sender.link() {
+                break reason;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("an unanswered codec update must end the stream");
+    assert!(
+        reason.contains("Discord did not select a replacement video codec"),
+        "{reason}"
+    );
+    drop(sender);
+
     discord.pause_stream(&mine.stream_key, true);
     live_where(&mut live, |event| match event {
         Live::StreamUpdated {

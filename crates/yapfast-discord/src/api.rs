@@ -1,7 +1,11 @@
 //! Discord's HTTP API, called the way the web client calls it.
 
 use std::fmt::Write as _;
-use std::sync::{Arc, RwLock};
+use std::{
+    path::Path,
+    sync::{Arc, RwLock},
+};
+use tokio::io::AsyncReadExt as _;
 
 use anyhow::{Context, Result, anyhow, bail};
 use reqwest::{
@@ -944,11 +948,60 @@ impl Api {
     /// Uploads a file to Discord's storage, as the official client does
     /// before sending a message with it.
     pub async fn upload(&self, channel: &str, filename: &str, data: Vec<u8>) -> Result<Upload> {
+        self.upload_body(channel, filename, data.len() as u64, data.into())
+            .await
+    }
+
+    /// Streams a local file, reporting each chunk supplied to the HTTP client.
+    pub(crate) async fn upload_file(
+        &self,
+        channel: &str,
+        filename: &str,
+        path: &Path,
+        size: u64,
+        progress: impl Fn(u64) + Send + 'static,
+    ) -> Result<Upload> {
+        let file = tokio::fs::File::open(path)
+            .await
+            .with_context(|| format!("Yapfast could not open {filename}."))?;
+        if file.metadata().await?.len() != size {
+            bail!("{filename} changed size. Attach it again to send it.");
+        }
+        let body = if size == 0 {
+            reqwest::Body::from(Vec::new())
+        } else {
+            reqwest::Body::wrap_stream(futures_util::stream::try_unfold(
+                (file, size, progress),
+                |(mut file, remaining, progress)| async move {
+                    if remaining == 0 {
+                        return Ok(None);
+                    }
+                    let mut chunk = vec![0; remaining.min(64 * 1024) as usize];
+                    let read = file.read(&mut chunk).await?;
+                    if read == 0 {
+                        return Err(std::io::Error::from(std::io::ErrorKind::UnexpectedEof));
+                    }
+                    chunk.truncate(read);
+                    progress(read as u64);
+                    Ok(Some((chunk, (file, remaining - read as u64, progress))))
+                },
+            ))
+        };
+        self.upload_body(channel, filename, size, body).await
+    }
+
+    async fn upload_body(
+        &self,
+        channel: &str,
+        filename: &str,
+        size: u64,
+        data: reqwest::Body,
+    ) -> Result<Upload> {
         let path = format!("/channels/{channel}/attachments");
         let body = json!({"files": [{
             "id": "0",
             "filename": filename,
-            "file_size": data.len(),
+            "file_size": size,
             "is_clip": false,
         }]});
         let answer = self
@@ -965,6 +1018,7 @@ impl Api {
         let response = self
             .http
             .put(url)
+            .header(header::CONTENT_LENGTH, size)
             .body(data)
             .send()
             .await
@@ -1241,6 +1295,24 @@ impl Api {
             })
             .collect();
         Ok(DiscoveryPage { guilds, total })
+    }
+
+    /// Creates a new Discord server (`POST /guilds`), returning its guild id.
+    pub async fn create_guild(&self, name: &str, icon: Option<&str>) -> Result<String> {
+        let body = json!({
+            "name": name,
+            "icon": icon,
+            "channels": [],
+            "system_channel_id": null,
+            "guild_template_code": "2TffvPucqHkN",
+        });
+        let created = self
+            .json(with_json(self.request(Method::POST, "/guilds"), &body))
+            .await?;
+        created["id"]
+            .as_str()
+            .map(str::to_owned)
+            .context("Discord didn't return the new server's id.")
     }
 
     /// Makes a group DM with `recipients`, as adding friends to a one-to-one
@@ -1578,6 +1650,44 @@ impl Api {
     pub(crate) async fn connections(&self) -> Result<Value> {
         self.json(self.request(Method::GET, "/users/@me/connections"))
             .await
+    }
+
+    /// Changes the linked account `id` of `kind`: `body` holds the fields
+    /// that change, such as `visibility` or `show_activity`.
+    pub async fn modify_connection(&self, kind: &str, id: &str, body: &Value) -> Result<Value> {
+        let path = format!("/users/@me/connections/{}/{}", encode(kind), encode(id));
+        self.json(with_json(self.request(Method::PATCH, &path), body))
+            .await
+    }
+
+    /// Unlinks the account `id` of `kind`.
+    pub async fn remove_connection(&self, kind: &str, id: &str) -> Result<()> {
+        let path = format!("/users/@me/connections/{}/{}", encode(kind), encode(id));
+        self.empty(self.request(Method::DELETE, &path)).await
+    }
+
+    /// Where to sign in to `kind` to link an account of it; Discord's site
+    /// finishes the link and tells the gateway.
+    pub async fn authorize_connection(&self, kind: &str) -> Result<String> {
+        let path = format!("/connections/{}/authorize", encode(kind));
+        let answer = self.json(self.request(Method::GET, &path)).await?;
+        answer["url"]
+            .as_str()
+            .filter(|url| url.starts_with("https://"))
+            .map(str::to_owned)
+            .context("Discord's answer had no address to sign in at")
+    }
+
+    /// The applications this account authorized, the latest authorization
+    /// of each.
+    pub async fn oauth_tokens(&self) -> Result<Value> {
+        self.json(self.request(Method::GET, "/oauth2/tokens")).await
+    }
+
+    /// Takes back the authorization `id`.
+    pub async fn revoke_oauth_token(&self, id: &str) -> Result<()> {
+        let path = format!("/oauth2/tokens/{}", encode(id));
+        self.empty(self.request(Method::DELETE, &path)).await
     }
 
     /// A token for the linked Spotify account `id`, which Discord renews.

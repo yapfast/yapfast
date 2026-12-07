@@ -170,10 +170,11 @@ pub struct ChatRoom {
     pub forum: bool,
     /// What a Discord channel's icon shows besides.
     pub mark: ChannelMark,
-    /// A Discord server's text channel its channel list leaves out unless
-    /// it's open or mentions this account, as Discord's client does with
-    /// Show All Channels off for one this account doesn't follow; or a
-    /// thread of one.
+    /// A Discord server's channel its channel list leaves out unless it's
+    /// open or mentions this account, as Discord's client does with Show
+    /// All Channels off for one this account doesn't follow; or a thread of
+    /// one. A voice channel left out lists in a section of its own after
+    /// the categories instead, as `AppState::unfollowed_voice` gives them.
     pub unlisted: bool,
     /// The server tag the other person in a one-to-one DM wears by their
     /// name, as the DM list shows it.
@@ -1309,6 +1310,8 @@ pub enum Delivery {
     #[default]
     Sent,
     Sending,
+    /// Percentage of attachment bytes supplied to the upload requests.
+    Uploading(u8),
     /// A connection problem paused the queue; Yapfast sends it when the connection returns.
     Waiting,
     /// The server refused it; it stays until the user retries or cancels it.
@@ -2867,6 +2870,56 @@ pub struct JoinedServer {
     pub form: bool,
 }
 
+/// The services Discord's client offers to link, and their names and
+/// colours; see `yapfast_discord::connected_apps`.
+#[cfg(feature = "discord")]
+pub use yapfast_discord::connected_apps::{
+    ADDABLE as ADDABLE_SERVICES, service_colour, service_name,
+};
+
+/// An account on another service linked to the Discord account, as
+/// Settings' Connected Apps lists it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LinkedAccount {
+    /// The account's id on its service.
+    pub id: String,
+    /// The service, as Discord names it: `spotify`, `steam`.
+    pub kind: String,
+    pub name: String,
+    pub verified: bool,
+    /// Discord stopped trusting the link; it needs linking again.
+    pub revoked: bool,
+    /// Shown on the account's profile.
+    pub on_profile: bool,
+    /// What it does shows as the account's status.
+    pub show_activity: bool,
+    /// Whether its service can show what it does as a status at all.
+    pub has_activity: bool,
+}
+
+/// An application the Discord account authorized.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AuthorizedApp {
+    /// The authorization's id, which deauthorizing names.
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub icon: Option<String>,
+    /// What it may do, in the words of Discord's authorization page.
+    pub permissions: Vec<String>,
+    /// When it was authorized, in Unix milliseconds.
+    pub authorized_ms: u64,
+    pub terms_url: Option<String>,
+    pub privacy_url: Option<String>,
+}
+
+/// What [`DiscordCommand::LoadConnectedApps`] found.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ConnectedApps {
+    pub accounts: Vec<LinkedAccount>,
+    pub apps: Vec<AuthorizedApp>,
+}
+
 /// What Discord returned for a server's onboarding and/or membership
 /// verification flow.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -3354,6 +3407,32 @@ pub enum DiscordCommand {
         body: String,
         files: Vec<OutgoingFile>,
     },
+    /// List the accounts linked to the Discord account and the apps it
+    /// authorized; [`Event::ConnectedAppsLoaded`] follows.
+    LoadConnectedApps,
+    /// Show a linked account on the profile or not, or what it does as the
+    /// status or not; [`Event::LinkedAccountChanged`] follows.
+    SetLinkedAccount {
+        kind: String,
+        id: String,
+        on_profile: Option<bool>,
+        show_activity: Option<bool>,
+    },
+    /// Unlink an account; [`Event::LinkedAccountChanged`] follows.
+    RemoveLinkedAccount {
+        kind: String,
+        id: String,
+    },
+    /// Ask where to sign in to link an account of `kind`;
+    /// [`Event::LinkAccountAt`] follows.
+    LinkAccount {
+        kind: String,
+    },
+    /// Take back an app's authorization, by its id; [`Event::Deauthorized`]
+    /// follows.
+    Deauthorize {
+        id: String,
+    },
     /// Load a Discord server's onboarding prompts and/or membership
     /// verification form; [`Event::OnboardingLoaded`] follows.
     LoadOnboarding {
@@ -3383,6 +3462,14 @@ pub enum DiscordCommand {
         category: Option<u32>,
         query: String,
         offset: u32,
+    },
+    /// Read and shape an icon file chosen for a new server;
+    /// [`Event::ServerCreateIconRead`] follows.
+    ReadServerCreateIcon(std::path::PathBuf),
+    /// Create a new Discord server (`POST /guilds`); [`Event::ServerCreated`] follows.
+    CreateServer {
+        name: String,
+        icon: Option<PickedPicture>,
     },
     /// Make a Discord group DM with these users, or with `room`, add them to
     /// that group; [`Event::GroupChanged`] follows.
@@ -5032,6 +5119,10 @@ pub enum Event {
         offset: u32,
         result: Result<DiscoveryPage, String>,
     },
+    /// The icon read by [`DiscordCommand::ReadServerCreateIcon`].
+    ServerCreateIconRead(Result<PickedPicture, String>),
+    /// The server id created by [`DiscordCommand::CreateServer`], or an error.
+    ServerCreated(Result<String, String>),
     /// The group [`DiscordCommand::AddToGroup`] made or added to, by room id,
     /// or why it couldn't.
     GroupChanged(Result<String, String>),
@@ -5328,6 +5419,25 @@ pub enum Event {
     ServerJoined {
         code: String,
         result: Result<JoinedServer, String>,
+    },
+    /// What [`DiscordCommand::LoadConnectedApps`] found, or why not.
+    ConnectedAppsLoaded(Result<ConnectedApps, String>),
+    /// The linked account `kind`/`id` as Discord now has it, none once
+    /// unlinked, or why it didn't change.
+    LinkedAccountChanged {
+        kind: String,
+        id: String,
+        result: Result<Option<LinkedAccount>, String>,
+    },
+    /// Where to sign in to link an account of `kind`, or why not.
+    LinkAccountAt {
+        kind: String,
+        result: Result<String, String>,
+    },
+    /// Whether the app authorization `id` was taken back.
+    Deauthorized {
+        id: String,
+        result: Result<(), String>,
     },
     /// What [`DiscordCommand::LoadOnboarding`] fetched for `server`.
     OnboardingLoaded {

@@ -561,6 +561,7 @@ impl Application {
         &mut self,
         snapshot: Arc<yapfast_discord::service::Snapshot>,
     ) -> Vec<Effect> {
+        let connections_changed = snapshot.connections_changed;
         self.state.discord_online = snapshot.status == yapfast_discord::service::Status::Online;
         if let Some(account) = &snapshot.account {
             self.state.account_username =
@@ -623,6 +624,19 @@ impl Application {
                     name: blocked.name.clone(),
                     username: blocked.username.clone(),
                     avatar: Some(blocked.avatar.clone()),
+                })
+                .collect();
+            self.state.people_changed();
+        }
+        if changed(|a, b| Arc::ptr_eq(&a.ignored_list, &b.ignored_list)) {
+            self.state.discord_ignored_list = snapshot
+                .ignored_list
+                .iter()
+                .map(|ignored| chat::Blocked {
+                    id: ignored.user_id.clone(),
+                    name: ignored.name.clone(),
+                    username: ignored.username.clone(),
+                    avatar: Some(ignored.avatar.clone()),
                 })
                 .collect();
             self.state.people_changed();
@@ -796,6 +810,7 @@ impl Application {
             effects.extend(self.prefetch_stickers());
         }
         effects.extend(self.ask_activity());
+        effects.extend(self.connections_changed(connections_changed));
         effects
     }
 
@@ -876,12 +891,15 @@ impl Application {
         }
         let state = &mut self.state;
         state.manage_accounts = None;
+        state.connected_apps = Default::default();
         state.add_friend = None;
         state.status_editor = None;
         state.new_dm = None;
         state.invite = None;
         state.join = None;
         state.discover = None;
+        state.create_server = None;
+        state.inline_invites.clear();
         state.oauth = None;
         state.scheduled_event = None;
         state.gift = None;
@@ -961,10 +979,12 @@ impl Application {
         self.state.discord_linked = false;
         self.state.discord_online = false;
         self.state.call_regions = None;
+        self.state.connected_apps = Default::default();
         self.state.discord_user = None;
         self.state.discord_friends = Arc::default();
         self.state.discord_blocked.clear();
         self.state.discord_ignored = Arc::default();
+        self.state.discord_ignored_list.clear();
         self.state.recent_mentions = Arc::default();
         self.state.recent_mentions_query = None;
         self.forget_activity_feed();
@@ -980,6 +1000,7 @@ impl Application {
         self.state.browse = None;
         self.state.onboarding = None;
         self.pending_onboarding = None;
+        self.pending_server = None;
         self.dismissed_onboarding.clear();
         self.state.mfa.clear();
         self.state.friends.clear();

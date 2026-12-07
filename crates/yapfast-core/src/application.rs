@@ -27,6 +27,7 @@ mod calls;
 mod channel_settings;
 mod commands;
 mod compose;
+mod connected_apps;
 mod cosmetics;
 mod discord_account;
 mod ephemeral;
@@ -68,12 +69,13 @@ pub use channel_settings::{
     OverwriteState, Overwrites, channel_groups, channel_permission,
 };
 pub use commands::{AppCommands, CommandTarget, SlashCommand};
+pub use connected_apps::{ConnectedAppsPage, account_key};
 pub use cosmetics::Cosmetics;
 pub use forum::{ForumInfo, ForumPost, ForumPosts, ForumView};
 pub use gifs::{AskedPicture, GifPicker, GifPicture, GifView};
 pub use gift::GiftDialog;
 pub use interactions::{InteractionModal, Interactions, ModalField, SelectChoice, SelectMenu};
-pub use join::JoinDialog;
+pub use join::{CreateServerDialog, InlineInvite, JoinDialog, SERVER_NAME_LIMIT};
 pub use link_prompts::{EventPrompt, GiftPrompt, OAuthPrompt, permission_names};
 pub use members::{BAN_HISTORY, RoleChoice, TIMEOUT_TIMES};
 #[cfg(all(feature = "discord", any(test, feature = "test-fixtures")))]
@@ -637,9 +639,10 @@ pub struct AppState {
     pub discord_presence: Option<String>,
     /// Its friends, by user id, and friend requests waiting for an answer.
     pub discord_friends: Arc<[String]>,
-    /// Those it blocked, by name, and those it ignores, by user id.
+    /// Those it blocked, by name, and those it ignores, by user id and by name.
     pub discord_blocked: Vec<chat::Blocked>,
     pub discord_ignored: Arc<[String]>,
+    pub discord_ignored_list: Vec<chat::Blocked>,
     /// Who is who, as the Discord service knows them.
     #[cfg(feature = "discord")]
     pub discord_names: Option<yapfast_discord::service::SharedNames>,
@@ -651,6 +654,7 @@ pub struct AppState {
     pub invite: Option<InviteDialog>,
     /// Join a Server, while it's open.
     pub join: Option<JoinDialog>,
+    pub create_server: Option<CreateServerDialog>,
     /// The application a clicked authorization link opened, while its
     /// dialog is open.
     pub oauth: Option<OAuthDialog>,
@@ -730,6 +734,9 @@ pub struct AppState {
     /// Server onboarding / membership verification flow, open in place of a
     /// server's conversation.
     pub onboarding: Option<OnboardingScreen>,
+    /// Settings' Connected Apps: the accounts linked to the Discord account
+    /// and the apps it authorized.
+    pub connected_apps: ConnectedAppsPage,
     /// Whether a one-to-one DM shows its other person's profile beside it.
     pub profile_panel: bool,
     /// That profile, for the open DM. Shared, so a client can tell a
@@ -965,6 +972,8 @@ pub struct AppState {
     /// The sticker picker, and Discord's default packs once they came.
     pub stickers: StickerPicker,
     pub add_people: Option<AddPeople>,
+    /// Resolved inline invite cards for invite links seen in messages (bounded).
+    pub inline_invites: HashMap<String, InlineInvite>,
     /// The selected Discord channel's topic, once the backend has said it.
     pub topic: Option<Arc<chat::Topic>>,
     /// The image viewer, open over the selected room.
@@ -1187,6 +1196,7 @@ impl AppState {
             || self.person_dialog.is_some()
             || self.invite.is_some()
             || self.join.is_some()
+            || self.create_server.is_some()
             || self.oauth.is_some()
             || self.scheduled_event.is_some()
             || self.gift.is_some()
@@ -1355,6 +1365,32 @@ impl AppState {
                     }
                 }
             }
+        })
+    }
+
+    /// The voice channels of the server `navigation` opens that its list
+    /// leaves out, with Show All Channels off, for this account doesn't
+    /// follow them, in the list's order: Discord's client lists those it
+    /// may see in a section of their own after the categories.
+    pub fn unfollowed_voice<'a>(
+        &'a self,
+        navigation: &Navigation,
+    ) -> impl Iterator<Item = &'a ChatRoom> + use<'a> {
+        let channels: HashSet<&str> = match navigation {
+            Navigation::Server(id) => self
+                .servers
+                .iter()
+                .find(|server| &server.id == id)
+                .map(|server| server.channels.iter().map(String::as_str).collect())
+                .unwrap_or_default(),
+            Navigation::DirectMessages | Navigation::Favorites => HashSet::new(),
+        };
+        self.rooms.iter().map(Arc::as_ref).filter(move |room| {
+            room.voice
+                && room.unlisted
+                && !room.locked
+                && room.parent.is_none()
+                && channels.contains(room.id.as_str())
         })
     }
 
@@ -2188,6 +2224,27 @@ pub enum Action {
         room: String,
         follow: bool,
     },
+    /// List the accounts linked to the Discord account and the apps it
+    /// authorized, as Settings' Connected Apps opens.
+    LoadConnectedApps,
+    /// Show a linked account on the profile, or what it does as the status,
+    /// or not.
+    SetLinkedAccount {
+        kind: String,
+        id: String,
+        on_profile: Option<bool>,
+        show_activity: Option<bool>,
+    },
+    /// Unlink an account.
+    RemoveLinkedAccount {
+        kind: String,
+        id: String,
+    },
+    /// Link an account of the service `kind`, signing in to it in the
+    /// browser.
+    LinkAccount(String),
+    /// Take back an app's authorization, by its id.
+    Deauthorize(String),
     /// Open a server's onboarding prompts and/or membership verification form.
     OpenOnboarding {
         server: String,
@@ -2473,9 +2530,19 @@ pub enum Action {
     /// the invite it shows, or open the server for a member; open the
     /// captcha Discord asked for again; or close it.
     OpenJoinServer,
+    /// Open Create a Server, edit its name/icon, create it, or close it.
+    OpenCreateServer,
+    CreateServerName(String),
+    CreateServerIcon(Option<PathBuf>),
+    CreateServer,
+    CloseCreateServer,
     FindInvite(String),
     EditInvite(String),
     OpenInviteLink(String),
+    /// Resolve a Discord invite code seen in a message for its inline card.
+    ResolveInlineInvite(String),
+    /// Click Join / Joined on an inline invite card in a message.
+    AcceptInlineInvite(String),
     JoinServer,
     OpenJoinCaptcha,
     CloseJoin,
@@ -2954,6 +3021,8 @@ pub struct Application {
     /// A server just joined whose onboarding/verification form should open
     /// once Discord lists it.
     pending_onboarding: Option<String>,
+    /// A server just created, to open once Discord lists it.
+    pending_server: Option<String>,
     /// Servers whose onboarding screen the user dismissed this session so it
     /// does not re-open automatically on every click (the banner stays).
     dismissed_onboarding: HashSet<String>,
@@ -3499,6 +3568,12 @@ impl Application {
         } else if let Navigation::Server(server) = self.state.navigation.clone() {
             effects.extend(self.maybe_open_onboarding(&server));
         }
+        if let Some(server) = self
+            .pending_server
+            .take_if(|server| self.state.servers.iter().any(|listed| &listed.id == server))
+        {
+            effects.extend(self.navigate(Navigation::Server(server)));
+        }
         effects.extend(self.send_pending_message());
         effects.extend(self.show_panel_profile());
         effects.extend(self.request_pictures());
@@ -3892,6 +3967,16 @@ impl Application {
             Action::OpenDiscoveredServer(guild_id) => self.open_discovered_server(guild_id),
             Action::BrowseChannels => self.open_browse(),
             Action::BrowseFollow { room, follow } => self.browse_follow(room, follow),
+            Action::LoadConnectedApps => self.load_connected_apps(),
+            Action::SetLinkedAccount {
+                kind,
+                id,
+                on_profile,
+                show_activity,
+            } => self.set_linked_account(kind, id, on_profile, show_activity),
+            Action::RemoveLinkedAccount { kind, id } => self.remove_linked_account(kind, id),
+            Action::LinkAccount(kind) => self.link_account(kind),
+            Action::Deauthorize(id) => self.deauthorize(id),
             Action::OpenOnboarding {
                 server,
                 edit_prompts,
@@ -4395,9 +4480,19 @@ impl Application {
             }
             Action::InviteToServer { user, server } => self.invite_to_server(user, server),
             Action::OpenJoinServer => self.open_join(),
+            Action::OpenCreateServer => self.open_create_server(),
+            Action::CreateServerName(name) => self.create_server_name(name),
+            Action::CreateServerIcon(path) => self.create_server_icon(path),
+            Action::CreateServer => self.create_server(),
+            Action::CloseCreateServer => {
+                self.state.create_server = None;
+                vec![]
+            }
             Action::FindInvite(typed) => self.find_invite(typed),
             Action::EditInvite(typed) => self.edit_invite(&typed),
             Action::OpenInviteLink(code) => self.open_invite_link(code),
+            Action::ResolveInlineInvite(code) => self.resolve_inline_invite(code),
+            Action::AcceptInlineInvite(code) => self.accept_inline_invite(code),
             Action::JoinServer => self.join_server(),
             Action::OpenJoinCaptcha => self.open_join_captcha(),
             Action::CloseJoin => {
@@ -5245,6 +5340,8 @@ impl Application {
                 offset,
                 result,
             } => self.discover_loaded(category, query, offset, result),
+            Event::ServerCreateIconRead(result) => self.server_create_icon_read(result),
+            Event::ServerCreated(result) => return self.server_created(result),
             Event::VoiceRecordingProgress {
                 room,
                 duration_ms,
@@ -5285,6 +5382,12 @@ impl Application {
                 }
             }
             Event::ServerJoined { code, result } => return self.server_joined(code, result),
+            Event::ConnectedAppsLoaded(result) => self.connected_apps_loaded(result),
+            Event::LinkedAccountChanged { kind, id, result } => {
+                return self.linked_account_changed(kind, id, result);
+            }
+            Event::LinkAccountAt { kind, result } => return self.link_account_at(kind, result),
+            Event::Deauthorized { id, result } => self.deauthorized(id, result),
             Event::OnboardingLoaded { server, result } => self.onboarding_loaded(server, result),
             Event::OnboardingSubmitted { server, result } => {
                 self.onboarding_submitted(server, result);
