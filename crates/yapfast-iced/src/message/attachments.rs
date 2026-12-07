@@ -176,10 +176,10 @@ fn cells<'a>(
             .into();
         }
         // Discord marks an animated picture's corner with GIF while it
-        // isn't playing (animations off, or the window not in front) and
-        // the message isn't pointed at, when the favourite star takes its
+        // isn't playing (animations or GIFs off, the window not in front,
+        // or played only on hover) and the message isn't pointed at, when the favourite star takes its
         // place.
-        if !ctx.plays
+        if !(ctx.plays_kind(crate::layout::AnimationKind::Gif) && !ctx.plays_on_hover())
             && !pointed
             && !covered
             && !attachment.video
@@ -329,7 +329,12 @@ pub(super) fn stickers<'a>(
         any = true;
         let size = Size::new(STICKER, STICKER);
         let shown = match attachment.preview.as_ref() {
-            Some(picture) => ctx.shot(Shot::new(Some(picture), size).fit(Fit::Contain).bare()),
+            Some(picture) => ctx.shot(
+                Shot::new(Some(picture), size)
+                    .fit(Fit::Contain)
+                    .bare()
+                    .animation_kind(crate::layout::AnimationKind::Sticker),
+            ),
             None => ctx.shot(Shot::new(None, size).radius(12.0)),
         };
         // A click opens its card under it.

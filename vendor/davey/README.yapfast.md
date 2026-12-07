@@ -18,3 +18,6 @@ Changes, marked `Yapfast:` in the source:
   joined group is left as it is.
 - `read_leb128` stops at ten bytes rather than shifting past a `u64`, which
   panics in a debug build when a received frame's nonce runs that long.
+- `Cargo.toml`: no `hex-literal`, which nothing used, and `ghash` with its
+  default features, which are none; cargo-machete is told that `napi` and
+  `num-traits` are used through macros.

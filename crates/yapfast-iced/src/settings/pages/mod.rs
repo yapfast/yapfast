@@ -18,7 +18,7 @@ use crate::{
     desktop::Autostart,
     fonts::BOLD,
     form::switch,
-    layout::Animate,
+    layout::{Animate, AnimationKind},
 };
 
 mod about;
@@ -26,23 +26,31 @@ mod accessibility;
 pub(super) use accessibility::choose_reduced_motion;
 pub use accessibility::system_motion;
 mod account;
-pub(super) use account::BLOCKED_STEP;
+pub(super) use account::{BLOCKED_STEP, USERNAME_FIELD};
 mod advanced;
+mod connected_apps;
+pub use connected_apps::{AppsEvent, AppsView};
 mod discord;
 mod games;
 pub use games::{block_game, open_detected_games_menu};
+mod language_time;
 mod messages;
 mod notifications;
 pub(super) mod sounds;
 
 /// The choices of Accessibility's animations, in the order they show.
-const ANIMATES: [Animate; 3] = [Animate::Focused, Animate::Always, Animate::Never];
+const ANIMATES: [Animate; 4] = [
+    Animate::Focused,
+    Animate::Always,
+    Animate::Never,
+    Animate::Hover,
+];
 
 /// A preference changed, by a switch, a choice or a slider (with whether
 /// the slider was let go, when it's kept).
 #[derive(Clone, Debug)]
 pub enum Pref {
-    TwelveHour(bool),
+    TimeFormat(Option<bool>),
     Seconds(bool),
     DateFormat(usize),
     /// Accessibility's text size in chat, in pixels, as it's dragged; and
@@ -50,6 +58,7 @@ pub enum Pref {
     TextPx(u8),
     KeepTextPx,
     Animate(usize),
+    AnimateKind(AnimationKind, bool),
     ReducedMotion(bool),
     ScrollSpeed(usize),
     SyncReducedMotion(bool),
@@ -74,6 +83,7 @@ pub enum Pref {
     EnhancedLivePreview(bool),
     CloseToTray(bool),
     MultipleWindows(bool),
+    LogLevel(yapfast_core::logging::LogLevel),
     DeveloperMode(bool),
     ShowHiddenChannels(bool),
     SyncReads(bool),
@@ -120,15 +130,31 @@ pub enum Net {
     Proxy(String),
 }
 
+/// What the "Change your username" dialog holds while open; `submitted`
+/// once Done sent it, so the dialog closes when Discord takes it.
+#[derive(Clone, Debug, Default)]
+pub struct UsernameDraft {
+    pub username: String,
+    pub password: String,
+    pub submitted: bool,
+}
+
 /// My account's and the Discord page's buttons.
 #[derive(Clone, Debug)]
 pub enum AccountEvent {
     Reconnect,
     CustomStatus,
+    EditUsername,
+    CancelUsername,
+    UsernameInput(String),
+    PasswordInput(String),
+    SaveUsername,
     SignOut,
     Unlink,
     Unblock(String),
     MoreBlocked,
+    Unignore(String),
+    MoreIgnored,
     Open(&'static str),
 }
 
@@ -146,11 +172,24 @@ pub struct GameDraft {
     pub blocked_invalid: bool,
 }
 
+/// The Game Activity fields an executable can be browsed for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GameField {
+    /// A custom game's executable.
+    Custom,
+    /// A program never shown as a game.
+    Blocked,
+}
+
 #[derive(Clone, Debug)]
 pub enum GameEvent {
     Show(bool),
     Executable(String),
     Name(String),
+    /// The system's file dialog opens to choose an executable for a field,
+    /// and what it gave: the executable as kept (`games::picked_executable`).
+    Browse(GameField),
+    Picked(GameField, String),
     Edit(usize),
     Remove(usize),
     Save,
@@ -175,10 +214,16 @@ impl Settings {
     pub(in crate::settings) fn pref(&mut self, pref: Pref, cx: &mut Cx<'_>) {
         let prefs = &mut cx.layout.prefs;
         match pref {
-            Pref::TwelveHour(on) => {
-                prefs.twelve_hour_clock = on;
+            Pref::LogLevel(level) => {
+                self.open = None;
+                prefs.log_level = Some(level);
+                yapfast_core::logging::set_desktop_level(level);
+                cx.keep("log_level", level);
+            }
+            Pref::TimeFormat(choice) => {
+                prefs.twelve_hour_clock = choice;
                 prefs.apply_clock();
-                cx.keep("twelve_hour_clock", on);
+                cx.keep("twelve_hour_clock", choice);
                 cx.request(Request::Changed(Shown::Clock));
             }
             Pref::Seconds(on) => {
@@ -187,6 +232,7 @@ impl Settings {
                 cx.request(Request::Changed(Shown::Clock));
             }
             Pref::DateFormat(index) => {
+                self.open = None;
                 prefs.date_format = Some(index as i32);
                 prefs.apply_clock();
                 cx.keep("date_format", index);
@@ -206,7 +252,8 @@ impl Settings {
                 }
             }
             Pref::Animate(index) => {
-                let animate = ANIMATES[index.min(2)];
+                self.open = None;
+                let animate = ANIMATES[index.min(ANIMATES.len() - 1)];
                 prefs.animate = animate;
                 cx.keep("animate", animate);
                 // Chosen again: reduced motion no longer stills them.
@@ -214,6 +261,10 @@ impl Settings {
                     cx.layout.animate_stilled = false;
                     cx.keep("animate_stilled", false);
                 }
+            }
+            Pref::AnimateKind(kind, on) => {
+                let key = kind.set(prefs, on);
+                cx.keep(key, on);
             }
             Pref::ScrollSpeed(index) => {
                 if let Some(&speed) = crate::layout::SCROLL_SPEEDS.get(index) {
@@ -278,6 +329,7 @@ impl Settings {
                 cx.keep("flash_taskbar", on);
             }
             Pref::SoundSet(index) => {
+                self.open = None;
                 let set = SoundSet::ALL[index.min(SoundSet::ALL.len() - 1)];
                 cx.layout.voice.sound_set = set;
                 cx.keep("sound_set", set);
@@ -408,6 +460,7 @@ impl Settings {
                 cx.request(Request::TitleBar(on));
             }
             Pref::SubmenusBeside(on) => {
+                self.open = None;
                 cx.layout.submenus_beside = Some(on);
                 cx.keep("submenus_beside", on);
             }
@@ -511,7 +564,7 @@ impl<'a> Page<'a> {
         let theme = self.cx.look.theme;
         let prefs = &self.cx.layout.prefs;
         let size = message_size(prefs);
-        let twelve = prefs.twelve_hour_clock;
+        let twelve = prefs.twelve_hour();
         let clock = format!(
             "{}{}{}",
             if twelve { "9:41" } else { "21:41" },
