@@ -607,9 +607,8 @@ The window follows Discord's arrangement:
   Notification settings, whose submenu picks All messages, Only @mentions
   or Nothing, with the level that applies under it, and ticks Suppress
   @everyone and @here and Suppress all role @mentions; Hide muted
-  channels, a box to tick; Edit server profile, which opens the member
-  menu's nickname dialog for one's own nickname there, where the account
-  may change it; where the account may manage channels, Create channel
+  channels, a box to tick; Edit server profile, which opens Settings'
+  Profiles on one's profile in that server; where the account may manage channels, Create channel
   and Create category; and, in red, Leave server, which asks first and
   isn't offered to the server's owner.
 - A sidebar, 304px wide until its right edge is dragged (180px to 380px,
@@ -747,7 +746,7 @@ The window follows Discord's arrangement:
   their roles in a submenu of checkboxes, and Time out, Kick and Ban last, in
   red, as this account's permissions and its rank against theirs allow, then
   Copy ID; see [Discord](discord/servers.md#a-server-members-menu). One's own
-  has Edit server profile, which opens the profile editor on one's profile
+  has Edit server profile, which opens Settings' Profiles on one's profile
   in that server. In a Discord
   server's call, or under a voice channel, their volume sits above that
   menu, which adds a Mute just for you, Move to and, in red, Server mute,
