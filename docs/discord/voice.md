@@ -462,6 +462,7 @@ larger call, the largest step at which they fit (90 for two cameras, 80
 for three). Any other camera, 0. Frames come together as Go Live's
 do (reordering, NACK, a PLI after a loss) and are decrypted with the
 sender's DAVE key. Whole frames go to one thread, `yapfast-discord-video`,
+up to 48 waiting, as a repaired gap hands on a second's frames at once,
 which keeps an FFmpeg H264 or libvpx VP8 decoder on one thread for each
 camera in sight, and writes each picture straight into the tile's feed at the
 tile's size. A tile that leaves the screen loses its decoder within a second,

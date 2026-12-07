@@ -466,9 +466,27 @@ impl Connection {
             let transport = Transport::new(mode, &key)?;
             let version = session["dave_protocol_version"].as_u64().unwrap_or(0) as u16;
             let codec = session["video_codec"].as_str().and_then(Codec::from_name);
-            anyhow::Ok((interval, ssrc, video, rtx, udp, transport, version, codec))
+            // What the server tries on this connection, for the log: the
+            // experiments ready offered and the bandwidth estimation the
+            // session picked, which a path Discord adapts to differently
+            // from another's would show.
+            let experiments = (
+                ready["experiments"].to_string(),
+                session["bandwidth_estimation_experiment"].to_string(),
+            );
+            anyhow::Ok((
+                interval,
+                ssrc,
+                video,
+                rtx,
+                udp,
+                transport,
+                version,
+                codec,
+                experiments,
+            ))
         };
-        let (interval, ssrc, video, rtx, udp, transport, version, codec) =
+        let (interval, ssrc, video, rtx, udp, transport, version, codec, experiments) =
             timeout(HANDSHAKE, handshake)
                 .await
                 .context("the voice server took too long to connect")??;
@@ -496,6 +514,8 @@ impl Connection {
             ?codec,
             server = %identity.server_id,
             group = identity.group,
+            experiments = experiments.0,
+            bandwidth_estimation = experiments.1,
             "connected to a Discord voice server"
         );
         let priority = if call_media {
