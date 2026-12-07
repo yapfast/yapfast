@@ -91,11 +91,11 @@ fn swash_image(
         if mask_mode == FontSmoothing::Subpixel
             && !cache_key.flags.contains(CacheKeyFlags::PIXEL_FONT)
         {
-            // Narrow the RGB sampling span to reduce color fringes on glyph edges.
-            // zeno moves the outline by these offsets, so red's positive one
+            // A third of a pixel per channel, as ClearType samples. zeno
+            // moves the outline by these offsets, so red's positive one
             // samples left of the pixel's centre, where an RGB panel's red
             // stripe is; its stock `Format::Subpixel` (-0.3, 0, 0.3) is BGR.
-            Format::CustomSubpixel([0.05, 0.0, -0.05])
+            Format::CustomSubpixel([1.0 / 3.0, 0.0, -1.0 / 3.0])
         } else {
             Format::Alpha
         },

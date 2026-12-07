@@ -201,8 +201,8 @@ recording. Each change is kept at once in
   `layout.json` and loaded at startup; the rows are measured again as the
   text size's change does. The Font smoothing list offers None, Grayscale
   (the default) and Subpixel. Changes take effect after restarting Yapfast.
-  Subpixel uses narrowly spaced horizontal RGB samples to reduce colored
-  fringes. It works in software and on GPUs that support dual-source blending.
+  Subpixel samples each colour a third of a pixel apart in RGB order, for
+  panels with red, green and blue stripes left to right. It works in software and on GPUs that support dual-source blending.
   Unsupported GPUs use Grayscale. Application icon shows the colours of the
   built-in themes as preview tiles, with Yap selected by default. The custom
   image is the last tile in the grid. The tray uses the application icon's selection by
