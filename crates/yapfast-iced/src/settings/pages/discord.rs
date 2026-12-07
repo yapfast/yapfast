@@ -7,7 +7,7 @@ use iced::{
 };
 
 use super::{AccountEvent, BLOCKED_STEP, Pref, account_message};
-use crate::settings::Page;
+use crate::settings::{Card, Key, Page};
 use crate::{
     app::Message,
     controls::{Kind, action},
@@ -19,9 +19,9 @@ impl<'a> Page<'a> {
     pub(in crate::settings) fn discord_page(self) -> Element<'a, Message> {
         let settings = self.s;
         let theme = self.cx.look.theme;
+        let look = self.cx.look;
         if !self.linked() {
-            return form::page([
-                form::title(theme, "Discord"),
+            return form::sections([
                 form::note(
                     theme,
                     "Link your Discord account to see its servers and DMs in Yapfast, and join its calls. The login stays on this computer, in the system's credential store.",
@@ -31,50 +31,49 @@ impl<'a> Page<'a> {
         }
         let state = self.cx.state;
         let prefs = &self.cx.layout.prefs;
-        let mut parts = vec![form::title(theme, "Discord")];
+        let mut parts: Vec<Element<'a, Message>> = Vec::new();
         if cfg!(feature = "matrix") {
-            parts.push(form::beside(
-                form::note(
-                    theme,
-                    "Unlinking signs Yapfast out of Discord on this computer.",
-                ),
-                action(
-                    theme,
-                    "Unlink Discord",
-                    Kind::Danger,
-                    Some(account_message(AccountEvent::Unlink)),
+            let unlink = form::setting("Unlink Discord")
+                .hint("Signs Yapfast out of Discord on this computer.")
+                .end(
+                    action(
+                        theme,
+                        "Unlink Discord",
+                        Kind::Danger,
+                        Some(account_message(AccountEvent::Unlink)),
+                    )
+                    .icon(look.icon(
+                        Icon::LogOut,
+                        18,
+                        crate::theme::rgb(theme.on_danger),
+                    )),
                 )
-                .icon(self.cx.look.icon(
-                    Icon::LogOut,
-                    18,
-                    crate::theme::rgb(theme.on_danger),
-                )),
-            ));
+                .view(look);
+            parts.extend(form::section("Account").push(unlink).view(look));
         }
-        parts.push(self.flip(
-            "Show channels you can't access",
-            "They appear locked. Server admins hid them on purpose.",
-            prefs.show_hidden_channels,
-            Pref::ShowHiddenChannels,
-        ));
-        parts.push(self.flip(
-            "Mark messages read on Discord",
-            "Channels you read in Yapfast show as read in the Discord apps too.",
-            prefs.sync_discord_reads.unwrap_or(true),
-            Pref::SyncReads,
-        ));
-        parts.push(self.flip(
-            "Show me as idle when I'm away",
-            "After 10 minutes without using Yapfast, as in Discord. Either way, your phone gets notifications while you're away.",
-            prefs.show_idle.unwrap_or(true),
-            Pref::ShowIdle,
-        ));
-        parts.push(self.flip(
-            "Hide messages from people you blocked",
-            "Leaves them out entirely, rather than showing a line you can open.",
-            self.cx.layout.hide_blocked,
-            Pref::HideBlocked,
-        ));
+        let sync = self
+            .card(Card::DiscordSync)
+            .push(self.flip(
+                Key::HiddenChannels,
+                prefs.show_hidden_channels,
+                Pref::ShowHiddenChannels,
+            ))
+            .push(self.flip(
+                Key::SyncReads,
+                prefs.sync_discord_reads.unwrap_or(true),
+                Pref::SyncReads,
+            ))
+            .push(self.flip(
+                Key::ShowIdle,
+                prefs.show_idle.unwrap_or(true),
+                Pref::ShowIdle,
+            ))
+            .push(self.flip(
+                Key::HideBlocked,
+                self.cx.layout.hide_blocked,
+                Pref::HideBlocked,
+            ));
+        parts.extend(sync.view(look));
         if !state.discord_blocked.is_empty() {
             parts.push(self.account_list(
                 Icon::Ban,
@@ -97,7 +96,7 @@ impl<'a> Page<'a> {
                 AccountEvent::MoreIgnored,
             ));
         }
-        form::page(parts)
+        form::sections(parts)
     }
 
     #[allow(

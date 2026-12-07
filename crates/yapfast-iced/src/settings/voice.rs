@@ -1,8 +1,9 @@
-//! Voice & video: the microphone, speakers and camera with their volumes
-//! and a camera's preview, how calls start and sound, noise suppression,
-//! the soundboard's volume and entrance sounds, and how the microphone is
-//! sent (voice activity with the gate's sensitivity, or push to talk with
-//! its key and release delay).
+//! Voice & video, in five cards: the microphone and speakers with their
+//! volumes and the mic test; how the microphone is sent (voice activity
+//! with the gate's sensitivity, or push to talk with its key and release
+//! delay); what Yapfast does to the voice (noise suppression, evening out,
+//! the room's echo); the camera with its preview and how streams are
+//! encoded; and, folded, how Discord calls send the microphone.
 //!
 //! While it shows it may run three things, each gone when it's left: the
 //! camera being tried, the Discord gate's meter (while the gate's slider
@@ -11,26 +12,26 @@
 
 use iced::{
     Alignment, Color, Element, Length,
-    widget::{column, container, row, text},
+    widget::{column, container, text},
 };
 use yapfast_core::{
-    application::{Action, AppState},
+    application::Action,
     keybinds::Shortcut,
     noise::{Strength, Suppressor},
     picture::Feed,
-    voice::Command,
+    voice::{Command, Device},
     voice_modules::{DEFAULT_KBPS, LEAST_KBPS, MOST_BOOST_DB, MOST_KBPS},
     volume::MAX_PERCENT,
 };
 
-use super::{Drop, Event as SettingsEvent, Page, Settings};
+use super::{Card, Drop, Event as SettingsEvent, Key, Page, Settings, pages::Pref};
 use crate::{
-    app::{App, Message},
+    app::Message,
     call::device_rows,
     controls::{Kind, action, slider},
     ctx::{Cx, Pref as Shown, Request},
     fonts::SEMIBOLD,
-    form::{self, switch},
+    form,
     layout::InputMode,
     pictures::Icon,
     video::Video,
@@ -68,11 +69,6 @@ pub struct Voice {
     pub test_saw: (bool, bool),
     /// How many times the camera being tried started or stopped.
     pub tries: u32,
-    /// The soundboard's volume while its slider is dragged.
-    pub soundboard: Option<u32>,
-    /// Entrance sounds: the server chosen ("All servers" first), and the
-    /// sounds to choose from while that list is open.
-    pub entrance_server: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -93,9 +89,6 @@ pub enum Event {
     InputMode(bool),
     Sensitivity(u32, bool),
     TalkDelay(u32, bool),
-    SoundboardVolume(u32, bool),
-    EntranceServer(usize),
-    Entrance(Option<String>),
     /// The voice modules: see [`yapfast_core::voice_modules`].
     RawMicrophone(bool),
     StereoMicrophone(bool),
@@ -105,13 +98,10 @@ pub enum Event {
 }
 
 impl Settings {
-    /// Voice shows: the devices are listed again, the entrance sounds
-    /// asked for, and the gate's meter starts if its slider shows.
+    /// Voice shows: the devices are listed again, and the gate's meter
+    /// starts if its slider shows.
     pub(super) fn enter_voice(&mut self, cx: &mut Cx<'_>) {
         cx.dispatch(Action::Voice(Command::Devices));
-        if super::discord_linked(cx.state()) {
-            cx.dispatch(Action::LoadSoundCatalog);
-        }
         self.meter_gate(cx);
     }
 
@@ -338,16 +328,6 @@ impl Settings {
                 }
                 return;
             }
-            Event::SoundboardVolume(value, done) => {
-                if !done {
-                    self.voice.soundboard = Some(value.min(100));
-                    return;
-                }
-                // Where the drag or the keys left it; the core puts it on
-                // the slider's curve.
-                let value = self.voice.soundboard.take().unwrap_or(value).min(100);
-                cx.dispatch(Action::SoundboardVolume(value as f32));
-            }
             Event::RawMicrophone(on) | Event::StereoMicrophone(on) => {
                 let modules = &mut voice.voice_modules;
                 if matches!(event, Event::RawMicrophone(_)) {
@@ -398,19 +378,6 @@ impl Settings {
                 }
                 return;
             }
-            Event::EntranceServer(index) => {
-                self.voice.entrance_server = index;
-                self.open = None;
-                return;
-            }
-            Event::Entrance(sound) => {
-                let server = entrance_servers(cx.state())
-                    .get(self.voice.entrance_server)
-                    .cloned()
-                    .flatten();
-                self.open = None;
-                cx.dispatch(Action::SetJoinSound { server, sound });
-            }
         }
         cx.touch();
     }
@@ -439,164 +406,303 @@ impl Settings {
     }
 }
 
+/// A device's dropdown at a row's end, wide enough for a device's name.
+const DEVICE: f32 = 280.0;
+/// Why a setting of the voice processing rests while the microphone goes
+/// out raw or in stereo.
+const UNPROCESSED: &str =
+    "Off while your microphone goes out raw or in stereo. See Advanced, below.";
+
 impl<'a> Page<'a> {
+    /// Voice & Video: the devices, how the microphone is sent, what
+    /// Yapfast does to the voice, the camera and streams, and folded
+    /// under Advanced what few people change.
     pub(super) fn voice_page(self) -> Element<'a, Message> {
-        let settings = self.s;
-        let theme = self.cx.look.theme;
+        form::sections(
+            self.devices_card()
+                .into_iter()
+                .chain(self.input_card())
+                .chain(self.processing_card())
+                .chain(self.video_card())
+                .chain(self.advanced_voice_card()),
+        )
+    }
+
+    /// A device's dropdown, greyed without one to choose.
+    fn device(
+        self,
+        drop: Drop,
+        devices: &'a [Device],
+        chosen: Option<&str>,
+    ) -> Element<'a, Message> {
+        let (options, current) = device_rows(devices, chosen);
+        form::dropdown(
+            options,
+            current,
+            self.s.open == Some(drop),
+            crate::app::settings(SettingsEvent::Drop(drop)),
+            move |index| voice_message(Event::Device(drop, index)),
+        )
+        .width(DEVICE)
+        .view(self.cx.look)
+    }
+
+    /// The microphone and the speakers with their volumes, and the mic
+    /// test.
+    fn devices_card(self) -> Option<Element<'a, Message>> {
+        let look = self.cx.look;
+        let theme = look.theme;
         let state = &self.cx.state.voice;
         let voice = &self.cx.layout.voice;
-        let open = settings.open;
-        let linked = self.linked();
-        let (microphones, microphone) =
-            device_rows(&state.microphones, state.microphone.as_deref());
-        let (speakers, speaker) = device_rows(&state.speakers, state.speaker.as_deref());
-        let (cameras, camera) = device_rows(&state.cameras, state.camera.as_deref());
-        let device = |drop: Drop, options: Vec<String>, current: Option<usize>| {
-            form::dropdown(
-                options,
-                current,
-                open == Some(drop),
-                crate::app::settings(SettingsEvent::Drop(drop)),
-                move |index| voice_message(Event::Device(drop, index)),
-            )
-            .view(self.cx.look)
-        };
         let mic_volume = u32::from(voice.microphone_volume.unwrap_or(100));
         let speaker_volume = u32::from(voice.speaker_volume.unwrap_or(100));
-        let mut parts = vec![
-            form::title(theme, "Voice & video"),
-            form::halves(
-                form::group([
-                    form::heading(theme, "MICROPHONE"),
-                    device(Drop::Microphone, microphones, microphone),
-                    slider(
-                        "Microphone volume",
-                        mic_volume,
-                        u32::from(MAX_PERCENT),
-                        |value| voice_message(Event::Volume(true, value, false)),
-                    )
-                    .on_release(voice_message(Event::Volume(true, mic_volume, true)))
-                    .view(theme),
-                ]),
-                form::group([
-                    form::heading(theme, "SPEAKERS"),
-                    device(Drop::Speaker, speakers, speaker),
-                    slider(
-                        "Speaker volume",
-                        speaker_volume,
-                        u32::from(MAX_PERCENT),
-                        |value| voice_message(Event::Volume(false, value, false)),
-                    )
-                    .on_release(voice_message(Event::Volume(false, speaker_volume, true)))
-                    .view(theme),
-                ]),
-            ),
-        ];
-        if state.microphones.is_empty() && state.speakers.is_empty() {
-            parts.push(form::note(
-                theme,
-                "No audio devices found. Connect one, then refresh.",
-            ));
-        }
-        if yapfast_core::discord_audio::AVAILABLE {
-            parts.push(self.mic_test());
-        }
-        let mut camera_group = vec![
-            form::heading(theme, "CAMERA"),
-            device(Drop::Camera, cameras, camera),
-        ];
-        if state.cameras.is_empty() {
-            camera_group.push(form::note(
-                theme,
-                "No camera found. Connect one, then refresh.",
-            ));
-        }
-        parts.push(form::halves(
-            form::group(camera_group),
-            form::group([
-                form::heading(theme, "PREVIEW"),
-                self.camera_preview(),
-                form::buttons([action(
-                    theme,
-                    if settings.voice.camera.is_some() {
-                        "Stop video"
+        let volume = |input: bool, value: u32| {
+            self.end_slider(
+                slider(
+                    if input {
+                        "Microphone volume"
                     } else {
-                        "Test video"
+                        "Speaker volume"
                     },
-                    Kind::Plain,
-                    (!state.cameras.is_empty()).then(|| voice_message(Event::TestCamera)),
+                    value,
+                    u32::from(MAX_PERCENT),
+                    move |value| voice_message(Event::Volume(input, value, false)),
                 )
-                .small()
-                .into()]),
-            ]),
-        ));
-        parts.push(form::buttons([action(
+                .on_release(voice_message(Event::Volume(input, value, true))),
+            )
+        };
+        let refresh = action(
             theme,
             "Refresh devices",
             Kind::Ghost,
             Some(voice_message(Event::Refresh)),
         )
         .small()
-        .icon(
-            self.cx
-                .look
-                .icon(Icon::Refresh, 16, crate::theme::rgb(theme.secondary)),
-        )
-        .into()]));
-        parts.push(form::rule(theme));
+        .icon(look.icon(Icon::Refresh, 16, crate::theme::rgb(theme.secondary)));
+        let mut card = self
+            .card_with(Card::Devices, refresh)
+            .push(
+                self.row(Key::Microphone)
+                    .off(
+                        state
+                            .microphones
+                            .is_empty()
+                            .then_some("No microphone found. Connect one, then refresh."),
+                    )
+                    .end(self.device(
+                        Drop::Microphone,
+                        &state.microphones,
+                        state.microphone.as_deref(),
+                    ))
+                    .view(look),
+            )
+            .push(
+                self.row(Key::MicrophoneVolume)
+                    .end(volume(true, mic_volume))
+                    .view(look),
+            )
+            .push(
+                self.row(Key::Speakers)
+                    .off(
+                        state
+                            .speakers
+                            .is_empty()
+                            .then_some("No speakers found. Connect some, then refresh."),
+                    )
+                    .end(self.device(Drop::Speaker, &state.speakers, state.speaker.as_deref()))
+                    .view(look),
+            )
+            .push(
+                self.row(Key::SpeakerVolume)
+                    .end(volume(false, speaker_volume))
+                    .view(look),
+            );
+        if yapfast_core::discord_audio::AVAILABLE {
+            card = card.push(self.mic_test());
+        }
+        card.view(look)
+    }
+
+    /// How the microphone is sent: voice activity with the gate's
+    /// sensitivity, or push to talk with its key and release delay; and
+    /// whether a call is joined unmuted.
+    fn input_card(self) -> Option<Element<'a, Message>> {
+        let look = self.cx.look;
+        let theme = look.theme;
+        let voice = &self.cx.layout.voice;
+        let push = voice.input_mode == InputMode::PushToTalk;
+        let mut card = self.card(Card::Input).push(
+            self.row(Key::InputMode)
+                .hint(if push {
+                    "Yapfast sends your microphone only while you hold a key."
+                } else {
+                    "Yapfast sends your voice when it hears you speak."
+                })
+                .end(
+                    container(crate::controls::choices_within(
+                        theme,
+                        &["Voice activity", "Push to talk"],
+                        usize::from(push),
+                        form::ROW_END,
+                        |index| voice_message(Event::InputMode(index == 1)),
+                    ))
+                    .width(form::ROW_END),
+                )
+                .view(look),
+        );
+        if push {
+            card = card.extend(self.push_to_talk());
+        } else if self.linked() {
+            card = card.push(self.sensitivity());
+        }
         let unmute = self.cx.layout.unmute_on_join.unwrap_or(true);
-        parts.push(
-            switch(
-                "Turn on your microphone when you join a call",
+        card.push(
+            self.switch(
+                Key::UnmuteOnJoin,
                 unmute,
                 Some(voice_message(Event::UnmuteOnJoin(!unmute))),
             )
-            .description("Otherwise you join muted, and unmute when you're ready.")
-            .view(self.cx.look),
-        );
-        let people = self.cx.layout.dock_people;
-        parts.push(
-            switch(
-                "Show who's in the call under Voice Connected",
-                people,
-                Some(voice_message(Event::DockPeople(!people))),
-            )
-            .description("Lists the first eight people in your call at the sidebar's foot, so you can see them from anywhere in the app.")
-            .view(self.cx.look),
-        );
+            .view(look),
+        )
+        .view(look)
+    }
+
+    /// What Yapfast does to the voice before it's sent: noise suppression
+    /// and its strength, evening it out, and the room's echo. All but
+    /// evening out are Discord calls' own, and rest while the microphone
+    /// goes out raw.
+    fn processing_card(self) -> Option<Element<'a, Message>> {
+        let look = self.cx.look;
+        let voice = &self.cx.layout.voice;
+        let linked = self.linked();
+        let processed = voice.voice_modules.processed();
+        let rests = (!processed).then_some(UNPROCESSED);
+        let mut card = self.card(Card::Processing);
+        if linked {
+            let noise = SUPPRESSORS
+                .iter()
+                .position(|kind| *kind == voice.noise_suppression)
+                .unwrap_or(0);
+            let strength = STRENGTHS
+                .iter()
+                .position(|kind| *kind == voice.noise_strength)
+                .unwrap_or(1);
+            let suppresses = voice.noise_suppression != Suppressor::Off;
+            card = card
+                .push(
+                    self.row(Key::NoiseSuppression)
+                        .badge(self.discord_only())
+                        .off(rests)
+                        .end(self.end_choice(
+                            Drop::NoiseSuppression,
+                            &["DeepFilterNet", "RNNoise", "Off"],
+                            noise,
+                            super::END,
+                            processed,
+                            |index| voice_message(Event::Noise(index)),
+                        ))
+                        .view(look),
+                )
+                .push(
+                    self.row(Key::NoiseStrength)
+                        .badge(self.discord_only())
+                        .off(rests.or((!suppresses).then_some("Noise suppression is off.")))
+                        .end(self.end_choice(
+                            Drop::NoiseStrength,
+                            &["Full", "Medium", "Light"],
+                            strength,
+                            super::END,
+                            processed && suppresses,
+                            |index| voice_message(Event::Strength(index)),
+                        ))
+                        .view(look),
+                );
+        }
+        // Evening out is every call's; raw microphone is Discord's, so
+        // with Matrix in the build the switch still counts there.
         let level = voice.level_voice.unwrap_or(true);
-        parts.push(
-            switch(
-                "Even out your voice",
+        let level_rests = rests.filter(|_| linked && !cfg!(feature = "matrix"));
+        card = card.push(
+            self.switch(
+                Key::LevelVoice,
                 level,
-                Some(voice_message(Event::LevelVoice(!level))),
+                level_rests
+                    .is_none()
+                    .then(|| voice_message(Event::LevelVoice(!level))),
             )
-            .description("Keeps your voice steady as you lean towards the microphone or away from it. Whispers and shouts still come through as they are.")
-            .view(self.cx.look),
+            .off(level_rests)
+            .view(look),
         );
         if linked {
-            parts.extend(self.discord_voice());
+            let dereverb = voice.reduce_room_echo;
+            card = card.push(
+                self.switch(
+                    Key::RoomEcho,
+                    dereverb,
+                    processed.then(|| voice_message(Event::Dereverb(!dereverb))),
+                )
+                .badge(self.discord_only())
+                .off(rests)
+                .view(look),
+            );
         }
-        let push = voice.input_mode == InputMode::PushToTalk;
-        parts.push(
-            switch(
-                "Push to talk",
-                push,
-                Some(voice_message(Event::InputMode(!push))),
+        card.view(look)
+    }
+
+    /// The camera with its preview, shown only while it's tried, and how
+    /// streams are encoded and previewed.
+    fn video_card(self) -> Option<Element<'a, Message>> {
+        let settings = self.s;
+        let look = self.cx.look;
+        let theme = look.theme;
+        let state = &self.cx.state.voice;
+        let voice = &self.cx.layout.voice;
+        let testing = settings.voice.camera.is_some();
+        let mut preview = self.row(Key::CameraTest).end(
+            action(
+                theme,
+                if testing { "Stop video" } else { "Test video" },
+                Kind::Plain,
+                (!state.cameras.is_empty()).then(|| voice_message(Event::TestCamera)),
             )
-            .description(if push {
-                "Yapfast sends your microphone only while you hold a key."
-            } else {
-                "Yapfast sends your voice when it hears you speak."
-            })
-            .view(self.cx.look),
+            .small(),
         );
-        if push {
-            parts.extend(self.push_to_talk());
-        } else if linked && voice.voice_modules.processed() {
-            parts.push(self.sensitivity());
+        if testing || !settings.voice.camera_note.is_empty() {
+            preview = preview.below(container(self.camera_preview()).max_width(PREVIEW.0 as f32));
         }
-        form::page(parts)
+        let encode = voice.gpu_encoding.unwrap_or(true);
+        self.card(Card::Video)
+            .push(
+                self.row(Key::Camera)
+                    .off(
+                        state
+                            .cameras
+                            .is_empty()
+                            .then_some("No camera found. Connect one, then refresh."),
+                    )
+                    .end(self.device(Drop::Camera, &state.cameras, state.camera.as_deref()))
+                    .view(look),
+            )
+            .push(preview.view(look))
+            .push(
+                self.switch(
+                    Key::GpuEncoding,
+                    encode,
+                    Some(pref_message(Pref::GpuEncoding(!encode))),
+                )
+                .view(look),
+            )
+            .push(
+                self.switch(
+                    Key::LivePreview,
+                    voice.enhanced_live_preview,
+                    Some(pref_message(Pref::EnhancedLivePreview(
+                        !voice.enhanced_live_preview,
+                    ))),
+                )
+                .view(look),
+            )
+            .view(look)
     }
 
     /// The camera's preview, 16:9 at the column's width: black in every
@@ -614,10 +720,8 @@ impl<'a> Page<'a> {
             let body = frame.unwrap_or_else(|| {
                 let note = if !settings.voice.camera_note.is_empty() {
                     settings.voice.camera_note.as_str()
-                } else if testing {
-                    "Starting your camera..."
                 } else {
-                    "Your camera is off."
+                    "Starting your camera..."
                 };
                 column![
                     self.cx.look.glyph(Icon::Video, 30, grey),
@@ -640,310 +744,128 @@ impl<'a> Page<'a> {
         .into()
     }
 
-    /// Discord's calls' own: noise suppression and its strength, the
-    /// soundboard's volume, entrance sounds, the room's echo and Windows'
-    /// effects.
-    fn discord_voice(self) -> Vec<Element<'a, Message>> {
-        let settings = self.s;
-        let theme = self.cx.look.theme;
+    /// How Discord calls send the microphone, past Discord's own
+    /// settings: raw, stereo, the bitrate and the boost; the packets'
+    /// priority and, on Windows, Windows' own effects. Folded until
+    /// opened.
+    fn advanced_voice_card(self) -> Option<Element<'a, Message>> {
+        if !self.linked() {
+            return None;
+        }
+        let look = self.cx.look;
+        let card = self.card(Card::VoiceAdvanced);
+        if !self.unfolded(Card::VoiceAdvanced) {
+            // Its title alone, which opens it.
+            return card.view(look);
+        }
         let voice = &self.cx.layout.voice;
-        let noise = SUPPRESSORS
-            .iter()
-            .position(|kind| *kind == voice.noise_suppression)
-            .unwrap_or(0);
-        let processed = voice.voice_modules.processed();
-        let mut parts = vec![self.voice_modules()];
-        if processed {
-            parts.push(form::group([
-                form::heading(theme, "NOISE SUPPRESSION IN DISCORD CALLS"),
-                self.right_dropdown(
-                    form::note(
-                        theme,
-                        "DeepFilterNet also takes out typing and other sudden noise. RNNoise uses less processing. Off sends your microphone as it is, for a quiet room. A call going on switches straight away.",
-                    ),
-                    Drop::NoiseSuppression,
-                    &["DeepFilterNet", "RNNoise", "Off"],
-                    noise,
-                    |index| voice_message(Event::Noise(index)),
-                ),
-            ]));
-        }
-        if processed && voice.noise_suppression != Suppressor::Off {
-            let strength = STRENGTHS
-                .iter()
-                .position(|kind| *kind == voice.noise_strength)
-                .unwrap_or(1);
-            parts.push(form::group([
-                form::heading(theme, "NOISE SUPPRESSION STRENGTH"),
-                self.right_dropdown(
-                    form::note(
-                        theme,
-                        "Full takes out the most noise, but can cut off giggles and breathy laughs. Medium and Light leave a little of the room's sound in, which can sound more natural, and let a little more noise through.",
-                    ),
-                    Drop::NoiseStrength,
-                    &["Full", "Medium", "Light"],
-                    strength,
-                    |index| voice_message(Event::Strength(index)),
-                ),
-            ]));
-        }
-        parts.push(form::group([
-            form::heading(theme, "SOUNDBOARD VOLUME"),
-            crate::call::popups::device::soundboard_slider(
-                self.cx,
-                settings.voice.soundboard,
-                |value, done| voice_message(Event::SoundboardVolume(value, done)),
+        let modules = voice.voice_modules;
+        let badge = self.discord_only();
+        let kbps = modules.bitrate_kbps.clamp(LEAST_KBPS, MOST_KBPS);
+        let boost = modules.boost_db.clamp(0.0, MOST_BOOST_DB).round() as u32;
+        let gain = 10f32.powf(boost as f32 / 20.0);
+        let mut bitrate = self.row(Key::Bitrate).badge(badge).end(
+            self.end_slider(
+                slider(
+                    "Bitrate",
+                    kbps - LEAST_KBPS,
+                    MOST_KBPS - LEAST_KBPS,
+                    |value| voice_message(Event::Bitrate(value, false)),
+                )
+                .step(1)
+                .mark(false)
+                .shown(format!("{kbps} kbps"))
+                .on_release(voice_message(Event::Bitrate(kbps - LEAST_KBPS, true))),
             ),
-            form::note(
-                theme,
-                "How loud soundboard sounds play in Discord calls, yours and everyone else's. Discord keeps it for all your devices.",
-            ),
-        ]));
-        parts.push(self.entrance_sounds());
-        let dereverb = voice.reduce_room_echo;
-        if processed {
-            parts.push(
-            switch(
-                "Take out your room's echo in Discord calls",
-                dereverb,
-                Some(voice_message(Event::Dereverb(!dereverb))),
-            )
-            .description("For a bare or echoey room that makes your voice sound far away. Uses a little more processing, and your voice goes out 10 ms later.")
-            .view(self.cx.look),
         );
+        if kbps > DEFAULT_KBPS {
+            bitrate = bitrate.hint(format!(
+                "Uses about {} KB of upload a second, and a weak connection may drop more of it.",
+                kbps / 8
+            ));
         }
+        let mut loud = self.row(Key::MicrophoneBoost).badge(badge).end(
+            self.end_slider(
+                slider("Microphone boost", boost, MOST_BOOST_DB as u32, |value| {
+                    voice_message(Event::Boost(value, false))
+                })
+                .step(1)
+                .mark(false)
+                .shown(if boost == 0 {
+                    "Off".to_owned()
+                } else {
+                    format!("+{boost} dB (x{gain:.1})")
+                })
+                .on_release(voice_message(Event::Boost(boost, true))),
+            ),
+        );
+        if boost > 0 {
+            loud = loud.hint("Past what your microphone can reach, so loud sounds clip.");
+        }
+        let mut card = card
+            .push(
+                self.switch(
+                    Key::RawMicrophone,
+                    modules.raw,
+                    Some(voice_message(Event::RawMicrophone(!modules.raw))),
+                )
+                .badge(badge)
+                .view(look),
+            )
+            .push(
+                self.switch(
+                    Key::StereoMicrophone,
+                    modules.stereo,
+                    Some(voice_message(Event::StereoMicrophone(!modules.stereo))),
+                )
+                .badge(badge)
+                .view(look),
+            )
+            .push(bitrate.view(look))
+            .push(
+                self.switch(
+                    Key::ConstantBitrate,
+                    modules.constant_bitrate,
+                    Some(voice_message(Event::ConstantBitrate(
+                        !modules.constant_bitrate,
+                    ))),
+                )
+                .badge(badge)
+                .view(look),
+            )
+            .push(loud.view(look));
         if cfg!(any(windows, target_os = "linux")) {
             let qos = voice.discord_voice_qos;
-            parts.push(
-                switch(
-                    "Enable Quality of Service High Packet Priority",
+            card = card.push(
+                self.switch(
+                    Key::PacketPriority,
                     qos,
                     Some(voice_message(Event::DiscordVoiceQos(!qos))),
                 )
-                .description("Hints to your router that the packets Discord is transmitting are high priority. Some routers or internet service providers may misbehave when this is set. Takes effect when you rejoin the call.")
-                .view(self.cx.look),
+                .badge(badge)
+                .view(look),
             );
         }
         if cfg!(windows) {
             let effects = voice.windows_microphone_effects;
-            parts.push(
-                switch(
-                    "Let Windows process your microphone in Discord calls",
+            card = card.push(
+                self.switch(
+                    Key::WindowsEffects,
                     effects,
                     Some(voice_message(Event::WindowsEffects(!effects))),
                 )
-                .description("Runs the effects Windows and your sound driver add to the microphone, such as their own noise suppression. Off, Yapfast skips them, as they can muffle your voice on top of Yapfast's. Turn it on if your microphone sounds worse without them, as some laptop microphones can.")
-                .view(self.cx.look),
+                .badge(badge)
+                .view(look),
             );
         }
-        parts
-    }
-
-    /// How Discord calls send the microphone, past Discord's own settings:
-    /// raw, stereo, the bitrate and the boost.
-    fn voice_modules(self) -> Element<'a, Message> {
-        let theme = self.cx.look.theme;
-        let modules = self.cx.layout.voice.voice_modules;
-        let look = self.cx.look;
-        let kbps = modules.bitrate_kbps.clamp(LEAST_KBPS, MOST_KBPS);
-        let boost = modules.boost_db.clamp(0.0, MOST_BOOST_DB).round() as u32;
-        let mut parts = vec![
-            form::heading(theme, "VOICE MODULES IN DISCORD CALLS"),
-            switch(
-                "Raw microphone",
-                modules.raw,
-                Some(voice_message(Event::RawMicrophone(!modules.raw))),
-            )
-            .description(if cfg!(windows) {
-                "Sends your microphone as it comes, for a mic you already process yourself, such as with Equalizer APO. Turns off echo cancellation, noise suppression, automatic gain, evening out your voice and the voice gate, so voice activity sends all the time. Push to talk still works. Turning it on also lets Windows' effects run, which Equalizer APO needs."
-            } else {
-                "Sends your microphone as it comes, for a mic you already process yourself, such as with EasyEffects. Turns off echo cancellation, noise suppression, automatic gain, evening out your voice and the voice gate, so voice activity sends all the time. Push to talk still works."
-            })
-            .view(look),
-            switch(
-                "Stereo microphone",
-                modules.stereo,
-                Some(voice_message(Event::StereoMicrophone(!modules.stereo))),
-            )
-            .description("Records both channels of your microphone or audio interface and sends them apart. Yapfast's voice processing hears one channel, so stereo goes out raw. Others hear stereo in Discord's desktop app and Yapfast; the browser and phones may play it as mono.")
-            .view(look),
-            slider("Bitrate", kbps - LEAST_KBPS, MOST_KBPS - LEAST_KBPS, |value| {
-                voice_message(Event::Bitrate(value, false))
-            })
-            .step(1)
-            .mark(false)
-            .shown(format!("{kbps} kbps"))
-            .on_release(voice_message(Event::Bitrate(kbps - LEAST_KBPS, true)))
-            .view(theme),
-        ];
-        parts.push(if kbps > DEFAULT_KBPS {
-            form::note_in(
-                format!(
-                    "More than Yapfast sends unless changed ({DEFAULT_KBPS} kbps). Uses about {} KB of upload a second, and a weak connection may drop more of it.",
-                    kbps / 8
-                ),
-                theme.loud,
-            )
-        } else {
-            form::note(
-                theme,
-                "Discord's own app sends the channel's bitrate, 64 kbps unless the server changes it, and at most 384 kbps on a server with three boosts, which is as far as this goes. Yapfast sends 128 kbps unless changed.",
-            )
-        });
-        parts.push(
-            switch(
-                "Constant bitrate",
-                modules.constant_bitrate,
-                Some(voice_message(Event::ConstantBitrate(
-                    !modules.constant_bitrate,
-                ))),
-            )
-            .description(
-                "Spends the whole bitrate on every moment, quiet ones too, rather than on average.",
-            )
-            .view(look),
-        );
-        let gain = 10f32.powf(boost as f32 / 20.0);
-        parts.push(
-            slider("Microphone boost", boost, MOST_BOOST_DB as u32, |value| {
-                voice_message(Event::Boost(value, false))
-            })
-            .step(1)
-            .mark(false)
-            .shown(if boost == 0 {
-                "Off".to_owned()
-            } else {
-                format!("+{boost} dB (x{gain:.1})")
-            })
-            .on_release(voice_message(Event::Boost(boost, true)))
-            .view(theme),
-        );
-        parts.push(if boost > 0 {
-            form::note_in(
-                "Raises your microphone before anything else hears it, past what it can reach, so loud sounds clip.",
-                theme.loud,
-            )
-        } else {
-            form::note(
-                theme,
-                "Raises a quiet microphone before anything else hears it. Your microphone's volume above still applies after.",
-            )
-        });
-        form::group(parts)
-    }
-
-    /// Entrance sounds: the server to choose one for, its sound, Choose
-    /// (which needs Nitro) and Remove.
-    fn entrance_sounds(self) -> Element<'a, Message> {
-        let settings = self.s;
-        let theme = self.cx.look.theme;
-        let state = self.cx.state;
-        let servers = entrance_servers(self.cx.state);
-        let chosen = settings.voice.entrance_server.min(servers.len() - 1);
-        let server = servers[chosen].clone();
-        let names: Vec<String> = std::iter::once("All servers".to_owned())
-            .chain(state.servers.iter().filter_map(|server| {
-                yapfast_core::discord::parse_server(&server.id).map(|_| server.name.clone())
-            }))
-            .collect();
-        let catalog = state.sound_catalog.as_ref();
-        let sound = state
-            .join_sounds
-            .iter()
-            .find(|join| join.server == server)
-            .map(|join| {
-                let named = catalog
-                    .iter()
-                    .flat_map(|groups| groups.iter())
-                    .flat_map(|group| &group.sounds)
-                    .find(|sound| sound.id == join.sound && sound.guild == join.guild);
-                match (named, catalog) {
-                    (Some(sound), _) => sound.name.clone(),
-                    (None, None) => "Loading...".to_owned(),
-                    (None, Some(_)) => "A sound that's gone".to_owned(),
-                }
-            });
-        let nitro = self.cx.app.discord_nitro();
-        let open = settings.open;
-        let mut line = vec![
-            container(
-                form::dropdown(
-                    names,
-                    Some(chosen),
-                    open == Some(Drop::Entrance),
-                    crate::app::settings(SettingsEvent::Drop(Drop::Entrance)),
-                    |index| voice_message(Event::EntranceServer(index)),
-                )
-                .view(self.cx.look),
-            )
-            .width(200)
-            .into(),
-            form::readout(theme, sound.clone().unwrap_or_default(), "None", false)
-                .width(Length::Fill)
-                .into(),
-        ];
-        // Choose opens the soundboard under it, a click on a sound
-        // choosing it.
-        let board = (nitro && open == Some(Drop::Start)).then(|| {
-            let groups = catalog.map_or(&[][..], |groups| &groups[..]);
-            let board = crate::call::popups::soundboard::sound_board(
-                self.cx,
-                "Choose an entrance sound",
-                groups,
-                None,
-                false,
-                |sound| voice_message(Event::Entrance(Some(sound.id.clone()))),
-            );
-            let panel = container(board).style(crate::controls::menu_panel(theme));
-            crate::controls::themed_outline(panel, theme, "menu", theme.menu_line, 1.0, 8.0)
-        });
-        let choose: Element<'a, Message> = crate::popover::Popover::new(
-            action(
-                theme,
-                "Choose",
-                Kind::Plain,
-                nitro.then(|| crate::app::settings(SettingsEvent::Drop(Drop::Start))),
-            ),
-            board,
-            crate::popover::Side::Below,
-        )
-        .width(crate::popover::Width::Own(
-            crate::call::popups::SOUNDBOARD_WIDTH,
-        ))
-        .right()
-        .gap(6.0)
-        .outside(crate::app::settings(SettingsEvent::Drop(Drop::Start)))
-        .into();
-        line.push(choose);
-        if sound.is_some() {
-            line.push(
-                action(
-                    theme,
-                    "Remove",
-                    Kind::Ghost,
-                    Some(voice_message(Event::Entrance(None))),
-                )
-                .into(),
-            );
-        }
-        form::group([
-            form::heading(theme, "ENTRANCE SOUNDS"),
-            row(line).spacing(8).align_y(Alignment::Center).into(),
-            form::note(
-                theme,
-                if nitro {
-                    "Plays to everyone in a voice channel or DM call as you join it, outside stage channels. A server's own comes before the one for all servers."
-                } else {
-                    "Entrance sounds play to everyone as you join a voice channel. They need Nitro."
-                },
-            ),
-        ])
+        card.view(look)
     }
 
     /// Push to talk's key, with its recording, and its release delay.
-    fn push_to_talk(self) -> Vec<Element<'a, Message>> {
+    fn push_to_talk(self) -> [Element<'a, Message>; 2] {
         let settings = self.s;
-        let theme = self.cx.look.theme;
+        let look = self.cx.look;
+        let theme = look.theme;
         let voice = &self.cx.layout.voice;
         let recorded = settings.recorded(super::keybinds::Target::Talk);
         let recording = recorded.is_some();
@@ -973,39 +895,49 @@ impl<'a> Page<'a> {
         } else {
             format!("{delay} ms")
         };
-        vec![
-            form::group([
-                form::heading(theme, "PUSH TO TALK KEYBIND"),
-                form::buttons([form::capture(theme, key, recorded, 200.0), button]),
-                form::note(theme, note),
-            ]),
-            form::group([
-                form::heading(theme, "PUSH TO TALK RELEASE DELAY"),
-                slider(
-                    "Push to talk release delay",
-                    delay,
-                    yapfast_core::push_to_talk::MOST_RELEASE_DELAY,
-                    |value| voice_message(Event::TalkDelay(value, false)),
+        [
+            self.row(Key::PushToTalkKeybind)
+                .hint(note)
+                .end(form::buttons([
+                    form::capture(theme, key, recorded, 150.0),
+                    button,
+                ]))
+                .view(look),
+            self.row(Key::PushToTalkDelay)
+                .end(
+                    self.end_slider(
+                        slider(
+                            "Push to talk release delay",
+                            delay,
+                            yapfast_core::push_to_talk::MOST_RELEASE_DELAY,
+                            |value| voice_message(Event::TalkDelay(value, false)),
+                        )
+                        .step(10)
+                        .mark(false)
+                        .shown(shown)
+                        .on_release(voice_message(Event::TalkDelay(delay, true))),
+                    ),
                 )
-                .step(10)
-                .mark(false)
-                .shown(shown)
-                .on_release(voice_message(Event::TalkDelay(delay, true)))
-                .view(theme),
-                form::note(
-                    theme,
-                    "How long your microphone keeps sending after you let go of the key, so the end of a word isn't cut off.",
-                ),
-            ]),
+                .view(look),
         ]
     }
 
     /// The Discord gate's sensitivity, over the microphone's level as the
-    /// gate hears it.
+    /// gate hears it. It rests, saying why, while the microphone goes out
+    /// raw: the gate doesn't run then.
     fn sensitivity(self) -> Element<'a, Message> {
         let settings = self.s;
-        let theme = self.cx.look.theme;
+        let look = self.cx.look;
+        let theme = look.theme;
         let voice = &self.cx.layout.voice;
+        let row = self.row(Key::InputSensitivity).badge(self.discord_only());
+        if !voice.voice_modules.processed() {
+            return row
+                .off(Some(
+                    "Off while your microphone goes out raw or in stereo: voice activity sends all the time.",
+                ))
+                .view(look);
+        }
         let decibels = voice
             .input_sensitivity
             .unwrap_or(yapfast_core::noise::DEFAULT_SENSITIVITY as i32)
@@ -1017,7 +949,7 @@ impl<'a> Page<'a> {
             live: theme.live,
             loud: theme.loud,
             danger: theme.danger,
-            field: theme.field,
+            field: theme.button_default,
         };
         let meter = crate::widgets::gauge(METER_EVERY, move |renderer, bounds| {
             let level = gate.map_or(-100.0, |gate| gate.level().max(-100.0));
@@ -1054,52 +986,65 @@ impl<'a> Page<'a> {
                 border_color: Color::TRANSPARENT,
             },
         });
-        let note = if !yapfast_core::discord_audio::AVAILABLE {
-            "Discord voice and its level aren't available on this system yet."
+        let trouble = if !yapfast_core::discord_audio::AVAILABLE {
+            Some("Discord voice and its level aren't available on this system yet.")
         } else if settings
             .voice
             .gate
             .as_ref()
             .is_some_and(|gate| gate.failed())
         {
-            "Yapfast can't read this microphone. Check that it's connected, or choose another."
+            Some(
+                "Yapfast can't read this microphone. Check that it's connected, or choose another.",
+            )
         } else {
-            "Yapfast sends your voice when it's louder than the handle, and other sounds when they're 18 dB louder still. The bar is your microphone after noise suppression and at its volume, as Yapfast hears it to decide."
+            None
         };
-        form::group([
-            form::heading(theme, "INPUT SENSITIVITY IN DISCORD CALLS"),
-            column![
-                row![
-                    text("Input sensitivity")
-                        .size(13)
-                        .font(SEMIBOLD)
-                        .color(theme.secondary)
-                        .width(Length::Fill),
-                    sending_line,
-                    text(format!("{decibels} dB"))
-                        .size(13)
-                        .font(SEMIBOLD)
-                        .color(theme.text),
-                ]
-                .spacing(10),
-                iced::widget::stack![meter, track]
+        let row = match trouble {
+            Some(trouble) => row.hint(trouble),
+            None => row,
+        };
+        row.end(
+            iced::widget::row![
+                sending_line,
+                text(format!("{decibels} dB"))
+                    .size(13)
+                    .font(SEMIBOLD)
+                    .color(theme.text),
             ]
-            .spacing(6)
-            .into(),
-            form::note(theme, note),
-        ])
+            .spacing(10),
+        )
+        .below(iced::widget::stack![meter, track])
+        .view(look)
     }
-}
 
-impl<'a> Page<'a> {
-    /// Discord's mic test: its button, a meter of notches lit to the
-    /// microphone's level while it plays back, and what it hears, read as
+    /// Discord's mic test: its button, and while it plays back a meter of
+    /// notches lit to the microphone's level with what it hears, read as
     /// it's drawn.
     fn mic_test(self) -> Element<'a, Message> {
         let settings = self.s;
-        let theme = self.cx.look.theme;
+        let look = self.cx.look;
+        let theme = look.theme;
         let testing = settings.voice.testing;
-        let gate = settings.voice.gate.as_ref().filter(|_| testing);
+        let button = action(
+            theme,
+            if testing {
+                "Stop testing"
+            } else {
+                "Let's check"
+            },
+            Kind::Primary,
+            Some(voice_message(Event::MicTest)),
+        )
+        .small();
+        let mut row = self.row(Key::MicTest).end(button);
+        if !testing {
+            if crate::call::voice_ready(&self.cx.state.voice) {
+                row = row.hint("You'll be muted and deafened in your call while you test.");
+            }
+            return row.view(look);
+        }
+        let gate = settings.voice.gate.as_ref();
         let (lit, unlit) = (theme.live, theme.button_default);
         let meter = crate::widgets::gauge(METER_EVERY, move |renderer, bounds| {
             let level = gate.map_or(-100.0, |gate| gate.level().max(-100.0));
@@ -1135,41 +1080,12 @@ impl<'a> Page<'a> {
         let advice = crate::widgets::live_text(METER_EVERY, move || said().1.to_owned())
             .size(12)
             .color(quiet);
-        let button = action(
-            theme,
-            if testing {
-                "Stop testing"
-            } else {
-                "Let's check"
-            },
-            Kind::Primary,
-            Some(voice_message(Event::MicTest)),
+        row.below(
+            column![meter, caption, advice]
+                .spacing(4)
+                .width(Length::Fill),
         )
-        .small();
-        let mut group = vec![
-            form::heading(theme, "MIC TEST"),
-            form::note(
-                theme,
-                "Having mic issues? Start a test and say something fun, and Yapfast plays your voice back to you, with your noise suppression and volumes. Wear headphones, or it echoes.",
-            ),
-            row![
-                button,
-                column![meter, caption, advice]
-                    .spacing(4)
-                    .width(Length::Fill)
-            ]
-            .spacing(16)
-            .width(Length::Fill)
-            .align_y(Alignment::Start)
-            .into(),
-        ];
-        if !testing && crate::call::voice_ready(&self.cx.state.voice) {
-            group.push(form::note(
-                theme,
-                "You'll be muted and deafened in your call while you test.",
-            ));
-        }
-        form::group(group)
+        .view(look)
     }
 }
 
@@ -1206,6 +1122,10 @@ fn notches(
 
 fn voice_message(event: Event) -> Message {
     crate::app::settings(SettingsEvent::Voice(event))
+}
+
+fn pref_message(pref: Pref) -> Message {
+    crate::app::settings(SettingsEvent::Pref(pref))
 }
 
 /// The gate meter's colours: green up to -18 dB, orange to -6 dB, red
@@ -1253,32 +1173,4 @@ fn gate_level(
     fill(0.0, shown.min(orange), inks.live);
     fill(orange, shown.min(red), inks.loud);
     fill(red, shown, inks.danger);
-}
-
-/// The servers an entrance sound can be chosen for: every server (none),
-/// then each Discord server by its own id.
-fn entrance_servers(state: &AppState) -> Vec<Option<String>> {
-    std::iter::once(None)
-        .chain(state.servers.iter().filter_map(|server| {
-            yapfast_core::discord::parse_server(&server.id).map(|guild| Some(guild.to_owned()))
-        }))
-        .collect()
-}
-
-/// The entrance sounds' pictures, while Choose's soundboard is open.
-pub fn entrance_pictures(app: &App) -> Vec<String> {
-    let open = app.win.settings.get().is_some_and(|settings| {
-        settings.open == Some(Drop::Start) && settings.section() == crate::settings::Section::Voice
-    });
-    if !open {
-        return Vec::new();
-    }
-    app.client
-        .state()
-        .sound_catalog
-        .iter()
-        .flat_map(|groups| groups.iter())
-        .flat_map(|group| &group.sounds)
-        .filter_map(|sound| sound.picture.clone())
-        .collect()
 }

@@ -1,71 +1,64 @@
 //! Language and the formats used to show dates and times.
 
-use iced::{Element, widget::radio};
+use iced::{Element, widget::container};
 
 use super::{Page, Pref, pref};
 use crate::{
     app::Message,
-    form,
-    settings::{Drop, Event},
+    controls, form,
+    settings::{Card, Drop, Event, Key},
 };
 
 const DATE_FORMATS: [&str; 3] = ["Day/Month/Year", "Month/Day/Year", "Year-Month-Day"];
+/// Auto, 12-hour and 24-hour, as `twelve_hour_clock` keeps them.
+const TIME_FORMATS: [Option<bool>; 3] = [None, Some(true), Some(false)];
 
 impl<'a> Page<'a> {
     pub(in crate::settings) fn language_time_page(self) -> Element<'a, Message> {
-        let theme = self.cx.look.theme;
+        let look = self.cx.look;
         let prefs = &self.cx.layout.prefs;
         let date = prefs
             .date_format
             .and_then(|index| usize::try_from(index).ok())
             .filter(|&index| index < DATE_FORMATS.len())
             .unwrap_or_else(|| usize::from(prefs.twelve_hour()));
-        let formats = [
-            ("Auto", None),
-            ("12-hour", Some(true)),
-            ("24-hour", Some(false)),
-        ];
-        let mut time = vec![form::heading(theme, "TIME FORMAT")];
-        time.extend(formats.map(|(label, format)| -> Element<'a, Message> {
-            radio(label, format, Some(prefs.twelve_hour_clock), |choice| {
-                pref(Pref::TimeFormat(choice))
-            })
-            .text_size(14)
-            .size(18)
-            .style(move |_, _| radio::Style {
-                background: iced::Color::TRANSPARENT.into(),
-                dot_color: theme.accent,
-                border_width: 1.0,
-                border_color: theme.faint,
-                text_color: Some(theme.text),
-            })
-            .into()
-        }));
-        time.push(form::note(theme, "Auto follows your system's time format."));
-        time.push(
-            form::switch(
-                "Show seconds",
-                prefs.clock_seconds,
-                Some(pref(Pref::Seconds(!prefs.clock_seconds))),
-            )
-            .description("Include seconds in message timestamps.")
-            .view(self.cx.look),
-        );
-        form::page([
-            form::title(theme, "Language & Time"),
-            form::group([
-                form::heading(theme, "LANGUAGE"),
-                self.dropdown(Drop::Language, &["English"], 0, |_| {
+        let time = TIME_FORMATS
+            .iter()
+            .position(|format| *format == prefs.twelve_hour_clock)
+            .unwrap_or(0);
+        let language = self.card(Card::Language).push(
+            self.row(Key::Language)
+                .end(self.end_dropdown(Drop::Language, &["English"], 0, |_| {
                     crate::app::settings(Event::Drop(Drop::Language))
-                }),
-            ]),
-            form::group(time),
-            form::group([
-                form::heading(theme, "DATE FORMAT"),
-                self.dropdown(Drop::DateFormat, &DATE_FORMATS, date, |index| {
-                    pref(Pref::DateFormat(index))
-                }),
-            ]),
-        ])
+                }))
+                .view(look),
+        );
+        let clock = self
+            .card(Card::DateTime)
+            .push(
+                self.row(Key::TimeFormat)
+                    .end(
+                        container(controls::choices_within(
+                            look.theme,
+                            &["Auto", "12-hour", "24-hour"],
+                            time,
+                            form::ROW_END,
+                            |index| pref(Pref::TimeFormat(TIME_FORMATS[index])),
+                        ))
+                        .width(form::ROW_END),
+                    )
+                    .view(look),
+            )
+            .push(self.flip(Key::ClockSeconds, prefs.clock_seconds, Pref::Seconds))
+            .push(
+                self.row(Key::DateFormat)
+                    .end(
+                        self.end_dropdown(Drop::DateFormat, &DATE_FORMATS, date, |index| {
+                            pref(Pref::DateFormat(index))
+                        }),
+                    )
+                    .view(look),
+            );
+        form::sections(language.view(look).into_iter().chain(clock.view(look)))
     }
 }

@@ -141,7 +141,7 @@ clipboard worker.
   Each start installs the desktop entry and keeps the link handler and
   autostart entry pointing at this executable, outside the preview.
 - See-through (`see_through.rs`, `see_through` in `layout.json`):
-  Appearance's slider lets 0 to 100% of the desktop show through the
+  Settings → Window's slider lets 0 to 100% of the desktop show through the
   window's grounds (the rail, lists, conversation, call stage, fields and
   row highlights; `Theme::see_through`), while text, outlines and what
   rises over the window (menus, popouts, cards, dialogs, tooltips) stay

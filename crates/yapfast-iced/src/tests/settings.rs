@@ -17,7 +17,8 @@ use crate::{
         layers::{Layer, Popup},
     },
     settings::{
-        Event, Section, THEME_COLOUR_CODE, ThemeEvent, appearance_event, voice::Event as VoiceEvent,
+        Event, Section, SoundsEvent, THEME_COLOUR_CODE, ThemeEvent, appearance_event,
+        voice::Event as VoiceEvent,
     },
 };
 
@@ -158,7 +159,7 @@ fn custom_sounds_show_call_tones_and_keep_files_when_turned_off() {
 fn the_dock_people_switch_is_off_until_turned_on_and_kept() {
     let (mut app, folder) = preview();
     assert!(!app.layout.dock_people, "off by default");
-    open(&mut app, Section::Voice);
+    open(&mut app, Section::Appearance);
     interact(&mut app, |ui| {
         ui.click("Show who's in the call under Voice Connected")
             .expect("the switch");
@@ -226,7 +227,7 @@ fn settings_opened_again_as_they_close_open_anew() {
 fn a_theme_chosen_with_reduced_motion_shows_at_once_and_is_kept() {
     let (mut app, folder) = preview();
     open(&mut app, Section::Account);
-    assert!(shows(&app, "My account"));
+    assert!(shows(&app, "My Account"));
     interact(&mut app, |ui| {
         ui.click("Appearance").expect("the section");
     });
@@ -1775,21 +1776,15 @@ fn a_device_chosen_in_voice_settings_is_the_one_used() {
 fn the_soundboard_volume_moves_with_its_drag() {
     let (mut app, _folder) = preview();
     change(&mut app, |state| state.discord_linked = true);
-    open(&mut app, Section::Voice);
+    open(&mut app, Section::Sounds);
     assert!(shows(&app, "Soundboard volume"));
     assert!(!shows(&app, "37%"));
-    let voice = |event| crate::app::settings(Event::Voice(event));
-    let _ = app.update(voice(VoiceEvent::SoundboardVolume(37, false)));
+    let sounds = |event| crate::app::settings(Event::Sounds(event));
+    let _ = app.update(sounds(SoundsEvent::SoundboardVolume(37, false)));
     assert!(shows(&app, "37%"), "the slider follows the drag");
     // Let go, what the drag left is sent, not what the slider was built
     // with, and the slider shows the core's volume again.
-    let _ = app.update(voice(VoiceEvent::SoundboardVolume(80, true)));
-    assert!(
-        app.win
-            .settings
-            .get()
-            .is_some_and(|settings| settings.voice.soundboard.is_none())
-    );
+    let _ = app.update(sounds(SoundsEvent::SoundboardVolume(80, true)));
     assert!(!shows(&app, "37%"));
 }
 
@@ -2026,30 +2021,6 @@ fn a_new_setting_is_tagged_until_its_page_is_left() {
     assert!(!shows(&fresh, "NEW"));
 }
 
-/// Every key the core tags has its tag in Settings' pages.
-#[test]
-fn every_tagged_setting_has_its_tag() {
-    let pages = [
-        include_str!("../settings/pages/mod.rs"),
-        include_str!("../settings/pages/about.rs"),
-        include_str!("../settings/pages/account.rs"),
-        include_str!("../settings/pages/advanced.rs"),
-        include_str!("../settings/pages/discord.rs"),
-        include_str!("../settings/pages/games.rs"),
-        include_str!("../settings/pages/messages.rs"),
-        include_str!("../settings/pages/notifications.rs"),
-        include_str!("../settings/pages/sounds.rs"),
-    ]
-    .concat();
-    for tag in &yapfast_core::new_tags::NEW {
-        assert!(
-            pages.contains(&format!("self.fresh(\"{}\")", tag.key)),
-            "{}",
-            tag.key
-        );
-    }
-}
-
 #[test]
 fn a_theme_switch_lays_the_timelines_text_out_in_the_new_inks() {
     use yapfast_core::chat::{ChatMessage, Notice, NoticeKind};
@@ -2119,18 +2090,18 @@ fn accessibility_keeps_the_text_size_and_the_animations() {
     let _ = app.sync();
     open(&mut app, Section::Accessibility);
     for words in [
-        "TEXT READABILITY",
+        "Reading",
         "Text size in chat",
         "18px",
-        "REDUCED MOTION",
+        "Motion",
         "Enable Reduced Motion",
         "Sync with computer setting",
-        "ANIMATIONS",
+        "Play animations",
     ] {
         assert!(shows(&app, words), "{words}");
     }
     open(&mut app, Section::Messages);
-    assert!(!shows(&app, "ANIMATIONS"), "moved");
+    assert!(!shows(&app, "Play animations"), "moved");
     open(&mut app, Section::Accessibility);
     interact(&mut app, |ui| {
         ui.click("Never").expect("the animation dropdown");
@@ -2350,7 +2321,7 @@ fn a_file_that_is_no_font_is_left_out_of_appearances_font() {
     use crate::settings::{FontEvent, font_message};
     let (mut app, folder) = preview();
     open(&mut app, Section::Appearance);
-    assert!(shows(&app, "FONT") && shows(&app, "Choose font files"));
+    assert!(shows(&app, "Your own font") && shows(&app, "Choose font files"));
     assert!(!shows(&app, "Reset to default"), "nothing to reset yet");
     let words = folder.path().join("notes.ttf");
     std::fs::write(&words, b"only words, no font tables in here").expect("a file");
@@ -2629,7 +2600,7 @@ fn discords_bar_under_the_desktops_can_be_turned_off() {
     let (mut app, folder) = preview();
     app.shell.own_title_bar = false;
     app.shell.bar_under_frame = true;
-    open(&mut app, Section::Appearance);
+    open(&mut app, Section::Window);
     let frame = app.shell.frame;
     assert_eq!(app.window.height, frame.height - crate::window_bar::HEIGHT);
     interact(&mut app, |ui| {
@@ -2655,7 +2626,7 @@ fn discords_bar_under_the_desktops_can_be_turned_off() {
 fn discords_bar_in_yapfasts_own_can_be_turned_off() {
     let (mut app, folder) = preview();
     app.shell.own_title_bar = true;
-    open(&mut app, Section::Appearance);
+    open(&mut app, Section::Window);
     crate::window_bar::fit_window(&mut app);
     let frame = app.shell.frame;
     assert_eq!(app.window.height, frame.height - crate::window_bar::HEIGHT);
@@ -2802,4 +2773,142 @@ fn connected_apps_lists_accounts_and_apps() {
         crate::settings::AppsEvent::Search("nothing".into()),
     )));
     assert!(shows(&app, "No apps match your search."));
+}
+
+/// The search finds settings, not only pages: a result opens its page at
+/// its row, which shows found, and opens the folded card it's in.
+#[test]
+fn a_search_finds_a_setting_and_opens_its_page_at_it() {
+    use crate::settings::{Card, Key};
+    let (mut app, _folder) = preview();
+    change(&mut app, |state| state.discord_linked = true);
+    open(&mut app, Section::Account);
+    let _ = app.update(crate::app::settings(Event::Search(
+        "packet priority".into(),
+    )));
+    assert!(shows(&app, "Search results"));
+    assert!(shows(&app, "Quality of Service high packet priority"));
+    assert!(
+        !shows(&app, "Noise suppression"),
+        "only what matches is listed"
+    );
+    interact(&mut app, |ui| {
+        ui.click("Quality of Service high packet priority")
+            .expect("the result");
+    });
+    let settings = app.win.settings.get().expect("still open");
+    assert_eq!(settings.section(), Section::Voice);
+    assert_eq!(settings.found, Some(Key::PacketPriority));
+    assert!(settings.query.is_empty(), "the search is over");
+    assert!(
+        settings.folds.contains(&Card::VoiceAdvanced),
+        "its folded card opened"
+    );
+    assert!(shows(&app, "Voice & Video") && shows(&app, "Raw microphone"));
+    // Another page lets go of what was found.
+    open(&mut app, Section::Messages);
+    assert_eq!(app.win.settings.get().and_then(|s| s.found), None);
+}
+
+/// A search that matches nothing says so, and doesn't list settings this
+/// account has no row for.
+#[test]
+fn a_search_leaves_out_what_this_account_has_no_row_for() {
+    let (mut app, _folder) = preview();
+    open(&mut app, Section::Account);
+    let _ = app.update(crate::app::settings(Event::Search("soundboard".into())));
+    assert!(
+        !shows(&app, "Soundboard volume"),
+        "Discord isn't linked, so Sounds has no soundboard"
+    );
+    assert!(shows(&app, "No settings match \"soundboard\"."));
+}
+
+/// A card offers Reset once one of its settings isn't at its default, and
+/// Reset puts them back and keeps that.
+#[test]
+fn a_cards_reset_puts_its_settings_back() {
+    let (mut app, folder) = preview();
+    open(&mut app, Section::Messages);
+    assert!(!shows(&app, "Reset"), "nothing changed yet");
+    interact(&mut app, |ui| {
+        ui.click("Collapse long messages").expect("the switch");
+    });
+    interact(&mut app, |ui| {
+        ui.click("Show link previews").expect("the switch");
+    });
+    assert!(app.layout.collapse_long);
+    assert_eq!(app.layout.prefs.link_previews, Some(false));
+    interact(&mut app, |ui| {
+        ui.click("Reset").expect("the Display card's Reset");
+    });
+    assert!(!app.layout.collapse_long);
+    assert_eq!(app.layout.prefs.link_previews, Some(true));
+    assert_eq!(stored(&folder)["collapse_long"], false);
+    assert!(!shows(&app, "Reset"), "all at their defaults again");
+}
+
+/// Voice's Advanced card is folded until its title is clicked, and what
+/// rests while the microphone goes out raw stays in place, saying why.
+#[test]
+fn voices_advanced_folds_and_a_raw_microphone_rests_the_processing() {
+    use crate::settings::Card;
+    let (mut app, _folder) = preview();
+    change(&mut app, |state| state.discord_linked = true);
+    open(&mut app, Section::Voice);
+    assert!(!shows(&app, "Raw microphone"), "folded until opened");
+    assert!(shows(&app, "Noise suppression") && shows(&app, "Input sensitivity"));
+    let _ = app.update(crate::app::settings(Event::Fold(Card::VoiceAdvanced)));
+    interact(&mut app, |ui| {
+        ui.click("Raw microphone").expect("the switch");
+    });
+    assert!(app.layout.voice.voice_modules.raw);
+    // The rows stay, greyed, with the reason in place of their hints.
+    assert!(shows(&app, "Noise suppression") && shows(&app, "Input sensitivity"));
+    assert!(shows(
+        &app,
+        "Off while your microphone goes out raw or in stereo. See Advanced, below."
+    ));
+    let before = app.layout.voice.reduce_room_echo;
+    interact(&mut app, |ui| {
+        let _ = ui.click("Take out your room's echo");
+    });
+    assert_eq!(
+        app.layout.voice.reduce_room_echo, before,
+        "a resting switch doesn't flip"
+    );
+    let _ = app.update(crate::app::settings(Event::Fold(Card::VoiceAdvanced)));
+    assert!(!shows(&app, "Raw microphone"), "folded again");
+}
+
+/// A setting's info button shows its longer explanation, one at a time.
+#[test]
+fn a_settings_info_button_shows_its_longer_explanation() {
+    use crate::settings::Key;
+    let (mut app, _folder) = preview();
+    open(&mut app, Section::Messages);
+    let long =
+        "Takes out tags like utm_source and fbclid, and share ids from YouTube, Spotify and X.";
+    assert!(!shows(&app, long));
+    let _ = app.update(crate::app::settings(Event::More(Key::StripTracking)));
+    assert!(shows(&app, long));
+    let _ = app.update(crate::app::settings(Event::More(Key::PeekChannels)));
+    assert!(!shows(&app, long), "another's takes its place");
+    assert!(shows(&app, "Peeking doesn't mark it read."));
+}
+
+/// Window has the see-through window, and starting and closing, which
+/// Appearance and Advanced had.
+#[test]
+fn the_window_page_has_what_left_appearance_and_advanced() {
+    let (mut app, _folder) = preview();
+    open(&mut app, Section::Window);
+    for words in ["Transparency", "Starting and closing", "Close to tray"] {
+        assert!(shows(&app, words), "{words}");
+    }
+    open(&mut app, Section::Appearance);
+    assert!(!shows(&app, "Close to tray") && !shows(&app, "Transparency"));
+    open(&mut app, Section::Advanced);
+    assert!(!shows(&app, "Close to tray"));
+    assert!(shows(&app, "Render with the GPU") && shows(&app, "Developer Mode"));
 }

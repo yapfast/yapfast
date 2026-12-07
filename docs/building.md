@@ -496,7 +496,7 @@ Typed text never enters the log. Future errors must use fixed event
 names and safe classifications rather than raw protocol responses or SDK Debug
 output.
 
-**Settings → Advanced → Diagnostics** shows the last 32 KiB of `yapfast.log`
+**Settings → Advanced → Log** shows the last 32 KiB of `yapfast.log`
 and refreshes it while Advanced is open. Log entries are colored by level.
 **Copy** copies the displayed text. **Clear** empties `yapfast.log`.
 Choose **Info**, **Error**, or **None**. Every build, stable included,

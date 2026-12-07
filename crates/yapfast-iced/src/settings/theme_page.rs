@@ -68,7 +68,6 @@ impl<'a> Page<'a> {
                 .map(marketplace_message),
         };
         let mut parts = vec![
-            form::title(theme, "Themes"),
             form::note(
                 theme,
                 "Themes restyle Yapfast: its colours, fonts, shapes, art and sounds. A theme is data, never code, and you see what one changes before it's installed.",
@@ -934,12 +933,14 @@ impl<'a> Page<'a> {
             form::rule(theme),
             form::group([
                 form::heading(theme, "PERFORMANCE"),
-                self.right_dropdown(
+                form::beside(
                     form::note(theme, said),
-                    Drop::Performance,
-                    &Performance::ALL.map(Performance::name),
-                    performance,
-                    |index| theme_message(Event::Performance(index as i32)),
+                    self.end_dropdown(
+                        Drop::Performance,
+                        &Performance::ALL.map(Performance::name),
+                        performance,
+                        |index| theme_message(Event::Performance(index as i32)),
+                    ),
                 ),
             ]),
             column![

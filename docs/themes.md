@@ -546,7 +546,7 @@ fetched.
 
 ## Fonts
 
-Settings → Appearance has a FONT section for drawing all of Yapfast in the
+Settings → Appearance has a Font card for drawing all of Yapfast in the
 person's own font. Choose font files opens the system's file dialog, which
 takes several files at once; the list shows each file by name with the faces
 it gave ("Regular, Bold Italic") and a Remove button. Choosing again adds to

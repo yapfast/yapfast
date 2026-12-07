@@ -222,7 +222,7 @@ impl<'a> Page<'a> {
             .spacing(16)
             .align_y(Alignment::Center),
         );
-        let mut parts = vec![form::title(theme, "My account"), card];
+        let mut parts = vec![card];
         if linked && !state.preview {
             let current = state.account_username.as_deref().unwrap_or("Not set");
             parts.push(form::card(

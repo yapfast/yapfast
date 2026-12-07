@@ -202,7 +202,7 @@ trials 1080p30 at 3.5 or 5 Mbit/s for them. The worker converts captured
 frames to I420 with libyuv, scales them with libyuv's filtering scaler, and
 encodes those; the preview is the same picture scaled down to the size the
 window draws it, at most 720p and 30 fps, or up to the stream's size and frame
-rate with "Enhanced live preview quality" in Settings, Advanced. The window
+rate with "Enhanced live preview quality" in Settings, Voice & Video. The window
 takes preview frames only while the preview is on screen, and once one has
 waited untaken for a quarter of a second the worker makes no more until it's
 taken, so a share hidden behind a game costs no preview. The window also
@@ -480,7 +480,7 @@ buffer starved keyframes. Capped CRF ran past Discord's cap.
 
 ## Encoding on the GPU
 
-With "Encode streams with the GPU" in Settings, Advanced, on unless turned off,
+With "Encode streams with the GPU" in Settings, Voice & Video, on unless turned off,
 a stream's H264 goes to the graphics card's encoder where it has one:
 `native/hwenc.c` opens FFmpeg's NVENC encoder, then on Windows its AMF one
 (AMD) and on Linux its VA-API one (AMD and Intel), and x264 when none opens.

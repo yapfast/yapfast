@@ -565,17 +565,17 @@ and a tiling compositor such as Hyprland, sway or niri, or any desktop not
 listed, keeps whatever the desktop draws, which may be nothing. There, and
 under any desktop's title bar, Discord's bar stays without the window's
 buttons, as Discord's client always shows it: where you are, back and
-forward, Inbox and Help; it neither moves nor resizes the window. Appearance's
+forward, Inbox and Help; it neither moves nor resizes the window. Settings → Window's
 "Show Discord's bar under it", shown while the system title bar is used and
 on by default, takes it away for the desktop's bar alone (`discord_bar` in
 `layout.json`), as GNOME's own bar over it makes two; with Yapfast's own bar
 the same setting reads "Show Discord's bar in it" and leaves a 22px bar with
 the window's buttons alone. Either way the Inbox and Help move to the
 channel's header, the inbox opening under it. "Use the
-system title bar" in Appearance overrides it either way
+system title bar" on the same page overrides it either way
 (`system_title_bar` in `layout.json`) and applies at once. Each window is
 made with the desktop's frame or without it, so the window is made again
-when the setting changes, with Settings still open on Appearance: where the
+when the setting changes, with Settings still open on Window: where the
 desktop draws no frame, as on GNOME and
 Weston, winit draws one, and adding it to a maximized window or taking it
 off makes the window larger or smaller than maximized, for which Weston ends
