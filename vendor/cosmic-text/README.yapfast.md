@@ -40,3 +40,7 @@ Changes, marked `Yapfast port` in the source:
    the default font's and the script's. Stock, the first font with the
    character won, so DM Sans drew ©️, ↔️ and 1️⃣ as text
    (`crates/yapfast-iced-kit/src/fonts.rs`).
+6. `Cargo.toml`, `src/shape.rs`: HarfRust 0.12 and Skrifa 0.44 in place of
+   0.3 and 0.37, so they share read-fonts with Swash; `shape_fallback` passes
+   the cached plan and the features to `Shaper::shape` through
+   `ShapeOptions`, which replaced `shape_with_plan`.

@@ -142,6 +142,7 @@ fn live_events_echoes_and_failed_sends() {
             options: Default::default(),
             files: vec![],
             failed: false,
+            upload_percent: 0,
         });
     }
     assert!(!open.cancel("n:100"), "still sending");
@@ -1536,10 +1537,20 @@ async fn a_file_marked_as_a_spoiler_arrives_as_one() {
         &done,
         &mut finished,
         &mut received,
-        spoiler(Delivery::Sending),
+        spoiler(Delivery::Uploading(0)),
     )
     .await;
     assert!(sending.spoiler);
+    let uploaded = until(
+        &discord,
+        &mut channels,
+        &done,
+        &mut finished,
+        &mut received,
+        spoiler(Delivery::Uploading(100)),
+    )
+    .await;
+    assert!(uploaded.spoiler);
     let sent = until(
         &discord,
         &mut channels,

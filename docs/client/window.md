@@ -87,6 +87,11 @@ instance, starting at sign-in, Discord's links, the clipboard's pictures,
 updates, the window's icon and, on Wayland, files dragged over it. They
 tell the window what they hear through a `Tell`, from threads of their
 own, which a stream hands to the event loop as messages; nothing polls.
+On Wayland, a seat has one data device for both Iced's text clipboard
+and files dragged over the window. It belongs to Iced's clipboard
+connection, so closing the window to the tray releases the device and
+reopening makes a new one. File lists are read without blocking the
+clipboard worker.
 
 - The tray (`shell.rs`): its icon, with the unread dot for a mention or an
   unread DM, and Disconnect in its menu during a call; Open Yapfast, and a
@@ -112,8 +117,8 @@ own, which a stream hands to the event loop as messages; nothing polls.
   the conversation in front; while Yapfast isn't in front a notification
   shows, as the settings allow, and on Windows the taskbar flashes with
   it ("Flash the taskbar", on by default), as Discord's client flashes
-  only on Windows and only with a notification. Linux asks the desktop
-  for nothing: on Wayland winit's `request_user_attention` is an
+  only on Windows and only with a notification. Linux skips the attention
+  request: on Wayland winit's `request_user_attention` is an
   xdg-activation `activate`, which a compositor set to honour them
   (Hyprland's `misc:focus_on_activate`, sway's focus) answers by focusing
   the window and switching to its workspace. A click on the
@@ -124,6 +129,10 @@ own, which a stream hands to the event loop as messages; nothing polls.
   unmuted DM with no message count contributes one. While the count is
   visible, the taskbar uses Yapfast's badged logo. The chosen app icon stays
   in the title bar and returns to the taskbar when the count clears.
+  On Linux, Yapfast sends the same unread total through the session bus
+  using Unity LauncherEntry. KDE Plasma, Ubuntu Dock and other compatible
+  panels draw the count on Yapfast's launcher and hide it when it reaches
+  zero. The count stays up to date while Yapfast is in the tray.
 - A later start of Yapfast on the same data folder hands over to the
   running one and ends: the window comes forward with that start's token,
   and a Discord link it brought (a `LINK` on its command line, or a

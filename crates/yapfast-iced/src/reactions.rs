@@ -8,7 +8,10 @@ use iced::{
     Alignment, Element, Length, Padding, Task,
     widget::{Space, button, column, container, mouse_area, row, text},
 };
-use yapfast_core::application::{Action, AppState};
+use yapfast_core::{
+    application::{Action, AppState},
+    emoji::shortcode,
+};
 
 use crate::{
     app::Message,
@@ -16,7 +19,6 @@ use crate::{
     ctx::{Ctx, Cx, Focus, Request},
     dialog::dialog,
     fonts::{BOLD, MEDIUM},
-    message::emoji_shortcode,
     pictures::Icon,
     style::scrollbar,
     sync::Scroll,
@@ -353,7 +355,7 @@ impl<'a> View<'a> {
         match yapfast_core::emoji::unicode_glyph(key).and_then(|key| self.cx.emoji_picture(key, 20))
         {
             Some(picture) => Pic::square(picture, 20.0).into(),
-            None => text(emoji_shortcode(key)).size(12).into(),
+            None => text(shortcode(key)).size(12).into(),
         }
     }
 }

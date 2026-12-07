@@ -1,44 +1,37 @@
 name: Bug report
-description: Report a reproducible problem in Yapfast.
+description: Tell us what's broken in Yapfast.
 title: "[Bug]: "
-labels: ["bug", "triage"]
+labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Search existing issues before reporting a bug.
-        > **NEVER** share your Discord authentication token, email, passwords, or personal message content in issues.
-        > Please double-check what you’re about to send.
+        Thanks for helping make Yapfast better!
+
+        > [!TIP]
+        > Pick **Support** for help getting set up or using Yapfast, or **Performance** if it feels slow.
+
+        > [!CAUTION]
+        > Keep tokens, passwords, and private messages out of public issues and attachments. Use [Security Advisories](https://github.com/yapfast/yapfast/security/advisories) to report a possible vulnerability privately.
   - type: input
     id: version
     attributes:
       label: Yapfast version
-      description: Copy the version from About or `yapfast --version`. For a local build, include the commit.
+      description: Copy it from **Settings → About → Copy version** or run `yapfast --version`. If you built Yapfast yourself, add the commit.
     validations:
       required: true
   - type: textarea
     id: system
     attributes:
       label: System and installation
-      description: OS and version, installation method (AppImage, Windows ZIP, installer, source), and Linux display session (Wayland or X11), if applicable.
-    validations:
-      required: true
-  - type: dropdown
-    id: network
-    attributes:
-      label: Affected network
-      options:
-        - Discord
-        - Matrix
-        - Both
-        - Not network-specific
+      description: Share your OS and version, CPU type (x64 or ARM64), and how you got Yapfast (installer, ZIP, AppImage, Arch package, Nix, or source). On Linux, mention Wayland or X11 if you know.
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
       label: Steps to reproduce
-      description: Give the steps starting from opening Yapfast, and say how often the problem occurs.
+      description: Walk us through it from opening Yapfast. Does it happen every time?
       placeholder: |
         1. Open ...
         2. Select ...
@@ -55,16 +48,27 @@ body:
     id: actual
     attributes:
       label: Actual behavior
-      description: Include screenshots or a short recording for visual problems.
+      description: A screenshot or short clip helps if you can see the bug on screen.
     validations:
       required: true
   - type: textarea
     id: media
     attributes:
       label: Graphics, voice and streaming details
-      description: If relevant, include GPU and driver, renderer, audio devices, and the voice or streaming settings used.
+      description: If it helps, share your GPU and driver, renderer, audio devices, or call and stream settings.
   - type: textarea
     id: logs
     attributes:
-      label: Logs and additional context
-      description: Paste relevant sanitized logs, error messages, or details about when this last worked.
+      label: Logs or anything else
+      description: Paste any error messages or relevant logs with private info removed. If it worked before, tell us which version.
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Checklist
+      options:
+        - label: I have searched existing issues to verify this has not been reported before.
+          required: true
+        - label: I have verified that no private Discord tokens, credentials, or sensitive personal data are included.
+          required: true
+        - label: I am using the latest release or main branch commit.
+          required: false

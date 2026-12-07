@@ -109,12 +109,6 @@ pub fn time_on(seconds: u64, twelve_hour: bool) -> String {
     time_in(&Local, seconds, twelve_hour, false)
 }
 
-/// The same with its seconds, such as `21:41:05` or `9:41:05 PM`, when
-/// `with_seconds`.
-pub fn time_with(seconds: u64, twelve_hour: bool, with_seconds: bool) -> String {
-    time_in(&Local, seconds, twelve_hour, with_seconds)
-}
-
 /// The calendar date of a Unix time, such as `3 October 2026`; empty when unknown.
 pub fn day(seconds: u64) -> String {
     if seconds == 0 {

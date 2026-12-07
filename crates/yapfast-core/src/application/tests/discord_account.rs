@@ -603,6 +603,7 @@ fn shares_the_game_as_the_account_settings_say() {
 #[test]
 #[cfg(feature = "discord")]
 fn sets_the_status_and_holds_notifications_while_busy() {
+    use crate::chat::AccountPresence;
     use yapfast_discord::service::{Snapshot, Status};
     let mut app = Application::default();
     let snapshot = |presence: &str| Snapshot {
@@ -613,16 +614,23 @@ fn sets_the_status_and_holds_notifications_while_busy() {
     };
     app.apply(discord_event(snapshot("online")));
     assert!(
-        app.dispatch(Action::SetStatus("online".into())).is_empty(),
+        app.dispatch(Action::SetStatus(AccountPresence::Online))
+            .is_empty(),
         "it's already online"
     );
     assert!(matches!(
-        app.dispatch(Action::SetStatus("dnd".into())).as_slice(),
-        [Effect::Backend(Command::Discord(DiscordCommand::SetStatus(status)))] if status == "dnd"
+        app.dispatch(Action::SetStatus(AccountPresence::DoNotDisturb))
+            .as_slice(),
+        [Effect::Backend(Command::Discord(
+            DiscordCommand::SetStatus(AccountPresence::DoNotDisturb)
+        ))]
     ));
     app.apply(Event::StatusSet(Ok(())));
     app.apply(discord_event(snapshot("dnd")));
-    assert_eq!(app.state.discord_presence.as_deref(), Some("dnd"));
+    assert_eq!(
+        app.state.discord_presence,
+        Some(AccountPresence::DoNotDisturb)
+    );
     let notify = |app: &mut Application| {
         app.apply(Event::Notify(chat::Notification {
             room: "dm".into(),

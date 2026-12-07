@@ -53,7 +53,7 @@ impl Session {
             check.choose_storage()
         })
         .await??;
-        println!("{}", storage.notice());
+        tracing::info!("{}", storage.notice());
         let id = Uuid::new_v4();
         let passphrase = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
         let check = store.clone();
@@ -118,7 +118,7 @@ impl Session {
         let (id, storage, saved) = tokio::task::spawn_blocking(move || check.load())
             .await??
             .context("no saved session in this directory; sign in first")?;
-        println!("{}", storage.notice());
+        tracing::info!("{}", storage.notice());
         if let Some(expected) = expected_homeserver
             && saved.homeserver.trim_end_matches('/') != expected
         {

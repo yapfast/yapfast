@@ -546,7 +546,12 @@ mod linux {
             }
             Err(error) => return Err(error),
         };
-        let folder = target.parent().expect("the list is in a folder");
+        let folder = target.parent().ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "MIME applications list has no parent",
+            )
+        })?;
         std::fs::create_dir_all(folder)?;
         let mut file = tempfile::NamedTempFile::new_in(folder)?;
         file.write_all(text.as_bytes())?;

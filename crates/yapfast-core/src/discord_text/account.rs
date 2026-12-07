@@ -604,7 +604,7 @@ pub(super) fn command(
         match discord {
             Ok(discord) => {
                 let events = events.clone();
-                let change = discord.set_status(&status);
+                let change = discord.set_status(status.as_wire());
                 tokio::spawn(async move {
                     let result = change.await.map_err(|error| {
                         tracing::warn!(error = format!("{error:#}"), "could not set the status");
@@ -1103,6 +1103,103 @@ pub(super) fn command(
                 }
             });
             let _ = events.send(Event::GroupChanged(result));
+        });
+        return None;
+    }
+    if let Command::Discord(DiscordCommand::DiscoverServers {
+        category,
+        query,
+        offset,
+    }) = command
+    {
+        let discord = match discord {
+            Ok(discord) => discord.clone(),
+            Err(why) => {
+                let _ = events.send(Event::DiscoverLoaded {
+                    category,
+                    query,
+                    offset,
+                    result: Err(why.into()),
+                });
+                return None;
+            }
+        };
+        let events = events.clone();
+        tokio::spawn(async move {
+            let result = discord
+                .discover_servers(category, &query, 24, offset)
+                .await
+                .map(|page| crate::chat::DiscoveryPage {
+                    total: page.total,
+                    guilds: page
+                        .guilds
+                        .into_iter()
+                        .map(|guild| crate::chat::DiscoverableServer {
+                            id: guild.id,
+                            name: guild.name,
+                            description: guild.description,
+                            icon: guild.icon,
+                            splash: guild.splash,
+                            members: guild.members,
+                            online: guild.online,
+                            vanity_url: guild.vanity_url,
+                            verified: guild.verified,
+                            partnered: guild.partnered,
+                        })
+                        .collect(),
+                })
+                .map_err(|error| {
+                    tracing::warn!(
+                        error = format!("{error:#}"),
+                        "could not load server discovery"
+                    );
+                    format!("Could not load discoverable servers: {error}")
+                });
+            let _ = events.send(Event::DiscoverLoaded {
+                category,
+                query,
+                offset,
+                result,
+            });
+        });
+        return None;
+    }
+    if let Command::Discord(DiscordCommand::ReadServerCreateIcon(path)) = command {
+        let events = events.clone();
+        tokio::spawn(async move {
+            let result = tokio::task::spawn_blocking(move || {
+                super::own_profile::read_shaped(&path, (512, 512), (128, 128), "a server icon")
+            })
+            .await
+            .map_err(|_| "Could not read the server icon.".to_owned())
+            .and_then(|res| res);
+            let _ = events.send(Event::ServerCreateIconRead(result));
+        });
+        return None;
+    }
+    if let Command::Discord(DiscordCommand::CreateServer { name, icon }) = command {
+        let discord = match discord {
+            Ok(discord) => discord.clone(),
+            Err(why) => {
+                let _ = events.send(Event::ServerCreated(Err(why.into())));
+                return None;
+            }
+        };
+        let events = events.clone();
+        tokio::spawn(async move {
+            let encoded = icon.and_then(|picked| {
+                super::own_profile::picture(&Some(picked))
+                    .as_str()
+                    .map(str::to_owned)
+            });
+            let result = discord
+                .create_server(&name, encoded.as_deref())
+                .await
+                .map_err(|error| {
+                    tracing::warn!(error = format!("{error:#}"), "could not create server");
+                    format!("Could not create the server: {error}")
+                });
+            let _ = events.send(Event::ServerCreated(result));
         });
         return None;
     }

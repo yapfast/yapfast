@@ -52,14 +52,9 @@ files fails that run. Apply Rust formatting with `cargo fmt --all` in the dev sh
 
 ## CI
 
-The repository-wide formatting baseline is handled separately, so
-`prek run --all-files` may modify unrelated files or report existing violations.
-Prefer focused checks while working.
-
-The formatting job (prek, including rustfmt) and dependency job (cargo-audit and
-cargo-machete) in [CI](../.github/workflows/ci.yml) are temporarily commented out
-until the dependency-update and formatting-baseline PRs are merged. Active CI
-runs strict Clippy and workspace tests on Linux in parallel.
+[CI](../.github/workflows/ci.yml) runs prek on every file, including rustfmt,
+the dependency checks (cargo-audit and cargo-machete), strict Clippy and the
+workspace tests on Linux in parallel. Prefer focused checks while working.
 Run both dependency checks locally for dependency changes as described in
 [Contributing](../CONTRIBUTING.md#dependency-changes).
 Local `scripts/check --fast` also checks Rust formatting and documentation links,
