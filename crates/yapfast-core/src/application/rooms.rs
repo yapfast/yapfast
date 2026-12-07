@@ -35,6 +35,9 @@ pub enum MenuChoice {
     CloseDm,
     /// Leave a Discord group DM, asking first.
     LeaveGroup,
+    /// Rename a Discord group DM or change its icon, in Discord's Edit
+    /// Group dialog.
+    EditGroup,
     /// Send someone an invite to one of this account's Discord servers, in
     /// a submenu of them; see `places.rs`.
     InviteToServer,
@@ -332,6 +335,16 @@ impl AppState {
                 choices.push(MenuChoice::CloseDm);
             }
             choices.extend(self.relationship_choices(person));
+        }
+        // Before muting, as in Discord's group menu; Discord edits a group
+        // only while connected.
+        if discord
+            && room.person.is_none()
+            && !room.request
+            && room.capabilities.group_dms
+            && self.discord_online
+        {
+            choices.push(MenuChoice::EditGroup);
         }
         if discord && !room.request {
             choices.push(if room.muted {
@@ -1069,6 +1082,7 @@ impl Application {
             self.state.search = None;
         }
         self.state.add_people = None;
+        self.state.group_edit = None;
         let mut effects = self.close_threads();
         effects.extend(self.drop_voice_recording());
         self.state.topic = None;

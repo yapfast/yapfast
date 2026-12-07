@@ -317,6 +317,7 @@ pub fn choose_place(app: &mut App, place: String, choice: MenuChoice) -> Task<Me
         },
         MenuChoice::CloseDm => Action::CloseDm(place),
         MenuChoice::LeaveGroup => Action::AskLeaveGroup(place),
+        MenuChoice::EditGroup => Action::OpenGroupEdit(place),
         MenuChoice::EditServerProfile => Action::EditServerProfile(place),
         MenuChoice::ServerPrivacy => Action::OpenServerPrivacy(place),
         MenuChoice::ServerSettings => Action::OpenServerSettings(place),
@@ -915,7 +916,8 @@ pub fn group_of(choice: MenuChoice) -> u8 {
         | MenuChoice::CreateChannel
         | MenuChoice::CreateCategory
         | MenuChoice::EditChannel
-        | MenuChoice::DuplicateChannel => 6,
+        | MenuChoice::DuplicateChannel
+        | MenuChoice::EditGroup => 6,
         MenuChoice::DeleteChannel | MenuChoice::LeaveServer | MenuChoice::LeaveGroup => 7,
         // A group of its own, as in Discord's menus.
         MenuChoice::AddFavorite | MenuChoice::RemoveFavorite => 11,
@@ -961,7 +963,7 @@ pub fn icon(choice: MenuChoice) -> Icon {
         C::CopyLink => Icon::Copy,
         C::CopyId => Icon::Id,
         C::Mention => Icon::AtSign,
-        C::ServerNickname | C::EditChannel | C::EditServerProfile => Icon::Pencil,
+        C::ServerNickname | C::EditChannel | C::EditServerProfile | C::EditGroup => Icon::Pencil,
         C::Roles | C::ServerPrivacy => Icon::Shield,
         C::Timeout | C::RemoveTimeout => Icon::Clock,
         C::Kick | C::RemoveFromGroup => Icon::UserX,
@@ -999,6 +1001,7 @@ pub fn label(choice: MenuChoice) -> &'static str {
         MenuChoice::EditNickname => "Change friend nickname",
         MenuChoice::CloseDm => "Close DM",
         MenuChoice::LeaveGroup => "Leave group",
+        MenuChoice::EditGroup => "Edit group",
         MenuChoice::InviteToServer => "Invite to server",
         MenuChoice::Apps => "Apps",
         MenuChoice::Unfriend => "Remove friend",

@@ -13,6 +13,7 @@ use crate::app::{App, Message, Messages};
 pub const AUTHOR_LINK: &str = "yapfast:author/";
 pub const JUMP_LINK: &str = "yapfast:jump/";
 pub const PINS_LINK: &str = "yapfast:pins";
+pub const EDIT_GROUP_LINK: &str = "yapfast:edit-group";
 
 /// A link in the timeline's text was clicked: a spoiler shows, a
 /// mention or author opens their card, a jump goes to its message, a
@@ -47,6 +48,13 @@ pub fn follow_link(app: &mut App, link: &str, at: iced::Point) -> Task<Message> 
     }
     if link == PINS_LINK {
         app.client.dispatch(Action::ShowPins(true));
+        return app.sync();
+    }
+    // A group's name or icon notice opens Edit Group for the group.
+    if link == EDIT_GROUP_LINK {
+        if let Some(room) = app.client.state().selected.clone() {
+            app.client.dispatch(Action::OpenGroupEdit(room));
+        }
         return app.sync();
     }
     let user = link

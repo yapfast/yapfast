@@ -2113,6 +2113,7 @@ impl Tracker {
         Conversation {
             id: private.id.clone(),
             name: title,
+            named: private.group && private.name.is_some(),
             avatar,
             group_avatars,
             decoration: (!private.group)

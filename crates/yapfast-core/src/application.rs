@@ -397,6 +397,39 @@ pub struct AddPeople {
     pub error: Option<String>,
 }
 
+/// Discord's Edit Group dialog for a group DM's name and icon.
+#[derive(Clone, Debug, Default)]
+pub struct GroupEdit {
+    pub room: String,
+    /// The name field: the group's own name to start with, or empty for a
+    /// group without one.
+    pub name: String,
+    pub initial_name: String,
+    /// What the empty field suggests: the members' names such a group goes
+    /// by.
+    pub placeholder: String,
+    /// Pending icon change: `None` keeps current, `Some(None)` removes it,
+    /// `Some(Some(picture))` previews and uploads the chosen image.
+    pub icon: Option<Option<chat::PickedPicture>>,
+    pub reading_icon: bool,
+    pub has_icon: bool,
+    pub saving: bool,
+    pub error: Option<String>,
+    /// Closing with changes unsaved asks first, as Discord's "Discard
+    /// unsaved changes?" does.
+    pub discarding: bool,
+}
+
+impl GroupEdit {
+    /// Whether Save would change anything: the name, trimmed, or the icon.
+    pub fn changed(&self) -> bool {
+        self.name.trim() != self.initial_name.trim() || self.icon.is_some()
+    }
+}
+
+/// Maximum length of a Discord group DM name, in characters.
+pub const GROUP_NAME_LIMIT: usize = 100;
+
 /// The most people in a Discord group DM, this account included.
 pub const GROUP_LIMIT: usize = 10;
 
@@ -980,6 +1013,7 @@ pub struct AppState {
     /// The sticker picker, and Discord's default packs once they came.
     pub stickers: StickerPicker,
     pub add_people: Option<AddPeople>,
+    pub group_edit: Option<GroupEdit>,
     /// Resolved inline invite cards for invite links seen in messages (bounded).
     pub inline_invites: HashMap<String, InlineInvite>,
     /// The selected Discord channel's topic, once the backend has said it.
@@ -1219,6 +1253,7 @@ impl AppState {
             || self.confirm_end_poll.is_some()
             || self.reactions.is_some()
             || self.add_people.is_some()
+            || self.group_edit.is_some()
             || self.switch_voice.is_some()
             || self.viewer.is_some()
     }
@@ -2478,6 +2513,16 @@ pub enum Action {
     ChoosePerson(String),
     AddPeople,
     CloseAddPeople,
+    /// Open Edit Group for a Discord group DM, by room id, change its
+    /// fields, or save. Closing it with changes unsaved asks first, then
+    /// discards them or goes back to editing.
+    OpenGroupEdit(String),
+    GroupEditName(String),
+    GroupEditIcon(Option<std::path::PathBuf>),
+    SaveGroupEdit,
+    CloseGroupEdit,
+    DiscardGroupEdit,
+    KeepEditingGroup,
     /// Mute a Discord DM, or unmute it.
     MuteDm {
         room: String,
@@ -4489,6 +4534,37 @@ impl Application {
                 self.state.add_people = None;
                 vec![]
             }
+            Action::OpenGroupEdit(room) => self.open_group_edit(room),
+            Action::GroupEditName(name) => {
+                if let Some(edit) = &mut self.state.group_edit
+                    && !edit.saving
+                {
+                    edit.name = name.chars().take(GROUP_NAME_LIMIT).collect();
+                    edit.error = None;
+                }
+                vec![]
+            }
+            Action::GroupEditIcon(icon) => self.group_edit_icon(icon),
+            Action::SaveGroupEdit => self.save_group_edit(),
+            Action::CloseGroupEdit => {
+                // A save under way isn't lost, so it closes; changes not
+                // saved ask first.
+                match &mut self.state.group_edit {
+                    Some(edit) if !edit.saving && edit.changed() => edit.discarding = true,
+                    _ => self.state.group_edit = None,
+                }
+                vec![]
+            }
+            Action::DiscardGroupEdit => {
+                self.state.group_edit = None;
+                vec![]
+            }
+            Action::KeepEditingGroup => {
+                if let Some(edit) = &mut self.state.group_edit {
+                    edit.discarding = false;
+                }
+                vec![]
+            }
             Action::MuteDm { room, muting } => self.mute_dm(room, muting),
             Action::ChangeNotifications { place, change } => {
                 self.change_notifications(place, change)
@@ -5387,6 +5463,8 @@ impl Application {
                 }
             }
             Event::GroupChanged(result) => self.group_changed(result),
+            Event::GroupIconRead(result) => self.group_icon_read(result),
+            Event::GroupEdited(result) => self.group_edited(result),
             Event::DiscoverLoaded {
                 category,
                 query,

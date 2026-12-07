@@ -165,6 +165,10 @@ pub struct ChatRoom {
     /// When a group DM has no custom icon and more than two members, the two
     /// members whose overlapping avatars form its fallback icon.
     pub group_avatars: Option<[GroupAvatar; 2]>,
+    /// A Discord group DM given a name of its own, which `name` is;
+    /// without one, `name` lists its members, as Edit Group's empty field
+    /// suggests.
+    pub named: bool,
     /// The address of the decoration the other person in a one-to-one DM
     /// wears around their avatar, their nameplate, and how they draw their
     /// name.
@@ -2355,6 +2359,25 @@ pub enum NoticeKind {
     ThreadStarted,
     Call,
     PollResult,
+    /// Its author added `target` (`(user id, name)`) to a group DM (`group`) or thread.
+    RecipientAdd {
+        target: Option<(String, String)>,
+        group: bool,
+    },
+    /// Its author left or removed `target` from a group DM (`group`) or thread.
+    RecipientRemove {
+        target: Option<(String, String)>,
+        group: bool,
+    },
+    /// Its author renamed a group DM (`group`, empty when cleared), a
+    /// thread, or a forum post (`post`).
+    ChannelNameChange {
+        name: String,
+        group: bool,
+        post: bool,
+    },
+    /// Its author changed a group DM's icon.
+    ChannelIconChange,
 }
 
 /// A Discord poll as a message shows it.
@@ -3550,6 +3573,16 @@ pub enum DiscordCommand {
     AddToGroup {
         room: Option<String>,
         users: Vec<String>,
+    },
+    /// Read and shape a chosen group DM icon file off the UI thread;
+    /// [`Event::GroupIconRead`] follows.
+    ReadGroupIcon(std::path::PathBuf),
+    /// Rename a Discord group DM and/or change or remove its icon;
+    /// [`Event::GroupEdited`] follows.
+    EditGroupDm {
+        room: String,
+        name: Option<String>,
+        icon: Option<Option<PickedPicture>>,
     },
     /// Start recording a Discord voice message from `device` (or default mic).
     StartVoiceRecording {
@@ -5207,6 +5240,10 @@ pub enum Event {
     /// The group [`DiscordCommand::AddToGroup`] made or added to, by room id,
     /// or why it couldn't.
     GroupChanged(Result<String, String>),
+    /// The chosen group DM icon read by [`DiscordCommand::ReadGroupIcon`].
+    GroupIconRead(Result<PickedPicture, String>),
+    /// Whether [`DiscordCommand::EditGroupDm`] saved the group DM's name/icon.
+    GroupEdited(Result<(), String>),
     /// Live elapsed time and recent amplitude bars while recording a voice message.
     VoiceRecordingProgress {
         room: String,

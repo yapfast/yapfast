@@ -989,6 +989,11 @@ fn gutter<'a>(
             NoticeKind::ThreadStarted => (Icon::Thread, theme.muted),
             NoticeKind::Call => (Icon::Phone, theme.live),
             NoticeKind::PollResult => (Icon::ChartBar, theme.muted),
+            NoticeKind::RecipientAdd { .. } => (Icon::ArrowRight, theme.live),
+            NoticeKind::RecipientRemove { .. } => (Icon::ArrowLeft, theme.danger),
+            NoticeKind::ChannelNameChange { .. } | NoticeKind::ChannelIconChange => {
+                (Icon::Pencil, theme.muted)
+            }
         };
         layers = layers.push(placed(
             ctx.look.glyph(icon, 16, ink),

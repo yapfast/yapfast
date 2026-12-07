@@ -949,6 +949,7 @@ impl Application {
         state.profile_editor = None;
         state.forwarding = None;
         state.add_people = None;
+        state.group_edit = None;
         state.switch_voice = None;
         state.reactions = None;
         state.interaction_modal = None;

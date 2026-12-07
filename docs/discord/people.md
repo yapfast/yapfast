@@ -254,12 +254,25 @@ threads](servers.md#a-channels-list-of-threads).
   /channels/{id}/messages/pins`, whose `items` carry each `message`. Yapfast asks
   each time they open, and for the first 50.
 - Notices, such as that someone pinned a message, joined, started a thread
-  or a call, or that a poll closed, show as Discord's client shows them: a
-  row of their own with an icon in place of the avatar, the author's name
-  in bold in their role colour, which opens their card, what happened, and
-  when. A pin's says "pinned **a message** to this channel. See all
+  or a call, changed a group DM's name or icon, added or removed someone from
+  a group DM or thread, or that a poll closed, show as Discord's client shows
+  them: a row of their own with an icon in place of the avatar, the author's
+  name in bold in their role colour, which opens their card, what happened,
+  and when. A pin's says "pinned **a message** to this channel. See all
   **pinned messages**.", linking to the message its `message_reference`
-  names and to the pinned messages.
+  names and to the pinned messages. Group DM name and icon change notices link
+  "Edit Group" to the group editor, and member-added or removed notices link
+  the affected member's name to their profile card.
+- Editing a group DM: Edit group in the group's menu (between Start call
+  and Mute, as Discord's group menu has it), its icon and name in the
+  header, or "Edit Group" on a group name or icon notice opens Discord's
+  Edit Group dialog, to rename the group (up to 100 characters, or empty to
+  clear its own name) and change or remove its icon, with `PATCH
+  /channels/{id}` carrying only the `name` or `icon` that changed, as
+  Discord's client sends it. The field starts empty for a group without a
+  name of its own, its members' names suggested, as Discord's does. Group
+  icons are cropped to a square (at most 512×512) off the UI thread before
+  encoding.
 - Search, as in Discord, looks through the DM in a DM, with `GET
   /channels/{id}/messages/search`, and through the whole server in a server
   channel, with `GET /guilds/{id}/messages/search`; the box says "Search"
