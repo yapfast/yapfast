@@ -2,8 +2,8 @@
 //! bar, author, title, text, fields, pictures and footer.
 
 use iced::{
-    Color, Element, Length, Padding, Point, Size,
-    widget::{button, column, container, row, text},
+    Alignment, Color, Element, Length, Padding, Point, Size,
+    widget::{Space, button, column, container, row, text},
 };
 use yapfast_core::chat::{self, ChatMessage, Placement};
 
@@ -13,11 +13,52 @@ use crate::{
     fonts::{MEDIUM, REGULAR, SEMIBOLD},
     markdown::Look,
     media::{self, Fit, Gallery, Shot},
+    pictures::Icon,
     style::{hex, rounded},
     timeline::EmbedText,
 };
 
 use super::{EMBED_BAR, EMBED_PADDING, EMBED_PARTS, EMBED_WIDTH, PICTURE_RADIUS, THUMBNAIL};
+
+/// A card whose embeds this account may remove, with Discord's `×` past its
+/// top right corner while the pointer is on the card, `width` the room it
+/// has. Discord's client hangs
+/// the button 20 px outside the card, in the message's right padding, and
+/// shows it on the card's hover only; here it takes 20 px beside the card,
+/// which narrows only a card that would fill the message's width. Discord's
+/// pictures and GIFs shown on their own, without a card, have no button.
+pub(super) fn with_suppress<'a>(
+    ctx: crate::ctx::Ctx<'a>,
+    index: usize,
+    card: Element<'a, Message>,
+    width: f32,
+) -> Element<'a, Message> {
+    let theme = ctx.look.theme;
+    let button: Element<'a, Message> = ctx
+        .look
+        .icon_button(
+            Icon::X,
+            "",
+            Message::Timeline(crate::timeline::Event::SuppressEmbeds(ctx.row_item(index))),
+        )
+        .size(SUPPRESS_BUTTON, 16)
+        .ink(theme.secondary)
+        .into();
+    // The card is held to the room the button leaves, so a card that would
+    // fill the message's width doesn't take the button's place.
+    let card = container(card).max_width((width - SUPPRESS_BUTTON).max(1.0));
+    let base = row![card, Space::new().width(SUPPRESS_BUTTON)].width(Length::Shrink);
+    // 2 px over the card's top, as Discord's `top: -2px`; the card starts
+    // 4 px down.
+    let over = container(button)
+        .padding(Padding::ZERO.top(2))
+        .width(Length::Fill)
+        .align_x(Alignment::End);
+    crate::widgets::Hover::new(base, over).into()
+}
+
+/// The suppress button's side: Discord's 16 px icon with 2 px round it.
+const SUPPRESS_BUTTON: f32 = 20.0;
 
 /// What a message whose only content is a card says while link previews are
 /// off.
@@ -45,13 +86,14 @@ pub(super) fn hidden_card(message: &ChatMessage) -> Option<String> {
 /// A link preview or bot card: behind a bar of its colour, its site,
 /// author, title (a link to its page), description, fields (inline ones
 /// sharing a row), its large picture and its footer.
-pub(super) fn embed<'a>(
+pub(crate) fn embed<'a>(
     ctx: crate::ctx::Ctx<'a>,
     index: usize,
     message: &'a ChatMessage,
     place: usize,
     embed: &'a chat::Embed,
     laid: &'a EmbedText,
+    width: f32,
 ) -> Element<'a, Message> {
     let theme = ctx.look.theme;
     let theme_embeds = ctx
@@ -149,7 +191,7 @@ pub(super) fn embed<'a>(
         .iter()
         .position(|attachment| attachment.placement == Placement::Thumbnail(place));
     // Its padding, and a thumbnail beside the text, take from the room.
-    let room = (crate::message::content_width_of(ctx, index).min(EMBED_WIDTH)
+    let room = (width.min(EMBED_WIDTH)
         - EMBED_PADDING
         - if thumbnail.is_some() {
             THUMBNAIL + 16.0

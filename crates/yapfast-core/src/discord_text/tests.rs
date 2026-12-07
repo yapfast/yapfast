@@ -142,6 +142,7 @@ fn live_events_echoes_and_failed_sends() {
             options: Default::default(),
             files: vec![],
             failed: false,
+            upload_percent: 0,
         });
     }
     assert!(!open.cancel("n:100"), "still sending");
@@ -271,6 +272,7 @@ fn closed_channels_keep_metadata_without_pinning_previews() {
             video_url: None,
             audio: false,
             shown: Shown::Message,
+            from_embed: false,
             link_url: None,
             animated: false,
             spoiler: false,
@@ -322,6 +324,7 @@ fn changes_render_again_only_the_messages_they_change() {
             video_url: None,
             audio: false,
             shown: Shown::Message,
+            from_embed: false,
             link_url: None,
             animated: false,
             spoiler: false,
@@ -1536,10 +1539,20 @@ async fn a_file_marked_as_a_spoiler_arrives_as_one() {
         &done,
         &mut finished,
         &mut received,
-        spoiler(Delivery::Sending),
+        spoiler(Delivery::Uploading(0)),
     )
     .await;
     assert!(sending.spoiler);
+    let uploaded = until(
+        &discord,
+        &mut channels,
+        &done,
+        &mut finished,
+        &mut received,
+        spoiler(Delivery::Uploading(100)),
+    )
+    .await;
+    assert!(uploaded.spoiler);
     let sent = until(
         &discord,
         &mut channels,
@@ -1663,6 +1676,7 @@ fn changing_the_view_drops_old_previews_and_ignores_late_downloads() {
                     video_url: None,
                     audio: false,
                     shown: Shown::Message,
+                    from_embed: false,
                     link_url: None,
                     animated: false,
                     spoiler: false,
@@ -1733,6 +1747,7 @@ async fn previews_follow_the_view_and_share_cache_across_channels() {
             video_url: None,
             audio: false,
             shown: Shown::Message,
+            from_embed: false,
             link_url: None,
             animated: false,
             spoiler: false,

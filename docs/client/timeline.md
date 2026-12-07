@@ -216,7 +216,10 @@ slash command, where one may write, is written in the composer
   its picker or the question whether to delete it, wherever the pointer
   goes (`hover_bar::kept`), and so does the row's look under the pointer:
   its tint, a follow-up's time beside it and a bubble's or mention's
-  lit tint (`hover_bar::lit`).
+  lit tint (`hover_bar::lit`). While a drag selects text the bar steps
+  aside, unless what it opened keeps it, so the line under it, a grouped
+  message's only one, shows its selection; it comes back when the button
+  is let go. A bubble's bar, beside it, stays.
 - A message's reaction chips (`message/reaction_chips.rs`) are 30 px
   tall and wrap onto as
   many lines as its width asks; after the last one, Discord's add
@@ -233,7 +236,8 @@ slash command, where one may write, is written in the composer
   Forward, Copy text, Copy selection, End Poll Now (asked about in the poll's card), Pin or
   Unpin, Mark Unread, Copy Message Link, Delete and Copy Message ID.
   A double left click selects a word and a triple left click selects a
-  line of text. Dragging with the left button selects across messages.
+  line of text. Dragging with the left button selects across messages,
+  and the selection highlight shows over inline code.
   A right click on a link in its text adds Copy Link and Open Link, with
   the web address the link goes to, which a masked link's words don't say;
   a mention or one of Yapfast's own links adds none.
@@ -243,6 +247,11 @@ slash command, where one may write, is written in the composer
   anyone's, comes off from its row.
   Forward opens Discord's dialog (`forward.rs`): up to five conversations
   the core finds, an optional message, the slowmode warning, Send.
+  Delete Message opens a confirmation with the author's avatar, name and
+  time above the rendered message text and link previews. Long previews
+  scroll between the question and the action buttons. Close and Cancel
+  dismiss it. Holding Shift while clicking Delete Message skips confirmation.
+  Holding Delete and left-clicking a message you can delete also skips it.
 - The keyboard steps through messages (`timeline/keys.rs`): Alt+Up from the
   composer lands on the newest, lit with its hover bar and a 3 px
   marigold edge down its left (`Lanes::keyed`); the arrows, Page

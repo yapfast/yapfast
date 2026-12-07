@@ -981,7 +981,6 @@ impl RandReverbSim {
         // speech_rev contains reverberant speech for mixing with noise
         let speech_rev = if apply_speech {
             let speech_rms = rms(speech.iter());
-            // self.pad(speech, pad_front, pad_back)?; // Pad since STFT will truncate at the end
             let mut speech_rev = speech.clone();
             self.convolve(
                 &mut speech_rev,
@@ -1008,7 +1007,6 @@ impl RandReverbSim {
             )?;
             // Maybe mix in some original clean speech as target
             if let Some(f) = self.drr_f {
-                // speech.slice_axis_inplace(Axis(1), Slice::from(pad_front..pad_front + orig_len));
                 *speech *= f;
                 speech.scaled_add(1. - f, &speech_little_rev);
             } else {

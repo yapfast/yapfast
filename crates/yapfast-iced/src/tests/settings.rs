@@ -37,6 +37,38 @@ fn stored(folder: &tempfile::TempDir) -> serde_json::Value {
 }
 
 #[test]
+fn advanced_shows_existing_logs_as_soon_as_it_opens() {
+    let (mut app, folder) = preview();
+    let log = folder.path().join("yapfast.log");
+    std::fs::write(&log, "first diagnostic entry").unwrap();
+    open(&mut app, Section::Advanced);
+    assert!(shows(&app, "first diagnostic entry"));
+
+    std::fs::write(&log, "latest diagnostic entry").unwrap();
+    open(&mut app, Section::About);
+    open(&mut app, Section::Advanced);
+    assert!(shows(&app, "latest diagnostic entry"));
+}
+
+#[test]
+fn clearing_logs_keeps_the_viewer_and_append_writer_working() {
+    use std::io::Write;
+
+    let (mut app, folder) = preview();
+    let log = folder.path().join("yapfast.log");
+    std::fs::write(&log, "old diagnostic entry\n").unwrap();
+    let mut writer = std::fs::OpenOptions::new().append(true).open(&log).unwrap();
+    open(&mut app, Section::Advanced);
+    let _ = app.update(crate::app::settings(Event::ClearLogs));
+    assert!(shows(&app, "The log is empty."));
+    assert_eq!(std::fs::metadata(&log).unwrap().len(), 0);
+
+    writeln!(writer, "new diagnostic entry").unwrap();
+    let _ = app.update(crate::app::settings(Event::LogTick));
+    assert!(shows(&app, "new diagnostic entry"));
+}
+
+#[test]
 fn custom_sounds_show_call_tones_and_keep_files_when_turned_off() {
     use yapfast_core::themes::media::SoundSlot;
 
@@ -46,6 +78,13 @@ fn custom_sounds_show_call_tones_and_keep_files_when_turned_off() {
     open(&mut app, Section::Sounds);
     assert!(!app.layout.voice.adjust_each_sound);
     assert!(!shows(&app, "Incoming call"));
+    interact(&mut app, |ui| {
+        ui.click("New Kalimba").expect("the sound set list");
+    });
+    interact(&mut app, |ui| {
+        ui.click("Glow").expect("a sound set");
+    });
+    assert!(shows(&app, "Glow"));
     interact(&mut app, |ui| {
         ui.click("Custom sound set").expect("the switch");
     });
@@ -1618,13 +1657,25 @@ fn preferences_are_kept_across_a_restart() {
         *last = std::sync::Arc::new(message);
         state.messages = std::sync::Arc::new(messages);
     });
-    open(&mut app, Section::Messages);
-    interact(&mut app, |ui| {
-        ui.click("12-hour").expect("the clock");
-    });
+    open(&mut app, Section::LanguageTime);
+    assert_eq!(app.layout.prefs.twelve_hour_clock, None);
+    assert_eq!(
+        app.layout.prefs.twelve_hour(),
+        crate::system_clock::twelve_hour()
+    );
+    let _ = app.update(crate::settings::pref_message(
+        crate::settings::Pref::TimeFormat(Some(true)),
+    ));
     interact(&mut app, |ui| {
         ui.click("Show seconds").expect("the switch");
     });
+    interact(&mut app, |ui| {
+        ui.click("Month/Day/Year").expect("the date format list");
+    });
+    interact(&mut app, |ui| {
+        ui.click("Year-Month-Day").expect("a date format");
+    });
+    open(&mut app, Section::Messages);
     interact(&mut app, |ui| {
         ui.click("Collapse long messages").expect("the switch");
     });
@@ -1635,7 +1686,7 @@ fn preferences_are_kept_across_a_restart() {
     let _ = app.update(crate::settings::pref_message(
         crate::settings::Pref::KeepTextPx,
     ));
-    assert!(app.layout.prefs.twelve_hour_clock && app.layout.prefs.clock_seconds);
+    assert!(app.layout.prefs.twelve_hour_clock == Some(true) && app.layout.prefs.clock_seconds);
     // The timeline's times follow at once: 9:41:05 PM, say.
     let time = &app.timeline.looks.last().expect("a message").time;
     assert!(
@@ -1658,16 +1709,23 @@ fn preferences_are_kept_across_a_restart() {
     interact(&mut app, |ui| {
         ui.click("Developer Mode").expect("the switch");
     });
-    let again = start(&folder, true);
+    let mut again = start(&folder, true);
     let prefs = &again.layout.prefs;
-    assert!(prefs.twelve_hour_clock && prefs.clock_seconds);
+    assert!(prefs.twelve_hour_clock == Some(true) && prefs.clock_seconds);
     assert!(again.layout.collapse_long && again.layout.developer_mode);
     assert_eq!(prefs.text_px(), 18);
     assert_eq!(prefs.flash_taskbar, Some(false));
     // `layout.json` keeps them under the keys older versions wrote.
     let layout = stored(&folder);
     assert_eq!(layout["twelve_hour_clock"], true);
+    assert_eq!(layout["date_format"], 2);
     assert_eq!(layout["flash_taskbar"], false);
+    open(&mut again, Section::LanguageTime);
+    let _ = again.update(crate::settings::pref_message(
+        crate::settings::Pref::TimeFormat(None),
+    ));
+    assert_eq!(again.layout.prefs.twelve_hour_clock, None);
+    assert_eq!(start(&folder, true).layout.prefs.twelve_hour_clock, None);
 }
 
 /// Appearance's Show activity cards says what the member list's eye left:
@@ -2067,17 +2125,37 @@ fn accessibility_keeps_the_text_size_and_the_animations() {
         "REDUCED MOTION",
         "Enable Reduced Motion",
         "Sync with computer setting",
-        "PLAY GIFS, EMOJI AND STICKERS",
+        "ANIMATIONS",
     ] {
         assert!(shows(&app, words), "{words}");
     }
     open(&mut app, Section::Messages);
-    assert!(!shows(&app, "PLAY GIFS, EMOJI AND STICKERS"), "moved");
+    assert!(!shows(&app, "ANIMATIONS"), "moved");
     open(&mut app, Section::Accessibility);
+    interact(&mut app, |ui| {
+        ui.click("Never").expect("the animation dropdown");
+    });
     interact(&mut app, |ui| {
         ui.click("Always").expect("the animations");
     });
     assert_eq!(app.layout.prefs.animate, crate::layout::Animate::Always);
+    interact(&mut app, |ui| {
+        ui.click("Always").expect("the animation dropdown");
+    });
+    interact(&mut app, |ui| {
+        ui.click("On hover").expect("hover playback");
+    });
+    assert_eq!(app.layout.animate(), crate::layout::Animate::Hover);
+    assert_eq!(stored(&folder)["animate"], "hover");
+    let _ = app.update(crate::settings::pref_message(
+        crate::settings::Pref::AnimateKind(crate::layout::AnimationKind::Sticker, false),
+    ));
+    let prefs = &app.layout.prefs;
+    assert!(!crate::layout::AnimationKind::Sticker.enabled(prefs));
+    assert!(crate::layout::AnimationKind::Gif.enabled(prefs));
+    assert!(crate::layout::AnimationKind::Emoji.enabled(prefs));
+    assert!(crate::layout::AnimationKind::Other.enabled(prefs));
+    assert_eq!(stored(&folder)["animate_stickers"], false);
     // A size between two marks goes to the nearest, and is kept as the
     // slider's let go.
     let _ = app.update(crate::settings::pref_message(
@@ -2100,12 +2178,16 @@ fn accessibility_keeps_scroll_speed() {
     let (mut app, folder) = preview();
     assert_eq!(app.layout.prefs.scroll_speed(), 100);
     open(&mut app, Section::Accessibility);
-    interact(&mut app, |ui| {
-        ui.click("300%").expect("the scroll speed preset");
-    });
-    assert_eq!(app.layout.prefs.scroll_speed(), 300);
-    assert_eq!(stored(&folder)["scroll_speed"], 300);
-    assert_eq!(start(&folder, true).layout.prefs.scroll_speed(), 300);
+    for (label, speed) in [("25%", 25), ("250%", 250), ("300%", 300)] {
+        interact(&mut app, |ui| {
+            let mark = super::last(ui, label);
+            ui.point_at(iced::Point::new(mark.x, mark.y - 24.0));
+            let _ = ui.simulate(iced_test::simulator::click());
+        });
+        assert_eq!(app.layout.prefs.scroll_speed(), speed);
+        assert_eq!(stored(&folder)["scroll_speed"], speed);
+        assert_eq!(start(&folder, true).layout.prefs.scroll_speed(), speed);
+    }
 }
 
 /// Enable Reduced Motion stills GIFs, emoji and stickers as Discord's
@@ -2131,6 +2213,9 @@ fn reduced_motion_stills_animations_and_can_follow_the_desktop() {
     ));
     assert_eq!(stored(&folder)["reduce_motion"], true);
     // Chosen again, they play with reduced motion on.
+    interact(&mut app, |ui| {
+        ui.click("Never").expect("the animation dropdown");
+    });
     interact(&mut app, |ui| {
         ui.click("Always").expect("the animations");
     });
@@ -2181,6 +2266,11 @@ fn reduced_motion_stills_animations_and_can_follow_the_desktop() {
 fn theme_performance_reduced_motion_and_readable_text_are_kept_in_the_layout() {
     let (mut app, folder) = preview();
     open(&mut app, Section::Themes);
+    // Nothing saved yet: Balanced, the cheaper default.
+    assert_eq!(
+        app.layout.theme_performance,
+        yapfast_core::themes::Performance::Balanced
+    );
     let _ = app.update(crate::settings::appearance_event(
         crate::settings::ThemeEvent::Performance(2),
     ));
@@ -2200,6 +2290,10 @@ fn theme_performance_reduced_motion_and_readable_text_are_kept_in_the_layout() {
     let layout: serde_json::Value =
         serde_json::from_slice(&std::fs::read(folder.path().join("layout.json")).unwrap()).unwrap();
     assert_eq!(layout["theme_performance"], "light");
+    assert_eq!(
+        start(&folder, true).layout.theme_performance,
+        yapfast_core::themes::Performance::Light
+    );
     assert_eq!(layout["reduce_motion"], true);
     assert_eq!(layout["readable_text"], true);
 }
@@ -2584,4 +2678,128 @@ fn discords_bar_in_yapfasts_own_can_be_turned_off() {
         "opened from the header"
     );
     assert_eq!(crate::window_bar::header_tools(&app), Some(true));
+}
+
+#[test]
+fn my_account_opens_the_username_dialog_and_closes_it_after_save() {
+    let (mut app, _folder) = preview();
+    super::change(&mut app, |state| {
+        state.preview = false;
+        state.account = Some("1".into());
+        state.discord_user = Some("1".into());
+        state.discord_linked = true;
+        state.account_username = Some("alice".into());
+    });
+    open(&mut app, Section::Account);
+    assert!(shows(&app, "USERNAME"));
+    assert!(shows(&app, "alice"));
+
+    let _ = app.update(crate::app::settings(Event::Account(
+        crate::settings::AccountEvent::EditUsername,
+    )));
+    assert!(shows(&app, "Change your username"));
+    let _ = app.update(crate::app::settings(Event::Account(
+        crate::settings::AccountEvent::UsernameInput("alice_2".into()),
+    )));
+    let _ = app.update(crate::app::settings(Event::Account(
+        crate::settings::AccountEvent::PasswordInput("secret".into()),
+    )));
+    let _ = app.update(crate::app::settings(Event::Account(
+        crate::settings::AccountEvent::SaveUsername,
+    )));
+    // Simulate backend finishing cleanly.
+    super::change(&mut app, |state| {
+        state.username_saving = false;
+        state.username_error = None;
+        state.account_username = Some("alice_2".into());
+    });
+    let _ = app.sync();
+    assert!(!shows(&app, "Change your username"));
+    assert!(shows(&app, "alice_2"));
+
+    // Escape closes the dialog first, then Settings.
+    let _ = app.update(crate::app::settings(Event::Account(
+        crate::settings::AccountEvent::EditUsername,
+    )));
+    assert!(shows(&app, "Change your username"));
+    let _ = app.update(Message::Key(
+        Key::Named(key::Named::Escape),
+        Default::default(),
+    ));
+    assert!(!shows(&app, "Change your username"));
+    assert!(app.win.settings.is_open(), "Settings stays open");
+}
+
+/// Connected Apps lists the linked accounts with their switches, the
+/// services to link and the authorized apps, which open to show what they
+/// may do; a switch moves as it's clicked.
+#[test]
+fn connected_apps_lists_accounts_and_apps() {
+    use yapfast_core::chat::{AuthorizedApp, LinkedAccount};
+
+    let (mut app, _folder) = preview();
+    open(&mut app, Section::ConnectedApps);
+    assert!(
+        app.client.state().connected_apps.opened,
+        "opening loads them"
+    );
+    change(&mut app, |state| {
+        let page = &mut state.connected_apps;
+        page.loading = false;
+        page.accounts = vec![LinkedAccount {
+            id: "sp1".into(),
+            kind: "spotify".into(),
+            name: "Matttt".into(),
+            verified: true,
+            has_activity: true,
+            ..Default::default()
+        }];
+        page.apps = vec![AuthorizedApp {
+            id: "tok1".into(),
+            name: "Bloxlink".into(),
+            description: "Roblox verification.".into(),
+            permissions: vec!["Access your username, avatar, and banner".into()],
+            ..Default::default()
+        }];
+    });
+    for words in [
+        "Connections",
+        "Add a new connection",
+        "1 connection",
+        "Matttt",
+        "Display on profile",
+        "Display Spotify as your status",
+        "Authorized Apps",
+        "Bloxlink",
+    ] {
+        assert!(shows(&app, words), "{words}");
+    }
+    assert!(!shows(&app, "Deauthorize"), "closed until opened");
+
+    interact(&mut app, |ui| {
+        ui.click("Display on profile").expect("the profile switch");
+    });
+    let page = &app.client.state().connected_apps;
+    assert!(page.accounts[0].on_profile);
+    assert!(page.busy.contains("spotify/sp1"));
+
+    let _ = app.update(crate::app::settings(Event::Apps(
+        crate::settings::AppsEvent::Expand("tok1".into()),
+    )));
+    assert!(shows(&app, "Deauthorize"));
+    assert!(shows(&app, "Access your username, avatar, and banner"));
+    // Deauthorize asks to be sure first, as Discord's client does.
+    let _ = app.update(crate::app::settings(Event::Apps(
+        crate::settings::AppsEvent::Confirm(Some("tok1".into())),
+    )));
+    assert!(shows(&app, "Deauthorize Application"));
+    assert!(!app.client.state().connected_apps.busy.contains("tok1"));
+    let _ = app.update(crate::app::settings(Event::Apps(
+        crate::settings::AppsEvent::Confirm(None),
+    )));
+    assert!(!shows(&app, "Deauthorize Application"));
+    let _ = app.update(crate::app::settings(Event::Apps(
+        crate::settings::AppsEvent::Search("nothing".into()),
+    )));
+    assert!(shows(&app, "No apps match your search."));
 }

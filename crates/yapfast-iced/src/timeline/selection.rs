@@ -292,6 +292,7 @@ mod tests {
                 preview: None,
                 preview_failed: false,
                 placement: yapfast_core::chat::Placement::Message,
+                from_embed: false,
                 gif: None,
                 spoiler: false,
                 video: false,

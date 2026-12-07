@@ -403,6 +403,7 @@ fn a_pictures_menu_in_the_thread_beside_opens_with_its_messages_rows() {
             preview: None,
             preview_failed: false,
             placement: yapfast_core::chat::Placement::Message,
+            from_embed: false,
             spoiler: false,
             video: false,
             audio: false,
