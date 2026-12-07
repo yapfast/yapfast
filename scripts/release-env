@@ -49,11 +49,14 @@ if [[ "$yapfast_release_target" == aarch64-pc-windows-msvc ]]; then
   # the frontend in a form that both clang and clang-cl accept.
   yapfast_arm_cflags=${!yapfast_cflags:-}
   yapfast_arm_cflags=${yapfast_arm_cflags//\/imsvc /-Xclang -isystem -Xclang }
+  # Keep Clang's NEON vector types ahead of MSVC's intrinsic headers.
+  yapfast_clang_resources=$(clang -print-resource-dir) || return
+  yapfast_arm_cflags="-Xclang -isystem -Xclang $yapfast_clang_resources/include $yapfast_arm_cflags"
   for map in "${yapfast_maps[@]}"; do
     yapfast_arm_cflags+=" -Xclang -fmacro-prefix-map=$map -Xclang -fdebug-prefix-map=$map"
   done
   export "$yapfast_cflags=$yapfast_arm_cflags"
-  unset yapfast_arm_cflags
+  unset yapfast_arm_cflags yapfast_clang_resources
 else
   export "$yapfast_cflags=${!yapfast_cflags:-} ${yapfast_c[*]}"
 fi
