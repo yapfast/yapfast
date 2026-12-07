@@ -661,8 +661,7 @@ pub(crate) fn friend_found(search: &str, name: &str) -> bool {
     search.is_empty() || name.to_lowercase().contains(search)
 }
 
-/// The card's frame: its ground (a theme's gradient, or plain), corners and
-/// outline, and the shadow of one that floats.
+/// A card inside a dialog: the frame's ground and corners, no outline.
 fn preview_style(
     inks: look::Inks,
     theme: &yapfast_iced_kit::theme::Theme,
@@ -675,6 +674,8 @@ fn preview_style(
     }
 }
 
+/// The card's frame: its ground (a theme's gradient, or plain), corners and
+/// outline, and the shadow of one that floats.
 pub(crate) fn frame_style(
     inks: look::Inks,
     theme: &yapfast_iced_kit::theme::Theme,
