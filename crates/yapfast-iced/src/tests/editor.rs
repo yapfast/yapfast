@@ -141,6 +141,7 @@ fn the_editor_expands_each_board_widget_separately() {
     });
     let _ = app.update(edit(EditorEvent::Tab(crate::profile::look::Tab::Board)));
     assert!(super::present(&app, "Favorites 8"));
+    assert!(super::present(&app, "Add up to 20 games"));
     assert!(super::present(&app, "Show more"));
     assert!(!super::present(&app, "Favorites 9"));
     let cover = "https://cdn.discordapp.com/board/ninth.png";

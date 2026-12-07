@@ -561,12 +561,34 @@ pub(crate) fn game_tag(tag: &str) -> String {
         .unwrap_or_default()
 }
 
+/// How Discord's client lays out a widget of games: Favorite Game and
+/// Games in Rotation as cards, with what was said and the tags beside the
+/// cover, Want to Play and Games I Like as a grid of covers. Each shows its
+/// first `preview` games until expanded, and holds at most `most`.
+struct BoardLayout {
+    details: bool,
+    preview: usize,
+    most: usize,
+}
+
+fn board_layout(widget: &ProfileWidget) -> BoardLayout {
+    let (details, preview, most) = match widget.title.as_str() {
+        "Favorite Game" => (true, 1, 1),
+        "Games in Rotation" => (true, 2, 5),
+        _ => (false, 8, 20),
+    };
+    BoardLayout {
+        details,
+        preview,
+        most,
+    }
+}
+
 fn board_games(widget: &ProfileWidget, expanded: bool) -> &[ProfileGame] {
-    const PREVIEW_GAMES: usize = 8;
     if expanded {
         &widget.games
     } else {
-        &widget.games[..widget.games.len().min(PREVIEW_GAMES)]
+        &widget.games[..widget.games.len().min(board_layout(widget).preview)]
     }
 }
 
@@ -595,9 +617,8 @@ fn board_cards<'a>(
     for (index, widget) in profile.widgets.iter().enumerate() {
         let is_expanded = expanded.contains(&index);
         let visible = board_games(widget, is_expanded);
-        let favorite = widget.title == "Favorite Game";
-        let details = favorite
-            || matches!(widget.games.as_slice(), [game] if game.comment.is_some() || !game.tags.is_empty());
+        let layout = board_layout(widget);
+        let details = layout.details;
         let mut heading = column![
             text(widget.title.as_str())
                 .size(13)
@@ -606,11 +627,12 @@ fn board_cards<'a>(
                 .wrapping(text::Wrapping::None)
         ]
         .spacing(2);
-        if in_editor && widget.lists_games {
-            let hint = if favorite {
-                "Choose 1 game"
+        // The client's subtitle while editing a widget that has games.
+        if in_editor && widget.lists_games && !widget.games.is_empty() {
+            let hint = if layout.most == 1 {
+                "Choose 1 game".to_owned()
             } else {
-                "Up to 20 games"
+                format!("Add up to {} games", layout.most)
             };
             heading = heading.push(text(hint).size(12).color(inks.ink2));
         }

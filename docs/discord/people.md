@@ -730,10 +730,12 @@ type left out. Their headings are the client's:
 | `personal` | Personal | The same line |
 | `clips_gallery` | Clips Gallery | The same line |
 
-Game lists use a cover grid with names on hover. Each widget starts with at
-most eight games and has its own "Show more" and "Show less" controls when
-needed. The Favorite Game shows its details alongside the cover. Tags use
-sentence case, as the client's labels do.
+The widgets lay out their games as the client's do. Favorite Game and Games
+in Rotation show each game's cover with its name, what was said about it and
+its tags beside it; Games in Rotation starts with its first two. Want to Play
+and Games I Like are a grid of covers named on hover, starting with the first
+eight. Each widget has its own "Show more" and "Show less" when it holds more
+than that. Tags use sentence case, as the client's labels do.
 
 Games are named by `GET /games?game_ids=...`, at most 20 at once as the
 client asks, when the tab first opens, and only if it has any. A game's
@@ -1122,12 +1124,12 @@ is left for later.
 Board and Wishlist show what the account has on Discord, read only, as on
 [the full profile](#the-full-profiles-tabs), the board's games named when
 the editor reads the profile and the wishlist asked for when its tab first
-opens, and again if that failed. Game lists on the editor's Board use a
-grid of covers with names on hover and on tiles without an image. Favorite
-Game keeps its name, comment and tags beside the cover. Each widget starts
-with at most eight games. "Show more" expands that widget and "Show less"
-collapses it again.
-Where Discord has its Add buttons, a line
+opens, and again if that failed. The Board lays out its widgets as the full
+profile does, and a cover without a picture shows the game's name. Under a
+widget's title with games, the client's line says how many it holds:
+"Choose 1 game" for Favorite Game, "Add up to 5 games" for Games in
+Rotation and "Add up to 20 games" for the others (`u` in the client's
+widget limits). Where Discord has its Add buttons, a line
 says adding more from Yapfast is coming soon. Activity shows what the
 account's own profile lists it doing.
 
