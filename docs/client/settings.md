@@ -92,9 +92,14 @@ recording. Each change is kept at once in
   folding, boost gems in the member list, sharing that this account types
   (off, the core's typing commands go nowhere), mentioning those replied
   to and tracking taken out of links.
-- Language & Time: English is the only language in the list. Time Format offers
-  Auto (the system format read at startup), 12-hour and 24-hour, with a
-  Show seconds switch. Date Format selects the date order from a list. Message
+- Language & Time (`pages/language_time.rs`), after Discord's page of that
+  name: English is the only language in the list. Time Format offers Auto,
+  12-hour and 24-hour, as Discord's does, with Auto for anyone who never
+  chose (`twelve_hour_clock` unset in `layout.json`). Auto reads the
+  system's format once (`system_clock.rs`): GNOME's `clock-format` or
+  Cinnamon's `clock-use-24h`, else the locale's time format on Linux, the
+  user locale's short time on Windows and macOS. A Show seconds switch
+  follows. Date Format selects the date order from a list. Message
   timestamps update when a format changes.
 - Accessibility (`pages/accessibility.rs`), laid out as Discord's page
   with the parts Yapfast has: a preview of two messages at the text size,
