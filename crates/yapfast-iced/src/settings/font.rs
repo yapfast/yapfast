@@ -9,10 +9,10 @@ use iced::{
     widget::{column, row, text},
 };
 
-use super::{Event, Page, Settings};
+use super::{Drop, Event, Page, Settings};
 use crate::{
     app::Message,
-    controls::{Kind, action, choices},
+    controls::{Kind, action},
     ctx::{Cx, Pref as Shown, Request},
     custom_font::{self, Entry},
     form,
@@ -53,6 +53,7 @@ impl Settings {
                 }
             }
             FontEvent::Smoothing(mode) => {
+                self.open = None;
                 cx.layout.prefs.font_smoothing = Some(mode);
                 cx.keep("font_smoothing", mode);
                 cx.touch();
@@ -141,14 +142,27 @@ impl<'a> Page<'a> {
         let theme = self.cx.look.theme;
         let entries = custom_font::entries();
         let note = self.s.font_note.clone().unwrap_or_else(custom_font::note);
+        let choose = action(
+            theme,
+            "Choose font files",
+            Kind::Plain,
+            Some(font_message(FontEvent::Choose)),
+        )
+        .icon(
+            self.cx
+                .look
+                .icon(Icon::Plus, 16, crate::theme::rgb(theme.text)),
+        );
         let mut parts: Vec<Element<'a, Message>> = vec![
             form::heading(theme, "FONT"),
-            form::note(
-                theme,
-                "Draw all of Yapfast in your own font. Choose its TTF, OTF, TTC or WOFF files, every weight and italic you have; WOFF2 isn't supported. Code and emoji keep their fonts.",
+            form::beside(
+                form::note(
+                    theme,
+                    "Draw all of Yapfast in your own font. Choose its TTF, OTF, TTC or WOFF files, every weight and italic you have; WOFF2 isn't supported. Code and emoji keep their fonts.",
+                ),
+                choose,
             ),
         ];
-        let any = !entries.is_empty();
         for (index, entry) in entries.iter().enumerate() {
             let failed = entry.outcome.is_err();
             parts.push(
@@ -182,22 +196,8 @@ impl<'a> Page<'a> {
         if !note.is_empty() {
             parts.push(form::note(theme, note));
         }
-        let mut buttons = vec![
-            action(
-                theme,
-                "Choose font files",
-                Kind::Plain,
-                Some(font_message(FontEvent::Choose)),
-            )
-            .icon(
-                self.cx
-                    .look
-                    .icon(Icon::Plus, 16, crate::theme::rgb(theme.text)),
-            )
-            .into(),
-        ];
-        if any {
-            buttons.push(
+        if !entries.is_empty() {
+            parts.push(
                 action(
                     theme,
                     "Reset to default",
@@ -207,7 +207,6 @@ impl<'a> Page<'a> {
                 .into(),
             );
         }
-        parts.push(form::buttons(buttons));
         let smoothing = self.cx.layout.prefs.font_smoothing();
         // In the order of `FontSmoothing`'s variants, so its own number
         // picks it out.
@@ -217,8 +216,9 @@ impl<'a> Page<'a> {
             FontSmoothing::Subpixel,
         ];
         parts.push(form::heading(theme, "FONT SMOOTHING"));
-        parts.push(choices(
-            theme,
+        parts.push(self.right_dropdown(
+            form::note(theme, "Grayscale smooths letter edges with shades of gray. Subpixel uses the display's color channels for sharper edges. None turns smoothing off."),
+            Drop::FontSmoothing,
             &["None", "Grayscale", "Subpixel"],
             smoothing as usize,
             |index| font_message(FontEvent::Smoothing(SMOOTHINGS[index])),

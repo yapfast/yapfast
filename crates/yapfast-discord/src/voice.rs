@@ -169,8 +169,10 @@ pub struct Call {
 }
 
 /// Cameras' frames waiting to be decoded; beyond this many, decoding is
-/// behind and the call waits for a keyframe.
-const VIDEO_BACKLOG: usize = 8;
+/// behind and the call waits for a keyframe. A missing packet holds a
+/// camera's frames for up to [`rtp::GIVE_UP`], and they come at once when it
+/// does: 33 at 30 fps.
+const VIDEO_BACKLOG: usize = 48;
 
 impl Call {
     /// Connects to the voice server for a channel in `guild_id`, or with

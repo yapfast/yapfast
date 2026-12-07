@@ -4,14 +4,16 @@ Settings (`settings/`) is a card over the window dimmed by 70%, 72 px in
 from its
 edges and at most 1400 px wide, centred; on its left, on the chat's ground, the account with Edit Profile,
 a search that keeps the sections whose names hold it, the sections under
-Account, Experience and App Settings (Discord and Game Activity only
-outside the preview), and which build this is, which a click copies; on
+Account, Experience and App Settings (Profiles, Discord, Game Activity and
+Connected Apps only outside the preview, and Profiles only with Discord
+linked), and which build this is, which a click copies; on
 the right the section's title and the close button over its page, a
 column at most 696 px wide that starts at its top for each section. The
 account card's gear opens it on the section it last showed (My Account at
 first), a device menu's Voice Settings on Voice & Video. Edit Profile
-closes it under the profile editor. Escape closes an open dropdown, then stops recording a
-key, then Settings; so does a click outside or the close button.
+closes it under the profile editor. Escape closes an open dropdown, then the
+username dialog, then stops recording a key, then Settings; so does a click
+outside or the close button.
 
 It's a screen on the contract in [Screens](structure.md#screens): its
 state (`Settings`)
@@ -22,12 +24,25 @@ recording. Each change is kept at once in
 `layout::Voice` read them) and handed to the core.
 
 - My account (`pages/`, a file a page, with the preferences' changes in
-  its `mod.rs`): the account's card, where its login is kept,
-  Reconnect while offline (which asks the linked Discord gateway to retry
-  within its rate limits), Edit profile, the custom status, and Sign out
-  (Back to sign in in the preview). Clicking the account's avatar opens
-  it in the image viewer. Switching Discord accounts keeps unsent text,
-  replies and staged files per account for this run.
+  its `mod.rs`): the account's card, the Discord username with Edit,
+  which opens Discord's "Change your username" dialog over Settings (see
+  [Changing one's username](../discord/people.md#changing-ones-username)),
+  where the login is kept, Reconnect while offline (which asks the linked
+  Discord gateway to retry within its rate limits), Edit profile, the
+  custom status, and Sign out (Back to sign in in the preview). Clicking
+  the account's avatar opens it in the image viewer. Switching Discord
+  accounts keeps unsent text, replies and staged files per account for
+  this run.
+- Profiles (`pages/profiles.rs`, the form in `profile/editor/page.rs`), as
+  Discord's page: a Main Profile tab and a Per-server Profiles tab with a
+  dropdown of the account's servers, each field under its heading with the
+  card it makes beside it as a preview, and the bar that asks to save over its foot
+  (it shakes, and the page stays, when a tab, a server, another section, Close
+  or Escape would lose what's written). It opens the core's profile editor
+  in its page form (`ProfileEditor::page`), which a server's Edit server
+  profile menu entry asks for too (`Request::OpenSettings`); the card's Edit
+  Profile still opens the card editor over the window. See
+  [Editing one's server profile](../discord/people.md#editing-ones-server-profile).
 - Voice & video (`voice.rs`): the microphone, speakers and camera, each a
   dropdown of the devices the core lists (listed again as the page shows),
   the microphone's and speakers' volumes, which play while dragged and are
@@ -46,7 +61,7 @@ recording. Each change is kept at once in
   `soundboard::sound_board`, a click choosing one), the room's echo and, on Windows,
   Windows' own effects (the processing ones hidden while the microphone
   goes raw), and the voice modules (raw, stereo, bitrate and boost; see
-  [Voice modules](../discord/voice.md#voice-modules)); the input mode, and either the gate's sensitivity
+  [Voice modules](../discord/voice.md#voice-modules)); the Push to talk switch, and either the gate's sensitivity
   over the microphone's level as the gate hears it (read as it's drawn,
   twenty times a second, only while it shows) or push to talk's keybind and release delay. Where no global key works
   (the root crate's `keybinds` says why), the window's own key events
@@ -87,13 +102,20 @@ recording. Each change is kept at once in
   a text field captures the key (but Ctrl+E a field took stays the
   field's, which opens the picker for it); chat actions wait while a dialog takes keys,
   and all built-ins rest while recording.
-- Messages: a message as the clock and text size show it; the clock and
-  its seconds, the date's order (message times are worked out again for
-  each), link previews (hidden ones leave "A card, hidden while link
+- Messages: a message preview using the chosen clock and text size, link previews (hidden ones leave "A card, hidden while link
   previews are off." where a card was the whole message), long messages
   folding, boost gems in the member list, sharing that this account types
   (off, the core's typing commands go nowhere), mentioning those replied
   to and tracking taken out of links.
+- Language & Time (`pages/language_time.rs`), after Discord's page of that
+  name: English is the only language in the list. Time Format offers Auto,
+  12-hour and 24-hour, as Discord's does, with Auto for anyone who never
+  chose (`twelve_hour_clock` unset in `layout.json`). Auto reads the
+  system's format once (`system_clock.rs`): GNOME's `clock-format` or
+  Cinnamon's `clock-use-24h`, else the locale's time format on Linux, the
+  user locale's short time on Windows and macOS. A Show seconds switch
+  follows. Date Format selects the date order from a list. Message
+  timestamps update when a format changes.
 - Accessibility (`pages/accessibility.rs`), laid out as Discord's page
   with the parts Yapfast has: a preview of two messages at the text size,
   then Text Readability's text size in chat, a slider that stops only at
@@ -104,9 +126,10 @@ recording. Each change is kept at once in
   go. 15 px is the default, as Messages' Default was, where Discord's is
   16; a layout from before keeps its Small (14), Default or Large (18)
   from `text_size`. Then Scroll Speed, which Discord's client hasn't: how
-  far the mouse wheel or touchpad moves lists and message fields, 50% to
-  300% (`flick::set_scroll_speed`), 100% by default and kept as
-  `scroll_speed`. Then Reduced Motion: Enable Reduced Motion, the
+  far the mouse wheel or touchpad moves lists and message fields. Its slider
+  stops at 25%, 50%, 100%, 150%, 200%, 250%, and 300%
+  (`flick::set_scroll_speed`), defaults to 100%, and is kept as `scroll_speed`.
+  Then Reduced Motion: Enable Reduced Motion, the
   `reduce_motion` the Themes page's switch keeps too, which skips the
   brief crossfade when applying a different theme and stills installed
   themes' animations, effects, hover motion and transitions
@@ -119,12 +142,15 @@ recording. Each change is kept at once in
   `enable-animations`, or KDE's animation speed at 0, on Linux, "Show
   animations in Windows" there), read as the window opens and each time
   it takes the focus; turning it off keeps what the desktop said, and
-  choosing reduced motion stops it. Last, when GIFs, emoji and stickers
-  play: while Yapfast is focused, always or never (`animate`). Discord's
-  Visual Density, Color & Contrast, Always underline links, its separate
-  GIF, emoji and sticker switches and Minimum notification duration aren't
+  choosing reduced motion stops it. The Animations dropdown sets playback
+  to while Yapfast is focused, always, never, or while the pointer is over
+  the image in a focused window (`animate`). On hover shows a still frame outside the image.
+  GIFs, stickers, emoji and other images (such as avatars and profile banners)
+  have independent switches, all enabled by default. Timed profile effects
+  use the whole profile card as their hover area. Discord's Visual Density, Color &
+  Contrast, Always underline links and Minimum notification duration aren't
   there; its Display Name Styles is Appearance's Show name styles.
-- Notifications, Sounds and Advanced. Sounds has the sound set (which
+- Notifications, Sounds and Advanced. Sounds has a dropdown for the sound set (which
   plays a sound when chosen), Event volume, each sound's own volume with
   its play button, and Custom sound set, off until turned on. With it on,
   the incoming and outgoing DM call tones and each sound get a menu:
@@ -173,13 +199,13 @@ recording. Each change is kept at once in
   that isn't a font is left out with the reason under the list, and Reset to
   default goes back to DM Sans. The paths are kept as `ui_font_files` in
   `layout.json` and loaded at startup; the rows are measured again as the
-  text size's change does. Font smoothing offers None, Grayscale
+  text size's change does. The Font smoothing list offers None, Grayscale
   (the default) and Subpixel. Changes take effect after restarting Yapfast.
   Subpixel uses narrowly spaced horizontal RGB samples to reduce colored
   fringes. It works in software and on GPUs that support dual-source blending.
   Unsupported GPUs use Grayscale. Application icon shows the colours of the
-  built-in themes as preview tiles, with Yap selected by default. The tray uses
-  the application icon's selection by
+  built-in themes as preview tiles, with Yap selected by default. The custom
+  image is the last tile in the grid. The tray uses the application icon's selection by
   default. Turning off “Use the
   application icon in the tray” reveals the tray's own choices. A previously
   saved different preset or separate custom image starts with the switch
@@ -207,17 +233,30 @@ recording. Each change is kept at once in
   then Unlink in a build with Matrix, hidden channels, reads marked on
   Discord, idle while away, blocked people's messages hidden, and those
   blocked, five more at a time, each with Unblock. Whether someone is
-  using Yapfast (`away.rs`): a key, a click or the
-  wheel counts; once nobody has for 15 s, Discord hears since when, with
+  using the computer (`away.rs`): a key, a click or the
+  wheel in the window counts, and so does any input anywhere on the
+  computer, as Discord's client reads it from the system (`system_idle`,
+  `src/idle.rs`: Windows' last input time; on Wayland the compositor's
+  idle notification, else GNOME's idle monitor; on X11 the screensaver
+  extension); once nobody has for 15 s, Discord hears since when, with
   idle while away, and goes AFK and idle on its own clock, and moving
-  pictures hold still until someone is back. Input while someone is using
-  it costs no message, only a time noted; one timer checks it.
+  pictures hold still until someone is back. A build that can't ask the
+  system counts the window's input alone. Input in the window while someone
+  is using it costs no message, only a time noted; one timer checks it
+  against the system's, and while nobody is using it the system's is read
+  every 10 s, as Discord's client reads it, to see who is back.
 - Game Activity: sharing the game played (Discord keeps it), the games
   named by hand, added, edited and removed, and the programs never shown as
   a game, added, removed and switched off to allow one again
   (`blocked_games`), which detection takes at once,
   and a menu of the games detected now to choose one from
   (`Request::DetectedGamesMenu`, `MenuAct::BlockGame`).
+- Connected Apps: the accounts linked to the Discord account, linking more
+  and unlinking them, their switches, and the apps it authorized, opened to
+  show what they may do and deauthorized; see
+  [Connected Apps](../discord/people.md#connected-apps). The page keeps its
+  search and the app opened (`AppsView`); the lists are the core's
+  (`AppState::connected_apps`).
 - About: the build with Copy version, the update switches, the releases
   (Updates in [the window](window.md#the-window-and-the-desktop)), and
   the links.

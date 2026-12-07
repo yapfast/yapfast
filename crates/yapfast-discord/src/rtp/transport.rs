@@ -30,21 +30,42 @@ pub struct Transport {
 
 pub(super) const TAG: usize = 16;
 
-impl Transport {
-    /// The modes Yapfast asks for, best first.
-    pub const MODES: [&str; 2] = ["aead_aes256_gcm_rtpsize", "aead_xchacha20_poly1305_rtpsize"];
+#[derive(Clone, Copy)]
+pub enum TransportMode {
+    Aes256Gcm,
+    XChaCha20Poly1305,
+}
 
-    pub fn new(mode: &str, key: &[u8]) -> Result<Self> {
+impl TransportMode {
+    /// The modes Yapfast asks for, best first.
+    pub const PREFERRED: [Self; 2] = [Self::Aes256Gcm, Self::XChaCha20Poly1305];
+
+    pub fn as_wire(self) -> &'static str {
+        match self {
+            Self::Aes256Gcm => "aead_aes256_gcm_rtpsize",
+            Self::XChaCha20Poly1305 => "aead_xchacha20_poly1305_rtpsize",
+        }
+    }
+
+    pub fn from_wire(mode: &str) -> Result<Self> {
+        Self::PREFERRED
+            .into_iter()
+            .find(|known| known.as_wire() == mode)
+            .ok_or_else(|| anyhow!("Discord chose an encryption mode Yapfast doesn't know: {mode}"))
+    }
+}
+
+impl Transport {
+    pub fn new(mode: TransportMode, key: &[u8]) -> Result<Self> {
         let cipher = match mode {
-            "aead_aes256_gcm_rtpsize" => Cipher::Aes(Box::new(
+            TransportMode::Aes256Gcm => Cipher::Aes(Box::new(
                 Aes256Gcm::new_from_slice(key)
                     .map_err(|_| anyhow!("the stream key isn't 32 bytes"))?,
             )),
-            "aead_xchacha20_poly1305_rtpsize" => Cipher::XChaCha(
+            TransportMode::XChaCha20Poly1305 => Cipher::XChaCha(
                 XChaCha20Poly1305::new_from_slice(key)
                     .map_err(|_| anyhow!("the stream key isn't 32 bytes"))?,
             ),
-            _ => bail!("Discord chose an encryption mode Yapfast doesn't know: {mode}"),
         };
         Ok(Self {
             cipher,

@@ -6,8 +6,9 @@ rust-version = "1.100"
 publish = false
 license = "GPL-3.0-or-later"
 
-# [package.metadata.cargo-machete]
-# ignored = ["livekit-api", "livekit-protocol"]
+[package.metadata.cargo-machete]
+# Exact version constraints for LiveKit's API and generated protocol types.
+ignored = ["livekit-api", "livekit-protocol"]
 
 [lints]
 workspace = true
@@ -22,7 +23,7 @@ default = ["discord"]
 # Matrix: sign-in, encrypted rooms and MatrixRTC voice.
 matrix = ["dep:keyring", "dep:matrix-sdk", "dep:matrix-sdk-ui", "dep:matrix-sdk-crypto", "dep:matrix-rtc-livekit", "dep:matrix-rtc-core", "dep:matrix-rtc-media", "dep:mime", "dep:url"]
 # Discord through the account linked on this device; see docs/discord/README.md.
-discord = ["dep:yapfast-discord", "dep:rand", "dep:base64", "dep:nnnoiseless", "dep:deep_filter", "dep:ndarray", "dep:x264-src", "dep:ffmpeg-src", "dep:thorvg-sys"]
+discord = ["dep:yapfast-discord", "dep:rand", "dep:base64", "dep:nnnoiseless", "dep:df", "dep:ndarray", "dep:x264-src", "dep:ffmpeg-src", "dep:thorvg-sys"]
 # Sample states other crates' tests start from, such as a Discord server
 # whose member menu they check; and meters that open no microphone, so the
 # window's tests never read the one of whoever runs them.
@@ -30,6 +31,7 @@ test-fixtures = []
 
 [dependencies]
 anyhow.workspace = true
+bytemuck = "1"
 chrono.workspace = true
 # A Go Live stream's preview goes to Discord as a data URI.
 base64 = { version = "0.22", optional = true }
@@ -37,7 +39,7 @@ base64 = { version = "0.22", optional = true }
 # voice's noise suppression. The repository's last commit, ported to tract
 # 0.23; see vendor/deep_filter/README.yapfast.md. `default-model` builds the
 # model's weights (MIT/Apache-2.0, 8 MB) into Yapfast.
-deep_filter = { path = "../../vendor/deep_filter", default-features = false, features = ["tract", "default-model"], optional = true }
+df = { package = "deep_filter", path = "../../vendor/deep_filter", default-features = false, features = ["tract", "default-model"], optional = true }
 directories.workspace = true
 # Unicode's emoji, their names and shortcodes: what `:name` finds and the
 # names Discord's settings keep emoji by (`emoji.rs`).
@@ -142,5 +144,6 @@ windows = { version = "0.62", features = [
 windows-core = "0.62"
 
 [dev-dependencies]
+tracing-subscriber = { workspace = true, features = ["env-filter"] }
 # Animated PNGs to read frame timings from, the version the image crate uses.
 png = "0.18"
