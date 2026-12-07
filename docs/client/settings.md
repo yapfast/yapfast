@@ -4,8 +4,8 @@ Settings (`settings/`) is a card over the window dimmed by 70%, 72 px in
 from its
 edges and at most 1400 px wide, centred; on its left, on the chat's ground, the account with Edit Profile,
 a search that keeps the sections whose names hold it, the sections under
-Account, Experience and App Settings (Discord and Game Activity only
-outside the preview), and which build this is, which a click copies; on
+Account, Experience and App Settings (Discord, Game Activity and
+Connected Apps only outside the preview), and which build this is, which a click copies; on
 the right the section's title and the close button over its page, a
 column at most 696 px wide that starts at its top for each section. The
 account card's gear opens it on the section it last showed (My Account at
@@ -228,6 +228,12 @@ recording. Each change is kept at once in
   (`blocked_games`), which detection takes at once,
   and a menu of the games detected now to choose one from
   (`Request::DetectedGamesMenu`, `MenuAct::BlockGame`).
+- Connected Apps: the accounts linked to the Discord account, linking more
+  and unlinking them, their switches, and the apps it authorized, opened to
+  show what they may do and deauthorized; see
+  [Connected Apps](../discord/people.md#connected-apps). The page keeps its
+  search and the app opened (`AppsView`); the lists are the core's
+  (`AppState::connected_apps`).
 - About: the build with Copy version, the update switches, the releases
   (Updates in [the window](window.md#the-window-and-the-desktop)), and
   the links.

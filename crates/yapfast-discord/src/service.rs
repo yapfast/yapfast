@@ -447,6 +447,10 @@ pub struct Snapshot {
     /// not before Discord has said.
     #[serde(default)]
     pub show_game: bool,
+    /// Goes up each time Discord says this account's linked accounts
+    /// changed, as linking one on Discord's site does.
+    #[serde(skip)]
+    pub connections_changed: u64,
     /// The settings' `status` as Discord last sent it, its protobuf bytes:
     /// what this account's next change to it starts from. Not kept, as
     /// READY sends it again.
@@ -3745,6 +3749,63 @@ impl Discord {
     /// the entitlement it grants over the gateway.
     pub async fn redeem_gift(&self, code: &str, channel: Option<&str>) -> Result<()> {
         self.api.redeem_gift_code(code, channel).await.map(drop)
+    }
+
+    /// The accounts on other services linked to this one, and the
+    /// applications it authorized, as Settings' Connected Apps lists them.
+    pub async fn connected_apps(
+        &self,
+    ) -> Result<(
+        Vec<crate::connected_apps::Connection>,
+        Vec<crate::connected_apps::Authorization>,
+    )> {
+        let (connections, tokens) =
+            tokio::try_join!(self.api.connections(), self.api.oauth_tokens())?;
+        Ok((
+            crate::connected_apps::connections(&connections),
+            crate::connected_apps::authorizations(&tokens),
+        ))
+    }
+
+    /// Shows the linked account on this account's profile or not, or what
+    /// it does as its status or not; returns the account as Discord now has
+    /// it.
+    pub async fn set_connection(
+        &self,
+        kind: &str,
+        id: &str,
+        on_profile: Option<bool>,
+        show_activity: Option<bool>,
+    ) -> Result<crate::connected_apps::Connection> {
+        let mut body = serde_json::Map::new();
+        if let Some(on) = on_profile {
+            // A boolean, as Discord's client sends it.
+            body.insert("visibility".into(), Value::from(on));
+        }
+        if let Some(on) = show_activity {
+            body.insert("show_activity".into(), Value::from(on));
+        }
+        let answer = self
+            .api
+            .modify_connection(kind, id, &Value::Object(body))
+            .await?;
+        crate::connected_apps::Connection::parse(&answer)
+            .context("Discord's answer had no connection")
+    }
+
+    /// Unlinks the account `id` of `kind`.
+    pub async fn remove_connection(&self, kind: &str, id: &str) -> Result<()> {
+        self.api.remove_connection(kind, id).await
+    }
+
+    /// Where to sign in to link an account of `kind`.
+    pub async fn authorize_connection(&self, kind: &str) -> Result<String> {
+        self.api.authorize_connection(kind).await
+    }
+
+    /// Takes back the application authorization `id`.
+    pub async fn deauthorize(&self, id: &str) -> Result<()> {
+        self.api.revoke_oauth_token(id).await
     }
 
     /// A server's onboarding prompts and options.

@@ -28,6 +28,8 @@ pub use accessibility::system_motion;
 mod account;
 pub(super) use account::BLOCKED_STEP;
 mod advanced;
+mod connected_apps;
+pub use connected_apps::{AppsEvent, AppsView};
 mod discord;
 mod games;
 pub use games::{block_game, open_detected_games_menu};
