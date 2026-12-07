@@ -1922,6 +1922,15 @@ impl OpenChannel {
                 .attachments
                 .iter()
                 .any(|attachment| attachment.from_embed);
+        // Discord's client offers to remove embeds only from a message that
+        // keeps something else: its text, stickers, components or a poll.
+        let keeps_more = !message.content.is_empty()
+            || !message.components.is_empty()
+            || message.poll.is_some()
+            || message
+                .attachments
+                .iter()
+                .any(|attachment| attachment.shown == Shown::Sticker);
         let may_suppress = match self.rendered_with.deletes {
             yapfast_discord::ready::Deletes::Any => true,
             yapfast_discord::ready::Deletes::Own => own,
@@ -2011,6 +2020,7 @@ impl OpenChannel {
             can_suppress_embeds: shared
                 && !message.forwarded
                 && has_embeds
+                && keeps_more
                 && message.flags & yapfast_discord::message::SUPPRESS_EMBEDS == 0
                 && may_suppress,
             thread: self.thread_link(&snapshot.names, server, message),
