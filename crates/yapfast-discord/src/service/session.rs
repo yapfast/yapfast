@@ -60,6 +60,10 @@ pub(super) struct Shared {
     /// Who the voice server says is in this account's call, which outlasts
     /// a new gateway session's voice states.
     pub(super) heard: Option<super::tracker::Heard>,
+    /// Version state from the last READY, sent in IDENTIFY's `client_state`.
+    pub(super) client_state: ready::ClientState,
+    /// Unread and notification state saved beside `client_state` for partial READY.
+    pub(super) saved_unreads: crate::unread::SavedUnreads,
 }
 
 pub(super) async fn run(
@@ -94,7 +98,13 @@ pub(super) async fn run(
                 shared.activity.borrow().as_deref().filter(|_| playing),
                 music.as_deref(),
             );
-            Gateway::connect(&token, shared.presence.clone(), &mut reconnects).await
+            Gateway::connect(
+                &token,
+                shared.presence.clone(),
+                shared.client_state.identify_json(),
+                &mut reconnects,
+            )
+            .await
         };
         let connected = tokio::select! {
             connected = connect => connected,
@@ -246,7 +256,18 @@ async fn connected_session(
     let Some(me) = ready::user_id(&ready).map(str::to_owned) else {
         return Ended::Failed(anyhow!("Discord's READY had no user"));
     };
-    let mut tracker = Tracker::from_ready(me, &ready, shared.names.clone());
+    let earlier = shared.snapshots.borrow().servers.clone();
+    // The tracker's unreads take over; the saved ones come back when the
+    // session ends, rather than lasting through it beside them.
+    let saved_unreads = std::mem::take(&mut shared.saved_unreads);
+    let mut tracker = Tracker::from_ready_with_cache(
+        me,
+        &ready,
+        shared.names.clone(),
+        &earlier,
+        Some(&saved_unreads),
+    );
+    drop(saved_unreads);
     shared
         .spotify
         .send_if_modified(|accounts| accounts.keep(&tracker.me, &ready["connected_accounts"]));
@@ -255,18 +276,27 @@ async fn connected_session(
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .clear();
+    shared.client_state = ready::ClientState::from_ready(
+        &ready,
+        &shared.client_state,
+        tracker.unreads.highest_last_message_id(),
+        &tracker.servers,
+    );
     // READY can contain tens of megabytes of JSON. Only the parsed account
     // state is needed while connected; release the payload before waiting.
     drop(ready);
     trim_startup_heap();
-    tracker.keep_unavailable(&shared.snapshots.borrow().servers);
+    tracker.keep_unavailable(&earlier);
     // Only what's kept of the earlier servers stays: held to the end of
     // this function, they would last as long as the session.
-    let earlier = shared.snapshots.borrow().servers.clone();
     for (guild, channel) in shared.viewing.iter().chain(&shared.beside) {
         tracker.keep_thread(&earlier, guild, channel);
     }
     drop(earlier);
+    shared
+        .client_state
+        .retain_servers(&tracker.servers, tracker.unreads.highest_last_message_id());
+    cache::keep_ready_state(shared.client_state.clone(), tracker.unreads.save());
     if let Some((guild, channel)) = &shared.viewing {
         tracker.view(guild, Some(channel));
     }
@@ -298,6 +328,7 @@ async fn connected_session(
         previews: mpsc::unbounded_channel(),
     };
     if let Err(error) = session.connect().await {
+        session.save_ready_state();
         return Ended::Failed(error);
     }
     session.run(requests).await
@@ -357,6 +388,18 @@ impl Session<'_> {
             .await
     }
 
+    fn save_ready_state(&mut self) {
+        self.shared.saved_unreads = self.tracker.unreads.save();
+        self.shared.client_state.retain_servers(
+            &self.tracker.servers,
+            self.tracker.unreads.highest_last_message_id(),
+        );
+        cache::keep_ready_state(
+            self.shared.client_state.clone(),
+            self.shared.saved_unreads.clone(),
+        );
+    }
+
     async fn run(mut self, requests: &mut mpsc::UnboundedReceiver<Request>) -> Ended {
         loop {
             let done = tokio::select! {
@@ -368,6 +411,7 @@ impl Session<'_> {
                 request = requests.recv() => match request {
                     Some(request) => self.request(request).await,
                     None => {
+                        self.save_ready_state();
                         self.gateway.close().await;
                         return Ended::Dropped;
                     }
@@ -416,6 +460,7 @@ impl Session<'_> {
                 },
             };
             if let Err(error) = done {
+                self.save_ready_state();
                 return Ended::Failed(error);
             }
         }
@@ -1063,6 +1108,8 @@ mod tests {
             viewing: None,
             beside: None,
             heard: None,
+            client_state: ready::ClientState::default(),
+            saved_unreads: crate::unread::SavedUnreads::default(),
         };
         let (requests, mut received) = mpsc::unbounded_channel();
         let session = tokio::spawn(async move {
