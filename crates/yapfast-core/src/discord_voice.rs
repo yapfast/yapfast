@@ -60,6 +60,7 @@ impl Share {
         let (worker, frames, reports) = Worker::share(source, quality, state.stream_audio)?;
         state.sharing = Some(Sharing {
             phase: SharePhase::Choosing,
+            gpu_encoding_fallback: false,
             frames: Arc::new(frames),
             viewers: vec![],
         });
@@ -855,6 +856,11 @@ pub(crate) async fn call(
                 report = next_report(&mut share) => {
                     match report {
                         Some(Report::AudioError(error)) => state.error = Some(error),
+                        Some(Report::GpuEncodingFallback { active }) => {
+                            if let Some(sharing) = state.sharing.as_mut() {
+                                sharing.gpu_encoding_fallback = active;
+                            }
+                        }
                         Some(Report::Ready) => {
                             if let Some(sharing) = &state.sharing {
                                 sharing.frames.unlink();
@@ -1008,6 +1014,7 @@ pub(crate) async fn call(
                         WatchEvent::Report(Some(Report::Ended { error })) => stop = Some(error),
                         WatchEvent::Report(Some(
                             Report::AudioError(_)
+                            | Report::GpuEncodingFallback { .. }
                             | Report::Sharing { .. }
                             | Report::Sending(_)
                             | Report::Preview { .. }

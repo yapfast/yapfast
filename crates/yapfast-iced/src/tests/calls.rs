@@ -659,6 +659,7 @@ fn an_application_chosen_for_the_audio_is_found_again_or_everything_is_shared() 
     super::change(&mut app, |state| {
         state.voice.sharing = Some(voice::Sharing {
             phase: voice::SharePhase::Live,
+            gpu_encoding_fallback: false,
             frames: std::sync::Arc::new(yapfast_core::frames::Frames::create(16, 16).unwrap()),
             viewers: vec![],
         });
@@ -1089,7 +1090,8 @@ fn a_camera_without_a_frame_yet_shows_their_picture_and_name() {
 }
 
 /// Discord's picture in picture: its grip resizes it horizontally only,
-/// between 200 and 960 px, and settles on the nearest 40 px when let go.
+/// from 200 px up to the window's room, and settles on the nearest 40 px
+/// when let go.
 #[test]
 fn the_corner_pictures_grip_resizes_it_and_the_width_is_kept() {
     use crate::app::Message;
@@ -1155,20 +1157,26 @@ fn the_corner_pictures_grip_resizes_it_and_the_width_is_kept() {
     assert_eq!(width(&app), 200.0, "no narrower");
     let _ = app.update(Message::Call(Event::Drop));
     assert_eq!(width(&app), 200.0);
-    // And to 960 px at most, 20 past it while dragged, in a window with
-    // the room.
+    // And as wide as the window has room for, no cap under it, in a window
+    // with plenty of room.
     app.shell.frame = Size::new(3000.0, 2000.0);
     crate::window_bar::fit_window(&mut app);
+    let room = crate::call::corner::room(&app);
     let grip = crate::call::corner::grip(&app).center();
     app.pressed.set(grip);
     let _ = app.update(Message::Call(Event::Grab));
     let _ = app.update(Message::Call(Event::DragTo(Point::new(
-        grip.x - 2000.0,
+        grip.x - 5000.0,
         grip.y,
     ))));
-    assert_eq!(width(&app), 980.0, "20 px past while dragged");
+    assert!(width(&app) > 960.0, "no 960 px cap: {}", width(&app));
+    assert!(
+        (width(&app) - room).abs() < 1.0,
+        "the window's room, {room}: {}",
+        width(&app)
+    );
     let _ = app.update(Message::Call(Event::Drop));
-    assert_eq!(width(&app), 960.0, "no wider");
+    assert!(width(&app) > 960.0 && width(&app) % 40.0 == 0.0);
     // A smaller window narrows it to the room it settles on.
     app.shell.frame = Size::new(1000.0, 700.0);
     crate::window_bar::fit_window(&mut app);
@@ -1213,6 +1221,7 @@ fn the_corner_pictures_grip_over_its_stop_button_resizes() {
     super::change(&mut app, |state| {
         state.voice.sharing = Some(voice::Sharing {
             phase: voice::SharePhase::Live,
+            gpu_encoding_fallback: false,
             frames: std::sync::Arc::new(yapfast_core::frames::Frames::create(16, 16).unwrap()),
             viewers: vec![],
         });
@@ -1408,6 +1417,7 @@ fn stream_audio_can_change_while_sharing_without_picking_a_new_source() {
     super::change(&mut app, |state| {
         state.voice.sharing = Some(voice::Sharing {
             phase: voice::SharePhase::Live,
+            gpu_encoding_fallback: false,
             frames: std::sync::Arc::new(yapfast_core::frames::Frames::create(16, 16).unwrap()),
             viewers: vec![],
         });
@@ -1669,6 +1679,7 @@ fn the_own_stream_preview_follows_its_tile_and_the_corner() {
     super::change(&mut app, |state| {
         state.voice.sharing = Some(voice::Sharing {
             phase: voice::SharePhase::Live,
+            gpu_encoding_fallback: false,
             frames: Arc::new(Frames::create(16, 16).unwrap()),
             viewers: vec![],
         });

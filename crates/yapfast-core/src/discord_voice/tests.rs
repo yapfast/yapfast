@@ -54,6 +54,7 @@ fn the_own_stream_is_live_in_the_call_once_it_is() {
     let frames = Arc::new(crate::frames::Frames::create(2, 2).unwrap());
     state.sharing = Some(Sharing {
         phase: SharePhase::Starting,
+        gpu_encoding_fallback: false,
         frames,
         viewers: vec![],
     });

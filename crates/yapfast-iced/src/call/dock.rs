@@ -288,6 +288,19 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
             LEAD,
         ));
     }
+    if voice
+        .sharing
+        .as_ref()
+        .is_some_and(|sharing| sharing.gpu_encoding_fallback)
+    {
+        dock = dock.push(indent(
+            text("GPU encoding is unavailable for this stream. Using H.264 on the CPU.")
+                .size(13)
+                .color(theme.accent)
+                .into(),
+            LEAD,
+        ));
+    }
     if !active {
         let dismiss: Element<'a, Message> = controls::action(
             theme,
