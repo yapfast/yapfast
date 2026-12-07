@@ -18,7 +18,7 @@ use crate::{
     api::{self, Api, PAGE, Span},
     cache, commands, forum, gift, guild, interactions, invite, limits,
     marked::MarkedServer,
-    member_list::{ListedMember, Presence},
+    member_list::{ListedMember, Presence, Rows},
     message::{self, Message, Names, Page, Reply},
     mfa,
     notifications::Change,
@@ -607,10 +607,13 @@ pub enum Live {
     },
     /// Names were learned, so mentions and authors may render differently.
     Names,
-    /// The member list of the channel last viewed, as it stands now.
+    /// The member list of the channel last viewed, as it stands now, and
+    /// for a server's, where its members fall in it, sized to its full
+    /// count.
     Members {
         channel: String,
         members: Vec<ListedMember>,
+        rows: Option<Rows>,
     },
     /// The account's favourite GIFs, all of them, as another client or this
     /// one changed them.
@@ -798,6 +801,13 @@ enum Request {
     View {
         guild: String,
         channel: Option<String>,
+    },
+    /// The rows of the member list on screen in view.
+    MemberRows {
+        guild: String,
+        channel: String,
+        first: usize,
+        last: usize,
     },
     /// Asks for someone's presence in a server; `reply` hears it, or none.
     Presence {
@@ -1228,6 +1238,18 @@ impl Discord {
         let _ = self.requests.send(Request::View {
             guild: guild.into(),
             channel: channel.map(str::to_owned),
+        });
+    }
+
+    /// Says which rows of the channel's member list on screen are in view,
+    /// `first` to `last` of [`Rows`], so Discord sends them and those near,
+    /// as [`Live::Members`].
+    pub fn member_rows(&self, guild: &str, channel: &str, first: usize, last: usize) {
+        let _ = self.requests.send(Request::MemberRows {
+            guild: guild.into(),
+            channel: channel.into(),
+            first,
+            last,
         });
     }
 

@@ -567,10 +567,16 @@ impl App {
             .as_deref()
             .filter(|_| self.roster.made.as_ref() == Some(&made))
             .map(|members| (members.as_slice(), self.roster.lines.as_slice()));
+        let rows = members.as_ref().and(state.member_rows.clone());
         let lines = match &members {
-            Some(members) => {
-                looks::member_lines(state, members, owner.as_deref(), self.theme.dark, before)
-            }
+            Some(members) => looks::member_lines(
+                state,
+                members,
+                rows.as_deref(),
+                owner.as_deref(),
+                self.theme.dark,
+                before,
+            ),
             None => Vec::new(),
         };
         // Rows fade by a cover in the list's solid ground, which would hide
@@ -601,6 +607,12 @@ impl App {
             None
         };
         self.roster.lines = lines;
+        // Another list, or the first sized to its full count, tells its rows
+        // in view anew.
+        if self.roster.room != state.selected || self.roster.rows.is_none() {
+            self.roster.rows_told = None;
+        }
+        self.roster.rows = rows;
         if self.roster.room != state.selected {
             self.roster.room.clone_from(&state.selected);
         }
@@ -609,6 +621,7 @@ impl App {
         self.roster.members = members;
         self.roster.shown = Some(Instant::now());
         crate::members::make_activity_cards(self);
+        crate::members::tell_rows(self);
     }
 
     /// Works out the rows' looks and heights for the current messages,
@@ -1109,6 +1122,7 @@ impl App {
         for line in crate::members::lines_shown(self) {
             match line {
                 MemberLine::Heading { icon, .. } => want(icon.as_deref()),
+                MemberLine::Placeholder => {}
                 MemberLine::Member(look) => {
                     want(look.avatar.as_deref());
                     want(look.decoration.as_deref());

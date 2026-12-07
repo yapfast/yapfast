@@ -2331,6 +2331,8 @@ type SocketData = {
   cameras?: Set<string>;
   /** The member list this session subscribed to last in each server, by its id. */
   listings?: Map<string, string>;
+  /** The ranges of rows of that list it asked for, in each server. */
+  ranges?: Map<string, [number, number][]>;
   /** Its server's active threads were synced, as a subscription with
    *  `threads` does once. */
   threadsSynced?: boolean;
@@ -3370,30 +3372,26 @@ function memberList(id = "everyone") {
   const present = [...Object.values(users), ...listed].filter((user) => !removed.has(user.id));
   const mods = present.filter((user) => memberRoles.get(user.id)?.includes(MODS));
   const others = present.filter((user) => !mods.includes(user));
-  const groups = [
-    { id: MODS, count: mods.length },
-    { id: "online", count: others.filter((user) => !offline(user)).length },
-    { id: "offline", count: others.filter(offline).length },
-  ];
   const row = (user: User) => ({
     member: {
       ...member(user),
       presence: { user: { id: user.id }, client_status: {}, ...presences[user.id] },
     },
   });
-  const items = [
-    ...(mods.length > 0 ? [{ group: groups[0] }] : []),
-    ...mods.map(row),
-    { group: groups[1] },
-    ...others.filter((user) => !offline(user)).map(row),
-    { group: groups[2] },
-    ...others.filter(offline).map(row),
-  ];
+  // Discord lists only groups with someone in them, each a heading row and
+  // then its members' rows.
+  const grouped = [
+    { id: MODS, people: mods },
+    { id: "online", people: others.filter((user) => !offline(user)) },
+    { id: "offline", people: others.filter(offline) },
+  ].filter((group) => group.people.length > 0);
+  const groups = grouped.map((group) => ({ id: group.id, count: group.people.length }));
+  const items = grouped.flatMap((group, at) => [{ group: groups[at]! }, ...group.people.map(row)]);
   return {
     guild_id: GUILD,
     id,
     member_count: present.length,
-    online_count: groups[0]!.count + groups[1]!.count,
+    online_count: present.filter((user) => !offline(user)).length,
     groups,
     ops: [{ op: "SYNC", range: [0, 99], items }],
   };
@@ -3741,8 +3739,9 @@ function gatewayMessage(ws: Socket, text: string) {
     }
     case 37: {
       // Guild subscriptions: messages are sent anyway; a channel's member
-      // list is sent when asked for. The list subscribed to before stops,
-      // which Discord says with INVALIDATE.
+      // list is sent when asked for, the ranges of rows asked for. The list
+      // subscribed to before stops, and so do ranges no longer asked for,
+      // which Discord says with INVALIDATE; new ranges come with SYNC.
       for (const [guildId, subscription] of Object.entries<any>(d.subscriptions ?? {})) {
         // Subscribing with `threads` syncs the server's active threads Alice
         // may see, with her thread members and each one's newest message.
@@ -3768,12 +3767,29 @@ function gatewayMessage(ws: Socket, text: string) {
         listRequests++;
         const id = listId(channel);
         const listing = (ws.data.listings ??= new Map()).get(guildId);
+        const asked = (ws.data.ranges ??= new Map());
+        const ranges: [number, number][] = subscription.channels[channel] ?? [[0, 99]];
+        let before = asked.get(guildId) ?? [];
         if (listing !== undefined && listing !== id) {
-          const invalidate = { op: "INVALIDATE", range: [0, 99] };
-          send(ws, 0, { guild_id: guildId, id: listing, ops: [invalidate] }, "GUILD_MEMBER_LIST_UPDATE");
+          const ops = before.map((range) => ({ op: "INVALIDATE", range }));
+          send(ws, 0, { guild_id: guildId, id: listing, ops }, "GUILD_MEMBER_LIST_UPDATE");
+          before = [];
         }
         ws.data.listings.set(guildId, id);
-        send(ws, 0, envServer ? envMemberList(envServer, id) : memberList(id), "GUILD_MEMBER_LIST_UPDATE");
+        asked.set(guildId, ranges);
+        const has = (list: [number, number][], [start, end]: [number, number]) =>
+          list.some(([from, to]) => from === start && to === end);
+        const list = envServer ? envMemberList(envServer, id) : memberList(id);
+        const items = list.ops[0]!.items;
+        const gone = before.filter((range) => !has(ranges, range));
+        // The same ranges again sync them all once more.
+        const added = ranges.filter((range) => !has(before, range));
+        const synced = gone.length === 0 && added.length === 0 ? ranges : added;
+        const ops = [
+          ...gone.map((range) => ({ op: "INVALIDATE", range })),
+          ...synced.map(([start, end]) => ({ op: "SYNC", range: [start, end], items: items.slice(start, end + 1) })),
+        ];
+        send(ws, 0, { ...list, ops }, "GUILD_MEMBER_LIST_UPDATE");
       }
       break;
     }

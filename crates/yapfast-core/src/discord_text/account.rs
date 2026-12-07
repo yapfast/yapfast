@@ -173,6 +173,12 @@ pub(super) fn command(
         }
         return None;
     }
+    if let Command::Discord(DiscordCommand::MemberRows { room, first, last }) = command {
+        if let (Ok(discord), Some((guild, channel))) = (discord, discord::parse_room(&room)) {
+            discord.member_rows(guild, channel, first, last);
+        }
+        return None;
+    }
     if let Command::Discord(DiscordCommand::ActivityFeed) = command {
         match discord {
             Ok(discord) => {

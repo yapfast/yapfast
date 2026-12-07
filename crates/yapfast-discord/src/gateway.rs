@@ -35,7 +35,7 @@ use tokio_tungstenite::{
     },
 };
 
-use crate::{client, event::Event, member_list, websocket};
+use crate::{client, event::Event, websocket};
 
 const URL: &str = "wss://gateway.discord.gg";
 /// What the web client asks of the gateway: JSON, compressed as one zlib
@@ -487,16 +487,21 @@ impl Gateway {
 
     /// Subscribes to a server while one of its channels is on screen, as the
     /// web client does. Large servers send their messages only to subscribers.
-    /// With `channel`, Discord also sends that channel's member list, its
-    /// first [`member_list::ROWS`] rows, as GUILD_MEMBER_LIST_UPDATE.
-    pub async fn subscribe(&mut self, guild_id: &str, channel: Option<&str>) -> Result<()> {
+    /// With a channel, Discord also sends that channel's member list, the
+    /// ranges of rows given (see [`crate::member_list::ranges`]), as
+    /// GUILD_MEMBER_LIST_UPDATE.
+    pub async fn subscribe(
+        &mut self,
+        guild_id: &str,
+        list: Option<(&str, &[[usize; 2]])>,
+    ) -> Result<()> {
         let mut subscription = json!({
             "typing": true,
             "activities": true,
             "threads": true,
         });
-        if let Some(channel) = channel {
-            subscription["channels"] = json!({channel: [[0, member_list::ROWS - 1]]});
+        if let Some((channel, ranges)) = list {
+            subscription["channels"] = json!({channel: ranges});
         }
         self.send(
             GUILD_SUBSCRIPTIONS_BULK,

@@ -4,6 +4,78 @@ use super::*;
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "starts testing/fake_discord.ts with bun; run scripts/test-fake-discord"]
+async fn scrolls_one_member_list_sized_to_its_full_count() {
+    let Fixture {
+        _fake,
+        discord,
+        server,
+        guild,
+        general,
+        ..
+    } = Fixture::open(
+        "scrolls_one_member_list_sized_to_its_full_count",
+        false,
+        1000,
+    )
+    .await;
+    let mut live = discord.live();
+    // The rows of #general's list as it comes when `check` holds.
+    let list = |check: fn(&[usize]) -> bool| {
+        let general = general.clone();
+        move |event| match event {
+            Live::Members {
+                channel,
+                members,
+                rows: Some(rows),
+            } if channel == general && check(&rows.members) => Some((members, rows)),
+            _ => None,
+        }
+    };
+    let requests = || self::control(server, "GET", "/_control/list-requests", "");
+
+    // Opened, the list is sized to everyone in it, its first range sent.
+    discord.view(&guild, Some(&general));
+    let (members, rows) = live_where(&mut live, list(|_| true)).await;
+    assert_eq!(
+        rows.total,
+        1004 + rows.headings.len(),
+        "Alice's four and 1,000 more"
+    );
+    assert_eq!(rows.members.len(), members.len());
+    assert!(rows.members.iter().all(|row| *row < 100));
+    assert_eq!(requests(), "1");
+
+    // Scrolled to rows 450 to 470: the range around them comes, and the
+    // first stays; the rows between are placeholders.
+    discord.member_rows(&guild, &general, 450, 470);
+    let (members, rows) =
+        live_where(&mut live, list(|rows| rows.iter().any(|row| *row >= 400))).await;
+    assert!(
+        rows.members
+            .iter()
+            .all(|row| *row < 100 || (400..500).contains(row))
+    );
+    assert_eq!(rows.members.iter().filter(|row| **row >= 400).count(), 100);
+    let at = rows.members.iter().position(|row| *row == 450).unwrap();
+    assert!(members[at].name.starts_with("Member "));
+    assert_eq!(requests(), "2");
+
+    // Back at the top, Discord stops sending them, and they go.
+    discord.member_rows(&guild, &general, 0, 20);
+    live_where(&mut live, list(|rows| rows.iter().all(|row| *row < 100))).await;
+    assert_eq!(requests(), "3");
+
+    // Rows in view that need no other range ask for nothing; the end of
+    // the list does.
+    discord.member_rows(&guild, &general, 0, 25);
+    discord.member_rows(&guild, &general, 1000, 1006);
+    let (_, rows) = live_where(&mut live, list(|rows| rows.iter().any(|row| *row >= 1000))).await;
+    assert_eq!(rows.members.last(), Some(&(rows.total - 1)));
+    assert_eq!(requests(), "4");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "starts testing/fake_discord.ts with bun; run scripts/test-fake-discord"]
 async fn reads_history_and_member_lists() {
     let Fixture {
         _fake,
@@ -110,7 +182,9 @@ async fn reads_history_and_member_lists() {
     let mut live = discord.live();
     discord.view(&guild, Some(&general));
     let members = live_where(&mut live, |event| match event {
-        Live::Members { channel, members } if channel == general => Some(members),
+        Live::Members {
+            channel, members, ..
+        } if channel == general => Some(members),
         _ => None,
     })
     .await;
@@ -142,7 +216,9 @@ async fn reads_history_and_member_lists() {
     // without asking Discord again, and so does going back.
     discord.view(&guild, Some(&lounge));
     let shared = live_where(&mut live, |event| match event {
-        Live::Members { channel, members } if channel == lounge => Some(members),
+        Live::Members {
+            channel, members, ..
+        } if channel == lounge => Some(members),
         _ => None,
     })
     .await;
@@ -172,14 +248,18 @@ async fn reads_history_and_member_lists() {
     .await;
     discord.view(&guild, Some(&lounge));
     let own = live_where(&mut live, |event| match event {
-        Live::Members { channel, members } if channel == lounge => Some(members),
+        Live::Members {
+            channel, members, ..
+        } if channel == lounge => Some(members),
         _ => None,
     })
     .await;
     assert_eq!(own, members);
     discord.view(&guild, Some(&general));
     let again = live_where(&mut live, |event| match event {
-        Live::Members { channel, members } if channel == general => Some(members),
+        Live::Members {
+            channel, members, ..
+        } if channel == general => Some(members),
         _ => None,
     })
     .await;
@@ -203,7 +283,9 @@ async fn reads_history_and_member_lists() {
     ] {
         discord.set_status(status).await.unwrap();
         let shown = live_where(&mut live, |event| match event {
-            Live::Members { channel, members } if channel == general => Some(members),
+            Live::Members {
+                channel, members, ..
+            } if channel == general => Some(members),
             _ => None,
         })
         .await;

@@ -219,6 +219,14 @@ fn refuse(request: Request, shared: &mut Shared) {
             shared.viewing = channel.clone().map(|channel| (guild.clone(), channel));
             shared.lists.view_offline(&shared.snapshots, guild, channel);
         }
+        Request::MemberRows {
+            guild,
+            channel,
+            first,
+            last,
+        } => {
+            shared.lists.wants((&guild, &channel), first, last);
+        }
         Request::Beside { guild, thread } => {
             shared.beside = thread.map(|thread| (guild, thread));
         }
@@ -534,6 +542,18 @@ impl Session<'_> {
                 }
                 self.shared.beside = thread.map(|thread| (guild, thread));
                 Ok(())
+            }
+            Request::MemberRows {
+                guild,
+                channel,
+                first,
+                last,
+            } => {
+                let channel = self.tracker.listed_channel(&guild, channel);
+                self.shared
+                    .lists
+                    .rows_in_view(gateway, (&guild, &channel), first, last)
+                    .await
             }
             Request::View { guild, channel } => {
                 self.shared.viewing = channel.clone().map(|channel| (guild.clone(), channel));

@@ -132,16 +132,25 @@ The open text channel lists its members on the right as Discord's sidebar
 does: under hoisted roles, then online, then offline, with offline members
 faded. Each shows a status dot for online, idle or do not disturb, their name
 in their highest coloured role's colour, and their custom status or what
-they're playing below it. Yapfast shows the list's first 100 rows, headings
-included. Discord keeps one list for all channels with the same readers, and
+they're playing below it. As in Discord's client, the list is one scrolling
+list sized to everyone in it: a heading over each group, then a row for each
+of its members, from the groups' sizes Discord sends. Discord sends rows in
+ranges of 100, headings included, only those subscribed with op 37. Yapfast
+asks for the ranges its client does (module 361610 of the web client, from
+the member list's `updateSubscription`, 50 ms after scrolling stops): the
+rows in view and half a view's rows over and under them, in whole ranges,
+and always `[0, 99]`. A row Discord hasn't sent shows a placeholder until it
+comes; rows of a range Discord stops sending (INVALIDATE) go back to
+placeholders. Discord keeps one list for all channels with the same readers, and
 its id says who they are: `everyone` when @everyone sees the channel and no
 overwrite hides it, else a MurmurHash3 of the overwrites that allow or deny
 seeing it, as Discord's client computes it. Yapfast keys its lists by that id, so
 moving between such channels shows the same list and asks Discord for
 nothing, and an update applies only to the list it names. Yapfast keeps the last
-40 lists. An INVALIDATE, by which Discord stops sending rows, leaves them as
-they were, to show when their channel is again. One Discord still sends, or
-sent within 10 minutes, shows without asking again. An older one shows at
+40 lists, each its first range of rows. An INVALIDATE of a list no longer on
+screen, by which Discord stops sending it, leaves its rows as they were, to
+show when their channel is again. One Discord still sends, or sent within 10
+minutes, shows without asking again while its first range is in view. An older one shows at
 once while Yapfast subscribes, and Discord's sync replaces it. A list
 on screen that Discord doesn't send is asked for again once it's 10 minutes
 old. When no list comes within 8 seconds of opening a channel, the panel

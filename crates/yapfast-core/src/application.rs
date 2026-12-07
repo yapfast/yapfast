@@ -8,8 +8,8 @@ use std::{
 use crate::{
     chat::{
         self, AccountPresence, ChatMember, ChatMessage, ChatRoom, ChatServer, Command, Contact,
-        DiscordCommand, Event, ForwardFailure, MentionGroup, Picture, Profile, ProfileRole,
-        Reaction, Reacts, Reply, Role,
+        DiscordCommand, Event, ForwardFailure, MemberRows, MentionGroup, Picture, Profile,
+        ProfileRole, Reaction, Reacts, Reply, Role,
     },
     discord,
     mention::{self, Candidate, Target},
@@ -882,6 +882,10 @@ pub struct AppState {
     /// Shared, so a channel's kept view holds the same list, and a list that
     /// came anew is one the UI can tell from the one it showed.
     pub members: Option<Result<Arc<Vec<ChatMember>>, &'static str>>,
+    /// Where `members` fall in a Discord server channel's list, sized to
+    /// its full count, as Discord's client shows it; `None` for a list
+    /// shown as it is.
+    pub member_rows: Option<Arc<MemberRows>>,
     /// A page of earlier history is on its way.
     pub loading_history: bool,
     /// The selected room's first message is loaded, so there's no earlier
@@ -1894,6 +1898,12 @@ pub enum Relation {
 }
 
 pub enum Action {
+    /// The rows of a Discord server channel's member list in view, `first`
+    /// to `last` of [`AppState::member_rows`], which Discord sends.
+    MemberRowsInView {
+        first: usize,
+        last: usize,
+    },
     UseButton {
         item: String,
         custom_id: String,
@@ -3117,6 +3127,7 @@ struct Shown {
     room: String,
     messages: Arc<Vec<Arc<ChatMessage>>>,
     members: Option<Result<Arc<Vec<ChatMember>>, &'static str>>,
+    member_rows: Option<Arc<MemberRows>>,
 }
 
 /// Discord channels whose last view is kept, as many as the Discord side
@@ -3539,6 +3550,10 @@ impl Application {
     }
 
     pub fn dispatch(&mut self, action: Action) -> Vec<Effect> {
+        // Scrolling the member list shows nothing new by itself.
+        if matches!(action, Action::MemberRowsInView { .. }) {
+            return self.dispatch_action(action);
+        }
         // A keystroke in the composer shows no picture that wasn't on screen.
         let composing = matches!(
             action,
@@ -4960,6 +4975,20 @@ impl Application {
                 vec![]
             }
             Action::WindowFocused(focused) => self.window_focused(focused),
+            Action::MemberRowsInView { first, last } => self
+                .state
+                .selected
+                .clone()
+                .filter(|_| self.state.member_rows.is_some())
+                .map(|room| {
+                    Effect::Backend(Command::Discord(DiscordCommand::MemberRows {
+                        room,
+                        first,
+                        last,
+                    }))
+                })
+                .into_iter()
+                .collect(),
             Action::ActivityCardsHidden(hidden) => self.set_activity_cards_hidden(hidden),
             Action::SkipCallPrompt(skip) => {
                 self.state.skip_call_prompt = skip;
@@ -5264,13 +5293,12 @@ impl Application {
                     profile_effects.remove(0);
                 }
             }
-            Event::Members { room, members } => {
-                // A list that came stays when a later check finds none came.
-                let listed = members.is_err() && matches!(self.state.members, Some(Ok(_)));
-                if self.state.selected.as_ref() == Some(&room) && !listed {
-                    self.state.members = Some(members.map(Arc::new));
-                }
-            }
+            Event::Members { room, members } => self.show_members(&room, members, None),
+            Event::MemberRows {
+                room,
+                members,
+                rows,
+            } => self.show_members(&room, Ok(members), Some(rows)),
             Event::People {
                 query,
                 discord,
@@ -6200,6 +6228,22 @@ impl Application {
         }
     }
 
+    /// Shows the open room's members as they came, and for a Discord
+    /// server channel, where they fall in its list.
+    fn show_members(
+        &mut self,
+        room: &str,
+        members: Result<Vec<ChatMember>, &'static str>,
+        rows: Option<MemberRows>,
+    ) {
+        // A list that came stays when a later check finds none came.
+        let listed = members.is_err() && matches!(self.state.members, Some(Ok(_)));
+        if self.state.selected.as_deref() == Some(room) && !listed {
+            self.state.members = Some(members.map(Arc::new));
+            self.state.member_rows = rows.map(Arc::new);
+        }
+    }
+
     /// Keeps the Discord channel on screen as it is, to show again at once.
     fn remember_view(&mut self) {
         let Some(room) = self.state.selected.clone() else {
@@ -6221,6 +6265,7 @@ impl Application {
             room,
             messages: Arc::new(shelved(&self.state.messages)),
             members: self.state.members.clone(),
+            member_rows: self.state.member_rows.clone(),
         });
         if self.shown.len() > SHOWN {
             self.shown.remove(0);

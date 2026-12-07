@@ -866,11 +866,25 @@ pub fn live(
         Ok(Live::Members {
             channel: id,
             members,
+            rows,
         }) => {
             if id == channel.channel || id == channel.members_of {
-                let _ = events.send(Event::Members {
-                    room: channel.room.clone(),
-                    members: Ok(members.into_iter().map(chat_member).collect()),
+                let room = channel.room.clone();
+                let members = members.into_iter().map(chat_member).collect();
+                let _ = events.send(match rows {
+                    Some(rows) => Event::MemberRows {
+                        room,
+                        members,
+                        rows: crate::chat::MemberRows {
+                            total: rows.total,
+                            headings: rows.headings,
+                            members: rows.members,
+                        },
+                    },
+                    None => Event::Members {
+                        room,
+                        members: Ok(members),
+                    },
                 });
             }
             // The list taught Names its members' roles and nicknames, which
