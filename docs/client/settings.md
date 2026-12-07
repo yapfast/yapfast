@@ -26,9 +26,12 @@ recording. Each change is kept at once in
   its `mod.rs`): the account's card, the Discord username with Edit,
   which opens Discord's "Change your username" dialog over Settings (see
   [Changing one's username](../discord/people.md#changing-ones-username)),
-  where the login is kept, Reconnect while offline, Edit profile, the
+  where the login is kept, Reconnect while offline (which asks the linked
+  Discord gateway to retry within its rate limits), Edit profile, the
   custom status, and Sign out (Back to sign in in the preview). Clicking
-  the account's avatar opens it in the image viewer.
+  the account's avatar opens it in the image viewer. Switching Discord
+  accounts keeps unsent text, replies and staged files per account for
+  this run.
 - Voice & video (`voice.rs`): the microphone, speakers and camera, each a
   dropdown of the devices the core lists (listed again as the page shows),
   the microphone's and speakers' volumes, which play while dragged and are
@@ -38,7 +41,9 @@ recording. Each change is kept at once in
   while it runs (see [Voice](../voice.md#microphone-test)); the camera's
   preview, filmed only while Test video
   is on (`camera:settings` among the window's video sources, at 400 by
-  225); then joining unmuted, evening out the voice, and in Discord calls
+  225); then joining unmuted, the dock's list of who's in the call (off
+  unless turned on; see [Who's in the call](../discord/voice.md#whos-in-the-call)),
+  evening out the voice, and in Discord calls
   noise suppression and its strength, the soundboard's volume (Discord
   keeps it; the slider follows a drag and what it's left at is sent), the entrance sound for every server or one (Choose, with
   Nitro, opens the sounds Discord has as the call's soundboard does,

@@ -21,6 +21,7 @@ mod desktop_icons;
 mod font;
 pub mod keybinds;
 mod pages;
+#[cfg(test)]
 pub use pages::AccountEvent;
 pub(crate) mod theme_creator;
 mod theme_keys;
@@ -394,7 +395,7 @@ impl Settings {
                     ));
                 }
             }
-            Event::Game(event) => self.game_event(event, cx),
+            Event::Game(event) => return self.game_event(event, cx),
             Event::Voice(event) => self.voice_event(event, cx),
             Event::DesktopIcon(event) => return self.desktop_icon_event(event, cx),
             Event::ThemeKey(key) => return self.theme_key(key, cx),
