@@ -543,6 +543,25 @@ pub enum DmScreen {
     Friends,
     /// Friend requests, message requests and spam.
     Requests,
+    /// Discord Server Discovery.
+    Discover,
+}
+
+/// State of the Server Discovery screen while it is open.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DiscoverState {
+    /// 0 = All, 1 = Gaming, 2 = Music, 3 = Entertainment, 5 = Science & Tech, 6 = Education.
+    pub category: u32,
+    /// What the search field holds, as typed.
+    pub query: String,
+    /// The query the results are for, set when a search is submitted;
+    /// categories and Load more keep to it, as Discord's client keeps to
+    /// its fetched query.
+    pub searched: String,
+    pub loading: bool,
+    pub guilds: Vec<chat::DiscoverableServer>,
+    pub total: u64,
+    pub error: Option<String>,
 }
 
 /// Somewhere the main area shows, which the title bar's back and forward
@@ -708,6 +727,8 @@ pub struct AppState {
     pub add_friend: Option<AddFriend>,
     /// A screen of the DM list open in place of a conversation.
     pub dm_screen: Option<DmScreen>,
+    /// Loaded servers for Discord Server Discovery while open.
+    pub discover: Option<DiscoverState>,
     /// Browse Channels, open in place of a server's conversation.
     pub browse: Option<BrowseChannels>,
     /// Server onboarding / membership verification flow, open in place of a
@@ -2186,6 +2207,14 @@ pub enum Action {
     Befriend(String),
     /// Show a screen of the DM list in place of the conversation.
     OpenDmScreen(DmScreen),
+    /// Open Discord Server Discovery, filter by category or search query, load
+    /// more results, or open/join a discovered server.
+    OpenDiscover,
+    DiscoverCategory(u32),
+    DiscoverQuery(String),
+    DiscoverSearch,
+    DiscoverMore,
+    OpenDiscoveredServer(String),
     /// Show Browse Channels for the Discord server navigated to in place
     /// of its conversation.
     BrowseChannels,
@@ -3920,6 +3949,22 @@ impl Application {
             }
             Action::Navigate(navigation) => self.navigate(navigation),
             Action::OpenDmScreen(screen) => self.open_dm_screen(screen),
+            Action::OpenDiscover => self.open_discover(),
+            Action::DiscoverCategory(category) => self.discover_category(category),
+            Action::DiscoverQuery(query) => {
+                if let Some(discover) = &mut self.state.discover {
+                    discover.query = query;
+                }
+                vec![]
+            }
+            Action::DiscoverSearch => {
+                if let Some(discover) = &mut self.state.discover {
+                    discover.searched = discover.query.trim().to_owned();
+                }
+                self.discover_search(false)
+            }
+            Action::DiscoverMore => self.discover_search(true),
+            Action::OpenDiscoveredServer(guild_id) => self.open_discovered_server(guild_id),
             Action::BrowseChannels => self.open_browse(),
             Action::BrowseFollow { room, follow } => self.browse_follow(room, follow),
             Action::LoadConnectedApps => self.load_connected_apps(),
@@ -5289,6 +5334,12 @@ impl Application {
                 }
             }
             Event::GroupChanged(result) => self.group_changed(result),
+            Event::DiscoverLoaded {
+                category,
+                query,
+                offset,
+                result,
+            } => self.discover_loaded(category, query, offset, result),
             Event::ServerCreateIconRead(result) => self.server_create_icon_read(result),
             Event::ServerCreated(result) => return self.server_created(result),
             Event::VoiceRecordingProgress {

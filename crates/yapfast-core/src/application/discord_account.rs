@@ -897,6 +897,7 @@ impl Application {
         state.new_dm = None;
         state.invite = None;
         state.join = None;
+        state.discover = None;
         state.create_server = None;
         state.inline_invites.clear();
         state.oauth = None;

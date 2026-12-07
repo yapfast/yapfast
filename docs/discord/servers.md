@@ -797,3 +797,16 @@ updates only those lists while preserving every other field in `privacy`, and
 writes field 8 back whole with `PATCH /users/@me/settings-proto/1`, as
 Discord's client sends a settings group whole; Discord broadcasts
 `USER_SETTINGS_PROTO_UPDATE` back.
+
+## Server Discovery
+
+The Discover tile at the foot of the server rail opens Discord's public server
+directory (`DmScreen::Discover`, `application/join.rs`, `discover.rs`). It
+fetches discoverable communities from `GET /discoverable-guilds` and searches
+with `GET /discoverable-guilds/search`, paging through results with `offset`
+and `limit`. As Discord's client does, the directory takes the category as
+`categories` and answers with `total`; search takes it as `category_id` and
+answers with `total_count`. Load more and the category buttons keep to the
+query last searched, not what the field holds since. Clicking a card either opens
+the server if the account is already a member or opens its public invite/server
+page in the system browser. State is dropped on sign-out.

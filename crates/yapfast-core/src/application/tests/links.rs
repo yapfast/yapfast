@@ -178,6 +178,120 @@ fn an_unknown_invite_says_so() {
 
 #[test]
 #[cfg(feature = "discord")]
+fn server_discovery_loads_filters_paginates_and_opens_servers() {
+    let mut app = discord_server();
+    app.dispatch(Action::Navigate(Navigation::Server("discord:10".into())));
+    assert_eq!(
+        app.state.navigation,
+        Navigation::Server("discord:10".into())
+    );
+    let effects = app.dispatch(Action::OpenDiscover);
+    assert_eq!(app.state.navigation, Navigation::DirectMessages);
+    assert_eq!(app.state.dm_screen, Some(DmScreen::Discover));
+    assert!(effects.iter().any(|effect| matches!(
+        effect,
+        Effect::Backend(Command::Discord(DiscordCommand::DiscoverServers {
+            category: None,
+            query,
+            offset: 0,
+        })) if query.is_empty()
+    )));
+
+    app.apply(Event::DiscoverLoaded {
+        category: None,
+        query: String::new(),
+        offset: 0,
+        result: Ok(chat::DiscoveryPage {
+            total: 2,
+            guilds: vec![chat::DiscoverableServer {
+                id: "500".into(),
+                name: "Rust Hub".into(),
+                description: "Systems chat".into(),
+                vanity_url: Some("rusthub".into()),
+                members: 1200,
+                online: 300,
+                verified: true,
+                ..Default::default()
+            }],
+        }),
+    });
+    let discover = app.state.discover.as_ref().unwrap();
+    assert!(!discover.loading);
+    assert_eq!(discover.guilds.len(), 1);
+    assert_eq!(discover.total, 2);
+
+    // Typed but not searched, the field leaves Load more on the shown
+    // results' query.
+    app.dispatch(Action::DiscoverQuery("chess".into()));
+    assert!(matches!(
+        app.dispatch(Action::DiscoverMore).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::DiscoverServers {
+            category: None,
+            query,
+            offset: 1,
+        }))] if query.is_empty()
+    ));
+    app.apply(Event::DiscoverLoaded {
+        category: None,
+        query: String::new(),
+        offset: 1,
+        result: Ok(chat::DiscoveryPage {
+            total: 2,
+            guilds: vec![chat::DiscoverableServer {
+                id: "501".into(),
+                name: "Go Hub".into(),
+                ..Default::default()
+            }],
+        }),
+    });
+    let discover = app.state.discover.as_ref().unwrap();
+    assert!(!discover.loading);
+    assert_eq!(discover.guilds.len(), 2);
+    // Submitted, it searches from the top.
+    assert!(matches!(
+        app.dispatch(Action::DiscoverSearch).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::DiscoverServers {
+            query,
+            offset: 0,
+            ..
+        }))] if query == "chess"
+    ));
+    app.apply(Event::DiscoverLoaded {
+        category: None,
+        query: "chess".into(),
+        offset: 0,
+        result: Ok(chat::DiscoveryPage {
+            total: 1,
+            guilds: vec![chat::DiscoverableServer {
+                id: "500".into(),
+                name: "Rust Hub".into(),
+                vanity_url: Some("rusthub".into()),
+                ..Default::default()
+            }],
+        }),
+    });
+
+    // Clicking Join opens the vanity invite in browser.
+    assert!(matches!(
+        app.dispatch(Action::OpenDiscoveredServer("500".into())).as_slice(),
+        [Effect::OpenPage(url)] if url == "https://discord.gg/rusthub"
+    ));
+
+    // Switching category dispatches a filtered fetch.
+    assert!(matches!(
+        app.dispatch(Action::DiscoverCategory(1)).as_slice(),
+        [Effect::Backend(Command::Discord(
+            DiscordCommand::DiscoverServers {
+                category: Some(1),
+                offset: 0,
+                ..
+            }
+        ))]
+    ));
+}
+
+#[test]
+#[cfg(feature = "discord")]
 fn creating_a_server_validates_name_reads_icon_and_dispatches_create() {
     let mut app = discord_server();
     // An empty name without one, as Discord's client suggests.

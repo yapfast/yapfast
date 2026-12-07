@@ -1817,6 +1817,19 @@ impl Discord {
         })
     }
 
+    /// Fetches public discoverable servers for Server Discovery.
+    pub async fn discover_servers(
+        &self,
+        category: Option<u32>,
+        query: &str,
+        limit: u32,
+        offset: u32,
+    ) -> Result<crate::api::DiscoveryPage> {
+        self.api
+            .discoverable_guilds(category, query, limit, offset)
+            .await
+    }
+
     /// Creates a new Discord server and returns its guild id.
     pub async fn create_server(&self, name: &str, icon: Option<&str>) -> Result<String> {
         self.api.create_guild(name, icon).await

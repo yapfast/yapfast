@@ -2779,6 +2779,28 @@ impl FavoriteGif {
     }
 }
 
+/// A public server shown on Discord's Server Discovery screen.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DiscoverableServer {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub icon: Option<String>,
+    pub splash: Option<String>,
+    pub members: u64,
+    pub online: u64,
+    pub vanity_url: Option<String>,
+    pub verified: bool,
+    pub partnered: bool,
+}
+
+/// One page of Server Discovery results.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DiscoveryPage {
+    pub guilds: Vec<DiscoverableServer>,
+    pub total: u64,
+}
+
 /// What an invite to a Discord server shows before joining by it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InvitePreview {
@@ -3433,6 +3455,12 @@ pub enum DiscordCommand {
         place: String,
         query: String,
         sort: SearchSort,
+        offset: u32,
+    },
+    /// Fetch public servers for Server Discovery; [`Event::DiscoverLoaded`] follows.
+    DiscoverServers {
+        category: Option<u32>,
+        query: String,
         offset: u32,
     },
     /// Read and shape an icon file chosen for a new server;
@@ -5083,6 +5111,13 @@ pub enum Event {
     Topic {
         room: String,
         topic: Option<Arc<Topic>>,
+    },
+    /// One page of discoverable servers from [`DiscordCommand::DiscoverServers`].
+    DiscoverLoaded {
+        category: Option<u32>,
+        query: String,
+        offset: u32,
+        result: Result<DiscoveryPage, String>,
     },
     /// The icon read by [`DiscordCommand::ReadServerCreateIcon`].
     ServerCreateIconRead(Result<PickedPicture, String>),

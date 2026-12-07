@@ -1094,6 +1094,64 @@ pub(super) fn command(
         });
         return None;
     }
+    if let Command::Discord(DiscordCommand::DiscoverServers {
+        category,
+        query,
+        offset,
+    }) = command
+    {
+        let discord = match discord {
+            Ok(discord) => discord.clone(),
+            Err(why) => {
+                let _ = events.send(Event::DiscoverLoaded {
+                    category,
+                    query,
+                    offset,
+                    result: Err(why.into()),
+                });
+                return None;
+            }
+        };
+        let events = events.clone();
+        tokio::spawn(async move {
+            let result = discord
+                .discover_servers(category, &query, 24, offset)
+                .await
+                .map(|page| crate::chat::DiscoveryPage {
+                    total: page.total,
+                    guilds: page
+                        .guilds
+                        .into_iter()
+                        .map(|guild| crate::chat::DiscoverableServer {
+                            id: guild.id,
+                            name: guild.name,
+                            description: guild.description,
+                            icon: guild.icon,
+                            splash: guild.splash,
+                            members: guild.members,
+                            online: guild.online,
+                            vanity_url: guild.vanity_url,
+                            verified: guild.verified,
+                            partnered: guild.partnered,
+                        })
+                        .collect(),
+                })
+                .map_err(|error| {
+                    tracing::warn!(
+                        error = format!("{error:#}"),
+                        "could not load server discovery"
+                    );
+                    format!("Could not load discoverable servers: {error}")
+                });
+            let _ = events.send(Event::DiscoverLoaded {
+                category,
+                query,
+                offset,
+                result,
+            });
+        });
+        return None;
+    }
     if let Command::Discord(DiscordCommand::ReadServerCreateIcon(path)) = command {
         let events = events.clone();
         tokio::spawn(async move {
