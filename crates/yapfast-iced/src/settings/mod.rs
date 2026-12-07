@@ -387,7 +387,7 @@ impl Settings {
             Event::Pref(pref) => self.pref(pref, cx),
             Event::Sounds(event) => return self.sound_event(event, cx),
             Event::Account(event) => {
-                let editing = matches!(event, AccountEvent::EditUsername);
+                let editing = matches!(event, pages::AccountEvent::EditUsername);
                 self.account_event(event, cx);
                 if editing {
                     return iced::widget::operation::focus(iced::widget::Id::new(
@@ -442,7 +442,7 @@ impl Settings {
             return;
         }
         if self.username_draft.is_some() {
-            self.account_event(AccountEvent::CancelUsername, cx);
+            self.account_event(pages::AccountEvent::CancelUsername, cx);
             return;
         }
         if let Some(editor) = self.editor.as_mut()
