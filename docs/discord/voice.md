@@ -856,8 +856,9 @@ settings finds them in one place.
 
 ## Push to talk
 
-Settings → Voice & video → Push to talk switches between voice activity and push to talk,
-as Discord's Input Mode does (`input_mode` in `layout.json`). In push to talk
+Settings → Voice & video → Push to talk switches between voice activity and
+push to talk, as Discord's Push-to-talk switch does (`input_mode` in
+`layout.json`). In push to talk
 the microphone sends only while a push-to-talk keybind is held, and for a
 release delay after it comes up: 20 ms unless changed, from 0 to 2 s, Discord's
 default and its slider's range (`push_to_talk_release_delay`). As in Discord's
