@@ -421,7 +421,8 @@ fn see_real_pixels() {
     use windows::core::{s, w};
     type SetProcessDpiAwarenessContext = unsafe extern "system" fn(DPI_AWARENESS_CONTEXT) -> i32;
     // SAFETY: user32 stays loaded while the process runs, and the function
-    // by that name has that signature.
+    // by that name has that signature. Static linking would prevent the
+    // worker from starting on Windows versions without this entry point.
     unsafe {
         let Ok(user32) = GetModuleHandleW(w!("user32.dll")) else {
             return;

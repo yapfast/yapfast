@@ -164,9 +164,7 @@ Discord's web origin) works as Discord's own login page does,
 The gateway closes the connection when the QR session times out, and Yapfast
 connects again for a new code while the code is on screen. Saying no on
 the phone stops linking, with "Try again". The key lives only in memory for the
-one attempt. The `rsa` crate carries the Marvin timing advisory
-(RUSTSEC-2023-0071), which needs an attacker to time many decryptions; Yapfast
-decrypts three messages from Discord per attempt. Linking connects Discord at
+one attempt. Linking connects Discord at
 once, without restarting: voice reaches it through a slot the chat backend
 fills. When Discord can't start then, or as Yapfast starts, such as when the
 credential store can't be read, Yapfast says why. What waits on Discord, such as

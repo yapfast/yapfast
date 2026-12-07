@@ -761,7 +761,7 @@ fn the_account_cards_presence_dot_sits_over_the_speaking_ring() {
     change(&mut app, |state| {
         state.preview = false;
         state.discord_online = true;
-        state.discord_presence = Some("dnd".into());
+        state.discord_presence = Some(yapfast_core::chat::AccountPresence::DoNotDisturb);
         state.voice.participants = vec![Participant {
             id: "me".into(),
             user: "me".into(),

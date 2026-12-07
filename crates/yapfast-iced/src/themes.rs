@@ -3470,8 +3470,6 @@ fn metrics(
                     shadow: shape.shadow.map(shadow),
                     inset: shape.inset,
                     inset_top: shape.inset_top,
-                    width: shape.width,
-                    hover_width: shape.hover_width,
                     ground: shape.ground.as_ref().map(paint),
                     text: shape.text.map(argb),
                     bar: shape.bar.as_ref().map(paint),
