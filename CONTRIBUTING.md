@@ -202,14 +202,17 @@ workspace tests. Linux ARM64 and both Windows architectures run
 `cargo check --locked --profile fast` on native runners using the Rust
 toolchain in `rust-toolchain.toml`. Linux ARM64 uses the Nix dev shell.
 The two macOS jobs are disabled pending macOS support.
-The formatting job runs prek, including rustfmt, on every file. The dependency
-job runs `cargo audit --deny warnings`, which skips the advisories listed with
-their reasons in `.cargo/audit.toml`, and `cargo machete`.
 
-CI also runs on pushes to `main` and can be started manually. Pushes that
-change only Markdown, files under `docs/`, or media types listed in the
-workflow skip CI. Check documentation links locally with
-`scripts/check-doc-links`.
+The formatting job runs the hooks in `prek.toml`, including rustfmt, across
+the checkout with the configured exclusions. Separate dependency checks
+run `cargo audit --deny warnings` and `cargo machete`. The audit uses the
+exceptions documented in `.cargo/audit.toml`.
+
+Every pull request runs CI, including documentation-only changes. CI can
+also be started manually or by a push to `main`. The path filter applies
+only to pushes to `main` and skips the run when all changed files match the
+ignored Markdown, documentation, or media paths. Check documentation links
+locally with `scripts/check-doc-links`.
 Run the Matrix checks above locally when your change needs them.
 
 - Describe the problem and the resulting behavior. Link each GitHub issue the

@@ -51,11 +51,11 @@ jobs:
           # - runner: macos-26
           #   target: aarch64-apple-darwin
     steps:
-      - uses: actions/checkout@v7 # v7.0.1
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - id: cargo-cache
-        uses: actions/cache/restore@v6 # v6.1.0
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cargo/registry/index
@@ -116,7 +116,7 @@ jobs:
             throw "Expected a native Rust toolchain for $env:RUST_TARGET"
           }
           cargo check --locked --profile fast --target $env:RUST_TARGET
-      - uses: actions/cache/save@v6 # v6.1.0
+      - uses: actions/cache/save@v6
         if: github.ref == 'refs/heads/main' && steps.cargo-cache.outputs.cache-hit != 'true'
         with:
           path: |
@@ -193,9 +193,8 @@ jobs:
             libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxcb1-dev \
             libpipewire-0.3-dev libdrm-dev libgbm-dev libxfixes-dev \
             libxdamage-dev libxcomposite-dev libxext-dev "${extra_packages[@]}"
-      # kache caches every crate's compile, ours included, so a PR rebuilds
-      # only the crates it changes. Its files live in one directory, saved
-      # with actions/cache below.
+      # kache reuses matching compiler outputs for workspace crates and their
+      # dependencies. actions/cache persists the kache store between runs.
       - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029 # v1
         with:
           version: 2.4.0
@@ -232,8 +231,8 @@ jobs:
         run: scripts/test-fake-discord
         env:
           NEXTEST_PROFILE: ci
-      # Only main writes the cache; PRs just read it. Each run saves a new
-      # entry and GitHub drops the oldest past the repo's 10 GB.
+      # Only main writes the cache. Each run saves a separate entry that
+      # counts toward the repository's GitHub Actions cache quota.
       - name: trim the kache store to max-size and stop writing to it
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
         run: |
