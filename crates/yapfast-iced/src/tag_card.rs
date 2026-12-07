@@ -284,6 +284,7 @@ fn view<'a>(shown: &'a Shown, cx: Ctx<'a>) -> Element<'a, Message> {
         .and_then(|url| cx.state.pictures.get(url));
     let icon: Element<'a, Message> = match picture {
         Some(picture) => cx.shot(Shot {
+            animation_kind: crate::layout::AnimationKind::Other,
             picture: Some(picture),
             size: Size::new(ICON, ICON),
             fit: Fit::Cover,
@@ -354,6 +355,7 @@ fn view<'a>(shown: &'a Shown, cx: Ctx<'a>) -> Element<'a, Message> {
         .and_then(|url| cx.state.pictures.get(url));
     let banner: Option<Element<'a, Message>> = match (banner_picture, card.color) {
         (Some(picture), _) => Some(cx.shot(Shot {
+            animation_kind: crate::layout::AnimationKind::Other,
             picture: Some(picture),
             size: Size::new(WIDTH, BANNER),
             fit: Fit::Cover,

@@ -61,6 +61,10 @@ pub enum Select {
 /// tells it of each of the window's redraws while its span is laid out,
 /// and draws it where the span is.
 pub trait Moving {
+    /// Whether it plays only under the pointer and `cursor` is over it,
+    /// its top left at `at` and in `viewport`.
+    fn hovered(&self, at: Point, viewport: &Rectangle, cursor: mouse::Cursor) -> bool;
+
     /// A redraw at `now`, with the picture's top left at `at`: the frame
     /// that fell due is made, if the picture is in `viewport`, and when
     /// the next falls due is said.
@@ -68,11 +72,12 @@ pub trait Moving {
         &self,
         at: Point,
         viewport: &Rectangle,
+        cursor: mouse::Cursor,
         now: std::time::Instant,
     ) -> Option<std::time::Instant>;
 
     /// Draws the frame showing, its top left at `at`.
-    fn draw(&self, renderer: &mut Renderer, at: Point);
+    fn draw(&self, renderer: &mut Renderer, at: Point, viewport: &Rectangle, cursor: mouse::Cursor);
 }
 
 /// The part of the selection within one piece.
@@ -368,6 +373,38 @@ impl<'a, M> Piece<'a, M> {
         self
     }
 
+    /// The moving picture under `cursor` that plays only under the
+    /// pointer, by its place among the piece's and its span's region.
+    fn moving_under(
+        &self,
+        paragraph: &Paragraph,
+        bounds: Rectangle,
+        viewport: &Rectangle,
+        cursor: mouse::Cursor,
+    ) -> Option<(usize, usize)> {
+        if self.moving.is_empty() || !cursor.is_over(bounds) {
+            return None;
+        }
+        self.moving
+            .iter()
+            .enumerate()
+            .find_map(|(place, (index, moving))| {
+                paragraph
+                    .span_bounds(*index)
+                    .into_iter()
+                    .enumerate()
+                    .find(|(_, region)| {
+                        region.x < bounds.width
+                            && moving.hovered(
+                                square_in(bounds, *region).position(),
+                                viewport,
+                                cursor,
+                            )
+                    })
+                    .map(|(region, _)| (place, region))
+            })
+    }
+
     /// The link under `at`, from the piece's top left.
     fn link_at(&self, paragraph: &Paragraph, at: iced::Vector) -> Option<&'a str> {
         let index = paragraph.hit_span(Point::new(at.x, at.y))?;
@@ -414,6 +451,9 @@ struct State {
     reported: Option<Mark>,
     last_click: Option<mouse::Click>,
     hovered: bool,
+    /// The moving picture under the pointer that plays only there, by its
+    /// place among the piece's and its span's region.
+    moving_hovered: Option<(usize, usize)>,
     started: Option<std::time::Instant>,
     hover_text: Option<String>,
     hover_paragraph: Option<Paragraph>,
@@ -446,6 +486,7 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
             reported: None,
             last_click: None,
             hovered: false,
+            moving_hovered: None,
             started: None,
             hover_text: None,
             hover_paragraph: None,
@@ -647,13 +688,15 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
                 }
             }
             Event::Window(iced::window::Event::RedrawRequested(now)) => {
+                state.moving_hovered =
+                    self.moving_under(&state.paragraph, bounds, viewport, cursor);
                 for (index, moving) in &self.moving {
                     for region in state.paragraph.span_bounds(*index) {
                         if region.x >= bounds.width {
                             continue;
                         }
                         let at = square_in(bounds, region).position();
-                        if let Some(due) = moving.redraw(at, viewport, *now) {
+                        if let Some(due) = moving.redraw(at, viewport, cursor, *now) {
                             shell.request_redraw_at(due);
                         }
                     }
@@ -698,7 +741,18 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
                     }
                 }
             }
+            Event::Mouse(mouse::Event::CursorLeft) => {
+                if state.moving_hovered.take().is_some() {
+                    shell.request_redraw();
+                }
+            }
             Event::Mouse(mouse::Event::CursorMoved { .. }) => {
+                // Repainted only when the pointer goes onto or off one.
+                let moving_hovered = self.moving_under(&state.paragraph, bounds, viewport, cursor);
+                if moving_hovered != state.moving_hovered {
+                    state.moving_hovered = moving_hovered;
+                    shell.request_redraw();
+                }
                 if self.hover_effect.is_some() {
                     let over = cursor.is_over(bounds);
                     if over && !state.hovered {
@@ -907,7 +961,12 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
                 if region.x >= bounds.width {
                     continue;
                 }
-                moving.draw(renderer, square_in(bounds, region).position());
+                moving.draw(
+                    renderer,
+                    square_in(bounds, region).position(),
+                    viewport,
+                    cursor,
+                );
             }
         }
     }
