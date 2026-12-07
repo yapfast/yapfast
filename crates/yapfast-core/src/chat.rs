@@ -1310,6 +1310,8 @@ pub enum Delivery {
     #[default]
     Sent,
     Sending,
+    /// Percentage of attachment bytes supplied to the upload requests.
+    Uploading(u8),
     /// A connection problem paused the queue; Yapfast sends it when the connection returns.
     Waiting,
     /// The server refused it; it stays until the user retries or cancels it.

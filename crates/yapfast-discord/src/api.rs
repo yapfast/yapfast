@@ -1,7 +1,11 @@
 //! Discord's HTTP API, called the way the web client calls it.
 
 use std::fmt::Write as _;
-use std::sync::{Arc, RwLock};
+use std::{
+    path::Path,
+    sync::{Arc, RwLock},
+};
+use tokio::io::AsyncReadExt as _;
 
 use anyhow::{Context, Result, anyhow, bail};
 use reqwest::{
@@ -922,11 +926,60 @@ impl Api {
     /// Uploads a file to Discord's storage, as the official client does
     /// before sending a message with it.
     pub async fn upload(&self, channel: &str, filename: &str, data: Vec<u8>) -> Result<Upload> {
+        self.upload_body(channel, filename, data.len() as u64, data.into())
+            .await
+    }
+
+    /// Streams a local file, reporting each chunk supplied to the HTTP client.
+    pub(crate) async fn upload_file(
+        &self,
+        channel: &str,
+        filename: &str,
+        path: &Path,
+        size: u64,
+        progress: impl Fn(u64) + Send + 'static,
+    ) -> Result<Upload> {
+        let file = tokio::fs::File::open(path)
+            .await
+            .with_context(|| format!("Yapfast could not open {filename}."))?;
+        if file.metadata().await?.len() != size {
+            bail!("{filename} changed size. Attach it again to send it.");
+        }
+        let body = if size == 0 {
+            reqwest::Body::from(Vec::new())
+        } else {
+            reqwest::Body::wrap_stream(futures_util::stream::try_unfold(
+                (file, size, progress),
+                |(mut file, remaining, progress)| async move {
+                    if remaining == 0 {
+                        return Ok(None);
+                    }
+                    let mut chunk = vec![0; remaining.min(64 * 1024) as usize];
+                    let read = file.read(&mut chunk).await?;
+                    if read == 0 {
+                        return Err(std::io::Error::from(std::io::ErrorKind::UnexpectedEof));
+                    }
+                    chunk.truncate(read);
+                    progress(read as u64);
+                    Ok(Some((chunk, (file, remaining - read as u64, progress))))
+                },
+            ))
+        };
+        self.upload_body(channel, filename, size, body).await
+    }
+
+    async fn upload_body(
+        &self,
+        channel: &str,
+        filename: &str,
+        size: u64,
+        data: reqwest::Body,
+    ) -> Result<Upload> {
         let path = format!("/channels/{channel}/attachments");
         let body = json!({"files": [{
             "id": "0",
             "filename": filename,
-            "file_size": data.len(),
+            "file_size": size,
             "is_clip": false,
         }]});
         let answer = self
@@ -943,6 +996,7 @@ impl Api {
         let response = self
             .http
             .put(url)
+            .header(header::CONTENT_LENGTH, size)
             .body(data)
             .send()
             .await

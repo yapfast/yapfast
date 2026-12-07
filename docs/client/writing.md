@@ -176,9 +176,10 @@ sent: the draft stays, and the note turns red for a second
 (`AppState::slowmode_held`). While the wait counts down the window ticks
 each second.
 
-Under a message of one's own that didn't go:
-"Sending..." with Cancel while its files upload, "Not sent yet" while
-the connection is down, "Not sent" with Retry; under an answer only this
+Under a message of one's own that didn't go: "Uploading... N%" with a
+bar while its files upload to Discord and "Processing..." once they are
+up ("Sending..." with Cancel on Matrix), "Not sent yet" while the
+connection is down, "Not sent" with Retry; under an answer only this
 account sees, "Only you can see this · Dismiss message".
 
 Rows are built only near the view at heights worked out ahead; once built,
