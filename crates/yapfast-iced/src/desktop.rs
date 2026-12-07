@@ -210,8 +210,6 @@ pub trait Desktop: Send + Sync {
     }
     /// Brings a shown window forward with a later start's token.
     fn activate(&self, _window: &dyn iced::window::Window, _token: &str) {}
-    /// Follows files dragged over a new Wayland window.
-    fn decorate(&self, _window: &dyn iced::window::Window, _tell: Tell) {}
     /// Asks the desktop to blur what's behind the see-through `window`, with
     /// Windows' material `backdrop`, or with none to stop; `fresh` is a
     /// window just made. Whether the desktop blurs it, as far as it says;

@@ -165,6 +165,8 @@ impl yapfast_iced::Desktop for Shell {
     }
 
     fn start(&self, tell: Tell) {
+        #[cfg(target_os = "linux")]
+        watch_wayland_drops(tell.clone());
         let _ = self.tell.set(tell.clone());
         self.instance
             .lock()
@@ -232,11 +234,6 @@ impl yapfast_iced::Desktop for Shell {
         fresh: bool,
     ) -> Option<bool> {
         crate::blur::ask(window, backdrop, fresh)
-    }
-
-    #[cfg(target_os = "linux")]
-    fn decorate(&self, window: &dyn yapfast_iced::Window, tell: Tell) {
-        watch_wayland_drops(window, tell);
     }
 
     #[cfg(windows)]
@@ -442,36 +439,44 @@ fn win32(window: &dyn yapfast_iced::Window) -> Option<windows_sys::Win32::Founda
     }
 }
 
-/// Files dragged over a Wayland window, which winit doesn't follow there,
-/// through a data device of the shared `drop` module's own.
+/// Files dragged over a Wayland window, through Iced's clipboard device.
 #[cfg(target_os = "linux")]
-fn watch_wayland_drops(window: &dyn yapfast_iced::Window, tell: Tell) {
-    use raw_window_handle::RawDisplayHandle;
-    static WATCHING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    let Ok(display) = window.display_handle() else {
-        return;
-    };
-    let RawDisplayHandle::Wayland(display) = display.as_raw() else {
-        return;
-    };
-    // One device for the seat serves every window made again.
-    if WATCHING.swap(true, std::sync::atomic::Ordering::Relaxed) {
-        return;
-    }
-    // SAFETY: winit's display stays connected while its event loop runs,
-    // which is as long as Yapfast does.
-    unsafe {
-        crate::drop::wayland::watch(display.display, move |drag| {
-            use yapfast_iced::Drag;
-            let drag = match drag {
-                crate::drop::Drag::Entered => Drag::Entered,
-                crate::drop::Drag::Left => Drag::Left,
-                crate::drop::Drag::Dropped(files) => Drag::Dropped(files),
-                crate::drop::Drag::Moved { x, y } => Drag::Moved(x, y),
-            };
-            tell(Heard::Drag(drag));
-        });
-    }
+fn watch_wayland_drops(tell: Tell) {
+    use smithay_clipboard::FileDrop;
+    use yapfast_iced::Drag;
+
+    smithay_clipboard::on_file_drop(move |event| {
+        let drag = match event {
+            FileDrop::Entered { x, y } => {
+                tell(Heard::Drag(Drag::Moved(x, y)));
+                Drag::Entered
+            }
+            FileDrop::Moved { x, y } => Drag::Moved(x, y),
+            FileDrop::Left => Drag::Left,
+            FileDrop::Dropped(uris) => {
+                let report = tell.clone();
+                // Checking a file on a mounted filesystem can block.
+                let checked = std::thread::Builder::new()
+                    .name("yapfast-drop".into())
+                    .stack_size(128 * 1024)
+                    .spawn(move || {
+                        let files = paste::files(&uris);
+                        let drag = if files.is_empty() {
+                            Drag::Left
+                        } else {
+                            Drag::Dropped(files)
+                        };
+                        report(Heard::Drag(drag));
+                    });
+                if let Err(error) = checked {
+                    tracing::warn!(%error, "could not check dropped files");
+                    return tell(Heard::Drag(Drag::Left));
+                }
+                return;
+            }
+        };
+        tell(Heard::Drag(drag));
+    });
 }
 
 /// Gives back memory freed with the window: glibc's free heap on Linux; the
@@ -719,10 +724,7 @@ impl yapfast_iced::Updates for Shell {
 
 impl yapfast_iced::PointerAt for crate::drop::Pointer {
     fn at(&self) -> Option<(f64, f64)> {
-        match crate::drop::Pointer::at(self)? {
-            crate::drop::Drag::Moved { x, y } => Some((x, y)),
-            _ => None,
-        }
+        crate::drop::Pointer::at(self)
     }
 }
 

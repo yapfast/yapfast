@@ -37,8 +37,8 @@ folder removed as Yapfast closes; text otherwise; files are looked for
 even with ten waiting, so the core says why they can't go, and not where
 files never go, the preview or a channel not to write in, which take the
 text), or dropped on the
-window (winit's drops on X11 and Windows, the root crate's `drop.rs` on
-Wayland, whose data device winit doesn't take). Files over the thread
+window (winit's drops on X11 and Windows, Iced's clipboard device on
+Wayland, where winit takes none). Files over the thread
 beside below its head go to the thread instead, and over the New Thread
 form to its first message (`uploads.rs`'s `over_aside` and
 `drop_place`): on Wayland the desktop says where the drag is; on X11 and
