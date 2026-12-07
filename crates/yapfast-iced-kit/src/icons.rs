@@ -708,7 +708,14 @@ mod tests {
         let spotify = Icon::for_connection("spotify");
         assert_ne!(spotify, Icon::Chain);
         let canvas = crate::canvas::svg_icon(spotify.svg(), 24, 0xffffff);
-        assert!(canvas.pixels.chunks_exact(4).any(|pixel| pixel[3] != 0));
+        assert!(
+            canvas
+                .pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|pixel| pixel[3] != 0)
+        );
 
         for kind in ["future-service", "instagram", "samsung", "skype"] {
             assert_eq!(Icon::for_connection(kind), Icon::Chain, "{kind}");
