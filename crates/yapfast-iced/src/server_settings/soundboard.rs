@@ -126,6 +126,7 @@ impl<'a> View<'a> {
         let badge: Element<'a, Message> = match item.form.emoji_name.as_deref() {
             _ if item.emoji_id.is_some() => self.cx.shot(
                 Shot::new(picture, Size::new(EMOJI, EMOJI))
+                    .animation_kind(crate::layout::AnimationKind::Emoji)
                     .fit(Fit::Contain)
                     .bare(),
             ),

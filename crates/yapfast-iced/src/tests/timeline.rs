@@ -81,6 +81,27 @@ fn coloured_pixels(pixels: &[u8], width: u32, area: iced::Rectangle, colour: ice
 }
 
 #[test]
+fn selection_is_visible_over_an_inline_code_background() {
+    use crate::piece::{Part, Piece};
+    use iced::{Color, Font, widget::span};
+
+    let highlight = Color::from_rgb8(176, 0, 0);
+    let code = span("inline code")
+        .font(Font::MONOSPACE)
+        .background(Color::BLACK);
+    let piece = Piece::new(vec![code], 0, 0, Message::Link, Message::Select).selection(
+        Part::Range((0, 2), (0, 8)),
+        false,
+        highlight,
+    );
+    let frame = iced::Size::new(200.0, 40.0);
+    let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), frame, piece);
+    let (width, _, pixels) = drawn(&mut ui);
+    let area = iced::Rectangle::new(iced::Point::ORIGIN, frame);
+    assert!(coloured_pixels(&pixels, width, area, highlight) > 80);
+}
+
+#[test]
 fn a_resolved_bubble_gel_is_drawn_around_virtual_timeline_content() {
     let (app, _folder) = themed_messages(serde_json::json!({
         "messages": "bubbles",
@@ -2390,4 +2411,33 @@ fn a_nitro_avatar_plays_while_any_message_of_its_group_is_pointed_at() {
         false,
     )));
     assert!(!wanted(&app) && !plays(&app), "still again once it's left");
+}
+
+/// A grouped message's hover bar floats over its own line: it steps aside
+/// while a drag selects, so that line can be selected and seen, and comes
+/// back when the button is let go. It stays while its menu is open.
+#[test]
+fn the_hover_bar_goes_while_a_drag_selects() {
+    let (mut app, _folder) = preview();
+    let index = app.timeline.messages.len() - 1;
+    let item: std::sync::Arc<str> = app.timeline.messages[index].item.as_str().into();
+    let aside = |app: &crate::app::App| crate::message::hover_bar::steps_aside(app.ctx(), &item);
+    assert!(!aside(&app), "the bar shows");
+    let mark = crate::piece::Mark {
+        row: index,
+        part: crate::piece::FIRST_PART,
+        line: 0,
+        index: 0,
+    };
+    let start = || Message::Select(crate::piece::Select::Start(mark, mark, item.clone()));
+    let _ = app.update(start());
+    assert!(app.timeline.selecting);
+    assert!(aside(&app), "gone while the drag selects");
+    let _ = app.update(Message::SelectEnd);
+    assert!(!aside(&app), "back once it's let go");
+    // Its menu open, the bar stays through a drag.
+    let _ = crate::menus::open_menu(&mut app, index, iced::Point::new(20.0, 60.0));
+    let _ = app.update(start());
+    assert!(app.timeline.selecting);
+    assert!(!aside(&app), "kept by its menu");
 }

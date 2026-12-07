@@ -70,6 +70,8 @@ pub struct Participant {
 #[derive(Clone, Debug)]
 pub struct Sharing {
     pub phase: SharePhase,
+    /// The stream is using CPU H264 after GPU encoding failed.
+    pub gpu_encoding_fallback: bool,
     /// What's being shared, as the UI previews it.
     pub frames: Arc<crate::frames::Frames>,
     /// Who watches it, by user id, as Discord lists them.

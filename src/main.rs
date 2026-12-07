@@ -24,6 +24,8 @@ mod drop;
 #[cfg(feature = "desktop")]
 mod icon;
 #[cfg(feature = "desktop")]
+mod idle;
+#[cfg(feature = "desktop")]
 mod instance;
 #[cfg(feature = "desktop")]
 mod keybinds;
@@ -35,6 +37,8 @@ mod notify;
 mod paste;
 #[cfg(feature = "desktop")]
 mod protocol;
+#[cfg(all(feature = "desktop", target_os = "linux"))]
+mod taskbar;
 
 /// The window's app ID on Linux, and the name of its desktop entry and
 /// icon; keybinds' portal session goes by it too.
