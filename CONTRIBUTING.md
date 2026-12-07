@@ -5,6 +5,10 @@ building in an issue or on the
 [Yapfast Discord server](https://yapfast.com/discord-invite). A small fix can go
 straight to a pull request.
 
+Follow the [Code of Conduct](CODE_OF_CONDUCT.md) when taking part in the
+project. Use the [Security Policy](SECURITY.md) to report a vulnerability
+privately.
+
 ## Before you start
 
 - Search [open and draft PRs](https://github.com/yapfast/yapfast/pulls) by issue,
@@ -158,15 +162,15 @@ repository root and report their results, including any findings and how you
 addressed them:
 
 ```sh
-cargo audit --ignore RUSTSEC-2026-0459
+cargo audit --deny warnings
 cargo machete
 ```
 
 Neither tool comes with the Nix dev shell; install both with
-`cargo install --locked cargo-audit cargo-machete`. The ignored advisory is the
-SQLite one that CI's audit command also excludes. Run Cargo commands inside the
-Nix dev shell on Linux and natively on Windows. These local checks are required
-for dependency changes while the corresponding CI job is disabled.
+`cargo install --locked cargo-audit cargo-machete`. `cargo audit` skips the
+advisories listed in `.cargo/audit.toml`, as CI's does; an advisory that stays
+needs an entry there with the reason. Run Cargo commands inside the Nix dev
+shell on Linux and natively on Windows.
 
 ## Memory and CPU
 
@@ -195,10 +199,9 @@ Pull requests to `main` run CI directly on Ubuntu, without Nix, using the Rust
 toolchain in `rust-toolchain.toml`. Strict Clippy and `cargo nextest` run in
 parallel, each with its own cache. The tests job checks the packaging font
 notices first and runs `scripts/test-fake-discord` after the workspace tests.
-The formatting job (prek, including
-rustfmt) and dependency job (cargo-audit and cargo-machete) are temporarily
-commented out until the dependency-update and formatting-baseline PRs are
-merged. The disabled audit command excludes the SQLite advisory `RUSTSEC-2026-0459`.
+The formatting job runs prek, including rustfmt, on every file. The dependency
+job runs `cargo audit --deny warnings`, which skips the advisories listed with
+their reasons in `.cargo/audit.toml`, and `cargo machete`.
 
 CI also runs on pushes to `main` and can be started manually; documentation-only
 and listed media-only changes do not trigger automatic runs. Documentation links

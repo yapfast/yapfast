@@ -40,6 +40,47 @@ impl Application {
         ))]
     }
 
+    pub(super) fn change_username(&mut self, username: String, password: String) -> Vec<Effect> {
+        if self.state.username_saving {
+            return vec![];
+        }
+        let username = username.trim().trim_start_matches('@').to_lowercase();
+        if let Err(reason) = validate_discord_username(&username) {
+            self.state.username_error = Some(reason.into());
+            return vec![];
+        }
+        if password.is_empty() {
+            self.state.username_error = Some("Enter your current password.".into());
+            return vec![];
+        }
+        if self.state.account_username.as_deref() == Some(username.as_str()) {
+            self.state.username_error = Some("That's already your username.".into());
+            return vec![];
+        }
+        self.state.username_saving = true;
+        self.state.username_error = None;
+        vec![Effect::Backend(Command::Discord(
+            DiscordCommand::ChangeUsername { username, password },
+        ))]
+    }
+
+    pub(super) fn username_changed(&mut self, result: Result<String, String>) {
+        self.state.username_saving = false;
+        match result {
+            Ok(username) => {
+                self.state.username_error = None;
+                // Only the username: with Matrix, the account's name and
+                // avatar shown are Matrix's, not this Discord account's.
+                #[cfg(feature = "discord")]
+                self.describe_active_account(&username, "", "");
+                self.state.account_username = Some(username);
+            }
+            Err(error) => {
+                self.state.username_error = Some(error);
+            }
+        }
+    }
+
     pub(super) fn set_custom_status(
         &mut self,
         emoji: Option<String>,
@@ -561,6 +602,7 @@ impl Application {
         &mut self,
         snapshot: Arc<yapfast_discord::service::Snapshot>,
     ) -> Vec<Effect> {
+        let connections_changed = snapshot.connections_changed;
         self.state.discord_online = snapshot.status == yapfast_discord::service::Status::Online;
         if let Some(account) = &snapshot.account {
             self.state.account_username =
@@ -601,8 +643,7 @@ impl Application {
             self.forget_activity_links();
         }
         self.state.discord_user.clone_from(&snapshot.user_id);
-        self.state.discord_presence =
-            Some(snapshot.presence.clone()).filter(|presence| !presence.is_empty());
+        self.state.discord_presence = crate::chat::AccountPresence::from_wire(&snapshot.presence);
         if !Arc::ptr_eq(&self.state.discord_friends, &snapshot.friends) {
             self.state.discord_friends = snapshot.friends.clone();
             self.state.people_changed();
@@ -623,6 +664,19 @@ impl Application {
                     name: blocked.name.clone(),
                     username: blocked.username.clone(),
                     avatar: Some(blocked.avatar.clone()),
+                })
+                .collect();
+            self.state.people_changed();
+        }
+        if changed(|a, b| Arc::ptr_eq(&a.ignored_list, &b.ignored_list)) {
+            self.state.discord_ignored_list = snapshot
+                .ignored_list
+                .iter()
+                .map(|ignored| chat::Blocked {
+                    id: ignored.user_id.clone(),
+                    name: ignored.name.clone(),
+                    username: ignored.username.clone(),
+                    avatar: Some(ignored.avatar.clone()),
                 })
                 .collect();
             self.state.people_changed();
@@ -796,6 +850,7 @@ impl Application {
             effects.extend(self.prefetch_stickers());
         }
         effects.extend(self.ask_activity());
+        effects.extend(self.connections_changed(connections_changed));
         effects
     }
 
@@ -876,11 +931,15 @@ impl Application {
         }
         let state = &mut self.state;
         state.manage_accounts = None;
+        state.connected_apps = Default::default();
         state.add_friend = None;
         state.status_editor = None;
         state.new_dm = None;
         state.invite = None;
         state.join = None;
+        state.discover = None;
+        state.create_server = None;
+        state.inline_invites.clear();
         state.oauth = None;
         state.scheduled_event = None;
         state.gift = None;
@@ -898,6 +957,8 @@ impl Application {
         state.panel_profile = None;
         state.account_name = None;
         state.account_username = None;
+        state.username_saving = false;
+        state.username_error = None;
         state.account_avatar = None;
         state.account_decoration = None;
         state.account_nameplate = None;
@@ -928,6 +989,7 @@ impl Application {
 
     /// Forgets the Discord account after it was unlinked.
     pub(super) fn forget_discord(&mut self) -> Vec<Effect> {
+        let dropped = self.drop_voice_recording();
         self.state
             .drafts
             .retain(|id, _| Network::of(id) != Network::Discord);
@@ -958,11 +1020,15 @@ impl Application {
         }
         self.state.discord_linked = false;
         self.state.discord_online = false;
+        self.state.username_saving = false;
+        self.state.username_error = None;
         self.state.call_regions = None;
+        self.state.connected_apps = Default::default();
         self.state.discord_user = None;
         self.state.discord_friends = Arc::default();
         self.state.discord_blocked.clear();
         self.state.discord_ignored = Arc::default();
+        self.state.discord_ignored_list.clear();
         self.state.recent_mentions = Arc::default();
         self.state.recent_mentions_query = None;
         self.forget_activity_feed();
@@ -978,6 +1044,7 @@ impl Application {
         self.state.browse = None;
         self.state.onboarding = None;
         self.pending_onboarding = None;
+        self.pending_server = None;
         self.dismissed_onboarding.clear();
         self.state.mfa.clear();
         self.state.friends.clear();
@@ -997,6 +1064,27 @@ impl Application {
         self.state
             .typing
             .retain(|room, _| Network::of(room) != Network::Discord);
-        self.show_lists()
+        let mut effects = self.show_lists();
+        effects.extend(dropped);
+        effects
     }
+}
+
+/// Checks a Discord username as Discord's client does before asking whether
+/// it's free, in its order and words: letters, numbers, underscores and
+/// periods only, no two periods together, 2 to 32 characters.
+fn validate_discord_username(username: &str) -> Result<(), &'static str> {
+    if !username
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.')
+    {
+        return Err("Please only use numbers, letters, underscores _ , or periods.");
+    }
+    if username.contains("..") {
+        return Err("Username cannot contain repeating dots.");
+    }
+    if username.len() < 2 || username.len() > 32 {
+        return Err("This must be 2\u{2013}32 characters.");
+    }
+    Ok(())
 }

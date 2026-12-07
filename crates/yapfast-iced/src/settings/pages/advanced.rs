@@ -4,11 +4,12 @@
 
 use iced::{
     Element,
-    widget::{column, text},
+    widget::{column, scrollable, text},
 };
+use yapfast_core::logging::LogLevel;
 
 use super::{Pref, pref};
-use crate::settings::{Event, Page};
+use crate::settings::{Drop, Event, Page};
 use crate::{
     app::Message,
     controls::{Kind, action, slider},
@@ -104,8 +105,87 @@ impl<'a> Page<'a> {
                 .size(12)
                 .color(theme.faint)
                 .into(),
+            self.diagnostics(),
         ]);
         form::page(parts)
+    }
+
+    fn diagnostics(self) -> Element<'a, Message> {
+        let theme = self.cx.look.theme;
+        const LEVELS: [LogLevel; 3] = [LogLevel::Info, LogLevel::Error, LogLevel::Off];
+        let level = self
+            .cx
+            .layout
+            .prefs
+            .log_level
+            .unwrap_or_else(yapfast_core::logging::desktop_level);
+        let current = LEVELS.iter().position(|choice| *choice == level);
+        let logs = self.s.logs.as_ref();
+        let mut parts = vec![
+            form::heading(theme, "DIAGNOSTICS"),
+            form::beside(
+                text("Log level").size(14).color(theme.text),
+                form::dropdown(
+                    LEVELS
+                        .iter()
+                        .map(|choice| choice.label().to_owned())
+                        .collect(),
+                    current,
+                    self.s.open == Some(Drop::LogLevel),
+                    crate::app::settings(Event::Drop(Drop::LogLevel)),
+                    |index| pref(Pref::LogLevel(LEVELS[index])),
+                )
+                .width(150)
+                .view(self.cx.look),
+            ),
+            form::buttons([
+                action(
+                    theme,
+                    "Copy",
+                    Kind::Plain,
+                    matches!(logs, Some(Ok(logs)) if !logs.is_empty())
+                        .then(|| crate::app::settings(Event::CopyLogs)),
+                )
+                .into(),
+                action(
+                    theme,
+                    "Clear",
+                    Kind::Danger,
+                    logs.filter(|result| !matches!(result, Ok(logs) if logs.is_empty()))
+                        .map(|_| crate::app::settings(Event::ClearLogs)),
+                )
+                .into(),
+            ]),
+        ];
+        if let Some(logs) = logs {
+            parts.push(match logs {
+                Ok(logs) if logs.is_empty() => form::note(theme, "The log is empty."),
+                Ok(logs) => scrollable(column(logs.lines().map(|line| {
+                    let mut fields = line.split_ascii_whitespace();
+                    let level = fields
+                        .next()
+                        .filter(|time| time.contains('T') && time.ends_with('Z'))
+                        .and_then(|_| fields.next());
+                    let ink = match level {
+                        Some("ERROR") => theme.danger_text,
+                        Some("WARN") => theme.loud,
+                        Some("INFO") => theme.accent,
+                        Some("DEBUG" | "TRACE") => theme.muted,
+                        _ => theme.text,
+                    };
+                    text(line)
+                        .size(12)
+                        .font(iced::Font::MONOSPACE)
+                        .color(ink)
+                        .wrapping(iced::widget::text::Wrapping::Glyph)
+                        .into()
+                })))
+                .height(240)
+                .into(),
+                Err(error) => form::error(theme, error.as_str()).into(),
+            });
+        }
+        form::group(parts)
     }
 
     /// NETWORK: for places where Discord is blocked or slowed. Packets sent

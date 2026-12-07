@@ -41,6 +41,7 @@ pub struct Shot<'a> {
     pub picture: Option<&'a Arc<Picture>>,
     pub size: Size,
     pub fit: Fit,
+    pub animation_kind: crate::layout::AnimationKind,
     pub radius: f32,
     /// Under a spoiler's cover.
     pub covered: bool,
@@ -55,10 +56,16 @@ impl<'a> Shot<'a> {
             picture,
             size,
             fit: Fit::Cover,
+            animation_kind: crate::layout::AnimationKind::Gif,
             radius: 0.0,
             covered: false,
             ground: true,
         }
+    }
+
+    pub fn animation_kind(mut self, kind: crate::layout::AnimationKind) -> Self {
+        self.animation_kind = kind;
+        self
     }
 
     pub fn fit(mut self, fit: Fit) -> Self {
@@ -212,6 +219,7 @@ impl<'a> crate::ctx::Ctx<'a> {
             picture,
             size,
             fit,
+            animation_kind,
             radius,
             covered,
             ground,
@@ -239,6 +247,8 @@ impl<'a> crate::ctx::Ctx<'a> {
             }
             _ => Rectangle::with_size(size),
         };
+        let plays = self.plays_kind(animation_kind);
+        let hover = self.plays_on_hover();
         if zoomed {
             let Some(picture) = shown else {
                 return Space::new()
@@ -251,9 +261,11 @@ impl<'a> crate::ctx::Ctx<'a> {
                     (viewport.width - size.width) / 2.0,
                     (viewport.height - size.height) / 2.0,
                 );
-            let inner: Element<'_, Message> = if picture.animation.is_some() && self.plays {
+            let inner: Element<'_, Message> = if picture.animation.is_some() && plays {
                 self.pictures
                     .animated(picture, viewport, at, false, self.media_look())
+                    .still(hover.then(|| self.own_size(picture)))
+                    .on_hover(hover)
                     .into()
             } else {
                 Pic::new(self.own_size(picture), viewport).at(at).into()
@@ -288,11 +300,31 @@ impl<'a> crate::ctx::Ctx<'a> {
                     None => Space::new().width(size.width).height(size.height).into(),
                 }
             }
-            Some(picture) if picture.animation.is_some() && self.plays => self
-                .pictures
-                .animated(picture, size, at, fit == Fit::Cover, self.media_look())
-                .radius(radius)
-                .into(),
+            Some(picture) if picture.animation.is_some() && plays => {
+                let cover = fit == Fit::Cover;
+                // Played on hover, the still showing otherwise, made as a
+                // still picture's copy is: by the fitter, let go of once no
+                // view shows it.
+                let still = if !hover {
+                    None
+                } else if [(width, height), pixels].contains(&(picture.width, picture.height)) {
+                    Some(self.own_size(picture))
+                } else {
+                    self.pictures.fitter.borrow_mut().get(
+                        picture,
+                        pixels.0,
+                        pixels.1,
+                        cover,
+                        self.media_look(),
+                    )
+                };
+                self.pictures
+                    .animated(picture, size, at, cover, self.media_look())
+                    .radius(radius)
+                    .still(still)
+                    .on_hover(hover)
+                    .into()
+            }
             // At its own size in the view or in the window's pixels, the
             // core's own pixels: one made at the view's size is left for the
             // renderer to stretch to the zoom, rather than copied here on the

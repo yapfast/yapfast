@@ -128,20 +128,22 @@ The call's views and what they do are in `call/`.
 - The dock (`call/dock.rs`) at the sidebar's foot: the connection's state
   and the call's time, the channel line (underlined under the pointer)
   that shows the call, noise suppression's toggle, which turns back on the
-  kind last used, leave; who else is in the call, up to eight rows then
-  "and N more", each a click from their card and a right click from their
-  voice menu (Yapfast's own list, not Discord's; see `docs/discord/voice.md`);
+  kind last used, leave; with Voice & video's switch on (`dock_people`, off
+  by default), who else is in the call, up to eight rows then "and N more",
+  each a click from their card and a right click from their voice menu
+  (Yapfast's own list, not Discord's; see `docs/discord/voice.md`);
   while sharing its state with a stop; the soundboard, camera and Go Live
   buttons; an error with Dismiss.
+- More call options (…): in an active Discord DM or group DM call, toggle
+  the local camera tile and the tiles of participants without video. Both
+  are shown by default. Hiding those tiles only affects this window.
+  The menu opens Voice & Video settings and provides the call’s Region
+  picker, which displays Automatic until a region is chosen.
 - The connection's details (`call/details.rs`): once the call measures
-  its connection, its signal (the
-  dock's, and the header's in the call's conversation) shows the last ping
-  as its tooltip, and a click on it or the dock's status opens the details
-  under it, or above without room: Connection, a graph of the last five
-  minutes of pings with its top and middle marked, the average and last
-  ping, the packets lost and, in a Discord DM or group call, its Region:
-  the region someone chose, else Automatic, with a menu that changes it
-  for everyone in the call; Privacy, while the call is end-to-end
+  its connection, the dock's signal shows the last ping as its tooltip. A
+  click on the signal or the dock's status opens the details above the dock.
+  Connection shows a ping graph for the last five minutes, the average and
+  last ping, the Discord voice server’s name and packet loss. Privacy, while the call is end-to-end
   encrypted with someone else in it, the voice privacy code in groups of
   five with Copy; Stream, while this account's screen is live, its
   encoder, codec, what's captured, size, bitrate sent and aimed for,
@@ -169,10 +171,9 @@ The call's views and what they do are in `call/`.
   it away from the window's, where the pointer takes the shape that
   resizes, makes it larger or smaller, its 16:9 shape kept, as Discord's
   picture in picture: the width follows the pointer across only, 320 px
-  at first, between 200 and 960 px (20 past while dragged) and within the
-  window's room, and settles on the nearest 40 px when let go. The grip
-  takes its press before the stop button under it (the picture sat top
-  left). The width is kept in `layout.json` (`corner_width`), narrowed
+  at first, from 200 px up to the window's room (where Discord's stops at
+  960 px), and settles on the nearest 40 px when let go. The grip takes
+  its press before the stop button under it (the picture sat top left). The width is kept in `layout.json` (`corner_width`), narrowed
   while the window has less room, and its frames are made at it.
 - Sounds play as the core says (joining, leaving, muting, someone
   streaming), and a DM's call rings while it's incoming. Push to talk's
