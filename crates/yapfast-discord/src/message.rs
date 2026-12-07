@@ -44,7 +44,7 @@ const FORWARD: u64 = 1;
 const USER_INSTALL: &str = "1";
 
 /// The message flag that hides its embeds.
-const SUPPRESS_EMBEDS: u64 = 1 << 2;
+pub const SUPPRESS_EMBEDS: u64 = 1 << 2;
 /// The message flag of an app's answer only the person who used the app
 /// sees, which Discord keeps out of the channel's history.
 pub const EPHEMERAL: u64 = 1 << 6;
@@ -515,6 +515,10 @@ pub struct Attachment {
     #[serde(default)]
     pub animated: bool,
     pub shown: Shown,
+    /// Came from one of the message's embeds (such as a linked image or GIF),
+    /// rather than an uploaded attachment, so suppressing embeds removes it.
+    #[serde(default)]
+    pub from_embed: bool,
     /// Marked as a spoiler: by a name starting `SPOILER_`, or by its flags.
     pub spoiler: bool,
     /// Its alt text, which a screen reader reads in place of the picture.
@@ -897,6 +901,7 @@ pub fn parse(value: &Value) -> Option<Message> {
                 url,
                 still_url: None,
                 shown: Shown::Message,
+                from_embed: false,
                 spoiler: name.starts_with("SPOILER_")
                     || attachment["flags"].as_u64().unwrap_or_default() & IS_SPOILER != 0,
                 description: alt_text(&attachment["description"]),
@@ -963,6 +968,7 @@ pub fn parse(value: &Value) -> Option<Message> {
             link_url: None,
             animated: false,
             shown: Shown::Sticker,
+            from_embed: false,
             spoiler: false,
             description: None,
         });

@@ -180,7 +180,10 @@
 // a moment later in a MESSAGE_UPDATE as Discord's does, a YouTube link and a
 // GIF link, and a bot post a card with fields; their pictures come from
 // /external/, standing in for Discord's media proxy. They go to #general, or
-// with ?channel=ID to that channel or thread.
+// with ?channel=ID to that channel or thread. PATCH /channels/{id}/messages/{id}
+// also accepts `flags` (for Alice's own messages, or others' in a server channel
+// when Alice has MANAGE_MESSAGES), clearing embeds when SUPPRESS_EMBEDS (4) is
+// set without setting `edited_timestamp`.
 // A server voice channel's session starts as its first person joins and ends
 // as its last leaves, which VOICE_CHANNEL_START_TIME_UPDATE says; the Lounge's
 // started 47 minutes before the fake did. Op 43 answers CHANNEL_INFO with the
@@ -6893,20 +6896,29 @@ async function api(req: Request, path: string, origin: string): Promise<Response
     if (method === "DELETE" && (message.type === 3 || message.type === 21)) {
       return json({ message: "Cannot execute action on a system message", code: 50021 }, 400);
     }
-    const others = method === "DELETE" && !privates.has(message.channel) && aliceMay(13);
-    if (message.author.id !== ALICE && !others) {
-      return method === "PATCH"
-        ? json({ message: "Cannot edit a message authored by another user", code: 50005 }, 403)
-        : json({ message: "Missing Permissions", code: 50013 }, 403);
-    }
     if (method === "PATCH") {
       const body: any = await req.json();
-      message.content = body.content ?? message.content;
-      message.edited = Date.now();
+      const flagsOnly = body.content === undefined && typeof body.flags === "number";
+      const maySuppress = flagsOnly && !privates.has(message.channel) && aliceMay(13);
+      if (message.author.id !== ALICE && !maySuppress) {
+        return json({ message: "Cannot edit a message authored by another user", code: 50005 }, 403);
+      }
+      if (body.content !== undefined) {
+        message.content = body.content;
+        message.edited = Date.now();
+      }
+      if (typeof body.flags === "number") {
+        message.flags = body.flags;
+        if ((body.flags & 4) !== 0) message.embeds = undefined;
+      }
       dispatch("MESSAGE_UPDATE", dispatched(message, origin));
       return json(wireMessage(message, origin));
     }
     if (method === "DELETE") {
+      const others = !privates.has(message.channel) && aliceMay(13);
+      if (message.author.id !== ALICE && !others) {
+        return json({ message: "Missing Permissions", code: 50013 }, 403);
+      }
       const list = messages.get(message.channel)!;
       list.splice(list.indexOf(message), 1);
       byId.delete(message.id);

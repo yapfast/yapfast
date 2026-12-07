@@ -152,6 +152,7 @@ pub fn command(
         | Command::RemoveReactor { room, .. }
         | Command::Delete { room, .. }
         | Command::Pin { room, .. }
+        | Command::SuppressEmbeds { room, .. }
         | Command::Retry { room, .. }
         | Command::Cancel { room, .. }
         | Command::SaveAttachment { room, .. }
@@ -340,6 +341,7 @@ pub fn command(
         } => channel.remove_reactor(discord, done, &item, &key, user),
         Command::Delete { item, .. } => channel.delete(discord, done, &item),
         Command::Pin { item, pinned, .. } => channel.pin(discord, done, &item, pinned),
+        Command::SuppressEmbeds { item, .. } => channel.suppress_embeds(discord, done, &item),
         Command::Retry { item, .. } => {
             channel.retry(discord, done, &item);
             publish(channel, discord, done, events);
@@ -490,6 +492,7 @@ pub fn finished(
         | Done::Edited { room, .. }
         | Done::Deleted { room, .. }
         | Done::Pinned { room, .. }
+        | Done::EmbedsSuppressed { room, .. }
         | Done::Picture { room, .. }
         | Done::Image { room, .. }
         | Done::Saved { room, .. }
@@ -642,6 +645,18 @@ pub fn finished(
         ) => match result {
             Ok(()) => {
                 channel.pinned(&id, pinned);
+                changed = true;
+            }
+            Err(error) => {
+                let _ = events.send(Event::RoomError {
+                    room,
+                    message: error,
+                });
+            }
+        },
+        (Done::EmbedsSuppressed { result, .. }, Some(channel)) => match result {
+            Ok(message) => {
+                channel.edited(message);
                 changed = true;
             }
             Err(error) => {

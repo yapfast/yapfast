@@ -1954,6 +1954,9 @@ pub struct Attachment {
     /// The preview could not be downloaded or decoded; the file can still be saved.
     pub preview_failed: bool,
     pub placement: Placement,
+    /// Came from one of the message's embeds (such as a linked image or GIF),
+    /// rather than an uploaded file, so suppressing embeds removes it.
+    pub from_embed: bool,
     /// Marked as a spoiler: its picture is covered until clicked.
     pub spoiler: bool,
     /// A video that plays in place of its picture, which is its poster:
@@ -2304,6 +2307,9 @@ pub struct ChatMessage {
     pub pinned: bool,
     /// This account may pin it, or unpin it: [`Command::Pin`].
     pub can_pin: bool,
+    /// This account may suppress every embed on this Discord message for
+    /// everyone in the channel: [`Command::SuppressEmbeds`].
+    pub can_suppress_embeds: bool,
     /// The Discord thread it started, or that it tells of.
     pub thread: Option<ThreadLink>,
     /// The Discord poll it asks.
@@ -2573,6 +2579,11 @@ pub enum Command {
         room: String,
         item: String,
         pinned: bool,
+    },
+    /// Suppresses all embeds on a Discord message for everyone in `room`.
+    SuppressEmbeds {
+        room: String,
+        item: String,
     },
     Retry {
         room: String,
@@ -4822,6 +4833,7 @@ impl Command {
             | Command::RemoveReactor { room, .. }
             | Command::Delete { room, .. }
             | Command::Pin { room, .. }
+            | Command::SuppressEmbeds { room, .. }
             | Command::Retry { room, .. }
             | Command::Cancel { room, .. }
             | Command::SaveAttachment { room, .. }
