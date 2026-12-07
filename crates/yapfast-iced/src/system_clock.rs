@@ -1,6 +1,10 @@
 //! The operating system's preferred time format, read once per process.
 
 pub fn twelve_hour() -> bool {
+    // Tests see a 24-hour system whatever the host's locale.
+    if cfg!(test) {
+        return false;
+    }
     static TWELVE_HOUR: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *TWELVE_HOUR.get_or_init(read)
 }
