@@ -37,7 +37,10 @@ use crate::{
 mod card;
 mod colour;
 mod menus;
+mod page;
 mod styles;
+
+pub(crate) use page::{preview_card, profiles_form};
 
 use colour::parse_colour;
 use menus::item;
@@ -86,6 +89,9 @@ pub enum Pop {
 #[derive(Clone, Debug)]
 pub enum Event {
     Edit(Option<Text>),
+    /// A press on About Me's box below its text, which the field doesn't
+    /// take: the keys go to it, as they would on its text.
+    FocusBio,
     Write(ProfileText, String),
     Bio(field::Event),
     /// The avatar or banner clicked: its menu, the file dialog, or the
@@ -116,9 +122,20 @@ fn message(event: Event) -> Message {
     Message::Profile(ProfileEvent::Editor(event))
 }
 
+/// What the bar's Reset and Save Changes send, on Settings' page.
+pub(crate) fn message_undo() -> Message {
+    message(Event::Undo)
+}
+
+pub(crate) fn message_save() -> Message {
+    message(Event::Save)
+}
+
 /// The editor on screen: its card, and what's open in it.
 pub struct Editor {
     pub(super) shown: Shown,
+    /// It shows in Settings' Profiles, not over the window.
+    pub(crate) page: bool,
     editing: Option<Text>,
     colour_open: bool,
     pop: Option<Pop>,
@@ -135,9 +152,10 @@ pub struct Editor {
 }
 
 impl Editor {
-    fn new(shown: Shown) -> Self {
+    fn new(shown: Shown, page: bool) -> Self {
         Self {
             shown,
+            page,
             editing: None,
             colour_open: false,
             pop: None,
@@ -253,6 +271,17 @@ fn preview(state: &AppState, editor: &ProfileEditor) -> ProfileView {
     }
 }
 
+/// The look of the card the editor shows of what's written.
+fn preview_look(
+    state: &AppState,
+    view: &Arc<ProfileView>,
+    link: u32,
+) -> crate::profile::look::Look {
+    let mut look = crate::profile::look::Look::new(state, view, None, &[], link);
+    look.previewing = true;
+    look
+}
+
 /// A chosen picture's name on the card, new with each choice.
 fn picked_url(kind: ProfilePicture, edits: u32) -> String {
     let kind = match kind {
@@ -275,13 +304,7 @@ impl Editor {
             .as_ref()
             .expect("the editor opens only while the core's is open");
         let view = Arc::new(preview(state, core));
-        Self::new(Shown::new(crate::profile::look::Look::new(
-            state,
-            &view,
-            None,
-            &[],
-            link,
-        )))
+        Self::new(Shown::new(preview_look(state, &view, link)), core.page)
     }
 
     /// Takes in the core's editor: its card is made again only when what it
@@ -294,7 +317,7 @@ impl Editor {
         }
         let view = Arc::new(preview(state, core));
         if *self.shown.look.view != *view {
-            self.shown.look = crate::profile::look::Look::new(state, &view, None, &[], link);
+            self.shown.look = preview_look(state, &view, link);
         }
         let mut picked = std::collections::HashMap::new();
         for kind in [ProfilePicture::Avatar, ProfilePicture::Banner] {
@@ -327,6 +350,7 @@ impl Editor {
                 };
                 return operation::focus(Id::new(id));
             }
+            Event::FocusBio => return operation::focus(Id::new(BIO)),
             Event::Write(field, text) => {
                 // A theme colour's code typed moves its pad there.
                 if matches!(field, ProfileText::ThemeTop | ProfileText::ThemeBottom)
@@ -483,21 +507,30 @@ impl Editor {
         if crate::profile::name_style::escape(self) {
             return Task::none();
         }
-        let editor = self;
-        if editor.editing.is_some() || editor.colour_open || editor.pop.is_some() {
-            editor.editing = None;
-            editor.colour_open = false;
-            editor.pop = None;
-            return operation::focus(crate::app::NOBODY);
+        if let Some(closed) = self.close_open() {
+            return closed;
         }
-        editor.update(Event::Close, cx)
+        self.update(Event::Close, cx)
+    }
+
+    /// Closes what's being edited or open in it, a theme colour's pad on
+    /// Settings' page among them, if anything is.
+    pub(crate) fn close_open(&mut self) -> Option<Task<Message>> {
+        if self.editing.is_none() && !self.colour_open && self.pop.is_none() {
+            return None;
+        }
+        self.editing = None;
+        self.colour_open = false;
+        self.pop = None;
+        Some(operation::focus(crate::app::NOBODY))
     }
 }
 
 impl Closes for Editor {
     /// The keys go back to where they were, unless the window went.
     fn close(&mut self, cx: &mut Cx<'_>, why: Why) {
-        if why != Why::Window {
+        // Settings' page leaves the keys with Settings.
+        if why != Why::Window && !self.page {
             cx.request(Request::Focus(Focus::Default));
         }
     }
@@ -508,13 +541,19 @@ impl Closes for Editor {
 /// opens, so closing it goes back to the conversation.
 pub fn follow(slot: &mut Slot<Editor>, cx: &mut Cx<'_>) {
     let link = rgb(cx.theme.link);
-    let open = cx.state().profile_editor.is_some().then_some(());
+    // The card's editor and Settings' page are two screens: one goes as the
+    // other comes.
+    let open = cx.state().profile_editor.as_ref().map(|core| core.page);
     let Some(editor) = slot.follow(
         open,
         cx,
-        |_, _| true,
-        |(), cx| {
-            cx.request(Request::Close(crate::ctx::Screen::Settings));
+        |editor, page| editor.page == *page,
+        |page, cx| {
+            if page {
+                cx.request(Request::OpenSettings(crate::settings::Section::Profiles));
+            } else {
+                cx.request(Request::Close(crate::ctx::Screen::Settings));
+            }
             Editor::open(cx.state(), link)
         },
     ) else {
@@ -658,7 +697,11 @@ fn editor_middle_width(ctx: crate::ctx::Ctx<'_>, editor: &Editor, main: bool) ->
 
 pub fn profile_editor_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
     let editor = ctx.profiles.editor.get()?;
-    let core = ctx.state.profile_editor.as_ref()?;
+    let core = ctx
+        .state
+        .profile_editor
+        .as_ref()
+        .filter(|core| !core.page)?;
     let theme = ctx.look.theme;
     let main = core.main();
     let height = ctx.look.window.height;

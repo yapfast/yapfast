@@ -58,10 +58,10 @@ const RIGHT: f32 = 96.0;
 const TOP: f32 = 56.0;
 /// Below the page, more while the bar covers its foot.
 const BOTTOM: f32 = 56.0;
-const BOTTOM_BAR: f32 = 140.0;
+pub const BOTTOM_BAR: f32 = 140.0;
 /// The bar at its widest, and how far it floats in from the page's edges.
-const BAR: f32 = 700.0;
-const BAR_INSET: f32 = 24.0;
+pub const BAR: f32 = 700.0;
+pub const BAR_INSET: f32 = 24.0;
 /// The close button, and the column it sits in at the card's right.
 const CLOSE: f32 = 36.0;
 const CLOSE_COLUMN: f32 = 56.0;
