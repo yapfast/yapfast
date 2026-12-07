@@ -1032,7 +1032,9 @@ and anyone may choose the server tag to wear.
 The main profile's editor is laid out as Discord's: a column of what the
 profile wears on the left, the profile as it will show in the middle, and
 its Board, Activity and Wishlist tabs on the right, where the window is 880
-wide or more. Its avatar is 120 across and its banner 152 tall; a server
+wide or more. Its avatar is 120 across and its banner 152 tall. Both stay
+in place while the details scroll beneath them. The details show a scrollbar
+when they exceed the available height. A server
 profile's banner stays 210. The column lists, in Discord's order, the
 nameplate, the avatar and its decoration, the display name style, the theme
 and banner, and the profile effect, each showing what's set: the decoration

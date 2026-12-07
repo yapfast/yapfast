@@ -690,7 +690,12 @@ pub fn profile_editor_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, M
     let middle = container(middle).width(Length::Fill).height(Length::Fill);
     let middle = if main {
         let frame = crate::profile::frame_style(inks, theme, theme.edge, 12.0, false);
-        container(middle.style(frame)).padding(Padding {
+        container(middle.style(move |iced| {
+            let mut style = frame(iced);
+            style.border.width = 0.0;
+            style
+        }))
+        .padding(Padding {
             top: 32.0,
             right: PREVIEW_INSET,
             bottom: 16.0,

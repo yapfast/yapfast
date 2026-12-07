@@ -109,19 +109,30 @@ pub(super) fn editor_middle<'a>(
     if let Some(error) = &core.error {
         body = body.push(form::error(theme, error.as_str()));
     }
-    let scroll = scroll_view(column![editor_top(ctx, editor, core, inks, pad), body])
+    let top = editor_top(ctx, editor, core, inks, pad);
+    let (header, content) = if main {
+        (Some(top), body)
+    } else {
+        (None, column![top, body])
+    };
+    let scroll = scroll_view(content.width(Length::Fill))
         .height(Length::Fill)
         .style(scrollbar(theme));
+    let mut content = column![];
+    if let Some(header) = header {
+        content = content.push(header);
+    }
+    let content = content.push(scroll);
     // A click on the card that nothing on it takes ends the editing and
     // closes the banner colour's box.
-    let scroll: Element<'a, Message> = if editor.editing.is_some() || editor.colour_open {
-        iced::widget::mouse_area(scroll)
+    let content: Element<'a, Message> = if editor.editing.is_some() || editor.colour_open {
+        iced::widget::mouse_area(content)
             .on_press(message(Event::Edit(None)))
             .into()
     } else {
-        scroll.into()
+        content.into()
     };
-    let mut middle = column![scroll];
+    let mut middle = column![content];
     if core.change().is_some() || core.saving {
         let may_save =
             ready && core.reading.is_none() && core.too_long().is_none() && core.accent().is_ok();
