@@ -195,17 +195,21 @@ quality, default to the cheaper setting and put the heavier one behind a switch.
 
 ## Pull requests
 
-Pull requests to `main` run CI directly on Ubuntu, without Nix, using the Rust
-toolchain in `rust-toolchain.toml`. Strict Clippy and `cargo nextest` run in
-parallel, each with its own cache. The tests job checks the packaging font
-notices first and runs `scripts/test-fake-discord` after the workspace tests.
+Pull request CI runs strict Clippy and `cargo nextest` directly on Ubuntu
+x86_64 in parallel, each with its own cache. The tests job checks the
+packaging font notices first and runs `scripts/test-fake-discord` after the
+workspace tests. Linux ARM64 and both Windows architectures run
+`cargo check --locked --profile fast` on native runners using the Rust
+toolchain in `rust-toolchain.toml`. Linux ARM64 uses the Nix dev shell.
+The two macOS jobs are disabled pending macOS support.
 The formatting job runs prek, including rustfmt, on every file. The dependency
 job runs `cargo audit --deny warnings`, which skips the advisories listed with
 their reasons in `.cargo/audit.toml`, and `cargo machete`.
 
-CI also runs on pushes to `main` and can be started manually; documentation-only
-and listed media-only changes do not trigger automatic runs. Documentation links
-are checked locally by `scripts/check-doc-links`, not by the current workflow.
+CI also runs on pushes to `main` and can be started manually. Pushes that
+change only Markdown, files under `docs/`, or media types listed in the
+workflow skip CI. Check documentation links locally with
+`scripts/check-doc-links`.
 Run the Matrix checks above locally when your change needs them.
 
 - Describe the problem and the resulting behavior. Link each GitHub issue the

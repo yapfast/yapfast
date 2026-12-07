@@ -3,7 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
-    paths-ignore: &ignore
+    paths-ignore:
       - "**.md"
       - "docs/**"
       - "**.png"
@@ -14,15 +14,14 @@ on:
       - "**.mp4"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore: *ignore
   workflow_dispatch:
 
 # Least privilege: jobs only need to read the repo.
 permissions:
   contents: read
 
-# One run per PR/branch; a new push cancels the stale run.
-# Runs on main are never cancelled, so every merge gets a full result.
+# A new PR run cancels the stale run. On main, the active run can finish
+# and the most recent pending run waits for it.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -31,6 +30,101 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0 # incremental builds only bloat the CI cache
 jobs:
+  platform-check:
+    name: check (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      # Linux x86_64 is covered by the Clippy and test jobs below.
+      matrix:
+        include:
+          - runner: ubuntu-26.04-arm
+            target: aarch64-unknown-linux-gnu
+          - runner: windows-2025-vs2026
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-vs2026-arm
+            target: aarch64-pc-windows-msvc
+          # Enable both macOS entries and steps when macOS support lands.
+          # - runner: macos-26-intel
+          #   target: x86_64-apple-darwin
+          # - runner: macos-26
+          #   target: aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@v7 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: cargo-cache
+        uses: actions/cache/restore@v6 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: platform-cargo-${{ matrix.target }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: platform-cargo-${{ matrix.target }}-
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        if: runner.os == 'Linux'
+      - name: Check Linux
+        if: runner.os == 'Linux'
+        run: nix develop path:./nix --command cargo check --locked --profile fast --target ${{ matrix.target }}
+      # - name: Install macOS build dependencies
+      #   if: runner.os == 'macOS'
+      #   run: |
+      #     brew install cmake nasm protobuf
+      #     echo "LIBCLANG_PATH=$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib" >> "$GITHUB_ENV"
+      #     echo "SDKROOT=$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+      # - name: Check macOS
+      #   if: runner.os == 'macOS'
+      #   env:
+      #     MACOSX_DEPLOYMENT_TARGET: '15.0'
+      #   run: cargo check --locked --profile fast --target ${{ matrix.target }}
+      - name: Ensure NASM is available for Windows x64
+        if: runner.os == 'Windows' && runner.arch == 'X64'
+        shell: pwsh
+        run: |
+          if (!(Get-Command nasm -ErrorAction SilentlyContinue)) {
+            choco install nasm --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Check Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          RUST_TARGET: ${{ matrix.target }}
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $arch = $env:RUNNER_ARCH.ToLowerInvariant()
+          $component = if ($arch -eq 'arm64') {
+            'Microsoft.VisualStudio.Component.VC.Tools.ARM64'
+          } else {
+            'Microsoft.VisualStudio.Component.VC.Tools.x86.x64'
+          }
+          $vs = & $vswhere -latest -products '*' -requires $component -property installationPath
+          if (!$vs) { throw "Visual Studio C++ tools for $arch were not found" }
+          Import-Module (Join-Path $vs 'Common7/Tools/Microsoft.VisualStudio.DevShell.dll')
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments "-arch=$arch -host_arch=$arch"
+          $llvm = Join-Path $env:ProgramFiles 'LLVM/bin'
+          if (!(Test-Path (Join-Path $llvm 'libclang.dll'))) {
+            throw "libclang.dll is missing from $llvm"
+          }
+          $env:LIBCLANG_PATH = $llvm
+          $env:Path = "$env:LIBCLANG_PATH;$env:Path"
+          $compiler = rustc -vV
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($compiler -notcontains "host: $env:RUST_TARGET") {
+            throw "Expected a native Rust toolchain for $env:RUST_TARGET"
+          }
+          cargo check --locked --profile fast --target $env:RUST_TARGET
+      - uses: actions/cache/save@v6 # v6.1.0
+        if: github.ref == 'refs/heads/main' && steps.cargo-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+
   formatting:
     name: formatting
     runs-on: ubuntu-26.04
