@@ -1066,6 +1066,10 @@ fn watch(
         if let Link::Ended(reason) = receiver.link() {
             bail!("Lost the stream: {reason}");
         }
+        // The size the window draws the stream at, which Discord hears as
+        // the pixels it's shown at; until the window says, the largest.
+        let (width, height) = writer.wanted().unwrap_or((max_width, max_height));
+        receiver.show_at(width, height);
         let Some(frame) = receiver.next(Duration::from_millis(100)) else {
             continue;
         };

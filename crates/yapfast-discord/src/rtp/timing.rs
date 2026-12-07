@@ -20,10 +20,12 @@ pub const GIVE_UP: std::time::Duration =
 /// Packets held at most while one is missing: libwebrtc's packet buffer at
 /// its largest, about two seconds at 9 Mbit/s, more than `GIVE_UP` holds.
 pub(super) const HELD: usize = 2048;
-/// Missing packets waited for at most, and asked for at once: a sender
-/// skipping far ahead again and again would otherwise run up thousands, and
-/// a request too large to send.
-pub(super) const MAX_MISSING: usize = HELD;
+/// Missing packets waited for at most, libwebrtc's `kMaxNackPackets`: a gap
+/// that would take the list past it clears the list and waits for a
+/// keyframe instead, as `NackRequester::AddPacketsToNack` does, since asking
+/// ten times for a thousand packets the server may never have had is a flood
+/// that repairs nothing a keyframe wouldn't.
+pub(super) const MAX_MISSING: usize = 1000;
 pub(super) const MAX_ASKED: usize = 256;
 
 /// The sequence numbers below the highest whose arrival is remembered: a
@@ -169,10 +171,15 @@ impl Reorder {
                 self.missing.clear();
                 self.next = Some(sequence);
             }
+            // Too many missing: give up on all of them. The frames held go
+            // on at once, and the gap they leave asks for a keyframe.
             Some(highest)
                 if sequence > highest + 1
-                    && self.missing.len() + (sequence - highest - 1) as usize <= MAX_MISSING =>
+                    && self.missing.len() + (sequence - highest - 1) as usize > MAX_MISSING =>
             {
+                self.missing.clear();
+            }
+            Some(highest) if sequence > highest + 1 => {
                 for gap in highest + 1..sequence {
                     self.missing.insert(
                         gap,

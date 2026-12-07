@@ -367,10 +367,22 @@ Watching works the same way in reverse. Clicking someone's LIVE badge, or their
 tile in the call, sends op 20 and starts a worker with a watch job, one for
 each stream. The worker
 connects as a viewer, offers AV1, H265, H264 and VP8 for decoding only (H265
-only where it's built with its assembly, on Windows and Linux x86-64), and asks for video with op 15. It
+only where it's built with its assembly, on Windows and Linux x86-64). It
 learns the streamer's SSRCs and codec from op 12 and op 14, taking the RTX
-SSRC from the entry in `streams` that matches the advertised video SSRC.
-It then puts RTP
+SSRC from the entry in `streams` that matches the advertised video SSRC;
+Discord's server never sends one at the top (docs.discord.food, Video).
+With none named, the RTX SSRC is the video's plus one, as the docs say and
+Discord's web client takes it, until a packet in an RTX payload type
+arrives on another SSRC, which then is the RTX SSRC, as libwebrtc takes
+an unsignaled RTX stream. It asks for the video with op 15 as Discord's
+client asks for a watched stream (`GoLiveQualityManager.requestStream`):
+`{"<video SSRC>": 100, "pixelCounts": {"<video SSRC>": pixels}}`, no
+`any`, once op 12 named the video, again when the SSRC changes, and when
+the size the stream shows at changes, no sooner than 500 ms after the last
+time, as Discord's client waits. The pixels are the tile's at the
+window's scale, zoom included; until the window has drawn the stream, the
+largest it's shown at (1920 by 1080). Discord's client sends 0 until its
+video's container reports a size. It then puts RTP
 packets back in order (`rtp::Reorder`) and together into frames
 (`rtp::Assembler`: VP8 descriptors, H264 single units, STAP-A and FU-A, and
 H265 single units, aggregation and fragmentation units, as Annex B; AV1's
@@ -379,8 +391,15 @@ it and dav1d takes it). As
 libwebrtc's `NackRequester` in Discord's native clients does, it asks for a
 missing packet at once with a generic NACK, then again every 100 ms (its
 default round trip, a viewer's own being unknown) up to ten times, and takes
-the resend from the streamer's RTX SSRC (RFC 4588); padding there, which
-probes the path, is dropped. Packets after a gap wait for it at most 1.1 s,
+the resend from the streamer's RTX SSRC (RFC 4588), in the payload type its
+RTX type repairs. As libwebrtc's receiver, a packet with no payload is
+padding, which probes the path, whatever its payload type or SSRC (on the
+video's SSRC it still fills its place in the sequence), and a packet on
+the RTX SSRC in a payload type that repairs nothing (payload type 96
+arrives on a stream's connection, what it carries unknown) is dropped, as `RtxReceiveStream` drops it, rather than
+read as a sequence number. At most 1000 packets are missing at once, as
+`NackRequester`'s `kMaxNackPackets`: a gap that would make more clears the
+list and waits for a keyframe instead of asking. Packets after a gap wait for it at most 1.1 s,
 the last ask and a round trip for its answer, and at most 2048 of them, as
 libwebrtc's packet buffer holds. A frame still missing a packet is dropped,
 and so is everything after it until the next keyframe. So are frames while
@@ -408,7 +427,13 @@ fake numbers its own leg to the viewer, reads the viewer's feedback, and on a
 policed path sends the streamer its estimate as a REMB: down to 85% of what
 the viewer received when more than 10% is lost or the one-way delay climbs
 60 ms over its lowest, and otherwise up 8% a second. Through a policer at 1 and
-2 Mbit/s the stream comes under it and the viewer gets a picture. The connection asks for a keyframe with a picture loss
+2 Mbit/s the stream comes under it and the viewer gets a picture. Its
+server names the RTX SSRC as Discord's does (in `streams`), or not at all,
+and can pad the RTX SSRC as above; with each the viewer repairs from RTX.
+It can also hold the stream back from the viewer for a while, as a
+viewer's log of a real stream showed Discord's server doing (a video packet
+every few seconds): the viewer asks for none of a gap over 1000 packets and
+shows pictures again at once after it. The connection asks for a keyframe with a picture loss
 indication, at most every 500 ms. It sends a receiver report every second
 (packets lost, the highest received, and the streamer's last sender report
 echoed). A packet that comes after the frames went on without it, or a second
@@ -417,8 +442,12 @@ are remembered), so reordering isn't reported as loss the streamer would back
 off for. With `YAPFAST_LOG=debug` it logs what it received every 5 s (`stream
 received`): packets out of order, resent, recovered, given up on, keyframes
 asked for, the packets that carried a transport-wide sequence number
-(`numbered`), the feedback sent about them, and the header extension ids that
-came (`extensions`, as bits). Every voice and stream connection logs at
+(`numbered`), those of them the server numbered and that never came, by the
+gaps in their numbers, which tells the path's loss from what the server held
+back (`numbered_lost`), the feedback sent about them, the header extension
+ids that came (`extensions`, as bits), and each SSRC and payload type seen
+with whether it was padding (`kinds`). The same counts are logged at the
+default level every 5 s while no frame reaches the decoder. Every voice and stream connection logs at
 connect, at the default level, the experiments the server's ready message
 offered and the bandwidth estimation experiment its session description
 picked, if any. The worker decodes with libvpx or with the FFmpeg H264 decoder in

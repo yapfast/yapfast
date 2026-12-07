@@ -147,9 +147,10 @@ const VIEWER_SSRC: u32 = 20;
 async fn gateway(
     listener: TcpListener,
     udp_port: u16,
-    ssrc: u32,
+    (ssrc, rtx): (u32, u32),
     key: [u8; 32],
     then: Vec<(u8, Value)>,
+    heard: Arc<Mutex<Vec<(u64, Value)>>>,
 ) {
     let (tcp, _) = listener.accept().await.unwrap();
     let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
@@ -160,6 +161,9 @@ async fn gateway(
             continue;
         };
         let value: Value = serde_json::from_str(&text).unwrap();
+        if let Some(op) = value["op"].as_u64().filter(|&op| op >= 5) {
+            lock(&heard).push((op, value["d"].clone()));
+        }
         match value["op"].as_u64() {
             Some(0) => {
                 ws.send(send(8, json!({"heartbeat_interval": 41_250.0})))
@@ -169,7 +173,7 @@ async fn gateway(
                     2,
                     json!({
                         "ssrc": ssrc, "ip": "127.0.0.1", "port": udp_port, "modes": [MODE],
-                        "streams": [{"ssrc": ssrc + 1, "rtx_ssrc": ssrc + 2, "rid": "100"}],
+                        "streams": [{"ssrc": ssrc + 1, "rtx_ssrc": rtx, "rid": "100"}],
                     }),
                 ))
                 .await
@@ -403,6 +407,41 @@ fn remb(sender: u32, bitrate: u64, ssrcs: &[u32]) -> Vec<u8> {
 /// The fake server's own SSRC, which its REMB comes from.
 const SERVER_SSRC: u32 = 1;
 
+/// How op 12 names the streamer's RTX SSRC to the viewer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum NamesRtx {
+    /// As Discord does: in the stream's entry in `streams`, not at the top
+    /// (docs.discord.food, Example Video (Receive)).
+    #[default]
+    InStreams,
+    /// Not at all.
+    Unnamed,
+}
+
+/// What the fake stream server does besides relaying.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct ServerDoes {
+    pub names_rtx: NamesRtx,
+    /// How far past the video's SSRC the streamer's RTX SSRC is: 1 as
+    /// Discord assigns them, more to tell a guess from what was learnt.
+    pub rtx_after_video: u32,
+    /// From and to when, from the start, the server holds the streamer's
+    /// packets back from the viewer, passing one in so many (none at
+    /// `u64::MAX`): what a viewer's log of bug 3 showed (a video packet every
+    /// few seconds, the numbers in between never sent).
+    pub holds_back: Option<(Duration, Duration, u64)>,
+    /// Padding of its own on the RTX SSRC ten times a second: empty in
+    /// payload types 96 and the RTX type, and bytes in 96, which repair
+    /// nothing.
+    pub pads: bool,
+}
+
+impl ServerDoes {
+    fn rtx(&self) -> u32 {
+        STREAMER_SSRC + 1 + self.rtx_after_video.max(1)
+    }
+}
+
 /// A fake stream server with one streamer and one viewer: the servers to
 /// give each, and what its path dropped.
 ///
@@ -419,6 +458,8 @@ async fn fake_server(
     loss: Loss,
     delay: Duration,
     seed: u64,
+    does: ServerDoes,
+    heard: Arc<Mutex<Vec<(u64, Value)>>>,
 ) -> (StreamServer, StreamServer, Arc<Mutex<PathCounts>>) {
     let key: [u8; 32] = std::array::from_fn(|index| index as u8 * 7 + 1);
     let sender_udp = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
@@ -434,24 +475,35 @@ async fn fake_server(
         endpoint: format!("ws://{}", listener.local_addr().unwrap()),
     };
     let (sending, watching) = (server(&sender_ws), server(&viewer_ws));
+    let rtx = does.rtx();
     tokio::spawn(gateway(
         sender_ws,
         sender_udp.local_addr().unwrap().port(),
-        STREAMER_SSRC,
+        (STREAMER_SSRC, rtx),
         key,
         vec![],
+        Arc::default(),
     ));
+    let mut stream = json!({
+        "ssrc": STREAMER_SSRC + 1, "rid": "100", "quality": 100, "active": true,
+        "max_resolution": {"width": 0, "type": "source", "height": 0}, "max_framerate": 60,
+    });
+    if does.names_rtx == NamesRtx::InStreams {
+        stream["rtx_ssrc"] = rtx.into();
+    }
     let video = json!({
         "user_id": STREAMER.to_string(), "audio_ssrc": STREAMER_SSRC,
-        "video_ssrc": STREAMER_SSRC + 1, "rtx_ssrc": STREAMER_SSRC + 2,
+        "video_ssrc": STREAMER_SSRC + 1, "streams": [stream],
     });
     tokio::spawn(gateway(
         viewer_ws,
         viewer_udp.local_addr().unwrap().port(),
-        VIEWER_SSRC,
+        (VIEWER_SSRC, VIEWER_SSRC + 2),
         key,
         vec![(12, video)],
+        heard,
     ));
+    let started = Instant::now();
 
     let counts = Arc::new(Mutex::new(PathCounts::default()));
     let clients: Arc<Mutex<(Option<SocketAddr>, Option<SocketAddr>)>> = Arc::default();
@@ -479,6 +531,7 @@ async fn fake_server(
             sender_line.clone()
         };
         tokio::spawn(async move {
+            let mut held_back = 0u64;
             let mut path = Path::new(loss, delay, seed);
             let mut datagram = vec![0u8; 2048];
             loop {
@@ -503,6 +556,18 @@ async fn fake_server(
                     if down { known.1 } else { known.0 }
                 };
                 let Some(target) = target else { continue };
+                // Held back: the streamer's packets, but one in so many,
+                // never numbered or sent.
+                if down
+                    && !rtp::is_rtcp(packet)
+                    && let Some((from, to, one_in)) = does.holds_back
+                    && (from..to).contains(&started.elapsed())
+                {
+                    held_back += 1;
+                    if !held_back.is_multiple_of(one_in) {
+                        continue;
+                    }
+                }
                 let packet = if down {
                     renumber(packet, &to_viewer, &downlink)
                 } else {
@@ -521,6 +586,46 @@ async fn fake_server(
                 }
                 if !dropped {
                     let _ = line.send((Instant::now() + path.delay, packet, target));
+                }
+            }
+        });
+    }
+    // The server's own padding on the RTX SSRC, numbered on the leg.
+    if does.pads {
+        let (clients, downlink, to_viewer) = (clients.clone(), downlink.clone(), to_viewer);
+        let line = delay_line(viewer_udp.clone());
+        tokio::spawn(async move {
+            let mut every = tokio::time::interval(Duration::from_millis(100));
+            let mut sequence = 0u16;
+            loop {
+                every.tick().await;
+                let Some(viewer) = lock(&clients).1 else {
+                    continue;
+                };
+                for (payload_type, payload) in [
+                    (96, &[][..]),
+                    (rtp::H264_RTX, &[]),
+                    (96, &[0xff, 0xf0, 0x41, 9, 9]),
+                ] {
+                    sequence = sequence.wrapping_add(1);
+                    let mut packet = vec![0x90, payload_type, 0, 0, 0, 0, 0, 0];
+                    packet[2..4].copy_from_slice(&sequence.to_be_bytes());
+                    packet.extend_from_slice(&rtx.to_be_bytes());
+                    // Extension 5, the leg's number, as the server's packets carry.
+                    let number = lock(&downlink).number(packet.len() + 8 + payload.len());
+                    packet.extend_from_slice(&[0xbe, 0xde, 0, 1, 0x51]);
+                    packet.extend_from_slice(&number.to_be_bytes());
+                    packet.push(0);
+                    packet.extend_from_slice(payload);
+                    if payload.is_empty() {
+                        // RTP padding: the padding bit, and its length last.
+                        packet[0] |= 0x20;
+                        packet.extend_from_slice(&[0, 0, 0, 4]);
+                    }
+                    let clear = rtp::rtp_clear_len(&packet).unwrap();
+                    if lock(&to_viewer).seal(&mut packet, clear).is_ok() {
+                        let _ = line.send((Instant::now() + delay, packet, viewer));
+                    }
                 }
             }
         });
@@ -650,6 +755,10 @@ pub(crate) struct Watched {
     pub targets: Vec<u64>,
     /// What the streamer sent: video packets and bytes, and resends.
     pub sent_so_far: SentSoFar,
+    /// What the viewer told the server, op 5 and on.
+    pub heard: Vec<(u64, Value)>,
+    /// When each frame was shown, from the start.
+    pub shown_at: Vec<Duration>,
 }
 
 /// Streams `seconds` of 1080p at `fps` across a path with `loss` each way
@@ -662,12 +771,35 @@ pub(crate) fn stream_across(
     seed: u64,
     feedback: bool,
 ) -> Watched {
+    stream_through(
+        ServerDoes::default(),
+        loss,
+        delay,
+        fps,
+        seconds,
+        seed,
+        feedback,
+    )
+}
+
+/// As [`stream_across`], through a server that does what `does` says.
+pub(crate) fn stream_through(
+    does: ServerDoes,
+    loss: Loss,
+    delay: Duration,
+    fps: u32,
+    seconds: u64,
+    seed: u64,
+    feedback: bool,
+) -> Watched {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
         .build()
         .unwrap();
-    let (sending, watching, counts) = runtime.block_on(fake_server(loss, delay, seed));
+    let heard: Arc<Mutex<Vec<(u64, Value)>>> = Arc::default();
+    let (sending, watching, counts) =
+        runtime.block_on(fake_server(loss, delay, seed, does, heard.clone()));
     let sender = StreamSender::start(sending, 1920, 1080, fps, vec![Codec::H264]).unwrap();
     let receiver = StreamReceiver::start(watching, vec![Codec::H264]).unwrap();
     if !feedback {
@@ -733,6 +865,7 @@ pub(crate) fn stream_across(
         })
     };
     let mut shown = 0;
+    let mut shown_at = vec![];
     let mut broken = 0;
     let mut first_picture = None;
     let mut last: Option<(u64, Instant)> = None;
@@ -757,6 +890,7 @@ pub(crate) fn stream_across(
             broken += 1;
         }
         shown += 1;
+        shown_at.push(now - started);
         first_picture.get_or_insert(now - started);
         if let Some((_, at)) = last {
             longest_freeze = longest_freeze.max(now - at);
@@ -783,6 +917,8 @@ pub(crate) fn stream_across(
         path,
         targets,
         sent_so_far,
+        heard: std::mem::take(&mut *lock(&heard)),
+        shown_at,
     }
 }
 
@@ -790,7 +926,7 @@ fn describe(name: &str, watched: &Watched) -> String {
     let loss = |(sent, dropped): (u64, u64)| 100.0 * dropped as f64 / sent.max(1) as f64;
     format!(
         "{name}: shown {}/{} frames ({:.0}%), first picture {:?} ms, longest freeze {} ms, broken {}, \
-         keyframes {}, path lost {:.1}% down / {:.1}% up, viewer lost {} repaired {} keyframe requests {} behind {} unreadable {}, \
+         keyframes {}, path lost {:.1}% down / {:.1}% up, viewer lost {} repaired {} asked {} keyframe requests {} behind {} unreadable {}, \
          feedback {} estimates {} lowest {:?} kbit/s, targets {:?}, sent {} kbit/s in {} packets and {} resent",
         watched.shown,
         watched.sent,
@@ -803,6 +939,7 @@ fn describe(name: &str, watched: &Watched) -> String {
         loss(watched.path.up),
         watched.received.lost,
         watched.received.repaired,
+        watched.received.asked,
         watched.received.keyframe_requests,
         watched.received.behind,
         watched.received.unreadable,
@@ -928,6 +1065,129 @@ fn a_stream_fits_a_policed_path() {
 /// can; without feedback it has nothing to estimate from, and the streamer
 /// goes by the viewer's receiver reports alone. Run with `--ignored
 /// --nocapture`.
+/// Bursty loss of 10% at 50 ms each way, as Discord's server tells a viewer
+/// of the streamer's RTX SSRC (in `streams`, with its own padding on that
+/// SSRC as well, some in a payload type that repairs nothing), and as it
+/// may not: unnamed and the video's plus one, or unnamed and elsewhere. The
+/// viewer repairs from RTX each time, and asks for the stream as Discord's
+/// client does.
+#[test]
+fn a_viewer_repairs_from_rtx_however_the_server_names_it() {
+    let loss = Loss {
+        average: 0.10,
+        burst: 3.0,
+        policer: None,
+    };
+    let runs: Vec<_> = [
+        (
+            "named in streams, server padding",
+            NamesRtx::InStreams,
+            1,
+            true,
+            11,
+        ),
+        ("unnamed, video plus one", NamesRtx::Unnamed, 1, false, 12),
+        ("unnamed, elsewhere", NamesRtx::Unnamed, 4, false, 13),
+    ]
+    .into_iter()
+    .map(|(name, names_rtx, rtx_after_video, pads, seed)| {
+        let does = ServerDoes {
+            names_rtx,
+            rtx_after_video,
+            pads,
+            ..ServerDoes::default()
+        };
+        std::thread::spawn(move || {
+            let watched = stream_through(
+                does,
+                loss,
+                Duration::from_millis(50),
+                60,
+                8,
+                seed * 0x5851_f42d,
+                true,
+            );
+            (name, watched)
+        })
+    })
+    .collect();
+    let mut failures = vec![];
+    for run in runs {
+        let (name, watched) = run.join().unwrap();
+        let line = describe(name, &watched);
+        eprintln!("{line}");
+        let shown = watched.shown as f64 / watched.sent.max(1) as f64;
+        let wants: Vec<_> = watched
+            .heard
+            .iter()
+            .filter(|(op, _)| *op == 15)
+            .map(|(_, d)| d)
+            .collect();
+        let video = (STREAMER_SSRC + 1).to_string();
+        if watched.received.repaired == 0
+            || watched.broken > 0
+            || watched.longest_freeze > Duration::from_secs(1)
+            || shown < 0.85
+        {
+            failures.push(line);
+        }
+        if wants.first().is_none_or(|first| {
+            **first != json!({video.clone(): 100, "pixelCounts": {video.clone(): 0}})
+        }) || wants.iter().any(|wants| wants.get("any").is_some())
+        {
+            failures.push(format!("{name}: asked {wants:?}"));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "streams that weren't repaired:\n{}",
+        failures.join("\n")
+    );
+}
+
+/// What a viewer's log of bug 3 showed: Discord's server passing on a video
+/// packet only now and then and never sending those between, gaps of 500 to
+/// 2000 packets. For 4 s the fake server sends none of the streamer's
+/// packets, about 1200 to 1600 at this stream's rate: more than libwebrtc's
+/// NackRequester asks for (over 1000 it clears its list and asks for a
+/// keyframe), fewer than a viewer takes for a new start. Then it sends the
+/// whole stream again: the viewer asks for none of the gap, and shows
+/// pictures again within a second and a half.
+#[test]
+fn a_viewer_held_back_by_the_server_asks_for_little_and_comes_back() {
+    let does = ServerDoes {
+        holds_back: Some((Duration::from_secs(2), Duration::from_secs(6), u64::MAX)),
+        ..ServerDoes::default()
+    };
+    let loss = Loss {
+        average: 0.0,
+        burst: 1.0,
+        policer: None,
+    };
+    let watched = stream_through(
+        does,
+        loss,
+        Duration::from_millis(30),
+        60,
+        10,
+        0x1234_5678,
+        true,
+    );
+    let line = describe("held back 2 s to 6 s", &watched);
+    eprintln!("{line}");
+    let back = watched
+        .shown_at
+        .iter()
+        .find(|&&at| at > Duration::from_secs(6));
+    assert_eq!(watched.broken, 0, "{line}");
+    assert!(
+        back.is_some_and(|&back| back < Duration::from_millis(7500)),
+        "back at {back:?}: {line}"
+    );
+    assert!(watched.received.lost > 1000, "the gap is past 1000: {line}");
+    assert!(watched.received.asked < 1000, "{line}");
+}
+
 #[test]
 #[ignore = "a measurement"]
 fn a_stream_through_a_policer() {

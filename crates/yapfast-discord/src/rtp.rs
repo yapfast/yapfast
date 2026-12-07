@@ -41,6 +41,16 @@ pub const H265_RTX: u8 = 104;
 pub const AV1: u8 = 107;
 pub const AV1_RTX: u8 = 108;
 
+/// The payload type an RTX payload type repairs (its SDP `apt`), for the
+/// codecs Yapfast offers.
+pub fn repaired_payload_type(payload_type: u8) -> Option<u8> {
+    [Codec::Vp8, Codec::H264, Codec::H265, Codec::Av1]
+        .into_iter()
+        .map(Codec::payload_types)
+        .find(|&(_, rtx)| rtx == payload_type)
+        .map(|(media, _)| media)
+}
+
 /// The video codecs Yapfast sends or receives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Codec {

@@ -245,18 +245,17 @@ impl Held {
     }
 
     /// The packet a retransmission on `media`'s RTX SSRC carries (RFC 4588):
-    /// its sequence number, then its payload. None for padding, which a
-    /// server sends there to probe the path.
+    /// its sequence number, then its payload, in the payload type the RTX
+    /// type repairs. None for padding, which a server sends there to probe
+    /// the path, and for a payload type that repairs nothing: libwebrtc's
+    /// `RtxReceiveStream` drops those, as their first bytes are no sequence
+    /// number.
     pub fn unwrap_rtx(packet: &Packet<'_>, media: u32) -> Option<Self> {
         let (sequence, payload) = packet.payload.split_first_chunk::<2>()?;
         if payload.is_empty() {
             return None;
         }
-        let payload_type = [Codec::Vp8, Codec::H264, Codec::H265, Codec::Av1]
-            .into_iter()
-            .map(Codec::payload_types)
-            .find(|&(_, rtx)| rtx == packet.payload_type)
-            .map_or(packet.payload_type, |(media, _)| media);
+        let payload_type = repaired_payload_type(packet.payload_type)?;
         Some(Self {
             payload_type,
             marker: packet.marker,

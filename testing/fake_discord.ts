@@ -5163,8 +5163,10 @@ function voiceMessage(ws: Socket, text: string) {
       break;
     }
     case 15: { // Media sink wants: Discord forwards video only to those who ask.
+      // A stream's viewer asks as Discord's client does, by the video's SSRC
+      // with its pixel count (GoLiveQualityManager); `any` still counts.
       const waiting = ws.data.waiting;
-      if (waiting && Number(d.any) > 0) {
+      if (waiting && Number(d[String(waiting.ssrc)] ?? d.any) > 0) {
         ws.data.waiting = undefined;
         streamTo(ws, waiting.key, waiting.ssrc);
       }

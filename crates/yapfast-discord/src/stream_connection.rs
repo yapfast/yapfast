@@ -176,6 +176,8 @@ struct Shared {
     /// Sending: the next frame should be a keyframe. Receiving: ask the
     /// streamer for one.
     keyframe: AtomicBool,
+    /// Sending: the picture's size. Receiving: the size the stream shows
+    /// at, which op 15 tells Discord as its pixel count; 0 by 0 until known.
     size: Mutex<(u32, u32)>,
     /// Sending: the bit/s to encode at, as [`Controller`] decides.
     target: AtomicU64,
@@ -380,8 +382,8 @@ pub struct SentSoFar {
 /// What a watched stream's connection received since it started, as of the
 /// last second, as [`StreamReceiver::received`] says: the picture's packets
 /// and their bytes as RTP payloads, resends included; the packets never seen
-/// even after asking again; those a resend brought back; the keyframes asked
-/// for; frames that wouldn't decrypt; and frames dropped because the decoder
+/// even after asking again; those a resend brought back; the asks for them;
+/// the keyframes asked for; frames that wouldn't decrypt; and frames dropped because the decoder
 /// was behind.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ReceivedSoFar {
@@ -389,6 +391,8 @@ pub struct ReceivedSoFar {
     pub video_bytes: u64,
     pub lost: u64,
     pub repaired: u64,
+    /// Packets asked for again, each time counted.
+    pub asked: u64,
     pub keyframe_requests: u64,
     pub unreadable: u64,
     pub behind: u64,
@@ -452,6 +456,13 @@ impl StreamReceiver {
     #[cfg(test)]
     pub(crate) fn without_feedback(&self) {
         self.shared.no_feedback.store(true, Ordering::Relaxed);
+    }
+
+    /// Says the stream shows at `width` by `height` pixels, zoom included,
+    /// which Discord's server hears as op 15's pixel count, as Discord's
+    /// client tells it the size of a stream's tile (`GoLiveQualityManager`).
+    pub fn show_at(&self, width: u32, height: u32) {
+        *lock(&self.shared.size) = (width, height);
     }
 
     /// Asks the streamer for a keyframe, as after a frame that wouldn't decode.
@@ -980,13 +991,18 @@ impl Sent {
 struct Streamer {
     video: Option<u32>,
     rtx: Option<u32>,
+    /// Whether the server named `rtx`. If it didn't, it's the video's SSRC
+    /// plus one, as Discord's clients take it, until a packet in an RTX
+    /// payload type shows another.
+    rtx_named: bool,
     codec: Option<Codec>,
 }
 
 impl Streamer {
     fn learn(&mut self, op: u64, data: &Value) {
         match op {
-            // Video: the server puts the RTX SSRC in the matching stream.
+            // Video: the server puts the RTX SSRC in the matching stream,
+            // never at the top (docs.discord.food, Video).
             12 => {
                 let ssrc = |value: &Value| {
                     value
@@ -1002,10 +1018,18 @@ impl Streamer {
                     .into_iter()
                     .flatten()
                     .find(|stream| ssrc(&stream["ssrc"]) == Some(video));
-                self.rtx = stream
+                let named = stream
                     .and_then(|stream| ssrc(&stream["rtx_ssrc"]))
-                    .or_else(|| ssrc(&data["rtx_ssrc"]))
-                    .or_else(|| self.rtx.filter(|_| self.video == Some(video)));
+                    .or_else(|| ssrc(&data["rtx_ssrc"]));
+                (self.rtx, self.rtx_named) = match named {
+                    Some(rtx) => (Some(rtx), true),
+                    None if self.video == Some(video) && self.rtx.is_some() => {
+                        (self.rtx, self.rtx_named)
+                    }
+                    // Unnamed, the RTX SSRC is the video's plus one, as the
+                    // docs say and Discord's web client takes it.
+                    None => (Some(video.wrapping_add(1)), false),
+                };
                 self.video = Some(video);
             }
             // Session update: the codec may change.
@@ -1016,6 +1040,30 @@ impl Streamer {
             }
             _ => {}
         }
+    }
+
+    /// Whether `packet` is a retransmission of the streamer's video. With no
+    /// RTX SSRC named, one in an RTX payload type on an SSRC that isn't the
+    /// video's makes that SSRC the RTX one, as libwebrtc takes an unsignaled
+    /// RTX stream (`MaybeCreateDefaultReceiveStream`).
+    fn retransmission(&mut self, packet: &rtp::Packet<'_>) -> bool {
+        if Some(packet.ssrc) == self.rtx {
+            return true;
+        }
+        let video = self.video.filter(|&video| video != packet.ssrc);
+        if video.is_none()
+            || self.rtx_named
+            || rtp::repaired_payload_type(packet.payload_type).is_none()
+        {
+            return false;
+        }
+        tracing::info!(
+            ssrc = packet.ssrc,
+            payload_type = packet.payload_type,
+            "the stream's retransmissions come on an SSRC the server didn't name"
+        );
+        self.rtx = Some(packet.ssrc);
+        true
     }
 
     /// The codec of a packet, by its payload type or, from the streamer's
@@ -1049,7 +1097,8 @@ struct Received {
     /// Opus frames of the stream's sound, and those that wouldn't decrypt.
     sounds: u64,
     unheard: u64,
-    /// Packets on the RTX SSRC: resent video, and padding.
+    /// Video packets that came back on the RTX SSRC, and packets with no
+    /// payload, padding to probe the path, on any SSRC.
     resent: u64,
     padding: u64,
     /// Video packets that came out of order, those that came after they
@@ -1070,10 +1119,15 @@ struct Received {
     /// and the feedback packets sent about them.
     numbered: u64,
     feedback: u64,
+    /// The numbered packets the server sent that never came, by the gaps in
+    /// their numbers: the path's loss, as against what the server held back.
+    numbered_lost: u64,
     /// The header extension ids packets carried, as bits.
     extensions: u16,
     payload_types: std::collections::BTreeSet<u8>,
     ssrcs: std::collections::BTreeSet<u32>,
+    /// Each SSRC and payload type seen, and whether it came as padding.
+    kinds: std::collections::BTreeSet<(u32, u8, bool)>,
 }
 
 impl Received {
@@ -1083,6 +1137,7 @@ impl Received {
             video_bytes: self.video_bytes,
             lost: self.given_up,
             repaired: self.recovered,
+            asked: self.asked,
             keyframe_requests: self.keyframe_requests,
             unreadable: self.unreadable,
             behind: self.behind,
@@ -1130,6 +1185,22 @@ impl Video {
     }
 }
 
+/// How long a new size for a watched stream settles before Discord hears
+/// of it, as Discord's client waits (`GoLiveQualityManager`'s delayed update).
+const WANTS_SETTLE: Duration = Duration::from_millis(500);
+
+/// Op 15 for a watched stream as Discord's client sends it: the streamer's
+/// video SSRC at quality 100 and the pixels it shows at. No `any`: the
+/// stream's other SSRCs are left as the server has them.
+fn sink_wants((video, pixels): (u32, u64)) -> Value {
+    let ssrc = video.to_string();
+    let pixel_counts = serde_json::Map::from_iter([(ssrc.clone(), json!(pixels))]);
+    Value::Object(serde_json::Map::from_iter([
+        (ssrc, json!(100)),
+        ("pixelCounts".into(), Value::Object(pixel_counts)),
+    ]))
+}
+
 async fn receive_stream(
     server: &StreamServer,
     user: u64,
@@ -1151,10 +1222,10 @@ async fn receive_stream(
     for (op, data) in std::mem::take(&mut connection.early) {
         streamer.learn(op, &data);
     }
-    // Media sink wants: the server forwards video at the quality a client
-    // asks for, here everything at full quality.
-    send_json(&mut connection.ws, 15, json!({"any": 100})).await?;
     *lock(&shared.link) = Link::Connected;
+    // Media sink wants, as last sent, and when.
+    let mut wants: Option<(u32, u64)> = None;
+    let mut wanted_at = Instant::now() - WANTS_SETTLE;
 
     let mut incoming: HashMap<u32, Video> = HashMap::new();
     let mut asked = Instant::now() - KEYFRAME_REQUESTS;
@@ -1170,6 +1241,8 @@ async fn receive_stream(
     // numbered packet, as theirs name it.
     let mut arrivals = rtp::Arrivals::default();
     let mut numbered_ssrc = None;
+    // The transport-wide numbers seen: the first, and the highest, extended.
+    let mut numbers: Option<(u64, u64)> = None;
     let mut feedbacks = tokio::time::interval(rtp::FEEDBACK_EVERY);
     // The streamer's last sender report, as its NTP time's middle and when
     // it came, which receiver reports echo for the round trip.
@@ -1271,6 +1344,10 @@ async fn receive_stream(
                 if let Some(sequence) = rtp::transport_sequence(plain) {
                     arrivals.arrived(sequence, arrived);
                     received.numbered += 1;
+                    let (first, highest) = numbers.get_or_insert((u64::from(sequence), u64::from(sequence)));
+                    let step = i64::from(sequence.wrapping_sub(*highest as u16) as i16);
+                    *highest = (*highest).max(highest.saturating_add_signed(step));
+                    received.numbered_lost = (*highest + 1 - *first).saturating_sub(received.numbered);
                     numbered_ssrc = plain.get(8..12).map(|ssrc| u32::from_be_bytes([ssrc[0], ssrc[1], ssrc[2], ssrc[3]]));
                 }
                 let Some(packet) = rtp::parse(plain) else {
@@ -1280,6 +1357,9 @@ async fn receive_stream(
                 received.payload_types.insert(packet.payload_type);
                 if received.ssrcs.len() < 64 {
                     received.ssrcs.insert(packet.ssrc);
+                }
+                if received.kinds.len() < 16 {
+                    received.kinds.insert((packet.ssrc, packet.payload_type, packet.payload.is_empty()));
                 }
                 if packet.payload_type == rtp::OPUS {
                     received.sounds += 1;
@@ -1296,12 +1376,26 @@ async fn receive_stream(
                     }
                     continue;
                 }
-                let held = if streamer.rtx.is_some() && Some(packet.ssrc) == streamer.rtx {
-                    received.resent += 1;
+                // As libwebrtc's receiver: a packet with no payload is padding,
+                // whatever its type, and on the video's SSRC still fills its
+                // place in the sequence.
+                let padding = packet.payload.is_empty()
+                    || (streamer.retransmission(&packet) && packet.payload.len() <= 2);
+                if padding {
+                    received.padding += 1;
+                    if Some(packet.ssrc) != streamer.video {
+                        continue;
+                    }
+                }
+                let held = if Some(packet.ssrc) == streamer.rtx {
                     match streamer.video.and_then(|video| rtp::Held::unwrap_rtx(&packet, video)) {
-                        Some(held) => held,
+                        Some(held) => {
+                            received.resent += 1;
+                            held
+                        }
+                        // A type that repairs nothing.
                         None => {
-                            received.padding += 1;
+                            received.other += 1;
                             continue;
                         }
                     }
@@ -1312,8 +1406,10 @@ async fn receive_stream(
                     received.other += 1;
                     continue;
                 };
-                received.video += 1;
-                received.video_bytes += packet.payload.len() as u64;
+                if !padding {
+                    received.video += 1;
+                    received.video_bytes += packet.payload.len() as u64;
+                }
                 streamer.video.get_or_insert(held.ssrc);
                 // Packets can name any SSRC: past a few, a new one isn't
                 // given buffers of its own.
@@ -1369,6 +1465,21 @@ async fn receive_stream(
                 let mut request = rtp::nack(connection.ssrc, ssrc, &missing);
                 connection.transport.seal(&mut request, rtp::RTCP_CLEAR)?;
                 connection.udp.send(&request).await?;
+            }
+        }
+        // Media sink wants, as Discord's client asks for a watched stream
+        // (`GoLiveQualityManager.requestStream`): once the streamer's video is
+        // known, its SSRC at full quality and the pixels it shows at, again
+        // when either changes, a new size no sooner than it settles.
+        if let Some(video) = streamer.video {
+            let (width, height) = *lock(&shared.size);
+            let want = (video, u64::from(width) * u64::from(height));
+            if wants != Some(want)
+                && (wants.is_none_or(|(ssrc, _)| ssrc != video)
+                    || wanted_at.elapsed() >= WANTS_SETTLE)
+            {
+                send_json(&mut connection.ws, 15, sink_wants(want)).await?;
+                (wants, wanted_at) = (Some(want), Instant::now());
             }
         }
         // Ask for a keyframe after a loss, or when the decoder asked.
@@ -1548,8 +1659,69 @@ mod tests {
 
         streamer.learn(12, &json!({"video_ssrc": 626714}));
         assert_eq!(streamer.rtx, Some(626715));
+        // Unnamed, as the docs say: the video's SSRC plus one.
         streamer.learn(12, &json!({"video_ssrc": 626720}));
-        assert_eq!(streamer.rtx, None);
+        assert_eq!(streamer.rtx, Some(626721));
+    }
+
+    #[test]
+    fn learns_the_rtx_ssrc_as_discord_sends_it() {
+        // Op 12 as the server sends another's video (docs.discord.food,
+        // Example Video (Receive)): no rtx_ssrc at the top, only in streams.
+        let mut streamer = Streamer::default();
+        streamer.learn(
+            12,
+            &json!({
+                "user_id": "852892297661906993", "audio_ssrc": 40284, "video_ssrc": 40285,
+                "streams": [{"ssrc": 40285, "rtx_ssrc": 40286, "rid": "100", "quality": 100,
+                    "max_resolution": {"width": 0, "type": "source", "height": 0},
+                    "max_framerate": 60, "active": true}],
+            }),
+        );
+        assert_eq!((streamer.video, streamer.rtx), (Some(40285), Some(40286)));
+        assert!(streamer.rtx_named);
+        let packet = |ssrc: u32, payload_type: u8, payload: &'static [u8]| rtp::Packet {
+            payload_type,
+            marker: false,
+            sequence: 7,
+            timestamp: 0,
+            ssrc,
+            payload,
+            orientation: None,
+        };
+        // A named RTX SSRC isn't moved by a packet elsewhere.
+        assert!(!streamer.retransmission(&packet(40290, rtp::H264_RTX, &[0, 1, 2])));
+        assert!(streamer.retransmission(&packet(40286, rtp::H264_RTX, &[0, 1, 2])));
+        assert!(!streamer.retransmission(&packet(40285, rtp::H264, &[1])));
+
+        // Nothing named: plus one, until an RTX payload type shows another
+        // SSRC, as libwebrtc takes an unsignaled RTX stream.
+        let mut streamer = Streamer::default();
+        streamer.learn(
+            12,
+            &json!({"user_id": "2", "audio_ssrc": 10, "video_ssrc": 11}),
+        );
+        assert_eq!(streamer.rtx, Some(12));
+        assert!(!streamer.retransmission(&packet(13, rtp::OPUS, &[1, 2, 3])));
+        assert!(!streamer.retransmission(&packet(13, 96, &[1, 2, 3])));
+        assert!(!streamer.retransmission(&packet(11, rtp::H264_RTX, &[1, 2, 3])));
+        assert!(streamer.retransmission(&packet(15, rtp::H264_RTX, &[0, 9, 1])));
+        assert_eq!(streamer.rtx, Some(15));
+        let repaired = rtp::Held::unwrap_rtx(&packet(15, rtp::H264_RTX, &[0, 9, 1]), 11).unwrap();
+        assert_eq!(
+            (repaired.ssrc, repaired.sequence, repaired.payload_type),
+            (11, 9, rtp::H264)
+        );
+        // Something in another type on the RTX SSRC is no packet to repair.
+        assert_eq!(rtp::Held::unwrap_rtx(&packet(15, 96, &[0, 9, 1]), 11), None);
+    }
+
+    #[test]
+    fn asks_for_a_watched_stream_as_discords_client_does() {
+        assert_eq!(
+            sink_wants((40285, 1280 * 720)),
+            json!({"40285": 100, "pixelCounts": {"40285": 921_600}})
+        );
     }
 
     #[test]

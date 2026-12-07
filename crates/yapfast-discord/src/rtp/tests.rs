@@ -355,6 +355,44 @@ fn bounds_what_a_sender_skipping_ahead_runs_up() {
 }
 
 #[test]
+fn clears_a_nack_list_that_would_pass_a_thousand() {
+    // As libwebrtc's NackRequester: a gap that fits is asked for, one that
+    // would take the list past kMaxNackPackets (1000) clears it, and the
+    // packets after it go on at once to wait for a keyframe.
+    let now = std::time::Instant::now();
+    let held = |sequence: u16| Held {
+        payload_type: H264,
+        marker: false,
+        sequence,
+        timestamp: 0,
+        ssrc: 5,
+        payload: vec![0],
+        orientation: None,
+    };
+    let mut reorder = Reorder::default();
+    reorder.insert(held(100), now);
+    assert_eq!(reorder.ready(now).0.len(), 1);
+    // 758 missing, as a viewer's log showed: all asked for.
+    reorder.insert(held(859), now);
+    assert_eq!(reorder.to_ask(now).len(), MAX_ASKED);
+    assert_eq!(reorder.missing.len(), 758);
+    assert!(reorder.ready(now).0.is_empty(), "held for the gap");
+    // 1248 more would make 2006: none are asked for, and nothing waits.
+    reorder.insert(held(2108), now);
+    assert!(reorder.missing.is_empty());
+    assert!(reorder.to_ask(now).is_empty());
+    let (ready, skipped) = reorder.ready(now);
+    assert_eq!(
+        ready.iter().map(|held| held.sequence).collect::<Vec<_>>(),
+        [859, 2108]
+    );
+    assert_eq!(skipped, 758 + 1248);
+    // A gap of exactly what's left still fits.
+    reorder.insert(held(2108 + 1001), now);
+    assert_eq!(reorder.missing.len(), MAX_MISSING);
+}
+
+#[test]
 fn drops_a_frame_that_never_ends() {
     let mut packetizer = Packetizer::new(5, Codec::Vp8);
     let mut assembler = Assembler::new(Codec::Vp8);
@@ -457,6 +495,7 @@ fn reads_the_video_orientation_at_discords_id() {
     let sent = extended(0xbede, &[0x40, 1, 0, 0, 0, 0]);
     let resent = parse(&sent).unwrap();
     let resent = Packet {
+        payload_type: VP8_RTX,
         payload: &[0, 7, 1],
         ..resent
     };
@@ -485,6 +524,15 @@ fn unwraps_resent_packets() {
         ..resent
     };
     assert_eq!(Held::unwrap_rtx(&padding, 5), None);
+    // A payload type that repairs nothing isn't read as a sequence number
+    // and a packet, as libwebrtc's RtxReceiveStream drops it.
+    let unknown = Packet {
+        payload_type: 96,
+        ..resent
+    };
+    assert_eq!(Held::unwrap_rtx(&unknown, 5), None);
+    assert_eq!(repaired_payload_type(H264_RTX), Some(H264));
+    assert_eq!(repaired_payload_type(96), None);
 }
 
 #[test]
