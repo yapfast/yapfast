@@ -2617,6 +2617,9 @@ pub enum Action {
     /// its avatar or banner; go back to the fallback's; save what changed;
     /// open Discord's Nitro page, which some fields take; or close it.
     EditProfile,
+    /// The same in Settings' Profiles, on its Main Profile tab: the page
+    /// keeps what's written when a save has nothing to save.
+    EditProfileInSettings,
     EditServerProfile(String),
     WriteProfile {
         field: ProfileText,
@@ -4569,7 +4572,8 @@ impl Application {
                 self.state.server_privacy = None;
                 vec![]
             }
-            Action::EditProfile => self.edit_profile(),
+            Action::EditProfile => self.edit_profile(false),
+            Action::EditProfileInSettings => self.edit_profile(true),
             Action::EditServerProfile(place) => self.edit_server_profile(place),
             Action::WriteProfile { field, text } => {
                 self.write_profile(field, text);

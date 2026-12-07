@@ -886,8 +886,12 @@ fn ones_own_members_menu_opens_the_server_profile_editor() {
     let _ = app.update(Message::Menu(crate::menus::Event::Choose(edit)));
     let editor = app.client.state().profile_editor.as_ref();
     assert!(
-        editor.is_some_and(|editor| editor.server.is_some()),
-        "the server's profile opens in the editor"
+        editor.is_some_and(|editor| editor.server.is_some() && editor.page),
+        "the server's profile opens in Settings' Profiles"
+    );
+    assert_eq!(
+        app.win.settings.get().map(|settings| settings.section()),
+        Some(crate::settings::Section::Profiles)
     );
 }
 
