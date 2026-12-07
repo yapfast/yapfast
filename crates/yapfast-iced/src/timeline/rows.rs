@@ -79,6 +79,8 @@ pub struct Laid {
     pub cards: Vec<Vec<Body>>,
     /// The reply quote's single-line snippet, whitespace collapsed.
     pub reply: String,
+    /// Discord invite codes found in the message body (for inline invite cards).
+    pub invites: Vec<String>,
 }
 
 impl std::ops::Deref for Laid {
@@ -221,18 +223,16 @@ pub fn same_text(a: &ChatMessage, b: &ChatMessage) -> bool {
             .all(|(a, b)| a.description == b.description && a.fields == b.fields)
 }
 
-/// A message's text laid out: a notice's words, plain text as typed, or
-/// its Markdown with mentions in `mention` (`0xrrggbb`) and its spoilers
-/// covered but those `revealed`; and its embeds' Markdown.
-pub fn body_of(
+/// The message's own text, with mentions and covered spoilers.
+pub fn message_body(
     message: &ChatMessage,
     mention: u32,
     text: u32,
     muted: u32,
     show_markup: bool,
     revealed: impl Fn(usize) -> bool,
-) -> Laid {
-    let body = if let Some(notice) = &message.notice {
+) -> Body {
+    if let Some(notice) = &message.notice {
         markdown::notice(message, notice, text, muted)
     } else if !show_markup {
         markdown::source(&message.body)
@@ -249,20 +249,20 @@ pub fn body_of(
         markdown::with_emoji(&mut body, &message.emoji);
         markdown::link_emoji(&mut body, &message.emoji, crate::picker::drawn);
         body
-    };
-    let laid = |markdown: &str| markdown::parse(markdown, &[], mention, &message.item, |_| true);
-    let embeds = message
-        .embeds
-        .iter()
-        .map(|embed| EmbedText {
-            description: laid(&embed.description),
-            fields: embed
-                .fields
-                .iter()
-                .map(|field| (laid(&field.name), laid(&field.value)))
-                .collect(),
-        })
-        .collect();
+    }
+}
+
+/// A message's own text and the text of its embeds, cards and reply.
+pub fn body_of(
+    message: &ChatMessage,
+    mention: u32,
+    text: u32,
+    muted: u32,
+    show_markup: bool,
+    revealed: impl Fn(usize) -> bool,
+) -> Laid {
+    let body = message_body(message, mention, text, muted, show_markup, revealed);
+    let embeds = embed_text(message, mention);
     let cards = message
         .cards
         .iter()
@@ -279,12 +279,38 @@ pub fn body_of(
         .as_ref()
         .map(|reply| reply.body.split_whitespace().collect::<Vec<_>>().join(" "))
         .unwrap_or_default();
+    // Discord's messages' invites: a Matrix message's are left to its link.
+    let invites = if message.notice.is_none()
+        && message.formatted
+        && yapfast_core::discord::sender_user(&message.sender).is_some()
+    {
+        yapfast_core::discord::invite_codes(&message.body)
+    } else {
+        Vec::new()
+    };
     Laid {
         body,
         embeds,
         cards,
         reply,
+        invites,
     }
+}
+
+pub fn embed_text(message: &ChatMessage, mention: u32) -> Vec<EmbedText> {
+    let laid = |markdown: &str| markdown::parse(markdown, &[], mention, &message.item, |_| true);
+    message
+        .embeds
+        .iter()
+        .map(|embed| EmbedText {
+            description: laid(&embed.description),
+            fields: embed
+                .fields
+                .iter()
+                .map(|field| (laid(&field.name), laid(&field.value)))
+                .collect(),
+        })
+        .collect()
 }
 
 /// What the history's edge shows, at the timeline's first row.
@@ -443,6 +469,7 @@ pub fn row_height(
     }) {
         content += 22.0;
     }
+    content += look.body.invites.len() as f32 * (crate::message::INVITE_CARD + 4.0);
     let gallery = Gallery::of(&message.attachments, Placement::Message, text_width);
     if !gallery.is_empty() {
         content += gallery.size.height + 4.0;

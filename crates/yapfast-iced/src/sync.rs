@@ -267,6 +267,7 @@ impl App {
             self.make_lists();
         }
         let state = self.client.state();
+        self.delete_preview.sync(state, &self.theme);
         self.server = matches!(state.navigation, Navigation::Server(_));
         self.in_server = looks::in_server(state.selected.as_deref());
         let author = looks::post_author(state);
@@ -400,6 +401,7 @@ impl App {
             let messages = self.client.state().messages.clone();
             let old = std::mem::replace(&mut self.timeline.messages, messages);
             self.measure(&old, edge_changed);
+            self.resolve_invites();
             tasks.push(crate::timeline::scroll::keep_reading(self, reading));
             if self.timeline.at_end && self.timeline.from_end > 0.0 {
                 tasks.push(crate::timeline::scroll::go_to_end(self));
@@ -440,6 +442,7 @@ impl App {
             let mut cx = crate::ctx::cx!(self);
             if let Some(settings) = self.win.settings.get_mut() {
                 settings.voice_sync(&mut cx);
+                settings.account_sync(&mut cx);
             }
         }
         crate::suggest::mentions_sync(self);
@@ -695,7 +698,7 @@ impl App {
         let revealed = &self.timeline.revealed;
         let prefs = &self.layout.prefs;
         let clock = timeline::Clock {
-            twelve_hour: prefs.twelve_hour_clock,
+            twelve_hour: prefs.twelve_hour(),
             seconds: prefs.clock_seconds,
         };
         let looks = timeline::row_looks(
@@ -875,7 +878,8 @@ impl App {
         let hide_nameplates =
             !crate::members::show_nameplate(nameplate_policy, state.hide_nameplates);
         // A Nitro avatar's GIF is asked for only while it would play.
-        let plays = crate::pictures::plays(self);
+        let plays = crate::pictures::plays(self)
+            && crate::layout::AnimationKind::Other.enabled(&self.layout.prefs);
         let moving_avatar =
             |url: Option<&str>| url.filter(|_| plays).and_then(looks::moving_avatar);
         let mut urls: Vec<String> = Vec::new();
@@ -1081,6 +1085,14 @@ impl App {
             if let Some(used) = &message.used {
                 want(used.avatar.as_deref());
             }
+            // The servers' icons on the row's invite cards.
+            for code in look.iter().flat_map(|look| &look.body.invites) {
+                if let Some(yapfast_core::application::InlineInvite::Valid(preview)) =
+                    state.inline_invites.get(code)
+                {
+                    want(preview.icon.as_deref());
+                }
+            }
             for emoji in &message.emoji {
                 want(Some(&emoji.picture));
             }
@@ -1186,10 +1198,35 @@ impl App {
             .collect::<Vec<_>>()
             .into_iter()
             .chain(crate::settings::voice::entrance_pictures(self))
+            .chain(crate::settings::connected_apps_pictures(self))
         {
             want(Some(&url));
         }
         urls
+    }
+
+    /// Looks up the invites the timeline's and the thread's rows link to
+    /// that the core hasn't, for their cards; none while link previews
+    /// are off.
+    pub fn resolve_invites(&mut self) {
+        if !self.layout.prefs.link_previews.unwrap_or(true) {
+            return;
+        }
+        let state = self.client.state();
+        let aside = self.aside.iter().flat_map(|aside| &aside.looks);
+        let codes: Vec<String> = self
+            .timeline
+            .looks
+            .iter()
+            .chain(aside)
+            .flat_map(|look| &look.body.invites)
+            .filter(|code| !state.inline_invites.contains_key(*code))
+            .cloned()
+            .collect();
+        for code in codes {
+            self.client
+                .dispatch(yapfast_core::application::Action::ResolveInlineInvite(code));
+        }
     }
 
     /// Asks for missing pictures in one batch 50 ms from now.

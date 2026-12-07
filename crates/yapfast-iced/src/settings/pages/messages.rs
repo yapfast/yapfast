@@ -1,4 +1,4 @@
-//! Messages: how messages show, the clock and the date.
+//! Messages: how messages show.
 
 use iced::{Element, widget::text};
 
@@ -6,27 +6,19 @@ use super::{Pref, message_size, pref};
 use crate::settings::Page;
 use crate::{
     app::Message,
-    controls::choices,
     form::{self, switch},
 };
-
-pub(super) const DATE_FORMATS: [&str; 3] = ["Day/Month/Year", "Month/Day/Year", "Year-Month-Day"];
 
 impl<'a> Page<'a> {
     pub(in crate::settings) fn messages_page(self) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
         let prefs = &self.cx.layout.prefs;
-        let twelve = prefs.twelve_hour_clock;
         let preview = self.sample(vec![
             text("Thinking co-op after nine, if people are up for it.")
                 .size(message_size(prefs))
                 .color(theme.text)
                 .into(),
         ]);
-        let date = prefs
-            .date_format
-            .and_then(|index| usize::try_from(index).ok())
-            .unwrap_or(usize::from(twelve));
         let networks = if cfg!(feature = "matrix") && self.linked() {
             "Discord and Matrix show"
         } else if cfg!(feature = "matrix") {
@@ -37,24 +29,6 @@ impl<'a> Page<'a> {
         form::page([
             form::title(theme, "Messages"),
             preview,
-            form::group([
-                form::heading(theme, "CLOCK"),
-                choices(theme, &["24-hour", "12-hour"], usize::from(twelve), |index| {
-                    pref(Pref::TwelveHour(index == 1))
-                }),
-                switch(
-                    "Show seconds",
-                    prefs.clock_seconds,
-                    Some(pref(Pref::Seconds(!prefs.clock_seconds))),
-                )
-                .description("Message times show them, as 21:41:05.")
-                .view(self.cx.look),
-                form::heading(theme, "DATE FORMAT"),
-                choices(theme, &DATE_FORMATS, date, |index| {
-                    pref(Pref::DateFormat(index))
-                }),
-            ]),
-            form::rule(theme),
             self.flip(
                 "Show link previews",
                 "Cards for links, videos and bots under messages. Linked pictures still show.",

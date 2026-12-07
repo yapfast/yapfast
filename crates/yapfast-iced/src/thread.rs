@@ -480,6 +480,7 @@ pub(crate) fn measure_aside(app: &mut App, old: &Messages, edge_changed: bool) {
         aside.heights = heights;
         aside.place_rows();
     }
+    app.resolve_invites();
 }
 
 /// A resolved theme can change the thread's fonts and geometry without

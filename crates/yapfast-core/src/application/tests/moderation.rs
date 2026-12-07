@@ -9,18 +9,6 @@ use yapfast_discord::ready::permission;
 
 const SERVER: &str = "discord:10";
 
-/// `discord_server`, with Alice's Mods role holding `bits`.
-fn granting(bits: u64) -> Application {
-    let mut app = discord_server();
-    change_server(&mut app, |server| {
-        server.put_role(
-            &serde_json::json!({"id": "20", "name": "Mods", "position": 2,
-                                            "permissions": bits.to_string()}),
-        );
-    });
-    app
-}
-
 fn open(app: &mut Application, section: SettingsSection) -> Vec<Effect> {
     app.dispatch(Action::OpenServerSettings(SERVER.into()));
     app.dispatch(Action::ServerSettingsSection(section))
@@ -70,17 +58,17 @@ fn asked(effects: &[Effect]) -> Option<&BansAction> {
 #[test]
 fn moderation_lists_safety_setup_with_manage_server_the_log_with_its_permission_and_bans_with_either()
  {
-    let app = granting(permission::BAN_MEMBERS);
+    let app = discord_server_granting(permission::BAN_MEMBERS);
     assert_eq!(
         app.settings_sections(SERVER),
         [SettingsSection::Members, SettingsSection::Bans]
     );
-    let app = granting(permission::VIEW_AUDIT_LOG);
+    let app = discord_server_granting(permission::VIEW_AUDIT_LOG);
     assert_eq!(
         app.settings_sections(SERVER),
         [SettingsSection::AuditLog, SettingsSection::Bans]
     );
-    let app = granting(permission::MANAGE_GUILD);
+    let app = discord_server_granting(permission::MANAGE_GUILD);
     assert_eq!(
         app.settings_sections(SERVER),
         [
@@ -89,14 +77,16 @@ fn moderation_lists_safety_setup_with_manage_server_the_log_with_its_permission_
             SettingsSection::BoostPerks,
             SettingsSection::Members,
             SettingsSection::Invites,
-            SettingsSection::Safety
+            SettingsSection::Integrations,
+            SettingsSection::Safety,
+            SettingsSection::Template
         ]
     );
 }
 
 #[test]
 fn safety_setup_saves_each_choice_as_its_made_and_puts_it_back_if_refused() {
-    let mut app = granting(permission::MANAGE_GUILD);
+    let mut app = discord_server_granting(permission::MANAGE_GUILD);
     open(&mut app, SettingsSection::Safety);
     app.apply(Event::ServerSettingsLoaded {
         server: SERVER.into(),
@@ -170,7 +160,7 @@ fn safety_setup_saves_each_choice_as_its_made_and_puts_it_back_if_refused() {
 
 #[test]
 fn bans_page_search_and_revoke_as_discords_client_does() {
-    let mut app = granting(permission::BAN_MEMBERS);
+    let mut app = discord_server_granting(permission::BAN_MEMBERS);
     let loading = open(&mut app, SettingsSection::Bans);
     assert!(matches!(
         loading.as_slice(),
@@ -235,7 +225,7 @@ fn bans_page_search_and_revoke_as_discords_client_does() {
 
 #[test]
 fn only_ban_members_revokes_a_ban() {
-    let mut app = granting(permission::VIEW_AUDIT_LOG);
+    let mut app = discord_server_granting(permission::VIEW_AUDIT_LOG);
     open(&mut app, SettingsSection::Bans);
     app.apply(Event::ServerSettingsLoaded {
         server: SERVER.into(),

@@ -170,10 +170,11 @@ pub struct ChatRoom {
     pub forum: bool,
     /// What a Discord channel's icon shows besides.
     pub mark: ChannelMark,
-    /// A Discord server's text channel its channel list leaves out unless
-    /// it's open or mentions this account, as Discord's client does with
-    /// Show All Channels off for one this account doesn't follow; or a
-    /// thread of one.
+    /// A Discord server's channel its channel list leaves out unless it's
+    /// open or mentions this account, as Discord's client does with Show
+    /// All Channels off for one this account doesn't follow; or a thread of
+    /// one. A voice channel left out lists in a section of its own after
+    /// the categories instead, as `AppState::unfollowed_voice` gives them.
     pub unlisted: bool,
     /// The server tag the other person in a one-to-one DM wears by their
     /// name, as the DM list shows it.
@@ -668,6 +669,8 @@ pub enum Permission {
     ManageMessages,
     /// Post polls, besides sending messages.
     SendPolls,
+    /// Send voice messages, besides sending messages.
+    SendVoiceMessages,
     /// Manage threads and forum posts, and give posts a forum's moderated
     /// tags.
     ManageThreads,
@@ -695,6 +698,8 @@ pub enum Permission {
     /// Administrator, which Discord's client asks before showing its
     /// Server Boosts row.
     Administrator,
+    /// Managing a server's webhooks, which opens Integrations in Server Settings.
+    ManageWebhooks,
 }
 
 /// Which messages notify, in a Discord server or channel.
@@ -1294,6 +1299,46 @@ pub enum Presence {
     Offline,
 }
 
+/// The presence a Discord account can select.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AccountPresence {
+    #[default]
+    Online,
+    Idle,
+    DoNotDisturb,
+    Invisible,
+}
+
+impl AccountPresence {
+    pub fn from_wire(status: &str) -> Option<Self> {
+        match status {
+            "online" => Some(Self::Online),
+            "idle" => Some(Self::Idle),
+            "dnd" => Some(Self::DoNotDisturb),
+            "invisible" => Some(Self::Invisible),
+            _ => None,
+        }
+    }
+
+    pub fn as_wire(self) -> &'static str {
+        match self {
+            Self::Online => "online",
+            Self::Idle => "idle",
+            Self::DoNotDisturb => "dnd",
+            Self::Invisible => "invisible",
+        }
+    }
+
+    pub fn indicator(self) -> Presence {
+        match self {
+            Self::Online => Presence::Online,
+            Self::Idle => Presence::Idle,
+            Self::DoNotDisturb => Presence::DoNotDisturb,
+            Self::Invisible => Presence::Offline,
+        }
+    }
+}
+
 pub struct RoomIndex {
     pub rooms: Vec<ChatRoom>,
     pub servers: Vec<ChatServer>,
@@ -1305,6 +1350,8 @@ pub enum Delivery {
     #[default]
     Sent,
     Sending,
+    /// Percentage of attachment bytes supplied to the upload requests.
+    Uploading(u8),
     /// A connection problem paused the queue; Yapfast sends it when the connection returns.
     Waiting,
     /// The server refused it; it stays until the user retries or cancels it.
@@ -2772,6 +2819,28 @@ impl FavoriteGif {
     }
 }
 
+/// A public server shown on Discord's Server Discovery screen.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DiscoverableServer {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub icon: Option<String>,
+    pub splash: Option<String>,
+    pub members: u64,
+    pub online: u64,
+    pub vanity_url: Option<String>,
+    pub verified: bool,
+    pub partnered: bool,
+}
+
+/// One page of Server Discovery results.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DiscoveryPage {
+    pub guilds: Vec<DiscoverableServer>,
+    pub total: u64,
+}
+
 /// What an invite to a Discord server shows before joining by it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InvitePreview {
@@ -2839,6 +2908,56 @@ pub struct JoinedServer {
     /// Whether the server asks new members to fill in its form, such as
     /// accepting its rules, before they may talk.
     pub form: bool,
+}
+
+/// The services Discord's client offers to link, and their names and
+/// colours; see `yapfast_discord::connected_apps`.
+#[cfg(feature = "discord")]
+pub use yapfast_discord::connected_apps::{
+    ADDABLE as ADDABLE_SERVICES, service_colour, service_name,
+};
+
+/// An account on another service linked to the Discord account, as
+/// Settings' Connected Apps lists it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LinkedAccount {
+    /// The account's id on its service.
+    pub id: String,
+    /// The service, as Discord names it: `spotify`, `steam`.
+    pub kind: String,
+    pub name: String,
+    pub verified: bool,
+    /// Discord stopped trusting the link; it needs linking again.
+    pub revoked: bool,
+    /// Shown on the account's profile.
+    pub on_profile: bool,
+    /// What it does shows as the account's status.
+    pub show_activity: bool,
+    /// Whether its service can show what it does as a status at all.
+    pub has_activity: bool,
+}
+
+/// An application the Discord account authorized.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AuthorizedApp {
+    /// The authorization's id, which deauthorizing names.
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub icon: Option<String>,
+    /// What it may do, in the words of Discord's authorization page.
+    pub permissions: Vec<String>,
+    /// When it was authorized, in Unix milliseconds.
+    pub authorized_ms: u64,
+    pub terms_url: Option<String>,
+    pub privacy_url: Option<String>,
+}
+
+/// What [`DiscordCommand::LoadConnectedApps`] found.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ConnectedApps {
+    pub accounts: Vec<LinkedAccount>,
+    pub apps: Vec<AuthorizedApp>,
 }
 
 /// What Discord returned for a server's onboarding and/or membership
@@ -3328,6 +3447,32 @@ pub enum DiscordCommand {
         body: String,
         files: Vec<OutgoingFile>,
     },
+    /// List the accounts linked to the Discord account and the apps it
+    /// authorized; [`Event::ConnectedAppsLoaded`] follows.
+    LoadConnectedApps,
+    /// Show a linked account on the profile or not, or what it does as the
+    /// status or not; [`Event::LinkedAccountChanged`] follows.
+    SetLinkedAccount {
+        kind: String,
+        id: String,
+        on_profile: Option<bool>,
+        show_activity: Option<bool>,
+    },
+    /// Unlink an account; [`Event::LinkedAccountChanged`] follows.
+    RemoveLinkedAccount {
+        kind: String,
+        id: String,
+    },
+    /// Ask where to sign in to link an account of `kind`;
+    /// [`Event::LinkAccountAt`] follows.
+    LinkAccount {
+        kind: String,
+    },
+    /// Take back an app's authorization, by its id; [`Event::Deauthorized`]
+    /// follows.
+    Deauthorize {
+        id: String,
+    },
     /// Load a Discord server's onboarding prompts and/or membership
     /// verification form; [`Event::OnboardingLoaded`] follows.
     LoadOnboarding {
@@ -3352,11 +3497,38 @@ pub enum DiscordCommand {
         sort: SearchSort,
         offset: u32,
     },
+    /// Fetch public servers for Server Discovery; [`Event::DiscoverLoaded`] follows.
+    DiscoverServers {
+        category: Option<u32>,
+        query: String,
+        offset: u32,
+    },
+    /// Read and shape an icon file chosen for a new server;
+    /// [`Event::ServerCreateIconRead`] follows.
+    ReadServerCreateIcon(std::path::PathBuf),
+    /// Create a new Discord server (`POST /guilds`); [`Event::ServerCreated`] follows.
+    CreateServer {
+        name: String,
+        icon: Option<PickedPicture>,
+    },
     /// Make a Discord group DM with these users, or with `room`, add them to
     /// that group; [`Event::GroupChanged`] follows.
     AddToGroup {
         room: Option<String>,
         users: Vec<String>,
+    },
+    /// Start recording a Discord voice message from `device` (or default mic).
+    StartVoiceRecording {
+        room: String,
+        device: Option<String>,
+    },
+    /// Cancel and discard the active voice message recording.
+    CancelVoiceRecording,
+    /// Stop the active recording for `room`, upload, and send as a voice message.
+    SendVoiceRecording {
+        room: String,
+        reply_to: Option<String>,
+        reply_ping: bool,
     },
     /// Remove a member from a Discord group DM owned by this account;
     /// [`Event::PersonSaved`] follows.
@@ -3597,7 +3769,7 @@ pub enum DiscordCommand {
     SetCustomStatus(Option<CustomStatus>),
     /// Set the Discord status: `online`, `idle`, `dnd` or `invisible`;
     /// [`Event::StatusSet`] follows.
-    SetStatus(String),
+    SetStatus(AccountPresence),
     /// Adds a Discord channel, DM or group DM to the account's Favorites, or
     /// takes it off; [`Event::ChannelFavorited`] follows.
     FavoriteChannel {
@@ -3728,6 +3900,12 @@ pub enum DiscordCommand {
         server: Option<String>,
         change: Box<ProfileChange>,
     },
+    /// Change this account's Discord username with its current password;
+    /// [`Event::UsernameChanged`] follows.
+    ChangeUsername {
+        username: String,
+        password: String,
+    },
     /// Confirm a request Discord held back for two-factor authentication,
     /// by its prompt's id, with a code, password or backup code;
     /// [`Event::MfaFinished`] follows, and the request goes again.
@@ -3821,6 +3999,20 @@ pub enum DiscordCommand {
     /// [`Event::ServerSoundFile`] follows.
     ServerSoundFile {
         path: PathBuf,
+    },
+    /// Ask Discord for Integrations: the server's webhooks when `webhooks`,
+    /// its bots and apps when `integrations`;
+    /// [`Event::ServerSettingsLoaded`] follows.
+    ServerIntegrations {
+        server: String,
+        webhooks: bool,
+        integrations: bool,
+    },
+    /// What Integrations or Server Template in Server Settings asks of
+    /// Discord; [`Event::ServerSettingsExtraDone`] follows.
+    ServerSettingsExtra {
+        server: String,
+        action: Box<ServerSettingsExtraAction>,
     },
 }
 
@@ -4010,9 +4202,11 @@ pub enum SettingsSection {
     Members,
     Roles,
     Invites,
+    Integrations,
     Safety,
     AuditLog,
     Bans,
+    Template,
 }
 
 /// A picture of a Discord server's.
@@ -4066,6 +4260,64 @@ pub enum ServerSettingsPage {
         sounds: Vec<ServerSound>,
         settings: GuildSettings,
     },
+    /// Each list is `None` when this account may not see it: webhooks take
+    /// Manage Webhooks, bots and apps Manage Server, as Discord's client
+    /// asks for them.
+    Integrations {
+        webhooks: Option<Vec<ServerWebhook>>,
+        integrations: Option<Vec<ServerIntegration>>,
+    },
+    Template(Option<ServerTemplate>),
+}
+
+/// A webhook listed in Server Settings > Integrations.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerWebhook {
+    pub id: String,
+    /// 1 incoming, 2 channel follower, 3 application.
+    pub kind: u8,
+    pub channel_id: Option<String>,
+    pub name: String,
+    pub token: Option<String>,
+}
+
+/// A connected bot or integration listed in Server Settings > Integrations.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerIntegration {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub enabled: bool,
+    pub account_name: Option<String>,
+}
+
+/// A server template listed in Server Settings > Server Template.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerTemplate {
+    pub code: String,
+    pub name: String,
+    pub description: String,
+    pub usage_count: u64,
+    pub creator_name: String,
+    pub is_dirty: bool,
+}
+
+/// What Integrations and Server Template change.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ServerSettingsExtraAction {
+    CreateWebhook { channel_id: String, name: String },
+    DeleteWebhook { id: String },
+    CreateTemplate { name: String, description: String },
+    SyncTemplate { code: String },
+    DeleteTemplate { code: String },
+}
+
+/// Result of a [`ServerSettingsExtraAction`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ServerSettingsExtraOutcome {
+    WebhookCreated(ServerWebhook),
+    WebhookDeleted(String),
+    TemplateChanged(Option<ServerTemplate>),
 }
 
 /// A page of a Discord server's audit log, as Discord sends it: its
@@ -4906,9 +5158,28 @@ pub enum Event {
         room: String,
         topic: Option<Arc<Topic>>,
     },
+    /// One page of discoverable servers from [`DiscordCommand::DiscoverServers`].
+    DiscoverLoaded {
+        category: Option<u32>,
+        query: String,
+        offset: u32,
+        result: Result<DiscoveryPage, String>,
+    },
+    /// The icon read by [`DiscordCommand::ReadServerCreateIcon`].
+    ServerCreateIconRead(Result<PickedPicture, String>),
+    /// The server id created by [`DiscordCommand::CreateServer`], or an error.
+    ServerCreated(Result<String, String>),
     /// The group [`DiscordCommand::AddToGroup`] made or added to, by room id,
     /// or why it couldn't.
     GroupChanged(Result<String, String>),
+    /// Live elapsed time and recent amplitude bars while recording a voice message.
+    VoiceRecordingProgress {
+        room: String,
+        duration_ms: u64,
+        levels: Vec<u8>,
+    },
+    /// Voice recording finished sending, or failed to start/record/send.
+    VoiceRecordingEnded(Result<(), String>),
     CallRegions(Result<Vec<VoiceRegion>, String>),
     /// A Discord channel's settings [`DiscordCommand::ChannelSettings`]
     /// asked for, by its room id, or why they didn't come.
@@ -4950,6 +5221,8 @@ pub enum Event {
         server: Option<String>,
         result: Result<(), String>,
     },
+    /// Whether Discord accepted the new username, or why not.
+    UsernameChanged(Result<String, String>),
     /// Discord holds a request back until this account confirms with
     /// two-factor authentication, by one of `methods` in Discord's order;
     /// [`DiscordCommand::FinishMfa`] or [`DiscordCommand::CancelMfa`]
@@ -4995,6 +5268,11 @@ pub enum Event {
     ServerSettingsSaved {
         server: String,
         result: Result<ServerSettingsPage, String>,
+    },
+    /// Outcome of [`DiscordCommand::ServerSettingsExtra`].
+    ServerSettingsExtraDone {
+        server: String,
+        result: Result<ServerSettingsExtraOutcome, String>,
     },
     /// A role was made or changed elsewhere, or by this account, as
     /// GUILD_ROLE_CREATE and GUILD_ROLE_UPDATE give it, for an open Roles
@@ -5189,6 +5467,25 @@ pub enum Event {
     ServerJoined {
         code: String,
         result: Result<JoinedServer, String>,
+    },
+    /// What [`DiscordCommand::LoadConnectedApps`] found, or why not.
+    ConnectedAppsLoaded(Result<ConnectedApps, String>),
+    /// The linked account `kind`/`id` as Discord now has it, none once
+    /// unlinked, or why it didn't change.
+    LinkedAccountChanged {
+        kind: String,
+        id: String,
+        result: Result<Option<LinkedAccount>, String>,
+    },
+    /// Where to sign in to link an account of `kind`, or why not.
+    LinkAccountAt {
+        kind: String,
+        result: Result<String, String>,
+    },
+    /// Whether the app authorization `id` was taken back.
+    Deauthorized {
+        id: String,
+        result: Result<(), String>,
     },
     /// What [`DiscordCommand::LoadOnboarding`] fetched for `server`.
     OnboardingLoaded {
