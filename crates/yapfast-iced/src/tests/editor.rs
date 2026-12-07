@@ -56,6 +56,42 @@ fn escape(app: &mut App) {
 }
 
 #[test]
+fn the_styles_panel_slides_unless_the_desktop_requests_reduced_motion() {
+    use std::time::{Duration, Instant};
+
+    let mut app = open();
+    app.layout.sync_reduced_motion = true;
+    app.layout.system_reduced_motion = false;
+    let subscription = crate::profile::editor::styles_subscription;
+    assert!(shows(&app, "Nameplate"));
+    let _ = app.update(edit(EditorEvent::Side(false)));
+    assert!(subscription(&app).is_some());
+    assert!(shows(&app, "Nameplate"));
+    let _ = app.update(edit(EditorEvent::StylesFrame(
+        Instant::now() + Duration::from_secs(1),
+    )));
+    assert!(subscription(&app).is_none());
+    assert!(!shows(&app, "Nameplate"));
+
+    let _ = app.update(edit(EditorEvent::Side(true)));
+    assert!(subscription(&app).is_some());
+    assert!(!shows(&app, "Nameplate"));
+    let _ = app.update(edit(EditorEvent::StylesFrame(
+        Instant::now() + Duration::from_secs(1),
+    )));
+    assert!(subscription(&app).is_none());
+    assert!(shows(&app, "Nameplate"));
+
+    app.layout.system_reduced_motion = true;
+    let _ = app.update(edit(EditorEvent::Side(false)));
+    assert!(subscription(&app).is_none());
+    assert!(!shows(&app, "Nameplate"));
+    let _ = app.update(edit(EditorEvent::Side(true)));
+    assert!(subscription(&app).is_none());
+    assert!(shows(&app, "Nameplate"));
+}
+
+#[test]
 fn the_main_profile_editor_shows_connected_accounts() {
     let mut app = open();
     assert!(shows(&app, "+  Add Connection"));
@@ -94,6 +130,8 @@ fn the_editor_expands_each_board_widget_separately() {
                 games: (1..=9)
                     .map(|index| ProfileGame {
                         name: format!("{title} {index}"),
+                        icon: (index == 9 && title == "Favorites")
+                            .then(|| "https://cdn.discordapp.com/board/ninth.png".into()),
                         ..Default::default()
                     })
                     .collect(),
@@ -105,9 +143,24 @@ fn the_editor_expands_each_board_widget_separately() {
     assert!(super::present(&app, "Favorites 8"));
     assert!(super::present(&app, "Show more"));
     assert!(!super::present(&app, "Favorites 9"));
-    let _ = app.update(edit(EditorEvent::ExpandBoardWidget(0)));
+    let cover = "https://cdn.discordapp.com/board/ninth.png";
+    assert!(
+        !crate::profile::profile_pictures(app.ctx())
+            .iter()
+            .any(|url| url == cover)
+    );
+    let _ = app.update(edit(EditorEvent::ToggleBoardWidget(0)));
     assert!(super::present(&app, "Favorites 9"));
+    assert!(super::present(&app, "Show less"));
     assert!(!super::present(&app, "Want to Play 9"));
+    assert!(
+        crate::profile::profile_pictures(app.ctx())
+            .iter()
+            .any(|url| url == cover)
+    );
+    let _ = app.update(edit(EditorEvent::ToggleBoardWidget(0)));
+    assert!(!super::present(&app, "Favorites 9"));
+    assert!(!super::present(&app, "Show less"));
 }
 
 #[test]

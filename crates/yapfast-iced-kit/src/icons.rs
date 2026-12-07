@@ -400,6 +400,7 @@ macro_rules! connection_icons {
             /// The service mark for a Discord profile connection, or a chain link.
             pub fn for_connection(kind: &str) -> Self {
                 match kind {
+                    "github" => Self::GitHub,
                     $($kind $(| $alias)? => Self::Connection(ConnectionIcon::$variant),)+
                     _ => Self::Chain,
                 }
@@ -418,7 +419,6 @@ connection_icons! {
     Ebay: "ebay",
     EpicGames: "epicgames",
     Facebook: "facebook",
-    GitHub: "github",
     LeagueOfLegends: "leagueoflegends",
     Letterboxd: "letterboxd",
     Mastodon: "mastodon",

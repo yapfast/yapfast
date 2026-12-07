@@ -113,6 +113,7 @@ pub enum Event {
     Note(String),
     SaveNote,
     Tab(Tab),
+    ToggleBoardWidget(usize),
     /// A mutual friend's profile: in full from the full profile.
     Friend(String),
     Server(String),
@@ -199,6 +200,7 @@ pub struct Profiles {
     /// The full profile's tab chosen, and the tab and person told to the
     /// core last.
     pub tab: Option<Tab>,
+    expanded_widgets: std::collections::HashSet<usize>,
     told: Option<(String, Tab)>,
     /// The message box's and the note's text, and whose note it is.
     pub field: String,
@@ -396,6 +398,12 @@ impl Profiles {
                 self.tab = Some(tab);
                 self.tell_tab(cx);
             }
+            Event::ToggleBoardWidget(index) => {
+                if !self.expanded_widgets.remove(&index) {
+                    self.expanded_widgets.insert(index);
+                }
+                cx.request(Request::Ask);
+            }
             Event::Friend(user) => {
                 self.save_note(cx);
                 let large = self
@@ -502,11 +510,13 @@ pub fn profile_sync(app: &mut App) -> Task<Message> {
         .map(|shown| shown.look.profile())
     {
         if app.profiles.note_of != profile.id {
+            app.profiles.expanded_widgets.clear();
             app.profiles.note_of = profile.id.clone();
             app.profiles.note = profile.note.clone();
         }
     } else {
         app.profiles.note_of.clear();
+        app.profiles.expanded_widgets.clear();
     }
     let mut cx = crate::ctx::cx!(app);
     app.profiles.tell_tab(&mut cx);
@@ -653,6 +663,18 @@ pub(crate) fn friend_found(search: &str, name: &str) -> bool {
 
 /// The card's frame: its ground (a theme's gradient, or plain), corners and
 /// outline, and the shadow of one that floats.
+fn preview_style(
+    inks: look::Inks,
+    theme: &yapfast_iced_kit::theme::Theme,
+) -> impl Fn(&iced::Theme) -> container::Style {
+    let frame = frame_style(inks, theme, theme.edge, 12.0, false);
+    move |iced| {
+        let mut style = frame(iced);
+        style.border.width = 0.0;
+        style
+    }
+}
+
 pub(crate) fn frame_style(
     inks: look::Inks,
     theme: &yapfast_iced_kit::theme::Theme,
@@ -768,8 +790,8 @@ pub fn full_profile_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Mes
         .as_ref()
         .filter(|shown| shown.look.view.large)?;
     let (window_width, window_height) = (ctx.look.window.width, ctx.look.window.height);
-    let width = (window_width * 0.7).max(720.0).min(window_width - 32.0);
-    let height = (window_height * 0.75).max(520.0).min(window_height - 32.0);
+    let width = (window_width - 32.0).clamp(1.0, 960.0);
+    let height = (window_height - 32.0).clamp(1.0, 798.0);
     let modal = crate::profile::full::full_view(ctx, shown, width, height);
     // Over the window dimmed as under a settings card.
     Some(opaque(stack![
@@ -1024,9 +1046,10 @@ pub fn profile_pictures(ctx: crate::ctx::Ctx<'_>) -> Vec<String> {
                 );
             }
             Tab::Board => {
-                for widget in &profile.widgets {
-                    urls.extend(widget.games.iter().filter_map(|game| game.icon.clone()));
-                }
+                urls.extend(full::board_picture_urls(
+                    &profile.widgets,
+                    &ctx.profiles.expanded_widgets,
+                ));
             }
             Tab::Wishlist => {
                 if let chat::Wishlist::Loaded(items) = &profile.wishlist {

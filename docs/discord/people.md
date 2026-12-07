@@ -660,8 +660,9 @@ client, as docs.discord.food doesn't cover this endpoint.
 
 ## The full profile's tabs
 
-The full profile has tabs beside the card, in the client's order and by its
-rules:
+The full profile opens a centered dialog with the profile card on the left
+and its tabs on the right. The banner and avatar stay in place while the
+details below them scroll. The tabs follow the client's order and rules:
 
 | Tab | Shows when |
 | --- | --- |
@@ -729,15 +730,16 @@ type left out. Their headings are the client's:
 | `personal` | Personal | The same line |
 | `clips_gallery` | Clips Gallery | The same line |
 
-A game's `tags`, how they play it (`intermediate`, `looking_for_tips`), show
-under it as small pills in sentence case, which is how the client's labels
-read.
+Game lists use a cover grid with names on hover. Each widget starts with at
+most eight games and has its own "Show more" and "Show less" controls when
+needed. The Favorite Game shows its details alongside the cover. Tags use
+sentence case, as the client's labels do.
 
 Games are named by `GET /games?game_ids=...`, at most 20 at once as the
 client asks, when the tab first opens, and only if it has any. A game's
-picture is `media.icon`, else `media.cover`, each `{type: "hash" | "url",
+picture is `media.cover`, else `media.icon`, each `{type: "hash" | "url",
 value}`, where a hash is at `/app-icons/{game}/{hash}.png`. One Discord
-doesn't know is an "Unknown game", as in the client. Tags aren't shown.
+doesn't know is an "Unknown game", as in the client.
 
 The Wishlist is `GET /wishlists/{id}?source=user_profile`, which the client
 uses for its own account's and for anyone's, the first id in the profile's
@@ -1041,14 +1043,15 @@ and banner, and the profile effect, each showing what's set: the decoration
 and effect say they're on even when the [profile
 switches](#profile-switches) keep their pictures from showing. Yapfast has no
 windows to choose those collectibles, so their tiles open Discord's shop.
-Hide Styles folds the column away, sliding, and the Show Styles tab on the
-card's edge brings it back.
+Hide Styles slides the column away. The Show Styles tab outside the card's
+left edge slides it back. Reduced Motion switches the column instantly.
 
 The name, the pronouns, the bio and the note are outlined while pointed at,
 the name with a pencil at its end, and clicking one turns it into a field in
 place; Enter, Escape or a click elsewhere on the card ends it. The note
 opens the note's dialog, as on anyone's profile. Hovering the avatar or banner
-darkens it under a pencil, and clicking it opens the file chooser, or a menu
+darkens it under a pencil at the center of the avatar or the upper-right
+corner of the banner. Clicking it opens the file chooser, or a menu
 of Change and Remove when there's one to remove; without Nitro the banner
 opens the colour under it. The status bubble beside the avatar opens the
 custom status. Once something changed, Discord's bar shows at the card's
@@ -1119,8 +1122,11 @@ is left for later.
 Board and Wishlist show what the account has on Discord, read only, as on
 [the full profile](#the-full-profiles-tabs), the board's games named when
 the editor reads the profile and the wishlist asked for when its tab first
-opens, and again if that failed. Each Board widget starts with at most eight
-games. "Show more" expands that widget for the rest of the editor session.
+opens, and again if that failed. Game lists on the editor's Board use a
+grid of covers with names on hover and on tiles without an image. Favorite
+Game keeps its name, comment and tags beside the cover. Each widget starts
+with at most eight games. "Show more" expands that widget and "Show less"
+collapses it again.
 Where Discord has its Add buttons, a line
 says adding more from Yapfast is coming soon. Activity shows what the
 account's own profile lists it doing.

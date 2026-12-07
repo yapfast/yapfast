@@ -9,7 +9,7 @@
 //! with the profile card's own parts; it's made again only when the editor
 //! changes.
 
-use std::{collections::HashSet, path::PathBuf, sync::Arc};
+use std::{collections::HashSet, path::PathBuf, sync::Arc, time::Instant};
 
 use iced::{
     Alignment, Color, Element, Length, Padding, Task,
@@ -56,6 +56,7 @@ const TILE: f32 = (SIDE - 32.0 - 8.0) / 2.0;
 const AVATAR: f32 = 120.0;
 const FRAME_RADIUS: f32 = 16.0;
 const PREVIEW_INSET: f32 = 24.0;
+const SHOW_STYLES_WIDTH: f32 = 30.0;
 /// Where Discord's client sends someone for what only its shop sets.
 const SHOP: &str = "https://discord.com/shop";
 const CONNECTIONS: &str = "https://discord.com/settings/connections";
@@ -102,8 +103,9 @@ pub enum Event {
     Tag(String),
     TagQuery(String),
     Tab(Tab),
-    ExpandBoardWidget(usize),
+    ToggleBoardWidget(usize),
     Side(bool),
+    StylesFrame(Instant),
     Undo,
     Save,
     Nitro,
@@ -130,6 +132,8 @@ pub struct Editor {
     tab: Option<Tab>,
     expanded_widgets: HashSet<usize>,
     side: bool,
+    side_reveal: f32,
+    side_slide: Option<(f32, Instant)>,
     tag_query: String,
     bio: Draft,
     /// The Display Name Style window, while it's open.
@@ -139,6 +143,39 @@ pub struct Editor {
 }
 
 impl Editor {
+    fn side_target(&self) -> f32 {
+        if self.side { 1.0 } else { 0.0 }
+    }
+
+    fn styles_reveal(&self, reduced_motion: bool) -> f32 {
+        if reduced_motion {
+            self.side_target()
+        } else {
+            self.side_reveal
+        }
+    }
+
+    fn slide_styles(&mut self, now: Instant, reduced_motion: bool) {
+        let Some((from, started)) = self.side_slide else {
+            return;
+        };
+        let duration = crate::widgets::motion::FADE;
+        let elapsed = now.saturating_duration_since(started);
+        let target = self.side_target();
+        if reduced_motion || elapsed >= duration {
+            self.side_reveal = target;
+            self.side_slide = None;
+        } else {
+            let t = elapsed.as_secs_f32() / duration.as_secs_f32();
+            let progress = yapfast_iced_kit::theme::Motion::default().ease(t);
+            self.side_reveal = from + (target - from) * progress;
+        }
+    }
+    fn current_tab(&self) -> Tab {
+        let tabs = &self.shown.look.tabs;
+        self.tab.filter(|tab| tabs.contains(tab)).unwrap_or(tabs[0])
+    }
+
     fn new(shown: Shown) -> Self {
         Self {
             shown,
@@ -149,6 +186,8 @@ impl Editor {
             tab: None,
             expanded_widgets: HashSet::new(),
             side: true,
+            side_reveal: 1.0,
+            side_slide: None,
             tag_query: String::new(),
             bio: Draft::default(),
             style: None,
@@ -162,6 +201,11 @@ impl Editor {
         self.colour_open = false;
         self.pop = None;
     }
+}
+
+pub(crate) fn styles_subscription(app: &crate::app::App) -> Option<iced::Subscription<Message>> {
+    app.profiles.editor.get()?.side_slide?;
+    Some(iced::window::frames().map(|now| message(Event::StylesFrame(now))))
 }
 
 /// The card as it would show once saved: what's written over what Discord
@@ -448,9 +492,25 @@ impl Editor {
                     cx.dispatch(Action::OpenWishlist);
                 }
             }
-            Event::Side(side) => editor.side = side,
-            Event::ExpandBoardWidget(index) => {
-                editor.expanded_widgets.insert(index);
+            Event::Side(side) => {
+                if editor.side != side {
+                    editor.side = side;
+                    if cx.layout.reduced_motion() {
+                        editor.side_reveal = editor.side_target();
+                        editor.side_slide = None;
+                    } else {
+                        editor.side_slide = Some((editor.side_reveal, Instant::now()));
+                    }
+                }
+            }
+            Event::StylesFrame(now) => {
+                editor.slide_styles(now, cx.layout.reduced_motion());
+                return Task::none();
+            }
+            Event::ToggleBoardWidget(index) => {
+                if !editor.expanded_widgets.remove(&index) {
+                    editor.expanded_widgets.insert(index);
+                }
             }
             Event::Undo => {
                 editor.editing = None;
@@ -620,6 +680,7 @@ pub(super) fn editor_pictures(ctx: crate::ctx::Ctx<'_>) -> Vec<String> {
     let badges = cosmetics.badges(&profile.badges).into_iter().flatten();
     urls.extend(badges.map(|badge| badge.icon.clone()));
     urls.extend(profile.server_icon.clone());
+    urls.extend(editor.shown.look.thought.emoji.clone());
     urls.extend(
         cosmetics
             .tag(profile.tag.as_ref())
@@ -632,6 +693,18 @@ pub(super) fn editor_pictures(ctx: crate::ctx::Ctx<'_>) -> Vec<String> {
         &editor.shown,
         false,
     ));
+    if let Some(core) = ctx.state.profile_editor.as_ref()
+        && editor_tabs_shown(
+            editor_card_width(ctx, editor.side_target(), core.main()),
+            core.main(),
+        )
+        && editor.current_tab() == Tab::Board
+    {
+        urls.extend(super::full::board_picture_urls(
+            &profile.widgets,
+            &editor.expanded_widgets,
+        ));
+    }
     urls
 }
 
@@ -639,14 +712,12 @@ pub(super) fn editor_pictures(ctx: crate::ctx::Ctx<'_>) -> Vec<String> {
 /// closes it.
 /// The editor's card's width: the main profile's with the styles
 /// column or without, a server profile's.
-fn editor_card_width(ctx: crate::ctx::Ctx<'_>, editor: &Editor, main: bool) -> f32 {
+fn editor_card_width(ctx: crate::ctx::Ctx<'_>, reveal: f32, main: bool) -> f32 {
     let width = ctx.look.window.width;
     if main {
-        if editor.side {
-            (width - 8.0).min(1199.0)
-        } else {
-            (width - 96.0).min(958.0)
-        }
+        let closed = (width - 96.0).clamp(1.0, 958.0);
+        let open = (width - 8.0).clamp(1.0, 1199.0);
+        closed + (open - closed) * reveal
     } else {
         (width - 48.0).min(600.0)
     }
@@ -654,9 +725,9 @@ fn editor_card_width(ctx: crate::ctx::Ctx<'_>, editor: &Editor, main: bool) -> f
 
 /// The middle column's width: what the styles column (and its line)
 /// leave of the card, halved with the tabs, which fill as it does.
-fn editor_middle_width(ctx: crate::ctx::Ctx<'_>, editor: &Editor, main: bool) -> f32 {
-    let card = editor_card_width(ctx, editor, main);
-    let rest = card - 2.0 - if main && editor.side { SIDE + 1.0 } else { 0.0 };
+fn editor_middle_width(ctx: crate::ctx::Ctx<'_>, reveal: f32, main: bool) -> f32 {
+    let card = editor_card_width(ctx, reveal, main);
+    let rest = card - 2.0 - if main { (SIDE + 1.0) * reveal } else { 0.0 };
     let column = if editor_tabs_shown(card, main) {
         rest / 2.0
     } else {
@@ -672,30 +743,17 @@ pub fn profile_editor_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, M
     let main = core.main();
     let height = ctx.look.window.height;
     let inks = crate::profile::inks(ctx, &editor.shown.look, Mode::Side);
-    let card_width = editor_card_width(ctx, editor, main);
+    let reveal = editor.styles_reveal(ctx.layout.reduced_motion());
+    let card_width = editor_card_width(ctx, reveal, main);
     let card_height = (height - 48.0).min(if main { 798.0 } else { 620.0 });
     let middle = crate::profile::editor::card::editor_middle(ctx, editor, core, &inks);
     let mut parts = row![];
-    if main && editor.side {
-        let line = theme.line;
-        parts = parts
-            .push(crate::profile::editor::styles::customize(ctx, editor, core))
-            .push(
-                container(Space::new())
-                    .width(1)
-                    .height(Length::Fill)
-                    .style(move |_| rounded(line, 0)),
-            );
+    if main && reveal > 0.0 {
+        parts = parts.push(styles::sliding_panel(ctx, editor, core, reveal));
     }
     let middle = container(middle).width(Length::Fill).height(Length::Fill);
     let middle = if main {
-        let frame = crate::profile::frame_style(inks, theme, theme.edge, 12.0, false);
-        container(middle.style(move |iced| {
-            let mut style = frame(iced);
-            style.border.width = 0.0;
-            style
-        }))
-        .padding(Padding {
+        container(middle.style(super::preview_style(inks, theme))).padding(Padding {
             top: 32.0,
             right: PREVIEW_INSET,
             bottom: 16.0,
@@ -740,18 +798,20 @@ pub fn profile_editor_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, M
             .align_x(Alignment::End)
             .padding(12),
         );
-        if !editor.side {
-            card = card.push(placed(
-                crate::profile::editor::styles::show_styles(ctx),
-                0.0,
-                40.0,
-            ));
-        }
     }
+    let card = if main && !editor.side && reveal == 0.0 {
+        stack![
+            container(opaque(card)).padding([0.0, SHOW_STYLES_WIDTH]),
+            placed(crate::profile::editor::styles::show_styles(ctx), 0.0, 60.0),
+        ]
+        .into()
+    } else {
+        opaque(card)
+    };
     // Over the window dimmed as under a dialog.
     let mut layers = stack![
         crate::controls::dimmed(message(Event::Close), crate::controls::DIM),
-        container(crate::widgets::motion::grow(opaque(card))).center(Length::Fill)
+        container(crate::widgets::motion::grow(card)).center(Length::Fill)
     ];
     if let Some(window) = &editor.style {
         layers = layers.push(crate::profile::name_style::name_style_view(
@@ -784,10 +844,7 @@ fn editor_tabs<'a>(
     inks: &crate::profile::look::Inks,
 ) -> Element<'a, Message> {
     let look = &editor.shown.look;
-    let tab = editor
-        .tab
-        .filter(|tab| look.tabs.contains(tab))
-        .unwrap_or(look.tabs[0]);
+    let tab = editor.current_tab();
     let mut heads = row![].spacing(24);
     for entry in &look.tabs {
         let label = match entry {

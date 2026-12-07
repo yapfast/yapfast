@@ -192,7 +192,9 @@ pub(super) fn editor_top<'a>(
             .style(move |_| rounded(ground, corners(top_corners)))
     ];
     // As wide as the middle, cover-fitted.
-    let width = crate::profile::editor::editor_middle_width(ctx, editor, main).round();
+    let reveal = editor.styles_reveal(ctx.layout.reduced_motion());
+    let width = super::editor_middle_width(ctx, reveal, main).round();
+    let still_width = super::editor_middle_width(ctx, editor.side_target(), main).round();
     let banner_size = Size::new(width, banner_height);
     let still = profile
         .banner
@@ -203,7 +205,7 @@ pub(super) fn editor_top<'a>(
                 ctx,
                 shown,
                 url,
-                width as u32,
+                still_width as u32,
                 banner_height as u32,
                 true,
             )
@@ -211,7 +213,7 @@ pub(super) fn editor_top<'a>(
     let moving = profile
         .banner
         .as_deref()
-        .filter(|_| background)
+        .filter(|_| background && width == still_width)
         .and_then(chat::moving_banner)
         .and_then(|url| ctx.moving(&url, banner_size, Rectangle::with_size(banner_size), true));
     if let Some(moving) = moving {
@@ -231,12 +233,12 @@ pub(super) fn editor_top<'a>(
             container(Space::new())
                 .width(Length::Fill)
                 .height(banner_height)
-                .style(|_| rounded(
+                .style(move |_| rounded(
                     Color {
                         a: 0.35,
                         ..Color::BLACK
                     },
-                    0
+                    corners(top_corners)
                 )),
             container(crate::profile::editor::menus::edit_badge(
                 ctx,
@@ -245,8 +247,8 @@ pub(super) fn editor_top<'a>(
             .width(Length::Fill)
             .align_x(Alignment::End)
             .padding(Padding {
-                top: 18.0,
-                right: 60.0,
+                top: 12.0,
+                right: if main { 12.0 } else { 60.0 },
                 ..Padding::ZERO
             }),
         ];
@@ -412,17 +414,11 @@ pub(super) fn status_thought<'a>(
         .get()
         .map(|editor| &editor.shown.look.thought);
     let set = thought.is_some_and(|thought| !thought.is_empty());
-    let mut words = row![].spacing(4).align_y(Alignment::Center);
-    if let Some(thought) = thought.filter(|_| set) {
-        if let Some(emoji) = &thought.emoji
-            && let Some(picture) = ctx.picture(emoji, 17, 17, false)
-        {
-            words = words.push(Pic::square(picture, 17.0));
-        }
-        words = words.push(text(thought.words.as_str()).size(14).color(inks.ink));
+    let words = if let Some(thought) = thought.filter(|_| set) {
+        crate::profile::body::thought_words(ctx, thought, 14.0, inks.ink)
     } else {
-        words = words.push(text("Set a custom status").size(14).color(inks.ink2));
-    }
+        row![text("Set a custom status").size(14).color(inks.ink2)]
+    };
     let face = button(words)
         .padding([9, 13])
         .on_press(message(Event::Status))

@@ -7,6 +7,7 @@
 PlayStation Network staging uses the same mark as `playstation`.
 `twitter.svg` uses the X mark, which also covers the `x` alias.
 `domain.svg` is a generic globe for domains.
+GitHub uses the existing mark in `assets/icons/ui/github.svg`.
 
 The service marks are from [Simple Icons](https://simpleicons.org/) 16.40.0,
 except Amazon Music, Battle.net and Xbox, which come from the
