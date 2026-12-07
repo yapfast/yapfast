@@ -114,7 +114,7 @@ pub(super) fn customize<'a>(
     );
     let style = cell(
         ctx,
-        crate::profile::body::profile_name(ctx, shown, 24.0, theme.text),
+        crate::profile::body::profile_name(ctx, shown, 16.0, theme.text),
         42.0,
         None,
         look_enabled.then(|| message(Event::Style(crate::profile::name_style::Event::Open))),
@@ -233,7 +233,10 @@ pub(super) fn customize<'a>(
     ])
     .width(SIDE)
     .height(Length::Fill)
-    .style(move |_| crate::style::fill(panel))
+    .style(move |_| {
+        let radius = super::FRAME_RADIUS - 1.0;
+        rounded(panel, crate::style::corners([radius, 0.0, 0.0, radius]))
+    })
     .into()
 }
 

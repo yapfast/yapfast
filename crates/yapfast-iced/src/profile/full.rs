@@ -3,6 +3,8 @@
 //! while it's empty and rows the shape of what's coming while Discord
 //! hasn't said.
 
+use std::collections::HashSet;
+
 use crate::widgets::scroll_view;
 use iced::{
     Alignment, Color, Element, Length, Padding,
@@ -532,7 +534,7 @@ fn board_tab<'a>(ctx: crate::ctx::Ctx<'a>, shown: &'a Shown, inks: &Inks) -> Ele
     if profile.widgets.is_empty() {
         return note(inks.ink3, "Nothing on the board yet.");
     }
-    board_cards(ctx, shown, inks, column![].spacing(12)).into()
+    board_cards(ctx, shown, inks, column![].spacing(12), None).into()
 }
 
 /// A game's tag in sentence case, as Discord's pills: `looking_for_tips`
@@ -552,10 +554,19 @@ fn board_cards<'a>(
     shown: &'a Shown,
     inks: &Inks,
     mut list: Column<'a, Message>,
+    expanded: Option<&HashSet<usize>>,
 ) -> Column<'a, Message> {
+    const PREVIEW_GAMES: usize = 8;
     let profile = shown.look.profile();
     let tile = inks.tile;
-    for widget in &profile.widgets {
+    for (index, widget) in profile.widgets.iter().enumerate() {
+        let collapsed =
+            widget.games.len() > PREVIEW_GAMES && expanded.is_some_and(|set| !set.contains(&index));
+        let visible = if collapsed {
+            &widget.games[..PREVIEW_GAMES]
+        } else {
+            &widget.games
+        };
         let mut card = column![
             text(widget.title.as_str())
                 .size(14)
@@ -564,7 +575,7 @@ fn board_cards<'a>(
                 .wrapping(text::Wrapping::None)
         ]
         .spacing(10);
-        for game in &widget.games {
+        for game in visible {
             let mut words = column![
                 text(game.name.as_str())
                     .size(13)
@@ -606,6 +617,15 @@ fn board_cards<'a>(
                 .spacing(10)
                 .align_y(Alignment::Center),
             );
+        }
+        if collapsed {
+            card = card.push(super::editor::link_text(
+                "Show more",
+                inks.ink2,
+                Message::Profile(Event::Editor(super::editor::Event::ExpandBoardWidget(
+                    index,
+                ))),
+            ));
         }
         if !widget.lists_games {
             card = card.push(
@@ -707,6 +727,7 @@ pub(super) fn editor_tab_page<'a>(
     tab: Tab,
     inks: &Inks,
     board: Option<&'static str>,
+    expanded: &HashSet<usize>,
 ) -> Element<'a, Message> {
     let look = &shown.look;
     let profile = look.profile();
@@ -749,7 +770,7 @@ pub(super) fn editor_tab_page<'a>(
                     list = list.push(soon());
                 }
             }
-            board_cards(ctx, shown, inks, list)
+            board_cards(ctx, shown, inks, list, Some(expanded))
         }
         Tab::Wishlist => {
             let items = match &profile.wishlist {

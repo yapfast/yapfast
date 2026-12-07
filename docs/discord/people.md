@@ -415,10 +415,10 @@ Appearance's "Show connections on profile cards" is on (off by default): then
 it lists them too, from the same answer, asking for nothing more. Each
 connection shows its service mark, or a chain link when there is no icon for
 the service. The main profile editor's preview lists the accounts above
-"Add Connection". The full profile, the DM's panel and the profile editor's
-preview show the dates under "Member Since" in one row, as the client does:
-the Discord logo and the account's
-date, then a bullet, the server's icon (its initial without one) and the date
+"Add Connection". This preview shows the account's "Member Since" date as
+plain text. The full profile, the DM's panel and the server profile editor
+show the dates under "Member Since" in one row: the Discord logo and the
+account's date, then a bullet, the server's icon (its initial without one) and the date
 of joining it; a profile not asked for a server has only the first. A
 friend's full profile, not the DM's panel, also shows "Friends Since", from
 `since` on their relationship in READY, RELATIONSHIP_ADD and
@@ -1032,7 +1032,7 @@ and anyone may choose the server tag to wear.
 The main profile's editor is laid out as Discord's: a column of what the
 profile wears on the left, the profile as it will show in the middle, and
 its Board, Activity and Wishlist tabs on the right, where the window is 880
-wide or more. Its avatar is 120 across and its banner 193 tall; a server
+wide or more. Its avatar is 120 across and its banner 152 tall; a server
 profile's banner stays 210. The column lists, in Discord's order, the
 nameplate, the avatar and its decoration, the display name style, the theme
 and banner, and the profile effect, each showing what's set: the decoration
@@ -1117,7 +1117,9 @@ is left for later.
 Board and Wishlist show what the account has on Discord, read only, as on
 [the full profile](#the-full-profiles-tabs), the board's games named when
 the editor reads the profile and the wishlist asked for when its tab first
-opens, and again if that failed. Where Discord has its Add buttons, a line
+opens, and again if that failed. Each Board widget starts with at most eight
+games. "Show more" expands that widget for the rest of the editor session.
+Where Discord has its Add buttons, a line
 says adding more from Yapfast is coming soon. Activity shows what the
 account's own profile lists it doing.
 

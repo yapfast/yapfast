@@ -41,12 +41,12 @@ pub(super) fn editor_middle<'a>(
     let theme = ctx.look.theme;
     let main = core.main();
     let ready = !core.loading() && !core.saving;
-    let pad = if main { 32.0 } else { 24.0 };
+    let pad = 24.0;
     let mut body = column![]
         .spacing(if main { 28 } else { 16 })
         .padding(Padding {
             left: pad,
-            right: if main { 8.0 } else { pad },
+            right: pad,
             bottom: pad,
             top: 0.0,
         });
@@ -62,14 +62,17 @@ pub(super) fn editor_middle<'a>(
     }
     body = body.push(editor_bio(ctx, editor, core, inks, ready));
     let profile = editor.shown.look.profile();
-    if profile.created.is_some() || profile.joined.is_some() {
-        body = body.push(
-            column![
-                heading(main, "Member Since", inks),
-                crate::profile::body::member_since(ctx, &editor.shown, inks, false)
-            ]
-            .spacing(6),
-        );
+    let member_since = if main {
+        profile
+            .created
+            .as_deref()
+            .map(|created| Element::from(text(created).size(13).color(inks.ink)))
+    } else {
+        (profile.created.is_some() || profile.joined.is_some())
+            .then(|| crate::profile::body::member_since(ctx, &editor.shown, inks, false))
+    };
+    if let Some(member_since) = member_since {
+        body = body.push(column![heading(main, "Member Since", inks), member_since].spacing(6));
     }
     if main {
         let mut connections = column![heading(main, "Connections", inks)].spacing(6);
@@ -152,7 +155,7 @@ pub(super) fn editor_top<'a>(
     let ready = !core.loading() && !core.saving;
     let shown = &editor.shown;
     let profile = shown.look.profile();
-    let banner_height = if main { 193.0 } else { 210.0 };
+    let banner_height = if main { 152.0 } else { 210.0 };
     let reading = core.reading.as_ref().map(|(kind, _)| *kind);
     let banner_editable = ready
         && (core.may_picture(ProfilePicture::Banner) || core.may_write(ProfileText::Colour))
@@ -175,7 +178,7 @@ pub(super) fn editor_top<'a>(
         container(Space::new())
             .width(Length::Fill)
             .height(banner_height)
-            .style(move |_| rounded(ground, corners(if main { [0.0; 4] } else { top_corners })))
+            .style(move |_| rounded(ground, corners(top_corners)))
     ];
     // As wide as the middle, cover-fitted.
     let width = crate::profile::editor::editor_middle_width(ctx, editor, main).round();
@@ -451,12 +454,12 @@ pub(super) fn editor_names<'a>(
     } else {
         let name: Element<'a, Message> = if core.loading() {
             text("Loading...")
-                .size(if main { 24 } else { 26 })
+                .size(if main { 22 } else { 26 })
                 .font(BOLD)
                 .color(inks.ink)
                 .into()
         } else {
-            crate::profile::body::profile_name(ctx, shown, if main { 24.0 } else { 26.0 }, inks.ink)
+            crate::profile::body::profile_name(ctx, shown, if main { 22.0 } else { 26.0 }, inks.ink)
         };
         let pencil = ctx.look.glyph(Icon::Pen, 15, inks.ink3);
         let enabled = ready && core.may_write(ProfileText::Name);
@@ -470,9 +473,9 @@ pub(super) fn editor_names<'a>(
     }
     let mut line = row![
         text(format!("{} \u{b7}", profile.handle))
-            .size(14)
+            .size(if main { 13 } else { 14 })
             .font(MEDIUM)
-            .color(inks.ink2)
+            .color(inks.ink)
     ]
     .spacing(6)
     .align_y(Alignment::Center);
@@ -503,7 +506,10 @@ pub(super) fn editor_names<'a>(
             ("Add pronouns", inks.ink3)
         };
         line = line.push(hover_edit(
-            text(words).size(14).font(MEDIUM).color(ink),
+            text(words)
+                .size(if main { 13 } else { 14 })
+                .font(MEDIUM)
+                .color(ink),
             ready,
             message(Event::Edit(Some(Text::Pronouns))),
         ));
@@ -699,14 +705,10 @@ pub(super) fn editor_bio<'a>(
     } else {
         let shown: Element<'a, Message> = match &editor.shown.look.bio {
             Some(body) => crate::profile::body::bio_view(ctx, body, inks, Mode::Side),
-            None => text(placeholder).size(14).color(inks.ink3).into(),
+            None => text(placeholder).size(13).color(inks.ink2).into(),
         };
         bio = bio.push(hover_edit(
-            container(shown).width(if main {
-                Length::Fixed(281.0)
-            } else {
-                Length::Fill
-            }),
+            container(shown).width(Length::Fill),
             ready && enabled,
             message(Event::Edit(Some(Text::Bio))),
         ));

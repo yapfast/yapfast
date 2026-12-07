@@ -9,7 +9,7 @@
 //! with the profile card's own parts; it's made again only when the editor
 //! changes.
 
-use std::{path::PathBuf, sync::Arc};
+use std::{collections::HashSet, path::PathBuf, sync::Arc};
 
 use iced::{
     Alignment, Color, Element, Length, Padding, Task,
@@ -54,6 +54,8 @@ const SIDE: f32 = 241.0;
 /// A tile's width, two to a row of the styles column.
 const TILE: f32 = (SIDE - 32.0 - 8.0) / 2.0;
 const AVATAR: f32 = 120.0;
+const FRAME_RADIUS: f32 = 16.0;
+const PREVIEW_INSET: f32 = 24.0;
 /// Where Discord's client sends someone for what only its shop sets.
 const SHOP: &str = "https://discord.com/shop";
 const CONNECTIONS: &str = "https://discord.com/settings/connections";
@@ -100,6 +102,7 @@ pub enum Event {
     Tag(String),
     TagQuery(String),
     Tab(Tab),
+    ExpandBoardWidget(usize),
     Side(bool),
     Undo,
     Save,
@@ -125,6 +128,7 @@ pub struct Editor {
     /// The open theme colour's, as its pad shows it.
     hsv: Hsv,
     tab: Option<Tab>,
+    expanded_widgets: HashSet<usize>,
     side: bool,
     tag_query: String,
     bio: Draft,
@@ -143,6 +147,7 @@ impl Editor {
             pop: None,
             hsv: [0.0; 3],
             tab: None,
+            expanded_widgets: HashSet::new(),
             side: true,
             tag_query: String::new(),
             bio: Draft::default(),
@@ -444,6 +449,9 @@ impl Editor {
                 }
             }
             Event::Side(side) => editor.side = side,
+            Event::ExpandBoardWidget(index) => {
+                editor.expanded_widgets.insert(index);
+            }
             Event::Undo => {
                 editor.editing = None;
                 editor.colour_open = false;
@@ -539,7 +547,7 @@ fn heading<'a>(
     inks: &crate::profile::look::Inks,
 ) -> Element<'a, Message> {
     if main {
-        text(words).size(13).font(MEDIUM).color(inks.ink).into()
+        text(words).size(12).font(MEDIUM).color(inks.ink2).into()
     } else {
         text(words.to_uppercase())
             .size(12)
@@ -550,7 +558,7 @@ fn heading<'a>(
 }
 
 /// Words that do something when clicked.
-fn link_text<'a>(words: &'a str, ink: Color, pressed: Message) -> Element<'a, Message> {
+pub(super) fn link_text<'a>(words: &'a str, ink: Color, pressed: Message) -> Element<'a, Message> {
     button(text(words).size(14).font(MEDIUM).color(ink))
         .padding(0)
         .on_press(pressed)
@@ -648,12 +656,13 @@ fn editor_card_width(ctx: crate::ctx::Ctx<'_>, editor: &Editor, main: bool) -> f
 /// leave of the card, halved with the tabs, which fill as it does.
 fn editor_middle_width(ctx: crate::ctx::Ctx<'_>, editor: &Editor, main: bool) -> f32 {
     let card = editor_card_width(ctx, editor, main);
-    let rest = card - if main && editor.side { SIDE + 1.0 } else { 0.0 };
-    if editor_tabs_shown(card, main) {
+    let rest = card - 2.0 - if main && editor.side { SIDE + 1.0 } else { 0.0 };
+    let column = if editor_tabs_shown(card, main) {
         rest / 2.0
     } else {
         rest
-    }
+    };
+    (column - if main { 2.0 * PREVIEW_INSET } else { 0.0 }).max(1.0)
 }
 
 pub fn profile_editor_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
@@ -678,18 +687,41 @@ pub fn profile_editor_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, M
                     .style(move |_| rounded(line, 0)),
             );
     }
-    parts = parts.push(container(middle).width(Length::Fill).height(Length::Fill));
+    let middle = container(middle).width(Length::Fill).height(Length::Fill);
+    let middle = if main {
+        let frame = crate::profile::frame_style(inks, theme, theme.edge, 12.0, false);
+        container(middle.style(frame)).padding(Padding {
+            top: 32.0,
+            right: PREVIEW_INSET,
+            bottom: 16.0,
+            left: PREVIEW_INSET,
+        })
+    } else {
+        middle
+    };
+    parts = parts.push(middle.width(Length::Fill).height(Length::Fill));
     if editor_tabs_shown(card_width, main) {
         parts = parts.push(editor_tabs(ctx, editor, &inks));
     }
+    let frame = crate::profile::frame_style(
+        if main {
+            crate::profile::look::Inks::new(theme, None, inks.ground)
+        } else {
+            inks
+        },
+        theme,
+        theme.edge,
+        FRAME_RADIUS,
+        true,
+    );
+    let edge = theme.edge;
     let mut card = stack![
         container(parts)
             .width(card_width)
             .height(card_height)
+            .padding(1)
             .clip(true)
-            .style(crate::profile::frame_style(
-                inks, theme, theme.edge, 12.0, true,
-            ))
+            .style(move |iced| frame(iced).border(crate::style::edge(edge, FRAME_RADIUS)))
     ];
     if main {
         card = card.push(
@@ -784,14 +816,21 @@ fn editor_tabs<'a>(
             .width(Length::Fill)
             .height(1)
             .style(move |_| rounded(rule_ink, 0)),
-        crate::profile::full::editor_tab_page(ctx, &editor.shown, tab, inks, board_note(ctx)),
+        crate::profile::full::editor_tab_page(
+            ctx,
+            &editor.shown,
+            tab,
+            inks,
+            board_note(ctx),
+            &editor.expanded_widgets,
+        ),
     ]
     .spacing(16)
     .padding(Padding {
         top: 58.0,
         right: 32.0,
         bottom: 22.0,
-        left: 0.0,
+        left: 8.0,
     })
     .width(Length::Fill)
     .height(Length::Fill)

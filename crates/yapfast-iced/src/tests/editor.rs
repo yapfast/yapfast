@@ -78,6 +78,39 @@ fn the_main_profile_editor_shows_connected_accounts() {
 }
 
 #[test]
+fn the_editor_expands_each_board_widget_separately() {
+    use yapfast_core::chat::{ProfileGame, ProfileWidget};
+
+    let mut app = open();
+    app.shell.frame.width = 1600.0;
+    crate::window_bar::fit_window(&mut app);
+    change(&mut app, |state| {
+        let editor = state.profile_editor.as_mut().expect("open");
+        editor.profile.as_mut().expect("loaded").fallback.widgets = ["Favorites", "Want to Play"]
+            .into_iter()
+            .map(|title| ProfileWidget {
+                title: title.into(),
+                lists_games: true,
+                games: (1..=9)
+                    .map(|index| ProfileGame {
+                        name: format!("{title} {index}"),
+                        ..Default::default()
+                    })
+                    .collect(),
+                ..Default::default()
+            })
+            .collect();
+    });
+    let _ = app.update(edit(EditorEvent::Tab(crate::profile::look::Tab::Board)));
+    assert!(super::present(&app, "Favorites 8"));
+    assert!(super::present(&app, "Show more"));
+    assert!(!super::present(&app, "Favorites 9"));
+    let _ = app.update(edit(EditorEvent::ExpandBoardWidget(0)));
+    assert!(super::present(&app, "Favorites 9"));
+    assert!(!super::present(&app, "Want to Play 9"));
+}
+
+#[test]
 fn the_editor_shows_the_profile_and_the_bar_once_something_changed() {
     let mut app = open();
     assert!(shows(&app, "Alice") && shows(&app, "Member Since"));

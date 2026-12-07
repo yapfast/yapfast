@@ -46,7 +46,7 @@ pub(super) fn banner_colour<'a>(
     let field = form::field(theme, COLOUR, "Default", &core.colour)
         .size(14)
         .padding(8)
-        .width(116)
+        .width(Length::Fill)
         .on_input(|text| message(Event::Write(ProfileText::Colour, text)))
         .on_submit(message(Event::Picture(ProfilePicture::Banner)))
         .style({
@@ -69,22 +69,9 @@ pub(super) fn banner_colour<'a>(
                 selection,
             }
         });
-    let mut head = row![
-        text("Banner color")
-            .size(14)
-            .font(SEMIBOLD)
-            .color(theme.text),
-        swatch,
-        field
-    ]
-    .spacing(10)
-    .align_y(Alignment::Center);
-    if wrong {
-        head = head.push(text("Not a colour").size(13).color(theme.danger));
-    }
-    head = head.push(Space::new().width(Length::Fill));
+    let mut controls = row![swatch, field].spacing(8).align_y(Alignment::Center);
     if !core.colour.is_empty() {
-        head = head.push(
+        controls = controls.push(
             action(
                 theme,
                 "Default",
@@ -122,8 +109,19 @@ pub(super) fn banner_colour<'a>(
                 }),
         );
     }
+    let mut content = column![
+        text("Banner color")
+            .size(14)
+            .font(SEMIBOLD)
+            .color(theme.text),
+        controls,
+    ]
+    .spacing(8);
+    if wrong {
+        content = content.push(text("Not a colour").size(13).color(danger));
+    }
     let sunken = theme.sunken;
-    container(column![head, swatches].spacing(10))
+    container(content.push(swatches.wrap().vertical_spacing(6)))
         .padding(10)
         .style(move |_| rounded(sunken, 8))
         .into()
