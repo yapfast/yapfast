@@ -7,7 +7,7 @@ use std::borrow::Cow;
 
 use iced::{
     Element, Point, Task,
-    widget::{container, opaque, operation},
+    widget::{column, container, opaque, operation},
 };
 use yapfast_core::{meter::InputMeter, voice::Command};
 
@@ -50,7 +50,7 @@ pub(super) fn open_popup(app: &mut App, popup: Popup) -> Task<Message> {
             }
             app.call.popup = Some(popup);
         }
-        Popup::SoundboardVolume => app.call.popup = Some(popup),
+        Popup::SoundboardVolume | Popup::DmOptions => app.call.popup = Some(popup),
         Popup::Soundboard => {
             let pictures: Vec<String> = app
                 .client
@@ -88,9 +88,9 @@ pub(super) fn open_popup(app: &mut App, popup: Popup) -> Task<Message> {
 pub fn close_popup(app: &mut App) {
     let link = app.call.popup == Some(Popup::Link);
     app.call.popup = None;
+    app.call.region_picker = None;
     if link {
         app.call.details.tab = super::LinkTab::Connection;
-        app.call.region_picker = None;
         crate::call::details::read_link(app);
     }
     app.call.share = None;
@@ -131,6 +131,7 @@ pub fn call_popup_view<'a>(
                 width,
             )
         }
+        Popup::DmOptions => (dm_options(ctx)?, 270.0),
         Popup::SoundboardVolume => (
             container(device::call_soundboard_slider(ctx))
                 .padding([10, 14])
@@ -216,4 +217,48 @@ fn popup_row<'a>(
     };
     ctx.look
         .menu_item(item, Light::Pointer, press.unwrap_or(Message::Nothing))
+}
+
+fn dm_options(ctx: crate::ctx::Ctx<'_>) -> Option<Element<'_, Message>> {
+    use super::Event;
+
+    let room = super::details::region_room(ctx)?;
+    let toggle = |label, checked, event| {
+        popup_row(
+            ctx,
+            label,
+            None,
+            None,
+            Check::Box(checked),
+            Some(Message::Call(event)),
+        )
+    };
+    Some(
+        column![
+            toggle(
+                "Show My Own Camera",
+                !ctx.call.hide_own_camera,
+                Event::ToggleOwnCamera
+            ),
+            toggle(
+                "Show Non-Video Participants",
+                !ctx.call.hide_non_video,
+                Event::ToggleNonVideo
+            ),
+            crate::controls::separator(ctx.look.theme),
+            popup_row(
+                ctx,
+                "Voice & Video Settings",
+                None,
+                Some(Icon::Settings),
+                Check::None,
+                Some(crate::app::settings(crate::settings::Event::Open(
+                    crate::settings::Section::Voice,
+                ))),
+            ),
+            container(super::details::region_picker(ctx, room)).padding([4, 8]),
+        ]
+        .padding(crate::menus::PAD)
+        .into(),
+    )
 }

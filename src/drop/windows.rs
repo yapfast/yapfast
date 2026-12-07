@@ -22,7 +22,7 @@ use windows_sys::Win32::UI::Shell::{DragQueryFileW, HDROP};
 use yapfast_iced::{Drag, Heard, Tell};
 
 pub fn watch(hwnd: windows_sys::Win32::Foundation::HWND, tell: Tell) {
-    // SAFETY: decorate runs on winit's window thread after winit initializes
+    // SAFETY: this runs on winit's window thread after winit initializes
     // OLE and registers its file target. Winit revokes the target on destroy.
     unsafe {
         let hwnd = HWND(hwnd);

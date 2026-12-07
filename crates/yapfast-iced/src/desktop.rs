@@ -192,6 +192,10 @@ pub trait Desktop: Send + Sync {
     /// Starts what talks back to the window: later starts of Yapfast on this
     /// folder handing over, and updates' results.
     fn start(&self, _tell: Tell) {}
+
+    /// Installs desktop drop handling on the main window's event loop.
+    #[cfg(windows)]
+    fn register_drop_target(&self, _window: &dyn iced::window::Window) {}
     /// Puts Yapfast's icon in the tray; none where there's no tray.
     fn tray(
         &self,
@@ -211,8 +215,6 @@ pub trait Desktop: Send + Sync {
     }
     /// Brings a shown window forward with a later start's token.
     fn activate(&self, _window: &dyn iced::window::Window, _token: &str) {}
-    /// Follows files dragged over a new Wayland window.
-    fn decorate(&self, _window: &dyn iced::window::Window, _tell: Tell) {}
     /// Asks the desktop to blur what's behind the see-through `window`, with
     /// Windows' material `backdrop`, or with none to stop; `fresh` is a
     /// window just made. Whether the desktop blurs it, as far as it says;
@@ -228,6 +230,9 @@ pub trait Desktop: Send + Sync {
     /// Updates the notification count on the window's taskbar icon on Windows.
     #[cfg(windows)]
     fn taskbar_unread(&self, _window: &dyn iced::window::Window, _unread: u8) {}
+    /// Updates the app's notification count on a Linux panel or dock.
+    #[cfg(target_os = "linux")]
+    fn launcher_unread(&self, _unread: i64) {}
     /// Asks where the pointer is over `window`, whose physical pixels are
     /// `scale` of its logical ones; none where the platform says itself
     /// (Wayland) or won't.
@@ -313,6 +318,14 @@ pub trait Desktop: Send + Sync {
     /// `prefers-reduced-motion`; none where it doesn't say. It may wait on
     /// D-Bus, so the window asks off its thread.
     fn reduced_motion(&self) -> Option<bool> {
+        None
+    }
+    /// How long since anyone last pressed a key, moved the pointer or clicked
+    /// anywhere on the computer, as Discord's client reads
+    /// `powerMonitor.getSystemIdleTime`; none where this build can't tell,
+    /// which leaves it to the window's own input. It may wait on D-Bus, so
+    /// the window asks off its thread.
+    fn system_idle(&self) -> Option<std::time::Duration> {
         None
     }
     /// Whether the desktop asks for light or dark, as it is and then each

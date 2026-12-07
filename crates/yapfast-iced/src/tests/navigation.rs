@@ -44,8 +44,8 @@ fn an_unread_dm_shows_on_the_rail_above_the_servers_and_opens() {
     let servers = app.client.state().servers.len();
     assert_eq!(
         app.rail.items.len(),
-        servers + 2,
-        "the line, the servers and the tile that adds one"
+        servers + 3,
+        "the line, the servers, the add tile and the discover tile"
     );
     assert_eq!(
         app.rail.items[0].kind,
@@ -140,6 +140,20 @@ fn a_voice_channels_chat_marks_its_server_only_by_mentions() {
 }
 
 #[test]
+fn home_on_the_rail_leaves_server_discovery() {
+    use crate::rail::Event;
+    use yapfast_core::application::DmScreen;
+    let (mut app, _folder) = preview();
+    let _ = app.update(Message::Rail(Event::Discover));
+    assert_eq!(app.client.state().dm_screen, Some(DmScreen::Discover));
+    assert!(!crate::rail::home(app.client.state()).selected);
+    let _ = app.update(Message::Rail(Event::Home));
+    assert_eq!(app.client.state().navigation, Navigation::DirectMessages);
+    assert_eq!(app.client.state().dm_screen, Some(DmScreen::Friends));
+    assert!(crate::rail::home(app.client.state()).selected);
+}
+
+#[test]
 fn a_folder_on_the_rail_holds_its_servers_until_opened_and_stays_so() {
     use crate::rail::{Event, Kind};
     let (mut app, folder) = preview();
@@ -161,7 +175,11 @@ fn a_folder_on_the_rail_holds_its_servers_until_opened_and_stays_so() {
             .collect()
     };
     let closed = kinds(&app);
-    assert_eq!(closed.len(), 3, "the line, the folder and the add tile");
+    assert_eq!(
+        closed.len(),
+        4,
+        "the line, the folder, the add tile and the discover tile"
+    );
     assert_eq!(
         app.rail.items[1].name, "Friends, Co-op crew",
         "named by its servers"
@@ -179,13 +197,14 @@ fn a_folder_on_the_rail_holds_its_servers_until_opened_and_stays_so() {
             ("friends".into(), true),
             ("coop".into(), true),
             ("+".into(), false),
+            ("discover".into(), false),
         ]
     );
     // Opened, it stays open the next time.
     let again = start(&folder, true);
     assert!(again.layout.open_folders.contains("discord-folder:7"));
     let _ = app.update(Message::Rail(Event::Folder("discord-folder:7".into())));
-    assert_eq!(kinds(&app).len(), 3);
+    assert_eq!(kinds(&app).len(), 4);
 }
 
 #[test]
@@ -233,6 +252,107 @@ fn clicking_a_category_folds_it_and_it_stays_folded() {
         ui.click("TEXT CHANNELS").expect("the heading");
     });
     assert!(shows(&app, "weekend plans"));
+}
+
+#[test]
+fn unfollowed_voice_channels_list_after_the_categories_folded_to_the_busy_ones() {
+    use crate::sidebar::{SideRow, VOICE_SHOWN};
+    let (mut app, folder) = preview();
+    // The rows from the voice section's on.
+    let section = |app: &App| -> Vec<String> {
+        let rows = &app.sidebar.rows;
+        let from = rows
+            .iter()
+            .position(|row| {
+                matches!(
+                    row,
+                    SideRow::VoiceStart { .. } | SideRow::VoiceToggle { .. }
+                )
+            })
+            .unwrap_or(rows.len());
+        rows[from..]
+            .iter()
+            .map(|row| match row {
+                SideRow::VoiceStart { active, gap } => format!("line active={active} gap={gap}"),
+                SideRow::VoiceCategory { name, .. } => format!("category {name}"),
+                SideRow::Room(room) => room.name.clone(),
+                SideRow::VoiceToggle { open } => format!("button open={open}"),
+                other => format!("{other:?}"),
+            })
+            .collect()
+    };
+    let in_list = |app: &App| {
+        app.sidebar.rows.iter().any(|row| {
+            matches!(row, SideRow::Room(room) if room.id == "lounge" && !room.people.is_empty())
+        })
+    };
+    assert!(section(&app).is_empty());
+    // Lounge left off the list, in a category.
+    let lounge = |app: &mut App, people: usize| {
+        change(app, |state| {
+            for room in &mut state.rooms {
+                if room.id == "lounge" {
+                    let room = Arc::make_mut(room);
+                    room.unlisted = true;
+                    room.category = "Hangout".into();
+                    room.category_id = Some("hangout".into());
+                    room.people = (0..people)
+                        .map(|n| yapfast_core::chat::VoicePerson {
+                            id: format!("person-{n}"),
+                            name: format!("Person {n}"),
+                            ..Default::default()
+                        })
+                        .collect();
+                }
+            }
+        });
+    };
+    lounge(&mut app, 0);
+    // Folded with nobody in it: the button alone.
+    assert_eq!(section(&app), ["button open=false"]);
+    assert!(
+        !app.sidebar
+            .rows
+            .iter()
+            .any(|row| matches!(row, SideRow::Room(room) if room.id == "lounge"))
+    );
+    assert!(shows(&app, "Show All"));
+    // Someone in it: under "ACTIVE NOW", with no category name.
+    lounge(&mut app, 1);
+    assert_eq!(
+        section(&app),
+        ["line active=true gap=false", "Lounge", "button open=false"]
+    );
+    assert!(in_list(&app));
+    assert!(shows(&app, "ACTIVE NOW"));
+    // Show All lists them all under their category's name, and stays.
+    lounge(&mut app, 0);
+    interact(&mut app, |ui| {
+        ui.click("Show All").expect("the button");
+    });
+    assert_eq!(
+        section(&app),
+        [
+            "line active=false gap=false",
+            "category Hangout",
+            "Lounge",
+            "button open=true"
+        ]
+    );
+    assert!(start(&folder, true).layout.collapsed["friends"].contains(VOICE_SHOWN));
+    // They don't move by dragging.
+    let lounge_row = app
+        .sidebar
+        .rows
+        .iter()
+        .position(|row| matches!(row, SideRow::Room(room) if room.id == "lounge"))
+        .unwrap();
+    let places = crate::arrange::places(&app.sidebar.rows, true, false);
+    assert_eq!(places.of_row[lounge_row], None);
+    interact(&mut app, |ui| {
+        ui.click("Hide Voice Channels").expect("the button");
+    });
+    assert_eq!(section(&app), ["button open=false"]);
 }
 
 #[test]
@@ -641,7 +761,7 @@ fn the_account_cards_presence_dot_sits_over_the_speaking_ring() {
     change(&mut app, |state| {
         state.preview = false;
         state.discord_online = true;
-        state.discord_presence = Some("dnd".into());
+        state.discord_presence = Some(yapfast_core::chat::AccountPresence::DoNotDisturb);
         state.voice.participants = vec![Participant {
             id: "me".into(),
             user: "me".into(),

@@ -217,7 +217,6 @@ fn theme_template() {
             if path.is_dir() {
                 folders.push(path);
             } else {
-                println!("cargo:rerun-if-changed={}", path.display());
                 let relative = path
                     .strip_prefix(&root)
                     .unwrap()

@@ -658,7 +658,7 @@ fn the_command_list_scrolls_past_its_eight_rows() {
 fn the_timed_out_line_follows_the_twelve_hour_clock() {
     use std::sync::Arc;
     let (mut app, _folder) = with_commands(0);
-    app.layout.prefs.twelve_hour_clock = true;
+    app.layout.prefs.twelve_hour_clock = Some(true);
     let at = chrono::Local::now()
         .date_naive()
         .and_hms_opt(14, 30, 0)
@@ -679,20 +679,23 @@ fn the_timed_out_line_follows_the_twelve_hour_clock() {
     ));
 }
 
-/// With Matrix, the line under the composer says whether the room is
-/// end-to-end encrypted, and why an unencrypted one can't be written in.
+/// With Matrix, the strip over the composer says nothing of encryption
+/// where this account can write, only why an unencrypted Matrix room
+/// can't be written in; and the Matrix device's verification never locks
+/// a Discord channel.
 #[cfg(feature = "matrix")]
 #[test]
-fn a_matrix_rooms_composer_says_whether_it_is_encrypted() {
+fn a_matrix_build_says_only_why_a_room_cant_be_written_in() {
     use std::sync::Arc;
     use yapfast_core::network::Network;
     let (mut app, _folder) = preview();
-    let matrix = |app: &mut crate::app::App, encrypted: bool| {
+    let open = |app: &mut crate::app::App, network: Network, encrypted: bool, trusted: bool| {
         super::change(app, |state| {
-            // Signed in, out of the preview, on a verified device.
+            // Signed in and out of the preview.
             state.preview = false;
             state.account = Some("@me:example.org".into());
-            state.trusted = true;
+            state.discord_online = true;
+            state.trusted = trusted;
             let selected = state.selected.clone();
             let room = state
                 .rooms
@@ -700,17 +703,33 @@ fn a_matrix_rooms_composer_says_whether_it_is_encrypted() {
                 .find(|room| Some(&room.id) == selected.as_ref())
                 .expect("a room open");
             let room = Arc::make_mut(room);
-            room.network = Network::Matrix;
+            room.network = network;
             room.encrypted = encrypted;
+            room.read_only = false;
+            room.locked = false;
         });
     };
-    matrix(&mut app, true);
-    assert!(shows(
+    let locked = "Sending is locked until this device is verified.";
+    let unencrypted = "Unencrypted room. Reading only in this build.";
+    open(&mut app, Network::Matrix, true, true);
+    assert!(!shows(
         &app,
         "End-to-end encrypted. Enter to send, Shift+Enter for a new line."
     ));
-    matrix(&mut app, false);
-    assert!(shows(&app, "Unencrypted room. Reading only in this build."));
+    assert!(!shows(&app, unencrypted));
+    open(&mut app, Network::Matrix, false, true);
+    assert!(shows(&app, unencrypted));
+    open(&mut app, Network::Matrix, true, false);
+    assert!(shows(&app, locked));
+    open(&mut app, Network::Discord, false, false);
+    assert!(
+        !shows(&app, locked),
+        "a Discord channel isn't Matrix's to lock"
+    );
+    assert!(!shows(
+        &app,
+        "Discord · not end-to-end encrypted. Enter to send, Shift+Enter for a new line."
+    ));
 }
 
 #[test]

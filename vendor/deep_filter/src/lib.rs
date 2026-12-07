@@ -436,14 +436,6 @@ fn frame_synthesis(input: &mut [Complex32], output: &mut [f32], state: &mut DFSt
     }
 }
 
-fn apply_window(xs: &[f32], window: &[f32]) -> Vec<f32> {
-    let mut out = vec![0.; window.len()];
-    for (&x, &w, o) in izip!(xs.iter(), window.iter(), out.iter_mut()) {
-        *o = x * w;
-    }
-    out
-}
-
 fn apply_window_in_place<'a, I>(xs: &mut [f32], window: I)
 where
     I: IntoIterator<Item = &'a f32>,

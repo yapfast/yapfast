@@ -51,6 +51,9 @@ pub struct Shell {
     pub window: Option<window::Id>,
     #[cfg(windows)]
     pub(crate) taskbar_unread: Option<(window::Id, u8)>,
+    /// Room list revision and the count sent to the Linux launcher.
+    #[cfg(target_os = "linux")]
+    pub(crate) launcher_unread: Option<(u64, i64)>,
     pub focused: bool,
     pub minimized: bool,
     pub maximized: bool,
@@ -72,8 +75,6 @@ pub struct Shell {
     pub frame: Size,
     pub tray: Option<Box<dyn Tray>>,
     pub notifier: Option<Box<dyn Notifier>>,
-    /// Hands the desktop's words to the window's event loop.
-    pub tell: Option<Tell>,
     /// A Discord link handed to this start or a later one, kept until
     /// Discord is online and nothing is open over the window.
     pub pending_link: Option<String>,
@@ -173,15 +174,14 @@ impl App {
         desktop.start(tell.clone());
         let (source, choice) = self.layout.prefs.tray_artwork();
         self.shell.tray = desktop.tray(tell.clone(), self.client.root(), source, choice);
-        self.shell.notifier = desktop.notifier(self.client.root(), tell.clone());
-        self.shell.tell = Some(tell);
+        self.shell.notifier = desktop.notifier(self.client.root(), tell);
         self.shell.pending_link = start.link;
         self.shell.gpu_notice = start.gpu_failed;
         self.shell.fixed_size = start.fixed_size;
         self.place_as_kept();
         if let Some(tray) = &self.shell.tray {
             tray.show(
-                self.desktop_unread() > 0,
+                self.desktop_unread(1) > 0,
                 self.client.state().voice.active(),
             );
         }
@@ -238,6 +238,8 @@ impl App {
                 }
                 // Alt may be let go elsewhere.
                 self.modifiers = iced::keyboard::Modifiers::default();
+                self.delete_held = false;
+                self.delete_on_release = None;
                 Task::batch([
                     crate::peek::follow(self),
                     window::is_minimized(id)
@@ -392,10 +394,14 @@ impl App {
         let zoom = self.shell.zoom;
         // What the window's settings take: the app's units.
         let size = Size::new(kept.width as f32 / zoom, kept.height as f32 / zoom);
-        self.shell.size = Some(Size::new(
+        let size = Size::new(
             size.width.clamp(MIN_SIZE.width, MOST),
             size.height.clamp(MIN_SIZE.height, MOST),
-        ));
+        );
+        self.shell.size = Some(size);
+        if !kept.maximized {
+            self.shell.frame = size;
+        }
         self.shell.position = kept.position;
         self.shell.maximized = kept.maximized;
     }
@@ -638,7 +644,7 @@ impl App {
             && let Some(id) = self.shell.window
         {
             #[cfg(windows)]
-            return self.set_native_window_icon(id, self.desktop_unread());
+            return self.set_native_window_icon(id, self.desktop_unread(10) as u8);
             #[cfg(not(windows))]
             if let Some(icon) = self.window_icon() {
                 return window::set_icon(id, icon);
@@ -673,30 +679,29 @@ impl App {
         }
         self.shell.minimized = false;
         self.focus_changed(true);
-        let tell = self.shell.tell.clone();
         #[cfg(windows)]
         {
-            self.shell.taskbar_unread = Some((id, self.desktop_unread()));
+            self.shell.taskbar_unread = Some((id, self.desktop_unread(10) as u8));
         }
-        let decorate = window::run(id, move |window| {
-            if let Some(tell) = tell {
-                desktop::desktop().decorate(window, tell);
-            }
-        })
-        .discard();
         let token = self.shell.token.take();
         let mut tasks = vec![
-            decorate,
             self.activate(id, token),
             self.open_pending_link(),
             crate::window_bar::read_window_state(self),
             self.ask_blur(id, true),
-            window::scale_factor(id).map(move |scale| Message::Shell(Event::Scaled(id, scale))),
-            Self::read_monitor_scale(id),
         ];
         #[cfg(windows)]
-        tasks.push(self.set_native_window_icon(id, self.desktop_unread()));
+        {
+            tasks.push(
+                window::run(id, |window| desktop::desktop().register_drop_target(window)).discard(),
+            );
+            tasks.push(self.set_native_window_icon(id, self.desktop_unread(10) as u8));
+        }
         let maximize = self.shell.maximized.then(|| window::maximize(id, true));
+        let scales = Task::batch([
+            window::scale_factor(id).map(move |scale| Message::Shell(Event::Scaled(id, scale))),
+            Self::read_monitor_scale(id),
+        ]);
         tasks.push(match self.shell.position {
             // Made hidden: put where the last one was, maximized on the
             // monitor that's on, and only then shown.
@@ -706,8 +711,12 @@ impl App {
             .discard()
             .chain(maximize.unwrap_or_else(Task::none))
             .chain(window::set_mode(id, window::Mode::Windowed))
-            .chain(Self::read_place(id)),
-            None => Task::batch([maximize.unwrap_or_else(Task::none), Self::read_place(id)]),
+            .chain(Task::batch([Self::read_place(id), scales])),
+            None => Task::batch([
+                maximize.unwrap_or_else(Task::none),
+                Self::read_place(id),
+                scales,
+            ]),
         });
         if crate::signin::workspace(self) && self.client.state().shows_text() {
             tasks.push(iced::widget::operation::focus(crate::composer::COMPOSER));
@@ -853,16 +862,15 @@ impl App {
 
     /// Discord already counts DM messages as mentions. Fall back to the
     /// unread state for unmuted DMs when there is no count.
-    fn desktop_unread(&self) -> u8 {
-        let limit = if cfg!(windows) { 10 } else { 1 };
-        let mut total = 0;
+    fn desktop_unread(&self, limit: u64) -> u64 {
+        let mut total = 0u64;
         for room in &self.client.state().rooms {
             let unread_dm = if room.direct && !room.muted {
                 room.unread
             } else {
                 0
             };
-            total += room.mentions.max(unread_dm).min(u64::from(limit)) as u8;
+            total = total.saturating_add(room.mentions.max(unread_dm));
             if total >= limit {
                 return limit;
             }
@@ -870,11 +878,32 @@ impl App {
         total
     }
 
+    #[cfg(target_os = "linux")]
+    fn sync_launcher_unread(&mut self) -> i64 {
+        let revision = self.client.state().list_changes;
+        let (last_revision, previous) = self.shell.launcher_unread.unzip();
+        let previous = previous.unwrap_or_default();
+        if last_revision == Some(revision) {
+            return previous;
+        }
+        let count = self.desktop_unread(i64::MAX as u64) as i64;
+        self.shell.launcher_unread = Some((revision, count));
+        if count != previous {
+            desktop::desktop().launcher_unread(count);
+        }
+        count
+    }
+
     /// After each change: the tray's icon, the alerts the core raised, and a
     /// link waiting for Discord.
     pub fn shell_sync(&mut self) -> Task<Message> {
-        let unread = if cfg!(windows) || self.shell.tray.is_some() {
-            self.desktop_unread()
+        #[cfg(target_os = "linux")]
+        let unread = self.sync_launcher_unread();
+        #[cfg(not(target_os = "linux"))]
+        let unread = if cfg!(windows) {
+            self.desktop_unread(10)
+        } else if self.shell.tray.is_some() {
+            self.desktop_unread(1)
         } else {
             0
         };
@@ -882,6 +911,8 @@ impl App {
             tray.show(unread > 0, self.client.state().voice.active());
         }
         let mut tasks = Vec::new();
+        #[cfg(windows)]
+        let unread = unread as u8;
         #[cfg(windows)]
         if let Some((id, shown)) = self.shell.taskbar_unread
             && self.shell.window == Some(id)
@@ -916,7 +947,7 @@ impl App {
     /// conversation in front (a call rings instead); while Yapfast isn't in
     /// front, a notification shows, as the settings allow, and on Windows
     /// the taskbar flashes with it, as Discord's client flashes only there
-    /// and only with a notification. Linux asks nothing of the desktop: on
+    /// and only with a notification. Linux skips the attention request: on
     /// Wayland, winit's attention request is an xdg-activation, which some
     /// compositors answer by focusing the window and switching to its
     /// workspace.
