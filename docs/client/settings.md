@@ -285,8 +285,10 @@ place leads to the page and no further.
   `layout.json` and loaded at startup; the rows are measured again as the
   text size's change does. The Font smoothing list offers None, Grayscale
   (the default) and Subpixel. Changes take effect after restarting Yapfast.
-  Subpixel uses horizontal RGB rendering in software and on GPUs that
-  support dual-source blending. Unsupported GPUs use Grayscale. The Text
+  Subpixel samples each colour a third of a pixel apart in RGB order, for
+  panels with red, green and blue stripes left to right. It works in
+  software and on GPUs that support dual-source blending. Unsupported GPUs
+  use Grayscale. The Text
   card's Draw text glow switch turns off the soft edge a theme puts
   round text, which is drawing rather than data: the shadow, the outline
   and the ink stay. Menus chooses whether a submenu opens beside its menu
