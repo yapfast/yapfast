@@ -413,7 +413,7 @@ the viewer received when more than 10% is lost or the one-way delay climbs
 indication, at most every 500 ms. It sends a receiver report every second
 (packets lost, the highest received, and the streamer's last sender report
 echoed). A packet that comes after the frames went on without it, or a second
-time, is counted received once (the 256 sequence numbers below the highest
+time, is counted received once (the 2048 sequence numbers below the highest
 are remembered), so reordering isn't reported as loss the streamer would back
 off for. With `YAPFAST_LOG=debug` it logs what it received every 5 s (`stream
 received`): packets out of order, resent, recovered, given up on, keyframes

@@ -5,10 +5,10 @@ use super::*;
 /// How often a missing packet is asked for again, and how many times, as
 /// libwebrtc's `NackRequester` asks, which Discord's native clients run: a
 /// round trip after the last ask, at its default of 100 ms where the round
-/// trip isn't known, as a viewer's isn't. libwebrtc asks up to 100 times
-/// and its frames wait 3 s before it asks for a keyframe; ten asks over a
-/// second miss a packet only when all ten or their answers are lost, about
-/// one in 27,000 on a path that loses one packet in five each way.
+/// trip isn't known, as a viewer's isn't, and up to ten times
+/// (`kMaxNackRetries`). Ten asks over a second miss a packet only when all
+/// ten or their answers are lost, about one in 27,000 on a path that loses
+/// one packet in five each way.
 pub(super) const ASK_AGAIN: std::time::Duration = std::time::Duration::from_millis(100);
 pub(super) const ASKS: u32 = 10;
 /// How long a missing packet holds the frames after it before they go to
