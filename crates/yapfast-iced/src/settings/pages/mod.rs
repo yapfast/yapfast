@@ -36,6 +36,7 @@ pub use games::{block_game, open_detected_games_menu};
 mod language_time;
 mod messages;
 mod notifications;
+pub(super) mod profiles;
 pub(super) mod sounds;
 
 /// The choices of Accessibility's animations, in the order they show.
