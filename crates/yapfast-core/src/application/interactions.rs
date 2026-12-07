@@ -76,19 +76,6 @@ impl Interactions {
         nonce
     }
 
-    /// Takes `nonce` as a form submitted in `guild` that waits for Discord,
-    /// as a test's start.
-    #[cfg(any(test, feature = "test-fixtures"))]
-    pub fn pretend_sent(&mut self, nonce: &str, guild: Option<&str>) {
-        self.start(
-            nonce.to_owned(),
-            Pending {
-                control: None,
-                guild: guild.map(str::to_owned),
-            },
-        );
-    }
-
     /// Takes `nonce` as an app's command sent in `guild`, whose answer may
     /// be a form.
     pub(super) fn command_sent(&mut self, nonce: String, guild: Option<String>) {

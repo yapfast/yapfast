@@ -157,6 +157,11 @@ What your linked Spotify account plays shows as "Listening to Spotify" with only
 Yapfast open, from any player, as Discord's own "Display Spotify as your status"
 setting says. See [Spotify](docs/discord/people.md#listening-to-spotify).
 
+**Settings → Connected Apps** lists the accounts linked to yours, links more
+through your browser, shows them on your profile or as your status, and lists
+the apps you authorized, to see what each may do or deauthorize it. See
+[Connected Apps](docs/discord/people.md#connected-apps).
+
 <p align="center">
   <img src="assets/images/features/playing.webp" width="260" alt="A profile card saying Playing Deadlock, with the game's icon.">
 </p>

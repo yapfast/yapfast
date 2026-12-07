@@ -18,7 +18,7 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, tungstenite::Message};
 
 use crate::{
     dave::{Dave, Out},
-    rtp::{Codec, Transport},
+    rtp::{Codec, Transport, TransportMode},
     voice::VOICE_PRESENCE,
     websocket,
 };
@@ -106,9 +106,22 @@ impl std::fmt::Display for Closed {
 impl std::error::Error for Closed {}
 
 /// A message from the voice gateway: its op and data, or a DAVE event.
+/// Who joined (11) and left (13) is both: DAVE needs it for its group, and
+/// the call for who's in it.
 pub(crate) enum Incoming {
     Json(u64, Value),
     Dave(Event),
+    Roster(u64, Value, Event),
+}
+
+impl Incoming {
+    fn text(op: u64, data: Value) -> Self {
+        match dave_json(op, &data) {
+            Some(event) if matches!(op, 11 | 13) => Self::Roster(op, data, event),
+            Some(event) => Self::Dave(event),
+            None => Self::Json(op, data),
+        }
+    }
 }
 
 /// The next message, noting its sequence number for heartbeats to
@@ -130,10 +143,7 @@ pub(crate) async fn receive(ws: &mut Socket, seq: &mut Option<u64>) -> Result<In
                     *seq = Some(number);
                 }
                 let op = value["op"].as_u64().unwrap_or(u64::MAX);
-                if let Some(event) = dave_json(op, &value["d"]) {
-                    return Ok(Incoming::Dave(event));
-                }
-                return Ok(Incoming::Json(op, value["d"].clone()));
+                return Ok(Incoming::text(op, value["d"].clone()));
             }
             Message::Binary(bytes) => match binary(&bytes) {
                 Ok((number, event)) => {
@@ -188,23 +198,31 @@ fn binary(bytes: &[u8]) -> Result<(u64, Event)> {
     Ok((u64::from(u16::from_be_bytes(*number)), event))
 }
 
-/// How long address discovery waits for an answer before it asks again,
-/// and how many times it asks. One lost packet, on the way there or back,
-/// no longer ends the connection; a voice server that never answers still
-/// fails after five seconds, as it did with a single ask.
-const DISCOVERY_WAIT: Duration = Duration::from_secs(1);
-const DISCOVERY_ASKS: u32 = 5;
+/// Waits after each of five discovery requests. The first retry comes sooner,
+/// with the same five-second limit for a silent server.
+const DISCOVERY_WAITS: [Duration; 5] = [
+    Duration::from_millis(250),
+    Duration::from_millis(1_000),
+    Duration::from_millis(1_250),
+    Duration::from_millis(1_250),
+    Duration::from_millis(1_250),
+];
+const DISCOVERY_ASKS: usize = DISCOVERY_WAITS.len();
 
 /// Discord's address discovery: the server tells the client its public
 /// address and port, which it then selects the protocol with.
 async fn discover(udp: &UdpSocket, ssrc: u32) -> Result<(IpAddr, u16)> {
-    discover_waiting(udp, ssrc, DISCOVERY_WAIT).await
+    discover_waiting(udp, ssrc, DISCOVERY_WAITS).await
 }
 
-/// Asks up to [`DISCOVERY_ASKS`] times, `wait` apart, and takes the first
+/// Asks up to [`DISCOVERY_ASKS`] times, with the given waits, and takes the first
 /// answer it can read. Anything else that arrives is passed over, so a
 /// stray packet can't end the connection either.
-async fn discover_waiting(udp: &UdpSocket, ssrc: u32, wait: Duration) -> Result<(IpAddr, u16)> {
+async fn discover_waiting(
+    udp: &UdpSocket,
+    ssrc: u32,
+    waits: [Duration; DISCOVERY_ASKS],
+) -> Result<(IpAddr, u16)> {
     let mut request = [0u8; 74];
     request[..2].copy_from_slice(&1u16.to_be_bytes());
     request[2..4].copy_from_slice(&70u16.to_be_bytes());
@@ -212,7 +230,8 @@ async fn discover_waiting(udp: &UdpSocket, ssrc: u32, wait: Duration) -> Result<
     // Room for any datagram: Windows fails a receive that doesn't fit.
     let mut answer = [0u8; 1500];
     let mut unreadable = None;
-    for ask in 1..=DISCOVERY_ASKS {
+    for (index, wait) in waits.into_iter().enumerate() {
+        let ask = index + 1;
         udp.send(&request)
             .await
             .context("couldn't send address discovery to the voice server")?;
@@ -256,7 +275,7 @@ async fn discover_waiting(udp: &UdpSocket, ssrc: u32, wait: Duration) -> Result<
         attempts = DISCOVERY_ASKS,
         "address discovery got no answer after {DISCOVERY_ASKS} attempts"
     );
-    let seconds = (wait * DISCOVERY_ASKS).as_secs_f32();
+    let seconds = waits.into_iter().sum::<Duration>().as_secs_f32();
     Err(match unreadable {
         Some(error) => error.context(format!(
             "the voice server's address discovery answer was malformed, after {DISCOVERY_ASKS} tries over {seconds} s"
@@ -367,6 +386,10 @@ impl Connection {
                     Incoming::Json(2, data) => ready = Some(data),
                     Incoming::Json(op, data) => early.push((op, data)),
                     Incoming::Dave(event) => dave_early.push(event),
+                    Incoming::Roster(op, data, event) => {
+                        early.push((op, data));
+                        dave_early.push(event);
+                    }
                 }
             }
             let (interval, ready) = (interval.unwrap_or(41_250.0), ready.unwrap_or_default());
@@ -381,15 +404,14 @@ impl Connection {
             let port = ready["port"]
                 .as_u64()
                 .context("the voice server sent no port")? as u16;
-            let modes: Vec<&str> = ready["modes"]
-                .as_array()
+            let modes = ready["modes"].as_array().into_iter().flatten();
+            let mode = TransportMode::PREFERRED
                 .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .collect();
-            let mode = Transport::MODES
-                .into_iter()
-                .find(|mode| modes.contains(mode))
+                .find(|mode| {
+                    modes
+                        .clone()
+                        .any(|offered| offered.as_str() == Some(mode.as_wire()))
+                })
                 .context("the voice server offers no encryption Yapfast knows")?;
             // Discord numbers the video SSRCs after the audio one.
             let stream = &ready["streams"][0];
@@ -410,7 +432,7 @@ impl Connection {
                 json!({
                     "protocol": "udp",
                     "codecs": codecs,
-                    "data": {"address": address.to_string(), "port": port, "mode": mode},
+                    "data": {"address": address.to_string(), "port": port, "mode": mode.as_wire()},
                 }),
             )
             .await?;
@@ -419,6 +441,10 @@ impl Connection {
                     Incoming::Json(4, session) => break session,
                     Incoming::Json(op, data) => early.push((op, data)),
                     Incoming::Dave(event) => dave_early.push(event),
+                    Incoming::Roster(op, data, event) => {
+                        early.push((op, data));
+                        dave_early.push(event);
+                    }
                 }
             };
             let mut described = session.clone();
@@ -432,7 +458,12 @@ impl Connection {
                 .iter()
                 .filter_map(|byte| byte.as_u64().map(|byte| byte as u8))
                 .collect();
-            let transport = Transport::new(session["mode"].as_str().unwrap_or(mode), &key)?;
+            let mode = session["mode"]
+                .as_str()
+                .map(TransportMode::from_wire)
+                .transpose()?
+                .unwrap_or(mode);
+            let transport = Transport::new(mode, &key)?;
             let version = session["dave_protocol_version"].as_u64().unwrap_or(0) as u16;
             let codec = session["video_codec"].as_str().and_then(Codec::from_name);
             // What the server tries on this connection, for the log: the
@@ -540,6 +571,12 @@ impl Connection {
                         let out = self.dave.handle(event);
                         send_out(&mut ws, out).await?;
                     }
+                    Incoming::Roster(op, data, event) => {
+                        log_clients(&event);
+                        let out = self.dave.handle(event);
+                        send_out(&mut ws, out).await?;
+                        self.early.push((op, data));
+                    }
                 }
             }
             anyhow::Ok((ws, seq))
@@ -590,6 +627,12 @@ impl Connection {
                 if let Some(user) = announced(op, &data) {
                     self.dave.recognise(user);
                 }
+                Ok(Some((op, data)))
+            }
+            Incoming::Roster(op, data, event) => {
+                log_clients(&event);
+                let out = self.dave.handle(event);
+                send_out(&mut self.ws, out).await?;
                 Ok(Some((op, data)))
             }
         }
@@ -683,6 +726,30 @@ mod tests {
         assert!(read(r#"{"op":5,"d":{"user_id":"1","ssrc":2},"seq":3}"#).is_none());
     }
 
+    /// Who joins and leaves reaches DAVE and the call both; the call's list
+    /// of who's there missed everyone who left while it heard only DAVE.
+    #[test]
+    fn joins_and_leaves_reach_dave_and_the_call() {
+        let joined = Incoming::text(11, json!({"user_ids": ["1", "2"]}));
+        assert!(matches!(
+            joined,
+            Incoming::Roster(11, data, Event::ClientsConnect(_)) if data["user_ids"][1] == "2"
+        ));
+        let left = Incoming::text(13, json!({"user_id": "1"}));
+        assert!(matches!(
+            left,
+            Incoming::Roster(13, data, Event::ClientDisconnect(_)) if data["user_id"] == "1"
+        ));
+        assert!(matches!(
+            Incoming::text(22, json!({"transition_id": 7})),
+            Incoming::Dave(_)
+        ));
+        assert!(matches!(
+            Incoming::text(5, json!({"user_id": "1", "ssrc": 2})),
+            Incoming::Json(5, _)
+        ));
+    }
+
     #[test]
     fn reads_binary_messages_after_their_sequence_number() {
         // Sequence 5, op 30 (a welcome) for transition 4.
@@ -736,9 +803,9 @@ mod tests {
     #[tokio::test]
     async fn address_discovery_asks_again_until_answered() {
         let wait = Duration::from_millis(100);
-        for lost in [0, 1, DISCOVERY_ASKS as usize - 1] {
+        for lost in [0, 1, DISCOVERY_ASKS - 1] {
             let (server, asks) = voice_server(lost).await;
-            let found = discover_waiting(&client(server).await, 7, wait).await;
+            let found = discover_waiting(&client(server).await, 7, [wait; DISCOVERY_ASKS]).await;
             assert_eq!(
                 found.unwrap(),
                 ("203.0.113.5".parse().unwrap(), 50_000),
@@ -779,12 +846,21 @@ mod tests {
         crate::net::set_prime(None);
     }
 
+    #[test]
+    fn address_discovery_retries_early_with_the_same_total_budget() {
+        assert_eq!(DISCOVERY_WAITS[0], Duration::from_millis(250));
+        assert_eq!(
+            DISCOVERY_WAITS.iter().sum::<Duration>(),
+            Duration::from_secs(5)
+        );
+    }
+
     #[tokio::test]
     async fn address_discovery_gives_up_on_a_silent_server() {
         let wait = Duration::from_millis(100);
         let (server, asks) = voice_server(usize::MAX).await;
         let started = std::time::Instant::now();
-        let error = discover_waiting(&client(server).await, 7, wait)
+        let error = discover_waiting(&client(server).await, 7, [wait; DISCOVERY_ASKS])
             .await
             .unwrap_err();
         let took = started.elapsed();
@@ -793,10 +869,10 @@ mod tests {
             "the voice server didn't answer address discovery, asked 5 times over 0.5 s"
         );
         assert!(
-            took >= wait * DISCOVERY_ASKS && took < wait * (DISCOVERY_ASKS + 3),
+            took >= wait * DISCOVERY_ASKS as u32 && took < wait * (DISCOVERY_ASKS as u32 + 3),
             "{took:?}"
         );
-        assert_eq!(*lock(&asks), DISCOVERY_ASKS as usize);
+        assert_eq!(*lock(&asks), DISCOVERY_ASKS);
     }
 
     #[test]

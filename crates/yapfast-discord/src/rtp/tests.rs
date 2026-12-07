@@ -91,7 +91,7 @@ fn packetizes_frames_with_vp8_descriptors() {
 
 #[test]
 fn seals_and_opens_both_modes() {
-    for mode in Transport::MODES {
+    for mode in TransportMode::PREFERRED {
         let mut transport = Transport::new(mode, &[7; 32]).unwrap();
         let mut packet = Packetizer::new(1, Codec::Vp8)
             .packets(b"frame", 0, false)
@@ -114,7 +114,7 @@ fn seals_and_opens_both_modes() {
             "tampering fails"
         );
     }
-    assert!(Transport::new("xsalsa20_poly1305", &[0; 32]).is_err());
+    assert!(TransportMode::from_wire("xsalsa20_poly1305").is_err());
 }
 
 fn packet(sequence: u16, timestamp: u32, marker: bool, payload: &[u8]) -> Vec<u8> {

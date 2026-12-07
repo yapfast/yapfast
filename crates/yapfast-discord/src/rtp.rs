@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
 use aes_gcm::{Aes256Gcm, KeyInit, aead::AeadInPlace};
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Result, anyhow};
 use chacha20poly1305::XChaCha20Poly1305;
 
 mod audio;

@@ -34,6 +34,10 @@ license = "MIT"
 repository = "https://github.com/Snazzah/davey"
 resolver = "2"
 
+[package.metadata.cargo-machete]
+# The N-API macro expands to napi, and FromPrimitive uses num-traits.
+ignored = ["napi", "num-traits"]
+
 [features]
 default = []
 napi = [
@@ -61,10 +65,6 @@ version = "0.9"
 
 [dependencies.ghash]
 version = "0.5"
-default-features = false
-
-[dependencies.hex-literal]
-version = "0.3"
 
 [dependencies.hmac]
 version = "0.12"

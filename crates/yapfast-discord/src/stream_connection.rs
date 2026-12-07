@@ -17,7 +17,7 @@ use std::{
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use tokio::{
-    sync::{mpsc, oneshot},
+    sync::{Notify, mpsc, oneshot},
     time::Instant,
 };
 
@@ -36,6 +36,8 @@ const KEYFRAME_REQUESTS: Duration = Duration::from_millis(500);
 const SENDER_REPORTS: Duration = Duration::from_secs(1);
 /// How often a viewer logs what it received while no picture comes through.
 const LOG_EVERY: Duration = Duration::from_secs(5);
+/// How long a withdrawn codec can leave the stream waiting for video.
+const CODEC_SWITCH_TIMEOUT: Duration = Duration::from_secs(5);
 /// The most packets resent for one NACK, which can name hundreds.
 const RESENDS: usize = 128;
 /// The most video SSRCs a watched stream puts frames together for.
@@ -182,7 +184,7 @@ struct Shared {
     /// Sending: the codecs offered, most wanted first, and whether that
     /// changed since Discord was told. Receiving: the codecs decoded.
     offers: Mutex<Vec<Codec>>,
-    offers_changed: AtomicBool,
+    offers_changed: Notify,
     /// Sending: the codec Discord chose, in op 4 and then op 14, once it
     /// said.
     chosen: Mutex<Option<Codec>>,
@@ -208,7 +210,7 @@ impl Shared {
             size: Mutex::new(size),
             target: AtomicU64::new(congestion::start(max_bitrate(size.1).into())),
             offers: Mutex::new(vec![SEND_CODEC]),
-            offers_changed: AtomicBool::new(false),
+            offers_changed: Notify::new(),
             chosen: Mutex::new(None),
             video_bytes: AtomicU64::new(0),
             keyframe_requests: AtomicU64::new(0),
@@ -331,16 +333,13 @@ impl StreamSender {
         lock(&self.shared.link).clone()
     }
 
-    /// The codec Discord wants the frames in, once it said. It changes when
-    /// a viewer joins who can't decode it, or leaves; frames in another
-    /// codec are dropped.
+    /// Discord's choice while it is still offered. After a withdrawal,
+    /// wait for the new choice before producing frames again.
     pub fn codec(&self) -> Option<Codec> {
         let chosen = (*lock(&self.shared.chosen))?;
-        let offers = lock(&self.shared.offers);
-        // Withdrawn, while Discord hasn't chosen again yet.
-        Some(chosen)
-            .filter(|chosen| offers.contains(chosen))
-            .or(offers.first().copied())
+        lock(&self.shared.offers)
+            .contains(&chosen)
+            .then_some(chosen)
     }
 
     /// What the stream sent so far, and what viewers asked of it.
@@ -354,13 +353,15 @@ impl StreamSender {
         }
     }
 
-    /// Stops offering `codec`, which the encoder can't produce any more:
-    /// Discord then picks another, which [`Self::codec`] gives.
+    /// Falls back past a failed GPU codec for the rest of this stream.
+    /// Offers are in preference order, with H264 last.
     pub fn withdraw(&self, codec: Codec) {
         let mut offers = lock(&self.shared.offers);
-        if offers.len() > 1 && offers.contains(&codec) {
-            offers.retain(|&offered| offered != codec);
-            self.shared.offers_changed.store(true, Ordering::Relaxed);
+        if let Some(index) = offers.iter().position(|&offered| offered == codec)
+            && index + 1 < offers.len()
+        {
+            offers.drain(..=index);
+            self.shared.offers_changed.notify_one();
         }
     }
 }
@@ -494,15 +495,6 @@ pub(crate) fn video_attributes(
     })
 }
 
-/// Which way the video goes.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Role {
-    Send,
-    Receive,
-}
-
-/// Connects to a stream's server: identifying with its RTC server and a
-/// screen, and offering the codecs `role` needs.
 /// Select protocol's codecs for a sender: Opus, then each of `offers` by
 /// priority, and `withdrawn` ones it can't encode any more. A sender
 /// decodes nothing of its own stream.
@@ -536,13 +528,8 @@ fn codecs(video: impl Iterator<Item = (Codec, bool, bool)>) -> Value {
     Value::Array(codecs)
 }
 
-async fn open(
-    server: &StreamServer,
-    user: u64,
-    channel: u64,
-    role: Role,
-    shared: &Shared,
-) -> Result<Connection> {
+/// Connects to a stream's server with the screen identity and codec offer.
+async fn open(server: &StreamServer, user: u64, channel: u64, codecs: Value) -> Result<Connection> {
     // Discord made a stream's DAVE group id just before its RTC server id,
     // in the one stream seen so far; Dave moves to the id the voice server
     // uses if this guess is wrong.
@@ -559,11 +546,6 @@ async fn open(
         streams: json!([{"type": "screen", "rid": rtp::STREAM_RID, "quality": 100}]),
         user,
         group,
-    };
-    // Yapfast encodes in what it offers, and decodes what it was given.
-    let codecs = match role {
-        Role::Send => send_codecs(&lock(&shared.offers), &[]),
-        Role::Receive => receive_codecs(&lock(&shared.offers)),
     };
     let streamer: Vec<u64> = stream::parse(&server.stream_key)
         .and_then(|(_, _, streamer)| streamer.parse().ok())
@@ -593,7 +575,9 @@ async fn send(
     mut frames: mpsc::Receiver<Frame>,
     mut sounds: mpsc::Receiver<Sound>,
 ) -> Result<()> {
-    let mut connection = open(server, user, channel, Role::Send, shared).await?;
+    // Keep the exact offer sent in Select Protocol to validate Discord's reply.
+    let offered = lock(&shared.offers).clone();
+    let mut connection = open(server, user, channel, send_codecs(&offered, &[])).await?;
     let (ssrc, video, rtx) = (connection.ssrc, connection.video, connection.rtx);
     let mut size = *lock(&shared.size);
     let mut pacing = Controller::new(max_bitrate(size.1).into());
@@ -613,17 +597,16 @@ async fn send(
         json!({"speaking": SOUNDSHARE, "delay": 0, "ssrc": ssrc}),
     )
     .await?;
-    *lock(&shared.link) = Link::Connected;
-
     // Discord's choice, or the first offered while it hasn't said.
-    let offered = lock(&shared.offers).clone();
     let chosen = connection.codec.unwrap_or(offered[0]);
     if !offered.contains(&chosen) {
         bail!("Discord asked for {chosen:?} video, and Yapfast offered {offered:?}");
     }
     *lock(&shared.chosen) = Some(chosen);
+    *lock(&shared.link) = Link::Connected;
     tracing::info!(codec = ?chosen, ?offered, "Discord chose the stream's codec");
-    let mut withdrawn: Vec<Codec> = vec![];
+    let mut withdrawn = &offered[..0];
+    let mut codec_deadline = None;
     let mut packetizer = Packetizer::new(video, chosen);
     let mut history = rtp::History::default();
     // The packets viewers asked for again, waiting their turn on the wire.
@@ -681,14 +664,8 @@ async fn send(
                         "sending stream frames"
                     );
                 }
-                if shared.offers_changed.swap(false, Ordering::Relaxed) {
-                    let offers = lock(&shared.offers).clone();
-                    withdrawn = offered.iter().copied().filter(|codec| !offers.contains(codec)).collect();
-                    tracing::info!(?offers, ?withdrawn, "offering fewer codecs");
-                    send_json(&mut connection.ws, 14, json!({"codecs": send_codecs(&offers, &withdrawn)})).await?;
-                }
                 // Frames encoded before the encoder followed Discord's choice.
-                if Some(frame.codec) != *lock(&shared.chosen) {
+                if Some(frame.codec) != *lock(&shared.chosen) || withdrawn.contains(&frame.codec) {
                     continue;
                 }
                 packetizer.set_codec(frame.codec);
@@ -744,6 +721,29 @@ async fn send(
                 }
             }
             _ = heartbeat.tick() => connection.heartbeat().await?,
+            _ = tokio::time::sleep_until(codec_deadline.unwrap_or_else(Instant::now)), if codec_deadline.is_some() => {
+                bail!("Discord did not select a replacement video codec after the encoder failed");
+            }
+            _ = shared.offers_changed.notified() => {
+                // Withdrawal only removes a prefix of the original offer.
+                let remaining = lock(&shared.offers).len();
+                let (next, offers) = offered.split_at(offered.len() - remaining);
+                if next.len() != withdrawn.len() {
+                    withdrawn = next;
+                    let waiting = lock(&shared.chosen).is_some_and(|codec| withdrawn.contains(&codec));
+                    if waiting {
+                        pending.clear();
+                        codec_deadline = Some(Instant::now() + CODEC_SWITCH_TIMEOUT);
+                    }
+                    tracing::info!(?offers, ?withdrawn, "offering fewer codecs");
+                    let update = send_json(&mut connection.ws, 14, json!({"codecs": send_codecs(offers, withdrawn)}));
+                    if let Some(deadline) = codec_deadline {
+                        tokio::time::timeout_at(deadline, update).await.context("Timed out sending the replacement video codecs to Discord")??;
+                    } else {
+                        update.await?;
+                    }
+                }
+            }
             message = receive(&mut connection.ws, &mut connection.seq) => {
                 // Not heartbeat acks, nor the keys in the ready message and
                 // session description.
@@ -758,10 +758,15 @@ async fn send(
                     if op == 14
                         && let Some(codec) = data["video_codec"].as_str().and_then(Codec::from_name)
                     {
-                        if offered.contains(&codec) && !withdrawn.contains(&codec) {
+                        if lock(&shared.offers).contains(&codec) {
+                            codec_deadline = None;
                             tracing::info!(?codec, "Discord switched the stream's codec");
-                            *lock(&shared.chosen) = Some(codec);
+                            let mut chosen = lock(&shared.chosen);
+                            if *chosen != Some(codec) {
+                                pending.clear();
+                            }
                             shared.keyframe.store(true, Ordering::Relaxed);
+                            *chosen = Some(codec);
                         } else {
                             tracing::warn!(?codec, "Discord asked for a codec Yapfast didn't offer");
                         }
@@ -986,16 +991,27 @@ struct Streamer {
 impl Streamer {
     fn learn(&mut self, op: u64, data: &Value) {
         match op {
-            // Video: the streamer's SSRCs.
+            // Video: the server puts the RTX SSRC in the matching stream.
             12 => {
                 let ssrc = |value: &Value| {
                     value
                         .as_u64()
+                        .and_then(|ssrc| u32::try_from(ssrc).ok())
                         .filter(|&ssrc| ssrc != 0)
-                        .map(|ssrc| ssrc as u32)
                 };
-                self.video = ssrc(&data["video_ssrc"]).or(self.video);
-                self.rtx = ssrc(&data["rtx_ssrc"]).or(self.rtx);
+                let Some(video) = ssrc(&data["video_ssrc"]) else {
+                    return;
+                };
+                let stream = data["streams"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|stream| ssrc(&stream["ssrc"]) == Some(video));
+                self.rtx = stream
+                    .and_then(|stream| ssrc(&stream["rtx_ssrc"]))
+                    .or_else(|| ssrc(&data["rtx_ssrc"]))
+                    .or_else(|| self.rtx.filter(|_| self.video == Some(video)));
+                self.video = Some(video);
             }
             // Session update: the codec may change.
             14 => {
@@ -1132,7 +1148,8 @@ async fn receive_stream(
     ),
     mut stopped: oneshot::Receiver<()>,
 ) -> Result<()> {
-    let mut connection = open(server, user, channel, Role::Receive, shared).await?;
+    let codecs = receive_codecs(&lock(&shared.offers));
+    let mut connection = open(server, user, channel, codecs).await?;
     let mut streamer = Streamer {
         codec: connection.codec,
         ..Streamer::default()
@@ -1383,6 +1400,27 @@ mod loss_tests;
 mod tests {
     use super::*;
 
+    #[test]
+    fn h265_failure_falls_back_to_h264_even_when_av1_was_offered() {
+        let shared = Shared::new((320, 180));
+        let (frames, _) = mpsc::channel(1);
+        let (sounds, _) = mpsc::channel(1);
+        let sender = StreamSender {
+            frames,
+            sounds,
+            shared,
+        };
+        *lock(&sender.shared.offers) = vec![Codec::Av1, Codec::H265, Codec::H264];
+        *lock(&sender.shared.chosen) = Some(Codec::H265);
+
+        sender.withdraw(Codec::H265);
+
+        assert_eq!(lock(&sender.shared.offers).as_slice(), &[Codec::H264]);
+        assert_eq!(sender.codec(), None);
+        *lock(&sender.shared.chosen) = Some(Codec::H264);
+        assert_eq!(sender.codec(), Some(Codec::H264));
+    }
+
     #[cfg(windows)]
     #[test]
     fn windows_send_buffer_exhaustion_is_a_packet_drop() {
@@ -1505,6 +1543,40 @@ mod tests {
             "retransmissions aren't frames"
         );
         assert_eq!(streamer.codec(&packet(30, 96)), None);
+    }
+
+    #[test]
+    fn routes_hevc_retransmissions_from_the_matching_stream() {
+        let mut streamer = Streamer::default();
+        streamer.learn(
+            12,
+            &json!({
+                "video_ssrc": 626714,
+                "streams": [
+                    {"ssrc": 626712, "rtx_ssrc": 626716},
+                    {"ssrc": 626714, "rtx_ssrc": 626715}
+                ]
+            }),
+        );
+        let packet = rtp::Packet {
+            payload_type: rtp::H265_RTX,
+            marker: true,
+            sequence: 90,
+            timestamp: 3000,
+            ssrc: 626715,
+            payload: &[0, 42, 0x26, 1, 9],
+            orientation: None,
+        };
+        assert_eq!(streamer.rtx, Some(packet.ssrc));
+        let repaired = rtp::Held::unwrap_rtx(&packet, streamer.video.unwrap()).unwrap();
+        assert_eq!(repaired.ssrc, 626714);
+        assert_eq!(repaired.sequence, 42);
+        assert_eq!(streamer.codec(&repaired.packet()), Some(Codec::H265));
+
+        streamer.learn(12, &json!({"video_ssrc": 626714}));
+        assert_eq!(streamer.rtx, Some(626715));
+        streamer.learn(12, &json!({"video_ssrc": 626720}));
+        assert_eq!(streamer.rtx, None);
     }
 
     #[test]

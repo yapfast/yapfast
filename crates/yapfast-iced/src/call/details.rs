@@ -1,8 +1,7 @@
 //! The call's connection in detail: the ping as the signal's tooltip, and a
 //! click on the signal (or the dock's status) opens the popout: Connection
 //! (a graph of the last five minutes of pings, the average and last ping,
-//! the packets lost, and in a Discord DM or group call its voice region,
-//! which anyone in the call can change), Privacy (the voice privacy code, while the call is
+//! the voice server's name and packet loss), Privacy (the voice privacy code, while the call is
 //! end-to-end encrypted with someone else in it) and Stream (how this
 //! account's screen goes out, while it's live), over how the call is
 //! secured.
@@ -251,13 +250,10 @@ pub fn link_measured(ctx: crate::ctx::Ctx<'_>) -> bool {
     voice.active() && voice.link.is_some()
 }
 
-/// `child` as the signal's touch: the ping as its tooltip, `below` it
-/// or above, and a click opens the details from it. Only while the
-/// call measures.
+/// A dock control with the ping above it on hover and details on click.
 pub fn link_touch<'a>(
     ctx: crate::ctx::Ctx<'a>,
     child: impl Into<Element<'a, Message>>,
-    below: bool,
 ) -> Element<'a, Message> {
     let child = child.into();
     if !link_measured(ctx) {
@@ -276,11 +272,7 @@ pub fn link_touch<'a>(
         Some(ping) => tooltip(
             touch,
             controls::tip(ctx.look.theme, ping),
-            if below {
-                tooltip::Position::Bottom
-            } else {
-                tooltip::Position::Top
-            },
+            tooltip::Position::Top,
         )
         .gap(6)
         .into(),
@@ -405,15 +397,15 @@ fn connection_page<'a>(ctx: crate::ctx::Ctx<'a>, stats: &LinkStats) -> Element<'
         move |_| rounded(sunken, 6)
     });
     let average = words::average(&stats.pings).map(words::milliseconds);
-    let mut page = column![
-        graph,
-        detail_row(
-            ctx,
-            "Average ping:",
-            average.unwrap_or_else(|| "Unknown".to_owned())
-        )
-    ]
-    .spacing(8);
+    let mut page = column![graph].spacing(8);
+    if let Some(host) = ctx.state.voice.server_host.as_deref() {
+        page = page.push(text(host).size(14).font(BOLD).color(theme.text));
+    }
+    page = page.push(detail_row(
+        ctx,
+        "Average ping:",
+        average.unwrap_or_else(|| "Unknown".to_owned()),
+    ));
     if let Some(ping) = words::last_ping(stats) {
         page = page.push(detail_row(ctx, "Last ping:", ping));
     }
@@ -422,16 +414,13 @@ fn connection_page<'a>(ctx: crate::ctx::Ctx<'a>, stats: &LinkStats) -> Element<'
     if let Some(loss) = loss {
         page = page.push(detail_row(ctx, "Outbound packet loss rate:", loss));
     }
-    if let Some(room) = region_room(ctx) {
-        page = page.push(region_picker(ctx, room));
-    }
     page.push(detail_note(connection_note(known), theme.muted))
         .into()
 }
 
 /// The Discord DM or group DM whose call this account is in: its region
 /// is the call's, and anyone in it can change it.
-fn region_room(ctx: crate::ctx::Ctx<'_>) -> Option<&ChatRoom> {
+pub(super) fn region_room(ctx: crate::ctx::Ctx<'_>) -> Option<&ChatRoom> {
     let state = ctx.state;
     let id = state.voice.room.as_ref()?;
     state.discord_online.then_some(())?;
@@ -464,7 +453,10 @@ fn call_regions<'a>(ctx: crate::ctx::Ctx<'a>) -> &'a [VoiceRegion] {
 
 /// The call's region, and a menu of Discord's regions that changes it for
 /// everyone in the call; its regions load as it first opens.
-fn region_picker<'a>(ctx: crate::ctx::Ctx<'a>, room: &'a ChatRoom) -> Element<'a, Message> {
+pub(super) fn region_picker<'a>(
+    ctx: crate::ctx::Ctx<'a>,
+    room: &'a ChatRoom,
+) -> Element<'a, Message> {
     let theme = ctx.look.theme;
     let state = ctx.state;
     let open = ctx.call.region_picker.as_ref() == Some(&room.id);

@@ -5,7 +5,9 @@ This is iced_tiny_skia 0.14.1 from crates.io under its original MIT licence
 file). The iced client (`crates/yapfast-iced`, docs/iced-client.md) draws
 with it on the CPU; the root `Cargo.toml` patches it in through
 `[patch.crates-io]`, and `crates/yapfast-iced` pins iced to 0.14.0 so the
-two stay matched.
+two stay matched. The CPU renderer uses tiny-skia 0.12 and resvg 0.49,
+the same versions as Yapfast's SVG rendering.
+It shares kurbo 0.13 with the SVG parser.
 
 Stock, it copies and converts every picture on screen, draws pictures,
 glyphs and most quads through tiny-skia's f32 pipeline and a window-sized
