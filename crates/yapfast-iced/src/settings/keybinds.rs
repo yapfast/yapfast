@@ -1,5 +1,6 @@
 //! Keybinds: compact custom rows with an action, inline recorder, delete
-//! and enable controls, and the built-in shortcuts in grouped cards.
+//! and enable controls, and the built-in shortcuts in grouped cards, which
+//! Settings' search finds by name or keys.
 //! What records a keybind's keys, push to talk's on
 //! Voice's page among them. What a keybind is, how it's kept and how its
 //! keys are recorded is the core's (`yapfast_core::keybinds`); the root
@@ -8,11 +9,11 @@
 use iced::{
     Alignment, Border, Element, Length, Padding,
     keyboard::{self, Key as Pressed, Location, key},
-    widget::{Space, button, column, container, row, text},
+    widget::{button, column, container, row, text},
 };
 use yapfast_core::keybinds::{Action, Binding, Key, Recorder, Shortcut};
 
-use super::{Drop, Event as SettingsEvent, Page, Settings};
+use super::{Drop, Event as SettingsEvent, Found, Page, Settings};
 use crate::{
     app::Message,
     controls::{Kind, action},
@@ -171,64 +172,59 @@ impl Settings {
 
 impl<'a> Page<'a> {
     pub(super) fn keybinds_page(self) -> Element<'a, Message> {
-        let theme = self.cx.look.theme;
-        // Discord's page: Custom Keybinds with Add a Keybind beside its
-        // title, then Default Keybinds, the list's own shortcut first.
+        let look = self.cx.look;
+        let theme = look.theme;
+        // Discord's page: the custom keybinds with Add a Keybind at their
+        // title's end, then the default ones, the list's own shortcut
+        // first, each group a card.
         let note = self.cx.keybinds.page_note().unwrap_or_else(|| {
             "Keybinds mute, deafen or talk from any app. Add one, choose what it does, and record its keys.".to_owned()
         });
-        let mut custom = column![
-            form::beside(
-                form::title(theme, "Custom Keybinds"),
-                action(
-                    theme,
-                    "Add a Keybind",
-                    Kind::Plain,
-                    Some(keybind_message(Event::Add)),
-                ),
-            ),
-            form::note(theme, note),
-        ]
-        .spacing(16);
+        let add = action(
+            theme,
+            "Add a Keybind",
+            Kind::Plain,
+            Some(keybind_message(Event::Add)),
+        )
+        .small();
+        let mut custom = form::section("Custom keybinds")
+            .action(Some(add))
+            .push(form::padded(form::note(theme, note)));
         if self.cx.layout.keybinds.is_empty() {
-            custom = custom.push(form::note(
+            custom = custom.push(form::padded(form::note(
                 theme,
                 "You haven't added any custom keybinds yet.",
-            ));
+            )));
         }
         for (row, binding) in self.cx.layout.keybinds.iter().enumerate() {
-            custom = custom.push(self.keybind_row(row, binding));
+            custom = custom.push(form::padded(self.keybind_row(row, binding)));
         }
+        // A shortcut's row: its name and its keys, found when a search
+        // led to it.
+        let shortcut = |group: Option<usize>, index: usize, label: &'a str, keys: &'a str| {
+            let found = self.s.found == Some(Found::Shortcut(group, index));
+            let row = form::setting(label).end(chords(theme, keys)).found(found);
+            if found { row.id(super::FOUND) } else { row }.view(look)
+        };
         let defaults = &*crate::shortcuts::DEFAULTS;
         let help = &defaults.help;
-        let heading = column![
-            form::title(theme, "Default Keybinds"),
-            shortcut_card(theme, [(help.0.as_str(), help.1.as_str())]),
-        ]
-        .spacing(24);
-        let mut parts = column![custom, heading].spacing(40);
-        for group in &defaults.groups {
-            let shortcuts = group
-                .shortcuts
-                .iter()
-                .map(|(label, keys)| (label.as_str(), keys.as_str()));
-            let description = group.description.as_deref();
-            let mut group = column![
-                text(group.heading.as_str())
-                    .size(18)
-                    .font(crate::fonts::SEMIBOLD)
-                    .color(theme.text)
-            ]
-            .spacing(8);
-            if let Some(description) = description {
-                group = group.push(text(description).size(13).color(theme.secondary));
+        let mut parts: Vec<Element<'a, Message>> = custom.view(look).into_iter().collect();
+        parts.extend(
+            form::section("Default keybinds")
+                .push(shortcut(None, 0, help.0.as_str(), help.1.as_str()))
+                .view(look),
+        );
+        for (at, group) in defaults.groups.iter().enumerate() {
+            let mut card = form::section(group.heading.as_str());
+            if let Some(description) = group.description.as_deref() {
+                card = card.push(form::padded(form::note(theme, description)));
             }
-            group = group
-                .push(Space::new().height(8))
-                .push(shortcut_card(theme, shortcuts));
-            parts = parts.push(group);
+            for (index, (label, keys)) in group.shortcuts.iter().enumerate() {
+                card = card.push(shortcut(Some(at), index, label.as_str(), keys.as_str()));
+            }
+            parts.extend(card.view(look));
         }
-        parts.width(Length::Fill).into()
+        form::sections(parts)
     }
 
     /// Compact action and recorder fields, delete and enable controls.
@@ -377,56 +373,53 @@ impl<'a> Page<'a> {
     }
 }
 
-fn shortcut_card<'a>(
-    theme: &Theme,
-    shortcuts: impl IntoIterator<Item = (&'a str, &'a str)>,
-) -> Element<'a, Message> {
-    let mut rows = column![];
-    for (index, (label, keys)) in shortcuts.into_iter().enumerate() {
-        if index > 0 {
-            rows = rows.push(crate::controls::bar(theme.line, Length::Fill, 1));
-        }
-        let mut chords = column![keycaps(theme, keys.split(" / ").next().unwrap_or(keys))]
-            .spacing(5)
-            .align_x(Alignment::End);
-        if let Some((first, second)) = keys.split_once(" / ") {
-            // "Ctrl + Alt + Up / Down" shows the modifiers on both lines.
-            let alternative = first.rsplit_once(" + ").map_or_else(
-                || second.to_owned(),
-                |(prefix, _)| format!("{prefix} + {second}"),
-            );
-            chords = chords.push(keycaps(theme, &alternative));
-        }
-        rows = rows.push(
-            container(
-                row![
-                    text(label)
-                        .size(15)
-                        .color(theme.secondary)
-                        .width(Length::Fill),
-                    chords,
-                ]
-                .spacing(16)
-                .align_y(Alignment::Center),
-            )
-            .padding([16, 16])
-            .width(Length::Fill),
-        );
-    }
-    let (ground, line) = (theme.raised, theme.line);
-    container(rows)
-        .width(Length::Fill)
-        .clip(true)
-        .style(move |_| container::Style {
-            background: Some(ground.into()),
-            border: Border {
-                color: line,
-                width: 1.0,
-                radius: 12.0.into(),
-            },
-            ..Default::default()
+/// One of the default shortcuts a search found: its name, its keys, its
+/// group's heading and where it is on the page.
+pub(super) struct FoundShortcut {
+    pub label: &'static str,
+    pub keys: &'static str,
+    pub group: Option<&'static str>,
+    pub found: Found,
+}
+
+/// The default shortcuts a search for `query` finds, by their names and
+/// their keys ("ctrl k"), in the page's order.
+pub(super) fn shortcuts_found(query: &str) -> Vec<FoundShortcut> {
+    let defaults: &'static crate::shortcuts::Keymap = &crate::shortcuts::DEFAULTS;
+    let own = std::iter::once((None, 0, None, &defaults.help));
+    let grouped = defaults.groups.iter().enumerate().flat_map(|(at, group)| {
+        group
+            .shortcuts
+            .iter()
+            .enumerate()
+            .map(move |(index, shortcut)| (Some(at), index, Some(group.heading.as_str()), shortcut))
+    });
+    own.chain(grouped)
+        .filter(|(_, _, _, (label, keys))| super::catalog::matches(query, &[label, keys]))
+        .map(|(at, index, group, (label, keys))| FoundShortcut {
+            label,
+            keys,
+            group,
+            found: Found::Shortcut(at, index),
         })
-        .into()
+        .collect()
+}
+
+/// A shortcut's keys as keycaps, an alternative chord on a line of its
+/// own.
+pub(super) fn chords<'a>(theme: &Theme, keys: &str) -> Element<'a, Message> {
+    let mut chords = column![keycaps(theme, keys.split(" / ").next().unwrap_or(keys))]
+        .spacing(5)
+        .align_x(Alignment::End);
+    if let Some((first, second)) = keys.split_once(" / ") {
+        // "Ctrl + Alt + Up / Down" shows the modifiers on both lines.
+        let alternative = first.rsplit_once(" + ").map_or_else(
+            || second.to_owned(),
+            |(prefix, _)| format!("{prefix} + {second}"),
+        );
+        chords = chords.push(keycaps(theme, &alternative));
+    }
+    chords.into()
 }
 
 fn keycaps<'a>(theme: &Theme, chord: &str) -> Element<'a, Message> {

@@ -208,7 +208,7 @@ it. The status and the signal icon open the connection details instead.
 
 ## Who's in the call
 
-With Settings › Voice & video's "Show who's in the call under Voice
+With Settings › Appearance's "Show who's in the call under Voice
 Connected" turned on (off by default, kept in `layout.json` as
 `dock_people`), the dock lists who else is in the call under its status, so
 they can be seen from anywhere in the app: up to eight rows, each with the person's picture
@@ -606,9 +606,9 @@ so does Yapfast, in its layout.
 ### Soundboard volume and entrance sounds
 
 Discord's soundboard volume is a slider from 0% to 100%. It is in Settings
-under Voice & video and in the menu that opens when you right-click Open
+under Sounds and in the menu that opens when you right-click Open
 Soundboard, as in Discord's client (its output device menu has no such
-slider). Voice & video also has the account's entrance sounds. Discord
+slider). Sounds also has the account's entrance sounds. Discord
 keeps both settings for every client in `PreloadedUserSettings`. The volume is
 `voice_and_video.soundboard_settings.volume` (fields 5, 9, 1), a float
 Discord stores on its slider's curve, (slider / 100)^2.8 × 100, the same

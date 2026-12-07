@@ -9,12 +9,12 @@ use iced::{
 use yapfast_core::application::Action;
 
 use super::{GameDraft, GameEvent, GameField};
-use crate::settings::{Event, Page, Settings};
+use crate::settings::{Card, Event, Key, Page, Settings};
 use crate::{
     app::{App, Message},
     controls::{Kind, action},
     ctx::{Cx, Request},
-    form::{self, switch},
+    form,
     layout::BlockedGame,
 };
 
@@ -295,22 +295,21 @@ impl<'a> Page<'a> {
         let linked = self.linked();
         let draft = &settings.game;
         let shown = state.discord_show_game;
-        let mut parts = vec![
-            form::title(theme, "Game activity"),
-            switch(
-                "Share the game you play",
+        let look = self.cx.look;
+        let sharing = self.card(Card::Games).push(
+            self.switch(
+                Key::ShareGame,
                 shown,
                 linked.then(|| crate::app::settings(Event::Game(GameEvent::Show(!shown)))),
             )
-            .description("Yapfast looks for games among the programs running, and on Linux takes the Rich Presence games send. Your Discord account keeps this setting, so it's the same in Discord's apps.")
-            .locked("Link a Discord account first.")
-            .view(self.cx.look),
-            form::heading(theme, "CUSTOM GAMES"),
-            form::note(
-                theme,
-                "Name a game by its executable, a file name or a full path (Browse finds one), and what to show after Playing. These come before the games Yapfast knows, but a game's Rich Presence comes first.",
-            ),
-        ];
+            .off((!linked).then_some("Link a Discord account first."))
+            .view(look),
+        );
+        // The custom games, then from `never` on the programs never shown.
+        let mut parts = vec![form::note(
+            theme,
+            "Name a game by its executable, a file name or a full path (Browse finds one), and what to show after Playing. These come before the games Yapfast knows, but a game's Rich Presence comes first.",
+        )];
         for (index, (executable, name)) in self.cx.layout.prefs.game_executables.iter().enumerate()
         {
             parts.push(
@@ -406,7 +405,7 @@ impl<'a> Page<'a> {
             );
         }
         parts.push(form::buttons(buttons));
-        parts.push(form::heading(theme, "NEVER SHOW AS A GAME"));
+        let never = parts.len();
         parts.push(form::note(
             theme,
             "Some programs Yapfast takes for games aren't. Name one by its executable, a file name or a full path (Browse finds one), or by the name shown after Playing, and it isn't shown as the game you play.",
@@ -500,7 +499,19 @@ impl<'a> Page<'a> {
                 "Choose from detected games lists the programs Yapfast takes for games while Share the game you play is on.",
             ));
         }
-        form::page(parts)
+        let hidden = parts.split_off(never);
+        let listed = |title: &'static str, parts: Vec<Element<'a, Message>>| {
+            form::section(title)
+                .push(form::padded(column(parts).spacing(form::GAP)))
+                .view(look)
+        };
+        form::sections(
+            sharing
+                .view(look)
+                .into_iter()
+                .chain(listed("Custom games", parts))
+                .chain(listed("Never show as a game", hidden)),
+        )
     }
 }
 

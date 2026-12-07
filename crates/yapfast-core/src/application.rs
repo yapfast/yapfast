@@ -2052,6 +2052,8 @@ pub enum Action {
     /// Pin a message of the selected room to its pinned messages, or
     /// unpin it if it's there.
     PinMessage(String),
+    /// Suppress all embeds on a Discord message for everyone in its channel.
+    SuppressEmbeds(String),
     /// Mark a Discord message's channel unread from that message on, as
     /// Mark Unread in its menu, or Alt+Enter on it, does.
     MarkUnread(String),
@@ -4108,6 +4110,7 @@ impl Application {
             Action::EndPoll => self.end_poll(),
             Action::ShowVoters { item, answer } => self.show_voters(item, answer),
             Action::PinMessage(item) => self.pin_message(item),
+            Action::SuppressEmbeds(item) => self.suppress_embeds(item),
             Action::MarkUnread(item) => self.mark_unread(item),
             Action::StartForward(item) => self.start_forward(item),
             Action::ChooseForward(target) => self.choose_forward(target),

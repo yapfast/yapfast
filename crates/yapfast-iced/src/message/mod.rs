@@ -299,15 +299,14 @@ pub fn message_content<'a>(
     if ctx.layout.prefs.link_previews.unwrap_or(true) {
         for (place, embed) in message.embeds.iter().enumerate() {
             if let Some(laid) = look.body.embeds.get(place) {
-                content = content.push(crate::message::embed::embed(
-                    ctx,
-                    index,
-                    message,
-                    place,
-                    embed,
-                    laid,
-                    content_width_of(ctx, index),
-                ));
+                let width = content_width_of(ctx, index);
+                let card =
+                    crate::message::embed::embed(ctx, index, message, place, embed, laid, width);
+                content = content.push(if message.can_suppress_embeds {
+                    embed::with_suppress(ctx, index, card, width)
+                } else {
+                    card
+                });
             }
         }
     } else if let Some(hidden) = embed::hidden_card(message) {

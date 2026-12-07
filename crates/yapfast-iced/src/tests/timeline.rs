@@ -747,6 +747,7 @@ fn a_link_preview_and_a_file_show_in_their_cards() {
             preview: None,
             preview_failed: false,
             placement: yapfast_core::chat::Placement::Message,
+            from_embed: false,
             spoiler: false,
             video: false,
             audio: false,
@@ -768,6 +769,100 @@ fn a_link_preview_and_a_file_show_in_their_cards() {
     ] {
         assert!(shows(&app, text), "{text:?} shows");
     }
+}
+
+/// A message of one's own with a link and its card, whose embeds may be
+/// removed: its item.
+fn a_suppressible_card(app: &mut crate::app::App) -> String {
+    app.client
+        .dispatch(yapfast_core::application::Action::SetDraft(
+            "https://youtu.be/PasFAWtRWCs?t=720".into(),
+        ));
+    app.client.dispatch(yapfast_core::application::Action::Send);
+    let _ = app.sync();
+    let item = app
+        .client
+        .state()
+        .messages
+        .last()
+        .expect("sent message")
+        .item
+        .clone();
+    change(app, |state| {
+        let mut messages = (*state.messages).clone();
+        let message = Arc::make_mut(messages.last_mut().expect("sent message"));
+        message.can_suppress_embeds = true;
+        message.embeds = vec![yapfast_core::chat::Embed {
+            provider: "YouTube".into(),
+            title: "Deadpool & Wolverine".into(),
+            url: "https://youtu.be/PasFAWtRWCs?t=720".into(),
+            ..Default::default()
+        }];
+        state.messages = Arc::new(messages);
+    });
+    item
+}
+
+fn embeds_removed(app: &crate::app::App, item: &str) -> bool {
+    app.client
+        .state()
+        .messages
+        .iter()
+        .find(|message| message.item == item)
+        .is_some_and(|message| message.embeds.is_empty() && message.flags & (1 << 2) != 0)
+}
+
+#[test]
+fn suppressing_embeds_removes_the_card_and_leaves_the_raw_link() {
+    let (mut app, _folder) = preview();
+    let item = a_suppressible_card(&mut app);
+    assert!(shows(&app, "Deadpool & Wolverine"));
+    assert!(shows(&app, "https://youtu.be/PasFAWtRWCs?t=720"));
+    // The `×` asks first, as Discord's client does; Cancel keeps the card.
+    let ask = || {
+        crate::app::Message::Timeline(crate::timeline::Event::SuppressEmbeds(Arc::from(
+            item.as_str(),
+        )))
+    };
+    let _ = app.update(ask());
+    assert!(shows(
+        &app,
+        "This will remove all embeds on this message for everyone."
+    ));
+    let _ = app.update(crate::app::Message::Dialog(
+        crate::dialogs::Event::Suppress(false),
+    ));
+    assert!(app.suppressing.is_none() && !embeds_removed(&app, &item));
+    assert!(shows(&app, "Deadpool & Wolverine"));
+    let _ = app.update(ask());
+    let _ = app.update(crate::app::Message::Dialog(
+        crate::dialogs::Event::Suppress(true),
+    ));
+    assert!(app.suppressing.is_none() && embeds_removed(&app, &item));
+    let updated = app
+        .client
+        .state()
+        .messages
+        .iter()
+        .find(|message| message.item == item)
+        .expect("message remains");
+    assert!(updated.embeds.is_empty());
+    assert!(!updated.can_suppress_embeds);
+    assert_eq!(updated.flags & (1 << 2), 1 << 2);
+    assert!(!shows(&app, "Deadpool & Wolverine"));
+    assert!(shows(&app, "https://youtu.be/PasFAWtRWCs?t=720"));
+}
+
+#[test]
+fn holding_shift_removes_embeds_without_asking() {
+    let (mut app, _folder) = preview();
+    let item = a_suppressible_card(&mut app);
+    app.modifiers = iced::keyboard::Modifiers::SHIFT;
+    let _ = app.update(crate::app::Message::Timeline(
+        crate::timeline::Event::SuppressEmbeds(Arc::from(item.as_str())),
+    ));
+    assert!(app.suppressing.is_none());
+    assert!(embeds_removed(&app, &item));
 }
 
 #[test]
@@ -868,6 +963,7 @@ fn animate_the_newest(app: &mut crate::app::App) -> Arc<yapfast_core::chat::Pict
             preview: Some(shown),
             preview_failed: false,
             placement: Placement::Message,
+            from_embed: false,
             gif: None,
             spoiler: false,
             video: false,

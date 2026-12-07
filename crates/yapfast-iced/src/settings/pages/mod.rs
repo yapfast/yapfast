@@ -11,13 +11,12 @@ use yapfast_core::{
     sounds::{Sound, SoundSet},
 };
 
-use super::{Event, Page, Settings};
+use super::{Event, Key, Page, Settings};
 use crate::{
     app::Message,
     ctx::{Cx, Pref as Shown, Request},
     desktop::Autostart,
     fonts::BOLD,
-    form::switch,
     layout::{Animate, AnimationKind},
 };
 
@@ -38,6 +37,8 @@ mod messages;
 mod notifications;
 pub(super) mod profiles;
 pub(super) mod sounds;
+mod window;
+pub use sounds::entrance_pictures;
 
 /// The choices of Accessibility's animations, in the order they show.
 const ANIMATES: [Animate; 4] = [
@@ -597,16 +598,9 @@ impl<'a> Page<'a> {
         .into()
     }
 
-    /// A switch that flips a preference.
-    fn flip(
-        self,
-        label: &'a str,
-        description: &'a str,
-        on: bool,
-        make: fn(bool) -> Pref,
-    ) -> Element<'a, Message> {
-        switch(label, on, Some(pref(make(!on))))
-            .description(description)
+    /// A setting's row with a switch that flips a preference.
+    fn flip(self, key: Key, on: bool, make: fn(bool) -> Pref) -> Element<'a, Message> {
+        self.switch(key, on, Some(pref(make(!on))))
             .view(self.cx.look)
     }
 }

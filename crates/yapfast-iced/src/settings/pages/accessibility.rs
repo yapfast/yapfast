@@ -8,13 +8,13 @@ use iced::{
 };
 
 use super::{ANIMATES, Pref, pref};
-use crate::settings::{Drop, Event, Page};
+use crate::settings::{Card, Drop, Key, Page};
 use crate::{
     app::Message,
     controls::slider,
     ctx::{Cx, Pref as Shown, Request},
     fonts::MEDIUM,
-    form::{self, switch},
+    form,
     layout::{AnimationKind, SCROLL_SPEEDS, TEXT_SIZES},
 };
 
@@ -57,8 +57,8 @@ impl<'a> Page<'a> {
         )
         .step(1)
         .marks(marks)
-        .shown(format!("{px}px"))
         .on_release(pref(Pref::KeepTextPx))
+        .inline()
         .view(theme);
         let speed = layout.prefs.scroll_speed();
         let speed_index = SCROLL_SPEEDS.partition_point(|&stop| stop < speed);
@@ -75,7 +75,7 @@ impl<'a> Page<'a> {
         )
         .step(1)
         .marks(speed_marks)
-        .shown(format!("{speed}%"))
+        .inline()
         .view(theme);
         let reduced = layout.reduced_motion();
         let sync = layout.sync_reduced_motion;
@@ -83,74 +83,60 @@ impl<'a> Page<'a> {
             .iter()
             .position(|kind| *kind == layout.animate())
             .unwrap_or(0);
-        let mut plays = vec![
-            form::heading(theme, "ANIMATIONS"),
-            form::dropdown(
-                ["While Yapfast is focused", "Always", "Never", "On hover"]
-                    .map(str::to_owned)
-                    .into(),
-                Some(animate),
-                self.s.open == Some(Drop::Animations),
-                crate::app::settings(Event::Drop(Drop::Animations)),
-                |index| pref(Pref::Animate(index)),
+        let look = self.cx.look;
+        let value = |shown: String| text(shown).size(13).font(MEDIUM).color(theme.text);
+        let reading = self
+            .card(Card::Reading)
+            .push(
+                self.row(Key::TextSize)
+                    .end(value(format!("{px}px")))
+                    .below(text_size)
+                    .view(look),
             )
-            .view(self.cx.look),
-        ];
-        if layout.animate_stilled && reduced {
-            plays.push(form::note(
-                theme,
-                "This setting has been automatically disabled because of your Reduced Motion setting.",
-            ));
-        }
-        plays.extend(
-            [
-                (AnimationKind::Gif, "Animate GIFs"),
-                (AnimationKind::Sticker, "Animate stickers"),
-                (AnimationKind::Emoji, "Animate emoji"),
-                (AnimationKind::Other, "Animate other images"),
-            ]
-            .map(|(kind, label)| {
-                let enabled = kind.enabled(&layout.prefs);
-                switch(
-                    label,
-                    enabled,
-                    Some(pref(Pref::AnimateKind(kind, !enabled))),
-                )
-                .view(self.cx.look)
-            }),
+            .push(
+                self.row(Key::ScrollSpeed)
+                    .end(value(format!("{speed}%")))
+                    .below(scroll_speed)
+                    .view(look),
+            );
+        let motion = self
+            .card(Card::Motion)
+            .push(self.flip(Key::ReducedMotion, reduced, Pref::ReducedMotion))
+            .push(self.flip(Key::SyncReducedMotion, sync, Pref::SyncReducedMotion));
+        let stilled = layout.animate_stilled && reduced;
+        let mut plays = self.card(Card::Animations).push(
+            self.row(Key::Animations)
+                .off(stilled.then_some(
+                    "This setting has been automatically disabled because of your Reduced Motion setting.",
+                ))
+                .end(self.end_choice(
+                    Drop::Animations,
+                    &["While Yapfast is focused", "Always", "Never", "On hover"],
+                    animate,
+                    form::ROW_END,
+                    true,
+                    |index| pref(Pref::Animate(index)),
+                ))
+                .view(look),
         );
-        form::page([
-            form::title(theme, "Accessibility"),
-            preview.into(),
-            form::group([
-                form::heading(theme, "TEXT READABILITY"),
-                text_size,
-                form::note(theme, "Adjust the size of the chat font."),
-            ]),
-            form::rule(theme),
-            scroll_speed,
-            form::rule(theme),
-            form::group([
-                form::heading(theme, "REDUCED MOTION"),
-                switch(
-                    "Enable Reduced Motion",
-                    reduced,
-                    Some(pref(Pref::ReducedMotion(!reduced))),
-                )
-                .description(
-                    "Reduce the amount and intensity of animations, hover effects, and other moving effects: themes' animations stay still, and animated images stop playing.",
-                )
-                .view(self.cx.look),
-                switch(
-                    "Sync with computer setting",
-                    sync,
-                    Some(pref(Pref::SyncReducedMotion(!sync))),
-                )
-                .description("Reduced motion follows whether your desktop turns its animations off.")
-                .view(self.cx.look),
-            ]),
-            form::group(plays),
-        ])
+        for (kind, key) in [
+            (AnimationKind::Gif, Key::AnimateGifs),
+            (AnimationKind::Sticker, Key::AnimateStickers),
+            (AnimationKind::Emoji, Key::AnimateEmoji),
+            (AnimationKind::Other, Key::AnimateOther),
+        ] {
+            let enabled = kind.enabled(&layout.prefs);
+            plays = plays.push(
+                self.switch(key, enabled, Some(pref(Pref::AnimateKind(kind, !enabled))))
+                    .view(look),
+            );
+        }
+        form::sections(
+            std::iter::once(preview.into())
+                .chain(reading.view(look))
+                .chain(motion.view(look))
+                .chain(plays.view(look)),
+        )
     }
 }
 

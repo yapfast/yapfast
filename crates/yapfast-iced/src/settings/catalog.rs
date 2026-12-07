@@ -1,0 +1,916 @@
+//! Every setting Settings' pages show, in one table: its name, the card
+//! and page it's on, one line saying what it does, the longer explanation
+//! behind its info button, and words a search finds it by.
+//!
+//! The pages draw a setting's row from here (`Page::row`), the search
+//! lists the rows that match ([`found`]), and a card's Reset puts back
+//! those of its settings that have a default ([`restore`]). A new setting
+//! gets a line in [`catalog!`], under its card, and its row on its page.
+//!
+//! What a page has that isn't a setting (an editor, a list, a button) is
+//! a [`Place`] in [`PLACES`]: the search finds it and opens its page.
+
+use yapfast_core::{
+    application::AppState,
+    noise::{DEFAULT_SENSITIVITY, Strength, Suppressor},
+    push_to_talk::DEFAULT_RELEASE_DELAY,
+    themes::Performance,
+    voice_modules::{DEFAULT_KBPS, LEAST_KBPS},
+};
+
+use super::{
+    Event, Section,
+    appearance::{Cosmetic, Event as Look},
+    pages::Pref,
+    theme_marketplace::Tab,
+    voice::Event as Voice,
+};
+use crate::layout::{Animate, AnimationKind, DEFAULT_TEXT_SIZE, InputMode, Layout, SCROLL_SPEEDS};
+
+/// A card of a settings page: a titled group of settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Card {
+    Devices,
+    Input,
+    Processing,
+    Video,
+    VoiceAdvanced,
+    Sounds,
+    Soundboard,
+    MessageDisplay,
+    MessageSending,
+    MessageShortcuts,
+    Notifications,
+    Language,
+    DateTime,
+    Reading,
+    Motion,
+    Animations,
+    Theme,
+    Font,
+    Text,
+    Menus,
+    Sidebar,
+    People,
+    ThemeApplied,
+    ThemeMotion,
+    AppIcon,
+    TitleBar,
+    SeeThrough,
+    Startup,
+    Performance,
+    Network,
+    Developer,
+    DiscordSync,
+    Games,
+    Updates,
+}
+
+impl Card {
+    /// The card's title on its page.
+    pub fn title(self) -> &'static str {
+        match self {
+            Card::Devices => "Devices",
+            Card::Input => "Input",
+            Card::Processing => "Voice processing",
+            Card::Video => "Video and streams",
+            Card::VoiceAdvanced => "Advanced",
+            Card::Network => "Network",
+            Card::Sounds => "Sounds",
+            Card::Soundboard => "Soundboard",
+            Card::MessageDisplay => "Display",
+            Card::MessageSending => "Sending",
+            Card::MessageShortcuts => "Shortcuts",
+            Card::Notifications => "Desktop notifications",
+            Card::Language => "App language",
+            Card::DateTime => "Date and time",
+            Card::Reading => "Reading",
+            Card::Motion => "Motion",
+            Card::Animations => "Moving pictures",
+            Card::Theme => "Theme",
+            Card::Font => "Font",
+            Card::Text => "Text",
+            Card::Menus => "Menus",
+            Card::Sidebar => "Sidebar and member list",
+            Card::People => "Other people's profiles",
+            Card::ThemeApplied => "Applied theme",
+            Card::ThemeMotion => "Performance and motion",
+            Card::AppIcon => "Icons",
+            Card::TitleBar => "Title bar",
+            Card::SeeThrough => "Transparency",
+            Card::Startup => "Starting and closing",
+            Card::Performance => "Performance",
+            Card::Developer => "Developer",
+            Card::DiscordSync => "Privacy and sync",
+            Card::Games => "Sharing",
+            Card::Updates => "Updates",
+        }
+    }
+
+    /// The page it's on.
+    pub fn section(self) -> Section {
+        match self {
+            Card::Devices | Card::Input | Card::Processing | Card::Video | Card::VoiceAdvanced => {
+                Section::Voice
+            }
+            Card::Sounds | Card::Soundboard => Section::Sounds,
+            Card::MessageDisplay | Card::MessageSending | Card::MessageShortcuts => {
+                Section::Messages
+            }
+            Card::Notifications => Section::Notifications,
+            Card::Language | Card::DateTime => Section::LanguageTime,
+            Card::Reading | Card::Motion | Card::Animations => Section::Accessibility,
+            Card::Theme | Card::Font | Card::Text | Card::Menus | Card::Sidebar | Card::People => {
+                Section::Appearance
+            }
+            Card::ThemeApplied | Card::ThemeMotion => Section::Themes,
+            Card::AppIcon | Card::TitleBar | Card::SeeThrough | Card::Startup => Section::Window,
+            Card::Performance | Card::Network | Card::Developer => Section::Advanced,
+            Card::DiscordSync => Section::Discord,
+            Card::Games => Section::Games,
+            Card::Updates => Section::About,
+        }
+    }
+
+    /// Folded until opened: the settings few people change.
+    pub fn folds(self) -> bool {
+        matches!(self, Card::VoiceAdvanced | Card::Network)
+    }
+}
+
+/// A setting as the table has it.
+pub struct Entry {
+    pub key: Key,
+    pub card: Card,
+    pub label: &'static str,
+    /// One line saying what it does.
+    pub hint: &'static str,
+    /// The rest, behind the row's info button.
+    pub more: &'static str,
+    /// Words a search finds it by, besides its own.
+    pub words: &'static str,
+}
+
+/// The settings (`Key`) and their table (`CATALOG`), in one order.
+macro_rules! catalog {
+    ($($key:ident in $card:ident: $label:expr, $hint:expr, $more:expr, $words:expr;)*) => {
+        /// A setting: one row of a settings page.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum Key {
+            $($key),*
+        }
+
+        /// Every setting, in its page's order; `Key as usize` is its place.
+        pub const CATALOG: &[Entry] = &[
+            $(Entry {
+                key: Key::$key,
+                card: Card::$card,
+                label: $label,
+                hint: $hint,
+                more: $more,
+                words: $words,
+            }),*
+        ];
+    };
+}
+
+catalog! {
+    // Voice & Video.
+    Microphone in Devices: "Microphone", "", "", "input device mic";
+    MicrophoneVolume in Devices: "Microphone volume", "How loud calls send your microphone.", "", "input gain";
+    Speakers in Devices: "Speakers", "", "", "output device headphones";
+    SpeakerVolume in Devices: "Speaker volume", "How loud calls play.", "", "output";
+    MicTest in Devices: "Mic test",
+        "Plays your voice back to you, with your noise suppression and volumes.",
+        "Wear headphones, or it echoes.",
+        "microphone check playback";
+    InputMode in Input: "Input mode",
+        "Voice activity sends when you speak. Push to talk sends while you hold a key.",
+        "", "ptt";
+    InputSensitivity in Input: "Input sensitivity",
+        "Yapfast sends your voice when it's louder than the handle.",
+        "Other sounds are sent when they're 18 dB louder still. The bar is your microphone after noise suppression and at its volume, as Yapfast hears it to decide.",
+        "voice activity gate threshold level";
+    PushToTalkKeybind in Input: "Push to talk keybind", "The keys you hold while you talk.", "", "ptt shortcut";
+    PushToTalkDelay in Input: "Push to talk release delay",
+        "How long your microphone keeps sending after you let go of the key.",
+        "A short delay keeps the end of a word from being cut off.",
+        "ptt";
+    UnmuteOnJoin in Input: "Turn on your microphone when you join a call",
+        "Off, you join muted and unmute when you're ready.", "", "mute";
+    NoiseSuppression in Processing: "Noise suppression",
+        "Takes background noise out of your microphone.",
+        "DeepFilterNet also takes out typing and other sudden noise. RNNoise uses less processing. Off sends your microphone as it is, for a quiet room. A call going on switches straight away.",
+        "deepfilternet rnnoise krisp background";
+    NoiseStrength in Processing: "Noise suppression strength",
+        "How much of the noise it takes out.",
+        "Full takes out the most noise, but can cut off giggles and breathy laughs. Medium and Light leave a little of the room's sound in, which can sound more natural, and let a little more noise through.",
+        "full medium light";
+    LevelVoice in Processing: "Even out your voice",
+        "Keeps your voice steady as you lean towards the microphone or away from it.",
+        "Whispers and shouts still come through as they are.",
+        "automatic gain control agc leveling";
+    RoomEcho in Processing: "Take out your room's echo",
+        "For a bare or echoey room that makes your voice sound far away.",
+        "Uses a little more processing, and your voice goes out 10 ms later.",
+        "dereverb reverb";
+    Camera in Video: "Camera", "", "", "webcam video device";
+    CameraTest in Video: "Camera preview", "See what your camera shows before a call does.", "", "webcam test video";
+    GpuEncoding in Video: "Encode streams with the GPU",
+        "Screen sharing uses the graphics card's video encoder.",
+        "It takes almost no processor time and looks better at low bitrates. Off, or without one, Yapfast encodes on the processor.",
+        "hardware acceleration nvenc vaapi amf go live screen share";
+    LivePreview in Video: "Enhanced live preview quality",
+        "Shows your own stream's preview at its resolution and frame rate.",
+        "Uses more resources and applies to the next stream.",
+        "go live screen share";
+    RawMicrophone in VoiceAdvanced: "Raw microphone",
+        "Sends your microphone as it comes, for a mic you already process yourself.",
+        if cfg!(windows) {
+            "For a mic you process with Equalizer APO and the like. Turns off echo cancellation, noise suppression, automatic gain, evening out your voice and the voice gate, so voice activity sends all the time. Push to talk still works. Turning it on also lets Windows' effects run, which Equalizer APO needs."
+        } else {
+            "For a mic you process with EasyEffects and the like. Turns off echo cancellation, noise suppression, automatic gain, evening out your voice and the voice gate, so voice activity sends all the time. Push to talk still works."
+        },
+        "unprocessed easyeffects equalizer apo";
+    StereoMicrophone in VoiceAdvanced: "Stereo microphone",
+        "Records both channels of your microphone or audio interface and sends them apart.",
+        "Yapfast's voice processing hears one channel, so stereo goes out raw. Others hear stereo in Discord's desktop app and Yapfast. The browser and phones may play it as mono.",
+        "channels audio interface";
+    Bitrate in VoiceAdvanced: "Bitrate",
+        "How much data your voice takes. Yapfast sends 128 kbps unless changed.",
+        "Discord's own app sends the channel's bitrate, 64 kbps unless the server changes it, and at most 384 kbps on a server with three boosts, which is as far as this goes.",
+        "kbps quality opus";
+    ConstantBitrate in VoiceAdvanced: "Constant bitrate",
+        "Spends the whole bitrate on every moment, quiet ones too, rather than on average.",
+        "", "cbr";
+    MicrophoneBoost in VoiceAdvanced: "Microphone boost",
+        "Raises a quiet microphone before anything else hears it.",
+        "Your microphone's volume still applies after. A boost goes past what the microphone can reach, so loud sounds clip.",
+        "gain db quiet";
+    PacketPriority in VoiceAdvanced: "Quality of Service high packet priority",
+        "Hints to your router that voice packets are high priority.",
+        "Some routers or internet service providers may misbehave when this is set. Takes effect when you rejoin the call.",
+        "qos dscp router";
+    WindowsEffects in VoiceAdvanced: "Let Windows process your microphone",
+        "Runs the effects Windows and your sound driver add to the microphone.",
+        "Such as their own noise suppression. Off, Yapfast skips them, as they can muffle your voice on top of Yapfast's. Turn it on if your microphone sounds worse without them, as some laptop microphones can.",
+        "audio enhancements driver";
+
+    // Sounds.
+    SoundSet in Sounds: "Sound set", "The instrument Yapfast's sounds play on.", "", "kalimba piano marimba rhodes";
+    SoundVolume in Sounds: "Event volume", "How loud sounds for messages, voice and streams play.", "", "notification sound";
+    AdjustEachSound in Sounds: "Adjust each sound",
+        "Set how loud each one is, as a share of the event volume. 0% turns a sound off.", "", "mute";
+    CustomSounds in Sounds: "Custom sound set",
+        "Play sound files of your own. Choose Custom in a sound's menu to pick its file.",
+        "WAV, Ogg, Opus and MP3 files can be up to 1 MiB, with a 4-second limit for events and a 6-second limit for call tones.",
+        "upload ringtone";
+    SoundboardVolume in Soundboard: "Soundboard volume",
+        "How loud soundboard sounds play in calls, yours and everyone else's.",
+        "Discord keeps it for all your devices.", "";
+    EntranceSound in Soundboard: "Entrance sound",
+        "Plays to everyone in a voice channel or DM call as you join it.",
+        "Not in stage channels. A server's own sound comes before the one for all servers. Choosing one needs Nitro.",
+        "join sound";
+
+    // Messages.
+    LinkPreviews in MessageDisplay: "Show link previews",
+        "Cards for links, videos and bots under messages. Linked pictures still show.", "", "embeds";
+    CollapseLong in MessageDisplay: "Collapse long messages",
+        "Long messages and code show their first lines, with Show more to see the rest.", "", "fold";
+    BoostGems in MessageDisplay: "Show boost gems",
+        "A gem by the name of each member boosting their Discord server, in the member list.", "", "";
+    ShareTyping in MessageSending: "Let others see when you're typing",
+        "Others still show here when they type.", "", "typing indicator";
+    ReplyPing in MessageSending: "Mention people you reply to",
+        "They get notified of your reply. Switch it for one reply with @ On on the reply bar.", "", "ping";
+    StripTracking in MessageSending: "Remove tracking from links you send",
+        "The links still go to the same page.",
+        "Takes out tags like utm_source and fbclid, and share ids from YouTube, Spotify and X.",
+        "utm privacy";
+    PeekChannels in MessageShortcuts: "Peek at channels",
+        "Hold Alt over a channel or DM to see its newest messages without opening it.",
+        "Peeking doesn't mark it read.", "preview";
+    ReactionDigits in MessageShortcuts: "Number keys for quick reactions",
+        "With a message's menu open, 1 to 4 add the four reactions at its top.",
+        "Each is numbered in its corner.", "emoji";
+    DmSearchSwitcher in MessageShortcuts: "Search DMs with the quick switcher",
+        "The box over the DM list opens the quick switcher instead of filtering the list.",
+        "As Discord's \"Find or start a conversation\" does.", "find conversation";
+
+    // Notifications.
+    Notifications in Notifications: "Show desktop notifications",
+        "For new messages while Yapfast isn't in front. Clicking one opens the conversation.", "", "";
+    NotificationText in Notifications: "Show what messages say",
+        "Off shows only who wrote and where, for a screen others can see.", "", "privacy content";
+    FlashTaskbar in Notifications: "Flash the taskbar",
+        "With a notification, until you come back to Yapfast.",
+        "The window's title counts mentions and DMs waiting either way.", "";
+
+    // Language & Time.
+    Language in Language: "Language", "", "", "locale";
+    TimeFormat in DateTime: "Time format", "Auto follows your system's time format.", "", "12-hour 24-hour clock";
+    ClockSeconds in DateTime: "Show seconds", "Include seconds in message timestamps.", "", "clock";
+    DateFormat in DateTime: "Date format", "The order of the day, month and year.", "", "";
+
+    // Accessibility.
+    TextSize in Reading: "Text size in chat", "Adjust the size of the chat font.", "", "font zoom";
+    ScrollSpeed in Reading: "Scroll speed",
+        "How far the mouse wheel or touchpad moves lists and message fields.", "", "wheel";
+    ReducedMotion in Motion: "Enable Reduced Motion",
+        "Reduces animations, hover effects and other moving effects.",
+        "Themes' animations stay still, and animated images stop playing.", "";
+    SyncReducedMotion in Motion: "Sync with computer setting",
+        "Reduced motion follows whether your desktop turns its animations off.", "", "";
+    Animations in Animations: "Play animations", "When GIFs, stickers, emoji and other moving pictures play.", "", "gif autoplay";
+    AnimateGifs in Animations: "Animate GIFs", "", "", "";
+    AnimateStickers in Animations: "Animate stickers", "", "", "";
+    AnimateEmoji in Animations: "Animate emoji", "", "", "";
+    AnimateOther in Animations: "Animate other images", "Such as avatars and profile banners.", "", "avatar banner";
+
+    // Appearance.
+    Theme in Theme: "Theme", "", "", "colours dark light";
+    Font in Font: "Your own font", "", "", "typeface custom";
+    FontSmoothing in Font: "Font smoothing",
+        "How letter edges are smoothed. Changes take effect after restarting Yapfast.",
+        "Grayscale smooths letter edges with shades of gray. Subpixel uses the display's color channels for sharper edges. None turns smoothing off.",
+        "antialiasing subpixel grayscale";
+    ReadableText in Text: "Readable text",
+        "Messages, names, channels and what you type use Yapfast's own font in every theme.",
+        "The theme's art, colours and layout stay.", "";
+    TextGlow in Text: "Draw text glow",
+        "The soft edge a theme puts round text.",
+        "Off, text keeps its shadow and outline and takes less drawing.", "";
+    Submenus in Menus: "Submenus", "Whether a row's submenu opens beside the menu or folds down inside it.", "", "";
+    SubmenusSlide in Menus: "Slide submenus open", "Off, a menu's lists open and fold at once.", "", "animation";
+    DockPeople in Sidebar: "Show who's in the call under Voice Connected",
+        "Lists the first eight people in your call at the sidebar's foot.",
+        "So you can see them from anywhere in the app.", "voice users";
+    ActivityCards in Sidebar: "Show activity cards",
+        "What people in the server are playing, above its member list.",
+        "Off, only the Activity heading stays, and its eye shows them again.", "";
+    ProfileEffects in People: "Play profile effects", "The animations some people put over their profile cards.", "", "";
+    Decorations in People: "Show avatar decorations", "The pictures around people's avatars.", "", "";
+    Nameplates in People: "Show nameplates",
+        "The pictures behind people's rows in the member list and on your account card.", "", "";
+    MovingCosmetics in People: "Animate decorations and nameplates",
+        "They play when pointed at, as in Discord. Off, they hold still.", "", "";
+    NameStyles in People: "Show name styles", "The fonts and colours people give their display names.", "", "";
+    NameColours in People: "Draw role colour gradients",
+        "The colours that run across a name with a gradient or holographic role colour.",
+        "Off, the name keeps the role's first colour.", "";
+    ServerTags in People: "Show server tags", "The tag and its badge beside people's names.", "", "clan";
+    ProfileFrames in People: "Show profile frames", "The frames some people put around their profile cards.", "", "";
+    Badges in People: "Show badges",
+        "The badges Discord lists on a profile, and the levels its tooltips show.",
+        "Off, neither their pictures nor their levels are asked for.", "";
+    ProfileBackgrounds in People: "Show profile backgrounds",
+        "The banner picture at the top of a profile card, and its colour.",
+        "Off, the top keeps the card's own colour and no banner is asked for.", "banner";
+    CardConnections in People: "Show connections on profile cards",
+        "The accounts people link, such as Steam or GitHub, on the card as on the full profile.", "", "";
+
+    // Themes: the applied theme's own settings, then every theme's.
+    ThemeContent in ThemeApplied: "Let the theme style people's profiles and media",
+        "Off, everyone's pictures, colours and profiles show as they made them.", "", "avatars banners";
+    ThemeNotificationSounds in ThemeApplied: "Notification sounds",
+        "The theme's sounds for messages, mentions and calls, in place of Yapfast's.",
+        "Your sound volumes and Do Not Disturb still apply.", "theme sound pack";
+    ThemeInterfaceSounds in ThemeApplied: "Interface sounds",
+        "Clicks, hovers, menus and send. Only while Yapfast is in front, never in Do Not Disturb.", "",
+        "theme ui click hover";
+    ThemeInterfaceVolume in ThemeApplied: "Interface sound volume", "How loud the theme's interface sounds play.", "", "";
+    ThemePerformance in ThemeMotion: "Performance",
+        "How much of an installed theme runs: every animation, the light ones, or none.", "",
+        "full balanced light fps battery cpu animations";
+    ThemeReduceMotion in ThemeMotion: "Reduce motion",
+        "Stills themes' animations and effects, and GIFs, emoji and stickers. Accessibility has it too.",
+        "It holds whatever Performance is set to.", "reduced accessibility";
+    ThemeTransitions in ThemeMotion: "Transitions between channels",
+        "A theme's fade or dissolve when you change channel or server, at Full.",
+        "Off, a channel shows at once.", "animation fade dissolve";
+
+    // Window.
+    AppIcon in AppIcon: "Application icon", "", "", "logo";
+    TrayIcon in AppIcon: "Use the application icon in the tray", "Off, the tray icon has its own choice.", "", "";
+    SystemTitleBar in TitleBar: "Use the system title bar",
+        "Your desktop draws the window's title bar and buttons. Off, Yapfast draws its own.", "", "decorations";
+    DiscordBar in TitleBar: "Show Discord's bar",
+        "Back and Forward, where you are, the Inbox and Help, as Discord's app shows them.",
+        "Off, the Inbox and Help go to the channel's header.", "";
+    SeeThrough in SeeThrough: "See-through window",
+        "How much of your desktop shows through the window's background.",
+        "Text, menus and popouts stay solid.", "transparent blur frosted glass acrylic mica";
+    CloseToTray in Startup: "Close to tray",
+        "Closing the window keeps Yapfast running in the system tray, with any call.",
+        "Quit from the tray icon's menu.", "minimize";
+    OpenOnStartup in Startup: "Automatically open Yapfast when your computer starts up", "", "", "autostart login";
+    StartMinimized in Startup: "Start Yapfast minimized", "Start Yapfast in the background, out of your way.", "", "tray";
+    MultipleWindows in Startup: "Allow multiple windows",
+        "Starting Yapfast while it runs opens another Yapfast, with its own window and tray icon.",
+        "Off, it brings the open window forward.", "instances";
+
+    // Advanced.
+    GpuRendering in Performance: "Render with the GPU",
+        "Hardware acceleration. Off, Yapfast draws on the processor, which uses about half the memory.",
+        "", "graphics card";
+    VoicePrime in Network: "Send packets before joining a call",
+        "Some networks that block calls let them through after a few small packets.",
+        "Before a call connects, sends a few small packets to the voice server, then waits, as Discord Drover does. Joining a call takes the wait longer.",
+        "drover blocked censorship";
+    Proxy in Network: "Proxy", "For Discord's messages, pictures, captchas and the connections calls start with.",
+        "A call's sound and video don't go through it. Use only a proxy you trust. socks5h:// lets the proxy look up Discord's addresses, where your network's lookups are blocked.",
+        "socks5 http blocked";
+    DeveloperMode in Developer: "Developer Mode",
+        "Menus offer Copy ID for servers, channels and people.",
+        "Which helps when you write apps that use the Discord API.", "copy id";
+    DiscordLinks in Developer: "Open Discord links in Yapfast",
+        "discord:// links from other apps and shortcuts open here instead of Discord.",
+        "Turning it off gives them back to the app that had them.", "protocol handler";
+    LogLevel in Developer: "Log level", "How much Yapfast writes to its log.", "", "diagnostics debug";
+
+    // Discord.
+    HiddenChannels in DiscordSync: "Show channels you can't access",
+        "They appear locked. Server admins hid them on purpose.", "", "";
+    SyncReads in DiscordSync: "Mark messages read on Discord",
+        "Channels you read in Yapfast show as read in the Discord apps too.", "", "ack";
+    ShowIdle in DiscordSync: "Show me as idle when I'm away",
+        "After 10 minutes without using Yapfast, as in Discord.",
+        "Either way, your phone gets notifications while you're away.", "afk status";
+    HideBlocked in DiscordSync: "Hide messages from people you blocked",
+        "Leaves them out entirely, rather than showing a line you can open.", "", "";
+
+    // Game Activity.
+    ShareGame in Games: "Share the game you play",
+        "Your Discord account keeps this setting, so it's the same in Discord's apps.",
+        "Yapfast looks for games among the programs running, and on Linux takes the Rich Presence games send.",
+        "rich presence status playing";
+
+    // About.
+    CheckUpdates in Updates: "Check for updates", "Checks for new versions every 6 hours.", "", "upgrade";
+    Nightlies in Updates: "Include nightly builds", "Get the newest features before release. Expect some bugs.", "", "beta prerelease";
+}
+
+impl Key {
+    pub fn entry(self) -> &'static Entry {
+        &CATALOG[self as usize]
+    }
+
+    pub fn card(self) -> Card {
+        self.entry().card
+    }
+
+    pub fn section(self) -> Section {
+        self.card().section()
+    }
+
+    /// The key a NEW tag knows it by (`yapfast_core::new_tags`).
+    pub fn tag(self) -> Option<&'static str> {
+        match self {
+            Key::CheckUpdates => Some("check-updates"),
+            Key::Nightlies => Some("update-nightlies"),
+            _ => None,
+        }
+    }
+}
+
+/// The settings on `card`, in their order.
+pub fn keys(card: Card) -> impl Iterator<Item = Key> {
+    CATALOG
+        .iter()
+        .filter(move |entry| entry.card == card)
+        .map(|entry| entry.key)
+}
+
+/// Whether a search for `query` finds something described by `texts`:
+/// every word of it is in one of them, whatever the case. No words find
+/// nothing.
+pub fn matches(query: &str, texts: &[&str]) -> bool {
+    let query = query.to_lowercase();
+    let mut words = query.split_whitespace().peekable();
+    words.peek().is_some()
+        && words.all(|word| texts.iter().any(|text| text.to_lowercase().contains(word)))
+}
+
+/// The settings a search for `query` finds: every word of it is in the
+/// setting's name, what it does, its card or page, or its search words.
+pub fn found(query: &str) -> impl Iterator<Item = &'static Entry> {
+    let query = query.to_owned();
+    CATALOG.iter().filter(move |entry| {
+        matches(
+            &query,
+            &[
+                entry.label,
+                entry.hint,
+                entry.more,
+                entry.words,
+                entry.card.title(),
+                entry.card.section().title(),
+            ],
+        )
+    })
+}
+
+/// What a search led to, which its page shows found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Found {
+    Setting(Key),
+    /// One of Keybinds' default shortcuts: its group (`None`, the list's
+    /// own shortcut over the groups) and its place in it.
+    Shortcut(Option<usize>, usize),
+}
+
+impl Found {
+    /// The page it's on.
+    pub fn section(self) -> Section {
+        match self {
+            Found::Setting(key) => key.section(),
+            Found::Shortcut(..) => Section::Keybinds,
+        }
+    }
+}
+
+/// Something a page has that isn't a setting with a row in the table: an
+/// editor, a list, a button. A search finds it and opens its page, on
+/// its tab where the page has tabs.
+pub struct Place {
+    pub section: Section,
+    pub label: &'static str,
+    pub hint: &'static str,
+    pub words: &'static str,
+    /// Only there with a Discord account linked, outside the preview.
+    pub linked: bool,
+    /// The tab of Themes it's on.
+    pub tab: Option<Tab>,
+}
+
+const fn place(
+    section: Section,
+    label: &'static str,
+    hint: &'static str,
+    words: &'static str,
+) -> Place {
+    Place {
+        section,
+        label,
+        hint,
+        words,
+        linked: false,
+        tab: None,
+    }
+}
+
+const fn linked(place: Place) -> Place {
+    Place {
+        linked: true,
+        ..place
+    }
+}
+
+const fn on_tab(place: Place, tab: Tab) -> Place {
+    Place {
+        tab: Some(tab),
+        ..place
+    }
+}
+
+/// The places, in their pages' order.
+pub const PLACES: &[Place] = &[
+    linked(place(
+        Section::Account,
+        "Username",
+        "Change your Discord username.",
+        "name handle rename",
+    )),
+    linked(place(
+        Section::Account,
+        "Custom status",
+        "The line and emoji under your name.",
+        "emoji away message",
+    )),
+    place(
+        Section::Account,
+        "Sign out",
+        "Leave this account on this device.",
+        "log out logout switch account",
+    ),
+    place(
+        Section::Profiles,
+        "Main profile",
+        "Your display name, pronouns, avatar, banner and bio.",
+        "about me nickname picture colour edit",
+    ),
+    place(
+        Section::Profiles,
+        "Per-server profiles",
+        "A name, avatar, banner and bio for one server.",
+        "nickname guild edit",
+    ),
+    place(
+        Section::ConnectedApps,
+        "Connections",
+        "Accounts linked to your Discord account, such as Steam, Spotify or GitHub.",
+        "link twitch youtube xbox playstation reddit",
+    ),
+    place(
+        Section::ConnectedApps,
+        "Authorized apps",
+        "Apps and bots allowed to use your Discord account.",
+        "oauth bot deauthorize permissions",
+    ),
+    place(
+        Section::Keybinds,
+        "Custom keybinds",
+        "Mute, deafen or talk from any app.",
+        "global hotkey shortcut push to talk push to mute toggle mute toggle deafen vad",
+    ),
+    on_tab(
+        place(
+            Section::Themes,
+            "Installed themes",
+            "Apply, update or remove the themes you have.",
+            "uninstall delete",
+        ),
+        Tab::Installed,
+    ),
+    on_tab(
+        place(
+            Section::Themes,
+            "Theme marketplace",
+            "Browse themes people made and install one.",
+            "download get more store",
+        ),
+        Tab::Marketplace,
+    ),
+    on_tab(
+        place(
+            Section::Themes,
+            "Add a theme from a URL",
+            "Install a theme from its GitHub repository.",
+            "link import",
+        ),
+        Tab::AddFromUrl,
+    ),
+    on_tab(
+        place(
+            Section::Themes,
+            "Create a theme",
+            "Make a theme of your own from a colour or a picture.",
+            "custom new editor make",
+        ),
+        Tab::Create,
+    ),
+];
+
+/// The places a search for `query` finds, each with its place in
+/// [`PLACES`].
+pub fn places(query: &str) -> impl Iterator<Item = (usize, &'static Place)> {
+    let query = query.to_owned();
+    PLACES.iter().enumerate().filter(move |(_, place)| {
+        matches(
+            &query,
+            &[place.label, place.hint, place.words, place.section.title()],
+        )
+    })
+}
+
+/// What puts `key` back to its default, when it has one and isn't at it:
+/// the events its own control would send. A device, a key, a file or a
+/// choice with no default of its own has none.
+pub fn restore(key: Key, layout: &Layout, state: &AppState) -> Vec<Event> {
+    let prefs = &layout.prefs;
+    let voice = &layout.voice;
+    let modules = voice.voice_modules;
+    let on = |value: Option<bool>| value.unwrap_or(true);
+    let pref = |pref: Pref| vec![Event::Pref(pref)];
+    let call = |event: Voice| vec![Event::Voice(event)];
+    let look = |event: Look| vec![Event::Theme(event)];
+    // A switch that's on unless turned off, and one that's off unless on.
+    let back_on = |value: Option<bool>, make: fn(bool) -> Pref| {
+        if on(value) {
+            Vec::new()
+        } else {
+            pref(make(true))
+        }
+    };
+    let back_off = |value: bool, make: fn(bool) -> Pref| {
+        if value { pref(make(false)) } else { Vec::new() }
+    };
+    let cosmetics = prefs.cosmetics();
+    let stock = yapfast_core::application::Cosmetics::default();
+    let cosmetic = |now: bool, stock: bool, which: Cosmetic| {
+        if now == stock {
+            Vec::new()
+        } else {
+            look(Look::Profile(which, stock))
+        }
+    };
+    let animated = |kind: AnimationKind| {
+        if kind.enabled(prefs) {
+            Vec::new()
+        } else {
+            pref(Pref::AnimateKind(kind, true))
+        }
+    };
+    match key {
+        Key::MicrophoneVolume if voice.microphone_volume.unwrap_or(100) != 100 => {
+            call(Voice::Volume(true, 100, true))
+        }
+        Key::SpeakerVolume if voice.speaker_volume.unwrap_or(100) != 100 => {
+            call(Voice::Volume(false, 100, true))
+        }
+        Key::InputMode if voice.input_mode != InputMode::VoiceActivity => {
+            call(Voice::InputMode(false))
+        }
+        Key::InputSensitivity
+            if voice
+                .input_sensitivity
+                .is_some_and(|at| at != DEFAULT_SENSITIVITY as i32) =>
+        {
+            call(Voice::Sensitivity(
+                (DEFAULT_SENSITIVITY as i32 + 80) as u32,
+                true,
+            ))
+        }
+        Key::PushToTalkDelay
+            if voice
+                .push_to_talk_release_delay
+                .is_some_and(|delay| delay != DEFAULT_RELEASE_DELAY) =>
+        {
+            call(Voice::TalkDelay(DEFAULT_RELEASE_DELAY, true))
+        }
+        Key::UnmuteOnJoin if !on(layout.unmute_on_join) => call(Voice::UnmuteOnJoin(true)),
+        Key::NoiseSuppression if voice.noise_suppression != Suppressor::default() => {
+            call(Voice::Noise(0))
+        }
+        Key::NoiseStrength if voice.noise_strength != Strength::default() => {
+            call(Voice::Strength(1))
+        }
+        Key::LevelVoice if !on(voice.level_voice) => call(Voice::LevelVoice(true)),
+        Key::RoomEcho if voice.reduce_room_echo => call(Voice::Dereverb(false)),
+        Key::GpuEncoding => back_on(voice.gpu_encoding, Pref::GpuEncoding),
+        Key::LivePreview => back_off(voice.enhanced_live_preview, Pref::EnhancedLivePreview),
+        Key::RawMicrophone if modules.raw => call(Voice::RawMicrophone(false)),
+        Key::StereoMicrophone if modules.stereo => call(Voice::StereoMicrophone(false)),
+        Key::Bitrate if modules.bitrate_kbps != DEFAULT_KBPS => {
+            call(Voice::Bitrate(DEFAULT_KBPS - LEAST_KBPS, true))
+        }
+        Key::ConstantBitrate if modules.constant_bitrate => call(Voice::ConstantBitrate(false)),
+        Key::MicrophoneBoost if modules.boost_db != 0.0 => call(Voice::Boost(0, true)),
+        Key::PacketPriority if voice.discord_voice_qos => call(Voice::DiscordVoiceQos(false)),
+        Key::WindowsEffects if voice.windows_microphone_effects => {
+            call(Voice::WindowsEffects(false))
+        }
+        Key::SoundVolume if voice.sound_volume.unwrap_or(100) != 100 => {
+            pref(Pref::SoundVolume(100, true))
+        }
+        Key::AdjustEachSound => back_off(voice.adjust_each_sound, Pref::AdjustEach),
+        Key::LinkPreviews => back_on(prefs.link_previews, Pref::LinkPreviews),
+        Key::CollapseLong => back_off(layout.collapse_long, Pref::CollapseLong),
+        Key::BoostGems => back_on(prefs.boost_gems, Pref::BoostGems),
+        Key::ShareTyping => back_on(prefs.share_typing, Pref::ShareTyping),
+        Key::ReplyPing => back_on(prefs.reply_ping, Pref::ReplyPing),
+        Key::StripTracking => back_on(prefs.strip_tracking, Pref::StripTracking),
+        Key::PeekChannels => back_off(layout.peek_channels, Pref::PeekChannels),
+        Key::ReactionDigits => back_off(layout.reaction_digits, Pref::ReactionDigits),
+        Key::DmSearchSwitcher => back_off(layout.dm_search_switcher, Pref::DmSearchSwitcher),
+        Key::Notifications => back_on(prefs.notifications, Pref::Notifications),
+        Key::NotificationText => back_on(prefs.notification_text, Pref::NotificationText),
+        Key::FlashTaskbar => back_on(prefs.flash_taskbar, Pref::FlashTaskbar),
+        Key::TimeFormat if prefs.twelve_hour_clock.is_some() => pref(Pref::TimeFormat(None)),
+        Key::ClockSeconds => back_off(prefs.clock_seconds, Pref::Seconds),
+        Key::TextSize if prefs.text_px() != DEFAULT_TEXT_SIZE => vec![
+            Event::Pref(Pref::TextPx(DEFAULT_TEXT_SIZE)),
+            Event::Pref(Pref::KeepTextPx),
+        ],
+        Key::ScrollSpeed if prefs.scroll_speed() != 100 => SCROLL_SPEEDS
+            .iter()
+            .position(|&speed| speed == 100)
+            .map(|index| Event::Pref(Pref::ScrollSpeed(index)))
+            .into_iter()
+            .collect(),
+        Key::ReducedMotion => back_off(layout.reduce_motion, Pref::ReducedMotion),
+        Key::SyncReducedMotion => back_off(layout.sync_reduced_motion, Pref::SyncReducedMotion),
+        Key::Animations if prefs.animate != Animate::default() => pref(Pref::Animate(0)),
+        Key::AnimateGifs => animated(AnimationKind::Gif),
+        Key::AnimateStickers => animated(AnimationKind::Sticker),
+        Key::AnimateEmoji => animated(AnimationKind::Emoji),
+        Key::AnimateOther => animated(AnimationKind::Other),
+        Key::ReadableText if layout.readable_text => look(Look::ReadableText(false)),
+        Key::TextGlow if !on(prefs.text_glow) => look(Look::TextGlow(true)),
+        Key::Submenus if crate::menus::folds(layout) => pref(Pref::SubmenusBeside(true)),
+        Key::SubmenusSlide => back_on(layout.submenus_slide, Pref::SubmenusSlide),
+        Key::DockPeople if layout.dock_people => call(Voice::DockPeople(false)),
+        Key::ActivityCards if state.activity_cards_hidden => {
+            look(Look::Profile(Cosmetic::MemberActivity, true))
+        }
+        Key::ProfileEffects => cosmetic(cosmetics.effects, stock.effects, Cosmetic::Effects),
+        Key::Decorations => cosmetic(
+            cosmetics.decorations,
+            stock.decorations,
+            Cosmetic::Decorations,
+        ),
+        Key::Nameplates => cosmetic(on(prefs.nameplates), true, Cosmetic::Nameplates),
+        Key::MovingCosmetics => cosmetic(cosmetics.moving, stock.moving, Cosmetic::Moving),
+        Key::NameStyles => cosmetic(
+            cosmetics.name_styles,
+            stock.name_styles,
+            Cosmetic::NameStyles,
+        ),
+        Key::NameColours => cosmetic(
+            cosmetics.name_colours,
+            stock.name_colours,
+            Cosmetic::NameColours,
+        ),
+        Key::ServerTags => cosmetic(
+            cosmetics.server_tags,
+            stock.server_tags,
+            Cosmetic::ServerTags,
+        ),
+        Key::ProfileFrames => cosmetic(cosmetics.frames, stock.frames, Cosmetic::Frames),
+        Key::Badges => cosmetic(cosmetics.badges, stock.badges, Cosmetic::Badges),
+        Key::ProfileBackgrounds => {
+            cosmetic(cosmetics.background, stock.background, Cosmetic::Background)
+        }
+        Key::CardConnections if prefs.card_connections => look(Look::CardConnections(false)),
+        // The applied theme's own settings are kept per theme: no one
+        // default to go back to.
+        Key::ThemePerformance if layout.theme_performance != Performance::default() => {
+            look(Look::Performance(Performance::default().index()))
+        }
+        Key::ThemeReduceMotion => back_off(layout.reduce_motion, Pref::ReducedMotion),
+        Key::ThemeTransitions if layout.theme_transitions => look(Look::ThemeTransitions(false)),
+        Key::DiscordBar => back_on(layout.discord_bar, Pref::DiscordBar),
+        Key::CloseToTray => back_on(prefs.close_to_tray, Pref::CloseToTray),
+        Key::MultipleWindows => back_off(prefs.multiple_windows, Pref::MultipleWindows),
+        Key::DeveloperMode => back_off(layout.developer_mode, Pref::DeveloperMode),
+        Key::HiddenChannels => back_off(prefs.show_hidden_channels, Pref::ShowHiddenChannels),
+        Key::SyncReads => back_on(prefs.sync_discord_reads, Pref::SyncReads),
+        Key::ShowIdle => back_on(prefs.show_idle, Pref::ShowIdle),
+        Key::HideBlocked => back_off(layout.hide_blocked, Pref::HideBlocked),
+        _ => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_setting_is_at_its_own_place_in_the_table() {
+        for (place, entry) in CATALOG.iter().enumerate() {
+            assert_eq!(entry.key as usize, place, "{:?}", entry.key);
+            assert!(!entry.label.is_empty(), "{:?}", entry.key);
+        }
+    }
+
+    /// Every key the core tags has a setting that carries its tag.
+    #[test]
+    fn every_tagged_setting_has_its_tag() {
+        for tag in &yapfast_core::new_tags::NEW {
+            assert!(
+                CATALOG.iter().any(|entry| entry.key.tag() == Some(tag.key)),
+                "{}",
+                tag.key
+            );
+        }
+    }
+
+    #[test]
+    fn a_search_finds_settings_by_their_words_card_and_page() {
+        let labels = |query: &str| -> Vec<&str> { found(query).map(|entry| entry.label).collect() };
+        assert_eq!(labels("room echo"), ["Take out your room's echo"]);
+        assert!(labels("ptt").contains(&"Push to talk keybind"));
+        assert!(labels("noise").contains(&"Noise suppression strength"));
+        // A card's title finds its settings, and so does a page's.
+        assert!(labels("soundboard").contains(&"Entrance sound"));
+        assert!(labels("accessibility").contains(&"Scroll speed"));
+        assert!(labels("  ").is_empty());
+        assert!(labels("no such setting").is_empty());
+    }
+
+    #[test]
+    fn a_hint_fits_on_a_line_or_two() {
+        for entry in CATALOG {
+            assert!(
+                entry.hint.len() <= 100,
+                "{:?}'s hint is {} long; put the rest behind its info button",
+                entry.key,
+                entry.hint.len()
+            );
+        }
+    }
+
+    #[test]
+    fn a_setting_at_its_default_has_nothing_to_put_back() {
+        let layout = Layout::default();
+        let state = AppState::default();
+        for entry in CATALOG {
+            assert!(
+                restore(entry.key, &layout, &state).is_empty(),
+                "{:?}",
+                entry.key
+            );
+        }
+    }
+}

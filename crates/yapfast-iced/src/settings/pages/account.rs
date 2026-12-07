@@ -14,7 +14,7 @@ use crate::{
     app::Message,
     controls::{Kind, action, field},
     ctx::{Cx, Request, Screen},
-    fonts::{BOLD, SEMIBOLD},
+    fonts::BOLD,
     form::{self},
     people::StatusInk,
     pictures::Icon,
@@ -192,127 +192,140 @@ impl<'a> Page<'a> {
         Some(crate::dialog::dialog(theme, body.into(), width, cancel))
     }
 
+    /// Two cards. Account: who's signed in, with Edit profile, the Discord
+    /// username and the custom status. This device: where the login is
+    /// kept, Reconnect while offline, and signing out.
     pub(in crate::settings) fn account_page(self) -> Element<'a, Message> {
-        let theme = self.cx.look.theme;
+        let look = self.cx.look;
+        let theme = look.theme;
         let state = self.cx.state;
         let account = self.cx.account;
         let linked = self.linked();
+        let ink = crate::theme::rgb(theme.text);
         let avatar = self.cx.face(
             crate::pictures::Face::new(account.avatar.as_deref(), &account.name, 64.0)
                 .decoration(state.account_decoration.as_deref(), false),
         );
-        let card = form::card(
-            theme,
-            row![
-                account.viewable_avatar(avatar),
-                column![
-                    text(account.name.as_str())
-                        .size(20)
-                        .font(BOLD)
-                        .color(theme.text)
-                        .wrapping(text::Wrapping::None),
-                    self.cx.status_line(
-                        &account.status,
-                        StatusInk::under_name(self.cx.look.theme, 1.0)
-                    )
-                ]
-                .spacing(2)
-                .width(Length::Fill)
+        let identity = row![
+            account.viewable_avatar(avatar),
+            column![
+                text(account.name.as_str())
+                    .size(20)
+                    .font(BOLD)
+                    .color(theme.text)
+                    .wrapping(text::Wrapping::None),
+                self.cx
+                    .status_line(&account.status, StatusInk::under_name(theme, 1.0))
             ]
-            .spacing(16)
-            .align_y(Alignment::Center),
-        );
-        let mut parts = vec![form::title(theme, "My account"), card];
-        if linked && !state.preview {
-            let current = state.account_username.as_deref().unwrap_or("Not set");
-            parts.push(form::card(
+            .spacing(2)
+            .width(Length::Fill)
+        ]
+        .push(linked.then(|| {
+            action(
                 theme,
-                row![
-                    column![
-                        form::heading(theme, "USERNAME"),
-                        text(current).size(16).font(SEMIBOLD).color(theme.text),
-                    ]
-                    .spacing(4)
-                    .width(Length::Fill),
-                    action(
-                        theme,
-                        "Edit",
-                        Kind::Plain,
-                        Some(account_message(AccountEvent::EditUsername)),
+                "Edit profile",
+                Kind::Plain,
+                Some(crate::app::settings(Event::EditProfile)),
+            )
+            .small()
+            .icon(look.icon(Icon::UserPen, 16, ink))
+        }))
+        .spacing(16)
+        .align_y(Alignment::Center);
+        let mut card = form::section("Account").push(form::padded(identity));
+        if linked && !state.preview {
+            card = card.push(
+                form::setting("Username")
+                    .hint(state.account_username.as_deref().unwrap_or("Not set"))
+                    .end(
+                        action(
+                            theme,
+                            "Edit",
+                            Kind::Plain,
+                            Some(account_message(AccountEvent::EditUsername)),
+                        )
+                        .small(),
                     )
-                    .small(),
-                ]
-                .spacing(12)
-                .align_y(Alignment::Center),
-            ));
-        }
-        if let Some(storage) = state.storage {
-            parts.push(form::note(theme, storage));
-        }
-        let mut buttons = vec![];
-        let ink = crate::theme::rgb(theme.text);
-        if !state.preview && !state.online {
-            buttons.push(
-                action(
-                    theme,
-                    "Reconnect",
-                    Kind::Plain,
-                    (!state.busy).then_some(account_message(AccountEvent::Reconnect)),
-                )
-                .icon(self.cx.look.icon(Icon::Refresh, 18, ink))
-                .into(),
+                    .view(look),
             );
         }
         if linked {
-            buttons.push(
-                action(
-                    theme,
-                    "Edit profile",
-                    Kind::Plain,
-                    Some(crate::app::settings(Event::EditProfile)),
-                )
-                .icon(self.cx.look.icon(Icon::UserPen, 18, ink))
-                .into(),
-            );
-            buttons.push(
-                action(
-                    theme,
-                    if state.custom_status.is_some() {
-                        "Change custom status"
-                    } else {
-                        "Set a custom status"
-                    },
-                    Kind::Plain,
-                    Some(account_message(AccountEvent::CustomStatus)),
-                )
-                .icon(self.cx.look.icon(Icon::SmilePlus, 18, ink))
-                .into(),
+            card = card.push(
+                form::setting("Custom status")
+                    .hint("The line and emoji under your name.")
+                    .end(
+                        action(
+                            theme,
+                            if state.custom_status.is_some() {
+                                "Change custom status"
+                            } else {
+                                "Set a custom status"
+                            },
+                            Kind::Plain,
+                            Some(account_message(AccountEvent::CustomStatus)),
+                        )
+                        .small()
+                        .icon(look.icon(Icon::SmilePlus, 16, ink)),
+                    )
+                    .view(look),
             );
         }
-        let sign_out = if state.preview {
-            action(
-                theme,
-                "Back to sign in",
-                Kind::Plain,
-                Some(account_message(AccountEvent::SignOut)),
+        let mut device = form::section("This device");
+        if let Some(storage) = state.storage {
+            device = device.push(
+                form::setting("Where your login is kept")
+                    .hint(storage)
+                    .view(look),
+            );
+        }
+        if !state.preview && !state.online {
+            device = device.push(
+                form::setting("Yapfast is offline")
+                    .hint("Reconnect asks Discord to try again now.")
+                    .end(
+                        action(
+                            theme,
+                            "Reconnect",
+                            Kind::Plain,
+                            (!state.busy).then_some(account_message(AccountEvent::Reconnect)),
+                        )
+                        .small()
+                        .icon(look.icon(Icon::Refresh, 16, ink)),
+                    )
+                    .view(look),
+            );
+        }
+        let leave = if state.preview {
+            form::setting("You're in the preview").end(
+                action(
+                    theme,
+                    "Back to sign in",
+                    Kind::Plain,
+                    Some(account_message(AccountEvent::SignOut)),
+                )
+                .small()
+                .icon(look.icon(Icon::LogOut, 16, ink)),
             )
-            .icon(self.cx.look.icon(Icon::LogOut, 18, ink))
         } else {
-            action(
-                theme,
-                "Sign out",
-                Kind::Danger,
-                (!state.busy && state.sending.is_none())
-                    .then_some(account_message(AccountEvent::SignOut)),
-            )
-            .icon(self.cx.look.icon(
-                Icon::LogOut,
-                18,
-                crate::theme::rgb(theme.on_danger),
-            ))
+            form::setting("Sign out of Yapfast")
+                .hint("Leave this account on this device.")
+                .end(
+                    action(
+                        theme,
+                        "Sign out",
+                        Kind::Danger,
+                        (!state.busy && state.sending.is_none())
+                            .then_some(account_message(AccountEvent::SignOut)),
+                    )
+                    .small()
+                    .icon(look.icon(
+                        Icon::LogOut,
+                        16,
+                        crate::theme::rgb(theme.on_danger),
+                    )),
+                )
         };
-        buttons.push(sign_out.into());
-        parts.push(form::buttons(buttons));
-        form::page(parts)
+        device = device.push(leave.view(look));
+        form::sections(card.view(look).into_iter().chain(device.view(look)))
     }
 }

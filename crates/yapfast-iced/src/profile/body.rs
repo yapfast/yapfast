@@ -65,10 +65,10 @@ impl Mode {
                 name: 20.0,
             },
             Mode::Side => Metrics {
-                banner: 140.0,
-                avatar: 96.0,
-                pad: 20.0,
-                name: 26.0,
+                banner: 152.0,
+                avatar: 120.0,
+                pad: 24.0,
+                name: 22.0,
             },
         }
     }
@@ -228,12 +228,15 @@ pub(super) fn profile_body<'a>(
         names = names.push(badge_rows(ctx, shown));
     }
     body = body.push(names);
+    if mode == Mode::Side && badges && !profile.badges.is_empty() {
+        body = body.push(badge_rows(ctx, shown));
+    }
     if mode.large()
         && let Some(actions) = profile_actions(ctx, shown, &inks)
     {
         body = body.push(actions);
     }
-    if badges && !profile.badges.is_empty() && !beside && !under {
+    if mode != Mode::Side && badges && !profile.badges.is_empty() && !beside && !under {
         body = body.push(badge_rows(ctx, shown));
     }
     // Discord's card shows the first activity on its own tile, with the
@@ -302,7 +305,13 @@ pub(super) fn profile_body<'a>(
     if (mode.large() || (mode == Mode::Card && ctx.layout.prefs.card_connections))
         && !profile.connections.is_empty()
     {
-        body = body.push(connections(ctx, shown, &inks));
+        body = body.push(
+            column![
+                title("Connections", inks.ink),
+                connection_rows(ctx, &profile.connections, &inks),
+            ]
+            .spacing(8),
+        );
     }
     if mode.large() && look.note_editable {
         body = body.push(note_editor(ctx, &inks));
@@ -337,9 +346,16 @@ pub(super) fn profile_body<'a>(
     if private {
         content = content.push(private_bar(ctx, &inks));
     }
-    let content = content
-        .push(profile_top(ctx, shown, mode, width, pointed, &inks))
-        .push(body);
+    let top = profile_top(ctx, shown, mode, width, pointed, &inks);
+    let body: Element<'a, Message> = if mode == Mode::Side {
+        crate::widgets::scroll_view(body.width(Length::Fill))
+            .height(Length::Fill)
+            .style(crate::style::scrollbar(theme))
+            .into()
+    } else {
+        body.into()
+    };
+    let content = content.push(top).push(body);
     match mode {
         Mode::Card => {
             // A theme's card art (Zine's paper) lies on the card's ground,
@@ -665,18 +681,7 @@ fn thought_bubble<'a>(
     };
     let room = width - at.x - 12.0;
     let room = if large { room.min(180.0) } else { room };
-    let status = &shown.look.thought;
-    // A status of emoji alone shows big, 32 px, in a bubble that fits
-    // it, as Discord's (`.statusEmoji_rmCN9_` with no text after it).
-    let size = if emoji_alone(status) { 29.0 } else { size };
-    let mut words = row![].spacing(4);
-    if let Some(emoji) = &status.emoji {
-        let side = (size + 3.0_f32).round();
-        if let Some(picture) = ctx.picture(emoji, side as u32, side as u32, false) {
-            words = words.push(Pic::square(picture, side));
-        }
-    }
-    words = words.push(text(status.words.as_str()).size(size).color(inks.ink));
+    let words = thought_words(ctx, &shown.look.thought, size, inks.ink);
     let whole = ctx.profiles.bubble;
     let mut bubble_box = container(words)
         .padding([inset.1, inset.0])
@@ -690,6 +695,35 @@ fn thought_bubble<'a>(
         .on_enter(Message::Profile(Event::Bubble(true)))
         .on_exit(Message::Profile(Event::Bubble(false)));
     thought(inks, dots, at, bubble_box.into())
+}
+
+pub(super) fn thought_words<'a>(
+    ctx: crate::ctx::Ctx<'a>,
+    status: &'a crate::looks::Status,
+    size: f32,
+    ink: Color,
+) -> iced::widget::Row<'a, Message> {
+    let alone = emoji_alone(status);
+    let side = if alone { 32 } else { size.round() as u32 + 3 };
+    let mut words = status.words.as_str();
+    let picture = if let Some(emoji) = &status.emoji {
+        ctx.picture(emoji, side, side, false)
+    } else {
+        let (first, rest) = words.split_once(' ').unwrap_or((words, ""));
+        emojis::get(first).and_then(|emoji| {
+            let picture = ctx.emoji_picture(emoji.as_str(), side)?;
+            words = rest.trim_start();
+            Some(picture)
+        })
+    };
+    let mut content = row![].spacing(4).align_y(Alignment::Center);
+    if let Some(picture) = picture {
+        content = content.push(Pic::square(picture, side as f32));
+    }
+    if !words.is_empty() {
+        content = content.push(text(words).size(if alone { 29.0 } else { size }).color(ink));
+    }
+    content
 }
 
 /// Whether a status is emoji alone: a custom emoji with no words, or a
@@ -1388,14 +1422,13 @@ fn role_chips<'a>(ctx: crate::ctx::Ctx<'a>, shown: &'a Shown, inks: &Inks) -> El
 
 /// Their accounts on other services: each one's name, verified, and
 /// where it opens.
-fn connections<'a>(
+pub(super) fn connection_rows<'a>(
     ctx: crate::ctx::Ctx<'a>,
-    shown: &'a Shown,
+    connections: &'a [chat::ProfileConnection],
     inks: &Inks,
 ) -> Element<'a, Message> {
-    let profile = shown.look.profile();
-    let mut list = column![title("Connections", inks.ink)].spacing(8);
-    for connection in &profile.connections {
+    let mut list = column![].spacing(8);
+    for connection in connections {
         let mut name = row![
             text(connection.name.as_str())
                 .size(14)
@@ -1419,7 +1452,8 @@ fn connections<'a>(
                     .color(inks.ink3),
             );
         }
-        let entry = row![ctx.look.glyph(Icon::Chain, 24, inks.ink2), words]
+        let icon = Icon::for_connection(&connection.kind);
+        let entry = row![ctx.look.glyph(icon, 24, inks.ink2), words]
             .spacing(8)
             .align_y(Alignment::Center);
         list = list.push(match &connection.url {
