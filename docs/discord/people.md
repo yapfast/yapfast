@@ -79,19 +79,22 @@ starts one. Yapfast opens it once its CHANNEL_CREATE lists it.
 
 "Friends", at the top of the DM list, opens the friends list in place of the
 conversation. It lists the account's friends from READY's relationships by
-name, each with their status dot and custom status or activity, under two tabs
-in the header: Online, for those online, idle or on do not disturb, and All. A
-search field filters it by name, and "Add Friend" in the header selects a tab
-of that name, a pill tinted with the accent, and shows the add-friend page in
-place of the list: a title, and the username with "Send Friend Request" at the
-right in one 58px box. A Pending tab goes to the requests screen. The other
-tabs close the page, as does going to a conversation, a server or the requests
-screen (the core drops `add_friend` when the screen changes); where the
-friends list isn't showing, Add Friend opens the dialog. A button at the
-header's end starts a new group DM, as the pen does. Under it a note, "Looking
-for accounts you've blocked or ignored?", links to the settings and can be
-closed. Each row has a message button and, beside it, a kebab that opens the
-friend's menu. Discord sends presence for friends in READY_SUPPLEMENTAL's
+name, each with their status dot and custom status or activity, under Online
+(for those online, idle or on do not disturb), All, Pending (which goes to the
+requests screen) and Blocked, which lists blocked accounts with Unblock and
+whose search also matches usernames. Discord's current client has no Blocked
+tab and lists them only in Settings; Yapfast keeps both on purpose. A search
+field filters the list by name, and "Add Friend" in the
+header selects a tab of that name, a pill tinted with the accent, and shows
+the add-friend page in place of the list: a title, and the username with "Send
+Friend Request" at the right in one 58px box. The other tabs close the page,
+as does going to a conversation, a server or the requests screen (the core
+drops `add_friend` when the screen changes); where the friends list isn't
+showing, Add Friend opens the dialog. A button at the header's end starts a
+new group DM, as the pen does. Under it a note, "Looking for accounts you've
+blocked or ignored?", opens the Discord settings page and can be closed. Each
+row has a message button and, beside it, a kebab that opens the friend's menu.
+Discord sends presence for friends in READY_SUPPLEMENTAL's
 `merged_presences` and in PRESENCE_UPDATE, so the list keeps up with them.
 Clicking a friend, or the message button on their row, opens the DM with them,
 or starts one as the pen does and opens it once Discord lists it. A friend in a
@@ -156,12 +159,15 @@ doesn't let a client send many requests quickly, and Yapfast only sends one when
 the person clicks. Requests Discord took for spam are listed too, marked
 "Maybe spam".
 
-Those this account blocked are listed at the end of Settings, Discord, as
-Discord's client lists them under Ignore & Block: "Blocked accounts" with
-the count, then each by avatar, name and, under a display name, username,
-five at first and five more with each "See N more". It comes from READY's
-relationships of type 2, kept current as above, and shows only while
-someone is blocked. Unblock on a row is the menu's `DELETE`.
+Those this account blocked or ignored are listed at the end of Settings,
+Discord, as Discord's client lists them under Ignore & Block: "Blocked
+accounts" and "Ignored accounts", each with the count, then each person by
+avatar, name and, under a display name, username, five at first and five more
+with each "See N more", N being how many the click adds. Blocked accounts come
+from READY's relationships of type 2 and ignored accounts from relationships
+with `user_ignored`, kept current as above; each section shows only while it
+isn't empty. Unblock and Unignore on a row send the same `DELETE` requests as
+the context menu.
 
 ## A DM's menu
 
@@ -1270,6 +1276,42 @@ obeys the Gateway limit of five presence updates per 20 seconds. At most four
 commands and 64 KiB of payload wait behind an in-flight lookup per client;
 exceeding that bound closes the connection.
 
+## Connected Apps
+
+Settings → Connected Apps lists what Discord's own settings list there, under
+Games & Apps. Opening it asks `GET /users/@me/connections` and `GET
+/oauth2/tokens` together (`Discord::connected_apps`,
+`connected_apps.rs`), and again whenever USER_CONNECTIONS_UPDATE says the
+links changed while it's open (the snapshot's `connections_changed`).
+
+**Connections.** "Add a new connection" shows the services Discord's client
+offers, in its order with those already linked last, each a tile of its
+initials on its brand colour that names it under the pointer. Like the
+client, it leaves out Battle.net, Riot Games and League of Legends, which
+now link through their apps, and Domain, which the client links in a dialog
+of its own. A click asks `GET /connections/{type}/authorize`
+and opens the sign-in page it answers in the browser, where Discord's site
+finishes the link; the page says so until the account shows up. Linking
+needs the browser signed in to Discord. Each linked account, contact sync
+left out, is a card with its name, a check if verified, and its service:
+"Display on profile" sets `visibility`, and "Display {service} as your
+status", for Spotify, Xbox, PlayStation and Crunchyroll as in the client,
+`show_activity`, each with
+`PATCH /users/@me/connections/{type}/{id}`. The switch moves as it's
+clicked, and if Discord refuses, the list loads again to show what it has.
+`visibility` goes as a boolean, as the client sends it. The ×
+asks "Unlink {service}" first, as the client does, then unlinks with
+`DELETE` on the same path. A link Discord no longer
+trusts (`revoked`) says to link it again.
+
+**Authorized Apps.** Each app, the latest authorized first, shows its icon,
+name and the day it was authorized, which Discord's client reads from the
+authorization's id. A search keeps those whose names hold it. The ⋯ opens
+it: its description, its terms and privacy links, and what it may do, in the
+words of Discord's authorization page (`oauth::scope_wants`), then
+Deauthorize, which asks to be sure as the client does, then sends
+`DELETE /oauth2/tokens/{id}`.
+
 ## Listening to Spotify
 
 Spotify's apps and libraries don't tell Discord what they play; Discord's
@@ -1393,7 +1435,8 @@ later with the ETag, so an unchanged list costs a 304; a failed download keeps
 the old list and tries again an hour later. Memory holds only a hash of each
 executable's file name. A process whose name has one has the file read again
 for that name's rules, once per scan for all such processes, and the rules are
-kept for the next scans.
+kept for the next scans. On Windows, lookups use a temporary disk copy so the
+shared cache can be replaced while game detection is running.
 
 Discord's list names many games only by their Windows executable. Steam's
 `libraryfolders.vdf` and `appmanifest_*.acf` fill in: a process under a

@@ -85,6 +85,8 @@ pub enum Message {
     /// The delete confirmation's answers, and the masked link question's
     /// (`dialogs.rs`).
     Dialog(crate::dialogs::Event),
+    /// Discord Server Discovery screen (`discover.rs`).
+    Discover(crate::discover::Event),
     /// A key nothing in the window took; as the window hands it on, with
     /// where it is on the keyboard, which tells push to talk's key.
     Key(keyboard::Key, keyboard::Modifiers),

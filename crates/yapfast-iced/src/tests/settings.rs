@@ -2067,17 +2067,37 @@ fn accessibility_keeps_the_text_size_and_the_animations() {
         "REDUCED MOTION",
         "Enable Reduced Motion",
         "Sync with computer setting",
-        "PLAY GIFS, EMOJI AND STICKERS",
+        "ANIMATIONS",
     ] {
         assert!(shows(&app, words), "{words}");
     }
     open(&mut app, Section::Messages);
-    assert!(!shows(&app, "PLAY GIFS, EMOJI AND STICKERS"), "moved");
+    assert!(!shows(&app, "ANIMATIONS"), "moved");
     open(&mut app, Section::Accessibility);
+    interact(&mut app, |ui| {
+        ui.click("Never").expect("the animation dropdown");
+    });
     interact(&mut app, |ui| {
         ui.click("Always").expect("the animations");
     });
     assert_eq!(app.layout.prefs.animate, crate::layout::Animate::Always);
+    interact(&mut app, |ui| {
+        ui.click("Always").expect("the animation dropdown");
+    });
+    interact(&mut app, |ui| {
+        ui.click("On hover").expect("hover playback");
+    });
+    assert_eq!(app.layout.animate(), crate::layout::Animate::Hover);
+    assert_eq!(stored(&folder)["animate"], "hover");
+    let _ = app.update(crate::settings::pref_message(
+        crate::settings::Pref::AnimateKind(crate::layout::AnimationKind::Sticker, false),
+    ));
+    let prefs = &app.layout.prefs;
+    assert!(!crate::layout::AnimationKind::Sticker.enabled(prefs));
+    assert!(crate::layout::AnimationKind::Gif.enabled(prefs));
+    assert!(crate::layout::AnimationKind::Emoji.enabled(prefs));
+    assert!(crate::layout::AnimationKind::Other.enabled(prefs));
+    assert_eq!(stored(&folder)["animate_stickers"], false);
     // A size between two marks goes to the nearest, and is kept as the
     // slider's let go.
     let _ = app.update(crate::settings::pref_message(
@@ -2100,12 +2120,16 @@ fn accessibility_keeps_scroll_speed() {
     let (mut app, folder) = preview();
     assert_eq!(app.layout.prefs.scroll_speed(), 100);
     open(&mut app, Section::Accessibility);
-    interact(&mut app, |ui| {
-        ui.click("300%").expect("the scroll speed preset");
-    });
-    assert_eq!(app.layout.prefs.scroll_speed(), 300);
-    assert_eq!(stored(&folder)["scroll_speed"], 300);
-    assert_eq!(start(&folder, true).layout.prefs.scroll_speed(), 300);
+    for (label, speed) in [("25%", 25), ("250%", 250), ("300%", 300)] {
+        interact(&mut app, |ui| {
+            let mark = super::last(ui, label);
+            ui.point_at(iced::Point::new(mark.x, mark.y - 24.0));
+            let _ = ui.simulate(iced_test::simulator::click());
+        });
+        assert_eq!(app.layout.prefs.scroll_speed(), speed);
+        assert_eq!(stored(&folder)["scroll_speed"], speed);
+        assert_eq!(start(&folder, true).layout.prefs.scroll_speed(), speed);
+    }
 }
 
 /// Enable Reduced Motion stills GIFs, emoji and stickers as Discord's
@@ -2131,6 +2155,9 @@ fn reduced_motion_stills_animations_and_can_follow_the_desktop() {
     ));
     assert_eq!(stored(&folder)["reduce_motion"], true);
     // Chosen again, they play with reduced motion on.
+    interact(&mut app, |ui| {
+        ui.click("Never").expect("the animation dropdown");
+    });
     interact(&mut app, |ui| {
         ui.click("Always").expect("the animations");
     });
@@ -2634,4 +2661,78 @@ fn my_account_opens_the_username_dialog_and_closes_it_after_save() {
     ));
     assert!(!shows(&app, "Change your username"));
     assert!(app.win.settings.is_open(), "Settings stays open");
+}
+
+/// Connected Apps lists the linked accounts with their switches, the
+/// services to link and the authorized apps, which open to show what they
+/// may do; a switch moves as it's clicked.
+#[test]
+fn connected_apps_lists_accounts_and_apps() {
+    use yapfast_core::chat::{AuthorizedApp, LinkedAccount};
+
+    let (mut app, _folder) = preview();
+    open(&mut app, Section::ConnectedApps);
+    assert!(
+        app.client.state().connected_apps.opened,
+        "opening loads them"
+    );
+    change(&mut app, |state| {
+        let page = &mut state.connected_apps;
+        page.loading = false;
+        page.accounts = vec![LinkedAccount {
+            id: "sp1".into(),
+            kind: "spotify".into(),
+            name: "Matttt".into(),
+            verified: true,
+            has_activity: true,
+            ..Default::default()
+        }];
+        page.apps = vec![AuthorizedApp {
+            id: "tok1".into(),
+            name: "Bloxlink".into(),
+            description: "Roblox verification.".into(),
+            permissions: vec!["Access your username, avatar, and banner".into()],
+            ..Default::default()
+        }];
+    });
+    for words in [
+        "Connections",
+        "Add a new connection",
+        "1 connection",
+        "Matttt",
+        "Display on profile",
+        "Display Spotify as your status",
+        "Authorized Apps",
+        "Bloxlink",
+    ] {
+        assert!(shows(&app, words), "{words}");
+    }
+    assert!(!shows(&app, "Deauthorize"), "closed until opened");
+
+    interact(&mut app, |ui| {
+        ui.click("Display on profile").expect("the profile switch");
+    });
+    let page = &app.client.state().connected_apps;
+    assert!(page.accounts[0].on_profile);
+    assert!(page.busy.contains("spotify/sp1"));
+
+    let _ = app.update(crate::app::settings(Event::Apps(
+        crate::settings::AppsEvent::Expand("tok1".into()),
+    )));
+    assert!(shows(&app, "Deauthorize"));
+    assert!(shows(&app, "Access your username, avatar, and banner"));
+    // Deauthorize asks to be sure first, as Discord's client does.
+    let _ = app.update(crate::app::settings(Event::Apps(
+        crate::settings::AppsEvent::Confirm(Some("tok1".into())),
+    )));
+    assert!(shows(&app, "Deauthorize Application"));
+    assert!(!app.client.state().connected_apps.busy.contains("tok1"));
+    let _ = app.update(crate::app::settings(Event::Apps(
+        crate::settings::AppsEvent::Confirm(None),
+    )));
+    assert!(!shows(&app, "Deauthorize Application"));
+    let _ = app.update(crate::app::settings(Event::Apps(
+        crate::settings::AppsEvent::Search("nothing".into()),
+    )));
+    assert!(shows(&app, "No apps match your search."));
 }

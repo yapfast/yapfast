@@ -4,8 +4,8 @@ Settings (`settings/`) is a card over the window dimmed by 70%, 72 px in
 from its
 edges and at most 1400 px wide, centred; on its left, on the chat's ground, the account with Edit Profile,
 a search that keeps the sections whose names hold it, the sections under
-Account, Experience and App Settings (Discord and Game Activity only
-outside the preview), and which build this is, which a click copies; on
+Account, Experience and App Settings (Discord, Game Activity and
+Connected Apps only outside the preview), and which build this is, which a click copies; on
 the right the section's title and the close button over its page, a
 column at most 696 px wide that starts at its top for each section. The
 account card's gear opens it on the section it last showed (My Account at
@@ -108,9 +108,10 @@ recording. Each change is kept at once in
   go. 15 px is the default, as Messages' Default was, where Discord's is
   16; a layout from before keeps its Small (14), Default or Large (18)
   from `text_size`. Then Scroll Speed, which Discord's client hasn't: how
-  far the mouse wheel or touchpad moves lists and message fields, 50% to
-  300% (`flick::set_scroll_speed`), 100% by default and kept as
-  `scroll_speed`. Then Reduced Motion: Enable Reduced Motion, the
+  far the mouse wheel or touchpad moves lists and message fields. Its slider
+  stops at 25%, 50%, 100%, 150%, 200%, 250%, and 300%
+  (`flick::set_scroll_speed`), defaults to 100%, and is kept as `scroll_speed`.
+  Then Reduced Motion: Enable Reduced Motion, the
   `reduce_motion` the Themes page's switch keeps too, which skips the
   brief crossfade when applying a different theme and stills installed
   themes' animations, effects, hover motion and transitions
@@ -123,10 +124,13 @@ recording. Each change is kept at once in
   `enable-animations`, or KDE's animation speed at 0, on Linux, "Show
   animations in Windows" there), read as the window opens and each time
   it takes the focus; turning it off keeps what the desktop said, and
-  choosing reduced motion stops it. Last, when GIFs, emoji and stickers
-  play: while Yapfast is focused, always or never (`animate`). Discord's
-  Visual Density, Color & Contrast, Always underline links, its separate
-  GIF, emoji and sticker switches and Minimum notification duration aren't
+  choosing reduced motion stops it. The Animations dropdown sets playback
+  to while Yapfast is focused, always, never, or while the pointer is over
+  the image in a focused window (`animate`). On hover shows a still frame outside the image.
+  GIFs, stickers, emoji and other images (such as avatars and profile banners)
+  have independent switches, all enabled by default. Timed profile effects
+  use the whole profile card as their hover area. Discord's Visual Density, Color &
+  Contrast, Always underline links and Minimum notification duration aren't
   there; its Display Name Styles is Appearance's Show name styles.
 - Notifications, Sounds and Advanced. Sounds has the sound set (which
   plays a sound when chosen), Event volume, each sound's own volume with
@@ -210,17 +214,30 @@ recording. Each change is kept at once in
   then Unlink in a build with Matrix, hidden channels, reads marked on
   Discord, idle while away, blocked people's messages hidden, and those
   blocked, five more at a time, each with Unblock. Whether someone is
-  using Yapfast (`away.rs`): a key, a click or the
-  wheel counts; once nobody has for 15 s, Discord hears since when, with
+  using the computer (`away.rs`): a key, a click or the
+  wheel in the window counts, and so does any input anywhere on the
+  computer, as Discord's client reads it from the system (`system_idle`,
+  `src/idle.rs`: Windows' last input time; on Wayland the compositor's
+  idle notification, else GNOME's idle monitor; on X11 the screensaver
+  extension); once nobody has for 15 s, Discord hears since when, with
   idle while away, and goes AFK and idle on its own clock, and moving
-  pictures hold still until someone is back. Input while someone is using
-  it costs no message, only a time noted; one timer checks it.
+  pictures hold still until someone is back. A build that can't ask the
+  system counts the window's input alone. Input in the window while someone
+  is using it costs no message, only a time noted; one timer checks it
+  against the system's, and while nobody is using it the system's is read
+  every 10 s, as Discord's client reads it, to see who is back.
 - Game Activity: sharing the game played (Discord keeps it), the games
   named by hand, added, edited and removed, and the programs never shown as
   a game, added, removed and switched off to allow one again
   (`blocked_games`), which detection takes at once,
   and a menu of the games detected now to choose one from
   (`Request::DetectedGamesMenu`, `MenuAct::BlockGame`).
+- Connected Apps: the accounts linked to the Discord account, linking more
+  and unlinking them, their switches, and the apps it authorized, opened to
+  show what they may do and deauthorized; see
+  [Connected Apps](../discord/people.md#connected-apps). The page keeps its
+  search and the app opened (`AppsView`); the lists are the core's
+  (`AppState::connected_apps`).
 - About: the build with Copy version, the update switches, the releases
   (Updates in [the window](window.md#the-window-and-the-desktop)), and
   the links.

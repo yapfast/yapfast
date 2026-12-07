@@ -280,6 +280,14 @@
 // /guilds/{id}/member-verification returns the rules form and PUT
 // /guilds/{id}/requests/@me records the submission and clears `pending` via
 // GUILD_MEMBER_UPDATE; GET /_control/member-verifications lists them.
+// Settings' Connected Apps: GET /users/@me/connections lists Alice's linked
+// GitHub and Steam accounts, PATCH /users/@me/connections/{type}/{id}
+// changes `visibility` or `show_activity` and DELETE unlinks one, each
+// dispatching USER_CONNECTIONS_UPDATE; GET /connections/{type}/authorize
+// answers where to sign in. GET /oauth2/tokens lists the apps she authorized
+// and DELETE /oauth2/tokens/{id} takes one back. GET
+// /_control/connection-changes lists each change, oldest first: its method,
+// the path and the body.
 // Authorizing Alien App from its link previews and authorizes the same
 // way: GET /oauth2/authorize shows it, POST /oauth2/authorize makes it and
 // answers the `location` to go to next, and GET
@@ -2133,6 +2141,19 @@ const polls: unknown[] = [];
 const reactorRemovals: string[] = [];
 /** Each search of a channel's threads, as GET /_control/thread-searches lists them. */
 const threadSearches: string[] = [];
+/** Alice's linked accounts, as Settings' Connected Apps lists them: no
+ * Spotify, which would set Yapfast following its player. */
+const connections: any[] = [
+  { id: "alice-gh", type: "github", name: "alice", verified: true, visibility: 0, show_activity: false, friend_sync: false, revoked: false, two_way_link: false, metadata_visibility: 0, integrations: [] },
+  { id: "76561198000000001", type: "steam", name: "alice_plays", verified: true, visibility: 1, show_activity: true, friend_sync: false, revoked: false, two_way_link: false, metadata_visibility: 0, integrations: [] },
+];
+/** The apps Alice authorized: Bloxlink, on 22 November 2026. */
+const oauthTokens: any[] = [
+  { id: String((1795305600000n - 1420070400000n) << 22n), scopes: ["identify", "guilds"], application: { id: "1400000000000000300", name: "Bloxlink", description: "Roblox verification.", icon: null, privacy_policy_url: "https://blox.link/privacy", flags: 0 } },
+];
+/** Changes to Alice's connections and authorized apps, as GET /_control/connection-changes lists them. */
+const connectionChanges: unknown[] = [];
+
 /** Onboarding responses submitted by Alice, as GET /_control/onboarding-responses lists them. */
 const onboardingResponses: unknown[] = [];
 /** Membership verification forms submitted by Alice, as GET /_control/member-verifications lists them. */
@@ -4329,6 +4350,7 @@ const h265Recording = annexB(readFileSync(new URL("stream-h265.h265", fixtures))
 /** And in AV1, for viewers that decode that. */
 const av1Recording = obus(readFileSync(new URL("stream-av1.obu", fixtures)));
 let streamCodec: "vp8" | "h264" | "h265" | "av1" = "vp8";
+let dropStreamCodecUpdate = false;
 
 /** A viewer of Bob's stream and what it was sent. */
 type Watcher = {
@@ -5210,7 +5232,7 @@ function voiceMessage(ws: Socket, text: string) {
       const record = ws.data.stream && ws.data.ssrc ? received.get(ws.data.ssrc + 1) : undefined;
       if (record) {
         record.offers = videoOffers(d.codecs);
-        chooseStreamCodec(record);
+        if (!dropStreamCodecUpdate) chooseStreamCodec(record);
       }
       break;
     }
@@ -8313,6 +8335,35 @@ async function api(req: Request, path: string, origin: string): Promise<Response
     return empty();
   }
 
+  // Settings' Connected Apps.
+  if (method === "GET" && path === "/users/@me/connections") return json(connections);
+  if ((m = path.match(/^\/users\/@me\/connections\/([a-z-]+)\/([^/]+)$/)) && (method === "PATCH" || method === "DELETE")) {
+    const at = connections.findIndex((linked) => linked.type === m![1] && linked.id === decodeURIComponent(m![2]));
+    if (at < 0) return notFound("Unknown Connection", 10017);
+    const body: any = method === "PATCH" ? await req.json().catch(() => ({})) : null;
+    connectionChanges.push({ method, path, body });
+    if (method === "DELETE") {
+      connections.splice(at, 1);
+    } else {
+      // Discord's client sends a boolean; the list answers a number.
+      if (typeof body.visibility === "boolean") connections[at].visibility = body.visibility ? 1 : 0;
+      if (typeof body.show_activity === "boolean") connections[at].show_activity = body.show_activity;
+    }
+    dispatch("USER_CONNECTIONS_UPDATE", {});
+    return method === "DELETE" ? empty() : json(connections[at]);
+  }
+  if (method === "GET" && (m = path.match(/^\/connections\/([a-z-]+)\/authorize$/))) {
+    return json({ url: `https://auth.example/${m[1]}?state=fake-state` });
+  }
+  if (method === "GET" && path === "/oauth2/tokens") return json(oauthTokens);
+  if (method === "DELETE" && (m = path.match(/^\/oauth2\/tokens\/(\d+)$/))) {
+    const at = oauthTokens.findIndex((token) => token.id === m![1]);
+    if (at < 0) return notFound("Unknown Token", 10012);
+    connectionChanges.push({ method, path, body: null });
+    oauthTokens.splice(at, 1);
+    return empty();
+  }
+
   // Authorizing Alien App from its link: the preview its dialog shows,
   // and making it, in the server picked.
   if (path === "/oauth2/authorize" && (method === "GET" || method === "POST")) {
@@ -8844,7 +8895,8 @@ const GENERIC_CONTROLS = new Set([
   "media-requests", "history", "forwards", "gif-selects", "nitro", "profile", "profile-reset", "server-profile", "health", "presence", "logouts",
   "voice-identifies", "voice-primes", "voice-changes", "call-audio", "call-video", "voice-link", "voice-drop", "voice-move", "voice-kick",
   "stream-move", "sessions", "other-session", "cookies", "list-requests", "audit-log", "slow", "gateway-reconnect", "qr-scan",
-  "qr-confirm", "qr-captcha", "qr-cancel", "qr-expire", "voice-audio", "video", "stream-codec", "reactor-pages",
+  "qr-confirm", "qr-captcha", "qr-cancel", "qr-expire", "voice-audio", "video", "stream-codec",
+  "drop-stream-codec-update", "reactor-pages",
   "reactor-removals", "thread-searches", "thread-creates", "thread-members", "typed", "acks", "invites",
   "invite-joins", "invite-captcha", "invite-form", "event-interest", "gift-redeems", "oauth-authorizations", "mfa", "soundboard-sends", "custom-call-sounds",
 ]);
@@ -9874,6 +9926,10 @@ const server = Bun.serve<SocketData>({
         previews,
       });
     }
+    if (req.method === "POST" && path === "/_control/drop-stream-codec-update") {
+      dropStreamCodecUpdate = true;
+      return new Response("stream codec updates will go unanswered\n");
+    }
     if (req.method === "POST" && path === "/_control/stream-codec") {
       const codec = (await req.text()).trim();
       if (codec !== "vp8" && codec !== "h264" && codec !== "h265" && codec !== "av1") return new Response("vp8, h264, h265 or av1\n", { status: 400 });
@@ -10036,6 +10092,9 @@ const server = Bun.serve<SocketData>({
     }
     if (req.method === "GET" && path === "/_control/thread-searches") {
       return Response.json(threadSearches);
+    }
+    if (req.method === "GET" && path === "/_control/connection-changes") {
+      return Response.json(connectionChanges);
     }
     if (req.method === "GET" && path === "/_control/onboarding-responses") {
       return Response.json(onboardingResponses);

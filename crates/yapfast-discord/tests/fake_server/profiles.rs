@@ -653,3 +653,56 @@ async fn changes_the_username_with_the_password() {
     assert_eq!(changed, "alice_2");
     snapshot_where(discord, username("alice_2")).await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "starts testing/fake_discord.ts with bun; run scripts/test-fake-discord"]
+async fn lists_and_changes_connected_apps() {
+    let Fixture {
+        _fake,
+        discord,
+        server,
+        ..
+    } = Fixture::start("connected_apps").await;
+    let (accounts, apps) = discord.connected_apps().await.unwrap();
+    let kinds: Vec<&str> = accounts
+        .iter()
+        .map(|account| account.kind.as_str())
+        .collect();
+    assert_eq!(kinds, ["github", "steam"]);
+    assert!(!accounts[0].on_profile && accounts[1].on_profile && accounts[1].show_activity);
+    assert_eq!(apps.len(), 1);
+    assert_eq!(apps[0].name, "Bloxlink");
+    assert_eq!(apps[0].authorized_ms, 1_795_305_600_000);
+    assert_eq!(apps[0].permissions.len(), 2);
+
+    let before = discord.snapshots().borrow().connections_changed;
+    let github = discord
+        .set_connection("github", "alice-gh", Some(true), None)
+        .await
+        .unwrap();
+    assert!(github.on_profile);
+    // Discord says the links changed, which the snapshot counts.
+    snapshot_where(&discord, |snapshot| snapshot.connections_changed > before).await;
+    discord
+        .remove_connection("steam", "76561198000000001")
+        .await
+        .unwrap();
+    let url = discord.authorize_connection("twitch").await.unwrap();
+    assert_eq!(url, "https://auth.example/twitch?state=fake-state");
+    discord.deauthorize(&apps[0].id).await.unwrap();
+
+    let (accounts, apps) = discord.connected_apps().await.unwrap();
+    assert_eq!(accounts.len(), 1);
+    assert!(accounts[0].on_profile);
+    assert!(apps.is_empty());
+    let changes: serde_json::Value =
+        serde_json::from_str(&control(server, "GET", "/_control/connection-changes", "")).unwrap();
+    assert_eq!(changes[0]["method"], "PATCH");
+    assert_eq!(changes[0]["body"], serde_json::json!({"visibility": true}));
+    assert_eq!(changes[1]["method"], "DELETE");
+    assert_eq!(
+        changes[1]["path"],
+        "/users/@me/connections/steam/76561198000000001"
+    );
+    assert_eq!(changes[2]["method"], "DELETE");
+}
