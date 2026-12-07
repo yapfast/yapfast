@@ -214,6 +214,7 @@ pub fn conversation(app: &App) -> Element<'_, Message> {
             yapfast_core::application::DmScreen::Requests => {
                 crate::friends::requests::requests_screen(app.ctx())
             }
+            yapfast_core::application::DmScreen::Discover => crate::discover::view(app.ctx()),
         };
         return column![
             crate::friends::friends_header(app.ctx(), screen),

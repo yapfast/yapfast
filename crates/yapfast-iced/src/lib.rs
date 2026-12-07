@@ -56,6 +56,7 @@ mod slot;
 mod system_clock;
 use yapfast_iced_kit::dialog;
 mod dialogs;
+mod discover;
 mod edit;
 // build.rs packs Twemoji with it; here its test runs.
 #[cfg(test)]

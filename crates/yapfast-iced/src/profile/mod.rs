@@ -943,7 +943,7 @@ pub fn profile_pictures(ctx: crate::ctx::Ctx<'_>) -> Vec<String> {
         if pointed || shown.look.view.large {
             urls.extend(decoration.map(looks::animated_url));
             // A Nitro avatar's GIF, only while it would play.
-            if ctx.plays {
+            if ctx.plays_kind(crate::layout::AnimationKind::Other) {
                 urls.extend(profile.avatar.as_deref().and_then(looks::moving_avatar));
             }
         }

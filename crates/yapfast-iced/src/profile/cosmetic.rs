@@ -355,7 +355,8 @@ fn effect_view<'a>(
     let effect = worn_effect(ctx.state, shown).filter(|effect| !effect.layers.is_empty())?;
     let pictures = &ctx.state.pictures;
     let time = since.map(|since| since.elapsed().as_millis() as u64);
-    let playing = ctx.plays && time.is_some_and(|time| !finished(effect, time));
+    let playing = ctx.plays_kind(crate::layout::AnimationKind::Other)
+        && time.is_some_and(|time| !finished(effect, time));
     let tall = |url: &str| {
         let picture = pictures.get(url)?;
         (picture.width > 0).then(|| (width * picture.height as f32 / picture.width as f32).round())
@@ -377,7 +378,8 @@ fn effect_view<'a>(
             );
             let size = Size::new(width, (at.y + height).max(1.0));
             if let Some(moving) = ctx.moving(&layer.src, size, at, false) {
-                layers = layers.push(moving.opacity(opacity));
+                // The profile's hover clock controls all layers together.
+                layers = layers.push(moving.on_hover(false).opacity(opacity));
             } else if let Some(still) = ctx.picture(&layer.src, width as u32, height as u32, false)
             {
                 layers = layers.push(Pic::new(still, size).at(at).opacity(opacity));

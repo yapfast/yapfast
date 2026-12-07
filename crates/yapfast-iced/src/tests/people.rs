@@ -142,8 +142,114 @@ fn the_friends_list_shows_those_around_or_all_and_its_search_narrows_it() {
     assert!(shows(&app, "No friend's name matches that."));
     // Back to those around, the search cleared.
     let _ = app.update(Message::Friends(friends::Event::Filter(String::new())));
-    let _ = app.update(Message::Friends(friends::Event::All(false)));
+    let _ = app.update(Message::Friends(friends::Event::Tab(friends::Tab::Online)));
     assert!(shows(&app, "Online \u{2014} 2"));
+}
+
+#[test]
+fn friends_blocked_tab_lists_filters_and_unblocks_accounts() {
+    use yapfast_core::chat::{Blocked, Command, DiscordCommand, RelationshipChange};
+
+    let (mut app, _folder) = preview();
+    change(&mut app, |state| {
+        state.preview = false;
+        state.account = Some("1".into());
+        state.discord_user = Some("1".into());
+        state.friends.clear();
+        state.discord_blocked = vec![
+            Blocked {
+                id: "20".into(),
+                name: "Mallory".into(),
+                username: Some("mallory_m".into()),
+                avatar: None,
+            },
+            Blocked {
+                id: "21".into(),
+                name: "Trent".into(),
+                username: None,
+                avatar: None,
+            },
+        ];
+    });
+    dm_screen(&mut app, DmScreen::Friends);
+    interact(&mut app, |ui| {
+        ui.click("Blocked").expect("the Blocked tab");
+    });
+    assert!(shows(&app, "Blocked \u{2014} 2"));
+    assert!(shows(&app, "Mallory") && shows(&app, "mallory_m"));
+    assert!(shows(&app, "Trent"));
+
+    let _ = app.update(Message::Friends(friends::Event::Filter("mallory_m".into())));
+    assert!(shows(&app, "Blocked \u{2014} 1"));
+    assert!(shows(&app, "Mallory") && !shows(&app, "Trent"));
+
+    app.client.sent.clear();
+    interact(&mut app, |ui| {
+        ui.click("Unblock").expect("Unblock button");
+    });
+    assert!(app.client.sent.iter().any(|command| matches!(
+        command,
+        Command::Discord(DiscordCommand::Relationship {
+            user,
+            change: RelationshipChange::Unblock,
+            ..
+        }) if user == "20"
+    )));
+
+    let _ = app.update(Message::Friends(friends::Event::Filter("nobody".into())));
+    assert!(shows(&app, "No blocked account matches that."));
+}
+
+#[test]
+fn settings_discord_lists_ignored_accounts_and_stops_ignoring() {
+    use yapfast_core::chat::{Blocked, Command, DiscordCommand, RelationshipChange};
+
+    let (mut app, _folder) = preview();
+    change(&mut app, |state| {
+        state.preview = false;
+        state.account = Some("1".into());
+        state.discord_linked = true;
+        state.discord_user = Some("1".into());
+        state.discord_ignored_list = (1..=12)
+            .map(|i| Blocked {
+                id: i.to_string(),
+                name: format!("Ignored {i:02}"),
+                username: Some(format!("ign_{i}")),
+                avatar: None,
+            })
+            .collect();
+    });
+    app.shell.frame.height = 2400.0;
+    crate::window_bar::fit_window(&mut app);
+    let _ = app.update(crate::app::settings(crate::settings::Event::Open(
+        crate::settings::Section::Discord,
+    )));
+    assert!(shows(&app, "Ignored accounts"));
+    assert!(shows(&app, "12 accounts"));
+    assert!(shows(&app, "Ignored 05"));
+    assert!(!shows(&app, "Ignored 06"));
+    // As Discord's client counts it: the next five, then the two left.
+    assert!(shows(&app, "See 5 more"));
+
+    interact(&mut app, |ui| {
+        ui.click("See 5 more").expect("See 5 more");
+    });
+    assert!(shows(&app, "Ignored 10"));
+    assert!(!shows(&app, "Ignored 11"));
+    assert!(shows(&app, "See 2 more"));
+
+    app.client.sent.clear();
+    interact(&mut app, |ui| {
+        ui.click("Unignore").expect("Unignore");
+    });
+    assert!(app.client.sent.iter().any(|command| matches!(
+        command,
+        Command::Discord(DiscordCommand::Relationship {
+            user,
+            change: RelationshipChange::Unignore,
+            ..
+        }) if user == "1"
+    )));
 }
 
 #[test]
@@ -1134,6 +1240,64 @@ fn riley_in_party(app: &mut App) {
     let size = iced::Size::new(1500.0, app.shell.frame.height);
     let _ = app.update(Message::Shell(crate::shell::Event::Resized(size)));
     dm_screen(app, DmScreen::Friends);
+}
+
+/// The colour Active Now draws low in its empty column, under its one card.
+fn active_now_ground(app: &App) -> [u8; 3] {
+    let size = iced::Size::new(420.0, 600.0);
+    let mut ui = Simulator::with_size(
+        iced::Settings::default(),
+        size,
+        crate::active_now::view(app.ctx()),
+    );
+    let (width, _, pixels) = super::drawn(&mut ui);
+    // Drawn at twice the size: well clear of the card and the edge line.
+    let at = ((1000 * width + 400) * 4) as usize;
+    [pixels[at], pixels[at + 1], pixels[at + 2]]
+}
+
+fn rgb_bytes(colour: iced::Color) -> [u8; 3] {
+    let byte = |part: f32| (part * 255.0).round() as u8;
+    [byte(colour.r), byte(colour.g), byte(colour.b)]
+}
+
+/// Active Now lies on the chat's ground, as the member list does, not on
+/// the account panel's darker one.
+#[test]
+fn active_now_lies_on_the_chat_ground_like_the_member_list() {
+    let (mut app, _folder) = preview();
+    assert!(app.choose_theme("yap"));
+    riley_in_party(&mut app);
+    assert_ne!(app.theme.chat, app.theme.panel);
+    assert_eq!(active_now_ground(&app), rgb_bytes(app.theme.chat));
+    // Bonfire keeps Discord's measured shade.
+    assert!(app.choose_theme("bonfire"));
+    assert_eq!(
+        active_now_ground(&app),
+        rgb_bytes(crate::style::hex(0x1a1a1e))
+    );
+}
+
+/// A theme's art for the members surface shows in Active Now, as it does
+/// in the member list, rather than a solid ground hiding it.
+#[test]
+fn a_themes_members_art_shows_in_active_now() {
+    let mut png = Vec::new();
+    image::RgbaImage::from_pixel(8, 8, image::Rgba([16, 56, 24, 255]))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .expect("a picture");
+    let (mut app, _folder) = super::themed(
+        serde_json::json!({
+            "art": { "surfaces": { "members": { "image": "moss.png", "fit": "cover" } } }
+        }),
+        &[("moss.png", &png)],
+    );
+    riley_in_party(&mut app);
+    assert!(app.themes.decorates(
+        &app.theme.id,
+        yapfast_core::themes::package::art::ArtSurface::Members
+    ));
+    assert_eq!(active_now_ground(&app), [16, 56, 24]);
 }
 
 #[test]

@@ -122,13 +122,9 @@ pub struct Look {
     /// Discord's one bar in place of the composer, where this account may
     /// not write.
     pub locked: bool,
-    /// The line on the strip over it: why it can't send, or nothing; with
-    /// Matrix, whether the room is end-to-end encrypted, under a lock if
-    /// it is.
+    /// The line on the strip over it: why it can't send, or nothing; in
+    /// an end-to-end encrypted Matrix room, under a lock.
     pub hint: String,
-    /// The hint only informs, as the line on encryption does: someone
-    /// typing takes its place.
-    pub note: bool,
     pub encrypted: bool,
     /// A message request's title, answered in place of the composer.
     pub request: Option<String>,
@@ -789,43 +785,25 @@ pub fn composer_look(ctx: crate::ctx::Ctx<'_>) -> Look {
         && !state.preview
         && discord
         && room.is_some_and(|room| !room.request && (room.read_only || room.locked));
-    // Without Matrix everything is Discord, so the lines on encryption
-    // say nothing new; what stops sending still shows.
-    let discord_only = !cfg!(feature = "matrix");
-    // Each with whether it only informs, as the lines on encryption do,
-    // rather than saying why this account can't send.
-    let (hint, note) = if room.is_none() {
-        ("Choose a DM or server channel to write a message.", false)
-    } else if state.preview {
-        ("", false)
-    } else if request.is_some() {
-        if discord_only {
-            ("", false)
-        } else {
-            ("Discord · not end-to-end encrypted.", true)
-        }
+    // Why this account can't send, or nothing. The Matrix device's
+    // verification and a room's encryption say nothing of a Discord
+    // channel.
+    let hint = if room.is_none() {
+        "Choose a DM or server channel to write a message."
+    } else if state.preview || request.is_some() || locked {
+        ""
     } else if let Some(timed_out) = &timed_out {
-        (timed_out.as_str(), false)
-    } else if locked {
-        ("", false)
+        timed_out.as_str()
     } else if discord && !state.discord_online {
-        ("Discord is disconnected. Yapfast is reconnecting.", false)
-    } else if discord_only {
-        ("", false)
+        "Discord is disconnected. Yapfast is reconnecting."
     } else if discord {
-        (
-            "Discord · not end-to-end encrypted. Enter to send, Shift+Enter for a new line.",
-            true,
-        )
+        ""
     } else if !state.trusted {
-        ("Sending is locked until this device is verified.", false)
-    } else if room.is_some_and(|room| room.encrypted) {
-        (
-            "End-to-end encrypted. Enter to send, Shift+Enter for a new line.",
-            true,
-        )
+        "Sending is locked until this device is verified."
+    } else if room.is_some_and(|room| !room.encrypted) {
+        "Unencrypted room. Reading only in this build."
     } else {
-        ("Unencrypted room. Reading only in this build.", false)
+        ""
     };
     let hint = hint.to_owned();
     Look {
@@ -833,7 +811,6 @@ pub fn composer_look(ctx: crate::ctx::Ctx<'_>) -> Look {
         locked,
         encrypted: room.is_some_and(|room| room.encrypted),
         hint,
-        note,
         request,
         attach: state.can_attach(),
         plus: ctx.app.can_start_threads() || ctx.app.can_create_polls(),
@@ -898,7 +875,7 @@ pub fn parts<'a>(ctx: crate::ctx::Ctx<'a>) -> (Element<'a, Message>, Element<'a,
             .into()
     });
     let gutter = ctx.look.theme.spacing().chat_padding.unwrap_or(GUTTER);
-    let strip = container(crate::typing::strip(ctx, hint, look.note))
+    let strip = container(crate::typing::strip(ctx, hint))
         .padding(Padding::ZERO.left(gutter).right(gutter))
         .into();
     let mut compose = column![];
