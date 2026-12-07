@@ -40,7 +40,6 @@ pub(super) struct Icons {
 struct Grid {
     presets: Vec<Tile>,
     custom: Option<image::Handle>,
-    legacy: Option<(&'static str, Tile)>,
 }
 
 struct Tile {
@@ -55,14 +54,8 @@ impl Icons {
             return None;
         }
         Some(Self {
-            application: Grid::new(root, IconTarget::Application, &prefs.application_icon),
-            tray: (!prefs.tray_uses_application_icon()).then(|| {
-                Grid::new(
-                    root,
-                    IconTarget::Tray,
-                    prefs.tray_icon.as_ref().unwrap_or(&IconChoice::Default),
-                )
-            }),
+            application: Grid::new(root, IconTarget::Application),
+            tray: (!prefs.tray_uses_application_icon()).then(|| Grid::new(root, IconTarget::Tray)),
             picker: None,
             error: None,
         })
@@ -77,50 +70,26 @@ impl Icons {
 }
 
 impl Grid {
-    fn new(root: &Path, target: IconTarget, choice: &IconChoice) -> Self {
-        let tile = |preset: &yapfast_core::theme::BuiltIn| {
-            let icon = if preset.id == YAP {
-                IconChoice::Default
-            } else {
-                IconChoice::Theme(preset.id.into())
-            };
-            Tile {
-                preview: thumbnail(root, target, &icon),
-                name: preset.name,
-                icon,
-            }
-        };
-        let legacy = match choice {
-            IconChoice::Theme(id) if target == IconTarget::Application => {
-                let representative = similar_application_icon(id);
-                representative
-                    .zip(yapfast_core::theme::find(id))
-                    .map(|(id, preset)| (id, tile(preset)))
-            }
-            _ => None,
-        };
+    fn new(root: &Path, target: IconTarget) -> Self {
         let presets = BUILT_IN
             .iter()
-            .filter(|preset| {
-                target != IconTarget::Application || similar_application_icon(preset.id).is_none()
+            .map(|preset| {
+                let icon = if preset.id == YAP {
+                    IconChoice::Default
+                } else {
+                    IconChoice::Theme(preset.id.into())
+                };
+                Tile {
+                    preview: thumbnail(root, target, &icon),
+                    name: preset.name,
+                    icon,
+                }
             })
-            .map(tile)
             .collect();
         Self {
             presets,
-            legacy,
             custom: thumbnail(root, target, &IconChoice::Custom),
         }
-    }
-}
-
-// Keep one representative of the closest color variants in the application grid.
-fn similar_application_icon(id: &str) -> Option<&'static str> {
-    match id {
-        "graphite" | "void" => Some("bonfire"),
-        "catppuccin-frappe" | "catppuccin-macchiato" | "dracula" => Some("catppuccin-mocha"),
-        "one-light" => Some("tokyo-day"),
-        _ => None,
     }
 }
 
@@ -157,8 +126,7 @@ impl Settings {
             Event::FollowApplication(on) => {
                 cx.layout.prefs.tray_uses_application_icon = Some(on);
                 cx.keep("tray_uses_application_icon", on);
-                icons.tray = (!on)
-                    .then(|| Grid::new(cx.client.root(), IconTarget::Tray, &IconChoice::Default));
+                icons.tray = (!on).then(|| Grid::new(cx.client.root(), IconTarget::Tray));
                 cx.request(Request::Changed(Pref::DesktopIcon(IconTarget::Tray)));
                 return Task::none();
             }
@@ -299,14 +267,6 @@ impl<'a> Page<'a> {
                             width,
                         );
                     };
-                    let tile = grid
-                        .legacy
-                        .as_ref()
-                        .filter(|(id, legacy)| {
-                            legacy.icon == *chosen
-                                && matches!(&tile.icon, IconChoice::Theme(theme) if theme == id)
-                        })
-                        .map_or(tile, |(_, legacy)| legacy);
                     self.icon_tile(target, tile, tile.icon == *chosen, enabled, width)
                 }))
                 .spacing(TILE_GAP)
