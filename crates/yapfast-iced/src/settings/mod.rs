@@ -120,6 +120,7 @@ pub enum Section {
     Account,
     Voice,
     Messages,
+    LanguageTime,
     Accessibility,
     Notifications,
     Discord,
@@ -148,6 +149,7 @@ impl Section {
             Section::Account => "My Account",
             Section::Voice => "Voice & Video",
             Section::Messages => "Messages",
+            Section::LanguageTime => "Language & Time",
             Section::Accessibility => "Accessibility",
             Section::Notifications => "Notifications",
             Section::Discord => "Discord",
@@ -167,6 +169,7 @@ impl Section {
             Section::Account => Icon::User,
             Section::Voice => Icon::Mic,
             Section::Messages => Icon::MessageCircle,
+            Section::LanguageTime => Icon::Clock,
             Section::Accessibility => Icon::Accessibility,
             Section::Notifications => Icon::Bell,
             Section::Discord => Icon::Discord,
@@ -200,6 +203,7 @@ const GROUPS: [(&str, &[Section]); 3] = [
     (
         "App Settings",
         &[
+            Section::LanguageTime,
             Section::Discord,
             Section::Games,
             Section::ConnectedApps,
@@ -221,6 +225,14 @@ pub enum Drop {
     Entrance,
     Start,
     ThemeImport,
+    FontSmoothing,
+    NoiseSuppression,
+    NoiseStrength,
+    Language,
+    DateFormat,
+    Submenus,
+    Performance,
+    SoundSet,
     /// A keybind's action, by its row.
     Keybind(usize),
 }
@@ -597,6 +609,49 @@ struct Page<'a> {
 }
 
 impl<'a> Page<'a> {
+    fn dropdown(
+        self,
+        drop: Drop,
+        options: &[&str],
+        current: usize,
+        pick: impl Fn(usize) -> Message + 'a,
+    ) -> Element<'a, Message> {
+        self.dropdown_with_width(drop, options, current, Length::Fill, pick)
+    }
+
+    fn right_dropdown(
+        self,
+        label: Element<'a, Message>,
+        drop: Drop,
+        options: &[&str],
+        current: usize,
+        pick: impl Fn(usize) -> Message + 'a,
+    ) -> Element<'a, Message> {
+        crate::form::beside(
+            label,
+            self.dropdown_with_width(drop, options, current, Length::Fixed(160.0), pick),
+        )
+    }
+
+    fn dropdown_with_width(
+        self,
+        drop: Drop,
+        options: &[&str],
+        current: usize,
+        width: Length,
+        pick: impl Fn(usize) -> Message + 'a,
+    ) -> Element<'a, Message> {
+        crate::form::dropdown(
+            options.iter().map(|option| (*option).to_owned()).collect(),
+            Some(current),
+            self.s.open == Some(drop),
+            crate::app::settings(Event::Drop(drop)),
+            pick,
+        )
+        .width(width)
+        .view(self.cx.look)
+    }
+
     /// Whether the setting `key` is new to this person, for its NEW tag.
     fn fresh(self, key: &str) -> bool {
         new_tags::key_new(
@@ -618,6 +673,7 @@ impl<'a> Page<'a> {
             Section::Account => self.account_page(),
             Section::Voice => self.voice_page(),
             Section::Messages => self.messages_page(),
+            Section::LanguageTime => self.language_time_page(),
             Section::Accessibility => self.accessibility_page(),
             Section::Notifications => self.notifications_page(),
             Section::Discord => self.discord_page(),
