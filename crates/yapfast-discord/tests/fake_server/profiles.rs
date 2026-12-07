@@ -625,6 +625,35 @@ async fn edits_the_main_profile_as_discords_client_does() {
     snapshot_where(discord, renamed("Alice")).await;
 }
 
+/// Changing her username as Discord's client does: a wrong password or a
+/// taken name is refused in Discord's words and changes nothing, and a free
+/// one is hers, the account's snapshot following.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "starts testing/fake_discord.ts with bun; run scripts/test-fake-discord"]
+async fn changes_the_username_with_the_password() {
+    let fixture = Fixture::start("changes_the_username_with_the_password").await;
+    let discord = &fixture.discord;
+    let wrong = discord
+        .change_username("alice_2", "wrong")
+        .await
+        .unwrap_err();
+    assert_eq!(wrong.to_string(), "Password: Password does not match.");
+    let taken = discord.change_username("bob", "hunter2").await.unwrap_err();
+    assert_eq!(taken.to_string(), "Username: Username is unavailable.");
+    let username = |name: &'static str| {
+        move |snapshot: &Snapshot| {
+            snapshot
+                .account
+                .as_ref()
+                .is_some_and(|account| account.username == name)
+        }
+    };
+    snapshot_where(discord, username("alice")).await;
+    let changed = discord.change_username("alice_2", "hunter2").await.unwrap();
+    assert_eq!(changed, "alice_2");
+    snapshot_where(discord, username("alice_2")).await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "starts testing/fake_discord.ts with bun; run scripts/test-fake-discord"]
 async fn lists_and_changes_connected_apps() {

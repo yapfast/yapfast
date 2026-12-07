@@ -2871,6 +2871,30 @@ impl Discord {
         saved
     }
 
+    /// Changes this account's Discord username via `PATCH /users/@me`.
+    /// Discord requires the current password, may return a refreshed auth
+    /// token, and broadcasts `USER_UPDATE`.
+    pub async fn change_username(&self, username: &str, password: &str) -> Result<String> {
+        let earlier = self.api.current_token();
+        let body = serde_json::json!({
+            "username": username,
+            "password": password,
+        });
+        let answer = self.api.modify_me(&body).await?;
+        if let Some(refreshed) = answer["token"]
+            .as_str()
+            .filter(|token| !token.is_empty() && *token != earlier)
+        {
+            session::relogin(&self.api, &earlier, refreshed).await;
+        }
+        self.forget_own_profile(None);
+        Ok(answer["username"]
+            .as_str()
+            .filter(|name| !name.is_empty())
+            .unwrap_or(username)
+            .to_owned())
+    }
+
     /// Drops this account's kept profiles, so they're fetched afresh: in
     /// `guild`, or everywhere once the main profile changed.
     fn forget_own_profile(&self, guild: Option<&str>) {

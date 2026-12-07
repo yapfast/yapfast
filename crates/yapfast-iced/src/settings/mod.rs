@@ -21,6 +21,8 @@ mod desktop_icons;
 mod font;
 pub mod keybinds;
 mod pages;
+#[cfg(test)]
+pub use pages::AccountEvent;
 pub(crate) mod theme_creator;
 mod theme_keys;
 pub(crate) mod theme_marketplace;
@@ -264,6 +266,8 @@ pub struct Settings {
     /// How many blocked or ignored accounts the Discord page lists.
     pub blocked_shown: usize,
     pub ignored_shown: usize,
+    /// The "Change your username" dialog over My account, while open.
+    pub username_draft: Option<pages::UsernameDraft>,
     /// What the desktop says of starting at sign-in and Discord's links,
     /// read as Settings opens and after each change.
     pub platform: Platform,
@@ -417,7 +421,15 @@ impl Settings {
             Event::Restart => cx.request(Request::Restart),
             Event::Pref(pref) => self.pref(pref, cx),
             Event::Sounds(event) => return self.sound_event(event, cx),
-            Event::Account(event) => self.account_event(event, cx),
+            Event::Account(event) => {
+                let editing = matches!(event, pages::AccountEvent::EditUsername);
+                self.account_event(event, cx);
+                if editing {
+                    return iced::widget::operation::focus(iced::widget::Id::new(
+                        pages::USERNAME_FIELD,
+                    ));
+                }
+            }
             Event::Game(event) => return self.game_event(event, cx),
             Event::Apps(event) => self.apps_event(event, cx),
             Event::Voice(event) => self.voice_event(event, cx),
@@ -460,9 +472,13 @@ impl Settings {
     }
 
     /// Escape closes an open dropdown or colour picker, stops recording a
-    /// key, then closes Settings.
+    /// key, closes the username dialog, then closes Settings.
     pub fn escape(&mut self, cx: &mut Cx<'_>) {
         if self.open.take().is_some() {
+            return;
+        }
+        if self.username_draft.is_some() {
+            self.account_event(pages::AccountEvent::CancelUsername, cx);
             return;
         }
         if let Some(editor) = self.editor.as_mut()
@@ -740,6 +756,9 @@ impl<'a> Page<'a> {
                 width,
                 crate::app::settings(Event::Marketplace(theme_marketplace::Event::CancelReview)),
             ));
+        }
+        if let Some(username) = self.username_dialog() {
+            layers.push(username);
         }
         if layers.len() == 1 {
             return layers.pop().expect("one layer");

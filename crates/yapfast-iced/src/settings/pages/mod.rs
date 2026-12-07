@@ -26,7 +26,7 @@ mod accessibility;
 pub(super) use accessibility::choose_reduced_motion;
 pub use accessibility::system_motion;
 mod account;
-pub(super) use account::BLOCKED_STEP;
+pub(super) use account::{BLOCKED_STEP, USERNAME_FIELD};
 mod advanced;
 mod connected_apps;
 pub use connected_apps::{AppsEvent, AppsView};
@@ -128,11 +128,25 @@ pub enum Net {
     Proxy(String),
 }
 
+/// What the "Change your username" dialog holds while open; `submitted`
+/// once Done sent it, so the dialog closes when Discord takes it.
+#[derive(Clone, Debug, Default)]
+pub struct UsernameDraft {
+    pub username: String,
+    pub password: String,
+    pub submitted: bool,
+}
+
 /// My account's and the Discord page's buttons.
 #[derive(Clone, Debug)]
 pub enum AccountEvent {
     Reconnect,
     CustomStatus,
+    EditUsername,
+    CancelUsername,
+    UsernameInput(String),
+    PasswordInput(String),
+    SaveUsername,
     SignOut,
     Unlink,
     Unblock(String),

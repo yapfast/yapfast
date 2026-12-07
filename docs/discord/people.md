@@ -1119,6 +1119,24 @@ opens, and again if that failed. Where Discord has its Add buttons, a line
 says adding more from Yapfast is coming soon. Activity shows what the
 account's own profile lists it doing.
 
+## Changing one's username
+
+Settings → My account shows the account's username with Edit, which opens
+Discord's "Change your username" dialog: the new username, filled in with
+the current one, and the current password, then Done. Before asking, the
+username is checked as Discord's client checks it, in its order and words:
+only letters, numbers, underscores and periods, no two periods together,
+2 to 32 characters. Done sends both with `PATCH /users/@me`, as Discord's
+client does, behind two-factor authentication when Discord asks for it;
+what Discord refuses, a wrong password or a taken name, shows in the
+dialog in Discord's words. The dialog closes once Discord takes the name,
+and its `USER_UPDATE` renames the account everywhere, the switcher's row
+too. When Discord's answer carries a new login token, it replaces the old
+one as READY's does. Discord's live check of whether a name is free
+(`POST /users/@me/pomelo-attempt`) and its rule that the account needs a
+verified email or a phone number first are left for later; Discord
+refuses such a change itself.
+
 ## Editing one's server profile
 
 Edit server profile, in a server's menu, its header's dropdown and one's

@@ -2613,6 +2613,56 @@ fn discords_bar_in_yapfasts_own_can_be_turned_off() {
     assert_eq!(crate::window_bar::header_tools(&app), Some(true));
 }
 
+#[test]
+fn my_account_opens_the_username_dialog_and_closes_it_after_save() {
+    let (mut app, _folder) = preview();
+    super::change(&mut app, |state| {
+        state.preview = false;
+        state.account = Some("1".into());
+        state.discord_user = Some("1".into());
+        state.discord_linked = true;
+        state.account_username = Some("alice".into());
+    });
+    open(&mut app, Section::Account);
+    assert!(shows(&app, "USERNAME"));
+    assert!(shows(&app, "alice"));
+
+    let _ = app.update(crate::app::settings(Event::Account(
+        crate::settings::AccountEvent::EditUsername,
+    )));
+    assert!(shows(&app, "Change your username"));
+    let _ = app.update(crate::app::settings(Event::Account(
+        crate::settings::AccountEvent::UsernameInput("alice_2".into()),
+    )));
+    let _ = app.update(crate::app::settings(Event::Account(
+        crate::settings::AccountEvent::PasswordInput("secret".into()),
+    )));
+    let _ = app.update(crate::app::settings(Event::Account(
+        crate::settings::AccountEvent::SaveUsername,
+    )));
+    // Simulate backend finishing cleanly.
+    super::change(&mut app, |state| {
+        state.username_saving = false;
+        state.username_error = None;
+        state.account_username = Some("alice_2".into());
+    });
+    let _ = app.sync();
+    assert!(!shows(&app, "Change your username"));
+    assert!(shows(&app, "alice_2"));
+
+    // Escape closes the dialog first, then Settings.
+    let _ = app.update(crate::app::settings(Event::Account(
+        crate::settings::AccountEvent::EditUsername,
+    )));
+    assert!(shows(&app, "Change your username"));
+    let _ = app.update(Message::Key(
+        Key::Named(key::Named::Escape),
+        Default::default(),
+    ));
+    assert!(!shows(&app, "Change your username"));
+    assert!(app.win.settings.is_open(), "Settings stays open");
+}
+
 /// Connected Apps lists the linked accounts with their switches, the
 /// services to link and the authorized apps, which open to show what they
 /// may do; a switch moves as it's clicked.
