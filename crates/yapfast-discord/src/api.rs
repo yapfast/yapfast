@@ -1050,6 +1050,15 @@ impl Api {
             .await
     }
 
+    /// Suppresses all embeds on `message` for everyone in `channel`, keeping
+    /// its existing flags (`PATCH /channels/{channel}/messages/{message}`).
+    pub async fn suppress_embeds(&self, channel: &str, message: &str, flags: u64) -> Result<Value> {
+        let path = format!("/channels/{channel}/messages/{message}");
+        let body = json!({"flags": flags | crate::message::SUPPRESS_EMBEDS});
+        self.json(with_json(self.request(Method::PATCH, &path), &body))
+            .await
+    }
+
     /// Deletes a message. One Discord no longer has is as good as deleted:
     /// another client, or a moderator, got there first.
     pub async fn delete(&self, channel: &str, message: &str) -> Result<()> {

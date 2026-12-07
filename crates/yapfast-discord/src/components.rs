@@ -431,6 +431,7 @@ fn media(item: &Value, slot: usize, size: (u64, u64), spoiler: bool) -> Option<A
         link_url: None,
         animated: !video && animated(item),
         shown: Shown::Component(slot),
+        from_embed: false,
         spoiler: spoiler || item["flags"].as_u64().unwrap_or_default() & IS_SPOILER != 0,
         description: None,
     })
@@ -457,6 +458,7 @@ fn file(component: &Value, slot: usize, spoiler: bool) -> Option<Attachment> {
         link_url: None,
         animated: false,
         shown: Shown::Component(slot),
+        from_embed: false,
         spoiler,
         description: None,
     })

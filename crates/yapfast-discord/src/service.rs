@@ -2097,6 +2097,12 @@ impl Discord {
         message::parse(&value).ok_or_else(|| anyhow!("could not understand Discord's answer"))
     }
 
+    /// Suppresses every embed on a message for everyone in `channel`.
+    pub async fn suppress_embeds(&self, channel: &str, id: &str, flags: u64) -> Result<Message> {
+        let value = self.api.suppress_embeds(channel, id, flags).await?;
+        message::parse(&value).ok_or_else(|| anyhow!("could not understand Discord's answer"))
+    }
+
     pub async fn delete(&self, channel: &str, id: &str) -> Result<()> {
         self.api.delete(channel, id).await
     }

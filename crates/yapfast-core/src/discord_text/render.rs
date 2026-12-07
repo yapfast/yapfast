@@ -128,6 +128,7 @@ pub(super) fn found(
                 preview: None,
                 preview_failed: false,
                 placement: Placement::Message,
+                from_embed: attachment.from_embed,
                 spoiler: attachment.spoiler,
                 video: attachment.video_url.is_some(),
                 audio: attachment.audio,
