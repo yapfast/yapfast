@@ -100,16 +100,27 @@ jobs:
           } else {
             'Microsoft.VisualStudio.Component.VC.Tools.x86.x64'
           }
-          $vs = & $vswhere -latest -products '*' -requires $component -property installationPath
-          if (!$vs) { throw "Visual Studio C++ tools for $arch were not found" }
+          $components = @($component)
+          if ($arch -eq 'x64') {
+            $components += 'Microsoft.VisualStudio.Component.VC.Llvm.Clang'
+          }
+          $vs = & $vswhere -latest -products '*' -requires $components -property installationPath
+          if (!$vs) { throw "Required Visual Studio components for $arch were not found" }
           Import-Module (Join-Path $vs 'Common7/Tools/Microsoft.VisualStudio.DevShell.dll')
           Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments "-arch=$arch -host_arch=$arch"
-          $llvm = Join-Path $env:ProgramFiles 'LLVM/bin'
+          $llvm = if ($arch -eq 'x64') {
+            # Use the LLVM shipped with this MSVC toolset for STL compatibility.
+            Join-Path $env:VCINSTALLDIR 'Tools/Llvm/x64/bin'
+          } else {
+            Join-Path $env:ProgramFiles 'LLVM/bin'
+          }
           if (!(Test-Path (Join-Path $llvm 'libclang.dll'))) {
             throw "libclang.dll is missing from $llvm"
           }
           $env:LIBCLANG_PATH = $llvm
           $env:Path = "$env:LIBCLANG_PATH;$env:Path"
+          & (Join-Path $llvm 'clang-cl.exe') --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $compiler = rustc -vV
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ($compiler -notcontains "host: $env:RUST_TARGET") {

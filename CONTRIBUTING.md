@@ -201,6 +201,8 @@ packaging font notices first and runs `scripts/test-fake-discord` after the
 workspace tests. Linux ARM64 and both Windows architectures run
 `cargo check --locked --profile fast` on native runners using the Rust
 toolchain in `rust-toolchain.toml`. Linux ARM64 uses the Nix dev shell.
+Windows x86_64 uses the LLVM bundled with Visual Studio for compatibility
+with the runner's MSVC standard library.
 The two macOS jobs are disabled pending macOS support.
 
 The formatting job runs the hooks in `prek.toml`, including rustfmt, across
