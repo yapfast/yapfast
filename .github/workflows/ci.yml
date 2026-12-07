@@ -92,6 +92,7 @@ jobs:
         shell: pwsh
         run: |
           $archive = Join-Path $env:RUNNER_TEMP 'llvm.tar.zst'
+          $tarball = Join-Path $env:RUNNER_TEMP 'llvm.tar'
           $llvm = Join-Path $env:RUNNER_TEMP 'llvm'
           $url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$env:LLVM_VERSION/clang%2Bllvm-$env:LLVM_VERSION-$env:RUST_TARGET.tar.zst"
           curl.exe --fail --location --silent --show-error --retry 3 --output $archive $url
@@ -99,9 +100,13 @@ jobs:
           if ((Get-FileHash -Algorithm SHA256 $archive).Hash -ne $env:LLVM_SHA256) {
             throw "LLVM archive checksum mismatch for $env:RUST_TARGET"
           }
-          New-Item -ItemType Directory -Path $llvm | Out-Null
-          tar.exe -xf $archive -C $llvm --strip-components=1
+          # The runner's bsdtar cannot decode this release's long Zstandard window.
+          zstd.exe --decompress --long=31 -o $tarball $archive
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Path $llvm | Out-Null
+          tar.exe -xf $tarball -C $llvm --strip-components=1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item -LiteralPath $archive, $tarball
           "LIBCLANG_PATH=$(Join-Path $llvm 'bin')" >> $env:GITHUB_ENV
       - name: Check Windows
         if: runner.os == 'Windows'
