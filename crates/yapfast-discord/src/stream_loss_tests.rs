@@ -456,7 +456,11 @@ async fn fake_server(
     let counts = Arc::new(Mutex::new(PathCounts::default()));
     let clients: Arc<Mutex<(Option<SocketAddr>, Option<SocketAddr>)>> = Arc::default();
     let downlink = Arc::new(Mutex::new(Downlink::new()));
-    let transport = || Arc::new(Mutex::new(rtp::Transport::new(MODE, &key).unwrap()));
+    let transport = || {
+        Arc::new(Mutex::new(
+            rtp::Transport::new(rtp::TransportMode::from_wire(MODE).unwrap(), &key).unwrap(),
+        ))
+    };
     let (to_viewer, to_sender) = (transport(), transport());
     let sender_line = delay_line(sender_udp.clone());
     let estimates = loss.policer.is_some();
