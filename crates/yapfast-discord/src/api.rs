@@ -1189,6 +1189,24 @@ impl Api {
             .context("Discord didn't open the DM.")
     }
 
+    /// Creates a new Discord server (`POST /guilds`), returning its guild id.
+    pub async fn create_guild(&self, name: &str, icon: Option<&str>) -> Result<String> {
+        let body = json!({
+            "name": name,
+            "icon": icon,
+            "channels": [],
+            "system_channel_id": null,
+            "guild_template_code": "2TffvPucqHkN",
+        });
+        let created = self
+            .json(with_json(self.request(Method::POST, "/guilds"), &body))
+            .await?;
+        created["id"]
+            .as_str()
+            .map(str::to_owned)
+            .context("Discord didn't return the new server's id.")
+    }
+
     /// Makes a group DM with `recipients`, as adding friends to a one-to-one
     /// DM does, which stays as it was; returns its channel id.
     pub async fn create_group(&self, recipients: &[String]) -> Result<String> {

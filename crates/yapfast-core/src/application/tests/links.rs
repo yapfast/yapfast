@@ -178,6 +178,83 @@ fn an_unknown_invite_says_so() {
 
 #[test]
 #[cfg(feature = "discord")]
+fn creating_a_server_validates_name_reads_icon_and_dispatches_create() {
+    let mut app = discord_server();
+    // An empty name without one, as Discord's client suggests.
+    app.dispatch(Action::OpenCreateServer);
+    assert_eq!(app.state.create_server.as_ref().unwrap().name, "");
+    // The Discord account's name, not the one Matrix may show.
+    app.state.account_name = Some("Matrix Alice".into());
+    app.state.discord_active = "1".into();
+    app.state.discord_accounts = vec![chat::DiscordAccount {
+        id: "1".into(),
+        username: "alice".into(),
+        name: "Alice".into(),
+        avatar: None,
+    }];
+    app.dispatch(Action::OpenCreateServer);
+    let dialog = app.state.create_server.as_ref().unwrap();
+    assert_eq!(dialog.name, "Alice's server");
+    assert!(app.state.join.is_none());
+
+    // Name shorter than 2 chars shows an inline error.
+    app.dispatch(Action::CreateServerName("a".into()));
+    assert!(app.dispatch(Action::CreateServer).is_empty());
+    assert!(app.state.create_server.as_ref().unwrap().error.is_some());
+
+    // Picking an icon reads it off-thread; CreateServer dispatches once ready.
+    app.dispatch(Action::CreateServerName("My New Guild".into()));
+    let icon_path = std::path::PathBuf::from("icon.png");
+    assert!(matches!(
+        app.dispatch(Action::CreateServerIcon(Some(icon_path.clone()))).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::ReadServerCreateIcon(p)))]
+            if *p == icon_path
+    ));
+    assert!(app.state.create_server.as_ref().unwrap().reading_icon);
+    let picked = chat::PickedPicture {
+        mime: "image/png",
+        data: vec![1, 2, 3].into(),
+        preview: Arc::new(chat::Picture {
+            width: 1,
+            height: 1,
+            rgba: chat::Pixels::new(1, 1, vec![0; 4]),
+            animation: None,
+        }),
+    };
+    app.apply(Event::ServerCreateIconRead(Ok(picked)));
+    assert!(matches!(
+        app.dispatch(Action::CreateServer).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::CreateServer { name, icon: Some(_) }))]
+            if name == "My New Guild"
+    ));
+    assert!(app.state.create_server.as_ref().unwrap().creating);
+    app.apply(Event::ServerCreated(Ok("999".into())));
+    assert!(app.state.create_server.is_none());
+
+    // The new server opens once Discord's GUILD_CREATE lists it.
+    assert_ne!(
+        app.state.navigation,
+        Navigation::Server("discord:999".into())
+    );
+    let mut snapshot = yapfast_discord::service::Snapshot::clone(app.discord.as_ref().unwrap());
+    let made = yapfast_discord::ready::server(&serde_json::json!({
+        "id": "999", "owner_id": "1",
+        "properties": {"name": "My New Guild"},
+        "roles": [{"id": "999", "name": "@everyone", "position": 0,
+                   "permissions": yapfast_discord::ready::permission::VIEW_CHANNEL.to_string()}],
+        "channels": [{"id": "1000", "type": 0, "name": "general", "position": 0}],
+    }))
+    .unwrap();
+    snapshot.servers.push(MarkedServer::from(made));
+    app.apply(discord_event(snapshot));
+    assert_eq!(
+        app.state.navigation,
+        Navigation::Server("discord:999".into())
+    );
+}
+
+#[test]
+#[cfg(feature = "discord")]
 fn inline_invite_cards_extract_deduplicate_cache_and_join() {
     assert_eq!(
         discord::invite_codes(
