@@ -723,7 +723,16 @@ fn inline(markdown: &str) -> Vec<Run> {
                 push(&mut runs, &style, &markdown[range.clone()], false);
                 typed = Some(range);
             }
-            Event::Text(text) => push(&mut runs, &style, &text, false),
+            Event::Text(text) => {
+                // Discord's `emoticon` rule keeps the shrug's backslash,
+                // which CommonMark takes as an escape.
+                if markdown[..range.start].ends_with(SHRUG_ESCAPED)
+                    && markdown[range.start..].starts_with(SHRUG_REST)
+                {
+                    push(&mut runs, &style, "\\", false);
+                }
+                push(&mut runs, &style, &text, false);
+            }
             Event::Code(code) => push(&mut runs, &style, &code, true),
             Event::SoftBreak | Event::HardBreak => push(&mut runs, &style, "\n", false),
             Event::InlineHtml(html) | Event::Html(html) => {
@@ -740,6 +749,10 @@ fn inline(markdown: &str) -> Vec<Run> {
     }
     runs
 }
+
+/// The shrug, `¯\_(ツ)_/¯`, either side of its backslash, which Discord keeps.
+const SHRUG_ESCAPED: &str = "\u{af}\\";
+const SHRUG_REST: &str = "_(\u{30c4})_/\u{af}";
 
 // Discord leaves Setext underlines visible and still styles the text above them.
 fn setext_underline(heading: &str) -> Option<&str> {
@@ -1174,6 +1187,18 @@ mod tests {
         assert!(find("both").underline && find("both").bold);
         assert!(find("it").underline && find("it").italic);
         assert!(!find("__code__").underline);
+    }
+
+    #[test]
+    fn the_shrug_keeps_its_backslash() {
+        let body = parse(
+            "¯\\_(ツ)_/¯ and `¯\\_(ツ)_/¯` and \\_x",
+            &[],
+            0,
+            "m",
+            |_| false,
+        );
+        assert_eq!(body.plain(), "¯\\_(ツ)_/¯ and ¯\\_(ツ)_/¯ and _x");
     }
 
     #[test]
