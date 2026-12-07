@@ -46,7 +46,7 @@ never silently create a replacement device or reset its identity.
 The OS credential store holds the access token and a randomly generated SDK
 store password. Linux uses Secret Service; Windows uses Credential Manager.
 When Secret Service is unavailable at first sign-in, Linux uses private files
-and prints that storage notice. Directory permissions are 0700 and credential
+and logs that storage notice. Directory permissions are 0700 and credential
 files are 0600. The root and newly prepared store directories reject broad
 permissions. Final-path symbolic links are rejected for the root, metadata,
 credential files and newly prepared store directories. A saved keyring session

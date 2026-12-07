@@ -299,7 +299,6 @@ pub fn chip_in<'a, M: Clone + 'a>(
         face = face.push(look.glyph(icon, 14, ink));
     }
     face = face.push(
-        // As Slint's tile chip: 14 px bold in the window's face.
         text(name)
             .size(14.0)
             .font(font)

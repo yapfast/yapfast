@@ -81,6 +81,27 @@ fn coloured_pixels(pixels: &[u8], width: u32, area: iced::Rectangle, colour: ice
 }
 
 #[test]
+fn selection_is_visible_over_an_inline_code_background() {
+    use crate::piece::{Part, Piece};
+    use iced::{Color, Font, widget::span};
+
+    let highlight = Color::from_rgb8(176, 0, 0);
+    let code = span("inline code")
+        .font(Font::MONOSPACE)
+        .background(Color::BLACK);
+    let piece = Piece::new(vec![code], 0, 0, Message::Link, Message::Select).selection(
+        Part::Range((0, 2), (0, 8)),
+        false,
+        highlight,
+    );
+    let frame = iced::Size::new(200.0, 40.0);
+    let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), frame, piece);
+    let (width, _, pixels) = drawn(&mut ui);
+    let area = iced::Rectangle::new(iced::Point::ORIGIN, frame);
+    assert!(coloured_pixels(&pixels, width, area, highlight) > 80);
+}
+
+#[test]
 fn a_resolved_bubble_gel_is_drawn_around_virtual_timeline_content() {
     let (app, _folder) = themed_messages(serde_json::json!({
         "messages": "bubbles",
@@ -335,18 +356,93 @@ fn a_messages_menu_replies_to_it() {
 #[test]
 fn deleting_ones_own_message_asks_first() {
     let (mut app, _folder) = preview();
-    let text = "Nice, let's get a game going.";
+    let text = "npm install";
+    change(&mut app, |state| {
+        let message = Arc::make_mut(&mut state.messages)
+            .iter_mut()
+            .find(|message| message.body == "Nice, let's get a game going.")
+            .expect("the preview message");
+        let message = Arc::make_mut(message);
+        message.body = format!("`{text}`");
+        message.formatted = true;
+    });
     interact(&mut app, |ui| right_click(ui, text));
     interact(&mut app, |ui| {
         ui.click("Delete message").expect("Delete message");
     });
     assert!(app.client.state().confirm_delete.is_some());
     assert!(shows(&app, "Are you sure you want to delete this message?"));
+    assert!(shows(&app, text), "the dialog renders the Markdown preview");
     interact(&mut app, |ui| {
         ui.click("Delete").expect("the dialog's Delete");
     });
     assert!(app.client.state().confirm_delete.is_none());
     assert!(!shows(&app, text), "the message went");
+}
+
+#[test]
+fn a_long_delete_preview_keeps_its_buttons_in_view() {
+    let (mut app, _folder) = preview();
+    let url = "https://github.com/yapfast/yapfast/pull/3";
+    let item = app
+        .client
+        .state()
+        .messages
+        .iter()
+        .find(|message| message.body == "Nice, let's get a game going.")
+        .expect("the preview message")
+        .item
+        .clone();
+    change(&mut app, |state| {
+        let message = Arc::make_mut(&mut state.messages)
+            .iter_mut()
+            .find(|message| message.item == item)
+            .expect("the preview message");
+        let message = Arc::make_mut(message);
+        message.body = format!(
+            "builds:\n<{url}>\n--------\n{}# end of preview",
+            "line\n".repeat(80)
+        );
+        message.formatted = true;
+    });
+    app.client
+        .dispatch(yapfast_core::application::Action::RequestDelete(item));
+    let _ = app.sync();
+
+    assert!(shows(&app, "Are you sure you want to delete this message?"));
+    assert!(!shows(&app, "end of preview"));
+    interact(&mut app, |ui| {
+        ui.click("Cancel").expect("Cancel stays in view");
+    });
+    assert!(app.client.state().confirm_delete.is_none());
+}
+
+#[test]
+fn holding_delete_and_clicking_a_message_skips_confirmation() {
+    let (mut app, _folder) = preview();
+    let own = "Nice, let's get a game going.";
+    let other = "Yep. I should be free after dinner.";
+
+    let _ = app.update(Message::DeleteKey(true));
+    interact(&mut app, |ui| {
+        ui.click(other).expect("someone else's message");
+    });
+    assert!(shows(&app, other));
+
+    let _ = app.update(Message::DeleteKey(false));
+    interact(&mut app, |ui| {
+        ui.click(own)
+            .expect("a message clicked after releasing Delete");
+    });
+    assert!(shows(&app, own));
+
+    let _ = app.update(Message::DeleteKey(true));
+    interact(&mut app, |ui| {
+        ui.click(own)
+            .expect("a message clicked while holding Delete");
+    });
+    assert!(app.client.state().confirm_delete.is_none());
+    assert!(!shows(&app, own));
 }
 
 #[test]
@@ -1214,6 +1310,24 @@ fn a_right_click_on_a_link_adds_its_address_to_the_messages_menu() {
     let _ = app.update(Message::Menu(crate::menus::Event::Close));
     // A link that shows other words: where it goes, not what it says.
     says(&mut app, "[example.com](https://elsewhere.example/page)");
+    {
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+        let bounds = ui
+            .find("example.com")
+            .expect("the link")
+            .visible_bounds()
+            .expect("in view");
+        let under = iced::Rectangle::new(
+            iced::Point::new(bounds.x, bounds.y + bounds.height * 0.7),
+            iced::Size::new(90.0, bounds.height * 0.3 + 2.0),
+        );
+        assert!(super::hover_draws(
+            &mut ui,
+            iced::Point::new(bounds.x + 20.0, bounds.center_y()),
+            under,
+        ));
+    }
     // The text fills the row: the link is at its start.
     interact(&mut app, |ui| {
         let piece = ui.find("example.com").expect("the message");
@@ -2442,4 +2556,33 @@ fn a_nitro_avatar_plays_while_any_message_of_its_group_is_pointed_at() {
         false,
     )));
     assert!(!wanted(&app) && !plays(&app), "still again once it's left");
+}
+
+/// A grouped message's hover bar floats over its own line: it steps aside
+/// while a drag selects, so that line can be selected and seen, and comes
+/// back when the button is let go. It stays while its menu is open.
+#[test]
+fn the_hover_bar_goes_while_a_drag_selects() {
+    let (mut app, _folder) = preview();
+    let index = app.timeline.messages.len() - 1;
+    let item: std::sync::Arc<str> = app.timeline.messages[index].item.as_str().into();
+    let aside = |app: &crate::app::App| crate::message::hover_bar::steps_aside(app.ctx(), &item);
+    assert!(!aside(&app), "the bar shows");
+    let mark = crate::piece::Mark {
+        row: index,
+        part: crate::piece::FIRST_PART,
+        line: 0,
+        index: 0,
+    };
+    let start = || Message::Select(crate::piece::Select::Start(mark, mark, item.clone()));
+    let _ = app.update(start());
+    assert!(app.timeline.selecting);
+    assert!(aside(&app), "gone while the drag selects");
+    let _ = app.update(Message::SelectEnd);
+    assert!(!aside(&app), "back once it's let go");
+    // Its menu open, the bar stays through a drag.
+    let _ = crate::menus::open_menu(&mut app, index, iced::Point::new(20.0, 60.0));
+    let _ = app.update(start());
+    assert!(app.timeline.selecting);
+    assert!(!aside(&app), "kept by its menu");
 }

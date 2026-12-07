@@ -8,14 +8,14 @@ use iced::{
 };
 
 use super::{ANIMATES, Pref, pref};
-use crate::settings::Page;
+use crate::settings::{Drop, Event, Page};
 use crate::{
     app::Message,
-    controls::{choices, slider},
+    controls::slider,
     ctx::{Cx, Pref as Shown, Request},
     fonts::MEDIUM,
     form::{self, switch},
-    layout::{SCROLL_SPEEDS, TEXT_SIZES},
+    layout::{AnimationKind, SCROLL_SPEEDS, TEXT_SIZES},
 };
 
 impl<'a> Page<'a> {
@@ -60,10 +60,23 @@ impl<'a> Page<'a> {
         .shown(format!("{px}px"))
         .on_release(pref(Pref::KeepTextPx))
         .view(theme);
-        let scroll_speed = SCROLL_SPEEDS
+        let speed = layout.prefs.scroll_speed();
+        let speed_index = SCROLL_SPEEDS.partition_point(|&stop| stop < speed);
+        let speed_marks = SCROLL_SPEEDS
             .iter()
-            .position(|&speed| speed == layout.prefs.scroll_speed())
-            .unwrap_or(1);
+            .enumerate()
+            .map(|(index, speed)| (index as u32, format!("{speed}%")))
+            .collect();
+        let scroll_speed = slider(
+            "Scroll speed",
+            speed_index as u32,
+            (SCROLL_SPEEDS.len() - 1) as u32,
+            |index| pref(Pref::ScrollSpeed(index as usize)),
+        )
+        .step(1)
+        .marks(speed_marks)
+        .shown(format!("{speed}%"))
+        .view(theme);
         let reduced = layout.reduced_motion();
         let sync = layout.sync_reduced_motion;
         let animate = ANIMATES
@@ -71,13 +84,17 @@ impl<'a> Page<'a> {
             .position(|kind| *kind == layout.animate())
             .unwrap_or(0);
         let mut plays = vec![
-            form::heading(theme, "PLAY GIFS, EMOJI AND STICKERS"),
-            choices(
-                theme,
-                &["While Yapfast is focused", "Always", "Never"],
-                animate,
+            form::heading(theme, "ANIMATIONS"),
+            form::dropdown(
+                ["While Yapfast is focused", "Always", "Never", "On hover"]
+                    .map(str::to_owned)
+                    .into(),
+                Some(animate),
+                self.s.open == Some(Drop::Animations),
+                crate::app::settings(Event::Drop(Drop::Animations)),
                 |index| pref(Pref::Animate(index)),
-            ),
+            )
+            .view(self.cx.look),
         ];
         if layout.animate_stilled && reduced {
             plays.push(form::note(
@@ -85,6 +102,23 @@ impl<'a> Page<'a> {
                 "This setting has been automatically disabled because of your Reduced Motion setting.",
             ));
         }
+        plays.extend(
+            [
+                (AnimationKind::Gif, "Animate GIFs"),
+                (AnimationKind::Sticker, "Animate stickers"),
+                (AnimationKind::Emoji, "Animate emoji"),
+                (AnimationKind::Other, "Animate other images"),
+            ]
+            .map(|(kind, label)| {
+                let enabled = kind.enabled(&layout.prefs);
+                switch(
+                    label,
+                    enabled,
+                    Some(pref(Pref::AnimateKind(kind, !enabled))),
+                )
+                .view(self.cx.look)
+            }),
+        );
         form::page([
             form::title(theme, "Accessibility"),
             preview.into(),
@@ -94,15 +128,7 @@ impl<'a> Page<'a> {
                 form::note(theme, "Adjust the size of the chat font."),
             ]),
             form::rule(theme),
-            form::group([
-                form::heading(theme, "SCROLL SPEED"),
-                choices(
-                    theme,
-                    &["50%", "100%", "150%", "200%", "300%"],
-                    scroll_speed,
-                    |index| pref(Pref::ScrollSpeed(index)),
-                ),
-            ]),
+            scroll_speed,
             form::rule(theme),
             form::group([
                 form::heading(theme, "REDUCED MOTION"),
@@ -112,7 +138,7 @@ impl<'a> Page<'a> {
                     Some(pref(Pref::ReducedMotion(!reduced))),
                 )
                 .description(
-                    "Reduce the amount and intensity of animations, hover effects, and other moving effects: themes' animations stay still, and GIFs, emoji and stickers stop playing.",
+                    "Reduce the amount and intensity of animations, hover effects, and other moving effects: themes' animations stay still, and animated images stop playing.",
                 )
                 .view(self.cx.look),
                 switch(

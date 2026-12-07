@@ -9,7 +9,7 @@
 //! with the profile card's own parts; it's made again only when the editor
 //! changes.
 
-use std::{path::PathBuf, sync::Arc};
+use std::{collections::HashSet, path::PathBuf, sync::Arc, time::Instant};
 
 use iced::{
     Alignment, Color, Element, Length, Padding, Task,
@@ -37,7 +37,10 @@ use crate::{
 mod card;
 mod colour;
 mod menus;
+mod page;
 mod styles;
+
+pub(crate) use page::{preview_card, profiles_form};
 
 use colour::parse_colour;
 use menus::item;
@@ -54,6 +57,9 @@ const SIDE: f32 = 241.0;
 /// A tile's width, two to a row of the styles column.
 const TILE: f32 = (SIDE - 32.0 - 8.0) / 2.0;
 const AVATAR: f32 = 120.0;
+const FRAME_RADIUS: f32 = 16.0;
+const PREVIEW_INSET: f32 = 24.0;
+const SHOW_STYLES_WIDTH: f32 = 30.0;
 /// Where Discord's client sends someone for what only its shop sets.
 const SHOP: &str = "https://discord.com/shop";
 const CONNECTIONS: &str = "https://discord.com/settings/connections";
@@ -86,6 +92,9 @@ pub enum Pop {
 #[derive(Clone, Debug)]
 pub enum Event {
     Edit(Option<Text>),
+    /// A press on About Me's box below its text, which the field doesn't
+    /// take: the keys go to it, as they would on its text.
+    FocusBio,
     Write(ProfileText, String),
     Bio(field::Event),
     /// The avatar or banner clicked: its menu, the file dialog, or the
@@ -100,7 +109,9 @@ pub enum Event {
     Tag(String),
     TagQuery(String),
     Tab(Tab),
+    ToggleBoardWidget(usize),
     Side(bool),
+    StylesFrame(Instant),
     Undo,
     Save,
     Nitro,
@@ -116,16 +127,30 @@ fn message(event: Event) -> Message {
     Message::Profile(ProfileEvent::Editor(event))
 }
 
+/// What the bar's Reset and Save Changes send, on Settings' page.
+pub(crate) fn message_undo() -> Message {
+    message(Event::Undo)
+}
+
+pub(crate) fn message_save() -> Message {
+    message(Event::Save)
+}
+
 /// The editor on screen: its card, and what's open in it.
 pub struct Editor {
     pub(super) shown: Shown,
+    /// It shows in Settings' Profiles, not over the window.
+    pub(crate) page: bool,
     editing: Option<Text>,
     colour_open: bool,
     pop: Option<Pop>,
     /// The open theme colour's, as its pad shows it.
     hsv: Hsv,
     tab: Option<Tab>,
+    expanded_widgets: HashSet<usize>,
     side: bool,
+    side_reveal: f32,
+    side_slide: Option<(f32, Instant)>,
     tag_query: String,
     bio: Draft,
     /// The Display Name Style window, while it's open.
@@ -135,15 +160,52 @@ pub struct Editor {
 }
 
 impl Editor {
-    fn new(shown: Shown) -> Self {
+    fn side_target(&self) -> f32 {
+        if self.side { 1.0 } else { 0.0 }
+    }
+
+    fn styles_reveal(&self, reduced_motion: bool) -> f32 {
+        if reduced_motion {
+            self.side_target()
+        } else {
+            self.side_reveal
+        }
+    }
+
+    fn slide_styles(&mut self, now: Instant, reduced_motion: bool) {
+        let Some((from, started)) = self.side_slide else {
+            return;
+        };
+        let duration = crate::widgets::motion::FADE;
+        let elapsed = now.saturating_duration_since(started);
+        let target = self.side_target();
+        if reduced_motion || elapsed >= duration {
+            self.side_reveal = target;
+            self.side_slide = None;
+        } else {
+            let t = elapsed.as_secs_f32() / duration.as_secs_f32();
+            let progress = yapfast_iced_kit::theme::Motion::default().ease(t);
+            self.side_reveal = from + (target - from) * progress;
+        }
+    }
+    fn current_tab(&self) -> Tab {
+        let tabs = &self.shown.look.tabs;
+        self.tab.filter(|tab| tabs.contains(tab)).unwrap_or(tabs[0])
+    }
+
+    fn new(shown: Shown, page: bool) -> Self {
         Self {
             shown,
+            page,
             editing: None,
             colour_open: false,
             pop: None,
             hsv: [0.0; 3],
             tab: None,
+            expanded_widgets: HashSet::new(),
             side: true,
+            side_reveal: 1.0,
+            side_slide: None,
             tag_query: String::new(),
             bio: Draft::default(),
             style: None,
@@ -157,6 +219,11 @@ impl Editor {
         self.colour_open = false;
         self.pop = None;
     }
+}
+
+pub(crate) fn styles_subscription(app: &crate::app::App) -> Option<iced::Subscription<Message>> {
+    app.profiles.editor.get()?.side_slide?;
+    Some(iced::window::frames().map(|now| message(Event::StylesFrame(now))))
 }
 
 /// The card as it would show once saved: what's written over what Discord
@@ -253,6 +320,17 @@ fn preview(state: &AppState, editor: &ProfileEditor) -> ProfileView {
     }
 }
 
+/// The look of the card the editor shows of what's written.
+fn preview_look(
+    state: &AppState,
+    view: &Arc<ProfileView>,
+    link: u32,
+) -> crate::profile::look::Look {
+    let mut look = crate::profile::look::Look::new(state, view, None, &[], link);
+    look.previewing = true;
+    look
+}
+
 /// A chosen picture's name on the card, new with each choice.
 fn picked_url(kind: ProfilePicture, edits: u32) -> String {
     let kind = match kind {
@@ -275,13 +353,7 @@ impl Editor {
             .as_ref()
             .expect("the editor opens only while the core's is open");
         let view = Arc::new(preview(state, core));
-        Self::new(Shown::new(crate::profile::look::Look::new(
-            state,
-            &view,
-            None,
-            &[],
-            link,
-        )))
+        Self::new(Shown::new(preview_look(state, &view, link)), core.page)
     }
 
     /// Takes in the core's editor: its card is made again only when what it
@@ -294,7 +366,7 @@ impl Editor {
         }
         let view = Arc::new(preview(state, core));
         if *self.shown.look.view != *view {
-            self.shown.look = crate::profile::look::Look::new(state, &view, None, &[], link);
+            self.shown.look = preview_look(state, &view, link);
         }
         let mut picked = std::collections::HashMap::new();
         for kind in [ProfilePicture::Avatar, ProfilePicture::Banner] {
@@ -327,6 +399,7 @@ impl Editor {
                 };
                 return operation::focus(Id::new(id));
             }
+            Event::FocusBio => return operation::focus(Id::new(BIO)),
             Event::Write(field, text) => {
                 // A theme colour's code typed moves its pad there.
                 if matches!(field, ProfileText::ThemeTop | ProfileText::ThemeBottom)
@@ -443,7 +516,26 @@ impl Editor {
                     cx.dispatch(Action::OpenWishlist);
                 }
             }
-            Event::Side(side) => editor.side = side,
+            Event::Side(side) => {
+                if editor.side != side {
+                    editor.side = side;
+                    if cx.layout.reduced_motion() {
+                        editor.side_reveal = editor.side_target();
+                        editor.side_slide = None;
+                    } else {
+                        editor.side_slide = Some((editor.side_reveal, Instant::now()));
+                    }
+                }
+            }
+            Event::StylesFrame(now) => {
+                editor.slide_styles(now, cx.layout.reduced_motion());
+                return Task::none();
+            }
+            Event::ToggleBoardWidget(index) => {
+                if !editor.expanded_widgets.remove(&index) {
+                    editor.expanded_widgets.insert(index);
+                }
+            }
             Event::Undo => {
                 editor.editing = None;
                 editor.colour_open = false;
@@ -483,21 +575,30 @@ impl Editor {
         if crate::profile::name_style::escape(self) {
             return Task::none();
         }
-        let editor = self;
-        if editor.editing.is_some() || editor.colour_open || editor.pop.is_some() {
-            editor.editing = None;
-            editor.colour_open = false;
-            editor.pop = None;
-            return operation::focus(crate::app::NOBODY);
+        if let Some(closed) = self.close_open() {
+            return closed;
         }
-        editor.update(Event::Close, cx)
+        self.update(Event::Close, cx)
+    }
+
+    /// Closes what's being edited or open in it, a theme colour's pad on
+    /// Settings' page among them, if anything is.
+    pub(crate) fn close_open(&mut self) -> Option<Task<Message>> {
+        if self.editing.is_none() && !self.colour_open && self.pop.is_none() {
+            return None;
+        }
+        self.editing = None;
+        self.colour_open = false;
+        self.pop = None;
+        Some(operation::focus(crate::app::NOBODY))
     }
 }
 
 impl Closes for Editor {
     /// The keys go back to where they were, unless the window went.
     fn close(&mut self, cx: &mut Cx<'_>, why: Why) {
-        if why != Why::Window {
+        // Settings' page leaves the keys with Settings.
+        if why != Why::Window && !self.page {
             cx.request(Request::Focus(Focus::Default));
         }
     }
@@ -508,13 +609,19 @@ impl Closes for Editor {
 /// opens, so closing it goes back to the conversation.
 pub fn follow(slot: &mut Slot<Editor>, cx: &mut Cx<'_>) {
     let link = rgb(cx.theme.link);
-    let open = cx.state().profile_editor.is_some().then_some(());
+    // The card's editor and Settings' page are two screens: one goes as the
+    // other comes.
+    let open = cx.state().profile_editor.as_ref().map(|core| core.page);
     let Some(editor) = slot.follow(
         open,
         cx,
-        |_, _| true,
-        |(), cx| {
-            cx.request(Request::Close(crate::ctx::Screen::Settings));
+        |editor, page| editor.page == *page,
+        |page, cx| {
+            if page {
+                cx.request(Request::OpenSettings(crate::settings::Section::Profiles));
+            } else {
+                cx.request(Request::Close(crate::ctx::Screen::Settings));
+            }
             Editor::open(cx.state(), link)
         },
     ) else {
@@ -539,7 +646,7 @@ fn heading<'a>(
     inks: &crate::profile::look::Inks,
 ) -> Element<'a, Message> {
     if main {
-        text(words).size(13).font(MEDIUM).color(inks.ink).into()
+        text(words).size(12).font(MEDIUM).color(inks.ink2).into()
     } else {
         text(words.to_uppercase())
             .size(12)
@@ -550,7 +657,7 @@ fn heading<'a>(
 }
 
 /// Words that do something when clicked.
-fn link_text<'a>(words: &'a str, ink: Color, pressed: Message) -> Element<'a, Message> {
+pub(super) fn link_text<'a>(words: &'a str, ink: Color, pressed: Message) -> Element<'a, Message> {
     button(text(words).size(14).font(MEDIUM).color(ink))
         .padding(0)
         .on_press(pressed)
@@ -612,6 +719,7 @@ pub(super) fn editor_pictures(ctx: crate::ctx::Ctx<'_>) -> Vec<String> {
     let badges = cosmetics.badges(&profile.badges).into_iter().flatten();
     urls.extend(badges.map(|badge| badge.icon.clone()));
     urls.extend(profile.server_icon.clone());
+    urls.extend(editor.shown.look.thought.emoji.clone());
     urls.extend(
         cosmetics
             .tag(profile.tag.as_ref())
@@ -624,6 +732,18 @@ pub(super) fn editor_pictures(ctx: crate::ctx::Ctx<'_>) -> Vec<String> {
         &editor.shown,
         false,
     ));
+    if let Some(core) = ctx.state.profile_editor.as_ref()
+        && editor_tabs_shown(
+            editor_card_width(ctx, editor.side_target(), core.main()),
+            core.main(),
+        )
+        && editor.current_tab() == Tab::Board
+    {
+        urls.extend(super::full::board_picture_urls(
+            &profile.widgets,
+            &editor.expanded_widgets,
+        ));
+    }
     urls
 }
 
@@ -631,14 +751,12 @@ pub(super) fn editor_pictures(ctx: crate::ctx::Ctx<'_>) -> Vec<String> {
 /// closes it.
 /// The editor's card's width: the main profile's with the styles
 /// column or without, a server profile's.
-fn editor_card_width(ctx: crate::ctx::Ctx<'_>, editor: &Editor, main: bool) -> f32 {
+fn editor_card_width(ctx: crate::ctx::Ctx<'_>, reveal: f32, main: bool) -> f32 {
     let width = ctx.look.window.width;
     if main {
-        if editor.side {
-            (width - 8.0).min(1199.0)
-        } else {
-            (width - 96.0).min(958.0)
-        }
+        let closed = (width - 96.0).clamp(1.0, 958.0);
+        let open = (width - 8.0).clamp(1.0, 1199.0);
+        closed + (open - closed) * reveal
     } else {
         (width - 48.0).min(600.0)
     }
@@ -646,50 +764,70 @@ fn editor_card_width(ctx: crate::ctx::Ctx<'_>, editor: &Editor, main: bool) -> f
 
 /// The middle column's width: what the styles column (and its line)
 /// leave of the card, halved with the tabs, which fill as it does.
-fn editor_middle_width(ctx: crate::ctx::Ctx<'_>, editor: &Editor, main: bool) -> f32 {
-    let card = editor_card_width(ctx, editor, main);
-    let rest = card - if main && editor.side { SIDE + 1.0 } else { 0.0 };
-    if editor_tabs_shown(card, main) {
+fn editor_middle_width(ctx: crate::ctx::Ctx<'_>, reveal: f32, main: bool) -> f32 {
+    let card = editor_card_width(ctx, reveal, main);
+    let rest = card - 2.0 - if main { (SIDE + 1.0) * reveal } else { 0.0 };
+    let column = if editor_tabs_shown(card, main) {
         rest / 2.0
     } else {
         rest
-    }
+    };
+    (column - if main { 2.0 * PREVIEW_INSET } else { 0.0 }).max(1.0)
 }
 
 pub fn profile_editor_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
     let editor = ctx.profiles.editor.get()?;
-    let core = ctx.state.profile_editor.as_ref()?;
+    let core = ctx
+        .state
+        .profile_editor
+        .as_ref()
+        .filter(|core| !core.page)?;
     let theme = ctx.look.theme;
     let main = core.main();
     let height = ctx.look.window.height;
     let inks = crate::profile::inks(ctx, &editor.shown.look, Mode::Side);
-    let card_width = editor_card_width(ctx, editor, main);
+    let reveal = editor.styles_reveal(ctx.layout.reduced_motion());
+    let card_width = editor_card_width(ctx, reveal, main);
     let card_height = (height - 48.0).min(if main { 798.0 } else { 620.0 });
     let middle = crate::profile::editor::card::editor_middle(ctx, editor, core, &inks);
     let mut parts = row![];
-    if main && editor.side {
-        let line = theme.line;
-        parts = parts
-            .push(crate::profile::editor::styles::customize(ctx, editor, core))
-            .push(
-                container(Space::new())
-                    .width(1)
-                    .height(Length::Fill)
-                    .style(move |_| rounded(line, 0)),
-            );
+    if main && reveal > 0.0 {
+        parts = parts.push(styles::sliding_panel(ctx, editor, core, reveal));
     }
-    parts = parts.push(container(middle).width(Length::Fill).height(Length::Fill));
+    let middle = container(middle).width(Length::Fill).height(Length::Fill);
+    let middle = if main {
+        container(middle.style(super::preview_style(inks, theme))).padding(Padding {
+            top: 32.0,
+            right: PREVIEW_INSET,
+            bottom: 16.0,
+            left: PREVIEW_INSET,
+        })
+    } else {
+        middle
+    };
+    parts = parts.push(middle.width(Length::Fill).height(Length::Fill));
     if editor_tabs_shown(card_width, main) {
         parts = parts.push(editor_tabs(ctx, editor, &inks));
     }
+    let frame = crate::profile::frame_style(
+        if main {
+            crate::profile::look::Inks::new(theme, None, inks.ground)
+        } else {
+            inks
+        },
+        theme,
+        theme.edge,
+        FRAME_RADIUS,
+        true,
+    );
+    let edge = theme.edge;
     let mut card = stack![
         container(parts)
             .width(card_width)
             .height(card_height)
+            .padding(1)
             .clip(true)
-            .style(crate::profile::frame_style(
-                inks, theme, theme.edge, 12.0, true,
-            ))
+            .style(move |iced| frame(iced).border(crate::style::edge(edge, FRAME_RADIUS)))
     ];
     if main {
         card = card.push(
@@ -703,18 +841,20 @@ pub fn profile_editor_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, M
             .align_x(Alignment::End)
             .padding(12),
         );
-        if !editor.side {
-            card = card.push(placed(
-                crate::profile::editor::styles::show_styles(ctx),
-                0.0,
-                40.0,
-            ));
-        }
     }
+    let card = if main && !editor.side && reveal == 0.0 {
+        stack![
+            container(opaque(card)).padding([0.0, SHOW_STYLES_WIDTH]),
+            placed(crate::profile::editor::styles::show_styles(ctx), 0.0, 60.0),
+        ]
+        .into()
+    } else {
+        opaque(card)
+    };
     // Over the window dimmed as under a dialog.
     let mut layers = stack![
         crate::controls::dimmed(message(Event::Close), crate::controls::DIM),
-        container(crate::widgets::motion::grow(opaque(card))).center(Length::Fill)
+        container(crate::widgets::motion::grow(card)).center(Length::Fill)
     ];
     if let Some(window) = &editor.style {
         layers = layers.push(crate::profile::name_style::name_style_view(
@@ -747,10 +887,7 @@ fn editor_tabs<'a>(
     inks: &crate::profile::look::Inks,
 ) -> Element<'a, Message> {
     let look = &editor.shown.look;
-    let tab = editor
-        .tab
-        .filter(|tab| look.tabs.contains(tab))
-        .unwrap_or(look.tabs[0]);
+    let tab = editor.current_tab();
     let mut heads = row![].spacing(24);
     for entry in &look.tabs {
         let label = match entry {
@@ -784,14 +921,21 @@ fn editor_tabs<'a>(
             .width(Length::Fill)
             .height(1)
             .style(move |_| rounded(rule_ink, 0)),
-        crate::profile::full::editor_tab_page(ctx, &editor.shown, tab, inks, board_note(ctx)),
+        crate::profile::full::editor_tab_page(
+            ctx,
+            &editor.shown,
+            tab,
+            inks,
+            board_note(ctx),
+            &editor.expanded_widgets,
+        ),
     ]
     .spacing(16)
     .padding(Padding {
         top: 58.0,
         right: 32.0,
         bottom: 22.0,
-        left: 0.0,
+        left: 8.0,
     })
     .width(Length::Fill)
     .height(Length::Fill)

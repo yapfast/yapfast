@@ -413,6 +413,7 @@ fn redraw(app: &App) {
 
 mod accounts;
 mod arrange;
+mod away;
 mod calls;
 mod cards;
 mod channel_settings;
