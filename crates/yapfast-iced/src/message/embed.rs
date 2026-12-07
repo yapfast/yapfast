@@ -45,13 +45,14 @@ pub(super) fn hidden_card(message: &ChatMessage) -> Option<String> {
 /// A link preview or bot card: behind a bar of its colour, its site,
 /// author, title (a link to its page), description, fields (inline ones
 /// sharing a row), its large picture and its footer.
-pub(super) fn embed<'a>(
+pub(crate) fn embed<'a>(
     ctx: crate::ctx::Ctx<'a>,
     index: usize,
     message: &'a ChatMessage,
     place: usize,
     embed: &'a chat::Embed,
     laid: &'a EmbedText,
+    width: f32,
 ) -> Element<'a, Message> {
     let theme = ctx.look.theme;
     let theme_embeds = ctx
@@ -149,7 +150,7 @@ pub(super) fn embed<'a>(
         .iter()
         .position(|attachment| attachment.placement == Placement::Thumbnail(place));
     // Its padding, and a thumbnail beside the text, take from the room.
-    let room = (crate::message::content_width_of(ctx, index).min(EMBED_WIDTH)
+    let room = (width.min(EMBED_WIDTH)
         - EMBED_PADDING
         - if thumbnail.is_some() {
             THUMBNAIL + 16.0

@@ -40,6 +40,47 @@ impl Application {
         ))]
     }
 
+    pub(super) fn change_username(&mut self, username: String, password: String) -> Vec<Effect> {
+        if self.state.username_saving {
+            return vec![];
+        }
+        let username = username.trim().trim_start_matches('@').to_lowercase();
+        if let Err(reason) = validate_discord_username(&username) {
+            self.state.username_error = Some(reason.into());
+            return vec![];
+        }
+        if password.is_empty() {
+            self.state.username_error = Some("Enter your current password.".into());
+            return vec![];
+        }
+        if self.state.account_username.as_deref() == Some(username.as_str()) {
+            self.state.username_error = Some("That's already your username.".into());
+            return vec![];
+        }
+        self.state.username_saving = true;
+        self.state.username_error = None;
+        vec![Effect::Backend(Command::Discord(
+            DiscordCommand::ChangeUsername { username, password },
+        ))]
+    }
+
+    pub(super) fn username_changed(&mut self, result: Result<String, String>) {
+        self.state.username_saving = false;
+        match result {
+            Ok(username) => {
+                self.state.username_error = None;
+                // Only the username: with Matrix, the account's name and
+                // avatar shown are Matrix's, not this Discord account's.
+                #[cfg(feature = "discord")]
+                self.describe_active_account(&username, "", "");
+                self.state.account_username = Some(username);
+            }
+            Err(error) => {
+                self.state.username_error = Some(error);
+            }
+        }
+    }
+
     pub(super) fn set_custom_status(
         &mut self,
         emoji: Option<String>,
@@ -916,6 +957,8 @@ impl Application {
         state.panel_profile = None;
         state.account_name = None;
         state.account_username = None;
+        state.username_saving = false;
+        state.username_error = None;
         state.account_avatar = None;
         state.account_decoration = None;
         state.account_nameplate = None;
@@ -977,6 +1020,8 @@ impl Application {
         }
         self.state.discord_linked = false;
         self.state.discord_online = false;
+        self.state.username_saving = false;
+        self.state.username_error = None;
         self.state.call_regions = None;
         self.state.connected_apps = Default::default();
         self.state.discord_user = None;
@@ -1023,4 +1068,23 @@ impl Application {
         effects.extend(dropped);
         effects
     }
+}
+
+/// Checks a Discord username as Discord's client does before asking whether
+/// it's free, in its order and words: letters, numbers, underscores and
+/// periods only, no two periods together, 2 to 32 characters.
+fn validate_discord_username(username: &str) -> Result<(), &'static str> {
+    if !username
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.')
+    {
+        return Err("Please only use numbers, letters, underscores _ , or periods.");
+    }
+    if username.contains("..") {
+        return Err("Username cannot contain repeating dots.");
+    }
+    if username.len() < 2 || username.len() > 32 {
+        return Err("This must be 2\u{2013}32 characters.");
+    }
+    Ok(())
 }

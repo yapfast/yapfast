@@ -21,6 +21,8 @@ mod desktop_icons;
 mod font;
 pub mod keybinds;
 mod pages;
+#[cfg(test)]
+pub use pages::AccountEvent;
 pub(crate) mod theme_creator;
 mod theme_keys;
 pub(crate) mod theme_marketplace;
@@ -121,6 +123,7 @@ pub enum Section {
     Profiles,
     Voice,
     Messages,
+    LanguageTime,
     Accessibility,
     Notifications,
     Discord,
@@ -150,6 +153,7 @@ impl Section {
             Section::Profiles => "Profiles",
             Section::Voice => "Voice & Video",
             Section::Messages => "Messages",
+            Section::LanguageTime => "Language & Time",
             Section::Accessibility => "Accessibility",
             Section::Notifications => "Notifications",
             Section::Discord => "Discord",
@@ -170,6 +174,7 @@ impl Section {
             Section::Profiles => Icon::UserPen,
             Section::Voice => Icon::Mic,
             Section::Messages => Icon::MessageCircle,
+            Section::LanguageTime => Icon::Clock,
             Section::Accessibility => Icon::Accessibility,
             Section::Notifications => Icon::Bell,
             Section::Discord => Icon::Discord,
@@ -203,6 +208,7 @@ const GROUPS: [(&str, &[Section]); 3] = [
     (
         "App Settings",
         &[
+            Section::LanguageTime,
             Section::Discord,
             Section::Games,
             Section::ConnectedApps,
@@ -217,6 +223,7 @@ const GROUPS: [(&str, &[Section]); 3] = [
 /// Which dropdown is open, at most one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Drop {
+    LogLevel,
     Animations,
     Microphone,
     Speaker,
@@ -224,6 +231,14 @@ pub enum Drop {
     Entrance,
     Start,
     ThemeImport,
+    FontSmoothing,
+    NoiseSuppression,
+    NoiseStrength,
+    Language,
+    DateFormat,
+    Submenus,
+    Performance,
+    SoundSet,
     /// The server whose profile Profiles edits.
     ProfileServer,
     /// A keybind's action, by its row.
@@ -271,9 +286,12 @@ pub struct Settings {
     /// How many blocked or ignored accounts the Discord page lists.
     pub blocked_shown: usize,
     pub ignored_shown: usize,
+    /// The "Change your username" dialog over My account, while open.
+    pub username_draft: Option<pages::UsernameDraft>,
     /// What the desktop says of starting at sign-in and Discord's links,
     /// read as Settings opens and after each change.
     pub platform: Platform,
+    logs: Option<Result<String, String>>,
     /// Profiles' tab and its bar's shake.
     profiles: pages::profiles::Profiles,
 }
@@ -284,6 +302,14 @@ pub struct Settings {
 pub struct Platform {
     pub autostart: Option<Autostart>,
     pub discord_links: Option<bool>,
+}
+
+fn read_logs(root: &std::path::Path) -> Result<String, String> {
+    match yapfast_core::logging::recent(root) {
+        Ok(logs) => Ok(logs),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(error) => Err(format!("Could not read the log: {error}")),
+    }
 }
 
 impl Settings {
@@ -304,6 +330,9 @@ pub enum Event {
     Drop(Drop),
     CopyVersion,
     CopiedDone,
+    LogTick,
+    ClearLogs,
+    CopyLogs,
     EditProfile,
     /// Profiles' tabs, server list and bar.
     Profiles(pages::profiles::ProfilesEvent),
@@ -368,6 +397,7 @@ impl Settings {
         self.section = Some(section);
         self.open = None;
         self.record = None;
+        self.logs = (section == Section::Advanced).then(|| read_logs(cx.client.root()));
         if let Some(before) = before.filter(|before| *before != section) {
             leave_new(cx, before);
         }
@@ -442,6 +472,28 @@ impl Settings {
                 ]);
             }
             Event::CopiedDone => self.copied = false,
+            Event::LogTick => {
+                if let Some(Ok(current)) = &self.logs {
+                    let result = read_logs(cx.client.root());
+                    if result.as_ref().ok() != Some(current) {
+                        self.logs = Some(result);
+                        cx.touch();
+                    }
+                }
+            }
+            Event::ClearLogs => {
+                self.logs = Some(
+                    yapfast_core::logging::clear(cx.client.root())
+                        .map(|()| String::new())
+                        .map_err(|error| format!("Could not clear the log: {error}")),
+                );
+                cx.touch();
+            }
+            Event::CopyLogs => {
+                if let Some(Ok(logs)) = &self.logs {
+                    return iced::clipboard::write(logs.clone());
+                }
+            }
             // Settings close as the editor opens (`profile::editor::follow`).
             Event::EditProfile => {
                 // It replaces the page's editor, which changes would be lost to.
@@ -454,7 +506,15 @@ impl Settings {
             Event::Restart => cx.request(Request::Restart),
             Event::Pref(pref) => self.pref(pref, cx),
             Event::Sounds(event) => return self.sound_event(event, cx),
-            Event::Account(event) => self.account_event(event, cx),
+            Event::Account(event) => {
+                let editing = matches!(event, pages::AccountEvent::EditUsername);
+                self.account_event(event, cx);
+                if editing {
+                    return iced::widget::operation::focus(iced::widget::Id::new(
+                        pages::USERNAME_FIELD,
+                    ));
+                }
+            }
             Event::Game(event) => return self.game_event(event, cx),
             Event::Apps(event) => self.apps_event(event, cx),
             Event::Voice(event) => self.voice_event(event, cx),
@@ -497,9 +557,13 @@ impl Settings {
     }
 
     /// Escape closes an open dropdown or colour picker, stops recording a
-    /// key, then closes Settings.
+    /// key, closes the username dialog, then closes Settings.
     pub fn escape(&mut self, cx: &mut Cx<'_>) -> Task<Message> {
         if self.open.take().is_some() {
+            return Task::none();
+        }
+        if self.username_draft.is_some() {
+            self.account_event(pages::AccountEvent::CancelUsername, cx);
             return Task::none();
         }
         if let Some(editor) = self.editor.as_mut()
@@ -625,6 +689,49 @@ struct Page<'a> {
 }
 
 impl<'a> Page<'a> {
+    fn dropdown(
+        self,
+        drop: Drop,
+        options: &[&str],
+        current: usize,
+        pick: impl Fn(usize) -> Message + 'a,
+    ) -> Element<'a, Message> {
+        self.dropdown_with_width(drop, options, current, Length::Fill, pick)
+    }
+
+    fn right_dropdown(
+        self,
+        label: Element<'a, Message>,
+        drop: Drop,
+        options: &[&str],
+        current: usize,
+        pick: impl Fn(usize) -> Message + 'a,
+    ) -> Element<'a, Message> {
+        crate::form::beside(
+            label,
+            self.dropdown_with_width(drop, options, current, Length::Fixed(160.0), pick),
+        )
+    }
+
+    fn dropdown_with_width(
+        self,
+        drop: Drop,
+        options: &[&str],
+        current: usize,
+        width: Length,
+        pick: impl Fn(usize) -> Message + 'a,
+    ) -> Element<'a, Message> {
+        crate::form::dropdown(
+            options.iter().map(|option| (*option).to_owned()).collect(),
+            Some(current),
+            self.s.open == Some(drop),
+            crate::app::settings(Event::Drop(drop)),
+            pick,
+        )
+        .width(width)
+        .view(self.cx.look)
+    }
+
     /// Whether the setting `key` is new to this person, for its NEW tag.
     fn fresh(self, key: &str) -> bool {
         new_tags::key_new(
@@ -647,6 +754,7 @@ impl<'a> Page<'a> {
             Section::Profiles => self.profiles_page(),
             Section::Voice => self.voice_page(),
             Section::Messages => self.messages_page(),
+            Section::LanguageTime => self.language_time_page(),
             Section::Accessibility => self.accessibility_page(),
             Section::Notifications => self.notifications_page(),
             Section::Discord => self.discord_page(),
@@ -827,6 +935,9 @@ impl<'a> Page<'a> {
                 width,
                 crate::app::settings(Event::Marketplace(theme_marketplace::Event::CancelReview)),
             ));
+        }
+        if let Some(username) = self.username_dialog() {
+            layers.push(username);
         }
         if layers.len() == 1 {
             return layers.pop().expect("one layer");

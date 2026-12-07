@@ -238,6 +238,8 @@ impl App {
                 }
                 // Alt may be let go elsewhere.
                 self.modifiers = iced::keyboard::Modifiers::default();
+                self.delete_held = false;
+                self.delete_on_release = None;
                 Task::batch([
                     crate::peek::follow(self),
                     window::is_minimized(id)

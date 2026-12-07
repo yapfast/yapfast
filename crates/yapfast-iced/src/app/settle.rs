@@ -61,6 +61,7 @@ impl App {
             composer: &self.composer,
             playback: &self.playback,
             modifiers: self.modifiers,
+            delete_held: self.delete_held,
             in_server: self.in_server,
             post_author: self.post_author.as_deref(),
             header: &self.header,

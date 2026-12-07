@@ -107,7 +107,7 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
         );
     }
     // The status, as the signal, opens the connection's details.
-    let mut words = column![crate::call::details::link_touch(ctx, head, false)];
+    let mut words = column![crate::call::details::link_touch(ctx, head)];
     if active {
         words = words.push(detail_line(ctx));
     }
@@ -122,7 +122,6 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
                     ..Padding::ZERO
                 })
                 .align_y(Alignment::Center),
-            false
         ),
         container(words.width(Length::Fill))
             .width(Length::Fill)

@@ -255,20 +255,23 @@ impl<'a> Page<'a> {
             let fit = ((size.width + TILE_GAP) / (MIN_TILE_WIDTH + TILE_GAP)).floor() as usize;
             let columns = fit.clamp(1, MAX_COLUMNS);
             let width = (size.width - (columns - 1) as f32 * TILE_GAP) / columns as f32;
-            column(grid.presets.chunks(columns).map(|tiles| {
-                row(tiles
-                    .iter()
-                    .map(|tile| self.icon_tile(target, tile, tile.icon == *chosen, enabled, width)))
+            let count = grid.presets.len() + 1;
+            column((0..count).step_by(columns).map(|first| {
+                row((first..(first + columns).min(count)).map(|index| {
+                    let Some(tile) = grid.presets.get(index) else {
+                        return self.custom_icon(
+                            target,
+                            grid.custom.as_ref(),
+                            *chosen == IconChoice::Custom,
+                            enabled,
+                            width,
+                        );
+                    };
+                    self.icon_tile(target, tile, tile.icon == *chosen, enabled, width)
+                }))
                 .spacing(TILE_GAP)
                 .into()
             }))
-            .push(self.custom_icon(
-                target,
-                grid.custom.as_ref(),
-                *chosen == IconChoice::Custom,
-                enabled,
-                width,
-            ))
             .spacing(TILE_GAP)
             .into()
         })
