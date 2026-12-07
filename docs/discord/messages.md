@@ -289,12 +289,14 @@ Yapfast is back, rather than showing an error.
   frame from the media proxy as its poster. Pictures come through Discord's
   media proxy (`images-ext-*.discordapp.net`), so Yapfast never contacts the
   linked site, and embeds of a message marked to hide them don't show. Hovering
-  an embed card or linked image/GIF preview on a message you authored (or any
-  message in a server channel where you hold `MANAGE_MESSAGES`) shows a `×`
-  button beside its top-right corner that calls
-  `PATCH /channels/{id}/messages/{id}` with `flags | SUPPRESS_EMBEDS` (`1 << 2`)
-  to remove every embed on that message for everyone, leaving only the raw link
-  without marking the message edited.
+  an embed card on a message you authored (or on anyone's in a server channel
+  where you hold `MANAGE_MESSAGES`) shows a `×` beside its top-right corner,
+  as Discord's client does, when the message keeps something besides its
+  embeds: text, stickers, components or a poll. A picture or GIF shown on its
+  own, without a card, has none. The `×` asks first ("Remove All Embeds"),
+  unless Shift is held, then calls `PATCH /channels/{id}/messages/{id}` with
+  `flags | SUPPRESS_EMBEDS` (`1 << 2`) to remove every embed on that message
+  for everyone, leaving only the raw link without marking the message edited.
 - Discord's own links to a server, channel, message or person open that
   place in Yapfast, DM links included; an invite opens Join a Server first,
   an event link shows the scheduled event with its Interested button

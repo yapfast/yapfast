@@ -555,10 +555,15 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             app.client.dispatch(Action::JumpInRoom { room, item });
             app.sync()
         }
-        Event::SuppressEmbeds(item) => {
+        // Discord's client asks first, unless Shift is held.
+        Event::SuppressEmbeds(item) if app.modifiers.shift() => {
             app.client
                 .dispatch(Action::SuppressEmbeds(item.to_string()));
             app.sync()
+        }
+        Event::SuppressEmbeds(item) => {
+            app.suppressing = Some(item);
+            Task::none()
         }
         Event::AcceptInvite(code) => {
             app.client.dispatch(Action::AcceptInlineInvite(code));
