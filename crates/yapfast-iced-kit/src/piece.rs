@@ -480,7 +480,10 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
         if state.stamp != self.stamp || state.version != version {
             let mut light_spans = self.spans.clone();
             for span in &mut light_spans {
-                span.color = None;
+                // Covered spoiler text stays invisible in the light passes.
+                if span.color.is_none_or(|color| color.a > 0.0) {
+                    span.color = None;
+                }
             }
             state.paragraph = Paragraph::with_spans(text::Text {
                 content: self.spans.as_slice(),
@@ -752,6 +755,79 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
         use iced::advanced::{Renderer as _, text::Renderer as _};
         let state = tree.state.downcast_ref::<State>();
         let bounds = layout.bounds();
+        // Inline code's and spoilers' grounds, struck text's line, and the
+        // line under the link the pointer is on, as iced's rich text draws
+        // them.
+        let hovered = cursor
+            .position_in(bounds)
+            .and_then(|at| state.paragraph.hit_span(at))
+            .filter(|&index| {
+                self.spans.get(index).is_some_and(|span| {
+                    span.link.is_some_and(|link| {
+                        self.unlined.is_none_or(|prefix| !link.starts_with(prefix))
+                    })
+                })
+            });
+        let translation = bounds.position() - Point::ORIGIN;
+        // Struck text's and the hovered link's lines go over the selection,
+        // as a browser paints text decoration over `::selection`.
+        let mut lines: Vec<(Rectangle, Color)> = Vec::new();
+        for (index, span) in self.spans.iter().enumerate() {
+            let under = hovered == Some(index);
+            if span.highlight.is_none() && !span.strikethrough && !under {
+                continue;
+            }
+            // Only what shows of the paragraph: one that doesn't wrap runs
+            // on past the piece, which its container clips.
+            let shown = bounds.expand(4.0);
+            let regions: Vec<Rectangle> = state
+                .paragraph
+                .span_bounds(index)
+                .into_iter()
+                .filter_map(|region| {
+                    (region + translation)
+                        .intersection(&shown)
+                        .map(|region| region - translation)
+                })
+                .collect();
+            if let Some(highlight) = span.highlight {
+                for region in &regions {
+                    let region = Rectangle::new(
+                        region.position() - iced::Vector::new(span.padding.left, span.padding.top),
+                        region.size() + Size::new(span.padding.x(), span.padding.y()),
+                    );
+                    renderer.fill_quad(
+                        renderer::Quad {
+                            bounds: region + translation,
+                            border: highlight.border,
+                            ..Default::default()
+                        },
+                        highlight.background,
+                    );
+                }
+            }
+            let size = span.size.map_or(self.size, |size| size.0);
+            let baseline = size + (self.line_height - size) / 2.0;
+            let color = span.color.unwrap_or(self.color);
+            for region in &regions {
+                let mut line = |y: f32| {
+                    lines.push((
+                        Rectangle::new(
+                            region.position() + translation + iced::Vector::new(0.0, y),
+                            Size::new(region.width, 1.0),
+                        ),
+                        color,
+                    ));
+                };
+                if under {
+                    line(baseline - size * 0.08);
+                }
+                if span.strikethrough {
+                    line(baseline - size / 2.0 + size * 0.2);
+                }
+            }
+        }
+        // Draw selection over span backgrounds so it shows on inline code.
         let range = match self.selected {
             Part::None => None,
             Part::All => Some((
@@ -798,77 +874,14 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
                 }
             }
         }
-        // Inline code's and spoilers' grounds, struck text's line, and the
-        // line under the link the pointer is on, as iced's rich text draws
-        // them.
-        let hovered = cursor
-            .position_in(bounds)
-            .and_then(|at| state.paragraph.hit_span(at))
-            .filter(|&index| {
-                self.spans.get(index).is_some_and(|span| {
-                    span.link.is_some_and(|link| {
-                        self.unlined.is_none_or(|prefix| !link.starts_with(prefix))
-                    })
-                })
-            });
-        let translation = bounds.position() - Point::ORIGIN;
-        for (index, span) in self.spans.iter().enumerate() {
-            let under = hovered == Some(index);
-            if span.highlight.is_none() && !span.strikethrough && !under {
-                continue;
-            }
-            // Only what shows of the paragraph: one that doesn't wrap runs
-            // on past the piece, which its container clips.
-            let shown = bounds.expand(4.0);
-            let regions: Vec<Rectangle> = state
-                .paragraph
-                .span_bounds(index)
-                .into_iter()
-                .filter_map(|region| {
-                    (region + translation)
-                        .intersection(&shown)
-                        .map(|region| region - translation)
-                })
-                .collect();
-            if let Some(highlight) = span.highlight {
-                for region in &regions {
-                    let region = Rectangle::new(
-                        region.position() - iced::Vector::new(span.padding.left, span.padding.top),
-                        region.size() + Size::new(span.padding.x(), span.padding.y()),
-                    );
-                    renderer.fill_quad(
-                        renderer::Quad {
-                            bounds: region + translation,
-                            border: highlight.border,
-                            ..Default::default()
-                        },
-                        highlight.background,
-                    );
-                }
-            }
-            let size = span.size.map_or(self.size, |size| size.0);
-            let baseline = size + (self.line_height - size) / 2.0;
-            let color = span.color.unwrap_or(self.color);
-            for region in &regions {
-                let mut line = |y: f32| {
-                    renderer.fill_quad(
-                        renderer::Quad {
-                            bounds: Rectangle::new(
-                                region.position() + translation + iced::Vector::new(0.0, y),
-                                Size::new(region.width, 1.0),
-                            ),
-                            ..Default::default()
-                        },
-                        color,
-                    );
-                };
-                if under {
-                    line(baseline - size * 0.08);
-                }
-                if span.strikethrough {
-                    line(baseline - size / 2.0 + size * 0.2);
-                }
-            }
+        for (bounds, color) in lines {
+            renderer.fill_quad(
+                renderer::Quad {
+                    bounds,
+                    ..Default::default()
+                },
+                color,
+            );
         }
         let active_light = state.hover_light.as_ref().unwrap_or(&state.light);
         let active_para = state.hover_paragraph.as_ref().unwrap_or(&state.paragraph);
