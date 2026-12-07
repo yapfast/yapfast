@@ -1,7 +1,8 @@
 //! Keybinds, as Discord's: keys held together that do something in any app,
 //! such as push to talk or toggling mute. One [`Watcher`] watches them all:
 //! through the GlobalShortcuts portal on Wayland, XInput 2's raw key events on
-//! X11, and low-level keyboard and mouse hooks on Windows. Where none of these
+//! X11, low-level keyboard and mouse hooks on Windows, and a Core Graphics
+//! event tap on macOS. Where none of these
 //! works, they work while Yapfast's window has the focus, and settings say so.
 //!
 //! Holding keybinds (push to talk, push to mute) set
@@ -276,6 +277,10 @@ impl Matcher {
 
 type Report = Arc<dyn Fn(Status) + Send + Sync>;
 
+#[cfg(target_os = "macos")]
+#[path = "keybinds/macos.rs"]
+mod macos;
+
 /// Keybinds from the window's own key events, while nothing else hears
 /// them. The window hands its keys on from the thread its event filter
 /// runs on, so it isn't the window's.
@@ -319,6 +324,8 @@ pub struct Watcher {
     global: Option<linux::Global>,
     #[cfg(windows)]
     global: Option<windows::Hook>,
+    #[cfg(target_os = "macos")]
+    global: Option<macos::Tap>,
 }
 
 impl Watcher {
@@ -354,16 +361,21 @@ impl Watcher {
             let _ = runtime;
             windows::Hook::start(Matcher::new(&watched), sink, report)
         };
-        #[cfg(not(any(target_os = "linux", windows)))]
+        #[cfg(target_os = "macos")]
+        let global = {
+            let _ = runtime;
+            macos::Tap::start(&watched, sink, &report)
+        };
+        #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
         {
             let _ = (runtime, sink);
             report(Status {
                 reach: Reach::Focused("Yapfast can't watch keys in other apps on this system yet"),
-                given: HashMap::new(),
+                given: Default::default(),
             });
         }
         Self {
-            #[cfg(any(target_os = "linux", windows))]
+            #[cfg(any(target_os = "linux", target_os = "macos", windows))]
             global,
         }
     }
@@ -372,7 +384,7 @@ impl Watcher {
 impl Drop for Watcher {
     fn drop(&mut self) {
         // What hears keys stops first, so nothing holds a key after this.
-        #[cfg(any(target_os = "linux", windows))]
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         drop(self.global.take());
         FOCUSED_ON.store(false, Ordering::Relaxed);
         let taken = focused().take();

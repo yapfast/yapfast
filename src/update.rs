@@ -375,6 +375,8 @@ pub fn decide(
 pub enum Source {
     /// A Linux AppImage, which replaces itself with a newer file.
     AppImage,
+    /// A native application bundle from the macOS ZIP.
+    MacApp,
     /// Windows' installer, whose newer installer replaces the program.
     Installer,
     /// A package manager owns the files, and updates them: its name.
@@ -427,6 +429,9 @@ pub fn classify(exe: &str, appimage: bool, flatpak: bool) -> Source {
     }
     if inside("/appdata/local/programs/") || inside("/program files") {
         return Source::Installer;
+    }
+    if path.ends_with(".app/contents/macos/yapfast") {
+        return Source::MacApp;
     }
     Source::Other
 }

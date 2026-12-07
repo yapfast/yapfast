@@ -19,7 +19,7 @@ mod crash;
 mod desktop;
 #[cfg(all(feature = "desktop", target_os = "linux"))]
 mod desktop_entry;
-#[cfg(feature = "desktop")]
+#[cfg(all(feature = "desktop", any(target_os = "linux", windows)))]
 mod drop;
 #[cfg(feature = "desktop")]
 mod icon;
@@ -169,6 +169,9 @@ fn main() -> Result<()> {
         [command, rest @ ..] if command == "session" => runtime.block_on(cli::session(rest)),
         #[cfg(feature = "desktop")]
         [argument] if argument == RELEASE_DISCORD_LINKS => {
+            if cfg!(target_os = "macos") {
+                bail!("use Settings → Advanced to give Discord links back on macOS");
+            }
             protocol::set_discord_enabled(&yapfast_core::default_directory()?, false)
                 .context("could not give Discord links back")
         }
@@ -255,15 +258,17 @@ fn help() -> String {
          --renderer selects tiny-skia (software) or wgpu (gpu) for this start, over the setting.\n\
          If wgpu fails to start, Yapfast restarts with tiny-skia.\n\
          --background starts in the system tray with a saved session.\n\
-         LINK opens a Discord server, channel, message, profile or invite link in Yapfast.\n\
-         --release-discord-links gives discord:// links back to the app that had them, as uninstalling does.\n"
+         LINK opens a Discord server, channel, message, profile or invite link in Yapfast.\n"
     } else {
         "This build has no window; only the commands below that need none run.\n"
     };
-    let links = if cfg!(feature = "desktop") {
-        " | --release-discord-links"
+    let (links, link_help) = if cfg!(all(feature = "desktop", not(target_os = "macos"))) {
+        (
+            " | --release-discord-links",
+            "--release-discord-links gives discord:// links back to the app that had them, as uninstalling does.\n",
+        )
     } else {
-        ""
+        ("", "")
     };
     format!(
         "Usage: yapfast [--preview] [--data-dir PATH] [--renderer gpu|software] [--background] [--default-theme] [--theme-dev FOLDER] [LINK]\n\
@@ -280,6 +285,7 @@ fn help() -> String {
          \x20      yapfast session logout [--data-dir PATH]\n\
          \n\
          {window}\
+         {link_help}\
          --theme-dev FOLDER shows the theme in FOLDER and shows it again each time a file in it is saved.\n\
          --default-theme starts in the default look, keeping the theme chosen; Ctrl+Shift+T turns a theme off while Yapfast runs.\n\
          --preview opens local sample conversations without connecting to Matrix.\n\

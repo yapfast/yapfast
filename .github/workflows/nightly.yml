@@ -1,5 +1,5 @@
 # A nightly release of main, made on demand: Actions > Nightly > Run workflow.
-# It builds the Linux and Windows packages and publishes them as a prerelease of the next minor
+# It builds packages for Linux, Windows and macOS, and publishes them as a prerelease of the next minor
 # version, such as v0.2.0-nightly.20261020.5. See docs/packaging.md.
 name: Nightly
 
@@ -141,6 +141,13 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  macos:
+    needs: version
+    uses: ./.github/workflows/macos.yml
+    with:
+      commit: ${{ needs.version.outputs.commit }}
+      version: ${{ needs.version.outputs.version }}
+
   # Wine doesn't start on the Linux runner, so a Windows one makes the x64
   # Setup EXE from the x64 ZIP and checks that what it installs starts.
   windows-installer:
@@ -198,7 +205,7 @@ jobs:
           exit (Start-Process $program -ArgumentList '--smoke-test' -Wait -PassThru -WindowStyle Hidden).ExitCode
 
   release:
-    needs: [version, linux, windows, windows-installer, windows-arm64-smoke]
+    needs: [version, linux, windows, windows-installer, windows-arm64-smoke, macos]
     runs-on: ubuntu-26.04
     # Holds the nightly signing key, and gives it only to runs from main.
     environment: nightly
@@ -239,6 +246,8 @@ jobs:
           done
           cp dist/windows-x64/*-windows-x64.zip dist/windows-arm64/*-windows-arm64.zip release/
           cp "dist/installer/Yapfast-$VERSION-windows-x64-setup.exe" release/
+          cp "dist/macos-arm64/Yapfast-$VERSION-macos-arm64.zip" \
+             "dist/macos-x86_64/Yapfast-$VERSION-macos-x86_64.zip" release/
           (cd release && sha256sum -- * > SHA256SUMS.txt)
           # The updater installs a nightly only with the nightly key's
           # signature, naming its tag. The key has no password: the secret

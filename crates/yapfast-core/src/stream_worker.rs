@@ -667,9 +667,14 @@ impl Video {
     }
 }
 
-/// The codecs only a GPU encodes, most wanted first, offered before H264
-/// where the GPU's encoder for them opens.
-const GPU_CODECS: [Codec; 2] = [Codec::Av1, Codec::H265];
+/// The codecs offered before H264 when advanced encoding is enabled and
+/// an encoder opens for the requested size.
+const ADVANCED_CODECS: [Codec; 2] = if cfg!(target_os = "macos") {
+    // Prefer VideoToolbox to software AV1 for real-time screen sharing.
+    [Codec::H265, Codec::Av1]
+} else {
+    [Codec::Av1, Codec::H265]
+};
 
 fn log_encoder(encoder: &Encoder) {
     let (width, height) = encoder.size();
@@ -836,14 +841,13 @@ impl Sink {
         Ok(())
     }
 
-    /// The codecs to offer Discord, most wanted first, and an encoder for
-    /// the first: AV1, then H265, where the GPU's encoder for each opens,
-    /// then H264. Discord streams the first every viewer decodes. Each is
+    /// The codecs to offer Discord and an encoder for the first. H264
+    /// follows the advanced codecs. Discord streams the first every viewer decodes. Each is
     /// opened to see that it opens, and only the first kept.
     fn offers(&self, width: u32, height: u32) -> Result<(Vec<Codec>, Encoder)> {
         let mut offers = vec![];
         let mut first = None;
-        for codec in GPU_CODECS
+        for codec in ADVANCED_CODECS
             .iter()
             .copied()
             .filter(|_| self.hardware.is_some())
@@ -2245,7 +2249,7 @@ mod tests {
         let (offers, encoder) = sink.offers(320, 180).unwrap();
         eprintln!("offering {offers:?}, encoding with {}", encoder.engine());
         assert_eq!(offers.last(), Some(&Codec::H264));
-        let mut order = [Codec::Av1, Codec::H265, Codec::H264].iter();
+        let mut order = ADVANCED_CODECS.iter().chain([&Codec::H264]);
         assert!(
             offers.iter().all(|codec| order.any(|next| next == codec)),
             "in order"

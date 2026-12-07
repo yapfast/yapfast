@@ -24,7 +24,7 @@ use crate::{
 /// A tray that keeps what it was told to show, there while `available`.
 struct Kept {
     available: bool,
-    shown: Arc<Mutex<Vec<bool>>>,
+    shown: Arc<Mutex<Vec<u8>>>,
 }
 
 impl Tray for Kept {
@@ -32,14 +32,14 @@ impl Tray for Kept {
         self.available
     }
 
-    fn show(&self, unread: bool, _call: bool) {
+    fn show(&self, unread: u8, _call: bool) {
         self.shown.lock().expect("shown").push(unread);
     }
 }
 
 /// The window open, with a tray beside it; what the tray shows.
-fn with_tray(app: &mut App, available: bool) -> Arc<Mutex<Vec<bool>>> {
-    let shown = Arc::<Mutex<Vec<bool>>>::default();
+fn with_tray(app: &mut App, available: bool) -> Arc<Mutex<Vec<u8>>> {
+    let shown = Arc::<Mutex<Vec<u8>>>::default();
     app.shell.tray = Some(Box::new(Kept {
         available,
         shown: Arc::clone(&shown),
@@ -173,24 +173,36 @@ fn closing_without_a_tray_or_with_close_to_tray_off_quits() {
 }
 
 #[test]
-fn the_tray_shows_the_dot_for_a_mention_or_an_unread_dm_not_a_channel() {
+fn the_tray_counts_unread_mentions_and_dms() {
     let (mut app, _folder) = preview();
     let shown = with_tray(&mut app, true);
-    let last = |shown: &Arc<Mutex<Vec<bool>>>| *shown.lock().expect("shown").last().expect("shown");
+    let last = || *shown.lock().expect("shown").last().expect("shown");
     change(&mut app, |state| {
         for room in state.rooms.iter_mut().map(Arc::make_mut) {
             room.unread = 0;
             room.mentions = 0;
         }
     });
-    assert!(!last(&shown));
+    assert_eq!(last(), 0);
     unread(&mut app, "games", 0);
-    assert!(!last(&shown), "an unread channel isn't enough");
-    unread(&mut app, "games", 1);
-    assert!(last(&shown), "a mention is");
+    assert_eq!(last(), 0, "an unread channel isn't enough");
+    unread(&mut app, "games", 2);
+    let mentions = if cfg!(any(windows, target_os = "macos")) {
+        2
+    } else {
+        1
+    };
+    assert_eq!(last(), mentions);
     unread(&mut app, "games", 0);
     unread(&mut app, "riley", 0);
-    assert!(last(&shown), "so is an unread DM");
+    assert_eq!(last(), 1);
+    change(&mut app, |state| {
+        for room in state.rooms.iter_mut().map(Arc::make_mut) {
+            room.unread = 0;
+            room.mentions = 0;
+        }
+    });
+    assert_eq!(last(), 0, "reading the DM clears the badge");
 }
 
 #[test]

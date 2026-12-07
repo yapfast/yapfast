@@ -9,9 +9,11 @@ use image::{ImageFormat, ImageReader, RgbaImage, imageops};
 use yapfast_core::theme::{self, Theme};
 use yapfast_iced::{IconChoice, IconTarget};
 
+#[cfg(any(target_os = "linux", windows))]
 pub use crate::APP_ID;
 
 /// A picture as straight (not premultiplied) RGBA, four bytes a pixel.
+#[cfg(any(target_os = "linux", target_os = "macos", windows, test))]
 pub struct Rgba {
     pub width: u32,
     pub height: u32,
@@ -92,6 +94,13 @@ pub fn save(root: &Path, target: IconTarget, png: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg_attr(
+    not(any(target_os = "linux", windows, test)),
+    allow(
+        dead_code,
+        reason = "this platform validates artwork without drawing a tray icon"
+    )
+)]
 pub enum Artwork {
     Default,
     Theme(&'static Theme),
@@ -119,7 +128,7 @@ impl Artwork {
         }
     }
 
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     pub fn window(&self, size: u32) -> Option<Rgba> {
         let svg = include_str!("../assets/icons/app/icon.svg");
         match self {
@@ -134,6 +143,7 @@ impl Artwork {
         }
     }
 
+    #[cfg(any(target_os = "linux", target_os = "macos", windows, test))]
     pub fn tray(&self, size: u32, unread: bool) -> Option<Rgba> {
         let accent = match self {
             Self::Default => 0xffbf47,
@@ -172,10 +182,41 @@ impl Artwork {
     }
 }
 
+#[cfg(target_os = "macos")]
+impl Rgba {
+    pub fn png(&self) -> image::ImageResult<Vec<u8>> {
+        use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
+
+        let mut png = Vec::new();
+        PngEncoder::new(&mut png).write_image(
+            &self.pixels,
+            self.width,
+            self.height,
+            ExtendedColorType::Rgba8,
+        )?;
+        Ok(png)
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn set_application(artwork: &Artwork) {
+    unsafe extern "C" {
+        fn yapfast_set_application_icon(png: *const u8, len: usize);
+    }
+    if let Some(icon) = artwork.window(256)
+        && let Ok(png) = icon.png()
+    {
+        // SAFETY: AppKit copies the PNG during this call on the event loop.
+        unsafe { yapfast_set_application_icon(png.as_ptr(), png.len()) };
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", windows, test))]
 fn scale(image: &RgbaImage, size: u32) -> RgbaImage {
     imageops::resize(image, size, size, imageops::FilterType::Lanczos3)
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos", windows, test))]
 fn rgba(image: RgbaImage) -> Rgba {
     let (width, height) = image.dimensions();
     Rgba {
@@ -186,6 +227,7 @@ fn rgba(image: RgbaImage) -> Rgba {
 }
 
 /// An SVG drawn `size` pixels across its wider side, with resvg.
+#[cfg(any(target_os = "linux", target_os = "macos", windows, test))]
 pub fn rasterize(svg: &[u8], size: u32) -> Option<Rgba> {
     use resvg::{tiny_skia, usvg};
     let tree = usvg::Tree::from_data(svg, &usvg::Options::default()).ok()?;

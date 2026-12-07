@@ -162,6 +162,14 @@ pub fn read_system_motion() -> Task<Message> {
     )
 }
 
+const TRAY_UNREAD_LIMIT: u64 = if cfg!(target_os = "macos") {
+    100
+} else if cfg!(windows) {
+    10
+} else {
+    1
+};
+
 impl App {
     /// Starts the tray, notifications and listening for later starts, then
     /// opens the window, unless this start goes to the tray.
@@ -172,6 +180,7 @@ impl App {
         });
         let desktop = desktop::desktop();
         desktop.start(tell.clone());
+        desktop.set_application_icon(self.client.root(), &self.layout.prefs.application_icon);
         let (source, choice) = self.layout.prefs.tray_artwork();
         self.shell.tray = desktop.tray(tell.clone(), self.client.root(), source, choice);
         self.shell.notifier = desktop.notifier(self.client.root(), tell);
@@ -181,7 +190,7 @@ impl App {
         self.place_as_kept();
         if let Some(tray) = &self.shell.tray {
             tray.show(
-                self.desktop_unread(1) > 0,
+                self.desktop_unread(TRAY_UNREAD_LIMIT) as u8,
                 self.client.state().voice.active(),
             );
         }
@@ -526,7 +535,11 @@ impl App {
                 Task::batch([self.open_window(), self.open_pending_link()])
             }
             Heard::Updates => crate::updates::updates_heard(self),
+            Heard::DiscordLinksChanged => {
+                self.settings_event(crate::settings::Event::PlatformChanged)
+            }
             Heard::Drag(drag) => self.dragged(drag),
+            Heard::SystemMotion(reduced) => self.shell_event(Event::SystemMotion(Some(reduced))),
         }
     }
 
@@ -634,6 +647,9 @@ impl App {
 
     pub(crate) fn change_desktop_icon(&self, target: IconTarget) -> Task<Message> {
         let prefs = &self.layout.prefs;
+        if target == IconTarget::Application {
+            desktop::desktop().set_application_icon(self.client.root(), &prefs.application_icon);
+        }
         if (target == IconTarget::Tray || prefs.tray_uses_application_icon())
             && let Some(tray) = &self.shell.tray
         {
@@ -895,15 +911,17 @@ impl App {
         #[cfg(target_os = "linux")]
         let unread = self.sync_launcher_unread();
         #[cfg(not(target_os = "linux"))]
-        let unread = if cfg!(windows) {
-            self.desktop_unread(10)
-        } else if self.shell.tray.is_some() {
-            self.desktop_unread(1)
+        let unread = if cfg!(windows) || self.shell.tray.is_some() {
+            self.desktop_unread(TRAY_UNREAD_LIMIT)
         } else {
             0
         };
         if let Some(tray) = &self.shell.tray {
-            tray.show(unread > 0, self.client.state().voice.active());
+            #[cfg(target_os = "linux")]
+            let unread = u8::from(unread > 0);
+            #[cfg(not(target_os = "linux"))]
+            let unread = unread as u8;
+            tray.show(unread, self.client.state().voice.active());
         }
         let mut tasks = Vec::new();
         #[cfg(windows)]

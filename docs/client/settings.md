@@ -140,15 +140,16 @@ recording. Each change is kept at once in
   off by default, where Discord's is on), which follows what the desktop
   asks for (the root crate's `motion.rs`: the portal's
   `enable-animations`, or KDE's animation speed at 0, on Linux, "Show
-  animations in Windows" there), read as the window opens and each time
-  it takes the focus; turning it off keeps what the desktop said, and
-  choosing reduced motion stops it. The Animations dropdown sets playback
+  animations in Windows" on Windows, and Reduce Motion on macOS), read as
+  the window opens and takes focus. On macOS, changes also apply as soon
+  as the system posts them. Turning sync off keeps what the desktop said,
+  and choosing reduced motion stops it. The Animations dropdown sets playback
   to while Yapfast is focused, always, never, or while the pointer is over
-  the image in a focused window (`animate`). On hover shows a still frame outside the image.
+  the image in a focused window. On hover shows a still frame outside the image.
   GIFs, stickers, emoji and other images (such as avatars and profile banners)
   have independent switches, all enabled by default. Timed profile effects
-  use the whole profile card as their hover area. Discord's Visual Density, Color &
-  Contrast, Always underline links and Minimum notification duration aren't
+  use the whole profile card as their hover area. Discord's Visual Density,
+  Color & Contrast, Always underline links and Minimum notification duration aren't
   there; its Display Name Styles is Appearance's Show name styles.
 - Notifications, Sounds and Advanced. Sounds has a dropdown for the sound set (which
   plays a sound when chosen), Event volume, each sound's own volume with
@@ -159,11 +160,12 @@ recording. Each change is kept at once in
   The files are WAV, Ogg, Opus or MP3, up to 1 MiB and four seconds, six
   for call tones, kept decoded on this device and loaded only while the
   switch is on; turning it off keeps them and the choices.
-  Advanced holds Discord's two startup switches on Windows and Linux
+  Advanced holds Discord's two startup switches on Windows, Linux and macOS
   outside the preview: Automatically open Yapfast when your computer starts
   up, and Start Yapfast minimized (to the tray), off until chosen and greyed
   out, shown off, while the first is off. Advanced also holds Open Discord
-  links in Yapfast (outside the preview), Close to tray, saying where
+  links in Yapfast (outside the preview and, on macOS, in the app bundle),
+  Close to tray, saying where
   there's no tray, and the renderer's switch: while it differs from the
   renderer drawing, when it takes effect and Restart Yapfast. Enhanced
   live preview quality lifts the local preview's 720p and 30 fps caps for the
@@ -214,9 +216,10 @@ recording. Each change is kept at once in
   JPEG or WebP files up to 8 MiB and 4096 × 4096 pixels.
   Yapfast keeps a 256 × 256 PNG copy in its data folder, preserving aspect
   ratio and adding transparent padding where needed.
-  The running window and tray update as soon as a choice is made. On Linux,
-  the window icon applies where the desktop uses X11 window icons. Desktops
-  that use the application's desktop entry show the launcher icon there.
+  Icon choices apply immediately. On macOS they update the Dock and menu bar
+  icons. Finder uses the icon shipped in the app bundle. On Linux, the window
+  icon applies where the desktop uses X11 window icons. Desktops that use
+  the application's desktop entry show the launcher icon there.
   The theme's Draw text glow switch turns off the soft edge a theme puts
   round text, which is drawing rather than data: the shadow, the outline
   and the ink stay. Then the system title bar's switch, where Yapfast can

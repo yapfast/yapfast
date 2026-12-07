@@ -148,6 +148,13 @@ pub fn keep_discord_files(root: &std::path::Path) {
 /// Check linked native services without a session, network request or audio device.
 pub async fn check_build() {
     tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    #[cfg(target_os = "macos")]
+    {
+        // The factory enumerates the Objective-C video codecs before any
+        // call connects. Missing categories would abort at that point.
+        let factory = webrtc_sys::peer_connection_factory::ffi::create_peer_connection_factory();
+        assert!(!factory.is_null(), "WebRTC peer connection factory");
+    }
     #[cfg(feature = "matrix")]
     {
         calls::check_native_build();

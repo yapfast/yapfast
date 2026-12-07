@@ -338,6 +338,7 @@ pub enum Event {
     Profiles(pages::profiles::ProfilesEvent),
     /// A preference changed: see [`pages::Pref`].
     Pref(pages::Pref),
+    PlatformChanged,
     Sounds(pages::sounds::Event),
     /// My Account's and the Discord page's buttons.
     Account(pages::AccountEvent),
@@ -449,6 +450,7 @@ impl Settings {
                 }
                 cx.request(Request::Close(Screen::Settings));
             }
+            Event::PlatformChanged => self.read_platform_choices(cx),
             Event::Search(query) => self.query = query,
             Event::Drop(drop) => {
                 self.open = (self.open != Some(drop)).then_some(drop);

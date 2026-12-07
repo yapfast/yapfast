@@ -511,7 +511,7 @@ fn heard(
 }
 
 /// While a keybind is recorded, every key goes to it, whatever has the
-/// keys, and on Windows Mouse 4 and 5; and the focus going.
+/// keys, including supported side buttons, and the focus going.
 pub fn record_keys() -> iced::Subscription<Message> {
     iced::event::listen_with(|event, _, _| match event {
         iced::Event::Keyboard(keyboard::Event::KeyPressed {
@@ -527,7 +527,7 @@ pub fn record_keys() -> iced::Subscription<Message> {
             location,
             ..
         }) => heard(&key, physical_key, location, false),
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         iced::Event::Mouse(
             iced::mouse::Event::ButtonPressed(button) | iced::mouse::Event::ButtonReleased(button),
         ) => mouse(
@@ -544,8 +544,8 @@ pub fn record_keys() -> iced::Subscription<Message> {
     })
 }
 
-/// Mouse 4 (Back) or 5 (Forward) on Windows, which keybinds may hold too.
-#[cfg(windows)]
+/// Mouse 4 (Back) or 5 (Forward), which keybinds may hold too.
+#[cfg(any(windows, target_os = "macos"))]
 fn mouse(button: iced::mouse::Button, pressed: bool) -> Option<Message> {
     let (scancode, name) = match button {
         iced::mouse::Button::Back => (yapfast_core::keybinds::MOUSE_4, "Mouse 4"),

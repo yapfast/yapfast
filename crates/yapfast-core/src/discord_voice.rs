@@ -511,7 +511,7 @@ pub(crate) async fn call(
     let result = async {
         let mut speakers = Some(open_discord_speakers(state, &played, &hearing)?);
         Chosen::write(remembered, state);
-        state.can_film = cfg!(any(target_os = "linux", windows));
+        state.can_film = crate::camera::AVAILABLE;
         state.phase = Phase::Connected;
         state.server_host = Some(voice_server_host(&server.endpoint).into());
         let link = call.stats();
