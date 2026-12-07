@@ -173,15 +173,9 @@ pub(super) fn command(
         }
         return None;
     }
-    if let Command::Discord(DiscordCommand::MoreMembers {
-        prefetch,
-        room,
-        page,
-        backwards,
-    }) = command
-    {
+    if let Command::Discord(DiscordCommand::MemberRows { room, first, last }) = command {
         if let (Ok(discord), Some((guild, channel))) = (discord, discord::parse_room(&room)) {
-            discord.more_members(guild, channel, page, backwards, prefetch);
+            discord.member_rows(guild, channel, first, last);
         }
         return None;
     }

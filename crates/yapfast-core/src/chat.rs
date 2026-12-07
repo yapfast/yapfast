@@ -47,6 +47,21 @@ pub enum Activity {}
 #[cfg(not(feature = "discord"))]
 pub type Activities = Arc<[Activity]>;
 
+/// Where a member list's members fall in a list sized to its full count,
+/// as Discord's client lays out a server channel's: a heading over each
+/// group, then a row for each of its members, sent or not. Rows Discord
+/// hasn't sent show as placeholders.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MemberRows {
+    /// The rows in all, headings included.
+    pub total: usize,
+    /// Each group's heading: its row, its text with its size, such as
+    /// `Online — 12`, and the address of its role's picture.
+    pub headings: Vec<(usize, String, Option<Arc<str>>)>,
+    /// The row of each member in the list, in its order.
+    pub members: Vec<usize>,
+}
+
 /// What the member list's Activity panel shows, from Discord's feed.
 #[cfg(feature = "discord")]
 pub use yapfast_discord::activity_feed::{Entry as FeedEntry, Person as FeedPerson};
@@ -3210,11 +3225,13 @@ pub struct CommandRun {
 /// Commands only the linked Discord account carries out.
 #[derive(Clone)]
 pub enum DiscordCommand {
-    MoreMembers {
-        prefetch: bool,
+    /// Says which rows of the open channel's member list are in view,
+    /// `first` to `last` of its [`MemberRows`], so Discord sends those and
+    /// the rows near them.
+    MemberRows {
         room: String,
-        page: usize,
-        backwards: bool,
+        first: usize,
+        last: usize,
     },
     /// Fetches the Activity panel's feed; [`Event::ActivityFeed`] follows,
     /// and [`Event::ActivityFeedDue`] when it's time to ask again.
@@ -5597,22 +5614,17 @@ pub enum Event {
         direction: Direction,
         history: History,
     },
-    /// Another page of the open room's member list was requested.
-    MemberPageLoading {
-        room: String,
-        page: usize,
-        deadline: std::time::Instant,
-    },
-    RosterMembers {
-        room: String,
-        page: usize,
-        has_next: bool,
-        members: Vec<ChatMember>,
-    },
     /// The open room's joined members, by role and then name.
     Members {
         room: String,
         members: Result<Vec<ChatMember>, &'static str>,
+    },
+    /// A Discord server channel's member list: the members Discord sent,
+    /// and where they fall in the list sized to its full count.
+    MemberRows {
+        room: String,
+        members: Vec<ChatMember>,
+        rows: MemberRows,
     },
     /// The send queue accepted or refused a message; delivery shows on its timeline item.
     SendResult {

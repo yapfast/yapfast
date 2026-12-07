@@ -863,40 +863,29 @@ pub fn live(
         return;
     };
     match event {
-        Ok(Live::MemberPageLoading {
-            channel: id,
-            page,
-            deadline,
-        }) => {
-            if id == channel.channel || id == channel.members_of {
-                let _ = events.send(Event::MemberPageLoading {
-                    room: channel.room.clone(),
-                    page,
-                    deadline,
-                });
-            }
-        }
         Ok(Live::Members {
             channel: id,
             members,
-            page,
+            rows,
         }) => {
             if id == channel.channel || id == channel.members_of {
                 let room = channel.room.clone();
                 let members = members.into_iter().map(chat_member).collect();
-                let event = match page {
-                    Some((page, has_next)) => Event::RosterMembers {
+                let _ = events.send(match rows {
+                    Some(rows) => Event::MemberRows {
                         room,
-                        page,
-                        has_next,
                         members,
+                        rows: crate::chat::MemberRows {
+                            total: rows.total,
+                            headings: rows.headings,
+                            members: rows.members,
+                        },
                     },
                     None => Event::Members {
                         room,
                         members: Ok(members),
                     },
-                };
-                let _ = events.send(event);
+                });
             }
             // The list taught Names its members' roles and nicknames, which
             // the messages show: their authors' colours follow.

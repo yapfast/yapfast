@@ -174,11 +174,12 @@ fn discord_text_channels_write_without_matrix_trust_and_read_once_read() {
         effects.as_slice(),
         [Effect::Backend(Command::React { room, .. })] if room == "discord:10:22"
     ));
-    // Back to general: the timeline shows at once and the roster reloads.
+    // Back to general: shown as it was left at once, while the backend
+    // sends it afresh.
     app.dispatch(Action::SelectRoom("discord:10:21".into()));
     assert!(app.state.room_ready);
     assert_eq!(app.state.messages[0].body, "kept");
-    assert!(app.state.members.is_none());
+    assert_eq!(app.state.members, Some(Ok(Arc::new(vec![]))));
     app.apply(Event::Timeline {
         room: "discord:10:21".into(),
         messages: timeline(vec![]),

@@ -4,7 +4,7 @@ use super::*;
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "starts testing/fake_discord.ts with bun; run scripts/test-fake-discord"]
-async fn loads_more_members_near_the_end_of_the_roster() {
+async fn scrolls_one_member_list_sized_to_its_full_count() {
     let Fixture {
         _fake,
         discord,
@@ -12,96 +12,66 @@ async fn loads_more_members_near_the_end_of_the_roster() {
         guild,
         general,
         ..
-    } = Fixture::open("loads_more_members_near_the_end_of_the_roster", false, 1000).await;
+    } = Fixture::open(
+        "scrolls_one_member_list_sized_to_its_full_count",
+        false,
+        1000,
+    )
+    .await;
     let mut live = discord.live();
-    discord.view(&guild, Some(&general));
-    let page = |min| {
+    // The rows of #general's list as it comes when `check` holds.
+    let list = |check: fn(&[usize]) -> bool| {
         let general = general.clone();
         move |event| match event {
             Live::Members {
-                channel, members, ..
-            } if channel == general && members.len() >= min => Some(members),
+                channel,
+                members,
+                rows: Some(rows),
+            } if channel == general && check(&rows.members) => Some((members, rows)),
             _ => None,
         }
     };
-    let first = live_where(&mut live, page(1)).await;
-    assert!(first.len() < 100);
+    let requests = || self::control(server, "GET", "/_control/list-requests", "");
+
+    // Opened, the list is sized to everyone in it, its first range sent.
+    discord.view(&guild, Some(&general));
+    let (members, rows) = live_where(&mut live, list(|_| true)).await;
     assert_eq!(
-        self::control(server, "GET", "/_control/list-requests", ""),
-        "1"
+        rows.total,
+        1004 + rows.headings.len(),
+        "Alice's four and 1,000 more"
     );
-    let untouched = (0..1000)
-        .map(|index| (1_750_000_000_000_000_000_u64 + index).to_string())
-        .filter(|user| discord.name(&guild, user).is_some())
-        .count();
+    assert_eq!(rows.members.len(), members.len());
+    assert!(rows.members.iter().all(|row| *row < 100));
+    assert_eq!(requests(), "1");
+
+    // Scrolled to rows 450 to 470: the range around them comes, and the
+    // first stays; the rows between are placeholders.
+    discord.member_rows(&guild, &general, 450, 470);
+    let (members, rows) =
+        live_where(&mut live, list(|rows| rows.iter().any(|row| *row >= 400))).await;
     assert!(
-        untouched <= 100,
-        "only the initial page is retained before scrolling"
+        rows.members
+            .iter()
+            .all(|row| *row < 100 || (400..500).contains(row))
     );
-    discord.more_members(&guild, &general, 0, false, true);
-    let still_first = live_where(&mut live, page(1)).await;
-    assert_eq!(
-        still_first, first,
-        "prefetch must leave the visible page in place"
-    );
-    discord.more_members(&guild, &general, 0, false, false);
-    discord.more_members(&guild, &general, 0, false, false);
-    let mut current = live_where(&mut live, page(1)).await;
-    assert_ne!(current, first);
-    assert_eq!(
-        self::control(server, "GET", "/_control/list-requests", ""),
-        "2",
-        "opening the prefetched page should not send a request"
-    );
-    let roster_only = first
-        .iter()
-        .find(|member| member.name.starts_with("Member "))
-        .unwrap();
-    assert!(discord.name(&guild, &roster_only.user_id).is_some());
-    assert!(discord.name(&guild, &first[0].user_id).is_some());
-    let mut unique: std::collections::HashSet<_> =
-        first.iter().map(|member| member.user_id.clone()).collect();
-    let mut preceding = Vec::new();
-    for index in 1..=10 {
-        assert!(current.len() <= 100);
-        for member in &current {
-            assert!(unique.insert(member.user_id.clone()));
-        }
-        if index == 10 {
-            break;
-        }
-        discord.more_members(&guild, &general, index, false, false);
-        preceding = current;
-        current = live_where(&mut live, page(1)).await;
-    }
-    assert_eq!(unique.len(), 1004);
-    let cached = unique
-        .iter()
-        .filter(|user| discord.name(&guild, user).is_some())
-        .count();
-    assert!(
-        cached <= 204,
-        "at most 200 roster entries plus four independently known users, got {cached}"
-    );
-    assert!(discord.name(&guild, &roster_only.user_id).is_none());
-    discord.more_members(&guild, &general, 10, true, false);
-    let previous = live_where(&mut live, page(1)).await;
-    assert_eq!(
-        previous.iter().map(|m| &m.user_id).collect::<Vec<_>>(),
-        preceding.iter().map(|m| &m.user_id).collect::<Vec<_>>()
-    );
-    assert_eq!(
-        self::control(server, "GET", "/_control/list-requests", ""),
-        "11"
-    );
-    discord.more_members(&guild, &general, 9, true, false);
-    let earlier = live_where(&mut live, page(1)).await;
-    assert_eq!(earlier.len(), 100);
-    assert_ne!(earlier[0].user_id, previous[0].user_id);
-    assert_eq!(
-        self::control(server, "GET", "/_control/list-requests", ""),
-        "12"
-    );
+    assert_eq!(rows.members.iter().filter(|row| **row >= 400).count(), 100);
+    let at = rows.members.iter().position(|row| *row == 450).unwrap();
+    assert!(members[at].name.starts_with("Member "));
+    assert_eq!(requests(), "2");
+
+    // Back at the top, Discord stops sending them, and they go.
+    discord.member_rows(&guild, &general, 0, 20);
+    live_where(&mut live, list(|rows| rows.iter().all(|row| *row < 100))).await;
+    assert_eq!(requests(), "3");
+
+    // Rows in view that need no other range ask for nothing; the end of
+    // the list does.
+    discord.member_rows(&guild, &general, 0, 25);
+    discord.member_rows(&guild, &general, 1000, 1006);
+    let (_, rows) = live_where(&mut live, list(|rows| rows.iter().any(|row| *row >= 1000))).await;
+    assert_eq!(rows.members.last(), Some(&(rows.total - 1)));
+    assert_eq!(requests(), "4");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -264,8 +234,8 @@ async fn reads_history_and_member_lists() {
         "1"
     );
 
-    // Hidden from Bots, Lounge has its own list. Switching back to #general
-    // asks for it again because only the current list is retained.
+    // Hidden from Bots, Lounge has a list of its own. Asking for it stops
+    // #general's, whose rows show again at once, without asking again.
     post_control(server, "/_control/hide-from-bots", &lounge);
     snapshot_where(&discord, |snapshot| {
         snapshot.servers.iter().any(|server| {
@@ -296,7 +266,7 @@ async fn reads_history_and_member_lists() {
     assert_eq!(again, members, "#general's list as it was");
     assert_eq!(
         self::control(server, "GET", "/_control/list-requests", ""),
-        "3"
+        "2"
     );
 
     // Invisible, Alice's row shows her offline, as Discord's apps show

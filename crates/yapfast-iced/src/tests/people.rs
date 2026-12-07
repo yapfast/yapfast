@@ -957,6 +957,7 @@ fn roster_motion_keeps_visible_departures_until_the_fade_finishes() {
     let name = |line: &MemberLine| match line {
         MemberLine::Member(look) => look.name.clone(),
         MemberLine::Heading { text, .. } => text.clone(),
+        MemberLine::Placeholder => String::new(),
     };
     let riley = app
         .roster
@@ -1663,94 +1664,84 @@ fn crowd(app: &mut App, count: usize) {
 }
 
 #[test]
-fn scrolling_near_the_end_of_the_discord_roster_requests_more_members() {
-    use yapfast_core::chat::{Command, DiscordCommand};
+fn a_discord_list_is_sized_to_its_full_count_and_tells_its_rows_in_view() {
+    use crate::looks::MemberLine;
+    use yapfast_core::chat::{Command, DiscordCommand, MemberRows};
 
     let (mut app, _folder) = preview();
     let room = discord::room_id("10", "20");
+    // A server of 1,000 online, Discord's first range of them sent.
     change(&mut app, |state| {
         let mut channel = (*state.rooms[0]).clone();
         channel.id.clone_from(&room);
         state.rooms.push(Arc::new(channel));
         state.selected = Some(room.clone());
+        let Some(Ok(members)) = &state.members else {
+            panic!("the preview lists members");
+        };
+        let first = members[0].clone();
+        let members: Vec<_> = (0..99)
+            .map(|at| {
+                let mut member = first.clone();
+                member.id = format!("crowd-{at}");
+                member.name = format!("Member {at}");
+                member.group = Some("Online — 1000".into());
+                member
+            })
+            .collect();
+        state.members = Some(Ok(Arc::new(members)));
+        state.member_rows = Some(Arc::new(MemberRows {
+            total: 1001,
+            headings: vec![(0, "Online — 1000".into(), None)],
+            members: (1..100).collect(),
+        }));
     });
-    crowd(&mut app, 95);
-    let shown = app.roster.members.as_ref().unwrap().len();
-    let (width, height) = (app.window.width, app.window.height);
-    let scroll = |app: &mut App, y| {
-        interact(app, |ui| {
-            ui.point_at(Point::new(width - 100.0, height / 2.0));
-            ui.simulate(crate::widgets::swipe(y));
-        });
+    app.show_roster(false);
+    assert_eq!(app.roster.lines.len(), 1001, "a line for every row");
+    assert!(matches!(app.roster.lines[99], MemberLine::Member(_)));
+    assert!(matches!(app.roster.lines[100], MemberLine::Placeholder));
+    let told = |app: &App| {
+        app.client
+            .sent
+            .iter()
+            .rev()
+            .find_map(|command| match command {
+                Command::Discord(DiscordCommand::MemberRows {
+                    room: on,
+                    first,
+                    last,
+                }) if *on == room => Some((*first, *last)),
+                _ => None,
+            })
     };
-    let asked = |command: &Command| {
-        matches!(
-            command,
-            Command::Discord(DiscordCommand::MoreMembers { .. })
-        )
-    };
-
-    app.client.sent.clear();
-    scroll(&mut app, -80.0);
-    assert!(!app.client.sent.iter().any(asked));
-    scroll(&mut app, -20_000.0);
-    assert!(app.client.sent.iter().any(|command| {
-        matches!(command, Command::Discord(DiscordCommand::MoreMembers {
-            room: selected, page: 0, ..
-        }) if selected == &room)
-    }));
-
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
-    let _ = crate::members::page_loading(&mut app, &room, 0, deadline);
-    assert!(
-        !app.roster.page_skeleton,
-        "quick pages do not flash a placeholder"
+    assert_eq!(
+        told(&app).map(|(first, _)| first),
+        Some(0),
+        "shown, its top is told"
     );
-    let _ = app.update(Message::Members(crate::members::Event::PageSkeleton(
-        deadline,
-    )));
-    assert!(app.roster.page_skeleton);
 
-    let event = |event| Message::Events(Arc::new(std::sync::Mutex::new(vec![event])));
-    let mut members = app.roster.members.as_deref().unwrap().clone();
-    members[0].id = "new-page-member".into();
-    let _ = app.update(event(yapfast_core::chat::Event::RosterMembers {
-        room: room.clone(),
-        page: 1,
-        has_next: false,
-        members,
-    }));
-    assert!(!app.roster.page_skeleton);
-    assert_eq!(app.roster.page_index, 1);
-    assert_eq!(app.roster.scroll.offset, 0.0);
-    assert_eq!(app.roster.members.as_ref().unwrap().len(), shown);
-
+    // Scrolled to the end, the rows there are told once scrolling stops,
+    // as Discord's client tells them.
     app.client.sent.clear();
-    scroll(&mut app, 80.0);
-    assert!(app.client.sent.iter().any(|command| matches!(
-        command,
-        Command::Discord(DiscordCommand::MoreMembers {
-            page: 1,
-            backwards: true,
-            ..
-        })
-    )));
-
-    let members = app.roster.members.as_deref().unwrap().clone();
-    let _ = app.update(event(yapfast_core::chat::Event::RosterMembers {
-        room,
-        page: 0,
-        has_next: true,
-        members,
-    }));
-    app.client.sent.clear();
-    // The simulator does not execute widget operations. Report the offset
-    // that the backward turn's snap-to-end operation would produce.
-    scroll(&mut app, -20_000.0);
+    let (width, height) = (app.shell.frame.width, app.shell.frame.height);
+    interact(&mut app, |ui| {
+        ui.point_at(Point::new(width - 100.0, height / 2.0));
+        ui.simulate(crate::widgets::swipe(-100_000.0));
+    });
     assert!(
-        !app.client.sent.iter().any(asked),
-        "a backward snap must not turn forward"
+        app.roster.scroll.offset > 40_000.0,
+        "the list scrolls past what came"
     );
+    assert_eq!(told(&app), None, "not while it scrolls");
+    let due = app.roster.rows_due;
+    let _ = app.update(Message::Members(crate::members::Event::RowsDue(due)));
+    let (first, last) = told(&app).expect("the rows in view");
+    assert_eq!(last, 1000);
+    assert!(first > 900 && first < last);
+    // A report that came before another tells nothing.
+    app.client.sent.clear();
+    let _ = app.update(Message::Members(crate::members::Event::RowsDue(due - 1)));
+    assert_eq!(told(&app), None);
 }
 
 /// The names of the member lines whose pictures are asked for.
