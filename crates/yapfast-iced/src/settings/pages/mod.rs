@@ -83,6 +83,7 @@ pub enum Pref {
     EnhancedLivePreview(bool),
     CloseToTray(bool),
     MultipleWindows(bool),
+    LogLevel(yapfast_core::logging::LogLevel),
     DeveloperMode(bool),
     ShowHiddenChannels(bool),
     SyncReads(bool),
@@ -213,6 +214,12 @@ impl Settings {
     pub(in crate::settings) fn pref(&mut self, pref: Pref, cx: &mut Cx<'_>) {
         let prefs = &mut cx.layout.prefs;
         match pref {
+            Pref::LogLevel(level) => {
+                self.open = None;
+                prefs.log_level = Some(level);
+                yapfast_core::logging::set_desktop_level(level);
+                cx.keep("log_level", level);
+            }
             Pref::TimeFormat(choice) => {
                 prefs.twelve_hour_clock = choice;
                 prefs.apply_clock();

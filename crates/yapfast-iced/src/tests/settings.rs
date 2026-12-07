@@ -37,6 +37,38 @@ fn stored(folder: &tempfile::TempDir) -> serde_json::Value {
 }
 
 #[test]
+fn advanced_shows_existing_logs_as_soon_as_it_opens() {
+    let (mut app, folder) = preview();
+    let log = folder.path().join("yapfast.log");
+    std::fs::write(&log, "first diagnostic entry").unwrap();
+    open(&mut app, Section::Advanced);
+    assert!(shows(&app, "first diagnostic entry"));
+
+    std::fs::write(&log, "latest diagnostic entry").unwrap();
+    open(&mut app, Section::About);
+    open(&mut app, Section::Advanced);
+    assert!(shows(&app, "latest diagnostic entry"));
+}
+
+#[test]
+fn clearing_logs_keeps_the_viewer_and_append_writer_working() {
+    use std::io::Write;
+
+    let (mut app, folder) = preview();
+    let log = folder.path().join("yapfast.log");
+    std::fs::write(&log, "old diagnostic entry\n").unwrap();
+    let mut writer = std::fs::OpenOptions::new().append(true).open(&log).unwrap();
+    open(&mut app, Section::Advanced);
+    let _ = app.update(crate::app::settings(Event::ClearLogs));
+    assert!(shows(&app, "The log is empty."));
+    assert_eq!(std::fs::metadata(&log).unwrap().len(), 0);
+
+    writeln!(writer, "new diagnostic entry").unwrap();
+    let _ = app.update(crate::app::settings(Event::LogTick));
+    assert!(shows(&app, "new diagnostic entry"));
+}
+
+#[test]
 fn custom_sounds_show_call_tones_and_keep_files_when_turned_off() {
     use yapfast_core::themes::media::SoundSlot;
 
