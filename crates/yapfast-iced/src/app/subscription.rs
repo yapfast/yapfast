@@ -235,6 +235,7 @@ impl App {
         subscriptions.push(crate::away::away_subscription(self));
         subscriptions.extend(crate::peek::subscription(self));
         subscriptions.extend(crate::menus::subscription(self));
+        subscriptions.extend(crate::profile::editor::styles_subscription(self));
         subscriptions.push(crate::keybinds::window_talk_keys());
         if self.client.state().voice.active()
             && self.layout.voice.input_mode == crate::layout::InputMode::PushToTalk

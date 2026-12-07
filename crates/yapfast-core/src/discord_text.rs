@@ -141,6 +141,10 @@ pub enum Done {
         pinned: bool,
         result: Result<(), String>,
     },
+    EmbedsSuppressed {
+        room: String,
+        result: Result<Message, String>,
+    },
     Picture {
         room: String,
         url: String,

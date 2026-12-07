@@ -1,6 +1,6 @@
 //! Dialogs over the dimmed window, drawn in the kit's frame
-//! ([`crate::dialog`]): Delete's confirmation and the question before
-//! following a masked link.
+//! ([`crate::dialog`]): Delete's confirmation, the question before
+//! following a masked link and the one before removing a message's embeds.
 
 use iced::{
     Element, Length, Task,
@@ -25,6 +25,9 @@ pub enum Event {
     CancelDelete,
     /// The question before a masked link: visit it, or go back.
     Leave(bool),
+    /// The question before removing a message's embeds: remove them, or
+    /// cancel.
+    Suppress(bool),
 }
 
 /// What each answer does.
@@ -39,6 +42,7 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             Task::batch([app.sync(), crate::composer::refocus(app)])
         }
         Event::Leave(visit) => leave(app, visit),
+        Event::Suppress(remove) => suppress(app, remove),
     }
 }
 
@@ -275,6 +279,51 @@ pub fn leave(app: &mut App, visit: bool) -> Task<Message> {
         crate::browser::open(&link);
     }
     Task::none()
+}
+
+/// The question before removing a message's embeds, in Discord's words:
+/// Cancel and Remove All Embeds, which Enter presses. Holding Shift on the
+/// `×` skips it.
+pub fn suppress_view<'a>(item: Option<&'a str>, cx: Ctx<'a>) -> Option<Element<'a, Message>> {
+    item?;
+    let theme = cx.look.theme;
+    let cancel = Message::Dialog(Event::Suppress(false));
+    let body = column![
+        text("Are you sure?").size(20).font(BOLD).color(theme.text),
+        text("This will remove all embeds on this message for everyone.")
+            .size(16)
+            .color(theme.text),
+        text("Hold shift when clearing embeds to skip this modal.")
+            .size(16)
+            .color(theme.secondary),
+        row![
+            Space::new().width(Length::Fill),
+            action(theme, "Cancel", Kind::Ghost, Some(cancel.clone())),
+            action(
+                theme,
+                "Remove All Embeds",
+                Kind::Primary,
+                Some(Message::Dialog(Event::Suppress(true)))
+            )
+            .ring(true),
+        ]
+        .spacing(8),
+    ]
+    .spacing(12)
+    .padding(16);
+    Some(dialog(theme, body.into(), CONFIRM_WIDTH, cancel))
+}
+
+/// The question's answer: the message's embeds go for everyone, or stay.
+pub fn suppress(app: &mut App, remove: bool) -> Task<Message> {
+    match app.suppressing.take() {
+        Some(item) if remove => {
+            app.client
+                .dispatch(Action::SuppressEmbeds(item.to_string()));
+            app.sync()
+        }
+        _ => Task::none(),
+    }
 }
 
 /// An emoji to pick in a form: 40 px on a sunken ground, the emoji chosen

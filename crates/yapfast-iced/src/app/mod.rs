@@ -140,6 +140,9 @@ pub struct App {
     pub playback: crate::playback::Playback,
     /// A masked link clicked, while the question before it shows.
     pub leaving: Option<String>,
+    /// A message whose embeds the `×` beside its card asks to remove, while
+    /// the question before it shows.
+    pub suppressing: Option<Arc<str>>,
     /// The profiles on screen.
     pub profiles: crate::profile::Profiles,
     /// Where in the window the last press was, for a menu its button opens.
@@ -361,6 +364,7 @@ impl App {
             keyed: None,
             playback: Default::default(),
             leaving: None,
+            suppressing: None,
             profiles: Default::default(),
             pressed: Default::default(),
             link_spot: Default::default(),
