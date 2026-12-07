@@ -79,19 +79,22 @@ starts one. Yapfast opens it once its CHANNEL_CREATE lists it.
 
 "Friends", at the top of the DM list, opens the friends list in place of the
 conversation. It lists the account's friends from READY's relationships by
-name, each with their status dot and custom status or activity, under two tabs
-in the header: Online, for those online, idle or on do not disturb, and All. A
-search field filters it by name, and "Add Friend" in the header selects a tab
-of that name, a pill tinted with the accent, and shows the add-friend page in
-place of the list: a title, and the username with "Send Friend Request" at the
-right in one 58px box. A Pending tab goes to the requests screen. The other
-tabs close the page, as does going to a conversation, a server or the requests
-screen (the core drops `add_friend` when the screen changes); where the
-friends list isn't showing, Add Friend opens the dialog. A button at the
-header's end starts a new group DM, as the pen does. Under it a note, "Looking
-for accounts you've blocked or ignored?", links to the settings and can be
-closed. Each row has a message button and, beside it, a kebab that opens the
-friend's menu. Discord sends presence for friends in READY_SUPPLEMENTAL's
+name, each with their status dot and custom status or activity, under Online
+(for those online, idle or on do not disturb), All, Pending (which goes to the
+requests screen) and Blocked, which lists blocked accounts with Unblock and
+whose search also matches usernames. Discord's current client has no Blocked
+tab and lists them only in Settings; Yapfast keeps both on purpose. A search
+field filters the list by name, and "Add Friend" in the
+header selects a tab of that name, a pill tinted with the accent, and shows
+the add-friend page in place of the list: a title, and the username with "Send
+Friend Request" at the right in one 58px box. The other tabs close the page,
+as does going to a conversation, a server or the requests screen (the core
+drops `add_friend` when the screen changes); where the friends list isn't
+showing, Add Friend opens the dialog. A button at the header's end starts a
+new group DM, as the pen does. Under it a note, "Looking for accounts you've
+blocked or ignored?", opens the Discord settings page and can be closed. Each
+row has a message button and, beside it, a kebab that opens the friend's menu.
+Discord sends presence for friends in READY_SUPPLEMENTAL's
 `merged_presences` and in PRESENCE_UPDATE, so the list keeps up with them.
 Clicking a friend, or the message button on their row, opens the DM with them,
 or starts one as the pen does and opens it once Discord lists it. A friend in a
@@ -156,12 +159,15 @@ doesn't let a client send many requests quickly, and Yapfast only sends one when
 the person clicks. Requests Discord took for spam are listed too, marked
 "Maybe spam".
 
-Those this account blocked are listed at the end of Settings, Discord, as
-Discord's client lists them under Ignore & Block: "Blocked accounts" with
-the count, then each by avatar, name and, under a display name, username,
-five at first and five more with each "See N more". It comes from READY's
-relationships of type 2, kept current as above, and shows only while
-someone is blocked. Unblock on a row is the menu's `DELETE`.
+Those this account blocked or ignored are listed at the end of Settings,
+Discord, as Discord's client lists them under Ignore & Block: "Blocked
+accounts" and "Ignored accounts", each with the count, then each person by
+avatar, name and, under a display name, username, five at first and five more
+with each "See N more", N being how many the click adds. Blocked accounts come
+from READY's relationships of type 2 and ignored accounts from relationships
+with `user_ignored`, kept current as above; each section shows only while it
+isn't empty. Unblock and Unignore on a row send the same `DELETE` requests as
+the context menu.
 
 ## A DM's menu
 
@@ -1113,6 +1119,24 @@ opens, and again if that failed. Where Discord has its Add buttons, a line
 says adding more from Yapfast is coming soon. Activity shows what the
 account's own profile lists it doing.
 
+## Changing one's username
+
+Settings → My account shows the account's username with Edit, which opens
+Discord's "Change your username" dialog: the new username, filled in with
+the current one, and the current password, then Done. Before asking, the
+username is checked as Discord's client checks it, in its order and words:
+only letters, numbers, underscores and periods, no two periods together,
+2 to 32 characters. Done sends both with `PATCH /users/@me`, as Discord's
+client does, behind two-factor authentication when Discord asks for it;
+what Discord refuses, a wrong password or a taken name, shows in the
+dialog in Discord's words. The dialog closes once Discord takes the name,
+and its `USER_UPDATE` renames the account everywhere, the switcher's row
+too. When Discord's answer carries a new login token, it replaces the old
+one as READY's does. Discord's live check of whether a name is free
+(`POST /users/@me/pomelo-attempt`) and its rule that the account needs a
+verified email or a phone number first are left for later; Discord
+refuses such a change itself.
+
 ## Editing one's server profile
 
 Edit server profile, in a server's menu, its header's dropdown and one's
@@ -1203,6 +1227,8 @@ the pipe name before accepting clients, so it never adds an instance to
 another program's pipe. Each connection has its own instance, and Windows
 releases the pipe when its last handle closes. Music players such as Liner
 can publish their current track as a Listening activity through this pipe.
+Apps such as DAWPresence that parse one response per pipe read receive the
+frame header and JSON payload together in a single write.
 
 On Linux and macOS, the socket is the first free `discord-ipc-0` to `discord-ipc-9` in
 `XDG_RUNTIME_DIR`, or else in `TMPDIR`, `TMP`, `TEMP` or `/tmp`. A socket
@@ -1214,14 +1240,24 @@ on every supported platform. `YAPFAST_DISCORD_RPC_DIR` puts it in another
 directory, for Wine or a sandboxed game that can't see the runtime directory;
 Yapfast doesn't change sandbox permissions or set up Wine's bridge.
 
-Yapfast answers the handshake with READY, PING with PONG, and CLOSE and
+In the [logs](../building.md#logs), `Discord RPC listening` gives the exact
+socket or pipe Yapfast claimed. If it cannot bind, `Discord RPC could not bind`
+gives the directory and the reason, including why each attempted slot was
+skipped when none could be claimed. If Yapfast is listening on a numbered slot
+other than zero, apps that only try slot zero may be talking to another client.
+
+Yapfast accepts RPC version 1 as a number or as the string `"1"` used by
+Seanime. It answers the handshake with READY, PING with PONG, and CLOSE and
 SET_ACTIVITY, where `activity: null` clears the activity; other commands get
 an error. As Discord's desktop client does when a game connects, it asks
 `GET /oauth2/applications/{id}/rpc` for the application's name, and the
 first time the game names an image, `GET /oauth2/applications/{id}/assets`
 for its images' ids. Images given by https address go to
 `POST /applications/{id}/external-assets` and show through the media proxy
-as `mp:` assets; each client's cache holds up to 32 addresses. When it fills,
+as `mp:` assets; each client's cache holds up to 32 addresses. As in Discord's
+client, an unknown image key or failed image lookup omits that image but keeps
+its hover text. The activity still publishes with its details, timestamps and any resolved image.
+When the cache fills,
 older images are dropped while keeping both pictures the current activity
 uses. Timestamps in
 seconds become the gateway's milliseconds, and buttons become labels with
@@ -1238,18 +1274,55 @@ detection found. The activity lasts through reconnecting to the gateway and
 is never saved. Presence updates keep to Discord's limit, as every other
 presence change does.
 
-Disconnects and CLOSE are read while an image lookup is in flight, so closing
-an application restores the previous RPC activity without waiting for HTTP
-or the game detector's next scan. Completed clients are removed before queued
+Yapfast publishes validated activity with any cached images and replies to the
+app immediately. It adds newly resolved images to the current activity without
+changing which app has priority. A newer valid update, a clear, or a disconnect
+cancels the older lookup. Closing an application restores the previous RPC
+activity without waiting for HTTP or the game detector's next scan.
+Completed clients are removed before queued
 updates are applied. If no RPC activity remains, the process detector verifies
 its fallback immediately, and what shows stays until that scan replaces
 it. A closed application needs no second periodic scan before another running
 application takes its place. The local Playing label is reserved for
 activities of type Playing. Local cards follow these changes with the snapshot publisher's
 100 ms batching. Sending the update to other users still
-obeys the Gateway limit of five presence updates per 20 seconds. At most four
-commands and 64 KiB of payload wait behind an in-flight lookup per client;
-exceeding that bound closes the connection.
+obeys the Gateway limit of five presence updates per 20 seconds.
+
+## Connected Apps
+
+Settings → Connected Apps lists what Discord's own settings list there, under
+Games & Apps. Opening it asks `GET /users/@me/connections` and `GET
+/oauth2/tokens` together (`Discord::connected_apps`,
+`connected_apps.rs`), and again whenever USER_CONNECTIONS_UPDATE says the
+links changed while it's open (the snapshot's `connections_changed`).
+
+**Connections.** "Add a new connection" shows the services Discord's client
+offers, in its order with those already linked last, each a tile of its
+initials on its brand colour that names it under the pointer. Like the
+client, it leaves out Battle.net, Riot Games and League of Legends, which
+now link through their apps, and Domain, which the client links in a dialog
+of its own. A click asks `GET /connections/{type}/authorize`
+and opens the sign-in page it answers in the browser, where Discord's site
+finishes the link; the page says so until the account shows up. Linking
+needs the browser signed in to Discord. Each linked account, contact sync
+left out, is a card with its name, a check if verified, and its service:
+"Display on profile" sets `visibility`, and "Display {service} as your
+status", for Spotify, Xbox, PlayStation and Crunchyroll as in the client,
+`show_activity`, each with
+`PATCH /users/@me/connections/{type}/{id}`. The switch moves as it's
+clicked, and if Discord refuses, the list loads again to show what it has.
+`visibility` goes as a boolean, as the client sends it. The ×
+asks "Unlink {service}" first, as the client does, then unlinks with
+`DELETE` on the same path. A link Discord no longer
+trusts (`revoked`) says to link it again.
+
+**Authorized Apps.** Each app, the latest authorized first, shows its icon,
+name and the day it was authorized, which Discord's client reads from the
+authorization's id. A search keeps those whose names hold it. The ⋯ opens
+it: its description, its terms and privacy links, and what it may do, in the
+words of Discord's authorization page (`oauth::scope_wants`), then
+Deauthorize, which asks to be sure as the client does, then sends
+`DELETE /oauth2/tokens/{id}`.
 
 ## Listening to Spotify
 
@@ -1374,7 +1447,8 @@ later with the ETag, so an unchanged list costs a 304; a failed download keeps
 the old list and tries again an hour later. Memory holds only a hash of each
 executable's file name. A process whose name has one has the file read again
 for that name's rules, once per scan for all such processes, and the rules are
-kept for the next scans.
+kept for the next scans. On Windows, lookups use a temporary disk copy so the
+shared cache can be replaced while game detection is running.
 
 Discord's list names many games only by their Windows executable. Steam's
 `libraryfolders.vdf` and `appmanifest_*.acf` fill in: a process under a

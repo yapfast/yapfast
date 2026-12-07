@@ -21,6 +21,8 @@ mod desktop_icons;
 mod font;
 pub mod keybinds;
 mod pages;
+#[cfg(test)]
+pub use pages::AccountEvent;
 pub(crate) mod theme_creator;
 mod theme_keys;
 pub(crate) mod theme_marketplace;
@@ -29,6 +31,8 @@ pub use theme_keys::ThemeKey;
 pub use theme_page::trial_banner;
 pub mod updates;
 
+#[cfg(test)]
+pub use pages::AppsEvent;
 pub use pages::{block_game, message_size, open_detected_games_menu, system_motion};
 pub mod voice;
 
@@ -91,12 +95,32 @@ const EDITOR_COLUMN: f32 = 960.0;
 pub const SEARCH: &str = "settings-search";
 const PAGE: &str = "settings-page";
 
+/// The authorized apps' icons, while Connected Apps shows.
+pub fn connected_apps_pictures(app: &crate::app::App) -> Vec<String> {
+    let open = app
+        .win
+        .settings
+        .get()
+        .is_some_and(|settings| settings.section() == Section::ConnectedApps);
+    if !open {
+        return Vec::new();
+    }
+    app.client
+        .state()
+        .connected_apps
+        .apps
+        .iter()
+        .filter_map(|app| app.icon.clone())
+        .collect()
+}
+
 /// One of Settings' sections.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
     Account,
     Voice,
     Messages,
+    LanguageTime,
     Accessibility,
     Notifications,
     Discord,
@@ -105,6 +129,7 @@ pub enum Section {
     Appearance,
     Themes,
     Games,
+    ConnectedApps,
     Keybinds,
     About,
 }
@@ -124,6 +149,7 @@ impl Section {
             Section::Account => "My Account",
             Section::Voice => "Voice & Video",
             Section::Messages => "Messages",
+            Section::LanguageTime => "Language & Time",
             Section::Accessibility => "Accessibility",
             Section::Notifications => "Notifications",
             Section::Discord => "Discord",
@@ -132,6 +158,7 @@ impl Section {
             Section::Appearance => "Appearance",
             Section::Themes => "Themes",
             Section::Games => "Game Activity",
+            Section::ConnectedApps => "Connected Apps",
             Section::Keybinds => "Keybinds",
             Section::About => "About",
         }
@@ -142,6 +169,7 @@ impl Section {
             Section::Account => Icon::User,
             Section::Voice => Icon::Mic,
             Section::Messages => Icon::MessageCircle,
+            Section::LanguageTime => Icon::Clock,
             Section::Accessibility => Icon::Accessibility,
             Section::Notifications => Icon::Bell,
             Section::Discord => Icon::Discord,
@@ -150,6 +178,7 @@ impl Section {
             Section::Appearance => Icon::Palette,
             Section::Themes => Icon::Brush,
             Section::Games => Icon::Play,
+            Section::ConnectedApps => Icon::Chain,
             Section::Keybinds => Icon::Keyboard,
             Section::About => Icon::Help,
         }
@@ -174,8 +203,10 @@ const GROUPS: [(&str, &[Section]); 3] = [
     (
         "App Settings",
         &[
+            Section::LanguageTime,
             Section::Discord,
             Section::Games,
+            Section::ConnectedApps,
             Section::Themes,
             Section::Keybinds,
             Section::Advanced,
@@ -187,12 +218,22 @@ const GROUPS: [(&str, &[Section]); 3] = [
 /// Which dropdown is open, at most one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Drop {
+    LogLevel,
+    Animations,
     Microphone,
     Speaker,
     Camera,
     Entrance,
     Start,
     ThemeImport,
+    FontSmoothing,
+    NoiseSuppression,
+    NoiseStrength,
+    Language,
+    DateFormat,
+    Submenus,
+    Performance,
+    SoundSet,
     /// A keybind's action, by its row.
     Keybind(usize),
 }
@@ -233,11 +274,17 @@ pub struct Settings {
     pub game: pages::GameDraft,
     /// The keybind being recorded, and the keys pressed so far.
     pub record: Option<keybinds::Recording>,
-    /// How many people blocked the Discord page lists.
+    /// Connected Apps' search and the app opened there.
+    pub apps: pages::AppsView,
+    /// How many blocked or ignored accounts the Discord page lists.
     pub blocked_shown: usize,
+    pub ignored_shown: usize,
+    /// The "Change your username" dialog over My account, while open.
+    pub username_draft: Option<pages::UsernameDraft>,
     /// What the desktop says of starting at sign-in and Discord's links,
     /// read as Settings opens and after each change.
     pub platform: Platform,
+    logs: Option<Result<String, String>>,
 }
 
 /// Starting at sign-in and opening Discord's links here, where the build and
@@ -246,6 +293,14 @@ pub struct Settings {
 pub struct Platform {
     pub autostart: Option<Autostart>,
     pub discord_links: Option<bool>,
+}
+
+fn read_logs(root: &std::path::Path) -> Result<String, String> {
+    match yapfast_core::logging::recent(root) {
+        Ok(logs) => Ok(logs),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(error) => Err(format!("Could not read the log: {error}")),
+    }
 }
 
 impl Settings {
@@ -266,6 +321,9 @@ pub enum Event {
     Drop(Drop),
     CopyVersion,
     CopiedDone,
+    LogTick,
+    ClearLogs,
+    CopyLogs,
     EditProfile,
     /// A preference changed: see [`pages::Pref`].
     Pref(pages::Pref),
@@ -274,6 +332,8 @@ pub enum Event {
     /// My Account's and the Discord page's buttons.
     Account(pages::AccountEvent),
     Game(pages::GameEvent),
+    /// Connected Apps' buttons, switches and search.
+    Apps(pages::AppsEvent),
     Voice(voice::Event),
     Theme(appearance::Event),
     DesktopIcon(desktop_icons::Event),
@@ -303,6 +363,7 @@ impl Settings {
         cx.request(Request::Focus(Focus::Nobody));
         let mut settings = Self {
             blocked_shown: pages::BLOCKED_STEP,
+            ignored_shown: pages::BLOCKED_STEP,
             ..Self::default()
         };
         // Installed shows its themes as cards until the list is chosen.
@@ -319,6 +380,7 @@ impl Settings {
         self.section = Some(section);
         self.open = None;
         self.record = None;
+        self.logs = (section == Section::Advanced).then(|| read_logs(cx.client.root()));
         if let Some(before) = before.filter(|before| *before != section) {
             leave_new(cx, before);
         }
@@ -340,6 +402,9 @@ impl Settings {
         }
         if section == Section::Voice && before != Some(Section::Voice) {
             self.enter_voice(cx);
+        }
+        if section == Section::ConnectedApps && before != Some(Section::ConnectedApps) {
+            cx.dispatch(yapfast_core::application::Action::LoadConnectedApps);
         }
         cx.touch();
         // Another page starts at its top.
@@ -379,13 +444,44 @@ impl Settings {
                 ]);
             }
             Event::CopiedDone => self.copied = false,
+            Event::LogTick => {
+                if let Some(Ok(current)) = &self.logs {
+                    let result = read_logs(cx.client.root());
+                    if result.as_ref().ok() != Some(current) {
+                        self.logs = Some(result);
+                        cx.touch();
+                    }
+                }
+            }
+            Event::ClearLogs => {
+                self.logs = Some(
+                    yapfast_core::logging::clear(cx.client.root())
+                        .map(|()| String::new())
+                        .map_err(|error| format!("Could not clear the log: {error}")),
+                );
+                cx.touch();
+            }
+            Event::CopyLogs => {
+                if let Some(Ok(logs)) = &self.logs {
+                    return iced::clipboard::write(logs.clone());
+                }
+            }
             // Settings close as the editor opens (`profile::editor::follow`).
             Event::EditProfile => cx.dispatch(Action::EditProfile),
             Event::Restart => cx.request(Request::Restart),
             Event::Pref(pref) => self.pref(pref, cx),
             Event::Sounds(event) => return self.sound_event(event, cx),
-            Event::Account(event) => self.account_event(event, cx),
-            Event::Game(event) => self.game_event(event, cx),
+            Event::Account(event) => {
+                let editing = matches!(event, pages::AccountEvent::EditUsername);
+                self.account_event(event, cx);
+                if editing {
+                    return iced::widget::operation::focus(iced::widget::Id::new(
+                        pages::USERNAME_FIELD,
+                    ));
+                }
+            }
+            Event::Game(event) => return self.game_event(event, cx),
+            Event::Apps(event) => self.apps_event(event, cx),
             Event::Voice(event) => self.voice_event(event, cx),
             Event::DesktopIcon(event) => return self.desktop_icon_event(event, cx),
             Event::ThemeKey(key) => return self.theme_key(key, cx),
@@ -426,9 +522,13 @@ impl Settings {
     }
 
     /// Escape closes an open dropdown or colour picker, stops recording a
-    /// key, then closes Settings.
+    /// key, closes the username dialog, then closes Settings.
     pub fn escape(&mut self, cx: &mut Cx<'_>) {
         if self.open.take().is_some() {
+            return;
+        }
+        if self.username_draft.is_some() {
+            self.account_event(pages::AccountEvent::CancelUsername, cx);
             return;
         }
         if let Some(editor) = self.editor.as_mut()
@@ -547,6 +647,49 @@ struct Page<'a> {
 }
 
 impl<'a> Page<'a> {
+    fn dropdown(
+        self,
+        drop: Drop,
+        options: &[&str],
+        current: usize,
+        pick: impl Fn(usize) -> Message + 'a,
+    ) -> Element<'a, Message> {
+        self.dropdown_with_width(drop, options, current, Length::Fill, pick)
+    }
+
+    fn right_dropdown(
+        self,
+        label: Element<'a, Message>,
+        drop: Drop,
+        options: &[&str],
+        current: usize,
+        pick: impl Fn(usize) -> Message + 'a,
+    ) -> Element<'a, Message> {
+        crate::form::beside(
+            label,
+            self.dropdown_with_width(drop, options, current, Length::Fixed(160.0), pick),
+        )
+    }
+
+    fn dropdown_with_width(
+        self,
+        drop: Drop,
+        options: &[&str],
+        current: usize,
+        width: Length,
+        pick: impl Fn(usize) -> Message + 'a,
+    ) -> Element<'a, Message> {
+        crate::form::dropdown(
+            options.iter().map(|option| (*option).to_owned()).collect(),
+            Some(current),
+            self.s.open == Some(drop),
+            crate::app::settings(Event::Drop(drop)),
+            pick,
+        )
+        .width(width)
+        .view(self.cx.look)
+    }
+
     /// Whether the setting `key` is new to this person, for its NEW tag.
     fn fresh(self, key: &str) -> bool {
         new_tags::key_new(
@@ -568,6 +711,7 @@ impl<'a> Page<'a> {
             Section::Account => self.account_page(),
             Section::Voice => self.voice_page(),
             Section::Messages => self.messages_page(),
+            Section::LanguageTime => self.language_time_page(),
             Section::Accessibility => self.accessibility_page(),
             Section::Notifications => self.notifications_page(),
             Section::Discord => self.discord_page(),
@@ -576,6 +720,7 @@ impl<'a> Page<'a> {
             Section::Appearance => self.appearance_page(),
             Section::Themes => self.themes_page(),
             Section::Games => self.games_page(),
+            Section::ConnectedApps => self.connected_apps_page(),
             Section::Keybinds => self.keybinds_page(),
             Section::About => self.about_page(),
         };
@@ -706,6 +851,9 @@ impl<'a> Page<'a> {
                 crate::app::settings(Event::Marketplace(theme_marketplace::Event::CancelReview)),
             ));
         }
+        if let Some(username) = self.username_dialog() {
+            layers.push(username);
+        }
         if layers.len() == 1 {
             return layers.pop().expect("one layer");
         }
@@ -793,7 +941,10 @@ impl<'a> Page<'a> {
             }
             for &section in *sections {
                 // Discord's own sections, outside the preview.
-                let discord_only = matches!(section, Section::Discord | Section::Games);
+                let discord_only = matches!(
+                    section,
+                    Section::Discord | Section::Games | Section::ConnectedApps
+                );
                 if discord_only && self.cx.state.preview {
                     continue;
                 }

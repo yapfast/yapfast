@@ -15,7 +15,7 @@ use std::{
 
 use serde_json::{Value, json};
 
-use crate::api::Upload;
+use crate::api::{Upload, attachments};
 
 /// How long an interaction stays pending without a word from the gateway,
 /// once Discord took the request. Discord itself fails one whose app doesn't
@@ -259,22 +259,6 @@ impl CommandUse {
     }
 }
 
-/// The uploaded files as `data.attachments` names them, each by its place,
-/// `"0"` for the first, as an option's or a file upload's value names it.
-fn attachments(uploads: &[Upload]) -> Value {
-    uploads
-        .iter()
-        .enumerate()
-        .map(|(index, upload)| {
-            json!({
-                "id": index.to_string(),
-                "filename": upload.filename,
-                "uploaded_filename": upload.uploaded_filename,
-            })
-        })
-        .collect()
-}
-
 /// Options as an autocomplete sends them: without files, and with the
 /// focused one's value as a string.
 fn typed_so_far(options: &Value) -> Value {
@@ -489,15 +473,20 @@ mod tests {
     }
 
     #[test]
-    fn a_subcommand_nests_and_a_file_is_named_by_its_index() {
+    fn a_subcommand_names_its_files_by_index_in_upload_order() {
         let options = json!([{"type": 1, "name": "set", "options": [
             {"type": 11, "name": "file", "value": 0},
+            {"type": 11, "name": "second", "value": 1},
         ]}]);
-        let body = echo(options.clone(), &["a.png"]).command_body("s", &[upload("a.png")]);
+        let body = echo(options.clone(), &["a.png", "b.png"])
+            .command_body("s", &[upload("a.png"), upload("b.png")]);
         assert_eq!(body["data"]["options"], options);
         assert_eq!(
             body["data"]["attachments"],
-            json!([{"id": "0", "filename": "a.png", "uploaded_filename": "uploads/a.png"}])
+            json!([
+                {"id": "0", "filename": "a.png", "uploaded_filename": "uploads/a.png"},
+                {"id": "1", "filename": "b.png", "uploaded_filename": "uploads/b.png"},
+            ])
         );
     }
 

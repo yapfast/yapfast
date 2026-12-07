@@ -131,13 +131,19 @@ pub fn places(rows: &[SideRow], discord: bool, filtered: bool) -> Places {
     // Pinned channels come first, before a line.
     let mut pinned = rows.iter().any(|row| matches!(row, SideRow::Pinned));
     let mut folded = false;
+    // Nor do the voice channels listed after the categories move.
+    let mut voice = false;
     for (index, row) in rows.iter().enumerate() {
         let id = match row {
             SideRow::PinnedEnd => {
                 pinned = false;
                 None
             }
-            _ if pinned => None,
+            SideRow::VoiceStart { .. } | SideRow::VoiceToggle { .. } => {
+                voice = true;
+                None
+            }
+            _ if pinned || voice => None,
             SideRow::Heading {
                 fold, collapsed, ..
             } => {

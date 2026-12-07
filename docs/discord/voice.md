@@ -233,13 +233,12 @@ as Yapfast does.
 
 As in Discord's voice panel, the dock's status has a signal icon graded by
 the call's connection, and hovering it or the status shows the last ping
-("42 ms"). The same icon sits in the call's conversation header. A click on
-either opens the details, as Discord's popout from its panel has them: a
+("42 ms"). A click on the signal or status opens the details with a
 Connection tab with a graph of the ping over the last five minutes, the
-average and last ping, and the outbound packet loss rate; and while the call
-is end-to-end encrypted with someone else in it, a Privacy tab with the voice
-privacy code in six groups of five digits, to compare with the others, and
-a button that copies it. Discord's client shows its graph only in developer
+connected voice server’s name, average and last ping, and outbound packet
+loss. While the call is end-to-end encrypted with someone else in it, a
+Privacy tab shows the voice privacy code in six groups of five digits,
+with a button that copies it. Discord's client shows its graph only in developer
 mode; Yapfast shows it to everyone. A notice at the bottom says "End-to-end
 encrypted" while DAVE encrypts the call's frames, and "Secure connection"
 otherwise, as Discord's does; the dock's detail line says the same.
@@ -328,11 +327,9 @@ A connection that stays up for a minute resets the retry limit.
 
 ### Playing what others say
 
-In an active Discord DM or group DM call, the call's details (the signal)
-show its Region on the Connection tab: Automatic until someone changes the
-call's region, then that region, with a menu that lets participants choose
-another region for the entire call. Copy diagnostics includes it. Discord's
-client keeps this in the call's More menu, which Yapfast doesn't have.
+In an active Discord DM or group DM call, the More menu shows Region as
+Automatic until someone chooses a region. Participants can use it to change
+the region for the entire call. Copy diagnostics includes the chosen region.
 
 On Windows and Linux, Voice & Video settings can request network priority for
 outgoing Discord call packets. Voice and camera share this socket. Go Live
@@ -418,8 +415,9 @@ ending gives both back. Linux has neither.
 Before it selects the protocol, a connection, a call's or a stream's, learns
 its public address and port with UDP address discovery: a 74-byte ask, which
 the voice server answers with them. A lost packet would otherwise end the
-connection, so it asks again each second while no answer comes, up to five
-times, and takes the first answer it can read, passing over any other packet.
+connection. It first retries after 250 ms, then spaces the remaining
+requests across the five-second window. It makes up to five requests and
+takes the first valid answer.
 After five asks without one, five seconds, the connection fails with "the
 voice server didn't answer address discovery". At the default log level, an
 answer to a later ask logs at info ("address discovery answered on attempt 3
@@ -857,8 +855,9 @@ settings finds them in one place.
 
 ## Push to talk
 
-Settings → Voice & video → Input mode chooses voice activity or push to talk,
-as Discord's Input Mode does (`input_mode` in `layout.json`). In push to talk
+Settings → Voice & video → Push to talk switches between voice activity and
+push to talk, as Discord's Push-to-talk switch does (`input_mode` in
+`layout.json`). In push to talk
 the microphone sends only while a push-to-talk keybind is held, and for a
 release delay after it comes up: 20 ms unless changed, from 0 to 2 s, Discord's
 default and its slider's range (`push_to_talk_release_delay`). As in Discord's

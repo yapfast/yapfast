@@ -24,7 +24,8 @@ davey = "0.1.4"
 rand = "0.9"
 # Linking by QR code: Discord's remote login encrypts what it sends with the
 # client's RSA key, OAEP with SHA-256.
-rsa = { version = "0.9", features = ["getrandom"] }
+getrandom = "0.4"
+rsa = "0.10"
 sha2 = "0.10"
 anyhow.workspace = true
 base64 = "0.22"
@@ -35,7 +36,7 @@ futures-util.workspace = true
 # already builds it.
 iana-time-zone = "0.1.65"
 keyring.workspace = true
-reqwest = { version = "0.13", default-features = false, features = ["cookies", "http2", "rustls-no-provider", "socks"] }
+reqwest = { version = "0.13", default-features = false, features = ["cookies", "http2", "rustls-no-provider", "socks", "stream"] }
 cookie_store = { version = "0.22", features = ["serde_json"] }
 rustls.workspace = true
 # Which certificates the WebSockets trust: the same as reqwest's HTTPS.
@@ -50,7 +51,7 @@ tokio = { workspace = true, features = ["macros", "signal", "io-util", "fs"] }
 # The voice gateway.
 tokio-tungstenite = { version = "0.26", default-features = false, features = ["connect", "__rustls-tls"] }
 tracing.workspace = true
-tracing-subscriber.workspace = true
+tracing-subscriber = { workspace = true, features = ["env-filter"] }
 url.workspace = true
 # Links Yapfast's libwebrtc archive, whose libopus calls use.
 webrtc-sys = "=0.3.35"
