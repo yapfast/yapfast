@@ -199,10 +199,10 @@ Pull request CI runs strict Clippy and `cargo nextest` in the Nix dev shell
 on Ubuntu x86_64 in parallel, each with its own cache. The tests job checks
 the packaging font notices first and runs `scripts/test-fake-discord` after
 the workspace tests. Linux ARM64 runs `cargo check --locked --profile fast`
-in the same Nix dev shell on a native runner. The Windows x86_64 and ARM64
-checks cross-compile on Ubuntu with the Nix shells and `cargo-xwin`
-environment used by the nightly packaging jobs.
-The two macOS jobs are disabled pending macOS support.
+in the same Nix dev shell on a native runner. Windows and macOS run
+`cargo check --locked --profile fast` on native x86_64 and ARM64 runners.
+Windows CI uses the LLVM version pinned in Nix with the runner's Visual
+Studio and Windows SDK. macOS CI uses Xcode's SDK and Clang.
 
 The formatting job runs the hooks in `prek.toml`, including rustfmt, across
 the checkout with the configured exclusions. Separate dependency checks

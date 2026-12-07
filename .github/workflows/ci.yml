@@ -41,19 +41,16 @@ jobs:
         include:
           - runner: ubuntu-26.04-arm
             target: aarch64-unknown-linux-gnu
-          - runner: ubuntu-26.04
+          - runner: windows-2025-vs2026
             target: x86_64-pc-windows-msvc
-            nix-shell: windows
-            xwin-arch: x64
-          - runner: ubuntu-26.04
+            llvm-sha256: b2be33385ddc86e83511417a060de927ae8b09d1f3017cc3cdce5c73cd5029d7
+          - runner: windows-11-vs2026-arm
             target: aarch64-pc-windows-msvc
-            nix-shell: windows-arm64
-            xwin-arch: arm64
-          # Enable both macOS entries and steps when macOS support lands.
-          # - runner: macos-26-intel
-          #   target: x86_64-apple-darwin
-          # - runner: macos-26
-          #   target: aarch64-apple-darwin
+            llvm-sha256: cb523582d9fe00862c5584ce5f7715f963037c11bba95181fa98425f48e06863
+          - runner: macos-26-intel
+            target: x86_64-apple-darwin
+          - runner: macos-26
+            target: aarch64-apple-darwin
     steps:
       - uses: actions/checkout@v7
         with:
@@ -72,36 +69,70 @@ jobs:
         with:
           github_access_token: ${{ github.token }}
       - name: Check Linux
-        if: runner.os == 'Linux' && matrix.nix-shell == ''
+        if: runner.os == 'Linux'
         run: nix develop path:./nix --command cargo check --locked --profile fast --target ${{ matrix.target }}
-      # - name: Install macOS build dependencies
-      #   if: runner.os == 'macOS'
-      #   run: |
-      #     brew install cmake nasm protobuf
-      #     echo "LIBCLANG_PATH=$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib" >> "$GITHUB_ENV"
-      #     echo "SDKROOT=$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
-      # - name: Check macOS
-      #   if: runner.os == 'macOS'
-      #   env:
-      #     MACOSX_DEPLOYMENT_TARGET: '15.0'
-      #   run: cargo check --locked --profile fast --target ${{ matrix.target }}
-      # Use the same cargo-xwin SDK cache and environment as the nightly build.
-      - uses: actions/cache/restore@v6
-        if: matrix.nix-shell != ''
-        with:
-          path: ~/.cache/cargo-xwin
-          key: windows-xwin-${{ matrix.xwin-arch }}-${{ hashFiles('nix/flake.lock') }}
-      - name: Check Windows
-        if: matrix.nix-shell != ''
+      - name: Check macOS
+        if: runner.os == 'macOS'
         env:
-          YAPFAST_CI_NIX_SHELL: ${{ matrix.nix-shell }}
           RUST_TARGET: ${{ matrix.target }}
+          MACOSX_DEPLOYMENT_TARGET: '15.0'
         run: |
-          nix develop "path:./nix#$YAPFAST_CI_NIX_SHELL" --command bash -ec '
-            rustup target add "$RUST_TARGET"
-            source scripts/release-env "$RUST_TARGET"
-            cargo check --locked --profile fast --target "$RUST_TARGET" --no-default-features --features desktop,discord
-          '
+          brew install cmake nasm protobuf
+          export LIBCLANG_PATH="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
+          export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+          rustc -vV | grep -Fx "host: $RUST_TARGET"
+          cargo check --locked --profile fast --target "$RUST_TARGET"
+      - name: Install Windows LLVM
+        if: runner.os == 'Windows'
+        env:
+          # Match llvmPackages_23 in the pinned nixpkgs revision.
+          LLVM_VERSION: '23.1.5'
+          LLVM_SHA256: ${{ matrix.llvm-sha256 }}
+          RUST_TARGET: ${{ matrix.target }}
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'llvm.tar.zst'
+          $llvm = Join-Path $env:RUNNER_TEMP 'llvm'
+          $url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$env:LLVM_VERSION/clang%2Bllvm-$env:LLVM_VERSION-$env:RUST_TARGET.tar.zst"
+          curl.exe --fail --location --silent --show-error --retry 3 --output $archive $url
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash -Algorithm SHA256 $archive).Hash -ne $env:LLVM_SHA256) {
+            throw "LLVM archive checksum mismatch for $env:RUST_TARGET"
+          }
+          New-Item -ItemType Directory -Path $llvm | Out-Null
+          tar.exe -xf $archive -C $llvm --strip-components=1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "LIBCLANG_PATH=$(Join-Path $llvm 'bin')" >> $env:GITHUB_ENV
+      - name: Check Windows
+        if: runner.os == 'Windows'
+        env:
+          RUST_TARGET: ${{ matrix.target }}
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $arch = $env:RUNNER_ARCH.ToLowerInvariant()
+          $component = if ($arch -eq 'arm64') {
+            'Microsoft.VisualStudio.Component.VC.Tools.ARM64'
+          } else {
+            'Microsoft.VisualStudio.Component.VC.Tools.x86.x64'
+          }
+          $vs = & $vswhere -latest -products '*' -requires $component -property installationPath
+          if (!$vs) { throw "Visual Studio C++ tools for $arch were not found" }
+          Import-Module (Join-Path $vs 'Common7/Tools/Microsoft.VisualStudio.DevShell.dll')
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments "-arch=$arch -host_arch=$arch"
+          $env:Path = "$env:LIBCLANG_PATH;$env:Path"
+          if ($arch -eq 'x64' -and !(Get-Command nasm -ErrorAction SilentlyContinue)) {
+            choco install nasm --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          clang-cl --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $compiler = rustc -vV
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($compiler -notcontains "host: $env:RUST_TARGET") {
+            throw "Expected a native Rust toolchain for $env:RUST_TARGET"
+          }
+          cargo check --locked --profile fast --target $env:RUST_TARGET
       - uses: actions/cache/save@v6
         if: github.ref == 'refs/heads/main' && steps.cargo-cache.outputs.cache-hit != 'true'
         with:
