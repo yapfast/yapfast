@@ -17,7 +17,9 @@ development and cross-builds:
   `scripts/ui-session` starts.
 - On x86_64 Linux, `nix develop path:./nix#windows` and
   `nix develop path:./nix#windows-arm64` cross-build for Windows x64 and ARM64
-  with MSVC. See the [Windows beta guide](windows-beta.md).
+  with MSVC. For ARM64, `scripts/release-env` uses unwrapped Nix LLVM for
+  target code and MSVC SDK include flags that work with both Clang drivers.
+  See the [Windows beta guide](windows-beta.md).
 
 The repository's own `flake.nix` builds no shell, only the package that
 `nix profile add github:yapfast/yapfast#yapfast` installs: the Discord-only
