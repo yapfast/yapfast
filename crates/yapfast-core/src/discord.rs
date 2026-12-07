@@ -921,6 +921,7 @@ fn dm_room(snapshot: &Snapshot, dm: &Conversation, premium: u8, me: &str) -> Cha
             .collect(),
         incoming: dm.ringing.iter().any(|person| person.user_id == me),
         avatar: dm.avatar.clone(),
+        named: dm.named,
         group_avatars: dm.group_avatars.as_ref().map(|pair| {
             pair.clone().map(|member| chat::GroupAvatar {
                 id: member.id,
@@ -1084,6 +1085,7 @@ fn server_rooms(
                 incoming: false,
                 avatar: None,
                 group_avatars: None,
+                named: false,
                 decoration: None,
                 nameplate: None,
                 style: None,
@@ -1143,6 +1145,7 @@ fn server_rooms(
                 incoming: false,
                 avatar: None,
                 group_avatars: None,
+                named: false,
                 decoration: None,
                 nameplate: None,
                 style: None,
@@ -1325,6 +1328,7 @@ fn thread_room(
         incoming: false,
         avatar: None,
         group_avatars: None,
+        named: false,
         decoration: None,
         nameplate: None,
         style: None,

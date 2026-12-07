@@ -46,11 +46,12 @@ pub fn follow_link(app: &mut App, link: &str, at: iced::Point) -> Task<Message> 
         app.client.dispatch(Action::ShowPins(true));
         return app.sync();
     }
+    // A group's name or icon notice opens Edit Group for the group.
     if link == EDIT_GROUP_LINK {
-        return crate::header_popovers::popover_event(
-            app,
-            crate::header_popovers::Event::EditGroup,
-        );
+        if let Some(room) = app.client.state().selected.clone() {
+            app.client.dispatch(Action::OpenGroupEdit(room));
+        }
+        return app.sync();
     }
     let user = link
         .strip_prefix(AUTHOR_LINK)

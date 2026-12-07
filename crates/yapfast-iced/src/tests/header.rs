@@ -884,7 +884,7 @@ fn the_filters_dialog_writes_the_box_in_discords_order_and_searches() {
 }
 
 #[test]
-fn clicking_a_group_dm_header_opens_the_group_editor() {
+fn clicking_a_group_dm_header_opens_edit_group() {
     use std::sync::Arc;
     use yapfast_core::{
         chat::ChatRoom,
@@ -909,13 +909,15 @@ fn clicking_a_group_dm_header_opens_the_group_editor() {
         state.rooms = vec![Arc::new(room)];
         state.selected = Some("discord:@me:31".into());
     });
-    assert!(app.header.can_edit_group);
+    assert_eq!(app.header.edit_group.as_deref(), Some("discord:@me:31"));
     interact(&mut app, |ui| {
         ui.click("Weekend plans").expect("group DM header name");
     });
     assert!(app.client.state().group_edit.is_some());
-    assert!(shows(&app, "Edit Group"));
-    assert!(shows(&app, "Change Icon"));
+    // Discord's dialog, not a popover: its title, Cancel and Save.
+    for words in ["Edit Group", "Cancel", "Save"] {
+        assert!(shows(&app, words), "{words}");
+    }
     escape(&mut app);
     assert!(app.client.state().group_edit.is_none());
 }

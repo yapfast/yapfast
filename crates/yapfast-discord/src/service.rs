@@ -156,6 +156,10 @@ pub struct Conversation {
     #[serde(default)]
     pub style: Option<crate::collectibles::Style>,
     pub group: bool,
+    /// A group DM given a name of its own, which `name` is; without one,
+    /// `name` lists its members.
+    #[serde(default)]
+    pub named: bool,
     /// The server tag the other person in a DM wears by their name.
     #[serde(default)]
     pub tag: Option<crate::message::Tag>,

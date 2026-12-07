@@ -263,11 +263,16 @@ threads](servers.md#a-channels-list-of-threads).
   names and to the pinned messages. Group DM name and icon change notices link
   "Edit Group" to the group editor, and member-added or removed notices link
   the affected member's name to their profile card.
-- Editing a group DM: clicking a Discord group DM's icon or name in the header
-  (or "Edit Group" on a group name or icon notice) opens a popover to rename
-  the group (up to 100 characters, or empty to clear the custom name) and
-  change or remove its icon via `PATCH /channels/{id}`. Group icons are
-  cropped to a square (at most 512×512) off the UI thread before encoding.
+- Editing a group DM: Edit group in the group's menu (between Start call
+  and Mute, as Discord's group menu has it), its icon and name in the
+  header, or "Edit Group" on a group name or icon notice opens Discord's
+  Edit Group dialog, to rename the group (up to 100 characters, or empty to
+  clear its own name) and change or remove its icon, with `PATCH
+  /channels/{id}` carrying only the `name` or `icon` that changed, as
+  Discord's client sends it. The field starts empty for a group without a
+  name of its own, its members' names suggested, as Discord's does. Group
+  icons are cropped to a square (at most 512×512) off the UI thread before
+  encoding.
 - Search, as in Discord, looks through the DM in a DM, with `GET
   /channels/{id}/messages/search`, and through the whole server in a server
   channel, with `GET /guilds/{id}/messages/search`; the box says "Search"

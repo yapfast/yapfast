@@ -245,23 +245,42 @@ impl Application {
         }
     }
 
-    pub(super) fn open_group_edit(&mut self) -> Vec<Effect> {
-        let group = self
+    /// Opens Discord's Edit Group for a group DM, from its header, its
+    /// menu or a notice: the field holds the group's own name, empty with
+    /// its members' names suggested for a group without one, as Discord's
+    /// client has it.
+    pub(super) fn open_group_edit(&mut self, room: String) -> Vec<Effect> {
+        if !self
             .state
-            .dm_that(|can| can.group_dms)
-            .filter(|room| self.state.discord_online && room.person.is_none())
-            .map(|room| (room.id.clone(), room.name.clone(), room.avatar.is_some()));
-        if let Some((room, name, has_icon)) = group {
-            self.state.pins = None;
-            self.state.add_people = None;
-            self.state.group_edit = Some(GroupEdit {
-                room,
-                initial_name: name.clone(),
-                name,
-                has_icon,
-                ..GroupEdit::default()
-            });
+            .menu_choices(&room)
+            .contains(&MenuChoice::EditGroup)
+        {
+            return vec![];
         }
+        let Some(group) = self.state.rooms.iter().find(|known| known.id == room) else {
+            return vec![];
+        };
+        let name = if group.named {
+            group.name.clone()
+        } else {
+            String::new()
+        };
+        let placeholder = if group.named {
+            String::new()
+        } else {
+            group.name.clone()
+        };
+        let has_icon = group.avatar.is_some();
+        self.state.pins = None;
+        self.state.add_people = None;
+        self.state.group_edit = Some(GroupEdit {
+            room,
+            initial_name: name.clone(),
+            name,
+            placeholder,
+            has_icon,
+            ..GroupEdit::default()
+        });
         vec![]
     }
 
@@ -311,8 +330,7 @@ impl Application {
             return vec![];
         };
         let trimmed = edit.name.trim();
-        let name =
-            (edit.name_edited && trimmed != edit.initial_name.trim()).then(|| trimmed.to_owned());
+        let name = (trimmed != edit.initial_name.trim()).then(|| trimmed.to_owned());
         let icon = edit.icon.clone();
         if name.is_none() && icon.is_none() {
             self.state.group_edit = None;

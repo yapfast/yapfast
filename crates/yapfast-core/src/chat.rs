@@ -150,6 +150,10 @@ pub struct ChatRoom {
     /// When a group DM has no custom icon and more than two members, the two
     /// members whose overlapping avatars form its fallback icon.
     pub group_avatars: Option<[GroupAvatar; 2]>,
+    /// A Discord group DM given a name of its own, which `name` is;
+    /// without one, `name` lists its members, as Edit Group's empty field
+    /// suggests.
+    pub named: bool,
     /// The address of the decoration the other person in a one-to-one DM
     /// wears around their avatar, their nameplate, and how they draw their
     /// name.

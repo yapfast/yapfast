@@ -397,13 +397,17 @@ pub struct AddPeople {
     pub error: Option<String>,
 }
 
-/// Editing a Discord group DM's name and icon from the header.
+/// Discord's Edit Group dialog for a group DM's name and icon.
 #[derive(Clone, Debug, Default)]
 pub struct GroupEdit {
     pub room: String,
+    /// The name field: the group's own name to start with, or empty for a
+    /// group without one.
     pub name: String,
     pub initial_name: String,
-    pub name_edited: bool,
+    /// What the empty field suggests: the members' names such a group goes
+    /// by.
+    pub placeholder: String,
     /// Pending icon change: `None` keeps current, `Some(None)` removes it,
     /// `Some(Some(picture))` previews and uploads the chosen image.
     pub icon: Option<Option<chat::PickedPicture>>,
@@ -411,6 +415,16 @@ pub struct GroupEdit {
     pub has_icon: bool,
     pub saving: bool,
     pub error: Option<String>,
+    /// Closing with changes unsaved asks first, as Discord's "Discard
+    /// unsaved changes?" does.
+    pub discarding: bool,
+}
+
+impl GroupEdit {
+    /// Whether Save would change anything: the name, trimmed, or the icon.
+    pub fn changed(&self) -> bool {
+        self.name.trim() != self.initial_name.trim() || self.icon.is_some()
+    }
 }
 
 /// Maximum length of a Discord group DM name, in characters.
@@ -2489,13 +2503,16 @@ pub enum Action {
     ChoosePerson(String),
     AddPeople,
     CloseAddPeople,
-    /// Open the editor for the selected Discord group DM's name and icon,
-    /// change its fields, save, or close it.
-    OpenGroupEdit,
+    /// Open Edit Group for a Discord group DM, by room id, change its
+    /// fields, or save. Closing it with changes unsaved asks first, then
+    /// discards them or goes back to editing.
+    OpenGroupEdit(String),
     GroupEditName(String),
     GroupEditIcon(Option<std::path::PathBuf>),
     SaveGroupEdit,
     CloseGroupEdit,
+    DiscardGroupEdit,
+    KeepEditingGroup,
     /// Mute a Discord DM, or unmute it.
     MuteDm {
         room: String,
@@ -4502,13 +4519,12 @@ impl Application {
                 self.state.add_people = None;
                 vec![]
             }
-            Action::OpenGroupEdit => self.open_group_edit(),
+            Action::OpenGroupEdit(room) => self.open_group_edit(room),
             Action::GroupEditName(name) => {
                 if let Some(edit) = &mut self.state.group_edit
                     && !edit.saving
                 {
                     edit.name = name.chars().take(GROUP_NAME_LIMIT).collect();
-                    edit.name_edited = true;
                     edit.error = None;
                 }
                 vec![]
@@ -4516,7 +4532,22 @@ impl Application {
             Action::GroupEditIcon(icon) => self.group_edit_icon(icon),
             Action::SaveGroupEdit => self.save_group_edit(),
             Action::CloseGroupEdit => {
+                // A save under way isn't lost, so it closes; changes not
+                // saved ask first.
+                match &mut self.state.group_edit {
+                    Some(edit) if !edit.saving && edit.changed() => edit.discarding = true,
+                    _ => self.state.group_edit = None,
+                }
+                vec![]
+            }
+            Action::DiscardGroupEdit => {
                 self.state.group_edit = None;
+                vec![]
+            }
+            Action::KeepEditingGroup => {
+                if let Some(edit) = &mut self.state.group_edit {
+                    edit.discarding = false;
+                }
                 vec![]
             }
             Action::MuteDm { room, muting } => self.mute_dm(room, muting),
