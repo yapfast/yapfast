@@ -152,6 +152,9 @@ dependency in Cargo.toml:
   layer inside another cut to it.
 - `cryoglyph`: cryoglyph 0.1.0, iced's GPU glyph atlas, with an RGB mask
   texture and dual-source blending for subpixel text.
+- `smithay-clipboard`: smithay-clipboard 0.7.3, Iced's Wayland clipboard,
+  taking files dropped on the window through its own data device, so a seat
+  has one device for both.
 - `cosmic-text`: cosmic-text 0.15.0, the text shaper, telling
   the client which characters no loaded font has, so it can load a system
   font that covers them.

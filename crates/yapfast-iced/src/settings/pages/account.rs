@@ -45,6 +45,15 @@ impl Settings {
                 self.blocked_shown += BLOCKED_STEP;
                 return;
             }
+            AccountEvent::Unignore(user) => Action::ChangeRelationship {
+                user,
+                change: RelationshipChange::Unignore,
+                location: "ContextMenu",
+            },
+            AccountEvent::MoreIgnored => {
+                self.ignored_shown += BLOCKED_STEP;
+                return;
+            }
             AccountEvent::Open(page) => {
                 crate::browser::open(page);
                 return;

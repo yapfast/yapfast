@@ -73,7 +73,7 @@ pub use forum::{ForumInfo, ForumPost, ForumPosts, ForumView};
 pub use gifs::{AskedPicture, GifPicker, GifPicture, GifView};
 pub use gift::GiftDialog;
 pub use interactions::{InteractionModal, Interactions, ModalField, SelectChoice, SelectMenu};
-pub use join::JoinDialog;
+pub use join::{InlineInvite, JoinDialog};
 pub use link_prompts::{EventPrompt, GiftPrompt, OAuthPrompt, permission_names};
 pub use members::{BAN_HISTORY, RoleChoice, TIMEOUT_TIMES};
 #[cfg(all(feature = "discord", any(test, feature = "test-fixtures")))]
@@ -618,9 +618,10 @@ pub struct AppState {
     pub discord_presence: Option<String>,
     /// Its friends, by user id, and friend requests waiting for an answer.
     pub discord_friends: Arc<[String]>,
-    /// Those it blocked, by name, and those it ignores, by user id.
+    /// Those it blocked, by name, and those it ignores, by user id and by name.
     pub discord_blocked: Vec<chat::Blocked>,
     pub discord_ignored: Arc<[String]>,
+    pub discord_ignored_list: Vec<chat::Blocked>,
     /// Who is who, as the Discord service knows them.
     #[cfg(feature = "discord")]
     pub discord_names: Option<yapfast_discord::service::SharedNames>,
@@ -944,6 +945,8 @@ pub struct AppState {
     /// The sticker picker, and Discord's default packs once they came.
     pub stickers: StickerPicker,
     pub add_people: Option<AddPeople>,
+    /// Resolved inline invite cards for invite links seen in messages (bounded).
+    pub inline_invites: HashMap<String, InlineInvite>,
     /// The selected Discord channel's topic, once the backend has said it.
     pub topic: Option<Arc<chat::Topic>>,
     /// The image viewer, open over the selected room.
@@ -1334,6 +1337,32 @@ impl AppState {
                     }
                 }
             }
+        })
+    }
+
+    /// The voice channels of the server `navigation` opens that its list
+    /// leaves out, with Show All Channels off, for this account doesn't
+    /// follow them, in the list's order: Discord's client lists those it
+    /// may see in a section of their own after the categories.
+    pub fn unfollowed_voice<'a>(
+        &'a self,
+        navigation: &Navigation,
+    ) -> impl Iterator<Item = &'a ChatRoom> + use<'a> {
+        let channels: HashSet<&str> = match navigation {
+            Navigation::Server(id) => self
+                .servers
+                .iter()
+                .find(|server| &server.id == id)
+                .map(|server| server.channels.iter().map(String::as_str).collect())
+                .unwrap_or_default(),
+            Navigation::DirectMessages | Navigation::Favorites => HashSet::new(),
+        };
+        self.rooms.iter().map(Arc::as_ref).filter(move |room| {
+            room.voice
+                && room.unlisted
+                && !room.locked
+                && room.parent.is_none()
+                && channels.contains(room.id.as_str())
         })
     }
 
@@ -2447,6 +2476,10 @@ pub enum Action {
     FindInvite(String),
     EditInvite(String),
     OpenInviteLink(String),
+    /// Resolve a Discord invite code seen in a message for its inline card.
+    ResolveInlineInvite(String),
+    /// Click Join / Joined on an inline invite card in a message.
+    AcceptInlineInvite(String),
     JoinServer,
     OpenJoinCaptcha,
     CloseJoin,
@@ -4353,6 +4386,8 @@ impl Application {
             Action::FindInvite(typed) => self.find_invite(typed),
             Action::EditInvite(typed) => self.edit_invite(&typed),
             Action::OpenInviteLink(code) => self.open_invite_link(code),
+            Action::ResolveInlineInvite(code) => self.resolve_inline_invite(code),
+            Action::AcceptInlineInvite(code) => self.accept_inline_invite(code),
             Action::JoinServer => self.join_server(),
             Action::OpenJoinCaptcha => self.open_join_captcha(),
             Action::CloseJoin => {

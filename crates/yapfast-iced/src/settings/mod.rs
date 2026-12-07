@@ -187,6 +187,7 @@ const GROUPS: [(&str, &[Section]); 3] = [
 /// Which dropdown is open, at most one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Drop {
+    Animations,
     Microphone,
     Speaker,
     Camera,
@@ -233,8 +234,9 @@ pub struct Settings {
     pub game: pages::GameDraft,
     /// The keybind being recorded, and the keys pressed so far.
     pub record: Option<keybinds::Recording>,
-    /// How many people blocked the Discord page lists.
+    /// How many blocked or ignored accounts the Discord page lists.
     pub blocked_shown: usize,
+    pub ignored_shown: usize,
     /// What the desktop says of starting at sign-in and Discord's links,
     /// read as Settings opens and after each change.
     pub platform: Platform,
@@ -302,6 +304,7 @@ impl Settings {
         cx.request(Request::Focus(Focus::Nobody));
         let mut settings = Self {
             blocked_shown: pages::BLOCKED_STEP,
+            ignored_shown: pages::BLOCKED_STEP,
             ..Self::default()
         };
         // Installed shows its themes as cards until the list is chosen.

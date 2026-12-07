@@ -106,9 +106,22 @@ impl std::fmt::Display for Closed {
 impl std::error::Error for Closed {}
 
 /// A message from the voice gateway: its op and data, or a DAVE event.
+/// Who joined (11) and left (13) is both: DAVE needs it for its group, and
+/// the call for who's in it.
 pub(crate) enum Incoming {
     Json(u64, Value),
     Dave(Event),
+    Roster(u64, Value, Event),
+}
+
+impl Incoming {
+    fn text(op: u64, data: Value) -> Self {
+        match dave_json(op, &data) {
+            Some(event) if matches!(op, 11 | 13) => Self::Roster(op, data, event),
+            Some(event) => Self::Dave(event),
+            None => Self::Json(op, data),
+        }
+    }
 }
 
 /// The next message, noting its sequence number for heartbeats to
@@ -130,10 +143,7 @@ pub(crate) async fn receive(ws: &mut Socket, seq: &mut Option<u64>) -> Result<In
                     *seq = Some(number);
                 }
                 let op = value["op"].as_u64().unwrap_or(u64::MAX);
-                if let Some(event) = dave_json(op, &value["d"]) {
-                    return Ok(Incoming::Dave(event));
-                }
-                return Ok(Incoming::Json(op, value["d"].clone()));
+                return Ok(Incoming::text(op, value["d"].clone()));
             }
             Message::Binary(bytes) => match binary(&bytes) {
                 Ok((number, event)) => {
@@ -367,6 +377,10 @@ impl Connection {
                     Incoming::Json(2, data) => ready = Some(data),
                     Incoming::Json(op, data) => early.push((op, data)),
                     Incoming::Dave(event) => dave_early.push(event),
+                    Incoming::Roster(op, data, event) => {
+                        early.push((op, data));
+                        dave_early.push(event);
+                    }
                 }
             }
             let (interval, ready) = (interval.unwrap_or(41_250.0), ready.unwrap_or_default());
@@ -419,6 +433,10 @@ impl Connection {
                     Incoming::Json(4, session) => break session,
                     Incoming::Json(op, data) => early.push((op, data)),
                     Incoming::Dave(event) => dave_early.push(event),
+                    Incoming::Roster(op, data, event) => {
+                        early.push((op, data));
+                        dave_early.push(event);
+                    }
                 }
             };
             let mut described = session.clone();
@@ -520,6 +538,12 @@ impl Connection {
                         let out = self.dave.handle(event);
                         send_out(&mut ws, out).await?;
                     }
+                    Incoming::Roster(op, data, event) => {
+                        log_clients(&event);
+                        let out = self.dave.handle(event);
+                        send_out(&mut ws, out).await?;
+                        self.early.push((op, data));
+                    }
                 }
             }
             anyhow::Ok((ws, seq))
@@ -570,6 +594,12 @@ impl Connection {
                 if let Some(user) = announced(op, &data) {
                     self.dave.recognise(user);
                 }
+                Ok(Some((op, data)))
+            }
+            Incoming::Roster(op, data, event) => {
+                log_clients(&event);
+                let out = self.dave.handle(event);
+                send_out(&mut self.ws, out).await?;
                 Ok(Some((op, data)))
             }
         }
@@ -661,6 +691,30 @@ mod tests {
             Some(Event::ClientDisconnect(disconnect)) if disconnect.user_id.0 == 1
         ));
         assert!(read(r#"{"op":5,"d":{"user_id":"1","ssrc":2},"seq":3}"#).is_none());
+    }
+
+    /// Who joins and leaves reaches DAVE and the call both; the call's list
+    /// of who's there missed everyone who left while it heard only DAVE.
+    #[test]
+    fn joins_and_leaves_reach_dave_and_the_call() {
+        let joined = Incoming::text(11, json!({"user_ids": ["1", "2"]}));
+        assert!(matches!(
+            joined,
+            Incoming::Roster(11, data, Event::ClientsConnect(_)) if data["user_ids"][1] == "2"
+        ));
+        let left = Incoming::text(13, json!({"user_id": "1"}));
+        assert!(matches!(
+            left,
+            Incoming::Roster(13, data, Event::ClientDisconnect(_)) if data["user_id"] == "1"
+        ));
+        assert!(matches!(
+            Incoming::text(22, json!({"transition_id": 7})),
+            Incoming::Dave(_)
+        ));
+        assert!(matches!(
+            Incoming::text(5, json!({"user_id": "1", "ssrc": 2})),
+            Incoming::Json(5, _)
+        ));
     }
 
     #[test]

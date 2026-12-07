@@ -765,11 +765,22 @@ impl Media {
     /// Learns whose audio each SSRC carries from their speaking messages
     /// and their video ones. Someone already talking when Yapfast joins may
     /// send no speaking message again; their video message, sent for
-    /// everyone in the call, names their audio too.
+    /// everyone in the call, names their audio too. Someone who left (13)
+    /// takes theirs along, so nothing of them plays or shows them speaking.
     fn learn(&mut self, op: u64, data: &Value) {
         let ssrc = match op {
             5 => &data["ssrc"],
             12 => &data["audio_ssrc"],
+            13 => {
+                if let Some(user) = data["user_id"]
+                    .as_str()
+                    .and_then(|id| id.parse::<u64>().ok())
+                {
+                    self.users.retain(|_, whose| *whose != user);
+                    self.speakers.retain(|_, speaker| speaker.user != user);
+                }
+                return;
+            }
             _ => return,
         };
         let user = data["user_id"].as_str().and_then(|id| id.parse().ok());
@@ -1711,6 +1722,23 @@ mod tests {
         assert!(media.priority.is_empty(), "no longer a priority speaker");
         media.learn(5, &json!({"user_id": "7", "ssrc": 100, "speaking": 2 | 4}));
         assert!(media.priority.is_empty(), "priority counts only by voice");
+    }
+
+    /// Someone who leaves stops playing and showing as speaking at once,
+    /// rather than for as long as their buffered audio and its concealment
+    /// last, and their SSRC no longer names them.
+    #[test]
+    fn someone_who_left_is_no_longer_heard() {
+        let (frames, _) = channel::sync_channel(1);
+        let mut media = Media::new(frames, Arc::default(), Arc::default()).unwrap();
+        media.learn(5, &json!({"user_id": "7", "ssrc": 100, "speaking": 1}));
+        media.learn(5, &json!({"user_id": "8", "ssrc": 200, "speaking": 1}));
+        for (ssrc, user) in [(100, 7), (200, 8)] {
+            media.speakers.insert(ssrc, Speaker::new(user).unwrap());
+        }
+        media.learn(13, &json!({"user_id": "7"}));
+        assert_eq!(media.users, HashMap::from([(200, 8)]));
+        assert_eq!(media.speakers.keys().copied().collect::<Vec<_>>(), [200]);
     }
 
     /// Plays `seconds` of someone talking without a pause, their packets
