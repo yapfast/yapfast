@@ -454,12 +454,7 @@ fn launch(
             instance::Start::Handed => return Ok(()),
         }
     };
-    logging::init_desktop(
-        &root,
-        start.console,
-        log_level,
-        build_info::current().channel() == build_info::Channel::Stable,
-    );
+    logging::init_desktop(&root, start.console, log_level);
     log_link_notice(link_notice);
     let result = crash::run(&root, || {
         run_desktop(root.clone(), preview, start, instance)

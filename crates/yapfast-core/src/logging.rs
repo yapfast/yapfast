@@ -28,20 +28,10 @@ pub fn init_to_stderr() {
 }
 
 /// Each desktop start appends to the log file and mirrors it to the console.
-pub fn init_desktop(root: &Path, console: bool, level: Option<LogLevel>, stable: bool) {
-    let level = level.or_else(|| {
-        std::env::var_os("YAPFAST_LOG")
-            .is_none()
-            .then_some(if stable {
-                LogLevel::Off
-            } else {
-                LogLevel::Info
-            })
-    });
-    let level = level.or_else(|| match std::env::var("YAPFAST_LOG").as_deref() {
-        Ok("off" | "none") => Some(LogLevel::Off),
-        _ => None,
-    });
+/// Info unless a level was saved or `YAPFAST_LOG` asks for another, on every
+/// channel: a bug report should come with a log.
+pub fn init_desktop(root: &Path, console: bool, level: Option<LogLevel>) {
+    let level = starting_level(level, std::env::var_os("YAPFAST_LOG").as_deref());
     let mut desktop = DesktopLog {
         level,
         root: root.to_owned(),
@@ -67,6 +57,16 @@ pub fn init_desktop(root: &Path, console: bool, level: Option<LogLevel>, stable:
     if let Some(error) = error {
         tracing::warn!(%error, "could not open the desktop log file");
     }
+}
+
+/// The saved level, else what `YAPFAST_LOG` says (`None` when it names a
+/// level or targets [`filter`] reads), else Info.
+fn starting_level(saved: Option<LogLevel>, setting: Option<&std::ffi::OsStr>) -> Option<LogLevel> {
+    saved.or_else(|| match setting {
+        None => Some(LogLevel::Info),
+        Some(setting) if setting == "off" || setting == "none" => Some(LogLevel::Off),
+        Some(_) => None,
+    })
 }
 
 struct DesktopLog {
@@ -355,8 +355,32 @@ mod tests {
     use tracing_subscriber::prelude::*;
 
     use super::{
-        DesktopLog, LOG_LINE_LIMIT, LOG_NAME, LOG_VIEW_SIZE, LogFile, LogLevel, recent, targets,
+        DesktopLog, LOG_LINE_LIMIT, LOG_NAME, LOG_VIEW_SIZE, LogFile, LogLevel, recent,
+        starting_level, targets,
     };
+
+    #[test]
+    fn info_unless_a_level_was_saved_or_asked_for() {
+        use std::ffi::OsStr;
+
+        // Every channel, stable included.
+        assert_eq!(starting_level(None, None), Some(LogLevel::Info));
+        assert_eq!(
+            starting_level(None, Some(OsStr::new("off"))),
+            Some(LogLevel::Off)
+        );
+        // A level or targets in YAPFAST_LOG are the env filter's to read.
+        assert_eq!(starting_level(None, Some(OsStr::new("debug"))), None);
+        // A saved level wins over both.
+        assert_eq!(
+            starting_level(Some(LogLevel::Error), None),
+            Some(LogLevel::Error)
+        );
+        assert_eq!(
+            starting_level(Some(LogLevel::Info), Some(OsStr::new("none"))),
+            Some(LogLevel::Info)
+        );
+    }
 
     #[test]
     fn debug_for_only_the_targets_named() {

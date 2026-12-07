@@ -499,11 +499,11 @@ output.
 **Settings → Advanced → Diagnostics** shows the last 32 KiB of `yapfast.log`
 and refreshes it while Advanced is open. Log entries are colored by level.
 **Copy** copies the displayed text. **Clear** empties `yapfast.log`.
-Choose **Info**, **Error**, or **None**. Stable releases default to **None**,
-and other desktop builds default to **Info**. An explicit `YAPFAST_LOG`
-overrides the default until a level is saved. **None** immediately stops
-desktop log output to the file and console, including output from existing
-stream workers. Workers set their own verbosity at launch. After 2,000 lines,
+Choose **Info**, **Error**, or **None**. Every build, stable included,
+defaults to **Info**, so a bug report comes with a log. An explicit
+`YAPFAST_LOG` overrides the default until a level is saved. **None**
+immediately stops desktop log output to the file and console, including output
+from existing stream workers. Workers set their own verbosity at launch. After 2,000 lines,
 the next entry starts the file over. An existing file larger than 4 MiB also
 starts over when opened for logging.
 
