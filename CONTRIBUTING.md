@@ -195,14 +195,13 @@ quality, default to the cheaper setting and put the heavier one behind a switch.
 
 ## Pull requests
 
-Pull request CI runs strict Clippy and `cargo nextest` directly on Ubuntu
-x86_64 in parallel, each with its own cache. The tests job checks the
-packaging font notices first and runs `scripts/test-fake-discord` after the
-workspace tests. Linux ARM64 and both Windows architectures run
-`cargo check --locked --profile fast` on native runners using the Rust
-toolchain in `rust-toolchain.toml`. Linux ARM64 uses the Nix dev shell.
-Windows x86_64 uses the LLVM bundled with Visual Studio for compatibility
-with the runner's MSVC standard library.
+Pull request CI runs strict Clippy and `cargo nextest` in the Nix dev shell
+on Ubuntu x86_64 in parallel, each with its own cache. The tests job checks
+the packaging font notices first and runs `scripts/test-fake-discord` after
+the workspace tests. Linux ARM64 runs `cargo check --locked --profile fast`
+in the same Nix dev shell on a native runner. The Windows x86_64 and ARM64
+checks cross-compile on Ubuntu with the Nix shells and `cargo-xwin`
+environment used by the nightly packaging jobs.
 The two macOS jobs are disabled pending macOS support.
 
 The formatting job runs the hooks in `prek.toml`, including rustfmt, across

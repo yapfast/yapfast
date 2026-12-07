@@ -41,10 +41,14 @@ jobs:
         include:
           - runner: ubuntu-26.04-arm
             target: aarch64-unknown-linux-gnu
-          - runner: windows-2025-vs2026
+          - runner: ubuntu-26.04
             target: x86_64-pc-windows-msvc
-          - runner: windows-11-vs2026-arm
+            nix-shell: windows
+            xwin-arch: x64
+          - runner: ubuntu-26.04
             target: aarch64-pc-windows-msvc
+            nix-shell: windows-arm64
+            xwin-arch: arm64
           # Enable both macOS entries and steps when macOS support lands.
           # - runner: macos-26-intel
           #   target: x86_64-apple-darwin
@@ -65,8 +69,10 @@ jobs:
           restore-keys: platform-cargo-${{ matrix.target }}-
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
         if: runner.os == 'Linux'
+        with:
+          github_access_token: ${{ github.token }}
       - name: Check Linux
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.nix-shell == ''
         run: nix develop path:./nix --command cargo check --locked --profile fast --target ${{ matrix.target }}
       # - name: Install macOS build dependencies
       #   if: runner.os == 'macOS'
@@ -79,54 +85,23 @@ jobs:
       #   env:
       #     MACOSX_DEPLOYMENT_TARGET: '15.0'
       #   run: cargo check --locked --profile fast --target ${{ matrix.target }}
-      - name: Ensure NASM is available for Windows x64
-        if: runner.os == 'Windows' && runner.arch == 'X64'
-        shell: pwsh
-        run: |
-          if (!(Get-Command nasm -ErrorAction SilentlyContinue)) {
-            choco install nasm --yes --no-progress
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
+      # Use the same cargo-xwin SDK cache and environment as the nightly build.
+      - uses: actions/cache/restore@v6
+        if: matrix.nix-shell != ''
+        with:
+          path: ~/.cache/cargo-xwin
+          key: windows-xwin-${{ matrix.xwin-arch }}-${{ hashFiles('nix/flake.lock') }}
       - name: Check Windows
-        if: runner.os == 'Windows'
-        shell: pwsh
+        if: matrix.nix-shell != ''
         env:
+          YAPFAST_CI_NIX_SHELL: ${{ matrix.nix-shell }}
           RUST_TARGET: ${{ matrix.target }}
         run: |
-          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
-          $arch = $env:RUNNER_ARCH.ToLowerInvariant()
-          $component = if ($arch -eq 'arm64') {
-            'Microsoft.VisualStudio.Component.VC.Tools.ARM64'
-          } else {
-            'Microsoft.VisualStudio.Component.VC.Tools.x86.x64'
-          }
-          $components = @($component)
-          if ($arch -eq 'x64') {
-            $components += 'Microsoft.VisualStudio.Component.VC.Llvm.Clang'
-          }
-          $vs = & $vswhere -latest -products '*' -requires $components -property installationPath
-          if (!$vs) { throw "Required Visual Studio components for $arch were not found" }
-          Import-Module (Join-Path $vs 'Common7/Tools/Microsoft.VisualStudio.DevShell.dll')
-          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments "-arch=$arch -host_arch=$arch"
-          $llvm = if ($arch -eq 'x64') {
-            # Use the LLVM shipped with this MSVC toolset for STL compatibility.
-            Join-Path $env:VCINSTALLDIR 'Tools/Llvm/x64/bin'
-          } else {
-            Join-Path $env:ProgramFiles 'LLVM/bin'
-          }
-          if (!(Test-Path (Join-Path $llvm 'libclang.dll'))) {
-            throw "libclang.dll is missing from $llvm"
-          }
-          $env:LIBCLANG_PATH = $llvm
-          $env:Path = "$env:LIBCLANG_PATH;$env:Path"
-          & (Join-Path $llvm 'clang-cl.exe') --version
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $compiler = rustc -vV
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ($compiler -notcontains "host: $env:RUST_TARGET") {
-            throw "Expected a native Rust toolchain for $env:RUST_TARGET"
-          }
-          cargo check --locked --profile fast --target $env:RUST_TARGET
+          nix develop "path:./nix#$YAPFAST_CI_NIX_SHELL" --command bash -ec '
+            rustup target add "$RUST_TARGET"
+            source scripts/release-env "$RUST_TARGET"
+            cargo check --locked --profile fast --target "$RUST_TARGET" --no-default-features --features desktop,discord
+          '
       - uses: actions/cache/save@v6
         if: github.ref == 'refs/heads/main' && steps.cargo-cache.outputs.cache-hit != 'true'
         with:
@@ -184,26 +159,12 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          github_access_token: ${{ github.token }}
       - name: packaging font notices test
         if: ${{ matrix.name == 'tests' }}
-        run: python3 -B testing/test_font_notices.py
-      - name: install native build dependencies
-        env:
-          JOB_NAME: ${{ matrix.name }}
-        run: |
-          extra_packages=()
-          if [[ "$JOB_NAME" == tests ]]; then
-            # Fake Discord probes and converts video fixtures.
-            extra_packages+=(ffmpeg)
-          fi
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            nasm protobuf-compiler libasound2-dev libpulse-dev \
-            libfontconfig1-dev libfreetype6-dev libglib2.0-dev libxkbcommon-dev \
-            libxkbcommon-x11-dev libssl-dev libwayland-dev libgl1-mesa-dev \
-            libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxcb1-dev \
-            libpipewire-0.3-dev libdrm-dev libgbm-dev libxfixes-dev \
-            libxdamage-dev libxcomposite-dev libxext-dev "${extra_packages[@]}"
+        run: nix develop path:./nix --command python3 -B testing/test_font_notices.py
       # kache reuses matching compiler outputs for workspace crates and their
       # dependencies. actions/cache persists the kache store between runs.
       - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029 # v1
@@ -223,23 +184,14 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-          key: kache-${{ matrix.name }}-${{ hashFiles('rust-toolchain.toml') }}-${{ github.run_id }}
-          restore-keys: kache-${{ matrix.name }}-${{ hashFiles('rust-toolchain.toml') }}-
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
-        if: ${{ matrix.name == 'tests' }}
-        with:
-          tool: cargo-nextest@0.9.152
+          key: kache-${{ matrix.name }}-${{ hashFiles('rust-toolchain.toml', 'nix/flake.lock') }}-${{ github.run_id }}
+          restore-keys: kache-${{ matrix.name }}-${{ hashFiles('rust-toolchain.toml', 'nix/flake.lock') }}-
       - name: cargo ${{ matrix.name }}
-        run: ${{ matrix.run }}
-      # The tests job then runs the Discord tests against the fake Discord
-      # (testing/fake_discord.ts), on top of the build above.
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        if: ${{ matrix.name == 'tests' }}
-        with:
-          bun-version: 1.4.5
+        run: nix develop path:./nix --command ${{ matrix.run }}
+      # Reuse the workspace test build for fake Discord.
       - name: fake Discord tests
         if: ${{ matrix.name == 'tests' }}
-        run: scripts/test-fake-discord
+        run: nix develop path:./nix --command scripts/test-fake-discord
         env:
           NEXTEST_PROFILE: ci
       # Only main writes the cache. Each run saves a separate entry that
