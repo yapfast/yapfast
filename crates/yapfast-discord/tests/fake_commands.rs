@@ -13,7 +13,9 @@ use yapfast_discord::{
     token,
 };
 
-const WAIT: Duration = Duration::from_secs(10);
+mod support;
+
+use support::{WAIT, control, live_where, snapshot_where};
 
 /// The fake, stopped when the test ends. Tests in one process take turns,
 /// on the port the first one's fake took.
@@ -160,78 +162,6 @@ fn slash_names(index: &CommandIndex, place: &Place<'_>) -> Vec<String> {
                 .collect::<Vec<_>>()
         })
         .collect()
-}
-
-/// Asks one of the fake's controls, and returns its answer's body.
-fn control(server: &str, method: &str, path: &str, body: &str) -> String {
-    use std::io::{Read, Write};
-    let address = server.trim_start_matches("http://");
-    let mut connection = std::net::TcpStream::connect(address).unwrap();
-    write!(
-        connection,
-        "{method} {path} HTTP/1.1\r\nHost: {address}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    )
-    .unwrap();
-    let mut answer = Vec::new();
-    let mut byte = [0_u8];
-    while !answer.ends_with(b"\r\n\r\n") {
-        connection.read_exact(&mut byte).unwrap();
-        answer.push(byte[0]);
-    }
-    let head = String::from_utf8(answer).unwrap();
-    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
-    let length = head.lines().find_map(|line| {
-        let (name, value) = line.split_once(':')?;
-        name.eq_ignore_ascii_case("content-length")
-            .then(|| value.trim().parse::<usize>().unwrap())
-    });
-    let mut body = Vec::new();
-    match length {
-        Some(length) => {
-            body.resize(length, 0);
-            connection.read_exact(&mut body).unwrap();
-        }
-        None => {
-            connection.read_to_end(&mut body).unwrap();
-        }
-    }
-    String::from_utf8(body).unwrap()
-}
-
-/// The first snapshot that passes `check`.
-async fn snapshot_where(discord: &Discord, check: impl Fn(&Snapshot) -> bool) -> Arc<Snapshot> {
-    let mut snapshots = discord.snapshots();
-    timeout(WAIT, async {
-        loop {
-            let snapshot = snapshots.borrow_and_update().clone();
-            if let Status::Offline(reason) = &snapshot.status {
-                panic!("offline: {reason}");
-            }
-            if check(&snapshot) {
-                return snapshot;
-            }
-            snapshots.changed().await.unwrap();
-        }
-    })
-    .await
-    .expect("timed out waiting for a snapshot")
-}
-
-/// The next live event that `pick` accepts.
-async fn live_where<T>(
-    live: &mut tokio::sync::broadcast::Receiver<Live>,
-    pick: impl Fn(Live) -> Option<T>,
-) -> T {
-    timeout(WAIT, async {
-        loop {
-            if let Some(found) = pick(live.recv().await.unwrap()) {
-                return found;
-            }
-        }
-    })
-    .await
-    .expect("timed out waiting for a live event")
 }
 
 #[tokio::test(flavor = "multi_thread")]

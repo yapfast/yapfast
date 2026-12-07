@@ -4,7 +4,10 @@ use iced::{
     Alignment, Color, Element, Length,
     widget::{Row, container, mouse_area, row, text},
 };
-use yapfast_core::chat::{ChatMessage, Reacts};
+use yapfast_core::{
+    chat::{ChatMessage, Reacts},
+    emoji::shortcode,
+};
 
 use crate::{
     app::Message,
@@ -33,23 +36,6 @@ pub fn reaction_words(emoji: &str, names: &[String], count: usize) -> String {
         _ => format!("{count} people"),
     };
     format!("{emoji} reacted by {people}")
-}
-
-/// A reaction's emoji as Discord's client names it: `:name:` for a custom
-/// one, the first shortcode that's a word for a Unicode one.
-pub fn emoji_shortcode(key: &str) -> String {
-    if key.starts_with(':') && key.ends_with(':') && key.len() > 2 {
-        return key.to_owned();
-    }
-    let codes = || {
-        emojis::get(key)
-            .into_iter()
-            .flat_map(emojis::Emoji::shortcodes)
-    };
-    codes()
-        .find(|code| code.starts_with(|c: char| c.is_ascii_alphanumeric()))
-        .or_else(|| codes().next())
-        .map_or_else(|| key.to_owned(), |code| format!(":{code}:"))
 }
 
 /// What reacting this account may do in row `index`'s timeline: the
@@ -272,10 +258,9 @@ pub(super) fn reaction_tip<'a>(
     }
     let theme = ctx.look.theme;
     let names = tip_of.names.as_deref().unwrap_or_default();
-    let words = reaction_words(&emoji_shortcode(key), names, reaction.count);
-    let picture = emojis::get(key)
-        .map(emojis::Emoji::as_str)
-        .and_then(|key| ctx.emoji_picture(key, 32));
+    let words = reaction_words(&shortcode(key), names, reaction.count);
+    let picture =
+        yapfast_core::emoji::unicode_glyph(key).and_then(|key| ctx.emoji_picture(key, 32));
     let face: Element<'a, Message> = match picture {
         Some(picture) => Pic::square(picture, 32.0).into(),
         None => text(key.to_owned()).size(26).into(),
@@ -324,20 +309,20 @@ mod tests {
 
     #[test]
     fn a_reactions_tooltip_names_up_to_three_then_counts_the_others() {
-        let names = |names: &[&str]| {
-            names
-                .iter()
-                .map(|name| (*name).to_owned())
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(
-            reaction_words(":tada:", &names(&["Alice"]), 1),
-            ":tada: reacted by Alice"
-        );
-        assert_eq!(
-            reaction_words(":tada:", &names(&["Alice", "Bob", "Carol"]), 4),
-            ":tada: reacted by Alice, Bob, Carol, and 1 other"
-        );
-        assert_eq!(emoji_shortcode("🎉"), ":tada:");
+        let names = ["Alice", "Bob", "Carol"].map(str::to_owned);
+        for (known, count, people) in [
+            (0, 4, "4 people"),
+            (1, 1, "Alice"),
+            (1, 2, "Alice and 1 other"),
+            (2, 2, "Alice and Bob"),
+            (2, 4, "Alice, Bob, and 2 others"),
+            (3, 3, "Alice, Bob, and Carol"),
+            (3, 4, "Alice, Bob, Carol, and 1 other"),
+        ] {
+            assert_eq!(
+                reaction_words(":tada:", &names[..known], count),
+                format!(":tada: reacted by {people}")
+            );
+        }
     }
 }

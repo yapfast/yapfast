@@ -44,7 +44,7 @@ const FORWARD: u64 = 1;
 const USER_INSTALL: &str = "1";
 
 /// The message flag that hides its embeds.
-const SUPPRESS_EMBEDS: u64 = 1 << 2;
+pub const SUPPRESS_EMBEDS: u64 = 1 << 2;
 /// The message flag of an app's answer only the person who used the app
 /// sees, which Discord keeps out of the channel's history.
 pub const EPHEMERAL: u64 = 1 << 6;
@@ -515,6 +515,10 @@ pub struct Attachment {
     #[serde(default)]
     pub animated: bool,
     pub shown: Shown,
+    /// Came from one of the message's embeds (such as a linked image or GIF),
+    /// rather than an uploaded attachment, so suppressing embeds removes it.
+    #[serde(default)]
+    pub from_embed: bool,
     /// Marked as a spoiler: by a name starting `SPOILER_`, or by its flags.
     pub spoiler: bool,
     /// Its alt text, which a screen reader reads in place of the picture.
@@ -547,6 +551,8 @@ pub struct Reaction {
     pub key: String,
     /// What Discord's API takes: the emoji itself, or `name:id`.
     pub emoji: String,
+    #[serde(default)]
+    pub animated: bool,
     pub count: usize,
     pub me: bool,
 }
@@ -609,7 +615,7 @@ impl Message {
     /// account's reaction counts once: adding it again, or removing it when
     /// it isn't there, changes nothing, as clicks faster than the gateway
     /// can bring such events.
-    pub fn react(&mut self, key: &str, emoji: &str, me: bool, added: bool) {
+    pub fn react(&mut self, key: &str, emoji: &str, animated: bool, me: bool, added: bool) {
         match self
             .reactions
             .iter()
@@ -617,6 +623,7 @@ impl Message {
         {
             Some(index) => {
                 let reaction = &mut self.reactions[index];
+                reaction.animated |= animated;
                 if me && reaction.me == added {
                     return;
                 }
@@ -634,6 +641,7 @@ impl Message {
             None if added => self.reactions.push(Reaction {
                 key: key.to_owned(),
                 emoji: emoji.to_owned(),
+                animated,
                 count: 1,
                 me,
             }),
@@ -893,6 +901,7 @@ pub fn parse(value: &Value) -> Option<Message> {
                 url,
                 still_url: None,
                 shown: Shown::Message,
+                from_embed: false,
                 spoiler: name.starts_with("SPOILER_")
                     || attachment["flags"].as_u64().unwrap_or_default() & IS_SPOILER != 0,
                 description: alt_text(&attachment["description"]),
@@ -904,10 +913,11 @@ pub fn parse(value: &Value) -> Option<Message> {
         .into_iter()
         .flatten()
         .filter_map(|reaction| {
-            let (key, emoji) = emoji(&reaction["emoji"])?;
+            let (key, emoji, animated) = emoji(&reaction["emoji"])?;
             Some(Reaction {
                 key,
                 emoji,
+                animated,
                 count: reaction["count"].as_u64().unwrap_or(1) as usize,
                 me: reaction["me"].as_bool().unwrap_or(false),
             })
@@ -958,6 +968,7 @@ pub fn parse(value: &Value) -> Option<Message> {
             link_url: None,
             animated: false,
             shown: Shown::Sticker,
+            from_embed: false,
             spoiler: false,
             description: None,
         });
@@ -1242,12 +1253,17 @@ pub fn custom_emoji(content: &str) -> Vec<CustomEmoji> {
     found
 }
 
-/// A reaction's emoji object as Yapfast's key and the API's form.
-pub fn emoji(emoji: &Value) -> Option<(String, String)> {
+/// A reaction's emoji object as Yapfast's key, the API's form, and whether it
+/// is animated.
+pub fn emoji(emoji: &Value) -> Option<(String, String, bool)> {
     let name = emoji["name"].as_str()?;
     Some(match emoji["id"].as_str() {
-        Some(id) => (format!(":{name}:"), format!("{name}:{id}")),
-        None => (name.to_owned(), name.to_owned()),
+        Some(id) => (
+            format!(":{name}:"),
+            format!("{name}:{id}"),
+            emoji["animated"].as_bool().unwrap_or(false),
+        ),
+        None => (name.to_owned(), name.to_owned(), false),
     })
 }
 
@@ -2772,7 +2788,7 @@ mod tests {
                 "proxy_url": "https://media/clip.mp4", "width": 1920, "height": 1080}],
             "reactions": [
                 {"emoji": {"id": null, "name": "👍"}, "count": 2, "me": true},
-                {"emoji": {"id": "5", "name": "pog"}, "count": 1, "me": false},
+                {"emoji": {"id": "5", "name": "pog", "animated": true}, "count": 1, "me": false},
             ],
         }))
         .unwrap();
@@ -2809,35 +2825,38 @@ mod tests {
         assert_eq!(message.attachments[0].video_url, None);
         assert_eq!(message.reactions[1].key, ":pog:");
         assert_eq!(message.reactions[1].emoji, "pog:5");
+        assert!(message.reactions[1].animated);
         assert_eq!(message.timestamp(), 1_730_014_552);
 
         let mut message = message;
-        message.react("👍", "👍", true, false);
+        message.react("👍", "👍", false, true, false);
         assert_eq!(
             (message.reactions[0].count, message.reactions[0].me),
             (1, false)
         );
-        message.react("pog", "pog:5", false, false);
-        message.react(":pog:", "pog:5", false, false);
+        message.react("pog", "pog:5", true, false, false);
+        message.react(":pog:", "pog:5", true, false, false);
         assert_eq!(message.reactions.len(), 1);
 
         // This account's reaction counts once, however often the gateway
         // says it was added or removed.
-        message.react("👍", "👍", true, true);
-        message.react("👍", "👍", true, true);
+        message.react("👍", "👍", false, true, true);
+        message.react("👍", "👍", false, true, true);
         assert_eq!(
             (message.reactions[0].count, message.reactions[0].me),
             (2, true)
         );
-        message.react("👍", "👍", true, false);
-        message.react("👍", "👍", true, false);
+        message.react("👍", "👍", false, true, false);
+        message.react("👍", "👍", false, true, false);
         assert_eq!(
             (message.reactions[0].count, message.reactions[0].me),
             (1, false)
         );
-        // Others' still count each time.
-        message.react("👍", "👍", false, true);
+        // Others' still count each time, and live animated custom reactions keep animated.
+        message.react("👍", "👍", false, false, true);
         assert_eq!(message.reactions[0].count, 2);
+        message.react(":party:", "party:7", true, false, true);
+        assert!(message.reactions[1].animated);
 
         assert!(parse(&json!({"id": "1", "type": 8, "author": {"id": "1"}})).is_none());
         let deleted = parse(

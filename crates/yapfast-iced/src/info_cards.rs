@@ -297,7 +297,7 @@ impl<'a> View<'a> {
         let size = Size::new(side, side);
         let picture: Element<'a, Message> = match expression {
             Expression::Emoji(Target::Unicode(emoji)) => {
-                match emojis::get(emoji).map(emojis::Emoji::as_str) {
+                match yapfast_core::emoji::unicode_glyph(emoji) {
                     Some(key) if let Some(picture) = self.cx.emoji_picture(key, side as u32) => {
                         crate::widgets::Pic::square(picture, side).into()
                     }
@@ -311,16 +311,24 @@ impl<'a> View<'a> {
                     .picture
                     .as_deref()
                     .and_then(|url| state.pictures.get(url));
-                self.cx
-                    .shot(Shot::new(picture, size).fit(Fit::Contain).bare())
+                self.cx.shot(
+                    Shot::new(picture, size)
+                        .animation_kind(crate::layout::AnimationKind::Emoji)
+                        .fit(Fit::Contain)
+                        .bare(),
+                )
             }
             Expression::Sticker(item, index) => {
                 let picture = state
                     .message(item)
                     .and_then(|message| message.attachments.get(*index))
                     .and_then(|attachment| attachment.preview.as_ref());
-                self.cx
-                    .shot(Shot::new(picture, size).fit(Fit::Contain).bare())
+                self.cx.shot(
+                    Shot::new(picture, size)
+                        .animation_kind(crate::layout::AnimationKind::Sticker)
+                        .fit(Fit::Contain)
+                        .bare(),
+                )
             }
         };
         let words = column![
@@ -378,6 +386,7 @@ impl<'a> View<'a> {
         let icon: Element<'a, Message> = match picture {
             Some(picture) => self.cx.shot(
                 Shot::new(Some(picture), Size::new(icon_side, icon_side))
+                    .animation_kind(crate::layout::AnimationKind::Other)
                     .fit(if sticker { Fit::Contain } else { Fit::Cover })
                     .radius(if sticker { 0.0 } else { radius })
                     .bare(),
@@ -526,6 +535,7 @@ impl<'a> View<'a> {
         let raised = theme.raised;
         let banner: Element<'a, Message> = match picture(server.banner.as_deref()) {
             Some(banner) => self.cx.shot(Shot {
+                animation_kind: crate::layout::AnimationKind::Other,
                 picture: Some(banner),
                 size: banner_size,
                 fit: Fit::Cover,
@@ -537,6 +547,7 @@ impl<'a> View<'a> {
         };
         let icon: Element<'a, Message> = match picture(server.icon.as_deref()) {
             Some(icon) => self.cx.shot(Shot {
+                animation_kind: crate::layout::AnimationKind::Other,
                 picture: Some(icon),
                 size: Size::new(SERVER_ICON, SERVER_ICON),
                 fit: Fit::Cover,

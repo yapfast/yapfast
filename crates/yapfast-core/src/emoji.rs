@@ -18,6 +18,38 @@ pub mod names;
 /// 15.0; newer emoji would show as empty boxes.
 pub const NEWEST: emojis::UnicodeVersion = emojis::UnicodeVersion::new(15, 0);
 
+/// Discord offers these standalone letters in addition to Unicode's emoji list.
+pub fn regional_indicators() -> &'static [(&'static str, &'static str)] {
+    let start = names::NAMES.partition_point(|(name, _)| *name < "regional_indicator_a");
+    &names::NAMES[start..start + 26]
+}
+
+/// The Discord shortcode and glyph for a single regional indicator.
+pub fn regional_indicator(key: &str) -> Option<(&'static str, &'static str)> {
+    let mut chars = key.chars();
+    let index = u32::from(chars.next()?).checked_sub(0x1F1E6)?;
+    if index < 26 && chars.next().is_none() {
+        return Some(regional_indicators()[index as usize]);
+    }
+    None
+}
+
+/// The canonical glyph for a Unicode emoji or standalone regional indicator.
+pub fn unicode_glyph(key: &str) -> Option<&'static str> {
+    emojis::get(key)
+        .map(emojis::Emoji::as_str)
+        .or_else(|| regional_indicator(key).map(|(_, glyph)| glyph))
+}
+
+/// The glyph for a Unicode shortcode.
+pub fn glyph_by_shortcode(name: &str) -> Option<&'static str> {
+    let letter = name.strip_prefix("regional_indicator_");
+    if let Some([letter @ b'a'..=b'z']) = letter.map(str::as_bytes) {
+        return Some(regional_indicators()[usize::from(letter - b'a')].1);
+    }
+    emojis::get_by_shortcode(name).map(emojis::Emoji::as_str)
+}
+
 /// A custom emoji's reaction key, Discord's `name:id`.
 pub fn custom_key(emoji: &CustomEmoji) -> String {
     format!("{}:{}", emoji.text.trim_matches(':'), emoji.id)
@@ -35,6 +67,9 @@ pub fn composer_text(key: &str) -> String {
 /// An emoji's name as a picker shows it: "Thumbs up", or a custom one's
 /// `:name:`.
 pub fn title(key: &str) -> String {
+    if let Some((name, _)) = regional_indicator(key) {
+        return format!(":{name}:");
+    }
     if let Some((name, id)) = key.split_once(':')
         && !name.is_empty()
         && id.bytes().all(|byte| byte.is_ascii_digit())
@@ -54,6 +89,9 @@ pub fn title(key: &str) -> String {
 /// that's a word, such as `:thumbsup:` rather than `:+1:`; the emoji itself
 /// without one.
 pub fn shortcode(key: &str) -> String {
+    if let Some((name, _)) = regional_indicator(key) {
+        return format!(":{name}:");
+    }
     if key.starts_with(':') && key.ends_with(':') && key.len() > 2 {
         return key.to_owned();
     }
@@ -107,8 +145,7 @@ pub fn suggestions(
 ) -> Vec<Found> {
     let query = query.to_lowercase();
     // The emoji's rank and the name it matched by.
-    let rank = |name: &str| {
-        let lower = name.to_lowercase();
+    let rank = |lower: &str| {
         if lower == query {
             Some(0)
         } else if lower.starts_with(&query) {
@@ -122,17 +159,24 @@ pub fn suggestions(
     let mut found: Vec<(u8, bool, String, String)> = Vec::new();
     for emoji in custom.iter().flat_map(|set| &set.emoji) {
         let name = emoji.text.trim_matches(':');
-        if let Some(rank) = rank(name) {
+        if let Some(rank) = rank(&name.to_lowercase()) {
             found.push((rank, false, name.to_owned(), custom_key(emoji)));
         }
     }
     for emoji in emojis::iter().filter(|emoji| offered(emoji, &drawn)) {
         if let Some((rank, code)) = emoji
             .shortcodes()
-            .filter_map(|code| Some((rank(code)?, code)))
+            .filter_map(|code| Some((rank(&code.to_lowercase())?, code)))
             .min_by_key(|(rank, _)| *rank)
         {
             found.push((rank, true, code.to_owned(), emoji.as_str().to_owned()));
+        }
+    }
+    for &(name, glyph) in regional_indicators() {
+        if let Some(rank) = rank(name)
+            && drawn(glyph)
+        {
+            found.push((rank, true, name.to_owned(), glyph.to_owned()));
         }
     }
     // Stable, so each rank keeps custom emoji, then Unicode's own order.
@@ -162,6 +206,9 @@ pub fn offered(emoji: &emojis::Emoji, drawn: impl Fn(&str) -> bool) -> bool {
 pub fn discord_key(name: &str, custom: &HashMap<&str, &CustomEmoji>) -> Option<(String, bool)> {
     if let Some(emoji) = custom.get(name) {
         return Some((custom_key(emoji), emoji.usable));
+    }
+    if name.starts_with("regional_indicator_") {
+        return glyph_by_shortcode(name).map(|glyph| (glyph.to_owned(), true));
     }
     // A skin tone comes last in most names, but in some within them.
     let (base, tone) = match name.split_once("_tone") {
@@ -197,6 +244,9 @@ pub fn discord_key(name: &str, custom: &HashMap<&str, &CustomEmoji>) -> Option<(
 pub fn discord_name(key: &str) -> Option<String> {
     if let Some((_, id)) = key.rsplit_once(':') {
         return Some(id.to_owned());
+    }
+    if let Some((name, _)) = regional_indicator(key) {
+        return Some(name.to_owned());
     }
     let emoji = emojis::get(key)?;
     let base = emoji
@@ -396,10 +446,45 @@ mod tests {
     }
 
     #[test]
+    fn regional_indicators_use_discord_names_and_unicode_glyphs() {
+        let custom = HashMap::new();
+        let found: Vec<_> = suggestions("indi", &[], |_| true, usize::MAX)
+            .into_iter()
+            .filter(|entry| entry.name.starts_with(":regional_indicator_"))
+            .collect();
+        assert_eq!(found.len(), 26);
+        for (index, entry) in found.iter().enumerate() {
+            let letter = char::from(b'a' + index as u8);
+            let name = format!("regional_indicator_{letter}");
+            let glyph = char::from_u32(0x1F1E6 + index as u32).unwrap().to_string();
+            assert_eq!(entry.key, glyph);
+            assert_eq!(entry.name, format!(":{name}:"));
+            assert_eq!(composer_text(&entry.key), glyph);
+            assert_eq!(discord_key(&name, &custom), Some((glyph.clone(), true)));
+            assert_eq!(discord_name(&glyph).as_deref(), Some(name.as_str()));
+            assert_eq!(unicode_glyph(&glyph), Some(glyph.as_str()));
+        }
+        assert!(suggestions("regional_indicator_z", &[], |_| false, 1).is_empty());
+        assert_eq!(discord_key("regional_indicator_aa", &custom), None);
+        assert_eq!(regional_indicator("🇫🇷"), None);
+    }
+
+    #[test]
     fn names_emoji_as_the_pickers_show_them() {
         assert_eq!(title("👍"), "Thumbs up");
         assert_eq!(title("talk:5"), ":talk:");
         assert_eq!(composer_text("talk:5"), ":talk:");
-        assert_eq!(shortcode("👍"), ":thumbsup:");
+    }
+
+    #[test]
+    fn names_reactions_with_unicode_shortcodes_and_preserves_other_keys() {
+        for (key, expected) in [
+            ("👍", ":thumbsup:"),
+            ("🎉", ":tada:"),
+            (":talk:", ":talk:"),
+            ("talk:5", "talk:5"),
+        ] {
+            assert_eq!(shortcode(key), expected);
+        }
     }
 }

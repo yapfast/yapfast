@@ -424,7 +424,7 @@ fn emoji_at(text: &str) -> usize {
     text.char_indices()
         .map(|(index, character)| index + character.len_utf8())
         .take(12)
-        .filter(|&end| emojis::get(&text[..end]).is_some())
+        .filter(|&end| yapfast_core::emoji::unicode_glyph(&text[..end]).is_some())
         .last()
         .unwrap_or(0)
 }
@@ -443,7 +443,15 @@ fn shortcode_at(text: &str) -> Option<(usize, &'static str)> {
     if !shaped {
         return None;
     }
-    emojis::get_by_shortcode(name).map(|emoji| (end + 2, emoji.as_str()))
+    yapfast_core::emoji::glyph_by_shortcode(name).map(|glyph| (end + 2, glyph))
+}
+
+#[test]
+fn standalone_regional_indicators_are_recognized_alongside_flags() {
+    assert_eq!(emoji_at("🇫 text"), "🇫".len());
+    assert_eq!(emoji_at("🇫🇷 text"), "🇫🇷".len());
+    let shortcode = ":regional_indicator_f:";
+    assert_eq!(shortcode_at(shortcode), Some((shortcode.len(), "🇫")));
 }
 
 /// Text without Markdown, as typed, its web addresses linked.
@@ -625,6 +633,18 @@ fn inline(markdown: &str) -> Vec<Run> {
             }
         }
         match event {
+            Event::Start(Tag::Heading { .. })
+                if setext_underline(&markdown[range.clone()]).is_some() =>
+            {
+                breaks(&mut runs, ended.take(), range.start);
+            }
+            Event::End(TagEnd::Heading(_))
+                if let Some(underline) = setext_underline(&markdown[range.clone()]) =>
+            {
+                push(&mut runs, &Style::default(), "\n", false);
+                push(&mut runs, &Style::default(), underline, false);
+                ended = Some(end(&range));
+            }
             Event::Start(
                 Tag::Heading { .. }
                 | Tag::CodeBlock(_)
@@ -706,6 +726,15 @@ fn inline(markdown: &str) -> Vec<Run> {
         }
     }
     runs
+}
+
+// Discord leaves Setext underlines visible and still styles the text above them.
+fn setext_underline(heading: &str) -> Option<&str> {
+    let (_, last) = heading.trim_end_matches('\n').rsplit_once('\n')?;
+    let line = last.trim();
+    (!line.is_empty()
+        && (line.bytes().all(|byte| byte == b'-') || line.bytes().all(|byte| byte == b'=')))
+    .then_some(last)
 }
 
 /// The colour of a `<font color="#rrggbb">` tag.
@@ -792,7 +821,7 @@ impl<'c> crate::ctx::Ctx<'c> {
         }
         if run.hidden {
             return piece
-                .color(theme.sunken)
+                .color(Color::TRANSPARENT)
                 .background(theme.sunken)
                 .border(crate::style::round(3));
         }
@@ -820,8 +849,8 @@ impl<'c> crate::ctx::Ctx<'c> {
         }
         if run.code {
             piece = piece
-                .background(theme.token_colour("code", theme.panel))
-                .border(crate::style::round(3))
+                .background(theme.token_colour("code", theme.wash(0.07)))
+                .border(crate::style::edge(theme.wash(0.22), 3))
                 .padding(Padding::from([0, 2]));
         }
         if run.highlight {
@@ -896,7 +925,9 @@ impl<'c> crate::ctx::Ctx<'c> {
                     }
                     match part.shape {
                         Shape::Heading(_) => span.font(theme.font("headings", BOLD)),
-                        Shape::Code => span.background(Color::TRANSPARENT),
+                        Shape::Code => span
+                            .background(Color::TRANSPARENT)
+                            .border(iced::Border::default()),
                         _ => span,
                     }
                 })
@@ -1138,6 +1169,28 @@ mod tests {
     fn syntax_discord_lacks_shows_as_typed() {
         let body = parse("a\n---\n#### four", &[], 0, "m", |_| false);
         assert_eq!(body.plain(), "a\n---\n#### four");
+    }
+
+    #[test]
+    fn dashed_separators_keep_links_and_inline_code_formatted() {
+        let url = "https://github.com/yapfast/yapfast/pull/3";
+        let body = parse(
+            &format!("builds:\n<{url}>\n`npm install`\n--------\nnext"),
+            &[],
+            0,
+            "m",
+            |_| false,
+        );
+        assert_eq!(
+            body.plain(),
+            format!("builds:\n{url}\nnpm install\n--------\nnext")
+        );
+        let runs = body.parts.iter().flat_map(|part| &part.runs);
+        assert!(runs.clone().any(|run| run.link.as_deref() == Some(url)));
+        assert!(
+            runs.clone()
+                .any(|run| run.code && run.text == "npm install")
+        );
     }
 
     #[test]

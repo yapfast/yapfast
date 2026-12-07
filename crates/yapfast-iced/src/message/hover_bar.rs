@@ -37,6 +37,14 @@ pub fn kept(ctx: crate::ctx::Ctx<'_>, item: &str) -> bool {
     opened_from(ctx, item) || ctx.state.confirm_delete.as_deref() == Some(item)
 }
 
+/// Whether the message `item`'s bar over its row steps aside: while a drag
+/// selects, unless what it opened keeps it, as it floats over the text the
+/// drag selects under it, a grouped message's one line. A bubble's bar,
+/// beside it, covers none and stays.
+pub fn steps_aside(ctx: crate::ctx::Ctx<'_>, item: &str) -> bool {
+    ctx.lanes.timeline.selecting && !kept(ctx, item)
+}
+
 /// Whether the message `item` looks as it does under the pointer, its tint
 /// and its bar: while pointed at, and while what it opened is open, so a
 /// right click's menu shows which message it's for.

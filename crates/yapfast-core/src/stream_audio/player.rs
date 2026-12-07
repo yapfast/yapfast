@@ -1006,10 +1006,8 @@ mod tests {
         let sent = START + 5;
         let (sending, arriving) = mpsc::sync_channel(sent);
         let mut encoder = music();
-        // None is waiting when the player starts, and they come one at a time
-        // after it begins to wait: every one arrives during a blocking wait,
-        // which is where a packet used to be taken off the channel and
-        // dropped. Three start it; five more play after them.
+        // Every packet arrives during a blocking wait. Three start playback
+        // and five more play after them.
         let sender = std::thread::spawn(move || {
             for at in 0..sent {
                 std::thread::sleep(Duration::from_millis(15));

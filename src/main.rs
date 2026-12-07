@@ -14,6 +14,8 @@ mod color_scheme;
 #[cfg(feature = "desktop")]
 mod copy;
 #[cfg(feature = "desktop")]
+mod crash;
+#[cfg(feature = "desktop")]
 mod desktop;
 #[cfg(all(feature = "desktop", target_os = "linux"))]
 mod desktop_entry;
@@ -21,6 +23,8 @@ mod desktop_entry;
 mod drop;
 #[cfg(feature = "desktop")]
 mod icon;
+#[cfg(feature = "desktop")]
+mod idle;
 #[cfg(feature = "desktop")]
 mod instance;
 #[cfg(feature = "desktop")]
@@ -33,6 +37,8 @@ mod notify;
 mod paste;
 #[cfg(feature = "desktop")]
 mod protocol;
+#[cfg(all(feature = "desktop", target_os = "linux"))]
+mod taskbar;
 
 /// The window's app ID on Linux, and the name of its desktop entry and
 /// icon; keybinds' portal session goes by it too.
@@ -79,6 +85,16 @@ fn main() -> Result<()> {
         logging::init_to_stderr();
         return yapfast_core::stream_worker::run();
     }
+    #[cfg(feature = "desktop")]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new(crash::ARGUMENT)) {
+        yapfast_iced::show_crash_dialog(
+            std::env::args_os()
+                .nth(2)
+                .as_deref()
+                .map(std::path::Path::new),
+        );
+        return Ok(());
+    }
     let mut arguments: Vec<_> = std::env::args().skip(1).collect();
     // `yapfast theme check | install | new | export`: a theme's tools, with
     // no window.
@@ -113,52 +129,44 @@ fn main() -> Result<()> {
     }
 
     #[cfg(all(windows, feature = "desktop"))]
-    match data_directory(&arguments) {
-        Some(directory) if !has_console() => logging::init_to_file(&directory.join("yapfast.log")),
-        _ => logging::init(),
-    }
-    #[cfg(not(all(windows, feature = "desktop")))]
-    logging::init();
-    if let Err(refused) = handed {
-        tracing::warn!(
-            refused,
-            "a handed link came as several arguments; starting without it"
-        );
-    }
-    let open_link = links.pop().and_then(|link| {
-        let written = written_link(&link);
-        if written.is_none() {
-            tracing::info!("Yapfast has no place for the link it was handed; starting without it");
-        }
-        written
-    });
-    yapfast_core::init_tls()?;
-
-    let runtime = BackgroundRuntime::new().context("could not start background workers")?;
-    #[cfg(feature = "matrix")]
-    if arguments
-        .first()
-        .is_some_and(|argument| argument == "session")
-    {
-        return runtime.block_on(cli::session(&arguments[1..]));
-    }
-    let start = Start {
-        renderer,
-        background,
-        default_theme,
-        theme_dev,
-        arguments: &arguments,
-        open_link,
-    };
-    match arguments.as_slice() {
-        [] => launch(runtime, yapfast_core::default_directory()?, false, start),
-        [argument] if argument == "--preview" => {
-            launch(runtime, yapfast_core::default_directory()?, true, start)
-        }
-        [argument, path] if argument == "--data-dir" => launch(runtime, path.into(), false, start),
+    let console = has_console();
+    #[cfg(all(not(windows), feature = "desktop"))]
+    let console = true;
+    let window = match arguments.as_slice() {
+        [] => Some((None, false)),
+        [argument] if argument == "--preview" => Some((None, true)),
+        [argument, path] if argument == "--data-dir" => Some((Some(path), false)),
         [preview, argument, path] if preview == "--preview" && argument == "--data-dir" => {
-            launch(runtime, path.into(), true, start)
+            Some((Some(path), true))
         }
+        _ => None,
+    };
+    let open_link = links.last().and_then(|link| written_link(link));
+    let link_notice = (handed.err(), !links.is_empty() && open_link.is_none());
+    if let Some((path, preview)) = window {
+        let root = match path {
+            Some(path) => path.into(),
+            None => yapfast_core::default_directory()?,
+        };
+        let start = Start {
+            #[cfg(feature = "desktop")]
+            console,
+            renderer,
+            background,
+            default_theme,
+            theme_dev,
+            arguments: &arguments,
+            open_link,
+        };
+        return launch(root, preview, start, link_notice);
+    }
+
+    logging::init();
+    log_link_notice(link_notice);
+    let runtime = start_runtime()?;
+    match arguments.as_slice() {
+        #[cfg(feature = "matrix")]
+        [command, rest @ ..] if command == "session" => runtime.block_on(cli::session(rest)),
         #[cfg(feature = "desktop")]
         [argument] if argument == RELEASE_DISCORD_LINKS => {
             protocol::set_discord_enabled(&yapfast_core::default_directory()?, false)
@@ -205,6 +213,23 @@ fn main() -> Result<()> {
     }
 }
 
+fn start_runtime() -> Result<BackgroundRuntime> {
+    yapfast_core::init_tls()?;
+    BackgroundRuntime::new().context("could not start background workers")
+}
+
+fn log_link_notice((refused, unsupported): (Option<usize>, bool)) {
+    if let Some(refused) = refused {
+        tracing::warn!(
+            refused,
+            "a handed link came as several arguments; starting without it"
+        );
+    }
+    if unsupported {
+        tracing::info!("Yapfast has no place for the link it was handed; starting without it");
+    }
+}
+
 /// Whether Yapfast's output reaches someone: a file or pipe it was given, or
 /// the console it was started from, which it joins. A Windows program
 /// without a console of its own gets neither when opened from Explorer.
@@ -219,18 +244,6 @@ fn has_console() -> bool {
         let output = GetStdHandle(STD_OUTPUT_HANDLE);
         (!output.is_null() && output != INVALID_HANDLE_VALUE)
             || AttachConsole(ATTACH_PARENT_PROCESS) != 0
-    }
-}
-
-/// The folder Yapfast keeps its files in, which holds the log without a console.
-#[cfg(all(windows, feature = "desktop"))]
-fn data_directory(arguments: &[String]) -> Option<std::path::PathBuf> {
-    match arguments
-        .iter()
-        .position(|argument| argument == "--data-dir")
-    {
-        Some(index) => arguments.get(index + 1).map(Into::into),
-        None => yapfast_core::default_directory().ok(),
     }
 }
 
@@ -293,6 +306,8 @@ const GPU_FALLBACK_REASON: &str = "YAPFAST_GPU_FALLBACK_REASON";
     allow(dead_code, reason = "only the window uses it")
 )]
 struct Start<'a> {
+    #[cfg(feature = "desktop")]
+    console: bool,
     renderer: Option<&'static str>,
     background: bool,
     /// `--default-theme`: this start shows the default look, keeping the
@@ -342,9 +357,16 @@ fn finish_update(prepared: update::install::Prepared, arguments: &[String]) -> R
     use update::install::Prepared;
     match prepared {
         Prepared::Replaced(program) => relaunch_program(&program, arguments, None, None),
-        Prepared::Installer { installer, program } => {
+        Prepared::Installer {
+            mut installer,
+            program,
+        } => {
             match update::install::run_installer(&installer, &program, arguments) {
-                Ok(()) => Ok(()),
+                Ok(()) => {
+                    // The installer command deletes the file once it has run.
+                    installer.disable_cleanup(true);
+                    Ok(())
+                }
                 Err(error) => {
                     tracing::error!(%error, "could not run the installer; starting the old version");
                     relaunch(arguments, None, None)
@@ -404,17 +426,30 @@ fn relaunch_program(
 /// starting at sign-in and Discord's links kept up to date.
 #[cfg(feature = "desktop")]
 fn launch(
-    runtime: BackgroundRuntime,
     root: std::path::PathBuf,
     preview: bool,
     start: Start<'_>,
+    link_notice: (Option<usize>, bool),
 ) -> Result<()> {
+    let config = std::fs::read(root.join("layout.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
+    let multiple_windows = config
+        .as_ref()
+        .and_then(|layout| layout.get("multiple_windows")?.as_bool())
+        .unwrap_or(false);
+    let log_level = config
+        .and_then(|mut layout| layout.as_object_mut()?.remove("log_level"))
+        .and_then(|level| serde_json::from_value(level).ok());
+    // Before the single-instance check, so what it says is kept.
+    logging::init_desktop(&root, start.console, log_level);
+    log_link_notice(link_notice);
     let instance = if preview {
         instance::Instance::default()
     } else {
         match instance::claim(
             &root,
-            !multiple_windows(&root),
+            !multiple_windows,
             start.background,
             start.open_link.clone(),
         ) {
@@ -422,6 +457,23 @@ fn launch(
             instance::Start::Handed => return Ok(()),
         }
     };
+    let result = crash::run(&root, || {
+        run_desktop(root.clone(), preview, start, instance)
+    });
+    if result.is_err() && logging::desktop_level() == logging::LogLevel::Off {
+        std::process::exit(1);
+    }
+    result
+}
+
+#[cfg(feature = "desktop")]
+fn run_desktop(
+    root: std::path::PathBuf,
+    preview: bool,
+    start: Start<'_>,
+    instance: instance::Instance,
+) -> Result<()> {
+    let runtime = start_runtime()?;
     // Before the window maps, as the desktop looks up its icon then.
     #[cfg(target_os = "linux")]
     if !preview {
@@ -477,19 +529,8 @@ fn launch(
     }
 }
 
-/// Whether Settings → Advanced allows more than one Yapfast on a folder, as
-/// `layout.json` keeps it.
-#[cfg(feature = "desktop")]
-fn multiple_windows(root: &std::path::Path) -> bool {
-    std::fs::read(root.join("layout.json"))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
-        .and_then(|layout| layout.get("multiple_windows")?.as_bool())
-        .unwrap_or(false)
-}
-
 #[cfg(not(feature = "desktop"))]
-fn launch(_: BackgroundRuntime, _: std::path::PathBuf, _: bool, _: Start<'_>) -> Result<()> {
+fn launch(_: std::path::PathBuf, _: bool, _: Start<'_>, _: (Option<usize>, bool)) -> Result<()> {
     bail!(
         "this build has no desktop UI; run --help for headless commands or rebuild with default features"
     )
@@ -600,6 +641,8 @@ mod tests {
     fn a_restart_keeps_the_theme_flags_and_drops_the_one_start_ones() {
         let arguments = strings(&["--preview", "--data-dir", "folder"]);
         let start = Start {
+            #[cfg(feature = "desktop")]
+            console: true,
             renderer: Some("software"),
             background: true,
             default_theme: true,

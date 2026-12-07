@@ -249,7 +249,11 @@ Yapfast is back, rather than showing an error.
   storage first and then named in the message. As in Discord's client,
   each file asks `POST /channels/{id}/attachments` for its upload URL and
   then `PUT`s itself there, all files at once; if one fails, the others
-  are deleted. Each file is limited as
+  are deleted. In server channels and DMs, the pending message shows a
+  progress bar based on the total attachment bytes passed to the HTTP client.
+  Files stream from disk in chunks. Once the bar fills, the row shows
+  "Processing...", as Discord's client words it, while Discord finishes
+  the uploads and creates the message. Each file is limited as
   Discord limits it: 20 MB without Nitro, 50 MB with
   Nitro Basic or the old Nitro Classic, and 500 MB with Nitro, by the
   account's `premium_type`. A server boosted to level 2 allows 50 MB and one
@@ -277,13 +281,22 @@ Yapfast is back, rather than showing an error.
   open in the browser. Other pictures, the thumbnail beside the text too,
   open in the image viewer, where a right click on the picture
   offers Copy Image, Save Image, Copy Link and Open Link, as the message's
-  menu does. A linked image or GIF
+  menu does. Editing the message's attachment list closes its open viewer.
+  A linked image or GIF
   shows with the message's images, without its address when that's all the
   message says. A link straight to a video file, which Discord embeds as the
   video alone, plays under the message as an attached video does, its first
   frame from the media proxy as its poster. Pictures come through Discord's
   media proxy (`images-ext-*.discordapp.net`), so Yapfast never contacts the
-  linked site, and embeds of a message marked to hide them don't show.
+  linked site, and embeds of a message marked to hide them don't show. Hovering
+  an embed card on a message you authored (or on anyone's in a server channel
+  where you hold `MANAGE_MESSAGES`) shows a `×` beside its top-right corner,
+  as Discord's client does, when the message keeps something besides its
+  embeds: text, stickers, components or a poll. A picture or GIF shown on its
+  own, without a card, has none. The `×` asks first ("Remove All Embeds"),
+  unless Shift is held, then calls `PATCH /channels/{id}/messages/{id}` with
+  `flags | SUPPRESS_EMBEDS` (`1 << 2`) to remove every embed on that message
+  for everyone, leaving only the raw link without marking the message edited.
 - Discord's own links to a server, channel, message or person open that
   place in Yapfast, DM links included; an invite opens Join a Server first,
   an event link shows the scheduled event with its Interested button
@@ -420,7 +433,14 @@ Yapfast is back, rather than showing an error.
   it stays paused; another voice message waits there paused in place of the
   one playing. Moved, its thread seeks the
   recording 80 ms early, Opus's pre-roll, and leaves out what's before the
-  time.
+  time. In writable Discord DMs, and in server channels other than forums
+  where this account may send voice messages (Send Voice Messages, as
+  Discord's client asks there, not Attach Files), the composer's microphone
+  button records 48 kHz mono audio directly into an
+  RFC 7845 Ogg Opus stream (32 kbps, capped at 5 minutes) with live elapsed
+  time and waveform bars, uploads `voice-message.ogg`, and sends it with
+  `IS_VOICE_MESSAGE` (`1 << 13`), `duration_secs`, and a 256-point base64
+  `waveform`.
 - Markdown shows as Discord's client shows it. Bold, italics, strikethrough,
   inline code, lists and links are runs of styled text
   (`crates/yapfast-iced/src/markdown.rs`, which reads them with
@@ -1254,7 +1274,9 @@ may send in, but not forums, whose posts start with a title, nor Matrix
 rooms. Once each conversation answers, Yapfast says "Message forwarded.",
 or opens the dialog again with those it failed in chosen, the message
 added kept, and Discord's reason, so Send retries them. If the forward went
-but the message added didn't, a notice says where.
+but the message added didn't, a notice says where. Each send tracks its
+own results even when multiple forwards to the same destination are in
+flight.
 
 The dialog lists places in the order Discord's client does. Before a
 search, it lists those chosen, the latest first, as they were when the

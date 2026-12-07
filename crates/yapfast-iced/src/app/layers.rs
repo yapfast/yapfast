@@ -53,6 +53,8 @@ pub enum Layer {
     Reactions,
     AddFriend,
     Leaving,
+    /// The question before removing a message's embeds.
+    Suppress,
     Menu,
     CallPopup,
     ClipFull,
@@ -75,7 +77,7 @@ pub enum Layer {
 }
 
 /// Every layer, in the order they take keys and Escape.
-const LAYERS: [Layer; 44] = [
+const LAYERS: [Layer; 45] = [
     Layer::Inbox,
     Layer::Mfa,
     Layer::ManageAccounts,
@@ -103,6 +105,7 @@ const LAYERS: [Layer; 44] = [
     Layer::Reactions,
     Layer::AddFriend,
     Layer::Leaving,
+    Layer::Suppress,
     Layer::Menu,
     Layer::CallPopup,
     Layer::ClipFull,
@@ -191,6 +194,7 @@ impl Layer {
                 | Layer::Reactions
                 | Layer::AddFriend
                 | Layer::Leaving
+                | Layer::Suppress
                 | Layer::ServerCard
                 | Layer::ExpressionCard
                 | Layer::TagCard
@@ -299,6 +303,7 @@ impl App {
             Layer::Reactions => state.reactions.is_some(),
             Layer::AddFriend => state.add_friend.is_some(),
             Layer::Leaving => self.leaving.is_some(),
+            Layer::Suppress => self.suppressing.is_some(),
             Layer::Menu => self.win.menu.is_some(),
             Layer::CallPopup => self.call.popup.is_some() || self.call.share_listing.is_some(),
             Layer::ClipFull => self.playback.clip_full,
@@ -528,7 +533,7 @@ impl App {
 
     /// A key for a layer that takes them all: those with keys of their own
     /// have their handler, the rest close on Escape, and the switch-voice
-    /// prompt and the leave dialog say yes on Enter.
+    /// prompt, the leave dialog and the remove-embeds question say yes on Enter.
     fn layer_key(
         &mut self,
         layer: Layer,
@@ -564,6 +569,7 @@ impl App {
                 crate::call::update(self, crate::call::Event::Switch(true))
             }
             (Layer::Leaving, Some(key::Named::Enter)) => crate::dialogs::leave(self, true),
+            (Layer::Suppress, Some(key::Named::Enter)) => crate::dialogs::suppress(self, true),
             // Settings → Themes from the keyboard.
             (
                 Layer::Settings,
@@ -645,6 +651,7 @@ impl App {
                 crate::search_filters::update(self, crate::search_filters::FiltersEvent::Close)
             }
             Layer::Leaving => crate::dialogs::leave(self, false),
+            Layer::Suppress => crate::dialogs::suppress(self, false),
             Layer::Boosts => crate::sidebar::update(self, crate::sidebar::Event::Boosts(false)),
             Layer::Menu => {
                 self.win.menu = None;

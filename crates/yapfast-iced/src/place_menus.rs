@@ -69,7 +69,7 @@ fn place_menu(
         unread = false;
     }
     let developer = app.layout.developer_mode;
-    let twelve = app.layout.prefs.twelve_hour_clock;
+    let twelve = app.layout.prefs.twelve_hour();
     let server_notifications = if server {
         core.server_notifications(id)
     } else {
@@ -238,7 +238,7 @@ pub fn open_bell_for(app: &mut App, room: String, at: Point) -> Task<Message> {
         in_category: core.category_of(&room).is_some(),
         settings,
     };
-    let mut rows = vec![notify.mute_row(app.layout.prefs.twelve_hour_clock)];
+    let mut rows = vec![notify.mute_row(app.layout.prefs.twelve_hour())];
     let mut levels = notify.levels();
     if let Some(first) = levels.first_mut() {
         first.separated = true;
@@ -256,7 +256,7 @@ pub fn open_bell_for(app: &mut App, room: String, at: Point) -> Task<Message> {
 /// upcoming events", greyed, for a server with none, as Discord's opens
 /// all the same.
 pub fn open_events_menu(app: &mut App, server: &str, at: Point) -> Task<Message> {
-    let twelve = app.layout.prefs.twelve_hour_clock;
+    let twelve = app.layout.prefs.twelve_hour();
     let mut rows: Vec<MenuRow> = app
         .client
         .state()
@@ -907,7 +907,9 @@ pub fn group_of(choice: MenuChoice) -> u8 {
         | MenuChoice::RemoveTimeout
         | MenuChoice::Kick
         | MenuChoice::Ban => 5,
-        MenuChoice::TransferOwnership => 9,
+        MenuChoice::TransferOwnership
+        | MenuChoice::RemoveFromGroup
+        | MenuChoice::TransferGroupOwnership => 9,
         MenuChoice::ServerSettings
         | MenuChoice::EditServerProfile
         | MenuChoice::CreateChannel
@@ -962,9 +964,9 @@ pub fn icon(choice: MenuChoice) -> Icon {
         C::ServerNickname | C::EditChannel | C::EditServerProfile => Icon::Pencil,
         C::Roles | C::ServerPrivacy => Icon::Shield,
         C::Timeout | C::RemoveTimeout => Icon::Clock,
-        C::Kick => Icon::UserX,
+        C::Kick | C::RemoveFromGroup => Icon::UserX,
         C::Ban => Icon::Gavel,
-        C::TransferOwnership => Icon::Crown,
+        C::TransferOwnership | C::TransferGroupOwnership => Icon::Crown,
         C::LocalMute | C::SelfMute | C::ServerMute => Icon::MicOff,
         C::SoundboardMute => Icon::Soundboard,
         C::SelfDeafen | C::ServerDeafen => Icon::HeadphoneOff,
@@ -1016,6 +1018,8 @@ pub fn label(choice: MenuChoice) -> &'static str {
         MenuChoice::Kick => "Kick",
         MenuChoice::Ban => "Ban",
         MenuChoice::TransferOwnership => "Transfer Ownership",
+        MenuChoice::RemoveFromGroup => "Remove From Group",
+        MenuChoice::TransferGroupOwnership => "Make Group Owner",
         MenuChoice::LocalMute | MenuChoice::SelfMute => "Mute",
         MenuChoice::SoundboardMute => "Mute Soundboard",
         MenuChoice::SelfDeafen => "Deafen",

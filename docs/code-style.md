@@ -1,5 +1,19 @@
 # Code style
 
+## Rust design principles
+
+- **Parse, don't validate.** At the boundary, turn input into a type that
+  enforces the invariant, e.g. `NonZeroU16` for a nonzero port.
+- **Accept general inputs, return concrete types.** Take `&Path` or `&[T]`
+  when sufficient. Return the concrete domain type.
+- **Fix ownership before cloning.** Shorten the borrow, move the value, or
+  pass a reference. Clone when the caller needs another owned value or handle.
+- **Use shared mutability only when needed.** Choose a clear owner first. Use
+  `Rc<RefCell<T>>` for shared mutation on one thread or `Arc<Mutex<T>>` across
+  threads when required. Keep locks short-lived.
+
+## Formatting tools
+
 | Files | Tool and configuration |
 | --- | --- |
 | Rust | rustfmt from [`rust-toolchain.toml`](../rust-toolchain.toml), standard settings |
@@ -38,14 +52,11 @@ files fails that run. Apply Rust formatting with `cargo fmt --all` in the dev sh
 
 ## CI
 
-The repository-wide formatting baseline is handled separately, so
-`prek run --all-files` may modify unrelated files or report existing violations.
-Prefer focused checks while working.
-
-The formatting job (prek, including rustfmt) and dependency job (cargo-audit and
-cargo-machete) in [CI](../.github/workflows/ci.yml) are temporarily commented out
-until the dependency-update and formatting-baseline PRs are merged. Active CI
-runs strict Clippy and workspace tests on Linux in parallel.
+[CI](../.github/workflows/ci.yml) runs prek on every file, including rustfmt,
+the dependency checks (cargo-audit and cargo-machete), strict Clippy and the
+workspace tests on Linux in parallel. Prefer focused checks while working.
+Run both dependency checks locally for dependency changes as described in
+[Contributing](../CONTRIBUTING.md#dependency-changes).
 Local `scripts/check --fast` also checks Rust formatting and documentation links,
 then runs Clippy, tests, a build and a smoke test.
 

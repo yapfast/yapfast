@@ -608,11 +608,6 @@ fn header_buttons<'a>(ctx: crate::ctx::Ctx<'a>) -> Vec<Element<'a, Message>> {
             false,
         );
     }
-    // The call's signal, in the conversation it's in, as in Discord's
-    // voice panel.
-    if let Some(signal) = header_signal(ctx) {
-        buttons.push(signal);
-    }
     let mut push = |icon, label, message, lit| {
         buttons.push(header_icon_button(ctx, icon, label, message, lit));
     };
@@ -669,27 +664,6 @@ fn header_buttons<'a>(ctx: crate::ctx::Ctx<'a>) -> Vec<Element<'a, Message>> {
         );
     }
     buttons
-}
-
-/// The call's signal in the conversation it's in, once it's
-/// connected and measured: its ping under it, the details on a click.
-fn header_signal<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
-    let state = ctx.state;
-    let voice = &state.voice;
-    let here = voice.room.is_some() && voice.room == state.selected;
-    if !here || !crate::call::voice_ready(voice) || !crate::call::details::link_measured(ctx) {
-        return None;
-    }
-    let face = ctx.look.glyph(
-        crate::call::signal_icon(voice.link_quality),
-        GLYPH,
-        crate::call::signal_ink(ctx.look.theme, voice.link_quality),
-    );
-    Some(crate::call::details::link_touch(
-        ctx,
-        face.boxed(BUTTON),
-        true,
-    ))
 }
 
 /// A group DM's member list toggle: its icon and count.

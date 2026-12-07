@@ -237,7 +237,10 @@ impl Viewed {
             }
             return Task::none();
         };
-        if state.message(&viewer.item).is_none() {
+        if !state
+            .message(&viewer.item)
+            .is_some_and(|message| viewer.showing(message))
+        {
             cx.dispatch(Action::CloseImage);
             self.size = None;
             self.zoom = PictureZoom::default();
@@ -344,7 +347,8 @@ impl<'a> View<'a> {
                     Size::new(picture.width as f32, picture.height as f32)
                 })
             };
-            let (picture_view, size, room) = self.picture(picture, natural);
+            let (picture_view, size, room) =
+                self.picture(picture, natural, crate::layout::AnimationKind::Other);
             let note = match (picture.is_some(), full.is_some(), avatar.waited) {
                 (false, _, true) => "Avatar unavailable",
                 (_, false, false) => "Loading avatar...",
@@ -375,7 +379,12 @@ impl<'a> View<'a> {
                 natural_size(full.map(|full| (full.width, full.height)), attachment)
             });
         let shown = full.or(attachment.preview.as_ref());
-        let (picture, viewport, room) = self.picture(shown, natural);
+        let kind = if attachment.placement == chat::Placement::Sticker {
+            crate::layout::AnimationKind::Sticker
+        } else {
+            crate::layout::AnimationKind::Gif
+        };
+        let (picture, viewport, room) = self.picture(shown, natural, kind);
         let (item, index) = (viewer.item.clone(), viewer.index);
         let picture = RightPress::new(picture, move |_| {
             Message::Image(Event::Menu(item.clone(), index, false))
@@ -426,6 +435,7 @@ impl<'a> View<'a> {
         self,
         shown: Option<&Arc<Picture>>,
         natural: Size,
+        kind: crate::layout::AnimationKind,
     ) -> (Element<'a, Message>, Size, media_zoom::Room) {
         let room = Size::new(
             (self.cx.look.window.width - SIDES).max(1.0),
@@ -440,7 +450,10 @@ impl<'a> View<'a> {
         );
         let room = media_zoom::Room { fitted, room };
         let viewport = self.zoom.viewport(room);
-        let shot = Shot::new(shown, fitted).fit(Fit::Contain).bare();
+        let shot = Shot::new(shown, fitted)
+            .animation_kind(kind)
+            .fit(Fit::Contain)
+            .bare();
         // Fitted, a copy at its size; zoomed, the core's pixels, which
         // the zoom scales as it draws.
         let picture = if self.zoom.active() {

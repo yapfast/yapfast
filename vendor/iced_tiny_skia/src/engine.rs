@@ -548,14 +548,9 @@ impl Engine {
                     return;
                 };
 
-                let physical_bounds =
-                    Rectangle::new(*position, paragraph.min_bounds)
-                        * transformation;
-
-                if !clip_bounds.intersects(&physical_bounds) {
-                    return;
-                }
-
+                // Yapfast port (patch 46): no cull by the paragraph's layout
+                // bounds; its clip is already its padded reach, which the
+                // intersection above tests.
                 self.text_pipeline.draw_paragraph(
                     paragraph,
                     *position,

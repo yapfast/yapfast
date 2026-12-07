@@ -40,8 +40,11 @@ use crate::{
 
 type Renderer = iced::Renderer;
 
-/// The strip's height over the composer, Discord's 24 px.
-pub const STRIP: f32 = 24.0;
+/// The strip's height over the composer. Discord's is 24 px, laid over
+/// the end of its list's 40 px spacer, with the composer raised 16 px into
+/// that spacer: 24 px from the last message to the box. The list's own
+/// tail (`timeline::TAIL`) is 8 px of that here, so the strip is the rest.
+pub const STRIP: f32 = 16.0;
 /// Where the dots, or a hint, start in the strip: Discord's 24 px from the
 /// chat's edge, under the avatars; the strip starts at the composer's
 /// gutter.
@@ -75,21 +78,16 @@ const BADGE_GAP: f32 = 1.25;
 /// How long a held-back send turns the slowmode's note red.
 const FLASH: Duration = Duration::from_secs(1);
 
-/// The strip over the composer: on its left who else is typing, or
-/// `hint` (why this account can't send, or with `note` only a word on the
-/// room, which someone typing takes the place of); on its right the
-/// slowmode's note.
+/// The strip over the composer: on its left `hint` (why this account
+/// can't send), or else who else is typing; on its right the slowmode's
+/// note.
 pub fn strip<'a>(
     ctx: crate::ctx::Ctx<'a>,
     hint: Option<Element<'a, Message>>,
-    note: bool,
 ) -> Element<'a, Message> {
-    let left = if note {
-        line(ctx).or(hint)
-    } else {
-        hint.or_else(|| line(ctx))
-    }
-    .unwrap_or_else(|| Space::new().width(Length::Fill).into());
+    let left = hint
+        .or_else(|| line(ctx))
+        .unwrap_or_else(|| Space::new().width(Length::Fill).into());
     let mut strip = row![left].align_y(Alignment::Center);
     if let Some(slowmode) = slowmode(ctx) {
         strip = strip.push(slowmode);

@@ -85,6 +85,8 @@ pub enum Message {
     /// The delete confirmation's answers, and the masked link question's
     /// (`dialogs.rs`).
     Dialog(crate::dialogs::Event),
+    /// Discord Server Discovery screen (`discover.rs`).
+    Discover(crate::discover::Event),
     /// A key nothing in the window took; as the window hands it on, with
     /// where it is on the keyboard, which tells push to talk's key.
     Key(keyboard::Key, keyboard::Modifiers),
@@ -96,6 +98,8 @@ pub enum Message {
     ),
     /// Shift, Ctrl, Alt or the logo key went down or up.
     Modifiers(keyboard::Modifiers),
+    DeleteKey(bool),
+    QuickDelete(std::sync::Arc<str>),
     /// Fallback fonts the shaper wanted are in (`fonts::load_wanted`): the
     /// view is built and its text laid out again.
     FontsLoaded,
@@ -153,6 +157,8 @@ pub enum Message {
     /// The keybinds' watcher told where they work, or of a toggling one's
     /// press, by the watch's count.
     Keybinds(u64, crate::keybinds::Told),
+    /// A push-to-talk keybind went down or came up while in a call.
+    PushToTalk(bool),
     /// Something done in a server's settings (`server_settings/`).
     ServerSettings(crate::server_settings::Event),
     /// Something done in the invite, join, channel or leave dialog

@@ -22,7 +22,7 @@ use crate::{
     api::Api,
     cache,
     event::Event,
-    gateway::{Closed, Dispatch, Gateway, Reconnects, TooManyIdentifies},
+    gateway::{Closed, Dispatch, Gateway, Invalidated, Reconnects, TooManyIdentifies},
     member_list::Presence,
     message::{self, Names},
     ready,
@@ -148,10 +148,15 @@ pub(super) async fn run(
         });
         let wait = tokio::time::sleep(reconnects.wait(&error, up));
         tokio::pin!(wait);
+        let earliest_retry = Instant::now() + Duration::from_secs(2);
         loop {
             tokio::select! {
                 () = &mut wait => break,
                 request = requests.recv() => match request {
+                    Some(Request::Reconnect) if !error.is::<Invalidated>() => {
+                        let deadline = wait.deadline().min(earliest_retry);
+                        wait.as_mut().reset(deadline);
+                    }
                     Some(request) => refuse(request, &mut shared),
                     None => return,
                 },
@@ -160,10 +165,11 @@ pub(super) async fn run(
     }
 }
 
-/// Discord refreshed the login in READY, and the one Yapfast identified with
-/// is to go: requests, identifying again, the credential store and the
-/// files kept all take the new one. The gateway takes it from READY itself.
-async fn relogin(api: &Api, earlier: &str, token: &str) {
+/// Discord refreshed the login, in READY or in its answer to a changed
+/// username, and the one Yapfast identified with is to go: requests,
+/// identifying again, the credential store and the files kept all take the
+/// new one. The gateway takes it from READY itself.
+pub(super) async fn relogin(api: &Api, earlier: &str, token: &str) {
     tracing::info!("Discord refreshed the login");
     api.relogin(token);
     let (earlier, token) = (earlier.to_owned(), token.to_owned());
@@ -419,6 +425,7 @@ impl Session<'_> {
     async fn request(&mut self, request: Request) -> Result<()> {
         let gateway = &mut self.gateway;
         match request {
+            Request::Reconnect => Ok(()),
             Request::Join {
                 guild,
                 channel,

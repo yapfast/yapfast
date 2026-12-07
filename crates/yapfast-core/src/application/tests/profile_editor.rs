@@ -708,3 +708,124 @@ fn the_profile_editor_names_its_boards_games_once() {
         .fallback;
     assert_eq!(fallback.widgets, named);
 }
+
+#[test]
+#[cfg(feature = "discord")]
+fn settings_profiles_keep_their_editor_where_the_cards_closes_when_nothing_changed() {
+    use chat::OwnProfile;
+    let mut app = discord_server();
+    let loaded = |app: &mut Application, server: Option<&str>| {
+        app.apply(Event::OwnProfile {
+            server: server.map(str::to_owned),
+            result: Ok(OwnProfile {
+                name: String::new(),
+                pronouns: String::new(),
+                bio: String::new(),
+                avatar: None,
+                banner: None,
+                accent: None,
+                fallback: chat::Profile {
+                    name: "Alice".into(),
+                    ..Default::default()
+                },
+            }),
+        });
+    };
+    // A server's profile is edited in Settings, from its menu.
+    app.dispatch(Action::EditServerProfile("discord:10".into()));
+    loaded(&mut app, Some("discord:10"));
+    let editor = app.state.profile_editor.as_ref().unwrap();
+    assert!(editor.page && !editor.main());
+    assert!(
+        app.dispatch(Action::SaveProfile).is_empty(),
+        "nothing to save"
+    );
+    assert!(
+        app.state.profile_editor.is_some(),
+        "the page is still showing it"
+    );
+    // So is the main profile's, from the page's first tab, which asks
+    // Discord for it.
+    assert!(matches!(
+        app.dispatch(Action::EditProfileInSettings).as_slice(),
+        [Effect::Backend(Command::Discord(
+            DiscordCommand::OwnProfile { server: None }
+        ))]
+    ));
+    loaded(&mut app, None);
+    let editor = app.state.profile_editor.as_ref().unwrap();
+    assert!(editor.page && editor.main());
+    assert!(app.dispatch(Action::SaveProfile).is_empty());
+    assert!(app.state.profile_editor.is_some());
+    // The card's Edit Profile closes it, as before.
+    app.dispatch(Action::EditProfile);
+    loaded(&mut app, None);
+    assert!(!app.state.profile_editor.as_ref().unwrap().page);
+    assert!(app.dispatch(Action::SaveProfile).is_empty());
+    assert!(app.state.profile_editor.is_none());
+}
+
+#[test]
+fn changing_username_validates_dispatches_and_updates_account_state() {
+    let mut app = Application::default();
+    app.state.account_username = Some("alice".into());
+
+    // Rejects invalid inputs locally without hitting the backend.
+    assert!(
+        app.dispatch(Action::ChangeUsername {
+            username: "a".into(),
+            password: "pw".into(),
+        })
+        .is_empty()
+    );
+    assert!(app.state.username_error.is_some());
+
+    assert!(
+        app.dispatch(Action::ChangeUsername {
+            username: "bad..name".into(),
+            password: "pw".into(),
+        })
+        .is_empty()
+    );
+    assert!(app.state.username_error.is_some());
+
+    assert!(
+        app.dispatch(Action::ChangeUsername {
+            username: "alice_2".into(),
+            password: "".into(),
+        })
+        .is_empty()
+    );
+    assert!(app.state.username_error.is_some());
+
+    // Valid input normalizes and dispatches ChangeUsername.
+    let effects = app.dispatch(Action::ChangeUsername {
+        username: " @Alice_2 ".into(),
+        password: "secret".into(),
+    });
+    assert!(app.state.username_saving);
+    assert_eq!(app.state.username_error, None);
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::ChangeUsername {
+            username,
+            password,
+        }))] if username == "alice_2" && password == "secret"
+    ));
+
+    // Error stops saving and surfaces the message.
+    app.apply(Event::UsernameChanged(Err(
+        "Password does not match.".into()
+    )));
+    assert!(!app.state.username_saving);
+    assert_eq!(
+        app.state.username_error.as_deref(),
+        Some("Password does not match.")
+    );
+
+    // Success updates account_username and clears error.
+    app.apply(Event::UsernameChanged(Ok("alice_2".into())));
+    assert!(!app.state.username_saving);
+    assert_eq!(app.state.username_error, None);
+    assert_eq!(app.state.account_username.as_deref(), Some("alice_2"));
+}

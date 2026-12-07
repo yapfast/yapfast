@@ -51,8 +51,8 @@ pub struct Mark {
 /// have moved.
 #[derive(Clone, Debug)]
 pub enum Select {
-    /// A press on text: a new selection starts here.
-    Start(Mark, Arc<str>),
+    /// A press on text starts a selection at a point or over a range.
+    Start(Mark, Mark, Arc<str>),
     /// The pointer, dragging, is over this place.
     To(Mark, Arc<str>),
 }
@@ -61,6 +61,10 @@ pub enum Select {
 /// tells it of each of the window's redraws while its span is laid out,
 /// and draws it where the span is.
 pub trait Moving {
+    /// Whether it plays only under the pointer and `cursor` is over it,
+    /// its top left at `at` and in `viewport`.
+    fn hovered(&self, at: Point, viewport: &Rectangle, cursor: mouse::Cursor) -> bool;
+
     /// A redraw at `now`, with the picture's top left at `at`: the frame
     /// that fell due is made, if the picture is in `viewport`, and when
     /// the next falls due is said.
@@ -68,11 +72,12 @@ pub trait Moving {
         &self,
         at: Point,
         viewport: &Rectangle,
+        cursor: mouse::Cursor,
         now: std::time::Instant,
     ) -> Option<std::time::Instant>;
 
     /// Draws the frame showing, its top left at `at`.
-    fn draw(&self, renderer: &mut Renderer, at: Point);
+    fn draw(&self, renderer: &mut Renderer, at: Point, viewport: &Rectangle, cursor: mouse::Cursor);
 }
 
 /// The part of the selection within one piece.
@@ -368,10 +373,59 @@ impl<'a, M> Piece<'a, M> {
         self
     }
 
+    /// The moving picture under `cursor` that plays only under the
+    /// pointer, by its place among the piece's and its span's region.
+    fn moving_under(
+        &self,
+        paragraph: &Paragraph,
+        bounds: Rectangle,
+        viewport: &Rectangle,
+        cursor: mouse::Cursor,
+    ) -> Option<(usize, usize)> {
+        if self.moving.is_empty() || !cursor.is_over(bounds) {
+            return None;
+        }
+        self.moving
+            .iter()
+            .enumerate()
+            .find_map(|(place, (index, moving))| {
+                paragraph
+                    .span_bounds(*index)
+                    .into_iter()
+                    .enumerate()
+                    .find(|(_, region)| {
+                        region.x < bounds.width
+                            && moving.hovered(
+                                square_in(bounds, *region).position(),
+                                viewport,
+                                cursor,
+                            )
+                    })
+                    .map(|(region, _)| (place, region))
+            })
+    }
+
     /// The link under `at`, from the piece's top left.
     fn link_at(&self, paragraph: &Paragraph, at: iced::Vector) -> Option<&'a str> {
         let index = paragraph.hit_span(Point::new(at.x, at.y))?;
         self.spans.get(index)?.link
+    }
+
+    fn underlined_link(
+        &self,
+        paragraph: &Paragraph,
+        cursor: mouse::Cursor,
+        bounds: Rectangle,
+        viewport: &Rectangle,
+    ) -> Option<usize> {
+        let at = cursor
+            .position_over(bounds)
+            .filter(|at| viewport.contains(*at))?;
+        let index = paragraph.hit_span(Point::ORIGIN + (at - bounds.position()))?;
+        let link = self.spans.get(index)?.link?;
+        self.unlined
+            .is_none_or(|prefix| !link.starts_with(prefix))
+            .then_some(index)
     }
 
     fn mark(&self, paragraph: &Paragraph, at: Point, bounds: Rectangle) -> Mark {
@@ -412,7 +466,12 @@ struct State {
     /// The last place reported while dragging, so moving within a glyph
     /// reports nothing.
     reported: Option<Mark>,
+    last_click: Option<mouse::Click>,
     hovered: bool,
+    hovered_link: Option<usize>,
+    /// The moving picture under the pointer that plays only there, by its
+    /// place among the piece's and its span's region.
+    moving_hovered: Option<(usize, usize)>,
     started: Option<std::time::Instant>,
     hover_text: Option<String>,
     hover_paragraph: Option<Paragraph>,
@@ -443,7 +502,10 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
             paragraph: Paragraph::default(),
             light: Paragraph::default(),
             reported: None,
+            last_click: None,
             hovered: false,
+            hovered_link: None,
+            moving_hovered: None,
             started: None,
             hover_text: None,
             hover_paragraph: None,
@@ -463,6 +525,9 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
             .read()
             .expect("font system")
             .version();
+        if state.stamp != self.stamp {
+            state.last_click = None;
+        }
         // A scramble left over from an effect now off (Readable text, an
         // unfocused window that rests), or from another author's text in a
         // reused slot, is dropped: the plain text shows.
@@ -475,7 +540,10 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
         if state.stamp != self.stamp || state.version != version {
             let mut light_spans = self.spans.clone();
             for span in &mut light_spans {
-                span.color = None;
+                // Covered spoiler text stays invisible in the light passes.
+                if span.color.is_none_or(|color| color.a > 0.0) {
+                    span.color = None;
+                }
             }
             state.paragraph = Paragraph::with_spans(text::Text {
                 content: self.spans.as_slice(),
@@ -563,13 +631,25 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
     ) {
         let state = tree.state.downcast_mut::<State>();
         let bounds = layout.bounds();
+        if matches!(
+            event,
+            Event::Mouse(mouse::Event::CursorMoved { .. } | mouse::Event::CursorLeft)
+        ) {
+            let hovered = self.underlined_link(&state.paragraph, cursor, bounds, viewport);
+            if state.hovered_link != hovered {
+                state.hovered_link = hovered;
+                shell.request_redraw();
+            }
+        }
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                state.reported = None;
                 if let Some(at) = cursor.position_over(bounds)
                     && viewport.contains(at)
                 {
                     // A press on a link follows it.
                     if let Some(link) = self.link_at(&state.paragraph, at - bounds.position()) {
+                        state.last_click = None;
                         // Where the pointer is in the window, for a card to open beside.
                         let window = cursor.land().position().unwrap_or(at);
                         if let Some(spot) = self.spot {
@@ -597,9 +677,34 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
                         return;
                     };
                     let mark = self.mark(&state.paragraph, at, bounds);
+                    let click = mouse::Click::new(at, mouse::Button::Left, state.last_click);
+                    state.last_click = Some(click);
+                    let line = state
+                        .paragraph
+                        .buffer()
+                        .lines
+                        .get(mark.line)
+                        .map_or("", |line| line.text());
+                    let range = match click.kind() {
+                        mouse::click::Kind::Single => mark.index..mark.index,
+                        mouse::click::Kind::Double => {
+                            crate::widgets::select::word_at(line, mark.index)
+                        }
+                        mouse::click::Kind::Triple => 0..line.len(),
+                    };
+                    let from = Mark {
+                        index: range.start,
+                        ..mark
+                    };
+                    let to = Mark {
+                        index: range.end,
+                        ..mark
+                    };
                     state.reported = Some(mark);
-                    shell.publish((self.on_select)(Select::Start(mark, item)));
+                    shell.publish((self.on_select)(Select::Start(from, to, item)));
                     shell.capture_event();
+                } else {
+                    state.last_click = None;
                 }
             }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) => {
@@ -612,13 +717,15 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
                 }
             }
             Event::Window(iced::window::Event::RedrawRequested(now)) => {
+                state.moving_hovered =
+                    self.moving_under(&state.paragraph, bounds, viewport, cursor);
                 for (index, moving) in &self.moving {
                     for region in state.paragraph.span_bounds(*index) {
                         if region.x >= bounds.width {
                             continue;
                         }
                         let at = square_in(bounds, region).position();
-                        if let Some(due) = moving.redraw(at, viewport, *now) {
+                        if let Some(due) = moving.redraw(at, viewport, cursor, *now) {
                             shell.request_redraw_at(due);
                         }
                     }
@@ -663,7 +770,18 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
                     }
                 }
             }
+            Event::Mouse(mouse::Event::CursorLeft) => {
+                if state.moving_hovered.take().is_some() {
+                    shell.request_redraw();
+                }
+            }
             Event::Mouse(mouse::Event::CursorMoved { .. }) => {
+                // Repainted only when the pointer goes onto or off one.
+                let moving_hovered = self.moving_under(&state.paragraph, bounds, viewport, cursor);
+                if moving_hovered != state.moving_hovered {
+                    state.moving_hovered = moving_hovered;
+                    shell.request_redraw();
+                }
                 if self.hover_effect.is_some() {
                     let over = cursor.is_over(bounds);
                     if over && !state.hovered {
@@ -720,6 +838,70 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
         use iced::advanced::{Renderer as _, text::Renderer as _};
         let state = tree.state.downcast_ref::<State>();
         let bounds = layout.bounds();
+        // Inline code's and spoilers' grounds, struck text's line, and the
+        // line under the link the pointer is on, as iced's rich text draws
+        // them.
+        let hovered = self.underlined_link(&state.paragraph, cursor, bounds, viewport);
+        let translation = bounds.position() - Point::ORIGIN;
+        // Struck text's and the hovered link's lines go over the selection,
+        // as a browser paints text decoration over `::selection`.
+        let mut lines: Vec<(Rectangle, Color)> = Vec::new();
+        for (index, span) in self.spans.iter().enumerate() {
+            let under = hovered == Some(index);
+            if span.highlight.is_none() && !span.strikethrough && !under {
+                continue;
+            }
+            // Only what shows of the paragraph: one that doesn't wrap runs
+            // on past the piece, which its container clips.
+            let shown = bounds.expand(4.0);
+            let regions: Vec<Rectangle> = state
+                .paragraph
+                .span_bounds(index)
+                .into_iter()
+                .filter_map(|region| {
+                    (region + translation)
+                        .intersection(&shown)
+                        .map(|region| region - translation)
+                })
+                .collect();
+            if let Some(highlight) = span.highlight {
+                for region in &regions {
+                    let region = Rectangle::new(
+                        region.position() - iced::Vector::new(span.padding.left, span.padding.top),
+                        region.size() + Size::new(span.padding.x(), span.padding.y()),
+                    );
+                    renderer.fill_quad(
+                        renderer::Quad {
+                            bounds: region + translation,
+                            border: highlight.border,
+                            ..Default::default()
+                        },
+                        highlight.background,
+                    );
+                }
+            }
+            let size = span.size.map_or(self.size, |size| size.0);
+            let baseline = size + (self.line_height - size) / 2.0;
+            let color = span.color.unwrap_or(self.color);
+            for region in &regions {
+                let mut line = |y: f32| {
+                    lines.push((
+                        Rectangle::new(
+                            region.position() + translation + iced::Vector::new(0.0, y),
+                            Size::new(region.width, 1.0),
+                        ),
+                        color,
+                    ));
+                };
+                if under {
+                    line(baseline - size * 0.08);
+                }
+                if span.strikethrough {
+                    line(baseline - size / 2.0 + size * 0.2);
+                }
+            }
+        }
+        // Draw selection over span backgrounds so it shows on inline code.
         let range = match self.selected {
             Part::None => None,
             Part::All => Some((
@@ -766,77 +948,14 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
                 }
             }
         }
-        // Inline code's and spoilers' grounds, struck text's line, and the
-        // line under the link the pointer is on, as iced's rich text draws
-        // them.
-        let hovered = cursor
-            .position_in(bounds)
-            .and_then(|at| state.paragraph.hit_span(at))
-            .filter(|&index| {
-                self.spans.get(index).is_some_and(|span| {
-                    span.link.is_some_and(|link| {
-                        self.unlined.is_none_or(|prefix| !link.starts_with(prefix))
-                    })
-                })
-            });
-        let translation = bounds.position() - Point::ORIGIN;
-        for (index, span) in self.spans.iter().enumerate() {
-            let under = hovered == Some(index);
-            if span.highlight.is_none() && !span.strikethrough && !under {
-                continue;
-            }
-            // Only what shows of the paragraph: one that doesn't wrap runs
-            // on past the piece, which its container clips.
-            let shown = bounds.expand(4.0);
-            let regions: Vec<Rectangle> = state
-                .paragraph
-                .span_bounds(index)
-                .into_iter()
-                .filter_map(|region| {
-                    (region + translation)
-                        .intersection(&shown)
-                        .map(|region| region - translation)
-                })
-                .collect();
-            if let Some(highlight) = span.highlight {
-                for region in &regions {
-                    let region = Rectangle::new(
-                        region.position() - iced::Vector::new(span.padding.left, span.padding.top),
-                        region.size() + Size::new(span.padding.x(), span.padding.y()),
-                    );
-                    renderer.fill_quad(
-                        renderer::Quad {
-                            bounds: region + translation,
-                            border: highlight.border,
-                            ..Default::default()
-                        },
-                        highlight.background,
-                    );
-                }
-            }
-            let size = span.size.map_or(self.size, |size| size.0);
-            let baseline = size + (self.line_height - size) / 2.0;
-            let color = span.color.unwrap_or(self.color);
-            for region in &regions {
-                let mut line = |y: f32| {
-                    renderer.fill_quad(
-                        renderer::Quad {
-                            bounds: Rectangle::new(
-                                region.position() + translation + iced::Vector::new(0.0, y),
-                                Size::new(region.width, 1.0),
-                            ),
-                            ..Default::default()
-                        },
-                        color,
-                    );
-                };
-                if under {
-                    line(baseline - size * 0.08);
-                }
-                if span.strikethrough {
-                    line(baseline - size / 2.0 + size * 0.2);
-                }
-            }
+        for (bounds, color) in lines {
+            renderer.fill_quad(
+                renderer::Quad {
+                    bounds,
+                    ..Default::default()
+                },
+                color,
+            );
         }
         let active_light = state.hover_light.as_ref().unwrap_or(&state.light);
         let active_para = state.hover_paragraph.as_ref().unwrap_or(&state.paragraph);
@@ -862,7 +981,12 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
                 if region.x >= bounds.width {
                     continue;
                 }
-                moving.draw(renderer, square_in(bounds, region).position());
+                moving.draw(
+                    renderer,
+                    square_in(bounds, region).position(),
+                    viewport,
+                    cursor,
+                );
             }
         }
     }
