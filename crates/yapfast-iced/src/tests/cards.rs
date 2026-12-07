@@ -982,17 +982,38 @@ fn a_board_games_tags_show_as_pills() {
                 id: "123456789".into(),
                 name: "Zed".into(),
                 handle: "zed".into(),
-                widgets: vec![ProfileWidget {
-                    title: "Games in Rotation".into(),
-                    lists_games: true,
-                    games: vec![ProfileGame {
-                        id: "1".into(),
-                        name: "Factorio".into(),
-                        tags: vec!["obsessed".into(), "looking_for_tips".into()],
+                widgets: vec![
+                    ProfileWidget {
+                        title: "Games in Rotation".into(),
+                        lists_games: true,
+                        games: ["Factorio", "Noita", "Outer Wilds"]
+                            .into_iter()
+                            .enumerate()
+                            .map(|(index, name)| ProfileGame {
+                                id: (index + 1).to_string(),
+                                name: name.into(),
+                                tags: if index == 0 {
+                                    vec!["obsessed".into(), "looking_for_tips".into()]
+                                } else {
+                                    Vec::new()
+                                },
+                                ..Default::default()
+                            })
+                            .collect(),
                         ..Default::default()
-                    }],
-                    ..Default::default()
-                }],
+                    },
+                    ProfileWidget {
+                        title: "Games I Like".into(),
+                        lists_games: true,
+                        games: (1..=9)
+                            .map(|index| ProfileGame {
+                                name: format!("Game {index}"),
+                                ..Default::default()
+                            })
+                            .collect(),
+                        ..Default::default()
+                    },
+                ],
                 ..Default::default()
             },
             large: true,
@@ -1004,4 +1025,18 @@ fn a_board_games_tags_show_as_pills() {
     let _ = app.sync();
     assert!(shows(&app, "Factorio"));
     assert!(shows(&app, "Obsessed") && shows(&app, "Looking for tips"));
+    assert!(super::present(&app, "Show more"));
+    assert!(!super::present(&app, "Game 9"));
+    let toggle = || Message::Profile(crate::profile::Event::ToggleBoardWidget(1));
+    let _ = app.update(toggle());
+    assert!(super::present(&app, "Game 9"));
+    assert!(super::present(&app, "Show less"));
+    let _ = app.update(toggle());
+    assert!(!super::present(&app, "Game 9"));
+    // Games in Rotation lists its first two, as the client's does.
+    assert!(shows(&app, "Noita") && !super::present(&app, "Outer Wilds"));
+    let _ = app.update(Message::Profile(crate::profile::Event::ToggleBoardWidget(
+        0,
+    )));
+    assert!(super::present(&app, "Outer Wilds"));
 }

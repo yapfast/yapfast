@@ -412,12 +412,14 @@ and the servers and friends the account shares with them. It also carries the
 accounts they linked (`connected_accounts`), which the full profile lists under
 Connections. The small card leaves them to the full profile, unless Settings ›
 Appearance's "Show connections on profile cards" is on (off by default): then
-it lists them too, from the same answer, asking for nothing more. The full
-profile,
-the DM's panel and the profile editor's preview show the dates under "Member
-Since" in one row, as the client does: the Discord logo and the account's
-date, then a bullet, the server's icon (its initial without one) and the date
-of joining it; a profile not asked for a server has only the first. A
+it lists them too, from the same answer, asking for nothing more. Each
+connection shows its service mark, or a chain link when there is no icon for
+the service. The main profile editor's preview lists the accounts above
+"Add Connection". The full profile, the DM's panel and the profile editor's
+preview show the dates under "Member Since" in one row, as the client does:
+the Discord logo and the account's date, then a bullet, the server's icon
+(its initial without one) and the date of joining it; a profile not asked
+for a server has only the first. A
 friend's full profile, not the DM's panel, also shows "Friends Since", from
 `since` on their relationship in READY, RELATIONSHIP_ADD and
 RELATIONSHIP_UPDATE, kept for friends alone. These dates read as
@@ -658,8 +660,9 @@ client, as docs.discord.food doesn't cover this endpoint.
 
 ## The full profile's tabs
 
-The full profile has tabs beside the card, in the client's order and by its
-rules:
+The full profile opens a centered dialog with the profile card on the left
+and its tabs on the right. The banner and avatar stay in place while the
+details below them scroll. The tabs follow the client's order and rules:
 
 | Tab | Shows when |
 | --- | --- |
@@ -727,15 +730,18 @@ type left out. Their headings are the client's:
 | `personal` | Personal | The same line |
 | `clips_gallery` | Clips Gallery | The same line |
 
-A game's `tags`, how they play it (`intermediate`, `looking_for_tips`), show
-under it as small pills in sentence case, which is how the client's labels
-read.
+The widgets lay out their games as the client's do. Favorite Game and Games
+in Rotation show each game's cover with its name, what was said about it and
+its tags beside it; Games in Rotation starts with its first two. Want to Play
+and Games I Like are a grid of covers named on hover, starting with the first
+eight. Each widget has its own "Show more" and "Show less" when it holds more
+than that. Tags use sentence case, as the client's labels do.
 
 Games are named by `GET /games?game_ids=...`, at most 20 at once as the
 client asks, when the tab first opens, and only if it has any. A game's
-picture is `media.icon`, else `media.cover`, each `{type: "hash" | "url",
+picture is `media.cover`, else `media.icon`, each `{type: "hash" | "url",
 value}`, where a hash is at `/app-icons/{game}/{hash}.png`. One Discord
-doesn't know is an "Unknown game", as in the client. Tags aren't shown.
+doesn't know is an "Unknown game", as in the client.
 
 The Wishlist is `GET /wishlists/{id}?source=user_profile`, which the client
 uses for its own account's and for anyone's, the first id in the profile's
@@ -1030,21 +1036,24 @@ and anyone may choose the server tag to wear.
 The main profile's editor is laid out as Discord's: a column of what the
 profile wears on the left, the profile as it will show in the middle, and
 its Board, Activity and Wishlist tabs on the right, where the window is 880
-wide or more. Its avatar is 120 across and its banner 193 tall; a server
+wide or more. Its avatar is 120 across and its banner 152 tall. Both stay
+in place while the details scroll beneath them. The details show a scrollbar
+when they exceed the available height. A server
 profile's banner stays 210. The column lists, in Discord's order, the
 nameplate, the avatar and its decoration, the display name style, the theme
 and banner, and the profile effect, each showing what's set: the decoration
 and effect say they're on even when the [profile
 switches](#profile-switches) keep their pictures from showing. Yapfast has no
 windows to choose those collectibles, so their tiles open Discord's shop.
-Hide Styles folds the column away, sliding, and the Show Styles tab on the
-card's edge brings it back.
+Hide Styles slides the column away. The Show Styles tab outside the card's
+left edge slides it back. Reduced Motion switches the column instantly.
 
 The name, the pronouns, the bio and the note are outlined while pointed at,
 the name with a pencil at its end, and clicking one turns it into a field in
 place; Enter, Escape or a click elsewhere on the card ends it. The note
 opens the note's dialog, as on anyone's profile. Hovering the avatar or banner
-darkens it under a pencil, and clicking it opens the file chooser, or a menu
+darkens it under a pencil at the center of the avatar or the upper-right
+corner of the banner. Clicking it opens the file chooser, or a menu
 of Change and Remove when there's one to remove; without Nitro the banner
 opens the colour under it. The status bubble beside the avatar opens the
 custom status. Once something changed, Discord's bar shows at the card's
@@ -1115,7 +1124,12 @@ is left for later.
 Board and Wishlist show what the account has on Discord, read only, as on
 [the full profile](#the-full-profiles-tabs), the board's games named when
 the editor reads the profile and the wishlist asked for when its tab first
-opens, and again if that failed. Where Discord has its Add buttons, a line
+opens, and again if that failed. The Board lays out its widgets as the full
+profile does, and a cover without a picture shows the game's name. Under a
+widget's title with games, the client's line says how many it holds:
+"Choose 1 game" for Favorite Game, "Add up to 5 games" for Games in
+Rotation and "Add up to 20 games" for the others (`u` in the client's
+widget limits). Where Discord has its Add buttons, a line
 says adding more from Yapfast is coming soon. Activity shows what the
 account's own profile lists it doing.
 
