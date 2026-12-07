@@ -89,8 +89,10 @@ const NAV: f32 = 266.0;
 /// A section's row in the column, the page's header over it.
 const NAV_ROW: f32 = 40.0;
 const HEADER: f32 = 48.0;
-/// The theme editor's column, wider than a page's.
+/// The theme editor's column, wider than a page's, and Profiles', which has
+/// its preview beside the form.
 const EDITOR_COLUMN: f32 = 960.0;
+
 /// The search's field, and the page's scrollable.
 pub const SEARCH: &str = "settings-search";
 const PAGE: &str = "settings-page";
@@ -118,6 +120,7 @@ pub fn connected_apps_pictures(app: &crate::app::App) -> Vec<String> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
     Account,
+    Profiles,
     Voice,
     Messages,
     LanguageTime,
@@ -147,6 +150,7 @@ impl Section {
     fn title(self) -> &'static str {
         match self {
             Section::Account => "My Account",
+            Section::Profiles => "Profiles",
             Section::Voice => "Voice & Video",
             Section::Messages => "Messages",
             Section::LanguageTime => "Language & Time",
@@ -167,6 +171,7 @@ impl Section {
     fn icon(self) -> Icon {
         match self {
             Section::Account => Icon::User,
+            Section::Profiles => Icon::UserPen,
             Section::Voice => Icon::Mic,
             Section::Messages => Icon::MessageCircle,
             Section::LanguageTime => Icon::Clock,
@@ -188,7 +193,7 @@ impl Section {
 /// The column's groups and their sections, as Discord's settings group
 /// them.
 const GROUPS: [(&str, &[Section]); 3] = [
-    ("Account", &[Section::Account]),
+    ("Account", &[Section::Account, Section::Profiles]),
     (
         "Experience",
         &[
@@ -234,6 +239,8 @@ pub enum Drop {
     Submenus,
     Performance,
     SoundSet,
+    /// The server whose profile Profiles edits.
+    ProfileServer,
     /// A keybind's action, by its row.
     Keybind(usize),
 }
@@ -285,6 +292,8 @@ pub struct Settings {
     /// read as Settings opens and after each change.
     pub platform: Platform,
     logs: Option<Result<String, String>>,
+    /// Profiles' tab and its bar's shake.
+    profiles: pages::profiles::Profiles,
 }
 
 /// Starting at sign-in and opening Discord's links here, where the build and
@@ -325,6 +334,8 @@ pub enum Event {
     ClearLogs,
     CopyLogs,
     EditProfile,
+    /// Profiles' tabs, server list and bar.
+    Profiles(pages::profiles::ProfilesEvent),
     /// A preference changed: see [`pages::Pref`].
     Pref(pages::Pref),
     Sounds(pages::sounds::Event),
@@ -376,12 +387,25 @@ impl Settings {
     /// devices again.
     pub fn show(&mut self, section: Section, cx: &mut Cx<'_>) -> Task<Message> {
         let before = self.section;
+        // Profiles with changes isn't left: its bar shakes instead.
+        if before == Some(Section::Profiles)
+            && section != Section::Profiles
+            && let Some(refused) = self.refuse_leaving(cx)
+        {
+            return refused;
+        }
         self.section = Some(section);
         self.open = None;
         self.record = None;
         self.logs = (section == Section::Advanced).then(|| read_logs(cx.client.root()));
         if let Some(before) = before.filter(|before| *before != section) {
             leave_new(cx, before);
+        }
+        if before == Some(Section::Profiles) && section != Section::Profiles {
+            self.leave_profiles(cx);
+        }
+        if section == Section::Profiles && before != Some(Section::Profiles) {
+            self.enter_profiles(cx);
         }
         if before == Some(Section::Sounds) && section != Section::Sounds {
             self.sound_editor = Default::default();
@@ -418,7 +442,13 @@ impl Settings {
             Event::Open(section) => return self.show(section, cx),
             // The root opens them on the section kept, open or not.
             Event::Reopen => {}
-            Event::Close => cx.request(Request::Close(Screen::Settings)),
+            Event::Close => {
+                // Profiles with changes isn't closed: its bar shakes.
+                if let Some(refused) = self.refuse_leaving(cx) {
+                    return refused;
+                }
+                cx.request(Request::Close(Screen::Settings));
+            }
             Event::Search(query) => self.query = query,
             Event::Drop(drop) => {
                 self.open = (self.open != Some(drop)).then_some(drop);
@@ -465,7 +495,14 @@ impl Settings {
                 }
             }
             // Settings close as the editor opens (`profile::editor::follow`).
-            Event::EditProfile => cx.dispatch(Action::EditProfile),
+            Event::EditProfile => {
+                // It replaces the page's editor, which changes would be lost to.
+                if let Some(refused) = self.refuse_leaving(cx) {
+                    return refused;
+                }
+                cx.dispatch(Action::EditProfile);
+            }
+            Event::Profiles(event) => return self.profiles_event(event, cx),
             Event::Restart => cx.request(Request::Restart),
             Event::Pref(pref) => self.pref(pref, cx),
             Event::Sounds(event) => return self.sound_event(event, cx),
@@ -521,23 +558,27 @@ impl Settings {
 
     /// Escape closes an open dropdown or colour picker, stops recording a
     /// key, closes the username dialog, then closes Settings.
-    pub fn escape(&mut self, cx: &mut Cx<'_>) {
+    pub fn escape(&mut self, cx: &mut Cx<'_>) -> Task<Message> {
         if self.open.take().is_some() {
-            return;
+            return Task::none();
         }
         if self.username_draft.is_some() {
             self.account_event(pages::AccountEvent::CancelUsername, cx);
-            return;
+            return Task::none();
         }
         if let Some(editor) = self.editor.as_mut()
             && editor.picker.take().is_some()
         {
-            return;
+            return Task::none();
         }
         if self.record.take().is_some() {
-            return;
+            return Task::none();
+        }
+        if let Some(refused) = self.refuse_leaving(cx) {
+            return refused;
         }
         cx.request(Request::Close(Screen::Settings));
+        Task::none()
     }
 
     /// A preference others show changed: Voice's gate meter follows the
@@ -601,6 +642,9 @@ impl Closes for Settings {
         self.end_mic_test(cx);
         if let Some(section) = self.section {
             leave_new(cx, section);
+        }
+        if self.section == Some(Section::Profiles) {
+            self.leave_profiles(cx);
         }
         if self.preview.is_some() {
             cx.request(Request::Changed(ctx::Pref::Theme));
@@ -707,6 +751,7 @@ impl<'a> Page<'a> {
         let section = settings.section();
         let page = match section {
             Section::Account => self.account_page(),
+            Section::Profiles => self.profiles_page(),
             Section::Voice => self.voice_page(),
             Section::Messages => self.messages_page(),
             Section::LanguageTime => self.language_time_page(),
@@ -723,6 +768,9 @@ impl<'a> Page<'a> {
             Section::About => self.about_page(),
         };
         let line = bar(theme.line, Length::Fill, 1);
+        let bar_over = (section == Section::Profiles)
+            .then(|| self.profiles_bar())
+            .flatten();
         let header = column![
             row![
                 text(section.title())
@@ -769,20 +817,59 @@ impl<'a> Page<'a> {
             .height(Length::Fill)
             .into()
         } else {
+            let profiles = section == Section::Profiles;
             scroll_view(
-                container(container(page).max_width(form::COLUMN))
-                    .padding(iced::Padding {
-                        top: form::PAGE_TOP,
-                        right: form::PAGE_SIDE,
-                        bottom: form::PAGE_BOTTOM,
-                        left: form::PAGE_SIDE,
-                    })
-                    .center_x(Length::Fill),
+                container(container(page).max_width(if profiles {
+                    EDITOR_COLUMN
+                } else {
+                    form::COLUMN
+                }))
+                .padding(iced::Padding {
+                    top: form::PAGE_TOP,
+                    right: form::PAGE_SIDE,
+                    // The bar over the page's foot, once there is one.
+                    bottom: if bar_over.is_some() {
+                        crate::sheet::BOTTOM_BAR
+                    } else {
+                        form::PAGE_BOTTOM
+                    },
+                    left: form::PAGE_SIDE,
+                })
+                .center_x(Length::Fill),
             )
             .id(iced::widget::Id::new(PAGE))
             .style(scrollbar(theme))
             .height(Length::Fill)
             .into()
+        };
+        // The bar's layer is always there on Profiles, empty without the
+        // bar, so a field being written keeps the keys as the bar comes.
+        let body: Element<'a, Message> = if section == Section::Profiles {
+            let layer: Element<'a, Message> = match bar_over {
+                Some(bar_over) => container(iced::widget::opaque(
+                    container(bar_over)
+                        .max_width(crate::sheet::BAR)
+                        .width(Length::Fill)
+                        .style(|_| container::Style {
+                            border: iced::Border::default().rounded(crate::sheet::BAR_RADIUS),
+                            shadow: crate::style::card_shadow(),
+                            ..Default::default()
+                        }),
+                ))
+                .padding(iced::Padding {
+                    left: crate::sheet::BAR_INSET,
+                    right: crate::sheet::BAR_INSET,
+                    bottom: crate::sheet::BAR_INSET,
+                    ..iced::Padding::ZERO
+                })
+                .height(Length::Fill)
+                .align_bottom(Length::Fill)
+                .into(),
+                None => iced::widget::Space::new().into(),
+            };
+            iced::widget::stack![body, layer].into()
+        } else {
+            body
         };
         let surface = yapfast_core::themes::package::art::ArtSurface::Settings;
         let decorated =
@@ -944,6 +1031,10 @@ impl<'a> Page<'a> {
                     Section::Discord | Section::Games | Section::ConnectedApps
                 );
                 if discord_only && self.cx.state.preview {
+                    continue;
+                }
+                // Profiles are Discord's, of a linked account.
+                if section == Section::Profiles && (self.cx.state.preview || !linked) {
                     continue;
                 }
                 if !query.is_empty() && !section.title().to_lowercase().contains(&query) {

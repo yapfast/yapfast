@@ -95,3 +95,50 @@ impl Pace {
         }
     }
 }
+
+/// How long the resends' rate is measured over: libwebrtc's retransmission
+/// rate limiter's window.
+pub(crate) const RESEND_RATE_WINDOW: Duration = Duration::from_millis(500);
+
+/// libwebrtc's retransmission rate limiter (`RtpTransportControllerSend`'s
+/// `retransmission_rate_limiter_`, which `RTPSender` asks before each resend):
+/// the packets resent over the last half second may not pass the stream's
+/// target rate. One that would isn't sent, and a viewer still missing it asks
+/// again. Without it, a path that drops half of what it's sent has every lost
+/// packet asked for and sent again up to ten times, and the resends alone fill
+/// it twice over.
+#[derive(Default)]
+pub(crate) struct ResendLimit {
+    sent: std::collections::VecDeque<(Instant, usize)>,
+    bytes: usize,
+}
+
+impl ResendLimit {
+    fn forget(&mut self, now: Instant) {
+        while let Some(&(at, size)) = self.sent.front()
+            && now.duration_since(at) >= RESEND_RATE_WINDOW
+        {
+            self.sent.pop_front();
+            self.bytes -= size;
+        }
+    }
+
+    /// The bit/s resent over the last half second.
+    pub(crate) fn rate(&mut self, now: Instant) -> u64 {
+        self.forget(now);
+        self.bytes as u64 * 8_000 / RESEND_RATE_WINDOW.as_millis() as u64
+    }
+
+    /// Whether a resend of `bytes` may go out `now` at `target` bit/s, counting
+    /// it if so.
+    pub(crate) fn allows(&mut self, bytes: usize, target: u64, now: Instant) -> bool {
+        self.forget(now);
+        let allowed = target * RESEND_RATE_WINDOW.as_millis() as u64 / 8_000;
+        if (self.bytes + bytes) as u64 > allowed {
+            return false;
+        }
+        self.sent.push_back((now, bytes));
+        self.bytes += bytes;
+        true
+    }
+}

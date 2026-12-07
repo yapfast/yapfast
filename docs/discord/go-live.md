@@ -166,8 +166,14 @@ resends wait their turn (`rtp::Resends`) and go out eight at once, then a batch
 a turn of the loop at 2.5 times the target: a NACK names up to 128 packets
 because a burst just left a queue full, and answering it as one burst fills it
 again. A request repeated while its answer is still on its way, half the
-lowest round trip and no more than 100 ms (short of the 300 ms a viewer holds a
-gap for), is the same lost packet, not another, and isn't answered twice. The
+lowest round trip and no more than 100 ms (no longer than a viewer waits to ask
+again), is the same lost packet, not another, and isn't answered twice. As
+libwebrtc's retransmission rate limiter keeps them, the resends of the last
+half second don't pass the target's rate: one that would isn't sent, and a
+viewer still missing it asks again. And as libwebrtc's FEC controller gives its
+encoder the estimate less the share NACK resends took, the encoder gets the
+target less the share of what went out over the last half second that was
+resent, half of it at most, set with each frame. The
 camera in a call still resends at once. An RTCP sender report goes out every
 second.
 
@@ -371,21 +377,52 @@ packets back in order (`rtp::Reorder`) and together into frames
 H265 single units, aggregation and fragmentation units, as Annex B; AV1's
 OBU elements as OBUs, the last without its size, as DAVE's decryptor needs
 it and dav1d takes it). As
-Discord's client does, it asks for a missing packet again at once with a
-generic NACK, again every 80 ms up to three times, and takes the resend from
-the streamer's RTX SSRC (RFC 4588); padding there, which probes the path, is
-dropped. Packets after a gap wait for it at most 300 ms. A frame still missing
-a packet is dropped, and so is everything after it until the next keyframe. So
-are frames while none has come yet, and after one the decoder was too far
-behind to take. The connection asks for a keyframe with a picture loss
+libwebrtc's `NackRequester` in Discord's native clients does, it asks for a
+missing packet at once with a generic NACK, then again every 100 ms (its
+default round trip, a viewer's own being unknown) up to ten times, and takes
+the resend from the streamer's RTX SSRC (RFC 4588); padding there, which
+probes the path, is dropped. Packets after a gap wait for it at most 1.1 s,
+the last ask and a round trip for its answer, and at most 2048 of them, as
+libwebrtc's packet buffer holds. A frame still missing a packet is dropped,
+and so is everything after it until the next keyframe. So are frames while
+none has come yet, and after one the decoder was too far behind to take: up
+to 144 whole frames wait for the decoder, since a repaired gap hands on every
+frame held behind it at once (66 at 60 fps).
+It sends transport-wide congestion control feedback (RTCP 205/15,
+`rtp::Arrivals`) about every packet that carries a transport-wide sequence
+number (extension 5), as libwebrtc's receivers in Discord's native clients
+send it when that extension and `transport-cc` are in use (docs.discord.food
+lists `transport-cc` and `goog-remb` in the feedback of the video sections of
+Discord's WebRTC answers, and extension 5 as transport-wide congestion
+control): every 100 ms, from the first packet not yet reported to the newest,
+each received with its arrival in quarter-millisecond steps or not, about the SSRC of the last
+numbered packet. A packet that arrives after a feedback called it lost moves
+the start back, so the next one reports it, as libwebrtc's periodic feedback
+does. Discord's server sends a streamer this feedback about its uplink, so it
+runs a transport-wide estimate on that leg; whether it runs one on each
+viewer's leg isn't known, and where it does, a viewer without feedback leaves
+it only receiver reports to measure a slow or throttled downlink by. `rtp::tests` reads a feedback packet libwebrtc's
+`rtcp::TransportFeedback` built.
+`stream_connection::loss_tests` streams through a fake server that drops
+packets in bursts and delays them, and checks the frames the viewer gets. The
+fake numbers its own leg to the viewer, reads the viewer's feedback, and on a
+policed path sends the streamer its estimate as a REMB: down to 85% of what
+the viewer received when more than 10% is lost or the one-way delay climbs
+60 ms over its lowest, and otherwise up 8% a second. Through a policer at 1 and
+2 Mbit/s the stream comes under it and the viewer gets a picture. The connection asks for a keyframe with a picture loss
 indication, at most every 500 ms. It sends a receiver report every second
 (packets lost, the highest received, and the streamer's last sender report
 echoed). A packet that comes after the frames went on without it, or a second
-time, is counted received once (the 256 sequence numbers below the highest
+time, is counted received once (the 2048 sequence numbers below the highest
 are remembered), so reordering isn't reported as loss the streamer would back
 off for. With `YAPFAST_LOG=debug` it logs what it received every 5 s (`stream
-received`): packets out of order, resent, recovered, given up on, and keyframes
-asked for. The worker decodes with libvpx or with the FFmpeg H264 decoder in
+received`): packets out of order, resent, recovered, given up on, keyframes
+asked for, the packets that carried a transport-wide sequence number
+(`numbered`), the feedback sent about them, and the header extension ids that
+came (`extensions`, as bits). Every voice and stream connection logs at
+connect, at the default level, the experiments the server's ready message
+offered and the bandwidth estimation experiment its session description
+picked, if any. The worker decodes with libvpx or with the FFmpeg H264 decoder in
 libwebrtc's archive (`native/decode.c`), AV1 with the dav1d in the same
 archive (`native/av1.c`), a picture out for each frame in, or H265 with the
 HEVC decoder of `vendor/ffmpeg-src`'s FFmpeg (`native/hevc.c`), which
