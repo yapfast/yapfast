@@ -18,6 +18,11 @@ impl App {
     /// test display's commands.
     pub fn subscription(&self) -> Subscription<Message> {
         let keys = keyboard::listen().filter_map(|event| match event {
+            keyboard::Event::KeyPressed {
+                key: keyboard::Key::Named(key::Named::Delete),
+                repeat: true,
+                ..
+            } => None,
             // Ctrl+Shift+T held turns a theme off once.
             keyboard::Event::KeyPressed {
                 key,
@@ -40,6 +45,20 @@ impl App {
             keyboard::Event::ModifiersChanged(modifiers) => Some(Message::Modifiers(modifiers)),
             _ => None,
         });
+        // The composer can consume Delete as a text edit. Still track the
+        // key for a click in either timeline.
+        let delete_key = iced::event::listen_with(|event, _, _| match event {
+            iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                key: keyboard::Key::Named(key::Named::Delete),
+                repeat: false,
+                ..
+            }) => Some(Message::DeleteKey(true)),
+            iced::Event::Keyboard(keyboard::Event::KeyReleased {
+                key: keyboard::Key::Named(key::Named::Delete),
+                ..
+            }) => Some(Message::DeleteKey(false)),
+            _ => None,
+        });
         let fonts = Subscription::run(fonts::wakes).map(|()| Message::FontsLoaded);
         let drops = iced::event::listen_with(|event, _, _| match event {
             iced::Event::Window(event) => crate::uploads::drops(&event),
@@ -59,6 +78,7 @@ impl App {
         });
         let mut subscriptions = vec![
             keys,
+            delete_key,
             fonts,
             system_theme(),
             drops,

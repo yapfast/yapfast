@@ -26,13 +26,14 @@ mod accessibility;
 pub(super) use accessibility::choose_reduced_motion;
 pub use accessibility::system_motion;
 mod account;
-pub(super) use account::BLOCKED_STEP;
+pub(super) use account::{BLOCKED_STEP, USERNAME_FIELD};
 mod advanced;
 mod connected_apps;
 pub use connected_apps::{AppsEvent, AppsView};
 mod discord;
 mod games;
 pub use games::{block_game, open_detected_games_menu};
+mod language_time;
 mod messages;
 mod notifications;
 pub(super) mod sounds;
@@ -49,7 +50,7 @@ const ANIMATES: [Animate; 4] = [
 /// the slider was let go, when it's kept).
 #[derive(Clone, Debug)]
 pub enum Pref {
-    TwelveHour(bool),
+    TimeFormat(Option<bool>),
     Seconds(bool),
     DateFormat(usize),
     /// Accessibility's text size in chat, in pixels, as it's dragged; and
@@ -129,11 +130,25 @@ pub enum Net {
     Proxy(String),
 }
 
+/// What the "Change your username" dialog holds while open; `submitted`
+/// once Done sent it, so the dialog closes when Discord takes it.
+#[derive(Clone, Debug, Default)]
+pub struct UsernameDraft {
+    pub username: String,
+    pub password: String,
+    pub submitted: bool,
+}
+
 /// My account's and the Discord page's buttons.
 #[derive(Clone, Debug)]
 pub enum AccountEvent {
     Reconnect,
     CustomStatus,
+    EditUsername,
+    CancelUsername,
+    UsernameInput(String),
+    PasswordInput(String),
+    SaveUsername,
     SignOut,
     Unlink,
     Unblock(String),
@@ -205,10 +220,10 @@ impl Settings {
                 yapfast_core::logging::set_desktop_level(level);
                 cx.keep("log_level", level);
             }
-            Pref::TwelveHour(on) => {
-                prefs.twelve_hour_clock = on;
+            Pref::TimeFormat(choice) => {
+                prefs.twelve_hour_clock = choice;
                 prefs.apply_clock();
-                cx.keep("twelve_hour_clock", on);
+                cx.keep("twelve_hour_clock", choice);
                 cx.request(Request::Changed(Shown::Clock));
             }
             Pref::Seconds(on) => {
@@ -217,6 +232,7 @@ impl Settings {
                 cx.request(Request::Changed(Shown::Clock));
             }
             Pref::DateFormat(index) => {
+                self.open = None;
                 prefs.date_format = Some(index as i32);
                 prefs.apply_clock();
                 cx.keep("date_format", index);
@@ -313,6 +329,7 @@ impl Settings {
                 cx.keep("flash_taskbar", on);
             }
             Pref::SoundSet(index) => {
+                self.open = None;
                 let set = SoundSet::ALL[index.min(SoundSet::ALL.len() - 1)];
                 cx.layout.voice.sound_set = set;
                 cx.keep("sound_set", set);
@@ -443,6 +460,7 @@ impl Settings {
                 cx.request(Request::TitleBar(on));
             }
             Pref::SubmenusBeside(on) => {
+                self.open = None;
                 cx.layout.submenus_beside = Some(on);
                 cx.keep("submenus_beside", on);
             }
@@ -546,7 +564,7 @@ impl<'a> Page<'a> {
         let theme = self.cx.look.theme;
         let prefs = &self.cx.layout.prefs;
         let size = message_size(prefs);
-        let twelve = prefs.twelve_hour_clock;
+        let twelve = prefs.twelve_hour();
         let clock = format!(
             "{}{}{}",
             if twelve { "9:41" } else { "21:41" },

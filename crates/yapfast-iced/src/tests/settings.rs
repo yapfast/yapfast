@@ -79,6 +79,13 @@ fn custom_sounds_show_call_tones_and_keep_files_when_turned_off() {
     assert!(!app.layout.voice.adjust_each_sound);
     assert!(!shows(&app, "Incoming call"));
     interact(&mut app, |ui| {
+        ui.click("New Kalimba").expect("the sound set list");
+    });
+    interact(&mut app, |ui| {
+        ui.click("Glow").expect("a sound set");
+    });
+    assert!(shows(&app, "Glow"));
+    interact(&mut app, |ui| {
         ui.click("Custom sound set").expect("the switch");
     });
     assert!(shows(&app, "Incoming call"));
@@ -1650,13 +1657,25 @@ fn preferences_are_kept_across_a_restart() {
         *last = std::sync::Arc::new(message);
         state.messages = std::sync::Arc::new(messages);
     });
-    open(&mut app, Section::Messages);
-    interact(&mut app, |ui| {
-        ui.click("12-hour").expect("the clock");
-    });
+    open(&mut app, Section::LanguageTime);
+    assert_eq!(app.layout.prefs.twelve_hour_clock, None);
+    assert_eq!(
+        app.layout.prefs.twelve_hour(),
+        crate::system_clock::twelve_hour()
+    );
+    let _ = app.update(crate::settings::pref_message(
+        crate::settings::Pref::TimeFormat(Some(true)),
+    ));
     interact(&mut app, |ui| {
         ui.click("Show seconds").expect("the switch");
     });
+    interact(&mut app, |ui| {
+        ui.click("Month/Day/Year").expect("the date format list");
+    });
+    interact(&mut app, |ui| {
+        ui.click("Year-Month-Day").expect("a date format");
+    });
+    open(&mut app, Section::Messages);
     interact(&mut app, |ui| {
         ui.click("Collapse long messages").expect("the switch");
     });
@@ -1667,7 +1686,7 @@ fn preferences_are_kept_across_a_restart() {
     let _ = app.update(crate::settings::pref_message(
         crate::settings::Pref::KeepTextPx,
     ));
-    assert!(app.layout.prefs.twelve_hour_clock && app.layout.prefs.clock_seconds);
+    assert!(app.layout.prefs.twelve_hour_clock == Some(true) && app.layout.prefs.clock_seconds);
     // The timeline's times follow at once: 9:41:05 PM, say.
     let time = &app.timeline.looks.last().expect("a message").time;
     assert!(
@@ -1690,16 +1709,23 @@ fn preferences_are_kept_across_a_restart() {
     interact(&mut app, |ui| {
         ui.click("Developer Mode").expect("the switch");
     });
-    let again = start(&folder, true);
+    let mut again = start(&folder, true);
     let prefs = &again.layout.prefs;
-    assert!(prefs.twelve_hour_clock && prefs.clock_seconds);
+    assert!(prefs.twelve_hour_clock == Some(true) && prefs.clock_seconds);
     assert!(again.layout.collapse_long && again.layout.developer_mode);
     assert_eq!(prefs.text_px(), 18);
     assert_eq!(prefs.flash_taskbar, Some(false));
     // `layout.json` keeps them under the keys older versions wrote.
     let layout = stored(&folder);
     assert_eq!(layout["twelve_hour_clock"], true);
+    assert_eq!(layout["date_format"], 2);
     assert_eq!(layout["flash_taskbar"], false);
+    open(&mut again, Section::LanguageTime);
+    let _ = again.update(crate::settings::pref_message(
+        crate::settings::Pref::TimeFormat(None),
+    ));
+    assert_eq!(again.layout.prefs.twelve_hour_clock, None);
+    assert_eq!(start(&folder, true).layout.prefs.twelve_hour_clock, None);
 }
 
 /// Appearance's Show activity cards says what the member list's eye left:
@@ -2240,6 +2266,11 @@ fn reduced_motion_stills_animations_and_can_follow_the_desktop() {
 fn theme_performance_reduced_motion_and_readable_text_are_kept_in_the_layout() {
     let (mut app, folder) = preview();
     open(&mut app, Section::Themes);
+    // Nothing saved yet: Balanced, the cheaper default.
+    assert_eq!(
+        app.layout.theme_performance,
+        yapfast_core::themes::Performance::Balanced
+    );
     let _ = app.update(crate::settings::appearance_event(
         crate::settings::ThemeEvent::Performance(2),
     ));
@@ -2259,6 +2290,10 @@ fn theme_performance_reduced_motion_and_readable_text_are_kept_in_the_layout() {
     let layout: serde_json::Value =
         serde_json::from_slice(&std::fs::read(folder.path().join("layout.json")).unwrap()).unwrap();
     assert_eq!(layout["theme_performance"], "light");
+    assert_eq!(
+        start(&folder, true).layout.theme_performance,
+        yapfast_core::themes::Performance::Light
+    );
     assert_eq!(layout["reduce_motion"], true);
     assert_eq!(layout["readable_text"], true);
 }
@@ -2643,6 +2678,56 @@ fn discords_bar_in_yapfasts_own_can_be_turned_off() {
         "opened from the header"
     );
     assert_eq!(crate::window_bar::header_tools(&app), Some(true));
+}
+
+#[test]
+fn my_account_opens_the_username_dialog_and_closes_it_after_save() {
+    let (mut app, _folder) = preview();
+    super::change(&mut app, |state| {
+        state.preview = false;
+        state.account = Some("1".into());
+        state.discord_user = Some("1".into());
+        state.discord_linked = true;
+        state.account_username = Some("alice".into());
+    });
+    open(&mut app, Section::Account);
+    assert!(shows(&app, "USERNAME"));
+    assert!(shows(&app, "alice"));
+
+    let _ = app.update(crate::app::settings(Event::Account(
+        crate::settings::AccountEvent::EditUsername,
+    )));
+    assert!(shows(&app, "Change your username"));
+    let _ = app.update(crate::app::settings(Event::Account(
+        crate::settings::AccountEvent::UsernameInput("alice_2".into()),
+    )));
+    let _ = app.update(crate::app::settings(Event::Account(
+        crate::settings::AccountEvent::PasswordInput("secret".into()),
+    )));
+    let _ = app.update(crate::app::settings(Event::Account(
+        crate::settings::AccountEvent::SaveUsername,
+    )));
+    // Simulate backend finishing cleanly.
+    super::change(&mut app, |state| {
+        state.username_saving = false;
+        state.username_error = None;
+        state.account_username = Some("alice_2".into());
+    });
+    let _ = app.sync();
+    assert!(!shows(&app, "Change your username"));
+    assert!(shows(&app, "alice_2"));
+
+    // Escape closes the dialog first, then Settings.
+    let _ = app.update(crate::app::settings(Event::Account(
+        crate::settings::AccountEvent::EditUsername,
+    )));
+    assert!(shows(&app, "Change your username"));
+    let _ = app.update(Message::Key(
+        Key::Named(key::Named::Escape),
+        Default::default(),
+    ));
+    assert!(!shows(&app, "Change your username"));
+    assert!(app.win.settings.is_open(), "Settings stays open");
 }
 
 /// Connected Apps lists the linked accounts with their switches, the

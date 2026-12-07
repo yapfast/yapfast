@@ -5179,7 +5179,7 @@ function voiceMessage(ws: Socket, text: string) {
         // The streamer's SSRCs, as Discord announces another client's video.
         const bob = 5000;
         reply(12, {
-          user_id: streamOf(ws.data.stream!).user, audio_ssrc: bob, video_ssrc: bob + 1, rtx_ssrc: bob + 2,
+          user_id: streamOf(ws.data.stream!).user, audio_ssrc: bob, video_ssrc: bob + 1,
           streams: [{ type: "video", rid: "100", ssrc: bob + 1, rtx_ssrc: bob + 2, active: true, quality: 100 }],
         });
         watchers.set(ws.data.ssrc, {
@@ -7806,6 +7806,21 @@ async function api(req: Request, path: string, origin: string): Promise<Response
   if (method === "PATCH" && path === "/users/@me") {
     const body: any = await req.json().catch(() => ({}));
     const alice: any = users.alice;
+    // A new username takes her password, and Discord refuses the whole
+    // request, changing nothing, when either is wrong.
+    if ("username" in body) {
+      const next = String(body.username ?? "");
+      const password = String(body.password ?? "");
+      if (!password || password === "wrong") {
+        return json({ message: "Invalid Form Body", code: 50035, errors: { password: { _errors: [{ code: "INVALID_PASSWORD", message: "Password does not match." }] } } }, 400);
+      }
+      if (next.length < 2 || next.length > 32 || !/^[a-z0-9_.]+$/.test(next) || next.includes("..")) {
+        return json({ message: "Invalid Form Body", code: 50035, errors: { username: { _errors: [{ code: "USERNAME_INVALID", message: "Username is invalid." }] } } }, 400);
+      }
+      if (next === "taken" || Object.values(users).some((u) => u.id !== ALICE && u.username === next)) {
+        return json({ message: "Invalid Form Body", code: 50035, errors: { username: { _errors: [{ code: "USERNAME_ALREADY_TAKEN", message: "Username is unavailable." }] } } }, 400);
+      }
+    }
     if (typeof body.global_name === "string" && body.global_name.length > 32) return tooLong("global_name", 32);
     if ("avatar" in body && body.avatar !== null) {
       if (String(body.avatar).startsWith("data:image/gif") && !nitro) return premiumRequired("avatar");
@@ -7816,6 +7831,7 @@ async function api(req: Request, path: string, origin: string): Promise<Response
       alice.avatar = null;
     }
     if ("global_name" in body) alice.global_name = body.global_name || null;
+    if ("username" in body) alice.username = String(body.username);
     const wire = { ...wireUser(users.alice), premium_type: nitro ? 2 : 0 };
     dispatch("USER_UPDATE", wire);
     return json(wire);

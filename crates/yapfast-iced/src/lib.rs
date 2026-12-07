@@ -55,6 +55,7 @@ mod custom_sounds;
 use yapfast_iced_kit::custom_font;
 mod desktop;
 mod slot;
+mod system_clock;
 use yapfast_iced_kit::dialog;
 mod dialogs;
 mod discover;
