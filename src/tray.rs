@@ -612,7 +612,7 @@ mod windows {
 
 #[cfg(not(any(target_os = "linux", windows)))]
 mod none {
-    use super::{Artwork, Choice, Shown};
+    use super::{Artwork, Shown};
 
     pub struct Tray;
 
