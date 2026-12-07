@@ -1463,6 +1463,7 @@ pub struct Slider<'a, M> {
     shown: Option<String>,
     mark: bool,
     marks: Vec<(u32, String)>,
+    inline: bool,
 }
 
 /// A [`Slider`] for `value` out of `maximum`.
@@ -1482,6 +1483,7 @@ pub fn slider<'a, M: Clone + 'a>(
         shown: None,
         mark: maximum > 100,
         marks: Vec::new(),
+        inline: false,
     }
 }
 
@@ -1518,6 +1520,14 @@ impl<'a, M: Clone + 'a> Slider<'a, M> {
         self
     }
 
+    /// Without its name over it, for a setting's row that names it: the
+    /// track, then the value, on one line; with marks, the track over
+    /// their labels, and the value is the row's to show.
+    pub fn inline(mut self) -> Self {
+        self.inline = true;
+        self
+    }
+
     pub fn view(self, theme: &Theme) -> Element<'a, M> {
         let Slider {
             label,
@@ -1529,19 +1539,15 @@ impl<'a, M: Clone + 'a> Slider<'a, M> {
             shown,
             mark,
             marks,
+            inline,
         } = self;
-        let head = row![
-            text(label)
-                .size(13)
-                .font(MEDIUM)
-                .color(theme.secondary)
-                .width(Length::Fill),
-            text(shown.unwrap_or_else(|| format!("{value}%")))
-                .size(13)
-                .font(MEDIUM)
-                .color(theme.text),
-        ];
-        let (field, accent, knob) = (theme.field, theme.accent, theme.text);
+        let shown = text(shown.unwrap_or_else(|| format!("{value}%")))
+            .size(13)
+            .font(MEDIUM)
+            .color(theme.text);
+        // The rail past the handle in the buttons' ground, which shows on
+        // a card, a menu and a page alike; the field's doesn't on all.
+        let (field, accent, knob) = (theme.button_default, theme.accent, theme.text);
         let stops: Vec<u32> = marks.iter().map(|(at, _)| *at).collect();
         let track = iced::widget::slider(0..=maximum, value, move |value| {
             let value = if let Some(&stop) = stops.iter().min_by_key(|stop| stop.abs_diff(value)) {
@@ -1606,6 +1612,20 @@ impl<'a, M: Clone + 'a> Slider<'a, M> {
             .width(Length::Fill)
             .into()
         };
+        if inline && marks.is_empty() {
+            return row![track, shown.width(64).align_x(Alignment::End)]
+                .spacing(8)
+                .align_y(Alignment::Center)
+                .into();
+        }
+        let head = row![
+            text(label)
+                .size(13)
+                .font(MEDIUM)
+                .color(theme.secondary)
+                .width(Length::Fill),
+            shown,
+        ];
         if marks.is_empty() {
             return column![head, track].spacing(6).into();
         }
@@ -1635,6 +1655,9 @@ impl<'a, M: Clone + 'a> Slider<'a, M> {
             .into()
         })
         .height(16);
+        if inline {
+            return column![track, labels].spacing(6).width(Length::Fill).into();
+        }
         column![head, track, labels]
             .spacing(6)
             .width(Length::Fill)
