@@ -873,13 +873,13 @@ fn nobody_using_yapfast_holds_pictures_still_until_they_are_back() {
     assert!(crate::pictures::plays(&app));
     // Used a moment ago: the check waits on.
     LAST_USE.store(super::now_ms(), Ordering::Relaxed);
-    let _ = app.update(Message::Away(Away::Check));
+    let _ = app.update(Message::Away(Away::Read(app.away.watch, None)));
     assert!(!app.away.inactive);
     // Quiet for longer than QUIET: Discord hears, and pictures hold still
     // whatever Animate says.
     let quiet = super::now_ms() - QUIET.as_millis() as u64 - 1000;
     LAST_USE.store(quiet, Ordering::Relaxed);
-    let _ = app.update(Message::Away(Away::Check));
+    let _ = app.update(Message::Away(Away::Read(app.away.watch, None)));
     assert!(app.away.inactive);
     assert!(!crate::pictures::plays(&app));
     let _ = app.update(Message::Away(Away::Used));

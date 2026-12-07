@@ -22,6 +22,8 @@ mod drop;
 #[cfg(feature = "desktop")]
 mod icon;
 #[cfg(feature = "desktop")]
+mod idle;
+#[cfg(feature = "desktop")]
 mod instance;
 #[cfg(feature = "desktop")]
 mod keybinds;

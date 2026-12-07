@@ -317,6 +317,14 @@ pub trait Desktop: Send + Sync {
     fn reduced_motion(&self) -> Option<bool> {
         None
     }
+    /// How long since anyone last pressed a key, moved the pointer or clicked
+    /// anywhere on the computer, as Discord's client reads
+    /// `powerMonitor.getSystemIdleTime`; none where this build can't tell,
+    /// which leaves it to the window's own input. It may wait on D-Bus, so
+    /// the window asks off its thread.
+    fn system_idle(&self) -> Option<std::time::Duration> {
+        None
+    }
     /// Whether the desktop asks for light or dark, as it is and then each
     /// time it changes, where winit can't tell: on Linux. None leaves the
     /// mode at dark there.
