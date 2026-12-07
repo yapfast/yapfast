@@ -404,6 +404,8 @@ pub enum Event {
         room: String,
         item: String,
     },
+    /// Click Join / Joined on an inline Discord invite card in a message.
+    AcceptInvite(String),
 }
 
 /// What each of the timeline's events does.
@@ -549,6 +551,10 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::JumpInRoom { room, item } => {
             app.client.dispatch(Action::JumpInRoom { room, item });
+            app.sync()
+        }
+        Event::AcceptInvite(code) => {
+            app.client.dispatch(Action::AcceptInlineInvite(code));
             app.sync()
         }
     }

@@ -552,6 +552,7 @@ impl App {
             Message::Link(link, at) => crate::links::follow_link(self, &link, at),
             Message::Members(event) => crate::members::update(self, event),
             Message::Rail(event) => crate::rail::update(self, event),
+            Message::Discover(event) => crate::discover::update(self, event),
             Message::Side(event) => crate::sidebar::update(self, event),
             Message::Arrange(event) => crate::arrange::update(self, event),
             Message::Account(event) => crate::account::update(self, event),

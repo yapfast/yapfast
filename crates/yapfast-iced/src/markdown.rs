@@ -821,7 +821,7 @@ impl<'c> crate::ctx::Ctx<'c> {
         }
         if run.hidden {
             return piece
-                .color(theme.sunken)
+                .color(Color::TRANSPARENT)
                 .background(theme.sunken)
                 .border(crate::style::round(3));
         }

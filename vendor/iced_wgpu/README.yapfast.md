@@ -28,3 +28,5 @@ Changes, marked `Yapfast port` in the source:
   parent's bounds, as a clip inside a clip is, as in the CPU renderer
   (its patch 28). Stock, a picture cut to its box or a themed button's own
   layer inside a scrolled page drew over the page's header.
+- `Cargo.toml`: no `bitflags`, `futures` or `glam`, which the code doesn't
+  use.

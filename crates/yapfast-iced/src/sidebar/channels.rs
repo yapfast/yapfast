@@ -201,6 +201,44 @@ impl<'a> super::View<'a> {
                 .height(9)
                 .align_y(Alignment::Center)
                 .into(),
+            SideRow::VoiceStart { active, gap } => {
+                let mut start = column![
+                    container(bar(theme.line, Length::Fill, 1))
+                        .height(9)
+                        .align_y(Alignment::Center)
+                ];
+                if *active {
+                    start = start.push(self.section_label("ACTIVE NOW", 40.0));
+                }
+                if *gap {
+                    start = start.push(Space::new().height(16));
+                }
+                start.into()
+            }
+            SideRow::VoiceCategory { name, .. } => self.section_label(
+                name,
+                theme.spacing().channel_heading_height.unwrap_or(HEADING),
+            ),
+            SideRow::VoiceToggle { open } => {
+                let ink = crate::theme::rgb(theme.text);
+                container(
+                    controls::action(
+                        theme,
+                        if *open {
+                            "Hide Voice Channels"
+                        } else {
+                            "Show All"
+                        },
+                        controls::Kind::Plain,
+                        Some(Message::Side(Event::Toggle(super::VOICE_SHOWN.into()))),
+                    )
+                    .small()
+                    .wide(32.0)
+                    .icon(self.cx.look.icon(Icon::Voice, 16, ink)),
+                )
+                .padding([6, 0])
+                .into()
+            }
             SideRow::Heading {
                 name,
                 fold,
@@ -218,7 +256,9 @@ impl<'a> super::View<'a> {
         };
         let (inner, gap) = match row {
             // A heading sits 2 px over its first row, whatever the gap.
-            SideRow::Heading { .. } => (inner, GAP),
+            SideRow::Heading { .. }
+            | SideRow::VoiceStart { .. }
+            | SideRow::VoiceCategory { .. } => (inner, GAP),
             // The connector takes up the space through the row's gap.
             SideRow::Room(room) if room.thread => (inner, 0.0),
             // The stem starts a pixel under its channel, rounded at its
@@ -434,6 +474,19 @@ impl<'a> super::View<'a> {
     /// A category's heading: 17 px above its name, the chevron after it
     /// turned while folded; a click folds it or opens it, and a Discord
     /// category's opens its menu on a right click.
+    /// A label over rows that don't fold, as "PINNED CHANNELS" is drawn.
+    fn section_label(self, words: &'a str, height: f32) -> Element<'a, Message> {
+        let theme = self.cx.look.theme;
+        container(elide(words).size(12.0).font(BOLD).color(theme.muted))
+            .padding(Padding {
+                left: 16.0,
+                ..Padding::ZERO
+            })
+            .height(height)
+            .align_y(Alignment::Center)
+            .into()
+    }
+
     pub(super) fn heading(
         self,
         name: &'a str,

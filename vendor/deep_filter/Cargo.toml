@@ -28,6 +28,10 @@ name = "deep-filter"
 path = "src/bin/enhance_wav.rs"
 required-features = ["bin", "tract", "wav-utils", "transforms"]
 
+[package.metadata.cargo-machete]
+# Optional feature dependencies.
+ignored = ["console_error_panic_hook", "ctrlc", "getrandom"]
+
 [features]
 default = ["default-model", "vorbis", "flac"]
 
@@ -59,7 +63,7 @@ bin = [
   "dep:env_logger",
   "dep:rand",
   "dep:ndarray-rand",
-  "dep:rust-ini",
+  "dep:ini",
   "logging",
 ]
 wav-utils = ["dep:ndarray", "dep:hound"]
@@ -71,7 +75,7 @@ tract = [
   "dep:tract-onnx",
   "dep:tract-pulse",
   "dep:tract-hir",
-  "dep:rust-ini",
+  "dep:ini",
   "dep:ndarray",
   "dep:anyhow",
   "dep:flate2",
@@ -93,7 +97,6 @@ wasm = [
 hdf5-static = ["hdf5?/static"]
 
 [dependencies]
-rustfft = "^6.1.0"
 realfft = "^3.1.0"
 itertools = "0.12"
 num-complex = { version = "^0.4", features = ["serde"] }
@@ -118,7 +121,7 @@ ogg = { version = "^0.8", optional = true }
 claxon = { version = "^0.4", optional = true }
 env_logger = { version = "0.11", optional = true }
 clap = { version = "4.0", optional = true, features = ["derive"] }
-rust-ini = { version = "^0.21", optional = true }
+ini = { package = "rust-ini", version = "^0.21", optional = true }
 tract-core = { version = "0.23", optional = true }
 tract-onnx = { version = "0.23", optional = true }
 tract-pulse = { version = "0.23", optional = true }
