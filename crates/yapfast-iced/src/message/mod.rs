@@ -250,38 +250,20 @@ pub fn message_content<'a>(
             }
         }
     }
-    let linked_embed = message.can_suppress_embeds
-        && message
-            .attachments
-            .iter()
-            .any(|attachment| attachment.placement == Placement::Message && attachment.from_embed);
-    let suppress_gallery = linked_embed && hover_bar::lit(ctx, &message.item);
-    let gallery_width = if linked_embed {
-        (content_width_of(ctx, index) - embed::SUPPRESS_BUTTON - embed::SUPPRESS_GAP).max(120.0)
-    } else {
-        content_width_of(ctx, index)
-    };
-    let gallery = Gallery::of(&message.attachments, Placement::Message, gallery_width);
+    let gallery = Gallery::of(
+        &message.attachments,
+        Placement::Message,
+        content_width_of(ctx, index),
+    );
     if !gallery.is_empty() {
-        let shown = container(crate::message::attachments::gallery(
-            ctx, index, message, &gallery,
-        ))
-        // Discord leaves 3px under a picture, measured against its next
-        // message.
-        .padding(Padding::ZERO.top(4).bottom(3));
-        if suppress_gallery {
-            content = content.push(
-                row![
-                    shown,
-                    container(embed::suppress_button(ctx, ctx.row_item(index)))
-                        .padding(Padding::ZERO.top(4)),
-                ]
-                .spacing(embed::SUPPRESS_GAP)
-                .align_y(Alignment::Start),
-            );
-        } else {
-            content = content.push(shown);
-        }
+        content = content.push(
+            container(crate::message::attachments::gallery(
+                ctx, index, message, &gallery,
+            ))
+            // Discord leaves 3px under a picture, measured against its next
+            // message.
+            .padding(Padding::ZERO.top(4).bottom(3)),
+        );
     }
     if let Some(stickers) = crate::message::attachments::stickers(ctx, message) {
         content = content.push(container(stickers).padding(Padding::ZERO.top(4)));
@@ -317,15 +299,14 @@ pub fn message_content<'a>(
     if ctx.layout.prefs.link_previews.unwrap_or(true) {
         for (place, embed) in message.embeds.iter().enumerate() {
             if let Some(laid) = look.body.embeds.get(place) {
-                content = content.push(crate::message::embed::embed(
-                    ctx,
-                    index,
-                    message,
-                    place,
-                    embed,
-                    laid,
-                    content_width_of(ctx, index),
-                ));
+                let width = content_width_of(ctx, index);
+                let card =
+                    crate::message::embed::embed(ctx, index, message, place, embed, laid, width);
+                content = content.push(if message.can_suppress_embeds {
+                    embed::with_suppress(ctx, index, card, width)
+                } else {
+                    card
+                });
             }
         }
     } else if let Some(hidden) = embed::hidden_card(message) {
