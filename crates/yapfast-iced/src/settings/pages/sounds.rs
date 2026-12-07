@@ -13,7 +13,7 @@ use yapfast_core::{
 };
 
 use super::{Pref, pref, try_sound};
-use crate::settings::{Event as SettingsEvent, MARGIN, NAV, Page, Settings};
+use crate::settings::{Drop, Event as SettingsEvent, MARGIN, NAV, Page, Settings};
 use crate::{
     app::Message,
     controls::slider,
@@ -220,12 +220,13 @@ impl<'a> Page<'a> {
                 theme,
                 "Call tones and sounds for messages, voice and streams play on the speakers chosen for calls.",
             ),
-            form::group([
+            self.right_dropdown(
                 form::heading(theme, "SOUND SET"),
-                crate::controls::choices_within(theme, &SOUND_SETS, set, 520.0, |index| {
-                    pref(Pref::SoundSet(index))
-                }),
-            ]),
+                Drop::SoundSet,
+                &SOUND_SETS,
+                set,
+                |index| pref(Pref::SoundSet(index)),
+            ),
             slider("Event volume", volume, 200, |value| {
                 pref(Pref::SoundVolume(value, false))
             })

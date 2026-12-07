@@ -411,6 +411,23 @@ impl<'a, M> Piece<'a, M> {
         self.spans.get(index)?.link
     }
 
+    fn underlined_link(
+        &self,
+        paragraph: &Paragraph,
+        cursor: mouse::Cursor,
+        bounds: Rectangle,
+        viewport: &Rectangle,
+    ) -> Option<usize> {
+        let at = cursor
+            .position_over(bounds)
+            .filter(|at| viewport.contains(*at))?;
+        let index = paragraph.hit_span(Point::ORIGIN + (at - bounds.position()))?;
+        let link = self.spans.get(index)?.link?;
+        self.unlined
+            .is_none_or(|prefix| !link.starts_with(prefix))
+            .then_some(index)
+    }
+
     fn mark(&self, paragraph: &Paragraph, at: Point, bounds: Rectangle) -> Mark {
         let buffer = paragraph.buffer();
         let x = (at.x - bounds.x).clamp(0.0, bounds.width);
@@ -451,6 +468,7 @@ struct State {
     reported: Option<Mark>,
     last_click: Option<mouse::Click>,
     hovered: bool,
+    hovered_link: Option<usize>,
     /// The moving picture under the pointer that plays only there, by its
     /// place among the piece's and its span's region.
     moving_hovered: Option<(usize, usize)>,
@@ -486,6 +504,7 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
             reported: None,
             last_click: None,
             hovered: false,
+            hovered_link: None,
             moving_hovered: None,
             started: None,
             hover_text: None,
@@ -612,6 +631,16 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
     ) {
         let state = tree.state.downcast_mut::<State>();
         let bounds = layout.bounds();
+        if matches!(
+            event,
+            Event::Mouse(mouse::Event::CursorMoved { .. } | mouse::Event::CursorLeft)
+        ) {
+            let hovered = self.underlined_link(&state.paragraph, cursor, bounds, viewport);
+            if state.hovered_link != hovered {
+                state.hovered_link = hovered;
+                shell.request_redraw();
+            }
+        }
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 state.reported = None;
@@ -812,16 +841,7 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
         // Inline code's and spoilers' grounds, struck text's line, and the
         // line under the link the pointer is on, as iced's rich text draws
         // them.
-        let hovered = cursor
-            .position_in(bounds)
-            .and_then(|at| state.paragraph.hit_span(at))
-            .filter(|&index| {
-                self.spans.get(index).is_some_and(|span| {
-                    span.link.is_some_and(|link| {
-                        self.unlined.is_none_or(|prefix| !link.starts_with(prefix))
-                    })
-                })
-            });
+        let hovered = self.underlined_link(&state.paragraph, cursor, bounds, viewport);
         let translation = bounds.position() - Point::ORIGIN;
         // Struck text's and the hovered link's lines go over the selection,
         // as a browser paints text decoration over `::selection`.

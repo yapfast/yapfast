@@ -27,7 +27,7 @@ use super::{Drop, Event as SettingsEvent, Page, Settings};
 use crate::{
     app::{App, Message},
     call::device_rows,
-    controls::{Kind, action, choices, slider},
+    controls::{Kind, action, slider},
     ctx::{Cx, Pref as Shown, Request},
     fonts::SEMIBOLD,
     form::{self, switch},
@@ -90,7 +90,7 @@ pub enum Event {
     DiscordVoiceQos(bool),
     Noise(usize),
     Strength(usize),
-    InputMode(usize),
+    InputMode(bool),
     Sensitivity(u32, bool),
     TalkDelay(u32, bool),
     SoundboardVolume(u32, bool),
@@ -297,6 +297,7 @@ impl Settings {
                 crate::layout::store(&root, "windows_microphone_effects", on);
             }
             Event::Noise(index) => {
+                self.open = None;
                 let suppressor = SUPPRESSORS[index.min(2)];
                 voice.noise_suppression = suppressor;
                 yapfast_core::noise::set(suppressor);
@@ -304,12 +305,13 @@ impl Settings {
                 cx.request(Request::Changed(Shown::Noise));
             }
             Event::Strength(index) => {
+                self.open = None;
                 voice.noise_strength = STRENGTHS[index.min(2)];
                 yapfast_core::noise::set_strength(voice.noise_strength);
                 crate::layout::store(&root, "noise_strength", voice.noise_strength);
             }
-            Event::InputMode(index) => {
-                voice.input_mode = if index == 1 {
+            Event::InputMode(push) => {
+                voice.input_mode = if push {
                     InputMode::PushToTalk
                 } else {
                     InputMode::VoiceActivity
@@ -576,23 +578,19 @@ impl<'a> Page<'a> {
             parts.extend(self.discord_voice());
         }
         let push = voice.input_mode == InputMode::PushToTalk;
-        parts.push(form::group([
-            form::heading(theme, "INPUT MODE"),
-            choices(
-                theme,
-                &["Voice activity", "Push to talk"],
-                usize::from(push),
-                |index| voice_message(Event::InputMode(index)),
-            ),
-            form::note(
-                theme,
-                if push {
-                    "Yapfast sends your microphone only while you hold a key."
-                } else {
-                    "Yapfast sends your voice when it hears you speak."
-                },
-            ),
-        ]));
+        parts.push(
+            switch(
+                "Push to talk",
+                push,
+                Some(voice_message(Event::InputMode(!push))),
+            )
+            .description(if push {
+                "Yapfast sends your microphone only while you hold a key."
+            } else {
+                "Yapfast sends your voice when it hears you speak."
+            })
+            .view(self.cx.look),
+        );
         if push {
             parts.extend(self.push_to_talk());
         } else if linked && voice.voice_modules.processed() {
@@ -657,18 +655,18 @@ impl<'a> Page<'a> {
         let mut parts = vec![self.voice_modules()];
         if processed {
             parts.push(form::group([
-            form::heading(theme, "NOISE SUPPRESSION IN DISCORD CALLS"),
-            choices(
-                theme,
-                &["DeepFilterNet", "RNNoise", "Off"],
-                noise,
-                |index| voice_message(Event::Noise(index)),
-            ),
-            form::note(
-                theme,
-                "DeepFilterNet also takes out typing and other sudden noise. RNNoise uses less processing. Off sends your microphone as it is, for a quiet room. A call going on switches straight away.",
-            ),
-        ]));
+                form::heading(theme, "NOISE SUPPRESSION IN DISCORD CALLS"),
+                self.right_dropdown(
+                    form::note(
+                        theme,
+                        "DeepFilterNet also takes out typing and other sudden noise. RNNoise uses less processing. Off sends your microphone as it is, for a quiet room. A call going on switches straight away.",
+                    ),
+                    Drop::NoiseSuppression,
+                    &["DeepFilterNet", "RNNoise", "Off"],
+                    noise,
+                    |index| voice_message(Event::Noise(index)),
+                ),
+            ]));
         }
         if processed && voice.noise_suppression != Suppressor::Off {
             let strength = STRENGTHS
@@ -677,12 +675,15 @@ impl<'a> Page<'a> {
                 .unwrap_or(1);
             parts.push(form::group([
                 form::heading(theme, "NOISE SUPPRESSION STRENGTH"),
-                choices(theme, &["Full", "Medium", "Light"], strength, |index| {
-                    voice_message(Event::Strength(index))
-                }),
-                form::note(
-                    theme,
-                    "Full takes out the most noise, but can cut off giggles and breathy laughs. Medium and Light leave a little of the room's sound in, which can sound more natural, and let a little more noise through.",
+                self.right_dropdown(
+                    form::note(
+                        theme,
+                        "Full takes out the most noise, but can cut off giggles and breathy laughs. Medium and Light leave a little of the room's sound in, which can sound more natural, and let a little more noise through.",
+                    ),
+                    Drop::NoiseStrength,
+                    &["Full", "Medium", "Light"],
+                    strength,
+                    |index| voice_message(Event::Strength(index)),
                 ),
             ]));
         }
