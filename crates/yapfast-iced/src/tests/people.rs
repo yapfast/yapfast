@@ -142,8 +142,114 @@ fn the_friends_list_shows_those_around_or_all_and_its_search_narrows_it() {
     assert!(shows(&app, "No friend's name matches that."));
     // Back to those around, the search cleared.
     let _ = app.update(Message::Friends(friends::Event::Filter(String::new())));
-    let _ = app.update(Message::Friends(friends::Event::All(false)));
+    let _ = app.update(Message::Friends(friends::Event::Tab(friends::Tab::Online)));
     assert!(shows(&app, "Online \u{2014} 2"));
+}
+
+#[test]
+fn friends_blocked_tab_lists_filters_and_unblocks_accounts() {
+    use yapfast_core::chat::{Blocked, Command, DiscordCommand, RelationshipChange};
+
+    let (mut app, _folder) = preview();
+    change(&mut app, |state| {
+        state.preview = false;
+        state.account = Some("1".into());
+        state.discord_user = Some("1".into());
+        state.friends.clear();
+        state.discord_blocked = vec![
+            Blocked {
+                id: "20".into(),
+                name: "Mallory".into(),
+                username: Some("mallory_m".into()),
+                avatar: None,
+            },
+            Blocked {
+                id: "21".into(),
+                name: "Trent".into(),
+                username: None,
+                avatar: None,
+            },
+        ];
+    });
+    dm_screen(&mut app, DmScreen::Friends);
+    interact(&mut app, |ui| {
+        ui.click("Blocked").expect("the Blocked tab");
+    });
+    assert!(shows(&app, "Blocked \u{2014} 2"));
+    assert!(shows(&app, "Mallory") && shows(&app, "mallory_m"));
+    assert!(shows(&app, "Trent"));
+
+    let _ = app.update(Message::Friends(friends::Event::Filter("mallory_m".into())));
+    assert!(shows(&app, "Blocked \u{2014} 1"));
+    assert!(shows(&app, "Mallory") && !shows(&app, "Trent"));
+
+    app.client.sent.clear();
+    interact(&mut app, |ui| {
+        ui.click("Unblock").expect("Unblock button");
+    });
+    assert!(app.client.sent.iter().any(|command| matches!(
+        command,
+        Command::Discord(DiscordCommand::Relationship {
+            user,
+            change: RelationshipChange::Unblock,
+            ..
+        }) if user == "20"
+    )));
+
+    let _ = app.update(Message::Friends(friends::Event::Filter("nobody".into())));
+    assert!(shows(&app, "No blocked account matches that."));
+}
+
+#[test]
+fn settings_discord_lists_ignored_accounts_and_stops_ignoring() {
+    use yapfast_core::chat::{Blocked, Command, DiscordCommand, RelationshipChange};
+
+    let (mut app, _folder) = preview();
+    change(&mut app, |state| {
+        state.preview = false;
+        state.account = Some("1".into());
+        state.discord_linked = true;
+        state.discord_user = Some("1".into());
+        state.discord_ignored_list = (1..=12)
+            .map(|i| Blocked {
+                id: i.to_string(),
+                name: format!("Ignored {i:02}"),
+                username: Some(format!("ign_{i}")),
+                avatar: None,
+            })
+            .collect();
+    });
+    app.shell.frame.height = 2400.0;
+    crate::window_bar::fit_window(&mut app);
+    let _ = app.update(crate::app::settings(crate::settings::Event::Open(
+        crate::settings::Section::Discord,
+    )));
+    assert!(shows(&app, "Ignored accounts"));
+    assert!(shows(&app, "12 accounts"));
+    assert!(shows(&app, "Ignored 05"));
+    assert!(!shows(&app, "Ignored 06"));
+    // As Discord's client counts it: the next five, then the two left.
+    assert!(shows(&app, "See 5 more"));
+
+    interact(&mut app, |ui| {
+        ui.click("See 5 more").expect("See 5 more");
+    });
+    assert!(shows(&app, "Ignored 10"));
+    assert!(!shows(&app, "Ignored 11"));
+    assert!(shows(&app, "See 2 more"));
+
+    app.client.sent.clear();
+    interact(&mut app, |ui| {
+        ui.click("Unignore").expect("Unignore");
+    });
+    assert!(app.client.sent.iter().any(|command| matches!(
+        command,
+        Command::Discord(DiscordCommand::Relationship {
+            user,
+            change: RelationshipChange::Unignore,
+            ..
+        }) if user == "1"
+    )));
 }
 
 #[test]
