@@ -6,9 +6,9 @@
 //! encoded; and, folded, how Discord calls send the microphone.
 //!
 //! While it shows it may run three things, each gone when it's left: the
-//! camera being tried, the Discord gate's meter (while the gate's slider
-//! shows, or the mic test plays the microphone back through it) and the
-//! push-to-talk key's recording.
+//! camera being tried, the Discord gate's meter (for the mic test's
+//! notches and the gate's slider, and played back while the test runs)
+//! and the push-to-talk key's recording.
 
 use iced::{
     Alignment, Color, Element, Length,
@@ -57,8 +57,8 @@ pub struct Voice {
     /// The camera being tried, and why it couldn't start.
     pub camera: Option<(yapfast_core::camera::Camera, Feed)>,
     pub camera_note: String,
-    /// The Discord gate's meter while its slider shows or the mic test
-    /// runs, read as it's drawn.
+    /// The Discord gate's meter while Voice shows, read as it's drawn;
+    /// it plays the microphone back while the mic test runs.
     pub gate: Option<yapfast_core::discord_audio::GateMeter>,
     /// The mic test: the microphone, as a call's processing leaves it,
     /// played back through the speakers.
@@ -105,13 +105,16 @@ impl Settings {
         self.meter_gate(cx);
     }
 
-    /// The gate's meter runs while its slider shows (on Voice, with
-    /// Discord linked, in voice activity) or the mic test runs.
+    /// The gate's meter runs while Voice shows, wherever Discord voice
+    /// has sound: the mic test's notches light to it whether the test
+    /// plays or not, and the gate's slider draws over it. Elsewhere only
+    /// for the slider, which then says the level isn't available.
     pub(super) fn meter_gate(&mut self, cx: &Cx<'_>) {
         let slider = super::discord_linked(cx.state())
             && cx.layout.voice.input_mode == InputMode::VoiceActivity
             && cx.layout.voice.voice_modules.processed();
-        let wanted = (slider || self.voice.testing) && self.section() == super::Section::Voice;
+        let wanted = (yapfast_core::discord_audio::AVAILABLE || slider || self.voice.testing)
+            && self.section() == super::Section::Voice;
         match (wanted, self.voice.gate.is_some()) {
             (true, false) => {
                 let voice = &cx.state().voice;
@@ -146,7 +149,8 @@ impl Settings {
 
     /// Ends the mic test, if it runs: the call it deafened hears again,
     /// muted as it was, as undeafening leaves it. The meter goes;
-    /// [`Self::meter_gate`] starts it again where its slider still shows.
+    /// [`Self::meter_gate`] starts it again, without playback, while
+    /// Voice still shows.
     pub(super) fn end_mic_test(&mut self, cx: &mut Cx<'_>) {
         if !std::mem::take(&mut self.voice.testing) {
             return;
@@ -1018,9 +1022,9 @@ impl<'a> Page<'a> {
         .view(look)
     }
 
-    /// Discord's mic test: its button, and while it plays back a meter of
-    /// notches lit to the microphone's level with what it hears, read as
-    /// it's drawn.
+    /// Discord's mic test: its button over a meter of notches lit to the
+    /// microphone's level, read as it's drawn, whether the test plays or
+    /// not; while it plays back, what it hears under them.
     fn mic_test(self) -> Element<'a, Message> {
         let settings = self.s;
         let look = self.cx.look;
@@ -1038,12 +1042,6 @@ impl<'a> Page<'a> {
         )
         .small();
         let mut row = self.row(Key::MicTest).end(button);
-        if !testing {
-            if crate::call::voice_ready(&self.cx.state.voice) {
-                row = row.hint("You'll be muted and deafened in your call while you test.");
-            }
-            return row.view(look);
-        }
         let gate = settings.voice.gate.as_ref();
         let (lit, unlit) = (theme.live, theme.button_default);
         let meter = crate::widgets::gauge(METER_EVERY, move |renderer, bounds| {
@@ -1051,6 +1049,12 @@ impl<'a> Page<'a> {
             notches(renderer, bounds, level, lit, unlit);
         })
         .height(24);
+        if !testing {
+            if crate::call::voice_ready(&self.cx.state.voice) {
+                row = row.hint("You'll be muted and deafened in your call while you test.");
+            }
+            return row.below(meter).view(look);
+        }
         // Discord's captions, the failures first.
         let said = move || -> (&'static str, &'static str) {
             match gate {

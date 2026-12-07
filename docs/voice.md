@@ -57,9 +57,12 @@ it plays it as it's sent, in stereo for a stereo microphone.
 Tests open no device.
 
 As in Discord's client, a meter of notches lights to the microphone's
-level while it plays, under "Playing back your beautiful voice"; after two
+level, over "Playing back your beautiful voice" while it plays; after two
 seconds with nothing at all from the device it says it isn't detecting
-any input from your mic. Before it starts in a connected call, a note
+any input from your mic. Unlike Discord's, the notches light before the
+test too: the meter runs without playback for as long as Voice & video
+shows, in push to talk and without a linked account as well, so the
+microphone is open while that page is. Before it starts in a connected call, a note
 says the call will be muted and deafened. Started in a connected call
 that isn't deafened, it deafens it (and so mutes it), and as it ends it
 undeafens it and puts its mute back as it was. A call still joining is

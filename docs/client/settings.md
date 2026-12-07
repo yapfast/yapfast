@@ -103,9 +103,11 @@ name only: their contents aren't in the table.
   core lists (listed again as the page shows, and by Refresh devices at
   the card's title), each with its volume under it, which plays while
   dragged and is kept when let go; then Discord's mic test (Let's check),
-  which runs the gate's meter with playback and lights its notches to the
-  level, with Discord's captions (read as they're drawn), and the call's
-  deafening while it runs (see [Voice](../voice.md#microphone-test)).
+  whose notches light to the microphone's level as the gate's meter hears
+  it the whole time the page shows, so a working microphone is seen
+  before anything plays; the test runs the meter with playback, with
+  Discord's captions (read as they're drawn), and the call's deafening
+  while it runs (see [Voice](../voice.md#microphone-test)).
   Input: the input mode, Voice activity or Push to talk, as two choices in
   a row; under it either the gate's sensitivity over the microphone's
   level as the gate hears it (read as it's drawn, twenty times a second,

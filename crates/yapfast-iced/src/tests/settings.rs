@@ -2371,6 +2371,30 @@ fn testing(app: &App) -> bool {
         .is_some_and(|settings| settings.voice.testing && settings.voice.gate.is_some())
 }
 
+/// The mic test's notches light to the microphone while Voice shows,
+/// before the test plays anything back and after it stops, in push to talk
+/// and with no Discord account too; another page lets the microphone go.
+#[test]
+fn the_microphones_level_shows_on_voice_without_the_mic_test() {
+    let metering = |app: &App| {
+        app.win
+            .settings
+            .get()
+            .is_some_and(|settings| settings.voice.gate.is_some())
+    };
+    let (mut app, _folder) = preview();
+    assert!(!app.client.state().discord_linked, "no gate's slider");
+    open(&mut app, Section::Voice);
+    assert!(metering(&app) && !testing(&app));
+    let mic_test = crate::app::settings(Event::Voice(VoiceEvent::MicTest));
+    let _ = app.update(mic_test.clone());
+    assert!(testing(&app));
+    let _ = app.update(mic_test);
+    assert!(metering(&app) && !testing(&app), "still lit after the test");
+    open(&mut app, Section::Messages);
+    assert!(!metering(&app), "gone with the page");
+}
+
 #[test]
 fn a_call_still_joining_isnt_deafened_by_the_mic_test_as_discords_isnt() {
     use yapfast_core::voice::Phase;
