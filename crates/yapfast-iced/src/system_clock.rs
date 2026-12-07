@@ -103,27 +103,29 @@ fn read() -> bool {
     }
 
     let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
-    let schema = if desktop
-        .split(':')
-        .any(|name| name.eq_ignore_ascii_case("X-Cinnamon"))
-    {
-        Some("org.cinnamon.desktop.interface")
-    } else if desktop
-        .split(':')
-        .any(|name| name.eq_ignore_ascii_case("GNOME"))
-    {
-        Some("org.gnome.desktop.interface")
+    let on = |wanted: &str| {
+        desktop
+            .split(':')
+            .any(|name| name.eq_ignore_ascii_case(wanted))
+    };
+    // Cinnamon keeps a boolean, GNOME a '12h' or '24h' string.
+    let setting = if on("X-Cinnamon") {
+        output(
+            "gsettings",
+            &["get", "org.cinnamon.desktop.interface", "clock-use-24h"],
+        )
+    } else if on("GNOME") {
+        output(
+            "gsettings",
+            &["get", "org.gnome.desktop.interface", "clock-format"],
+        )
     } else {
         None
     };
-    if let Some(schema) = schema
-        && let Some(format) = output("gsettings", &["get", schema, "clock-format"])
-    {
-        match format.trim() {
-            "'12h'" => return true,
-            "'24h'" => return false,
-            _ => {}
-        }
+    match setting.as_deref().map(str::trim) {
+        Some("'12h'" | "false") => return true,
+        Some("'24h'" | "true") => return false,
+        _ => {}
     }
 
     output("locale", &["t_fmt"]).is_some_and(|format| {
