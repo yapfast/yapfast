@@ -56,6 +56,28 @@ fn escape(app: &mut App) {
 }
 
 #[test]
+fn the_main_profile_editor_shows_connected_accounts() {
+    let mut app = open();
+    assert!(shows(&app, "+  Add Connection"));
+    change(&mut app, |state| {
+        let editor = state.profile_editor.as_mut().expect("open");
+        let profile = editor.profile.as_mut().expect("loaded");
+        profile
+            .fallback
+            .connections
+            .push(yapfast_core::chat::ProfileConnection {
+                kind: "github".into(),
+                name: "alice-codes".into(),
+                verified: true,
+                url: Some("https://github.com/alice-codes".into()),
+                since: None,
+            });
+    });
+    assert!(shows(&app, "alice-codes"));
+    assert!(shows(&app, "+  Add Connection"));
+}
+
+#[test]
 fn the_editor_shows_the_profile_and_the_bar_once_something_changed() {
     let mut app = open();
     assert!(shows(&app, "Alice") && shows(&app, "Member Since"));

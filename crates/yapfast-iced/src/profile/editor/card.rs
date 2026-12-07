@@ -72,17 +72,19 @@ pub(super) fn editor_middle<'a>(
         );
     }
     if main {
-        body = body.push(
-            column![
-                heading(main, "Connections", inks),
-                link_text(
-                    "+  Add Connection",
-                    inks.ink2,
-                    Message::Link(CONNECTIONS.into(), Point::ORIGIN)
-                ),
-            ]
-            .spacing(6),
-        );
+        let mut connections = column![heading(main, "Connections", inks)].spacing(6);
+        if !profile.connections.is_empty() {
+            connections = connections.push(crate::profile::body::connection_rows(
+                ctx,
+                &profile.connections,
+                inks,
+            ));
+        }
+        body = body.push(connections.push(link_text(
+            "+  Add Connection",
+            inks.ink2,
+            Message::Link(CONNECTIONS.into(), Point::ORIGIN),
+        )));
         body = body.push(
             column![
                 heading(main, "Note (only visible to you)", inks),

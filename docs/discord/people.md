@@ -412,10 +412,12 @@ and the servers and friends the account shares with them. It also carries the
 accounts they linked (`connected_accounts`), which the full profile lists under
 Connections. The small card leaves them to the full profile, unless Settings ›
 Appearance's "Show connections on profile cards" is on (off by default): then
-it lists them too, from the same answer, asking for nothing more. The full
-profile,
-the DM's panel and the profile editor's preview show the dates under "Member
-Since" in one row, as the client does: the Discord logo and the account's
+it lists them too, from the same answer, asking for nothing more. Each
+connection shows its service mark, or a chain link when there is no icon for
+the service. The main profile editor's preview lists the accounts above
+"Add Connection". The full profile, the DM's panel and the profile editor's
+preview show the dates under "Member Since" in one row, as the client does:
+the Discord logo and the account's
 date, then a bullet, the server's icon (its initial without one) and the date
 of joining it; a profile not asked for a server has only the first. A
 friend's full profile, not the DM's panel, also shows "Friends Since", from

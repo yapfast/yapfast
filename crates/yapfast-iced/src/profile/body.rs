@@ -302,7 +302,13 @@ pub(super) fn profile_body<'a>(
     if (mode.large() || (mode == Mode::Card && ctx.layout.prefs.card_connections))
         && !profile.connections.is_empty()
     {
-        body = body.push(connections(ctx, shown, &inks));
+        body = body.push(
+            column![
+                title("Connections", inks.ink),
+                connection_rows(ctx, &profile.connections, &inks),
+            ]
+            .spacing(8),
+        );
     }
     if mode.large() && look.note_editable {
         body = body.push(note_editor(ctx, &inks));
@@ -1388,14 +1394,13 @@ fn role_chips<'a>(ctx: crate::ctx::Ctx<'a>, shown: &'a Shown, inks: &Inks) -> El
 
 /// Their accounts on other services: each one's name, verified, and
 /// where it opens.
-fn connections<'a>(
+pub(super) fn connection_rows<'a>(
     ctx: crate::ctx::Ctx<'a>,
-    shown: &'a Shown,
+    connections: &'a [chat::ProfileConnection],
     inks: &Inks,
 ) -> Element<'a, Message> {
-    let profile = shown.look.profile();
-    let mut list = column![title("Connections", inks.ink)].spacing(8);
-    for connection in &profile.connections {
+    let mut list = column![].spacing(8);
+    for connection in connections {
         let mut name = row![
             text(connection.name.as_str())
                 .size(14)
@@ -1419,7 +1424,8 @@ fn connections<'a>(
                     .color(inks.ink3),
             );
         }
-        let entry = row![ctx.look.glyph(Icon::Chain, 24, inks.ink2), words]
+        let icon = Icon::for_connection(&connection.kind);
+        let entry = row![ctx.look.glyph(icon, 24, inks.ink2), words]
             .spacing(8)
             .align_y(Alignment::Center);
         list = list.push(match &connection.url {
