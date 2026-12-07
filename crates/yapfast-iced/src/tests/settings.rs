@@ -2234,9 +2234,10 @@ fn reduced_motion_stills_animations_and_can_follow_the_desktop() {
 fn theme_performance_reduced_motion_and_readable_text_are_kept_in_the_layout() {
     let (mut app, folder) = preview();
     open(&mut app, Section::Themes);
+    // Nothing saved yet: Balanced, the cheaper default.
     assert_eq!(
         app.layout.theme_performance,
-        yapfast_core::themes::Performance::Full
+        yapfast_core::themes::Performance::Balanced
     );
     let _ = app.update(crate::settings::appearance_event(
         crate::settings::ThemeEvent::Performance(2),
