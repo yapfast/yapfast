@@ -441,6 +441,9 @@ fn launch(
     let log_level = config
         .and_then(|mut layout| layout.as_object_mut()?.remove("log_level"))
         .and_then(|level| serde_json::from_value(level).ok());
+    // Before the single-instance check, so what it says is kept.
+    logging::init_desktop(&root, start.console, log_level);
+    log_link_notice(link_notice);
     let instance = if preview {
         instance::Instance::default()
     } else {
@@ -454,8 +457,6 @@ fn launch(
             instance::Start::Handed => return Ok(()),
         }
     };
-    logging::init_desktop(&root, start.console, log_level);
-    log_link_notice(link_notice);
     let result = crash::run(&root, || {
         run_desktop(root.clone(), preview, start, instance)
     });
