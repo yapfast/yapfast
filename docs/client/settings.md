@@ -44,8 +44,8 @@ a slider with its value beside it), and anything wider under them
   file, the tray's own icons.
 - A card whose settings aren't all at their defaults has Reset at its
   title's end, which puts back that card's settings alone
-  (`catalog::restore`; a device, a font or a theme has no default and
-  stays).
+  (`catalog::restore`; a device, a font, a theme or what the applied
+  theme keeps for itself has no default and stays).
 - Voice & Video's Advanced and Advanced's Network are folded: the title
   is a button with a chevron, and a dot beside it says something inside
   isn't at its default. What's open is kept while Settings is
@@ -72,19 +72,34 @@ this build, desktop or account has no row for are left out
 (`Page::offers`). A click on a result (`Event::Jump`) opens its page,
 unfolds its card, scrolls to its row and tints it until another page
 shows; the row's place is read from the laid-out page by a widget
-operation (`Find`), then scrolled to (`Event::Reveal`). The Themes,
-Keybinds, Connected Apps, Profiles and My Account pages are found by
-name only: their contents aren't in the table.
+operation (`Find`), then scrolled to (`Event::Reveal`). A setting on
+Themes opens it on Installed, where its settings are.
+
+Two more kinds of result sit under their pages:
+
+- Keybinds' default shortcuts, found by name or by keys ("ctrl k",
+  `keybinds::shortcuts_found`), each with its keys as keycaps and its
+  group as a badge. A click opens Keybinds at the shortcut's row, tinted
+  like a setting's (`Found::Shortcut`).
+- Places (`catalog::PLACES`): what a page has that isn't a setting, such
+  as Sign out, the username, the main profile, connections, authorized
+  apps, custom keybinds and Themes' tabs. A click opens the page
+  (`Event::Place`), on its tab for Themes, with nothing tinted. A place
+  that needs a Discord account shows only with one linked.
+
+Profiles' fields and the lists on Connected Apps aren't searched: a
+place leads to the page and no further.
 
 ## Pages
 
 - My account (`pages/`, a file a page, with the preferences' changes in
-  its `mod.rs`): the account's card, the Discord username with Edit,
-  which opens Discord's "Change your username" dialog over Settings (see
+  its `mod.rs`), two cards. Account: who's signed in with Edit profile,
+  the Discord username with Edit, which opens Discord's "Change your
+  username" dialog over Settings (see
   [Changing one's username](../discord/people.md#changing-ones-username)),
-  where the login is kept, Reconnect while offline (which asks the linked
-  Discord gateway to retry within its rate limits), Edit profile, the
-  custom status, and Sign out (Back to sign in in the preview). Clicking
+  and the custom status. This device: where the login is kept, Reconnect
+  while offline (which asks the linked Discord gateway to retry within
+  its rate limits), and Sign out (Back to sign in in the preview). Clicking
   the account's avatar opens it in the image viewer. Switching Discord
   accounts keeps unsent text, replies and staged files per account for
   this run.
@@ -130,8 +145,8 @@ name only: their contents aren't in the table.
   a message (`Message::Keybinds`), kept by the root (`keybinds.rs`) for
   the note under the key whether Settings show or not.
   Record keybind records it as the Keybinds page records one (below).
-- Keybinds (`keybinds.rs`), as Discord's page: Custom Keybinds with Add
-  a Keybind beside its title, and each keybind in a row with its action
+- Keybinds (`keybinds.rs`), as Discord's page: a Custom keybinds card
+  with Add a Keybind at its title's end, and each keybind in a row with its action
   (Discord's six), its recorded keys and an inline Record/Stop button, a
   delete button and an enable switch, with Discord's words for what the
   action does under it. Disabling keeps the recorded keys but removes the
@@ -148,13 +163,13 @@ name only: their contents aren't in the table.
   the page's as one list, started again as they change; a toggle's press
   comes as a message and mutes, deafens or switches the input mode as
   its button does. [Keybinds](../keybinds.md) has the rest.
-  Default Keybinds follows, as Discord's list (the groups in
+  Default keybinds follows, as Discord's list (the groups in
   `assets/keybinds/default.json`, its words and order, keeping those the
-  app has): the shortcut-list key on
+  app has): the shortcut-list key in a card of
   its own, then Messages, Navigation, Chat, Voice and Video, and
-  Miscellaneous. Each group is a rounded card with divided rows, labels on
+  Miscellaneous. Each group is a card (`form::section`) of rows, labels on
   the left and individual keycaps on the right; alternative chords stack
-  vertically. Colours follow the selected theme.
+  vertically. The search finds them (see [Search](#search)).
   Ctrl+/ opens this page from the workspace, where Discord opens a dialog
   with the same list. These shortcuts run through `shortcuts.rs`, which
   matches that file's bindings, only in the focused window, including when
@@ -332,9 +347,11 @@ name only: their contents aren't in the table.
   (`blocked_games`), which detection takes at once,
   and a menu of the games detected now to choose one from
   (`Request::DetectedGamesMenu`, `MenuAct::BlockGame`).
-- Connected Apps: the accounts linked to the Discord account, linking more
-  and unlinking them, their switches, and the apps it authorized, opened to
-  show what they may do and deauthorized; see
+- Connected Apps, two cards. Connections: what they're for, the
+  services to link and the accounts linked to the Discord account, a row
+  each with its switches and its unlinking. Authorized apps: a search
+  over the apps the account authorized, each a row opened to show what
+  it may do and to deauthorize it; see
   [Connected Apps](../discord/people.md#connected-apps). The page keeps its
   search and the app opened (`AppsView`); the lists are the core's
   (`AppState::connected_apps`).

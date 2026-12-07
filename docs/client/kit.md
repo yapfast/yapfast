@@ -302,7 +302,8 @@ and the app uses them with its one `Message`, so nothing is mapped:
   `entry` (a single-line field 40 px tall), `area` (a text several
   lines high with what's left of it),
   `colour_row` (a swatch, with an optional `picker` popover, its name and its
-  hex), `colour_card` (a colour's `widgets::ColourPad` over its code) and `card`. Rows of choices
+  hex), `colour_card` (a colour's `widgets::ColourPad` over its code) and `card`
+  (something that isn't rows on a section's ground, inside its hairline). Rows of choices
   are `controls::choices` (`choices_within` for a wider row): each option
   takes a share of its line as long as its words, and when one's words,
   bold as when chosen, are wider than its share, the options go onto as

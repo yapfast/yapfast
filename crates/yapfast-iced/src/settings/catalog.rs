@@ -6,11 +6,15 @@
 //! lists the rows that match ([`found`]), and a card's Reset puts back
 //! those of its settings that have a default ([`restore`]). A new setting
 //! gets a line in [`catalog!`], under its card, and its row on its page.
+//!
+//! What a page has that isn't a setting (an editor, a list, a button) is
+//! a [`Place`] in [`PLACES`]: the search finds it and opens its page.
 
 use yapfast_core::{
     application::AppState,
     noise::{DEFAULT_SENSITIVITY, Strength, Suppressor},
     push_to_talk::DEFAULT_RELEASE_DELAY,
+    themes::Performance,
     voice_modules::{DEFAULT_KBPS, LEAST_KBPS},
 };
 
@@ -18,6 +22,7 @@ use super::{
     Event, Section,
     appearance::{Cosmetic, Event as Look},
     pages::Pref,
+    theme_marketplace::Tab,
     voice::Event as Voice,
 };
 use crate::layout::{Animate, AnimationKind, DEFAULT_TEXT_SIZE, InputMode, Layout, SCROLL_SPEEDS};
@@ -47,6 +52,8 @@ pub enum Card {
     Menus,
     Sidebar,
     People,
+    ThemeApplied,
+    ThemeMotion,
     AppIcon,
     TitleBar,
     SeeThrough,
@@ -86,6 +93,8 @@ impl Card {
             Card::Menus => "Menus",
             Card::Sidebar => "Sidebar and member list",
             Card::People => "Other people's profiles",
+            Card::ThemeApplied => "Applied theme",
+            Card::ThemeMotion => "Performance and motion",
             Card::AppIcon => "Icons",
             Card::TitleBar => "Title bar",
             Card::SeeThrough => "Transparency",
@@ -114,6 +123,7 @@ impl Card {
             Card::Theme | Card::Font | Card::Text | Card::Menus | Card::Sidebar | Card::People => {
                 Section::Appearance
             }
+            Card::ThemeApplied | Card::ThemeMotion => Section::Themes,
             Card::AppIcon | Card::TitleBar | Card::SeeThrough | Card::Startup => Section::Window,
             Card::Performance | Card::Network | Card::Developer => Section::Advanced,
             Card::DiscordSync => Section::Discord,
@@ -360,6 +370,26 @@ catalog! {
     CardConnections in People: "Show connections on profile cards",
         "The accounts people link, such as Steam or GitHub, on the card as on the full profile.", "", "";
 
+    // Themes: the applied theme's own settings, then every theme's.
+    ThemeContent in ThemeApplied: "Let the theme style people's profiles and media",
+        "Off, everyone's pictures, colours and profiles show as they made them.", "", "avatars banners";
+    ThemeNotificationSounds in ThemeApplied: "Notification sounds",
+        "The theme's sounds for messages, mentions and calls, in place of Yapfast's.",
+        "Your sound volumes and Do Not Disturb still apply.", "theme sound pack";
+    ThemeInterfaceSounds in ThemeApplied: "Interface sounds",
+        "Clicks, hovers, menus and send. Only while Yapfast is in front, never in Do Not Disturb.", "",
+        "theme ui click hover";
+    ThemeInterfaceVolume in ThemeApplied: "Interface sound volume", "How loud the theme's interface sounds play.", "", "";
+    ThemePerformance in ThemeMotion: "Performance",
+        "How much of an installed theme runs: every animation, the light ones, or none.", "",
+        "full balanced light fps battery cpu animations";
+    ThemeReduceMotion in ThemeMotion: "Reduce motion",
+        "Stills themes' animations and effects, and GIFs, emoji and stickers. Accessibility has it too.",
+        "It holds whatever Performance is set to.", "reduced accessibility";
+    ThemeTransitions in ThemeMotion: "Transitions between channels",
+        "A theme's fade or dissolve when you change channel or server, at Full.",
+        "Off, a channel shows at once.", "animation fade dissolve";
+
     // Window.
     AppIcon in AppIcon: "Application icon", "", "", "logo";
     TrayIcon in AppIcon: "Use the application icon in the tray", "Off, the tray icon has its own choice.", "", "";
@@ -452,25 +482,195 @@ pub fn keys(card: Card) -> impl Iterator<Item = Key> {
         .map(|entry| entry.key)
 }
 
+/// Whether a search for `query` finds something described by `texts`:
+/// every word of it is in one of them, whatever the case. No words find
+/// nothing.
+pub fn matches(query: &str, texts: &[&str]) -> bool {
+    let query = query.to_lowercase();
+    let mut words = query.split_whitespace().peekable();
+    words.peek().is_some()
+        && words.all(|word| texts.iter().any(|text| text.to_lowercase().contains(word)))
+}
+
 /// The settings a search for `query` finds: every word of it is in the
 /// setting's name, what it does, its card or page, or its search words.
 pub fn found(query: &str) -> impl Iterator<Item = &'static Entry> {
-    let query = query.to_lowercase();
+    let query = query.to_owned();
     CATALOG.iter().filter(move |entry| {
-        let holds = |word: &str| {
-            [
+        matches(
+            &query,
+            &[
                 entry.label,
                 entry.hint,
                 entry.more,
                 entry.words,
                 entry.card.title(),
                 entry.card.section().title(),
-            ]
-            .iter()
-            .any(|text| text.to_lowercase().contains(word))
-        };
-        let mut words = query.split_whitespace().peekable();
-        words.peek().is_some() && words.all(holds)
+            ],
+        )
+    })
+}
+
+/// What a search led to, which its page shows found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Found {
+    Setting(Key),
+    /// One of Keybinds' default shortcuts: its group (`None`, the list's
+    /// own shortcut over the groups) and its place in it.
+    Shortcut(Option<usize>, usize),
+}
+
+impl Found {
+    /// The page it's on.
+    pub fn section(self) -> Section {
+        match self {
+            Found::Setting(key) => key.section(),
+            Found::Shortcut(..) => Section::Keybinds,
+        }
+    }
+}
+
+/// Something a page has that isn't a setting with a row in the table: an
+/// editor, a list, a button. A search finds it and opens its page, on
+/// its tab where the page has tabs.
+pub struct Place {
+    pub section: Section,
+    pub label: &'static str,
+    pub hint: &'static str,
+    pub words: &'static str,
+    /// Only there with a Discord account linked, outside the preview.
+    pub linked: bool,
+    /// The tab of Themes it's on.
+    pub tab: Option<Tab>,
+}
+
+const fn place(
+    section: Section,
+    label: &'static str,
+    hint: &'static str,
+    words: &'static str,
+) -> Place {
+    Place {
+        section,
+        label,
+        hint,
+        words,
+        linked: false,
+        tab: None,
+    }
+}
+
+const fn linked(place: Place) -> Place {
+    Place {
+        linked: true,
+        ..place
+    }
+}
+
+const fn on_tab(place: Place, tab: Tab) -> Place {
+    Place {
+        tab: Some(tab),
+        ..place
+    }
+}
+
+/// The places, in their pages' order.
+pub const PLACES: &[Place] = &[
+    linked(place(
+        Section::Account,
+        "Username",
+        "Change your Discord username.",
+        "name handle rename",
+    )),
+    linked(place(
+        Section::Account,
+        "Custom status",
+        "The line and emoji under your name.",
+        "emoji away message",
+    )),
+    place(
+        Section::Account,
+        "Sign out",
+        "Leave this account on this device.",
+        "log out logout switch account",
+    ),
+    place(
+        Section::Profiles,
+        "Main profile",
+        "Your display name, pronouns, avatar, banner and bio.",
+        "about me nickname picture colour edit",
+    ),
+    place(
+        Section::Profiles,
+        "Per-server profiles",
+        "A name, avatar, banner and bio for one server.",
+        "nickname guild edit",
+    ),
+    place(
+        Section::ConnectedApps,
+        "Connections",
+        "Accounts linked to your Discord account, such as Steam, Spotify or GitHub.",
+        "link twitch youtube xbox playstation reddit",
+    ),
+    place(
+        Section::ConnectedApps,
+        "Authorized apps",
+        "Apps and bots allowed to use your Discord account.",
+        "oauth bot deauthorize permissions",
+    ),
+    place(
+        Section::Keybinds,
+        "Custom keybinds",
+        "Mute, deafen or talk from any app.",
+        "global hotkey shortcut push to talk push to mute toggle mute toggle deafen vad",
+    ),
+    on_tab(
+        place(
+            Section::Themes,
+            "Installed themes",
+            "Apply, update or remove the themes you have.",
+            "uninstall delete",
+        ),
+        Tab::Installed,
+    ),
+    on_tab(
+        place(
+            Section::Themes,
+            "Theme marketplace",
+            "Browse themes people made and install one.",
+            "download get more store",
+        ),
+        Tab::Marketplace,
+    ),
+    on_tab(
+        place(
+            Section::Themes,
+            "Add a theme from a URL",
+            "Install a theme from its GitHub repository.",
+            "link import",
+        ),
+        Tab::AddFromUrl,
+    ),
+    on_tab(
+        place(
+            Section::Themes,
+            "Create a theme",
+            "Make a theme of your own from a colour or a picture.",
+            "custom new editor make",
+        ),
+        Tab::Create,
+    ),
+];
+
+/// The places a search for `query` finds, each with its place in
+/// [`PLACES`].
+pub fn places(query: &str) -> impl Iterator<Item = (usize, &'static Place)> {
+    let query = query.to_owned();
+    PLACES.iter().enumerate().filter(move |(_, place)| {
+        matches(
+            &query,
+            &[place.label, place.hint, place.words, place.section.title()],
+        )
     })
 }
 
@@ -633,6 +833,13 @@ pub fn restore(key: Key, layout: &Layout, state: &AppState) -> Vec<Event> {
             cosmetic(cosmetics.background, stock.background, Cosmetic::Background)
         }
         Key::CardConnections if prefs.card_connections => look(Look::CardConnections(false)),
+        // The applied theme's own settings are kept per theme: no one
+        // default to go back to.
+        Key::ThemePerformance if layout.theme_performance != Performance::default() => {
+            look(Look::Performance(Performance::default().index()))
+        }
+        Key::ThemeReduceMotion => back_off(layout.reduce_motion, Pref::ReducedMotion),
+        Key::ThemeTransitions if layout.theme_transitions => look(Look::ThemeTransitions(false)),
         Key::DiscordBar => back_on(layout.discord_bar, Pref::DiscordBar),
         Key::CloseToTray => back_on(prefs.close_to_tray, Pref::CloseToTray),
         Key::MultipleWindows => back_off(prefs.multiple_windows, Pref::MultipleWindows),

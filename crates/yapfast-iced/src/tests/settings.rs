@@ -421,12 +421,12 @@ fn themes_is_its_own_settings_section_while_appearance_keeps_shortcuts() {
     open(&mut app, Section::Appearance);
     assert!(shows(&app, "Sakura"), "Appearance's shortcuts");
     assert!(!shows(&app, "Marketplace"));
-    assert!(!shows(&app, "PERFORMANCE"));
+    assert!(!shows(&app, "Performance and motion"));
     interact(&mut app, |ui| {
         ui.click("Themes").expect("the Themes section");
     });
     assert!(shows(&app, "Marketplace"), "the page's tabs");
-    assert!(shows(&app, "PERFORMANCE"));
+    assert!(shows(&app, "Performance and motion"));
     assert!(shows(&app, "No themes yet"), "what to do with none");
 }
 
@@ -632,7 +632,7 @@ fn an_installed_theme_applies_and_turns_off_from_themes() {
     assert_eq!(stored(&folder)["theme"], "installed:dev.example.plum");
     assert!(shows(&app, "Plum package"), "the applied theme's group");
     assert!(shows(&app, "Notification sounds"));
-    let interface = "Interface sounds — clicks, hovers, menus, send";
+    let interface = "Interface sounds";
     assert!(shows(&app, interface));
     // The volume shows once the sounds it sets are on.
     assert!(!shows(&app, "Interface sound volume"));
@@ -2686,7 +2686,7 @@ fn my_account_opens_the_username_dialog_and_closes_it_after_save() {
         state.account_username = Some("alice".into());
     });
     open(&mut app, Section::Account);
-    assert!(shows(&app, "USERNAME"));
+    assert!(shows(&app, "Username"));
     assert!(shows(&app, "alice"));
 
     let _ = app.update(crate::app::settings(Event::Account(
@@ -2760,11 +2760,10 @@ fn connected_apps_lists_accounts_and_apps() {
     for words in [
         "Connections",
         "Add a new connection",
-        "1 connection",
         "Matttt",
         "Display on profile",
         "Display Spotify as your status",
-        "Authorized Apps",
+        "Authorized apps",
         "Bloxlink",
     ] {
         assert!(shows(&app, words), "{words}");
@@ -2822,7 +2821,10 @@ fn a_search_finds_a_setting_and_opens_its_page_at_it() {
     });
     let settings = app.win.settings.get().expect("still open");
     assert_eq!(settings.section(), Section::Voice);
-    assert_eq!(settings.found, Some(Key::PacketPriority));
+    assert_eq!(
+        settings.found,
+        Some(crate::settings::Found::Setting(Key::PacketPriority))
+    );
     assert!(settings.query.is_empty(), "the search is over");
     assert!(
         settings.folds.contains(&Card::VoiceAdvanced),
@@ -2935,4 +2937,90 @@ fn the_window_page_has_what_left_appearance_and_advanced() {
     open(&mut app, Section::Advanced);
     assert!(!shows(&app, "Close to tray"));
     assert!(shows(&app, "Render with the GPU") && shows(&app, "Developer Mode"));
+}
+
+/// The search finds Keybinds' default shortcuts by name or by keys, shows
+/// the keys in the result, and opens Keybinds at the shortcut.
+#[test]
+fn a_search_finds_a_default_shortcut_and_opens_keybinds_at_it() {
+    use crate::settings::Found;
+    let (mut app, _folder) = preview();
+    open(&mut app, Section::Account);
+    let _ = app.update(crate::app::settings(Event::Search("ctrl k".into())));
+    assert!(shows(&app, "Toggle QuickSwitcher"), "found by its keys");
+    let _ = app.update(crate::app::settings(Event::Search("quickswitcher".into())));
+    assert!(shows(&app, "Toggle QuickSwitcher") && shows(&app, "Navigation"));
+    assert!(!shows(&app, "Edit Message"), "only what matches");
+    interact(&mut app, |ui| {
+        ui.click("Toggle QuickSwitcher").expect("the result");
+    });
+    let settings = app.win.settings.get().expect("still open");
+    assert_eq!(settings.section(), Section::Keybinds);
+    // Navigation is the second group, and the shortcut its fourth.
+    assert_eq!(settings.found, Some(Found::Shortcut(Some(1), 3)));
+    assert!(shows(&app, "Custom keybinds") && shows(&app, "Edit Message"));
+}
+
+/// The search finds what a page has that isn't a setting, and opens the
+/// page: on its tab for Themes, and only what this account has.
+#[test]
+fn a_search_finds_places_on_pages_and_opens_them() {
+    let (mut app, _folder) = preview();
+    open(&mut app, Section::Voice);
+    let _ = app.update(crate::app::settings(Event::Search("log out".into())));
+    assert!(shows(&app, "Leave this account on this device."));
+    interact(&mut app, |ui| {
+        ui.click("Sign out").expect("the result");
+    });
+    let settings = app.win.settings.get().expect("still open");
+    assert_eq!(settings.section(), Section::Account);
+    assert!(settings.query.is_empty(), "the search is over");
+    assert!(shows(&app, "Back to sign in"));
+
+    let _ = app.update(crate::app::settings(Event::Search("marketplace".into())));
+    interact(&mut app, |ui| {
+        ui.click("Theme marketplace").expect("the result");
+    });
+    let settings = app.win.settings.get().expect("still open");
+    assert_eq!(settings.section(), Section::Themes);
+    assert_eq!(
+        settings.marketplace.tab,
+        crate::settings::theme_marketplace::Tab::Marketplace
+    );
+
+    // The username is Discord's: not in the preview.
+    let _ = app.update(crate::app::settings(Event::Search("username".into())));
+    assert!(!shows(&app, "Change your Discord username."));
+}
+
+/// Themes' own settings are in the table: found, opened on Installed
+/// whatever tab was showing, and put back by their card's Reset.
+#[test]
+fn themes_settings_are_found_and_reset_like_the_others() {
+    use crate::settings::{Found, Key, theme_marketplace::Tab};
+    let (mut app, folder) = preview();
+    open(&mut app, Section::Themes);
+    let _ = app.update(crate::settings::appearance_event(
+        crate::settings::ThemeEvent::Tab(Tab::Create),
+    ));
+    assert!(!shows(&app, "Transitions between channels"));
+    let _ = app.update(crate::app::settings(Event::Search("dissolve".into())));
+    interact(&mut app, |ui| {
+        ui.click("Transitions between channels")
+            .expect("the result");
+    });
+    let settings = app.win.settings.get().expect("still open");
+    assert_eq!(settings.marketplace.tab, Tab::Installed);
+    assert_eq!(settings.found, Some(Found::Setting(Key::ThemeTransitions)));
+    assert!(!shows(&app, "Reset"));
+    interact(&mut app, |ui| {
+        ui.click("Transitions between channels")
+            .expect("the switch");
+    });
+    assert!(app.layout.theme_transitions);
+    interact(&mut app, |ui| {
+        ui.click("Reset").expect("the card's Reset");
+    });
+    assert!(!app.layout.theme_transitions);
+    assert_eq!(stored(&folder)["theme_transitions"], false);
 }

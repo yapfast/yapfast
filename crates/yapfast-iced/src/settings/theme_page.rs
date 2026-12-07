@@ -1,10 +1,10 @@
 //! Settings → Themes: its title and tabs (Installed, Marketplace, Add from
 //! URL, Create), the installed themes as cards or a list with what each
-//! does first and the rest behind "…", the person's own themes, what the
-//! applied theme lets the person set, and Performance and Motion. The
-//! marketplace's tabs are drawn by `theme_marketplace`, the creator by
-//! `theme_creator`. It reads as the other settings pages: a 24 px title,
-//! 12 px headings, groups 16 px apart. See docs/themes.md.
+//! does first and the rest behind "…", the person's own themes, then two
+//! cards of settings as the other pages have them: what the applied theme
+//! lets the person set, and Performance and motion. The marketplace's
+//! tabs are drawn by `theme_marketplace`, the creator by `theme_creator`.
+//! See docs/themes.md.
 
 use iced::{
     Alignment, Border, Color, Element, Length,
@@ -14,7 +14,7 @@ use yapfast_core::themes::{Mode, Performance, options};
 use yapfast_iced_kit::theme_page as kit;
 
 use super::{
-    Drop, Page,
+    Card, Drop, Event as SettingsEvent, Key, Page,
     appearance::{Event, marketplace_message, theme_message},
     theme_creator, theme_marketplace,
     theme_marketplace::{Spot, Tab},
@@ -23,7 +23,7 @@ use crate::{
     app::Message,
     controls::{self, Item, Kind, Light, action, slider},
     fonts::{REGULAR, SEMIBOLD},
-    form::{self, switch},
+    form,
     pictures::Icon,
     popover::{Popover, Side, Width},
     themes::{Installed, color},
@@ -204,8 +204,8 @@ impl<'a> Page<'a> {
         if !themes.custom.is_empty() {
             parts.push(self.own_themes());
         }
-        parts.push(self.applied_group());
-        parts.push(self.theme_performance());
+        parts.extend(self.applied_card());
+        parts.extend(self.motion_card());
         column(parts).spacing(24).width(Length::Fill).into()
     }
 
@@ -737,149 +737,118 @@ impl<'a> Page<'a> {
         column(parts).spacing(24).width(Length::Fill).into()
     }
 
-    /// Everything the applied theme lets the person set, under its name:
-    /// its options, people's content and its sounds. Nothing when it has
-    /// none of them.
-    fn applied_group(self) -> Element<'a, Message> {
-        let theme = self.cx.look.theme;
-        let id = self.cx.themes.chosen_id();
-        let installed = self
-            .cx
-            .themes
-            .installed
-            .iter()
-            .find(|installed| installed.id == id);
-        let mut parts: Vec<Element<'a, Message>> = Vec::new();
-        if let Some(installed) = installed
-            && let Some(options) = self.theme_options(installed)
-        {
-            parts.push(options);
+    /// Everything the applied theme lets the person set: its options,
+    /// people's content and its sounds. Nothing when it has none of them.
+    /// They're kept with the theme, so switching away and back finds them
+    /// as they were.
+    fn applied_card(self) -> Option<Element<'a, Message>> {
+        let look = self.cx.look;
+        let themes = self.cx.themes;
+        let id = themes.chosen_id();
+        let installed = themes.installed.iter().find(|installed| installed.id == id);
+        let mut card = self.card(Card::ThemeApplied);
+        if let Some(installed) = installed {
+            card = card.extend(self.theme_option_rows(installed));
         }
         let name = installed.map_or("The applied theme", |installed| installed.name.as_str());
-        if let Some(phrase) = self.cx.themes.content_phrase(id) {
+        if let Some(phrase) = themes.content_phrase(id) {
             let on = self.cx.layout.theme_content.contains(id);
-            parts.push(form::group([
-                form::heading(theme, "PEOPLE'S CONTENT"),
-                switch(
-                    "Let the theme style people's profiles and media",
+            card = card.push(
+                self.switch(
+                    Key::ThemeContent,
                     on,
                     Some(theme_message(Event::ThemeContent(id.to_owned(), !on))),
                 )
-                .description(format!(
-                    "{name} can draw {phrase}. Off, everyone's pictures, colours and profiles show as they made them."
-                ))
-                .view(self.cx.look),
-            ]));
+                .more(
+                    format!("{name} can draw {phrase}."),
+                    self.s.more == Some(Key::ThemeContent),
+                    crate::app::settings(SettingsEvent::More(Key::ThemeContent)),
+                )
+                .view(look),
+            );
         }
-        if let Some((notifications, interface)) = self.cx.themes.has_sounds(id)
-            && (notifications || interface)
-        {
-            let prefs = self.cx.themes.sound_prefs(id).unwrap_or_default();
-            let mut sounds = vec![form::heading(theme, "SOUNDS")];
+        if let Some((notifications, interface)) = themes.has_sounds(id) {
+            let prefs = themes.sound_prefs(id).unwrap_or_default();
             if notifications {
-                sounds.push(
-                    switch(
-                        "Notification sounds",
+                card = card.push(
+                    self.switch(
+                        Key::ThemeNotificationSounds,
                         prefs.on,
                         Some(theme_message(Event::ThemeNotificationSounds(
                             id.to_owned(),
                             !prefs.on,
                         ))),
                     )
-                    .description(format!(
-                        "{name}'s sounds for messages, mentions, calls and the rest, in place of Yapfast's. Your sound volumes and Do Not Disturb still apply."
-                    ))
-                    .view(self.cx.look),
+                    .view(look),
                 );
             }
             if interface {
-                sounds.push(
-                    switch(
-                        "Interface sounds — clicks, hovers, menus, send",
+                card = card.push(
+                    self.switch(
+                        Key::ThemeInterfaceSounds,
                         prefs.interface,
                         Some(theme_message(Event::ThemeInterfaceSounds(
                             id.to_owned(),
                             !prefs.interface,
                         ))),
                     )
-                    .description("Only while Yapfast is in front, and never in Do Not Disturb.")
-                    .view(self.cx.look),
+                    .view(look),
                 );
-                let owned = id.to_owned();
                 // The volume only while the sounds it sets are on.
                 if prefs.interface {
-                    sounds.push(
-                        slider(
-                            "Interface sound volume",
-                            u32::from(prefs.volume),
-                            100,
-                            move |volume| {
-                                theme_message(Event::ThemeInterfaceVolume(
-                                    owned.clone(),
-                                    volume as u8,
-                                ))
-                            },
-                        )
-                        .step(1)
-                        .shown(format!("{}%", prefs.volume))
-                        .mark(false)
-                        .view(theme),
+                    let owned = id.to_owned();
+                    let volume = slider(
+                        "Interface sound volume",
+                        u32::from(prefs.volume),
+                        100,
+                        move |volume| {
+                            theme_message(Event::ThemeInterfaceVolume(owned.clone(), volume as u8))
+                        },
+                    )
+                    .step(1)
+                    .shown(format!("{}%", prefs.volume))
+                    .mark(false);
+                    card = card.push(
+                        self.row(Key::ThemeInterfaceVolume)
+                            .end(self.end_slider(volume))
+                            .view(look),
                     );
                 }
             }
-            parts.push(form::group(sounds));
         }
-        if parts.is_empty() {
-            return Space::new().height(0).into();
-        }
-        let mut group = vec![
-            form::rule(theme),
-            column![
-                text(name.to_owned())
-                    .size(16)
-                    .font(SEMIBOLD)
-                    .color(theme.text)
-                    .wrapping(text::Wrapping::None),
-                form::note(
-                    theme,
-                    "Settings of the theme that's applied. They're kept if you switch away and come back.",
-                ),
-            ]
-            .spacing(2)
-            .into(),
-        ];
-        group.extend(parts);
-        column(group).spacing(16).width(Length::Fill).into()
+        card.view(look)
     }
 
-    /// THEME OPTIONS: the applied package's switches, choices and sliders.
-    pub(super) fn theme_options(self, installed: &'a Installed) -> Option<Element<'a, Message>> {
-        let theme = self.cx.look.theme;
-        let mut rows = column![form::heading(theme, "THEME OPTIONS")].spacing(8);
-        let mut any = false;
+    /// The applied package's own options, a row each: a switch, a row of
+    /// choices under the name, or a slider.
+    pub(super) fn theme_option_rows(self, installed: &'a Installed) -> Vec<Element<'a, Message>> {
+        let look = self.cx.look;
+        let theme = look.theme;
+        let mut rows = Vec::new();
         for option in &installed.options {
             if !option.active(&installed.options, &installed.choices) {
                 continue;
             }
-            any = true;
             let value = option.value(&installed.choices);
             let id = installed.id.clone();
             let option_id = option.id.clone();
             let message = move |value| {
                 theme_message(Event::ThemeOption(id.clone(), option_id.clone(), value))
             };
-            let note = (!option.description.is_empty())
-                .then(|| form::note(theme, option.description.clone()));
-            let control: Element<'a, Message> = match &option.kind {
+            let mut row = form::setting(option.label.as_str());
+            if !option.description.is_empty() {
+                row = row.hint(option.description.as_str());
+            }
+            let range = |min: f64, max: f64, step: f64| {
+                let steps = ((max - min) / step).round().max(1.0) as u32;
+                let chosen = value.as_f64().unwrap_or(min).clamp(min, max);
+                let at = ((chosen - min) / step).round().clamp(0.0, f64::from(steps)) as u32;
+                (at, steps)
+            };
+            let row = match &option.kind {
                 options::Kind::Toggle { .. } => {
                     let on = value.as_bool().unwrap_or(false);
-                    switch(
-                        option.label.clone(),
-                        on,
-                        Some(message(serde_json::Value::Bool(!on))),
-                    )
-                    .description(option.description.clone())
-                    .view(self.cx.look)
+                    row.switch(theme, on, Some(message(serde_json::Value::Bool(!on))))
                 }
                 options::Kind::Choice { choices, .. } => {
                     let current = value
@@ -891,37 +860,52 @@ impl<'a> Page<'a> {
                     let values: Vec<String> =
                         choices.iter().map(|choice| choice.value.clone()).collect();
                     let widest = (labels.len() as f32 * 120.0).max(360.0);
-                    let mut parts = column![
-                        text(option.label.clone())
-                            .size(15)
-                            .font(REGULAR)
-                            .color(theme.text),
-                        controls::choices_within(theme, &labels, current, widest, move |index| {
-                            message(serde_json::Value::String(values[index].clone()))
-                        }),
-                    ]
-                    .spacing(6);
-                    if let Some(note) = note {
-                        parts = parts.push(note);
-                    }
-                    parts.into()
+                    row.below(controls::choices_within(
+                        theme,
+                        &labels,
+                        current,
+                        widest,
+                        move |index| message(serde_json::Value::String(values[index].clone())),
+                    ))
                 }
                 options::Kind::Slider { min, max, step, .. } => {
-                    option_slider(theme, option, &value, *min, *max, *step, message, note)
+                    let (min, step) = (*min, *step);
+                    let (at, steps) = range(min, *max, step);
+                    row.end(
+                        self.end_slider(
+                            slider(option.label.clone(), at, steps, move |at| {
+                                message(number(min + f64::from(at) * step))
+                            })
+                            .step(1)
+                            .shown(option.describe(&value))
+                            .mark(false),
+                        ),
+                    )
                 }
                 options::Kind::Hue { .. } => {
-                    option_slider(theme, option, &value, 0.0, 360.0, 5.0, message, note)
+                    let (at, steps) = range(0.0, 360.0, 5.0);
+                    row.end(
+                        self.end_slider(
+                            slider(option.label.clone(), at, steps, move |at| {
+                                message(number(f64::from(at) * 5.0))
+                            })
+                            .step(1)
+                            .shown(option.describe(&value))
+                            .mark(false),
+                        ),
+                    )
                 }
             };
-            rows = rows.push(control);
+            rows.push(row.view(look));
         }
-        any.then(|| rows.into())
+        rows
     }
 
     /// How much of an installed theme runs, and its motion.
-    fn theme_performance(self) -> Element<'a, Message> {
-        let theme = self.cx.look.theme;
-        let performance = self.cx.layout.theme_performance.index() as usize;
+    fn motion_card(self) -> Option<Element<'a, Message>> {
+        let look = self.cx.look;
+        let layout = self.cx.layout;
+        let performance = layout.theme_performance.index() as usize;
         let said = match performance {
             0 => "Everything an installed theme has: every animation, at the rate it asks for.",
             1 => {
@@ -929,53 +913,40 @@ impl<'a> Page<'a> {
             }
             _ => "Colours, fonts, shapes and spacing only: no theme animation, effect or motion.",
         };
-        column![
-            form::rule(theme),
-            form::group([
-                form::heading(theme, "PERFORMANCE"),
-                form::beside(
-                    form::note(theme, said),
-                    self.end_dropdown(
+        let reduced = layout.reduced_motion();
+        self.card(Card::ThemeMotion)
+            .push(
+                self.row(Key::ThemePerformance)
+                    .hint(said)
+                    .end(self.end_dropdown(
                         Drop::Performance,
                         &Performance::ALL.map(Performance::name),
                         performance,
                         |index| theme_message(Event::Performance(index as i32)),
-                    ),
-                ),
-            ]),
-            column![
-                form::heading(theme, "MOTION"),
-                switch(
-                    "Reduce motion",
-                    self.cx.layout.reduced_motion(),
-                    Some(theme_message(Event::ReduceMotion(
-                        !self.cx.layout.reduced_motion(),
-                    ))),
+                    ))
+                    .view(look),
+            )
+            .push(
+                self.switch(
+                    Key::ThemeReduceMotion,
+                    reduced,
+                    Some(theme_message(Event::ReduceMotion(!reduced))),
                 )
-                .description(
-                    "Themes' animations, text effects and hover motion stay still, whatever Performance is set to, and GIFs, emoji and stickers stop playing. Accessibility has it too.",
-                )
-                .view(self.cx.look),
-                switch(
-                    "Transitions between channels",
-                    self.cx.layout.theme_transitions,
+                .view(look),
+            )
+            .push(
+                self.switch(
+                    Key::ThemeTransitions,
+                    layout.theme_transitions,
                     Some(theme_message(Event::ThemeTransitions(
-                        !self.cx.layout.theme_transitions,
+                        !layout.theme_transitions,
                     ))),
                 )
-                .description(
-                    "A theme's fade or dissolve when you change channel or server, at Full. Off, a channel shows at once.",
-                )
-                .view(self.cx.look),
-            ]
-            .spacing(12),
-        ]
-        .spacing(16)
-        .width(Length::Fill)
-        .into()
+                .view(look),
+            )
+            .view(look)
     }
 }
-
 /// A theme on trial, over everything at the top of the window, Settings
 /// open or not, so the theme can be looked at in place: its name, the
 /// seconds left, Revert and Keep.
@@ -1152,35 +1123,6 @@ fn colour_preview<'a>(palette: &yapfast_core::theme::Theme, height: f32) -> Elem
     clippy::too_many_arguments,
     reason = "each part it draws is its own input"
 )]
-fn option_slider<'a>(
-    theme: &crate::theme::Theme,
-    option: &options::ThemeOption,
-    value: &serde_json::Value,
-    min: f64,
-    max: f64,
-    step: f64,
-    message: impl Fn(serde_json::Value) -> Message + 'a,
-    note: Option<Element<'a, Message>>,
-) -> Element<'a, Message> {
-    let steps = ((max - min) / step).round().max(1.0) as u32;
-    let chosen = value.as_f64().unwrap_or(min).clamp(min, max);
-    let at = ((chosen - min) / step).round().clamp(0.0, f64::from(steps)) as u32;
-    let mut control = column![
-        slider(option.label.clone(), at, steps, move |at| {
-            message(number(min + f64::from(at) * step))
-        })
-        .step(1)
-        .shown(option.describe(value))
-        .mark(false)
-        .view(theme)
-    ]
-    .spacing(6);
-    if let Some(note) = note {
-        control = control.push(note);
-    }
-    control.into()
-}
-
 #[cfg(test)]
 mod tests {
     #[test]

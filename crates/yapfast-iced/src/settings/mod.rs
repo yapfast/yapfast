@@ -18,7 +18,7 @@
 
 mod appearance;
 mod catalog;
-pub use catalog::{Card, Key};
+pub use catalog::{Card, Found, Key};
 mod desktop_icons;
 mod font;
 pub mod keybinds;
@@ -273,7 +273,7 @@ pub struct Settings {
     /// to, which its row shows until another page does, and the folded
     /// cards that are open.
     pub more: Option<Key>,
-    pub found: Option<Key>,
+    pub found: Option<Found>,
     pub folds: Vec<Card>,
     theme_filter: appearance::ThemeFilter,
     /// The version was copied a moment ago, which the stamp and About say.
@@ -358,10 +358,14 @@ pub enum Event {
     Fold(Card),
     /// A card's Reset: its settings go back to their defaults.
     Reset(Card),
-    /// A search's result: its page opens at the setting, which shows
-    /// found; then how far down the page its row is, to scroll there.
-    Jump(Key),
+    /// A search's result: its page opens at the setting or shortcut,
+    /// which shows found; then how far down the page its row is, to
+    /// scroll there.
+    Jump(Found),
     Reveal(f32),
+    /// A search's result that isn't a row: its page opens, on its tab
+    /// (its place in [`catalog::PLACES`]).
+    Place(usize),
     CopyVersion,
     CopiedDone,
     LogTick,
@@ -483,20 +487,28 @@ impl Settings {
         )
     }
 
-    /// Opens the page `key` is on at its row, which shows found: its
-    /// folded card opens, and the page scrolls to it once it's laid out.
-    fn jump(&mut self, key: Key, cx: &mut Cx<'_>) -> Task<Message> {
+    /// Opens the page `found` is on at its row, which shows found: a
+    /// setting's folded card opens, Themes goes to Installed, where its
+    /// settings are, and the page scrolls to the row once it's laid out.
+    fn jump(&mut self, found: Found, cx: &mut Cx<'_>) -> Task<Message> {
         self.query.clear();
-        let card = key.card();
-        if card.folds() && !self.folds.contains(&card) {
-            self.folds.push(card);
+        if let Found::Setting(key) = found {
+            let card = key.card();
+            if card.folds() && !self.folds.contains(&card) {
+                self.folds.push(card);
+            }
         }
-        let shown = self.show(key.section(), cx);
+        let section = found.section();
+        let mut shown = self.show(section, cx);
         // Profiles with changes isn't left.
-        if self.section != Some(key.section()) {
+        if self.section != Some(section) {
             return shown;
         }
-        self.found = Some(key);
+        if section == Section::Themes {
+            let installed = appearance::Event::Tab(theme_marketplace::Tab::Installed);
+            shown = shown.chain(self.update(Event::Theme(installed), cx));
+        }
+        self.found = Some(found);
         shown.chain(
             iced::advanced::widget::operate(Find {
                 content: None,
@@ -504,6 +516,20 @@ impl Settings {
             })
             .map(|offset| crate::app::settings(Event::Reveal(offset))),
         )
+    }
+
+    /// Opens the page a [`catalog::Place`] is on, on its tab.
+    fn place(&mut self, place: usize, cx: &mut Cx<'_>) -> Task<Message> {
+        let Some(place) = catalog::PLACES.get(place) else {
+            return Task::none();
+        };
+        let shown = self.show(place.section, cx);
+        match place.tab {
+            Some(tab) if self.section == Some(place.section) => {
+                shown.chain(self.update(Event::Theme(appearance::Event::Tab(tab)), cx))
+            }
+            _ => shown,
+        }
     }
 
     pub fn update(&mut self, event: Event, cx: &mut Cx<'_>) -> Task<Message> {
@@ -536,7 +562,8 @@ impl Settings {
                     .collect();
                 return Task::batch(tasks);
             }
-            Event::Jump(key) => return self.jump(key, cx),
+            Event::Jump(found) => return self.jump(found, cx),
+            Event::Place(place) => return self.place(place, cx),
             Event::Reveal(offset) => {
                 if offset.is_finite() {
                     return iced::widget::operation::scroll_to(
@@ -886,7 +913,7 @@ impl<'a> Page<'a> {
     /// whether a search led to it. The page gives it its control.
     fn row(self, key: Key) -> form::Row<'a, Message> {
         let entry = key.entry();
-        let found = self.s.found == Some(key);
+        let found = self.s.found == Some(Found::Setting(key));
         let row = form::setting(entry.label)
             .hint(entry.hint)
             .more(
@@ -981,7 +1008,13 @@ impl<'a> Page<'a> {
     fn offers(self, key: Key) -> bool {
         let linked = self.linked();
         let platform = self.s.platform;
+        // What the applied theme has for the person to set.
+        let themes = self.cx.themes;
+        let sounds = themes.has_sounds(themes.chosen_id()).unwrap_or_default();
         let has = match key {
+            Key::ThemeContent => themes.content_phrase(themes.chosen_id()).is_some(),
+            Key::ThemeNotificationSounds => sounds.0,
+            Key::ThemeInterfaceSounds | Key::ThemeInterfaceVolume => sounds.1,
             Key::InputSensitivity
             | Key::NoiseSuppression
             | Key::NoiseStrength
@@ -1010,14 +1043,45 @@ impl<'a> Page<'a> {
         has && self.lists(key.section())
     }
 
-    /// What a search found, in place of a page: the settings that match,
-    /// under their pages, each a row that opens its page at it.
+    /// Whether a [`catalog::Place`] is there for this account.
+    fn has_place(self, place: &catalog::Place) -> bool {
+        self.lists(place.section) && (!place.linked || (self.linked() && !self.cx.state.preview))
+    }
+
+    /// Whether a search for `query` finds something on `section`: a
+    /// setting it offers, a place, or one of Keybinds' shortcuts.
+    fn finds(self, section: Section, query: &str) -> bool {
+        catalog::found(query).any(|entry| entry.card.section() == section && self.offers(entry.key))
+            || catalog::places(query)
+                .any(|(_, place)| place.section == section && self.has_place(place))
+            || (section == Section::Keybinds && !keybinds::shortcuts_found(query).is_empty())
+    }
+
+    /// What a search found, in place of a page, under the pages it's on:
+    /// the settings that match, each a row that opens its page at it, the
+    /// places, which open their page, and Keybinds' shortcuts with their
+    /// keys.
     fn search_page(self) -> Element<'a, Message> {
-        let theme = self.cx.look.theme;
+        let look = self.cx.look;
+        let theme = look.theme;
+        let query = self.s.query.as_str();
+        let chevron = || look.glyph(Icon::ChevronRight, 16, theme.muted);
         let mut parts: Vec<Element<'a, Message>> = Vec::new();
         for section in GROUPS.iter().flat_map(|(_, sections)| sections.iter()) {
             let mut card = form::section(section.title());
-            for entry in catalog::found(&self.s.query) {
+            for (index, place) in catalog::places(query) {
+                if place.section != *section || !self.has_place(place) {
+                    continue;
+                }
+                card = card.push(
+                    form::setting(place.label)
+                        .hint(place.hint)
+                        .end(chevron())
+                        .press(crate::app::settings(Event::Place(index)))
+                        .view(look),
+                );
+            }
+            for entry in catalog::found(query) {
                 if entry.card.section() != *section || !self.offers(entry.key) {
                     continue;
                 }
@@ -1025,12 +1089,27 @@ impl<'a> Page<'a> {
                     form::setting(entry.label)
                         .hint(entry.hint)
                         .badge(Some(entry.card.title()))
-                        .end(self.cx.look.glyph(Icon::ChevronRight, 16, theme.muted))
-                        .press(crate::app::settings(Event::Jump(entry.key)))
-                        .view(self.cx.look),
+                        .end(chevron())
+                        .press(crate::app::settings(Event::Jump(Found::Setting(entry.key))))
+                        .view(look),
                 );
             }
-            parts.extend(card.view(self.cx.look));
+            if *section == Section::Keybinds {
+                for shortcut in keybinds::shortcuts_found(query) {
+                    card = card.push(
+                        form::setting(shortcut.label)
+                            .badge(shortcut.group)
+                            .end(
+                                row![keybinds::chords(theme, shortcut.keys), chevron()]
+                                    .spacing(12)
+                                    .align_y(Alignment::Center),
+                            )
+                            .press(crate::app::settings(Event::Jump(shortcut.found)))
+                            .view(look),
+                    );
+                }
+            }
+            parts.extend(card.view(look));
         }
         if parts.is_empty() {
             parts.push(form::note(
@@ -1332,14 +1411,10 @@ impl<'a> Page<'a> {
                 if !self.lists(section) {
                     continue;
                 }
-                // A search keeps the sections it names and those with a
-                // setting it found.
+                // A search keeps the sections it names and those with
+                // something it found.
                 let named = section.title().to_lowercase().contains(&query);
-                if !query.is_empty()
-                    && !named
-                    && !catalog::found(&query)
-                        .any(|entry| entry.card.section() == section && self.offers(entry.key))
-                {
+                if !query.is_empty() && !named && !self.finds(section, &query) {
                     continue;
                 }
                 let selected = query.is_empty() && settings.section() == section;

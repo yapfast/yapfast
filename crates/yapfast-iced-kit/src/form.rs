@@ -929,19 +929,21 @@ impl<'a, M: Clone + 'a> From<ColourRow<'a, M>> for Element<'a, M> {
     }
 }
 
-/// A card on the sidebar's ground, as My account's and About's: 16 px in,
-/// round corners.
+/// A card of something that isn't rows, as About's build and a connected
+/// account are: 16 px in, on a [`Section`]'s ground, inside its hairline.
 pub fn card<'a, M: Clone + 'a>(theme: &Theme, body: impl Into<Element<'a, M>>) -> Element<'a, M> {
-    // The sidebar's paint, a theme's gradient included, as Slint's
-    // `Theme.sidebar-fill`.
-    let ground = theme.surface_paint("sidebar");
-    let radius = theme.radius(8.0);
+    let (ground, line) = (theme.raised, theme.line);
+    let radius = theme.radius(12.0);
     container(body)
         .padding(16)
         .width(Length::Fill)
         .style(move |_| container::Style {
-            background: Some(ground),
-            border: iced::Border::default().rounded(radius),
+            background: Some(ground.into()),
+            border: Border {
+                color: line,
+                width: 1.0,
+                radius: radius.into(),
+            },
             ..Default::default()
         })
         .into()

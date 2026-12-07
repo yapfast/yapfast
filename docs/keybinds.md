@@ -50,10 +50,10 @@ drag and drop, and speech shortcuts are not provided by these bindings.
 
 ## In settings
 
-Settings → Keybinds lists them under Custom Keybinds, as Discord's page
+Settings → Keybinds lists them in its Custom keybinds card, as Discord's page
 does. Each row has an action dropdown, its keys with an inline Record
 button (Stop while recording), delete and an enable switch, and Discord's
-words for what the action does under them. Add a Keybind, beside the
+words for what the action does under them. Add a Keybind, at the card's
 title, adds an enabled row doing nothing (Unassigned) with no keys, as
 Discord's does. Disabling a row preserves its action and keys,
 but stops watching it; `enabled` is kept with the binding in `layout.json`,

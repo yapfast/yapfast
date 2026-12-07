@@ -866,14 +866,15 @@ impl<'a> Page<'a> {
             self.switch(key, on, Some(theme_message(Event::Profile(which, !on))))
                 .view(self.cx.look)
         };
+        // The applied package's own options, as Themes has them too.
         let theme_options = self
             .cx
             .themes
             .installed
             .iter()
             .find(|installed| self.cx.themes.chosen_id() == installed.id)
-            .and_then(|installed| self.theme_options(installed))
-            .unwrap_or_else(|| Space::new().height(0).into());
+            .map(|installed| self.theme_option_rows(installed))
+            .unwrap_or_default();
         let installed_name = self
             .cx
             .themes
@@ -1011,7 +1012,11 @@ impl<'a> Page<'a> {
                 ))
                 .view(look),
         );
-        parts.push(theme_options);
+        parts.extend(
+            form::section("Theme options")
+                .extend(theme_options)
+                .view(look),
+        );
         parts.extend(self.card(Card::Font).extend(self.font_rows()).view(look));
         let glow = prefs.text_glow.unwrap_or(true);
         parts.extend(
@@ -1527,7 +1532,7 @@ impl<'a> Page<'a> {
             )
         };
         let entry = Key::DiscordBar.entry();
-        let found = self.s.found == Some(Key::DiscordBar);
+        let found = self.s.found == Some(super::Found::Setting(Key::DiscordBar));
         let bar = form::setting(label)
             .hint(entry.hint)
             .more(
