@@ -145,10 +145,69 @@ pub fn install(twemoji: &'static [u8]) {
         db.set_monospace_family(mono);
     }
     db.set_sans_serif_family(FAMILY);
+    #[cfg(windows)]
+    preload_arabic(&mut db);
     let fallback = Fallback(&[FAMILY, TWEMOJI]);
     let mut system = font_system().write().expect("font system");
     *system.raw() =
         cosmic_text::FontSystem::new_with_locale_and_db_and_fallback("en-US".into(), db, fallback);
+}
+
+#[cfg(windows)]
+fn preload_arabic(db: &mut cosmic_text::fontdb::Database) {
+    use cosmic_text::fontdb::{Language, Stretch, Style};
+    let Some(windir) = std::env::var_os("WINDIR") else {
+        return;
+    };
+    let fonts_dir = std::path::Path::new(&windir).join("Fonts");
+    let alias_ar = *alias("ar");
+    // Preload regular, semibold, and bold Windows Arabic faces so Arabic text
+    // and bold headings shape crisply from the first frame while keeping the
+    // UI locale in en-US.
+    for file in [
+        "segoeui.ttf",
+        "seguisb.ttf",
+        "segoeuib.ttf",
+        "tahoma.ttf",
+        "tahomabd.ttf",
+        "arial.ttf",
+        "arialbd.ttf",
+    ] {
+        let path = fonts_dir.join(file);
+        if !path.exists() {
+            continue;
+        }
+        if let Err(error) = db.load_font_file(&path) {
+            tracing::warn!(%error, file, "could not preload Arabic font");
+            continue;
+        }
+        let ids: Vec<_> = db
+            .faces()
+            .filter(|face| file_of(&face.source) == Some(path.as_path()))
+            .map(|face| face.id)
+            .collect();
+        for id in ids {
+            let Some(mut face) = db.face(id).cloned() else {
+                continue;
+            };
+            face.families = vec![(alias_ar.to_owned(), Language::English_UnitedStates)];
+            for style in [Style::Normal, Style::Italic] {
+                let exists = db.faces().any(|known| {
+                    file_of(&known.source) == Some(path.as_path())
+                        && known.families == face.families
+                        && known.style == style
+                        && known.stretch == Stretch::Normal
+                });
+                if !exists {
+                    db.push_face_info(cosmic_text::fontdb::FaceInfo {
+                        style,
+                        stretch: Stretch::Normal,
+                        ..face.clone()
+                    });
+                }
+            }
+        }
+    }
 }
 
 /// The system's monospace face, as fontconfig ranks them.
@@ -485,6 +544,7 @@ fn language_font(language: &str) -> Option<(String, u32)> {
         "hi" | "bn" | "pa" | "gu" | "ta" | "te" | "kn" | "ml" | "si" => {
             &["Nirmala.ttc", "Nirmala.ttf"]
         }
+        "ar" => &["segoeui.ttf", "tahoma.ttf", "arial.ttf"],
         _ => &["segoeui.ttf"],
     };
     let fonts = std::path::Path::new(&std::env::var("WINDIR").ok()?).join("Fonts");

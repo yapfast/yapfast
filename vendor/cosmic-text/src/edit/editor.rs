@@ -32,6 +32,18 @@ pub struct Editor<'buffer> {
 
 fn cursor_glyph_opt(cursor: &Cursor, run: &LayoutRun) -> Option<(usize, f32)> {
     if cursor.line == run.line_i {
+        // Yapfast port (BiDi): respect cursor affinity and search glyph ends
+        // across all glyphs so mixed-BiDi line boundaries resolve accurately.
+        if run.glyphs.is_empty() {
+            return Some((0, 0.0));
+        }
+        if cursor.affinity.before() {
+            for (glyph_i, glyph) in run.glyphs.iter().enumerate() {
+                if cursor.index == glyph.end {
+                    return Some((glyph_i, glyph.w));
+                }
+            }
+        }
         for (glyph_i, glyph) in run.glyphs.iter().enumerate() {
             if cursor.index == glyph.start {
                 return Some((glyph_i, 0.0));
@@ -48,18 +60,17 @@ fn cursor_glyph_opt(cursor: &Cursor, run: &LayoutRun) -> Option<(usize, f32)> {
                     total += 1;
                 }
 
-                let offset = glyph.w * (before as f32) / (total as f32);
+                let offset = if total > 0 {
+                    glyph.w * (before as f32) / (total as f32)
+                } else {
+                    0.0
+                };
                 return Some((glyph_i, offset));
             }
         }
-        match run.glyphs.last() {
-            Some(glyph) => {
-                if cursor.index == glyph.end {
-                    return Some((run.glyphs.len(), 0.0));
-                }
-            }
-            None => {
-                return Some((0, 0.0));
+        for (glyph_i, glyph) in run.glyphs.iter().enumerate() {
+            if cursor.index == glyph.end {
+                return Some((glyph_i, glyph.w));
             }
         }
     }
