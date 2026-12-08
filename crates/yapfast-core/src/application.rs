@@ -7,9 +7,9 @@ use std::{
 
 use crate::{
     chat::{
-        self, ChatMember, ChatMessage, ChatRoom, ChatServer, Command, Contact, DiscordCommand,
-        Event, ForwardFailure, MentionGroup, Picture, Profile, ProfileRole, Reaction, Reacts,
-        Reply, Role,
+        self, AccountPresence, ChatMember, ChatMessage, ChatRoom, ChatServer, Command, Contact,
+        DiscordCommand, Event, ForwardFailure, MemberRows, MentionGroup, Picture, Profile,
+        ProfileRole, Reaction, Reacts, Reply, Role,
     },
     discord,
     mention::{self, Candidate, Target},
@@ -27,6 +27,7 @@ mod calls;
 mod channel_settings;
 mod commands;
 mod compose;
+mod connected_apps;
 mod cosmetics;
 mod discord_account;
 mod ephemeral;
@@ -68,12 +69,13 @@ pub use channel_settings::{
     OverwriteState, Overwrites, channel_groups, channel_permission,
 };
 pub use commands::{AppCommands, CommandTarget, SlashCommand};
+pub use connected_apps::{ConnectedAppsPage, account_key};
 pub use cosmetics::Cosmetics;
 pub use forum::{ForumInfo, ForumPost, ForumPosts, ForumView};
 pub use gifs::{AskedPicture, GifPicker, GifPicture, GifView};
 pub use gift::GiftDialog;
 pub use interactions::{InteractionModal, Interactions, ModalField, SelectChoice, SelectMenu};
-pub use join::JoinDialog;
+pub use join::{CreateServerDialog, InlineInvite, JoinDialog, SERVER_NAME_LIMIT};
 pub use link_prompts::{EventPrompt, GiftPrompt, OAuthPrompt, permission_names};
 pub use members::{BAN_HISTORY, RoleChoice, TIMEOUT_TIMES};
 #[cfg(all(feature = "discord", any(test, feature = "test-fixtures")))]
@@ -395,6 +397,39 @@ pub struct AddPeople {
     pub error: Option<String>,
 }
 
+/// Discord's Edit Group dialog for a group DM's name and icon.
+#[derive(Clone, Debug, Default)]
+pub struct GroupEdit {
+    pub room: String,
+    /// The name field: the group's own name to start with, or empty for a
+    /// group without one.
+    pub name: String,
+    pub initial_name: String,
+    /// What the empty field suggests: the members' names such a group goes
+    /// by.
+    pub placeholder: String,
+    /// Pending icon change: `None` keeps current, `Some(None)` removes it,
+    /// `Some(Some(picture))` previews and uploads the chosen image.
+    pub icon: Option<Option<chat::PickedPicture>>,
+    pub reading_icon: bool,
+    pub has_icon: bool,
+    pub saving: bool,
+    pub error: Option<String>,
+    /// Closing with changes unsaved asks first, as Discord's "Discard
+    /// unsaved changes?" does.
+    pub discarding: bool,
+}
+
+impl GroupEdit {
+    /// Whether Save would change anything: the name, trimmed, or the icon.
+    pub fn changed(&self) -> bool {
+        self.name.trim() != self.initial_name.trim() || self.icon.is_some()
+    }
+}
+
+/// Maximum length of a Discord group DM name, in characters.
+pub const GROUP_NAME_LIMIT: usize = 100;
+
 /// The most people in a Discord group DM, this account included.
 pub const GROUP_LIMIT: usize = 10;
 
@@ -541,6 +576,25 @@ pub enum DmScreen {
     Friends,
     /// Friend requests, message requests and spam.
     Requests,
+    /// Discord Server Discovery.
+    Discover,
+}
+
+/// State of the Server Discovery screen while it is open.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DiscoverState {
+    /// 0 = All, 1 = Gaming, 2 = Music, 3 = Entertainment, 5 = Science & Tech, 6 = Education.
+    pub category: u32,
+    /// What the search field holds, as typed.
+    pub query: String,
+    /// The query the results are for, set when a search is submitted;
+    /// categories and Load more keep to it, as Discord's client keeps to
+    /// its fetched query.
+    pub searched: String,
+    pub loading: bool,
+    pub guilds: Vec<chat::DiscoverableServer>,
+    pub total: u64,
+    pub error: Option<String>,
 }
 
 /// Somewhere the main area shows, which the title bar's back and forward
@@ -615,12 +669,13 @@ pub struct AppState {
     pub discord_user: Option<String>,
     /// Its status as its settings keep it: `online`, `idle`, `dnd` or
     /// `invisible`.
-    pub discord_presence: Option<String>,
+    pub discord_presence: Option<AccountPresence>,
     /// Its friends, by user id, and friend requests waiting for an answer.
     pub discord_friends: Arc<[String]>,
-    /// Those it blocked, by name, and those it ignores, by user id.
+    /// Those it blocked, by name, and those it ignores, by user id and by name.
     pub discord_blocked: Vec<chat::Blocked>,
     pub discord_ignored: Arc<[String]>,
+    pub discord_ignored_list: Vec<chat::Blocked>,
     /// Who is who, as the Discord service knows them.
     #[cfg(feature = "discord")]
     pub discord_names: Option<yapfast_discord::service::SharedNames>,
@@ -632,6 +687,7 @@ pub struct AppState {
     pub invite: Option<InviteDialog>,
     /// Join a Server, while it's open.
     pub join: Option<JoinDialog>,
+    pub create_server: Option<CreateServerDialog>,
     /// The application a clicked authorization link opened, while its
     /// dialog is open.
     pub oauth: Option<OAuthDialog>,
@@ -704,11 +760,16 @@ pub struct AppState {
     pub add_friend: Option<AddFriend>,
     /// A screen of the DM list open in place of a conversation.
     pub dm_screen: Option<DmScreen>,
+    /// Loaded servers for Discord Server Discovery while open.
+    pub discover: Option<DiscoverState>,
     /// Browse Channels, open in place of a server's conversation.
     pub browse: Option<BrowseChannels>,
     /// Server onboarding / membership verification flow, open in place of a
     /// server's conversation.
     pub onboarding: Option<OnboardingScreen>,
+    /// Settings' Connected Apps: the accounts linked to the Discord account
+    /// and the apps it authorized.
+    pub connected_apps: ConnectedAppsPage,
     /// Whether a one-to-one DM shows its other person's profile beside it.
     pub profile_panel: bool,
     /// That profile, for the open DM. Shared, so a client can tell a
@@ -761,6 +822,10 @@ pub struct AppState {
     /// The account's Discord username, shown in place of its status while
     /// the pointer is on the account card.
     pub account_username: Option<String>,
+    /// Whether a Discord username change request is in flight.
+    pub username_saving: bool,
+    /// Error from the last Discord username change attempt, if any.
+    pub username_error: Option<String>,
     pub account_avatar: Option<String>,
     /// The decoration around the account's avatar and its nameplate, which
     /// the account card at the bottom of the sidebar shows; Discord's.
@@ -850,6 +915,10 @@ pub struct AppState {
     /// Shared, so a channel's kept view holds the same list, and a list that
     /// came anew is one the UI can tell from the one it showed.
     pub members: Option<Result<Arc<Vec<ChatMember>>, &'static str>>,
+    /// Where `members` fall in a Discord server channel's list, sized to
+    /// its full count, as Discord's client shows it; `None` for a list
+    /// shown as it is.
+    pub member_rows: Option<Arc<MemberRows>>,
     /// A page of earlier history is on its way.
     pub loading_history: bool,
     /// The selected room's first message is loaded, so there's no earlier
@@ -944,6 +1013,9 @@ pub struct AppState {
     /// The sticker picker, and Discord's default packs once they came.
     pub stickers: StickerPicker,
     pub add_people: Option<AddPeople>,
+    pub group_edit: Option<GroupEdit>,
+    /// Resolved inline invite cards for invite links seen in messages (bounded).
+    pub inline_invites: HashMap<String, InlineInvite>,
     /// The selected Discord channel's topic, once the backend has said it.
     pub topic: Option<Arc<chat::Topic>>,
     /// The image viewer, open over the selected room.
@@ -991,7 +1063,7 @@ impl AppState {
     /// The Discord account's status is Do Not Disturb, `dnd`, which silences
     /// its notifications and ringing.
     pub fn do_not_disturb(&self) -> bool {
-        self.discord_presence.as_deref() == Some("dnd")
+        self.discord_presence == Some(AccountPresence::DoNotDisturb)
     }
 
     pub fn selected_room(&self) -> Option<&ChatRoom> {
@@ -1166,6 +1238,7 @@ impl AppState {
             || self.person_dialog.is_some()
             || self.invite.is_some()
             || self.join.is_some()
+            || self.create_server.is_some()
             || self.oauth.is_some()
             || self.scheduled_event.is_some()
             || self.gift.is_some()
@@ -1180,6 +1253,7 @@ impl AppState {
             || self.confirm_end_poll.is_some()
             || self.reactions.is_some()
             || self.add_people.is_some()
+            || self.group_edit.is_some()
             || self.switch_voice.is_some()
             || self.viewer.is_some()
     }
@@ -1334,6 +1408,32 @@ impl AppState {
                     }
                 }
             }
+        })
+    }
+
+    /// The voice channels of the server `navigation` opens that its list
+    /// leaves out, with Show All Channels off, for this account doesn't
+    /// follow them, in the list's order: Discord's client lists those it
+    /// may see in a section of their own after the categories.
+    pub fn unfollowed_voice<'a>(
+        &'a self,
+        navigation: &Navigation,
+    ) -> impl Iterator<Item = &'a ChatRoom> + use<'a> {
+        let channels: HashSet<&str> = match navigation {
+            Navigation::Server(id) => self
+                .servers
+                .iter()
+                .find(|server| &server.id == id)
+                .map(|server| server.channels.iter().map(String::as_str).collect())
+                .unwrap_or_default(),
+            Navigation::DirectMessages | Navigation::Favorites => HashSet::new(),
+        };
+        self.rooms.iter().map(Arc::as_ref).filter(move |room| {
+            room.voice
+                && room.unlisted
+                && !room.locked
+                && room.parent.is_none()
+                && channels.contains(room.id.as_str())
         })
     }
 
@@ -1833,6 +1933,12 @@ pub enum Relation {
 }
 
 pub enum Action {
+    /// The rows of a Discord server channel's member list in view, `first`
+    /// to `last` of [`AppState::member_rows`], which Discord sends.
+    MemberRowsInView {
+        first: usize,
+        last: usize,
+    },
     UseButton {
         item: String,
         custom_id: String,
@@ -1991,6 +2097,8 @@ pub enum Action {
     /// Pin a message of the selected room to its pinned messages, or
     /// unpin it if it's there.
     PinMessage(String),
+    /// Suppress all embeds on a Discord message for everyone in its channel.
+    SuppressEmbeds(String),
     /// Mark a Discord message's channel unread from that message on, as
     /// Mark Unread in its menu, or Alt+Enter on it, does.
     MarkUnread(String),
@@ -2150,6 +2258,14 @@ pub enum Action {
     Befriend(String),
     /// Show a screen of the DM list in place of the conversation.
     OpenDmScreen(DmScreen),
+    /// Open Discord Server Discovery, filter by category or search query, load
+    /// more results, or open/join a discovered server.
+    OpenDiscover,
+    DiscoverCategory(u32),
+    DiscoverQuery(String),
+    DiscoverSearch,
+    DiscoverMore,
+    OpenDiscoveredServer(String),
     /// Show Browse Channels for the Discord server navigated to in place
     /// of its conversation.
     BrowseChannels,
@@ -2159,6 +2275,27 @@ pub enum Action {
         room: String,
         follow: bool,
     },
+    /// List the accounts linked to the Discord account and the apps it
+    /// authorized, as Settings' Connected Apps opens.
+    LoadConnectedApps,
+    /// Show a linked account on the profile, or what it does as the status,
+    /// or not.
+    SetLinkedAccount {
+        kind: String,
+        id: String,
+        on_profile: Option<bool>,
+        show_activity: Option<bool>,
+    },
+    /// Unlink an account.
+    RemoveLinkedAccount {
+        kind: String,
+        id: String,
+    },
+    /// Link an account of the service `kind`, signing in to it in the
+    /// browser.
+    LinkAccount(String),
+    /// Take back an app's authorization, by its id.
+    Deauthorize(String),
     /// Open a server's onboarding prompts and/or membership verification form.
     OpenOnboarding {
         server: String,
@@ -2376,6 +2513,16 @@ pub enum Action {
     ChoosePerson(String),
     AddPeople,
     CloseAddPeople,
+    /// Open Edit Group for a Discord group DM, by room id, change its
+    /// fields, or save. Closing it with changes unsaved asks first, then
+    /// discards them or goes back to editing.
+    OpenGroupEdit(String),
+    GroupEditName(String),
+    GroupEditIcon(Option<std::path::PathBuf>),
+    SaveGroupEdit,
+    CloseGroupEdit,
+    DiscardGroupEdit,
+    KeepEditingGroup,
     /// Mute a Discord DM, or unmute it.
     MuteDm {
         room: String,
@@ -2444,9 +2591,19 @@ pub enum Action {
     /// the invite it shows, or open the server for a member; open the
     /// captcha Discord asked for again; or close it.
     OpenJoinServer,
+    /// Open Create a Server, edit its name/icon, create it, or close it.
+    OpenCreateServer,
+    CreateServerName(String),
+    CreateServerIcon(Option<PathBuf>),
+    CreateServer,
+    CloseCreateServer,
     FindInvite(String),
     EditInvite(String),
     OpenInviteLink(String),
+    /// Resolve a Discord invite code seen in a message for its inline card.
+    ResolveInlineInvite(String),
+    /// Click Join / Joined on an inline invite card in a message.
+    AcceptInlineInvite(String),
     JoinServer,
     OpenJoinCaptcha,
     CloseJoin,
@@ -2512,6 +2669,9 @@ pub enum Action {
     /// its avatar or banner; go back to the fallback's; save what changed;
     /// open Discord's Nitro page, which some fields take; or close it.
     EditProfile,
+    /// The same in Settings' Profiles, on its Main Profile tab: the page
+    /// keeps what's written when a save has nothing to save.
+    EditProfileInSettings,
     EditServerProfile(String),
     WriteProfile {
         field: ProfileText,
@@ -2525,6 +2685,13 @@ pub enum Action {
     /// Undo every change in the profile editor, as its bar's Reset does.
     UndoProfileEdits,
     SaveProfile,
+    /// Change this account's Discord username, confirmed with its current password.
+    ChangeUsername {
+        username: String,
+        password: String,
+    },
+    /// Clear any error shown from a previous username change attempt.
+    ClearUsernameError,
     UnlockNitro,
     CloseProfileEditor,
     /// Open a Discord server's settings, by its server id or one of its
@@ -2663,7 +2830,7 @@ pub enum Action {
     ClearCustomStatus,
     CloseStatusEditor,
     /// Set the Discord status: `online`, `idle`, `dnd` or `invisible`.
-    SetStatus(String),
+    SetStatus(AccountPresence),
     /// Drops a Discord server or folder in the rail.
     FileServer {
         server: String,
@@ -2925,6 +3092,8 @@ pub struct Application {
     /// A server just joined whose onboarding/verification form should open
     /// once Discord lists it.
     pending_onboarding: Option<String>,
+    /// A server just created, to open once Discord lists it.
+    pending_server: Option<String>,
     /// Servers whose onboarding screen the user dismissed this session so it
     /// does not re-open automatically on every click (the banner stays).
     dismissed_onboarding: HashSet<String>,
@@ -3003,6 +3172,7 @@ struct Shown {
     room: String,
     messages: Arc<Vec<Arc<ChatMessage>>>,
     members: Option<Result<Arc<Vec<ChatMember>>, &'static str>>,
+    member_rows: Option<Arc<MemberRows>>,
 }
 
 /// Discord channels whose last view is kept, as many as the Discord side
@@ -3425,6 +3595,10 @@ impl Application {
     }
 
     pub fn dispatch(&mut self, action: Action) -> Vec<Effect> {
+        // Scrolling the member list shows nothing new by itself.
+        if matches!(action, Action::MemberRowsInView { .. }) {
+            return self.dispatch_action(action);
+        }
         // A keystroke in the composer shows no picture that wasn't on screen.
         let composing = matches!(
             action,
@@ -3469,6 +3643,12 @@ impl Application {
             effects.extend(self.open_onboarding(server, true));
         } else if let Navigation::Server(server) = self.state.navigation.clone() {
             effects.extend(self.maybe_open_onboarding(&server));
+        }
+        if let Some(server) = self
+            .pending_server
+            .take_if(|server| self.state.servers.iter().any(|listed| &listed.id == server))
+        {
+            effects.extend(self.navigate(Navigation::Server(server)));
         }
         effects.extend(self.send_pending_message());
         effects.extend(self.show_panel_profile());
@@ -3845,8 +4025,34 @@ impl Application {
             }
             Action::Navigate(navigation) => self.navigate(navigation),
             Action::OpenDmScreen(screen) => self.open_dm_screen(screen),
+            Action::OpenDiscover => self.open_discover(),
+            Action::DiscoverCategory(category) => self.discover_category(category),
+            Action::DiscoverQuery(query) => {
+                if let Some(discover) = &mut self.state.discover {
+                    discover.query = query;
+                }
+                vec![]
+            }
+            Action::DiscoverSearch => {
+                if let Some(discover) = &mut self.state.discover {
+                    discover.searched = discover.query.trim().to_owned();
+                }
+                self.discover_search(false)
+            }
+            Action::DiscoverMore => self.discover_search(true),
+            Action::OpenDiscoveredServer(guild_id) => self.open_discovered_server(guild_id),
             Action::BrowseChannels => self.open_browse(),
             Action::BrowseFollow { room, follow } => self.browse_follow(room, follow),
+            Action::LoadConnectedApps => self.load_connected_apps(),
+            Action::SetLinkedAccount {
+                kind,
+                id,
+                on_profile,
+                show_activity,
+            } => self.set_linked_account(kind, id, on_profile, show_activity),
+            Action::RemoveLinkedAccount { kind, id } => self.remove_linked_account(kind, id),
+            Action::LinkAccount(kind) => self.link_account(kind),
+            Action::Deauthorize(id) => self.deauthorize(id),
             Action::OpenOnboarding {
                 server,
                 edit_prompts,
@@ -3964,6 +4170,7 @@ impl Application {
             Action::EndPoll => self.end_poll(),
             Action::ShowVoters { item, answer } => self.show_voters(item, answer),
             Action::PinMessage(item) => self.pin_message(item),
+            Action::SuppressEmbeds(item) => self.suppress_embeds(item),
             Action::MarkUnread(item) => self.mark_unread(item),
             Action::StartForward(item) => self.start_forward(item),
             Action::ChooseForward(target) => self.choose_forward(target),
@@ -4327,6 +4534,37 @@ impl Application {
                 self.state.add_people = None;
                 vec![]
             }
+            Action::OpenGroupEdit(room) => self.open_group_edit(room),
+            Action::GroupEditName(name) => {
+                if let Some(edit) = &mut self.state.group_edit
+                    && !edit.saving
+                {
+                    edit.name = name.chars().take(GROUP_NAME_LIMIT).collect();
+                    edit.error = None;
+                }
+                vec![]
+            }
+            Action::GroupEditIcon(icon) => self.group_edit_icon(icon),
+            Action::SaveGroupEdit => self.save_group_edit(),
+            Action::CloseGroupEdit => {
+                // A save under way isn't lost, so it closes; changes not
+                // saved ask first.
+                match &mut self.state.group_edit {
+                    Some(edit) if !edit.saving && edit.changed() => edit.discarding = true,
+                    _ => self.state.group_edit = None,
+                }
+                vec![]
+            }
+            Action::DiscardGroupEdit => {
+                self.state.group_edit = None;
+                vec![]
+            }
+            Action::KeepEditingGroup => {
+                if let Some(edit) = &mut self.state.group_edit {
+                    edit.discarding = false;
+                }
+                vec![]
+            }
             Action::MuteDm { room, muting } => self.mute_dm(room, muting),
             Action::ChangeNotifications { place, change } => {
                 self.change_notifications(place, change)
@@ -4350,9 +4588,19 @@ impl Application {
             }
             Action::InviteToServer { user, server } => self.invite_to_server(user, server),
             Action::OpenJoinServer => self.open_join(),
+            Action::OpenCreateServer => self.open_create_server(),
+            Action::CreateServerName(name) => self.create_server_name(name),
+            Action::CreateServerIcon(path) => self.create_server_icon(path),
+            Action::CreateServer => self.create_server(),
+            Action::CloseCreateServer => {
+                self.state.create_server = None;
+                vec![]
+            }
             Action::FindInvite(typed) => self.find_invite(typed),
             Action::EditInvite(typed) => self.edit_invite(&typed),
             Action::OpenInviteLink(code) => self.open_invite_link(code),
+            Action::ResolveInlineInvite(code) => self.resolve_inline_invite(code),
+            Action::AcceptInlineInvite(code) => self.accept_inline_invite(code),
             Action::JoinServer => self.join_server(),
             Action::OpenJoinCaptcha => self.open_join_captcha(),
             Action::CloseJoin => {
@@ -4412,7 +4660,8 @@ impl Application {
                 self.state.server_privacy = None;
                 vec![]
             }
-            Action::EditProfile => self.edit_profile(),
+            Action::EditProfile => self.edit_profile(false),
+            Action::EditProfileInSettings => self.edit_profile(true),
             Action::EditServerProfile(place) => self.edit_server_profile(place),
             Action::WriteProfile { field, text } => {
                 self.write_profile(field, text);
@@ -4428,6 +4677,13 @@ impl Application {
                 vec![]
             }
             Action::SaveProfile => self.save_profile(),
+            Action::ChangeUsername { username, password } => {
+                self.change_username(username, password)
+            }
+            Action::ClearUsernameError => {
+                self.state.username_error = None;
+                vec![]
+            }
             Action::UnlockNitro => self.unlock_nitro(),
             Action::CloseProfileEditor => {
                 self.state.profile_editor_changed();
@@ -4648,7 +4904,7 @@ impl Application {
             Action::SetStatus(status) => {
                 if self.state.preview
                     || self.state.discord_user.is_none()
-                    || self.state.discord_presence.as_ref() == Some(&status)
+                    || self.state.discord_presence == Some(status)
                 {
                     return vec![];
                 }
@@ -4795,6 +5051,20 @@ impl Application {
                 vec![]
             }
             Action::WindowFocused(focused) => self.window_focused(focused),
+            Action::MemberRowsInView { first, last } => self
+                .state
+                .selected
+                .clone()
+                .filter(|_| self.state.member_rows.is_some())
+                .map(|room| {
+                    Effect::Backend(Command::Discord(DiscordCommand::MemberRows {
+                        room,
+                        first,
+                        last,
+                    }))
+                })
+                .into_iter()
+                .collect(),
             Action::ActivityCardsHidden(hidden) => self.set_activity_cards_hidden(hidden),
             Action::SkipCallPrompt(skip) => {
                 self.state.skip_call_prompt = skip;
@@ -5099,13 +5369,12 @@ impl Application {
                     profile_effects.remove(0);
                 }
             }
-            Event::Members { room, members } => {
-                // A list that came stays when a later check finds none came.
-                let listed = members.is_err() && matches!(self.state.members, Some(Ok(_)));
-                if self.state.selected.as_ref() == Some(&room) && !listed {
-                    self.state.members = Some(members.map(Arc::new));
-                }
-            }
+            Event::Members { room, members } => self.show_members(&room, members, None),
+            Event::MemberRows {
+                room,
+                members,
+                rows,
+            } => self.show_members(&room, Ok(members), Some(rows)),
             Event::People {
                 query,
                 discord,
@@ -5194,6 +5463,16 @@ impl Application {
                 }
             }
             Event::GroupChanged(result) => self.group_changed(result),
+            Event::GroupIconRead(result) => self.group_icon_read(result),
+            Event::GroupEdited(result) => self.group_edited(result),
+            Event::DiscoverLoaded {
+                category,
+                query,
+                offset,
+                result,
+            } => self.discover_loaded(category, query, offset, result),
+            Event::ServerCreateIconRead(result) => self.server_create_icon_read(result),
+            Event::ServerCreated(result) => return self.server_created(result),
             Event::VoiceRecordingProgress {
                 room,
                 duration_ms,
@@ -5234,6 +5513,12 @@ impl Application {
                 }
             }
             Event::ServerJoined { code, result } => return self.server_joined(code, result),
+            Event::ConnectedAppsLoaded(result) => self.connected_apps_loaded(result),
+            Event::LinkedAccountChanged { kind, id, result } => {
+                return self.linked_account_changed(kind, id, result);
+            }
+            Event::LinkAccountAt { kind, result } => return self.link_account_at(kind, result),
+            Event::Deauthorized { id, result } => self.deauthorized(id, result),
             Event::OnboardingLoaded { server, result } => self.onboarding_loaded(server, result),
             Event::OnboardingSubmitted { server, result } => {
                 self.onboarding_submitted(server, result);
@@ -5271,6 +5556,7 @@ impl Application {
                 self.profile_picture_read(kind, path, result);
             }
             Event::ProfileSaved { server, result } => return self.profile_saved(server, result),
+            Event::UsernameChanged(result) => self.username_changed(result),
             Event::MfaRequired { id, methods } => return self.mfa_required(id, methods),
             Event::MfaFinished { id, result } => return self.mfa_finished(id, result),
             Event::MfaTexted { id, result } => self.mfa_texted(id, result),
@@ -6020,6 +6306,22 @@ impl Application {
         }
     }
 
+    /// Shows the open room's members as they came, and for a Discord
+    /// server channel, where they fall in its list.
+    fn show_members(
+        &mut self,
+        room: &str,
+        members: Result<Vec<ChatMember>, &'static str>,
+        rows: Option<MemberRows>,
+    ) {
+        // A list that came stays when a later check finds none came.
+        let listed = members.is_err() && matches!(self.state.members, Some(Ok(_)));
+        if self.state.selected.as_deref() == Some(room) && !listed {
+            self.state.members = Some(members.map(Arc::new));
+            self.state.member_rows = rows.map(Arc::new);
+        }
+    }
+
     /// Keeps the Discord channel on screen as it is, to show again at once.
     fn remember_view(&mut self) {
         let Some(room) = self.state.selected.clone() else {
@@ -6041,6 +6343,7 @@ impl Application {
             room,
             messages: Arc::new(shelved(&self.state.messages)),
             members: self.state.members.clone(),
+            member_rows: self.state.member_rows.clone(),
         });
         if self.shown.len() > SHOWN {
             self.shown.remove(0);

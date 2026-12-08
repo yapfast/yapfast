@@ -56,6 +56,115 @@ fn escape(app: &mut App) {
 }
 
 #[test]
+fn the_styles_panel_slides_unless_the_desktop_requests_reduced_motion() {
+    use std::time::{Duration, Instant};
+
+    let mut app = open();
+    app.layout.sync_reduced_motion = true;
+    app.layout.system_reduced_motion = false;
+    let subscription = crate::profile::editor::styles_subscription;
+    assert!(shows(&app, "Nameplate"));
+    let _ = app.update(edit(EditorEvent::Side(false)));
+    assert!(subscription(&app).is_some());
+    assert!(shows(&app, "Nameplate"));
+    let _ = app.update(edit(EditorEvent::StylesFrame(
+        Instant::now() + Duration::from_secs(1),
+    )));
+    assert!(subscription(&app).is_none());
+    assert!(!shows(&app, "Nameplate"));
+
+    let _ = app.update(edit(EditorEvent::Side(true)));
+    assert!(subscription(&app).is_some());
+    assert!(!shows(&app, "Nameplate"));
+    let _ = app.update(edit(EditorEvent::StylesFrame(
+        Instant::now() + Duration::from_secs(1),
+    )));
+    assert!(subscription(&app).is_none());
+    assert!(shows(&app, "Nameplate"));
+
+    app.layout.system_reduced_motion = true;
+    let _ = app.update(edit(EditorEvent::Side(false)));
+    assert!(subscription(&app).is_none());
+    assert!(!shows(&app, "Nameplate"));
+    let _ = app.update(edit(EditorEvent::Side(true)));
+    assert!(subscription(&app).is_none());
+    assert!(shows(&app, "Nameplate"));
+}
+
+#[test]
+fn the_main_profile_editor_shows_connected_accounts() {
+    let mut app = open();
+    assert!(shows(&app, "+  Add Connection"));
+    change(&mut app, |state| {
+        let editor = state.profile_editor.as_mut().expect("open");
+        let profile = editor.profile.as_mut().expect("loaded");
+        profile
+            .fallback
+            .connections
+            .push(yapfast_core::chat::ProfileConnection {
+                kind: "github".into(),
+                name: "alice-codes".into(),
+                verified: true,
+                url: Some("https://github.com/alice-codes".into()),
+                since: None,
+            });
+    });
+    assert!(shows(&app, "alice-codes"));
+    assert!(shows(&app, "+  Add Connection"));
+}
+
+#[test]
+fn the_editor_expands_each_board_widget_separately() {
+    use yapfast_core::chat::{ProfileGame, ProfileWidget};
+
+    let mut app = open();
+    app.shell.frame.width = 1600.0;
+    crate::window_bar::fit_window(&mut app);
+    change(&mut app, |state| {
+        let editor = state.profile_editor.as_mut().expect("open");
+        editor.profile.as_mut().expect("loaded").fallback.widgets = ["Favorites", "Want to Play"]
+            .into_iter()
+            .map(|title| ProfileWidget {
+                title: title.into(),
+                lists_games: true,
+                games: (1..=9)
+                    .map(|index| ProfileGame {
+                        name: format!("{title} {index}"),
+                        icon: (index == 9 && title == "Favorites")
+                            .then(|| "https://cdn.discordapp.com/board/ninth.png".into()),
+                        ..Default::default()
+                    })
+                    .collect(),
+                ..Default::default()
+            })
+            .collect();
+    });
+    let _ = app.update(edit(EditorEvent::Tab(crate::profile::look::Tab::Board)));
+    assert!(super::present(&app, "Favorites 8"));
+    assert!(super::present(&app, "Add up to 20 games"));
+    assert!(super::present(&app, "Show more"));
+    assert!(!super::present(&app, "Favorites 9"));
+    let cover = "https://cdn.discordapp.com/board/ninth.png";
+    assert!(
+        !crate::profile::profile_pictures(app.ctx())
+            .iter()
+            .any(|url| url == cover)
+    );
+    let _ = app.update(edit(EditorEvent::ToggleBoardWidget(0)));
+    assert!(super::present(&app, "Favorites 9"));
+    assert!(super::present(&app, "Show less"));
+    assert!(!super::present(&app, "Want to Play 9"));
+    assert!(
+        crate::profile::profile_pictures(app.ctx())
+            .iter()
+            .any(|url| url == cover)
+    );
+    let _ = app.update(edit(EditorEvent::ToggleBoardWidget(0)));
+    assert!(!super::present(&app, "Favorites 9"));
+    assert!(!super::present(&app, "Show less"));
+}
+
+#[test]
 fn the_editor_shows_the_profile_and_the_bar_once_something_changed() {
     let mut app = open();
     assert!(shows(&app, "Alice") && shows(&app, "Member Since"));
@@ -335,4 +444,115 @@ fn the_editors_tabs_say_what_the_profile_will_show() {
         state.profile_editor.as_mut().expect("open").error = Some("Discord said no.".into());
     });
     assert!(shows(&app, "Couldn't load the board."));
+}
+
+/// A server's profile, open in Settings' Profiles as Edit server profile
+/// opens it, on what Discord has.
+fn open_server_page() -> App {
+    let (mut app, _folder) = preview();
+    app.shell.frame.height = 1000.0;
+    crate::window_bar::fit_window(&mut app);
+    change(&mut app, |state| {
+        state.discord_user = Some("42".into());
+        state.profile_editor = Some(ProfileEditor {
+            page: true,
+            server: Some("discord:10".into()),
+            server_name: "Test".into(),
+            may_rename: true,
+            profile: Some(OwnProfile {
+                pronouns: "she/her".into(),
+                fallback: Profile {
+                    id: "42".into(),
+                    name: "Alice".into(),
+                    handle: "alice".into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            }),
+            pronouns: "she/her".into(),
+            ..Default::default()
+        });
+    });
+    let _ = app.settle();
+    app
+}
+
+#[test]
+fn edit_server_profile_opens_settings_on_profiles_with_the_servers_form() {
+    let app = open_server_page();
+    let settings = app.win.settings.get().expect("Settings open");
+    assert_eq!(settings.section(), crate::settings::Section::Profiles);
+    assert!(shows(&app, "Per-server Profiles") && shows(&app, "SERVER NICKNAME"));
+    assert!(shows(&app, "PREVIEW"));
+    // The card's editor over the window stays shut.
+    assert!(!shows(&app, "Your profile in Test"));
+    assert!(!shows(&app, BAR), "nothing to save yet");
+}
+
+#[test]
+fn leaving_profiles_with_changes_shakes_the_bar_and_stays() {
+    use crate::settings::{Event as SettingsEvent, Section};
+    let mut app = open_server_page();
+    let _ = app.update(edit(EditorEvent::Write(ProfileText::Name, "Ally".into())));
+    assert!(shows(&app, BAR));
+    // Close, Escape and another section stay on the page; so does the
+    // other tab.
+    let _ = app.update(crate::app::settings(SettingsEvent::Close));
+    escape(&mut app);
+    let _ = app.update(crate::app::settings(SettingsEvent::Open(Section::Account)));
+    interact(&mut app, |ui| {
+        ui.click("Main Profile").expect("the tab");
+    });
+    let settings = app.win.settings.get().expect("Settings stay open");
+    assert_eq!(settings.section(), Section::Profiles);
+    let core = app.client.state().profile_editor.clone().expect("open");
+    assert!(!core.main() && core.name == "Ally", "what's written stays");
+    // Reset, and then Settings close with the editor.
+    interact(&mut app, |ui| {
+        ui.click("Reset").expect("Reset");
+    });
+    let _ = app.update(crate::app::settings(SettingsEvent::Close));
+    assert!(app.win.settings.get().is_none());
+    assert!(app.client.state().profile_editor.is_none());
+}
+
+#[test]
+fn the_tabs_move_between_the_main_profile_and_the_servers_to_choose_from() {
+    let mut app = open_server_page();
+    interact(&mut app, |ui| {
+        ui.click("Main Profile").expect("the tab");
+    });
+    let core = app.client.state().profile_editor.clone().expect("open");
+    assert!(core.page && core.main(), "the main profile's, in the page");
+    assert!(shows(&app, "DISPLAY NAME") || shows(&app, "Loading your profile..."));
+    interact(&mut app, |ui| {
+        ui.click("Per-server Profiles").expect("the tab");
+    });
+    assert!(
+        app.client.state().profile_editor.is_none(),
+        "no server is chosen yet"
+    );
+    assert!(shows(&app, "Choose a server"));
+    assert!(!shows(&app, "PREVIEW"));
+}
+
+#[test]
+fn escape_on_profiles_closes_a_theme_colours_pad_before_settings() {
+    use crate::profile::editor::Pop;
+    let mut app = open_server_page();
+    // The main profile's, with Nitro, which its theme takes.
+    change(&mut app, |state| {
+        let core = state.profile_editor.as_mut().expect("open");
+        core.server = None;
+        core.server_name.clear();
+        core.premium = 2;
+    });
+    let _ = app.settle();
+    let _ = app.update(edit(EditorEvent::Pop(Some(Pop::Top))));
+    assert!(shows(&app, "#rrggbb"), "the pad is open");
+    escape(&mut app);
+    assert!(!shows(&app, "#rrggbb"), "Escape closes the pad");
+    assert!(app.win.settings.get().is_some(), "and leaves Settings open");
+    escape(&mut app);
+    assert!(app.win.settings.get().is_none(), "then closes Settings");
 }

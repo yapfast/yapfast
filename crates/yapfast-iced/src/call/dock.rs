@@ -108,7 +108,7 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
         );
     }
     // The status, as the signal, opens the connection's details.
-    let mut words = column![crate::call::details::link_touch(ctx, head, false)];
+    let mut words = column![crate::call::details::link_touch(ctx, head)];
     if active {
         words = words.push(detail_line(ctx));
     }
@@ -123,7 +123,6 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
                     ..Padding::ZERO
                 })
                 .align_y(Alignment::Center),
-            false
         ),
         container(words.width(Length::Fill))
             .width(Length::Fill)
@@ -160,7 +159,7 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
                 ctx,
                 Icon::PhoneOff,
                 18,
-                "Leave voice",
+                tr("Leave voice"),
                 crate::theme_art::GelTone::Danger,
                 (32.0, 32.0),
                 (voice.phase != Phase::Leaving).then_some(Message::Call(Event::Leave)),
@@ -293,6 +292,21 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
     } else if let Some(warning) = &voice.warning {
         dock = dock.push(indent(
             text(warning.clone()).size(13).color(theme.accent).into(),
+            LEAD,
+        ));
+    }
+    if voice
+        .sharing
+        .as_ref()
+        .is_some_and(|sharing| sharing.gpu_encoding_fallback)
+    {
+        dock = dock.push(indent(
+            text(tr(
+                "GPU encoding is unavailable for this stream. Using H.264 on the CPU.",
+            ))
+            .size(13)
+            .color(theme.accent)
+            .into(),
             LEAD,
         ));
     }

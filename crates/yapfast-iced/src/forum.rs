@@ -293,6 +293,7 @@ pub fn forum_sync(app: &mut App) {
                 app.forum_post.body.reset("");
                 app.forum_post.body_known.clear();
             }
+            crate::composer::close_preview(&mut app.composer, crate::composer::Writing::NewPost);
             app.forum_post.tags_menu = false;
             app.forum_post.guidelines = None;
         }
@@ -908,7 +909,7 @@ fn gallery_card<'a>(
                 }
                 None => {
                     let words: Element<'a, Message> = if *spoiler {
-                        text("SPOILER")
+                        text(tr("SPOILER"))
                             .size(11)
                             .font(BOLD)
                             .color(theme.muted)
@@ -959,7 +960,7 @@ fn gallery_card<'a>(
     if card.new {
         let accent = theme.accent;
         title = title.push(
-            container(text("NEW").size(10).font(BOLD).color(theme.on_accent))
+            container(text(tr("NEW")).size(10).font(BOLD).color(theme.on_accent))
                 .padding([0, 5])
                 .height(16)
                 .align_y(Alignment::Center)

@@ -333,6 +333,26 @@ fn pinning_a_message_takes_leave_and_unpins_a_pinned_one() {
 }
 
 #[test]
+fn suppressing_embeds_asks_the_backend_only_when_allowed() {
+    let mut app = connected();
+    let mut allowed = message("d:10", true);
+    allowed.can_suppress_embeds = true;
+    app.apply(Event::Timeline {
+        room: "dm".into(),
+        messages: timeline(vec![message("d:9", false), allowed]),
+    });
+    assert!(
+        app.dispatch(Action::SuppressEmbeds("d:9".into()))
+            .is_empty()
+    );
+    assert!(matches!(
+        app.dispatch(Action::SuppressEmbeds("d:10".into())).as_slice(),
+        [Effect::Backend(Command::SuppressEmbeds { room, item })]
+            if room == "dm" && item == "d:10"
+    ));
+}
+
+#[test]
 fn only_an_answer_only_this_account_sees_is_dismissed() {
     let mut app = connected();
     let mut ephemeral = message("d:5", false);

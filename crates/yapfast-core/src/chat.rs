@@ -52,6 +52,21 @@ pub enum Activity {}
 #[cfg(not(feature = "discord"))]
 pub type Activities = Arc<[Activity]>;
 
+/// Where a member list's members fall in a list sized to its full count,
+/// as Discord's client lays out a server channel's: a heading over each
+/// group, then a row for each of its members, sent or not. Rows Discord
+/// hasn't sent show as placeholders.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MemberRows {
+    /// The rows in all, headings included.
+    pub total: usize,
+    /// Each group's heading: its row, its text with its size, such as
+    /// `Online — 12`, and the address of its role's picture.
+    pub headings: Vec<(usize, String, Option<Arc<str>>)>,
+    /// The row of each member in the list, in its order.
+    pub members: Vec<usize>,
+}
+
 /// What the member list's Activity panel shows, from Discord's feed.
 #[cfg(feature = "discord")]
 pub use yapfast_discord::activity_feed::{Entry as FeedEntry, Person as FeedPerson};
@@ -155,6 +170,10 @@ pub struct ChatRoom {
     /// When a group DM has no custom icon and more than two members, the two
     /// members whose overlapping avatars form its fallback icon.
     pub group_avatars: Option<[GroupAvatar; 2]>,
+    /// A Discord group DM given a name of its own, which `name` is;
+    /// without one, `name` lists its members, as Edit Group's empty field
+    /// suggests.
+    pub named: bool,
     /// The address of the decoration the other person in a one-to-one DM
     /// wears around their avatar, their nameplate, and how they draw their
     /// name.
@@ -175,10 +194,11 @@ pub struct ChatRoom {
     pub forum: bool,
     /// What a Discord channel's icon shows besides.
     pub mark: ChannelMark,
-    /// A Discord server's text channel its channel list leaves out unless
-    /// it's open or mentions this account, as Discord's client does with
-    /// Show All Channels off for one this account doesn't follow; or a
-    /// thread of one.
+    /// A Discord server's channel its channel list leaves out unless it's
+    /// open or mentions this account, as Discord's client does with Show
+    /// All Channels off for one this account doesn't follow; or a thread of
+    /// one. A voice channel left out lists in a section of its own after
+    /// the categories instead, as `AppState::unfollowed_voice` gives them.
     pub unlisted: bool,
     /// The server tag the other person in a one-to-one DM wears by their
     /// name, as the DM list shows it.
@@ -1303,6 +1323,46 @@ pub enum Presence {
     Offline,
 }
 
+/// The presence a Discord account can select.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AccountPresence {
+    #[default]
+    Online,
+    Idle,
+    DoNotDisturb,
+    Invisible,
+}
+
+impl AccountPresence {
+    pub fn from_wire(status: &str) -> Option<Self> {
+        match status {
+            "online" => Some(Self::Online),
+            "idle" => Some(Self::Idle),
+            "dnd" => Some(Self::DoNotDisturb),
+            "invisible" => Some(Self::Invisible),
+            _ => None,
+        }
+    }
+
+    pub fn as_wire(self) -> &'static str {
+        match self {
+            Self::Online => "online",
+            Self::Idle => "idle",
+            Self::DoNotDisturb => "dnd",
+            Self::Invisible => "invisible",
+        }
+    }
+
+    pub fn indicator(self) -> Presence {
+        match self {
+            Self::Online => Presence::Online,
+            Self::Idle => Presence::Idle,
+            Self::DoNotDisturb => Presence::DoNotDisturb,
+            Self::Invisible => Presence::Offline,
+        }
+    }
+}
+
 pub struct RoomIndex {
     pub rooms: Vec<ChatRoom>,
     pub servers: Vec<ChatServer>,
@@ -1314,6 +1374,8 @@ pub enum Delivery {
     #[default]
     Sent,
     Sending,
+    /// Percentage of attachment bytes supplied to the upload requests.
+    Uploading(u8),
     /// A connection problem paused the queue; Yapfast sends it when the connection returns.
     Waiting,
     /// The server refused it; it stays until the user retries or cancels it.
@@ -1916,6 +1978,9 @@ pub struct Attachment {
     /// The preview could not be downloaded or decoded; the file can still be saved.
     pub preview_failed: bool,
     pub placement: Placement,
+    /// Came from one of the message's embeds (such as a linked image or GIF),
+    /// rather than an uploaded file, so suppressing embeds removes it.
+    pub from_embed: bool,
     /// Marked as a spoiler: its picture is covered until clicked.
     pub spoiler: bool,
     /// A video that plays in place of its picture, which is its poster:
@@ -2266,6 +2331,9 @@ pub struct ChatMessage {
     pub pinned: bool,
     /// This account may pin it, or unpin it: [`Command::Pin`].
     pub can_pin: bool,
+    /// This account may suppress every embed on this Discord message for
+    /// everyone in the channel: [`Command::SuppressEmbeds`].
+    pub can_suppress_embeds: bool,
     /// The Discord thread it started, or that it tells of.
     pub thread: Option<ThreadLink>,
     /// The Discord poll it asks.
@@ -2296,6 +2364,25 @@ pub enum NoticeKind {
     ThreadStarted,
     Call,
     PollResult,
+    /// Its author added `target` (`(user id, name)`) to a group DM (`group`) or thread.
+    RecipientAdd {
+        target: Option<(String, String)>,
+        group: bool,
+    },
+    /// Its author left or removed `target` from a group DM (`group`) or thread.
+    RecipientRemove {
+        target: Option<(String, String)>,
+        group: bool,
+    },
+    /// Its author renamed a group DM (`group`, empty when cleared), a
+    /// thread, or a forum post (`post`).
+    ChannelNameChange {
+        name: String,
+        group: bool,
+        post: bool,
+    },
+    /// Its author changed a group DM's icon.
+    ChannelIconChange,
 }
 
 /// A Discord poll as a message shows it.
@@ -2535,6 +2622,11 @@ pub enum Command {
         room: String,
         item: String,
         pinned: bool,
+    },
+    /// Suppresses all embeds on a Discord message for everyone in `room`.
+    SuppressEmbeds {
+        room: String,
+        item: String,
     },
     Retry {
         room: String,
@@ -2781,6 +2873,28 @@ impl FavoriteGif {
     }
 }
 
+/// A public server shown on Discord's Server Discovery screen.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DiscoverableServer {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub icon: Option<String>,
+    pub splash: Option<String>,
+    pub members: u64,
+    pub online: u64,
+    pub vanity_url: Option<String>,
+    pub verified: bool,
+    pub partnered: bool,
+}
+
+/// One page of Server Discovery results.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DiscoveryPage {
+    pub guilds: Vec<DiscoverableServer>,
+    pub total: u64,
+}
+
 /// What an invite to a Discord server shows before joining by it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InvitePreview {
@@ -2848,6 +2962,56 @@ pub struct JoinedServer {
     /// Whether the server asks new members to fill in its form, such as
     /// accepting its rules, before they may talk.
     pub form: bool,
+}
+
+/// The services Discord's client offers to link, and their names and
+/// colours; see `yapfast_discord::connected_apps`.
+#[cfg(feature = "discord")]
+pub use yapfast_discord::connected_apps::{
+    ADDABLE as ADDABLE_SERVICES, service_colour, service_name,
+};
+
+/// An account on another service linked to the Discord account, as
+/// Settings' Connected Apps lists it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LinkedAccount {
+    /// The account's id on its service.
+    pub id: String,
+    /// The service, as Discord names it: `spotify`, `steam`.
+    pub kind: String,
+    pub name: String,
+    pub verified: bool,
+    /// Discord stopped trusting the link; it needs linking again.
+    pub revoked: bool,
+    /// Shown on the account's profile.
+    pub on_profile: bool,
+    /// What it does shows as the account's status.
+    pub show_activity: bool,
+    /// Whether its service can show what it does as a status at all.
+    pub has_activity: bool,
+}
+
+/// An application the Discord account authorized.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AuthorizedApp {
+    /// The authorization's id, which deauthorizing names.
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub icon: Option<String>,
+    /// What it may do, in the words of Discord's authorization page.
+    pub permissions: Vec<String>,
+    /// When it was authorized, in Unix milliseconds.
+    pub authorized_ms: u64,
+    pub terms_url: Option<String>,
+    pub privacy_url: Option<String>,
+}
+
+/// What [`DiscordCommand::LoadConnectedApps`] found.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ConnectedApps {
+    pub accounts: Vec<LinkedAccount>,
+    pub apps: Vec<AuthorizedApp>,
 }
 
 /// What Discord returned for a server's onboarding and/or membership
@@ -3089,6 +3253,14 @@ pub struct CommandRun {
 /// Commands only the linked Discord account carries out.
 #[derive(Clone)]
 pub enum DiscordCommand {
+    /// Says which rows of the open channel's member list are in view,
+    /// `first` to `last` of its [`MemberRows`], so Discord sends those and
+    /// the rows near them.
+    MemberRows {
+        room: String,
+        first: usize,
+        last: usize,
+    },
     /// Fetches the Activity panel's feed; [`Event::ActivityFeed`] follows,
     /// and [`Event::ActivityFeedDue`] when it's time to ask again.
     ActivityFeed,
@@ -3337,6 +3509,32 @@ pub enum DiscordCommand {
         body: String,
         files: Vec<OutgoingFile>,
     },
+    /// List the accounts linked to the Discord account and the apps it
+    /// authorized; [`Event::ConnectedAppsLoaded`] follows.
+    LoadConnectedApps,
+    /// Show a linked account on the profile or not, or what it does as the
+    /// status or not; [`Event::LinkedAccountChanged`] follows.
+    SetLinkedAccount {
+        kind: String,
+        id: String,
+        on_profile: Option<bool>,
+        show_activity: Option<bool>,
+    },
+    /// Unlink an account; [`Event::LinkedAccountChanged`] follows.
+    RemoveLinkedAccount {
+        kind: String,
+        id: String,
+    },
+    /// Ask where to sign in to link an account of `kind`;
+    /// [`Event::LinkAccountAt`] follows.
+    LinkAccount {
+        kind: String,
+    },
+    /// Take back an app's authorization, by its id; [`Event::Deauthorized`]
+    /// follows.
+    Deauthorize {
+        id: String,
+    },
     /// Load a Discord server's onboarding prompts and/or membership
     /// verification form; [`Event::OnboardingLoaded`] follows.
     LoadOnboarding {
@@ -3361,11 +3559,35 @@ pub enum DiscordCommand {
         sort: SearchSort,
         offset: u32,
     },
+    /// Fetch public servers for Server Discovery; [`Event::DiscoverLoaded`] follows.
+    DiscoverServers {
+        category: Option<u32>,
+        query: String,
+        offset: u32,
+    },
+    /// Read and shape an icon file chosen for a new server;
+    /// [`Event::ServerCreateIconRead`] follows.
+    ReadServerCreateIcon(std::path::PathBuf),
+    /// Create a new Discord server (`POST /guilds`); [`Event::ServerCreated`] follows.
+    CreateServer {
+        name: String,
+        icon: Option<PickedPicture>,
+    },
     /// Make a Discord group DM with these users, or with `room`, add them to
     /// that group; [`Event::GroupChanged`] follows.
     AddToGroup {
         room: Option<String>,
         users: Vec<String>,
+    },
+    /// Read and shape a chosen group DM icon file off the UI thread;
+    /// [`Event::GroupIconRead`] follows.
+    ReadGroupIcon(std::path::PathBuf),
+    /// Rename a Discord group DM and/or change or remove its icon;
+    /// [`Event::GroupEdited`] follows.
+    EditGroupDm {
+        room: String,
+        name: Option<String>,
+        icon: Option<Option<PickedPicture>>,
     },
     /// Start recording a Discord voice message from `device` (or default mic).
     StartVoiceRecording {
@@ -3619,7 +3841,7 @@ pub enum DiscordCommand {
     SetCustomStatus(Option<CustomStatus>),
     /// Set the Discord status: `online`, `idle`, `dnd` or `invisible`;
     /// [`Event::StatusSet`] follows.
-    SetStatus(String),
+    SetStatus(AccountPresence),
     /// Adds a Discord channel, DM or group DM to the account's Favorites, or
     /// takes it off; [`Event::ChannelFavorited`] follows.
     FavoriteChannel {
@@ -3749,6 +3971,12 @@ pub enum DiscordCommand {
     SaveProfile {
         server: Option<String>,
         change: Box<ProfileChange>,
+    },
+    /// Change this account's Discord username with its current password;
+    /// [`Event::UsernameChanged`] follows.
+    ChangeUsername {
+        username: String,
+        password: String,
     },
     /// Confirm a request Discord held back for two-factor authentication,
     /// by its prompt's id, with a code, password or backup code;
@@ -4660,6 +4888,7 @@ impl Command {
             | Command::RemoveReactor { room, .. }
             | Command::Delete { room, .. }
             | Command::Pin { room, .. }
+            | Command::SuppressEmbeds { room, .. }
             | Command::Retry { room, .. }
             | Command::Cancel { room, .. }
             | Command::SaveAttachment { room, .. }
@@ -5002,9 +5231,24 @@ pub enum Event {
         room: String,
         topic: Option<Arc<Topic>>,
     },
+    /// One page of discoverable servers from [`DiscordCommand::DiscoverServers`].
+    DiscoverLoaded {
+        category: Option<u32>,
+        query: String,
+        offset: u32,
+        result: Result<DiscoveryPage, String>,
+    },
+    /// The icon read by [`DiscordCommand::ReadServerCreateIcon`].
+    ServerCreateIconRead(Result<PickedPicture, String>),
+    /// The server id created by [`DiscordCommand::CreateServer`], or an error.
+    ServerCreated(Result<String, String>),
     /// The group [`DiscordCommand::AddToGroup`] made or added to, by room id,
     /// or why it couldn't.
     GroupChanged(Result<String, String>),
+    /// The chosen group DM icon read by [`DiscordCommand::ReadGroupIcon`].
+    GroupIconRead(Result<PickedPicture, String>),
+    /// Whether [`DiscordCommand::EditGroupDm`] saved the group DM's name/icon.
+    GroupEdited(Result<(), String>),
     /// Live elapsed time and recent amplitude bars while recording a voice message.
     VoiceRecordingProgress {
         room: String,
@@ -5054,6 +5298,8 @@ pub enum Event {
         server: Option<String>,
         result: Result<(), String>,
     },
+    /// Whether Discord accepted the new username, or why not.
+    UsernameChanged(Result<String, String>),
     /// Discord holds a request back until this account confirms with
     /// two-factor authentication, by one of `methods` in Discord's order;
     /// [`DiscordCommand::FinishMfa`] or [`DiscordCommand::CancelMfa`]
@@ -5299,6 +5545,25 @@ pub enum Event {
         code: String,
         result: Result<JoinedServer, String>,
     },
+    /// What [`DiscordCommand::LoadConnectedApps`] found, or why not.
+    ConnectedAppsLoaded(Result<ConnectedApps, String>),
+    /// The linked account `kind`/`id` as Discord now has it, none once
+    /// unlinked, or why it didn't change.
+    LinkedAccountChanged {
+        kind: String,
+        id: String,
+        result: Result<Option<LinkedAccount>, String>,
+    },
+    /// Where to sign in to link an account of `kind`, or why not.
+    LinkAccountAt {
+        kind: String,
+        result: Result<String, String>,
+    },
+    /// Whether the app authorization `id` was taken back.
+    Deauthorized {
+        id: String,
+        result: Result<(), String>,
+    },
     /// What [`DiscordCommand::LoadOnboarding`] fetched for `server`.
     OnboardingLoaded {
         server: String,
@@ -5395,6 +5660,13 @@ pub enum Event {
     Members {
         room: String,
         members: Result<Vec<ChatMember>, &'static str>,
+    },
+    /// A Discord server channel's member list: the members Discord sent,
+    /// and where they fall in the list sized to its full count.
+    MemberRows {
+        room: String,
+        members: Vec<ChatMember>,
+        rows: MemberRows,
     },
     /// The send queue accepted or refused a message; delivery shows on its timeline item.
     SendResult {

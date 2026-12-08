@@ -7,7 +7,10 @@ use yapfast_discord::{
     ready::Deletes,
 };
 
-use std::sync::Mutex;
+use std::{
+    sync::Mutex,
+    time::{Duration, Instant},
+};
 
 use crate::chat::SendOptions;
 
@@ -31,6 +34,7 @@ pub(super) struct Pending {
     /// Files sent with it.
     pub(super) files: Vec<PendingFile>,
     pub(super) failed: bool,
+    pub(super) upload_percent: u8,
 }
 
 pub(super) struct PendingFile {
@@ -824,6 +828,7 @@ impl OpenChannel {
             options,
             files,
             failed: false,
+            upload_percent: 0,
         });
         self.start_send(discord, done, &nonce);
     }
@@ -848,29 +853,49 @@ impl OpenChannel {
         let files: Vec<_> = pending
             .files
             .iter()
-            .map(|file| (file.path.clone(), file.name.clone(), file.spoiler))
+            .map(|file| {
+                (
+                    upload_name(&file.name, file.spoiler),
+                    file.path.clone(),
+                    file.size,
+                )
+            })
             .collect();
+        let total = files.iter().map(|file| file.2).sum::<u64>();
+        pending.upload_percent = if total == 0 { 100 } else { 0 };
         tokio::spawn(async move {
-            let result = async {
-                let mut read = Vec::with_capacity(files.len());
-                for (path, name, spoiler) in files {
-                    let data = tokio::fs::read(&path)
-                        .await
-                        .map_err(|_| format!("Yapfast could not read {name}."))?;
-                    read.push((upload_name(&name, spoiler), data));
-                }
-                let sending = yapfast_discord::api::Sending {
-                    nonce: &nonce,
-                    reply: reply.as_deref(),
-                    ping_reply: !options.quiet_reply,
-                    silent: options.silent,
-                };
+            let sending = yapfast_discord::api::Sending {
+                nonce: &nonce,
+                reply: reply.as_deref(),
+                ping_reply: !options.quiet_reply,
+                silent: options.silent,
+            };
+            let result = if files.is_empty() {
+                discord.send(&guild, &channel, &body, sending, vec![]).await
+            } else {
+                let progress = Mutex::new((0_u64, 0_u8, Instant::now()));
+                let (updates, upload_room, upload_nonce) =
+                    (done.clone(), room.clone(), nonce.clone());
                 discord
-                    .send(&guild, &channel, &body, sending, read)
+                    .send_files(&guild, &channel, &body, sending, files, move |bytes| {
+                        let (sent, shown, last) = &mut *progress.lock().unwrap();
+                        *sent += bytes;
+                        let percent = (*sent * 100 / total) as u8;
+                        if percent > *shown
+                            && (percent == 100 || last.elapsed() >= Duration::from_millis(100))
+                        {
+                            *shown = percent;
+                            *last = Instant::now();
+                            let _ = updates.send(Done::UploadProgress {
+                                room: upload_room.clone(),
+                                nonce: upload_nonce.clone(),
+                                percent,
+                            });
+                        }
+                    })
                     .await
-                    .map_err(|error| error.to_string())
             }
-            .await;
+            .map_err(|error| error.to_string());
             let _ = done.send(Done::Sent {
                 room,
                 nonce,
@@ -988,6 +1013,27 @@ impl OpenChannel {
                 pinned,
                 result,
             });
+        });
+    }
+
+    /// Suppresses every embed on a message for everyone in the channel.
+    pub fn suppress_embeds(&mut self, discord: &Discord, done: &UnboundedSender<Done>, item: &str) {
+        let Some(id) = sent_id(item).map(str::to_owned) else {
+            return;
+        };
+        let flags = id
+            .parse::<u64>()
+            .ok()
+            .and_then(|order| self.shown.messages.get(&order))
+            .map_or(0, |message| message.flags);
+        let (discord, done) = (discord.clone(), done.clone());
+        let (room, channel) = (self.room.clone(), self.channel.clone());
+        tokio::spawn(async move {
+            let result = discord
+                .suppress_embeds(&channel, &id, flags)
+                .await
+                .map_err(|error| format!("Could not remove the embeds: {error}"));
+            let _ = done.send(Done::EmbedsSuppressed { room, result });
         });
     }
 
@@ -1681,8 +1727,10 @@ impl OpenChannel {
                 own: true,
                 delivery: if pending.failed {
                     Delivery::Failed
-                } else {
+                } else if pending.files.is_empty() {
                     Delivery::Sending
+                } else {
+                    Delivery::Uploading(pending.upload_percent)
                 },
                 reply: pending.reply.as_ref().and_then(|id| {
                     let original = self.message(id.parse().unwrap_or_default())?;
@@ -1709,6 +1757,7 @@ impl OpenChannel {
                         preview: None,
                         preview_failed: false,
                         placement: Placement::Message,
+                        from_embed: false,
                         gif: None,
                         url: None,
                         spoiler: file.spoiler,
@@ -1748,7 +1797,13 @@ impl OpenChannel {
         let marks = server.map(|server| &*server.marks);
         let server = server.map(|server| &*server.server);
         let (body, mentions) = rendered(discord, server, &message.content);
-        let body = match &message.system {
+        let guild = (self.guild != yapfast_discord::ready::PRIVATE).then_some(self.guild.as_str());
+        let notice = chat_notice(discord, guild, server, message);
+        let body = match notice
+            .as_ref()
+            .map(|notice| notice.text.as_str())
+            .or(message.system.as_deref())
+        {
             Some(system) => system_body(&author, system),
             None => body,
         };
@@ -1795,6 +1850,7 @@ impl OpenChannel {
                         Shown::Sticker => Placement::Sticker,
                         Shown::Component(slot) => Placement::Component(slot),
                     },
+                    from_embed: attachment.from_embed,
                     spoiler: attachment.spoiler,
                     video: attachment.video_url.is_some(),
                     audio: attachment.audio,
@@ -1867,6 +1923,25 @@ impl OpenChannel {
         // Discord's client: Discord has no copy to reply to, react to, pin
         // or delete.
         let shared = !message.ephemeral;
+        let has_embeds = !message.embeds.is_empty()
+            || message
+                .attachments
+                .iter()
+                .any(|attachment| attachment.from_embed);
+        // Discord's client offers to remove embeds only from a message that
+        // keeps something else: its text, stickers, components or a poll.
+        let keeps_more = !message.content.is_empty()
+            || !message.components.is_empty()
+            || message.poll.is_some()
+            || message
+                .attachments
+                .iter()
+                .any(|attachment| attachment.shown == Shown::Sticker);
+        let may_suppress = match self.rendered_with.deletes {
+            yapfast_discord::ready::Deletes::Any => true,
+            yapfast_discord::ready::Deletes::Own => own,
+            yapfast_discord::ready::Deletes::None => false,
+        };
         ChatMessage {
             id,
             item: format!("d:{}", message.id),
@@ -1948,10 +2023,16 @@ impl OpenChannel {
             can_forward: message.forwardable && self.rendered_with.may_forward,
             pinned: message.pinned,
             can_pin: ordinary && shared && self.rendered_with.may_pin,
+            can_suppress_embeds: shared
+                && !message.forwarded
+                && has_embeds
+                && keeps_more
+                && message.flags & yapfast_discord::message::SUPPRESS_EMBEDS == 0
+                && may_suppress,
             thread: self.thread_link(&snapshot.names, server, message),
             poll: message.poll.as_ref().map(|poll| chat_poll(poll, own)),
             voice: chat_voice(message),
-            notice: chat_notice(message),
+            notice,
         }
     }
 

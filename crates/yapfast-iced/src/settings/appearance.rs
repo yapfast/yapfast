@@ -12,15 +12,13 @@ use iced::{
 };
 use yapfast_core::{
     application::Action,
-    i18n::{self, Language},
+    i18n,
     i18n::{tr, tr_ctx},
     theme::{self as palette, Custom},
     themes::Performance,
 };
 
-use super::{
-    Drop, Event as SettingsEvent, Page, Section, Settings, pages::Pref, theme_marketplace,
-};
+use super::{Card, Drop, Event as SettingsEvent, Key, Page, Section, Settings, theme_marketplace};
 use crate::{
     app::Message,
     controls::{self, Item, Kind, Light, action, lights, placed},
@@ -326,6 +324,7 @@ impl Settings {
                 }
             }
             Event::Performance(index) => {
+                self.open = None;
                 let performance = Performance::from_index(index);
                 cx.layout.theme_performance = performance;
                 cx.keep("theme_performance", performance);
@@ -872,19 +871,19 @@ impl<'a> Page<'a> {
         let tiles = self.theme_tiles(true);
         let prefs = &self.cx.layout.prefs;
         let cosmetics = prefs.cosmetics();
-        let profile = |label, description, on: bool, which| {
-            switch(label, on, Some(theme_message(Event::Profile(which, !on))))
-                .description(description)
+        let profile = |key, on: bool, which| {
+            self.switch(key, on, Some(theme_message(Event::Profile(which, !on))))
                 .view(self.cx.look)
         };
+        // The applied package's own options, as Themes has them too.
         let theme_options = self
             .cx
             .themes
             .installed
             .iter()
             .find(|installed| self.cx.themes.chosen_id() == installed.id)
-            .and_then(|installed| self.theme_options(installed))
-            .unwrap_or_else(|| Space::new().height(0).into());
+            .map(|installed| self.theme_option_rows(installed))
+            .unwrap_or_default();
         let installed_name = self
             .cx
             .themes
@@ -1018,143 +1017,125 @@ impl<'a> Page<'a> {
                 )
             },
         );
-        let mut head = vec![form::title(theme, tr("Appearance"))];
-        head.extend(self.theme_note());
-        head.extend([
-            form::group([
-                form::heading(theme, tr("LANGUAGE")),
-                form::dropdown(
-                    Language::offered()
-                        .into_iter()
-                        .map(|language| language.name().to_owned())
-                        .collect(),
-                    Some(prefs.language_place()),
-                    self.s.open == Some(Drop::Language),
-                    crate::app::settings(SettingsEvent::Drop(Drop::Language)),
-                    |place| crate::app::settings(SettingsEvent::Pref(Pref::Language(place))),
+        let look = self.cx.look;
+        let layout = self.cx.layout;
+        let mut parts: Vec<Element<'a, Message>> = self.theme_note().into_iter().collect();
+        parts.extend(
+            self.card_with(Card::Theme, actions)
+                .push(form::padded(
+                    column![filter_bar, tiles, installed_note].spacing(form::TIGHT),
+                ))
+                .view(look),
+        );
+        parts.extend(
+            form::section(tr("Theme options"))
+                .extend(theme_options)
+                .view(look),
+        );
+        parts.extend(self.card(Card::Font).extend(self.font_rows()).view(look));
+        let glow = prefs.text_glow.unwrap_or(true);
+        parts.extend(
+            self.card(Card::Text)
+                .push(
+                    self.switch(
+                        Key::ReadableText,
+                        layout.readable_text,
+                        Some(theme_message(Event::ReadableText(!layout.readable_text))),
+                    )
+                    .view(look),
                 )
-                .width(240.0)
-                .view(self.cx.look),
-            ]),
-            form::group([
-                form::beside(form::heading(theme, tr("THEME")), actions),
-                filter_bar,
-                tiles,
-            ]),
-            self.font_section(),
-            installed_note,
-            theme_options,
-            switch(
-                tr("Readable text"),
-                self.cx.layout.readable_text,
-                Some(theme_message(Event::ReadableText(
-                    !self.cx.layout.readable_text,
-                ))),
-            )
-            .description(tr(
-                "Messages, names, channels and what you type use Yapfast's own font in every theme. The theme's art, colours and layout stay.",
-            ))
-            .view(self.cx.look),
-            switch(
-                tr("Draw text glow"),
-                self.cx.layout.prefs.text_glow.unwrap_or(true),
-                Some(theme_message(Event::TextGlow(
-                    !self.cx.layout.prefs.text_glow.unwrap_or(true),
-                ))),
-            )
-            .description(tr(
-                "The soft edge a theme puts round text. Off, text keeps its shadow and outline and takes less drawing.",
-            ))
-            .view(self.cx.look),
-            self.desktop_icons(),
-            self.title_bar_switch(),
-            self.menus(),
-            self.see_through_section(),
-            column![
-                form::heading(theme, tr("PROFILES")),
-                profile(
-                    tr("Play profile effects"),
-                    tr("The animations some people put over their profile cards."),
-                    cosmetics.effects,
-                    Cosmetic::Effects,
-                ),
-                profile(
-                    tr("Show avatar decorations"),
-                    tr("The pictures around people's avatars."),
-                    cosmetics.decorations,
-                    Cosmetic::Decorations,
-                ),
-                profile(
-                    tr("Show nameplates"),
-                    tr("The pictures Discord members equip behind their rows in the member list and on your account card."),
-                    prefs.nameplates.unwrap_or(true),
-                    Cosmetic::Nameplates,
-                ),
-                profile(
-                    tr("Animate decorations and nameplates"),
-                    tr("They play when pointed at, as in Discord. Off, they hold still."),
-                    cosmetics.moving,
-                    Cosmetic::Moving,
-                ),
-                profile(
-                    tr("Show name styles"),
-                    tr("The fonts and colours people give their display names."),
-                    cosmetics.name_styles,
-                    Cosmetic::NameStyles,
-                ),
-                profile(
-                    tr("Draw role colour gradients"),
-                    tr("The colours that run across a name with a gradient or holographic role colour. Off, the name keeps the role's first colour."),
-                    cosmetics.name_colours,
-                    Cosmetic::NameColours,
-                ),
-                profile(
-                    tr("Show server tags"),
-                    tr("The tag and its badge beside people's names."),
-                    cosmetics.server_tags,
-                    Cosmetic::ServerTags,
-                ),
-                profile(
-                    tr("Show profile frames"),
-                    tr("The frames some people put around their profile cards."),
-                    cosmetics.frames,
-                    Cosmetic::Frames,
-                ),
-                profile(
-                    tr("Show badges"),
-                    tr("The badges Discord lists on a profile, and the levels its tooltips show. Off, neither their pictures nor their levels are asked for."),
-                    cosmetics.badges,
-                    Cosmetic::Badges,
-                ),
-                profile(
-                    tr("Show profile backgrounds"),
-                    tr("The banner picture at the top of a profile card, and its colour. Off, the top keeps the card's own colour and no banner is asked for."),
-                    cosmetics.background,
-                    Cosmetic::Background,
-                ),
-                switch(
-                    tr("Show connections on profile cards"),
-                    prefs.card_connections,
-                    Some(theme_message(Event::CardConnections(
-                        !prefs.card_connections,
-                    ))),
+                .push(
+                    self.switch(
+                        Key::TextGlow,
+                        glow,
+                        Some(theme_message(Event::TextGlow(!glow))),
+                    )
+                    .view(look),
                 )
-                .description(
-                    tr("The accounts people link, such as Steam or GitHub, on the card as on the full profile."),
+                .view(look),
+        );
+        parts.extend(self.menus());
+        let people = layout.dock_people;
+        parts.extend(
+            self.card(Card::Sidebar)
+                .push(
+                    self.switch(
+                        Key::DockPeople,
+                        people,
+                        Some(crate::app::settings(SettingsEvent::Voice(
+                            super::voice::Event::DockPeople(!people),
+                        ))),
+                    )
+                    .view(look),
                 )
-                .view(self.cx.look),
-                form::heading(theme, tr("MEMBER LIST")),
-                profile(
-                    tr("Show activity cards"),
-                    tr("What people in the server are playing, above its member list. Off, only the Activity heading stays, and its eye shows them again."),
+                .push(profile(
+                    Key::ActivityCards,
                     !self.cx.state.activity_cards_hidden,
                     Cosmetic::MemberActivity,
-                ),
-            ]
-            .spacing(12)
-            .into(),
-        ]);
-        form::page(head)
+                ))
+                .view(look),
+        );
+        parts.extend(
+            self.card(Card::People)
+                .push(profile(
+                    Key::ProfileEffects,
+                    cosmetics.effects,
+                    Cosmetic::Effects,
+                ))
+                .push(profile(
+                    Key::Decorations,
+                    cosmetics.decorations,
+                    Cosmetic::Decorations,
+                ))
+                .push(profile(
+                    Key::Nameplates,
+                    prefs.nameplates.unwrap_or(true),
+                    Cosmetic::Nameplates,
+                ))
+                .push(profile(
+                    Key::MovingCosmetics,
+                    cosmetics.moving,
+                    Cosmetic::Moving,
+                ))
+                .push(profile(
+                    Key::NameStyles,
+                    cosmetics.name_styles,
+                    Cosmetic::NameStyles,
+                ))
+                .push(profile(
+                    Key::NameColours,
+                    cosmetics.name_colours,
+                    Cosmetic::NameColours,
+                ))
+                .push(profile(
+                    Key::ServerTags,
+                    cosmetics.server_tags,
+                    Cosmetic::ServerTags,
+                ))
+                .push(profile(
+                    Key::ProfileFrames,
+                    cosmetics.frames,
+                    Cosmetic::Frames,
+                ))
+                .push(profile(Key::Badges, cosmetics.badges, Cosmetic::Badges))
+                .push(profile(
+                    Key::ProfileBackgrounds,
+                    cosmetics.background,
+                    Cosmetic::Background,
+                ))
+                .push(
+                    self.switch(
+                        Key::CardConnections,
+                        prefs.card_connections,
+                        Some(theme_message(Event::CardConnections(
+                            !prefs.card_connections,
+                        ))),
+                    )
+                    .view(look),
+                )
+                .view(look),
+        );
+        form::sections(parts)
     }
 
     /// How the last theme import or export went, under the title, in the
@@ -1514,52 +1495,45 @@ fn preview<'a>(palette: &palette::Theme, width: f32) -> Element<'a, Message> {
 impl<'a> Page<'a> {
     /// Appearance's Submenus: a row's submenu opens beside the menu (the
     /// default) or folds down inside it, and whether folding slides.
-    fn menus(self) -> Element<'a, Message> {
-        let theme = self.cx.look.theme;
+    fn menus(self) -> Option<Element<'a, Message>> {
+        let look = self.cx.look;
         let layout = self.cx.layout;
         let set = |pref: super::pages::Pref| Message::Settings(Box::new(SettingsEvent::Pref(pref)));
-        let mut group = vec![
-            form::heading(theme, tr("SUBMENUS")),
-            crate::controls::choices(
-                theme,
-                &[tr("Open beside"), tr("Fold down")],
-                usize::from(crate::menus::folds(layout)),
-                move |index| set(super::pages::Pref::SubmenusBeside(index == 0)),
-            ),
-        ];
-        if crate::menus::folds(layout) {
+        let folds = crate::menus::folds(layout);
+        let mut card = self.card(Card::Menus).push(
+            self.row(Key::Submenus)
+                .end(self.end_dropdown(
+                    Drop::Submenus,
+                    &[tr("Open beside"), tr("Fold down")],
+                    usize::from(folds),
+                    move |index| set(super::pages::Pref::SubmenusBeside(index == 0)),
+                ))
+                .view(look),
+        );
+        if folds {
             let on = layout.submenus_slide.unwrap_or(true);
-            group.push(
-                switch(
-                    tr("Slide submenus open"),
+            card = card.push(
+                self.switch(
+                    Key::SubmenusSlide,
                     on,
                     Some(set(super::pages::Pref::SubmenusSlide(!on))),
                 )
-                .description(tr("Off, a menu's lists open and fold at once."))
-                .view(self.cx.look),
+                .view(look),
             );
         }
-        form::group(group)
+        card.view(look)
     }
 
     /// Appearance's "Use the system title bar", where Yapfast can draw its
     /// own: the desktop's way until it's chosen; then "Show Discord's bar
     /// under it" under the desktop's, or "Show Discord's bar in it" in
     /// Yapfast's own.
-    pub(super) fn title_bar_switch(self) -> Element<'a, Message> {
+    pub(super) fn title_bar_card(self) -> Option<Element<'a, Message>> {
         if !crate::window_bar::offered() {
-            return Space::new().into();
+            return None;
         }
+        let look = self.cx.look;
         let system = !self.cx.own_title_bar;
-        let title_bar = switch(
-            tr("Use the system title bar"),
-            system,
-            Some(crate::app::settings(SettingsEvent::Pref(
-                Pref::SystemTitleBar(!system),
-            ))),
-        )
-        .description(tr("Your desktop draws the window's title bar and buttons, as on its other windows. Off, Yapfast draws its own."))
-        .view(self.cx.look);
         // Discord's own bar may go in either, for the room it takes or the
         // two bars it makes; its Inbox and Help move to the channel's
         // header.
@@ -1579,50 +1553,66 @@ impl<'a> Page<'a> {
                 ),
             )
         };
-        let under = switch(
-            label,
-            discord_bar,
-            Some(crate::app::settings(SettingsEvent::Pref(
-                super::pages::Pref::DiscordBar(!discord_bar),
-            ))),
-        )
-        .description(i18n::fill(
-            tr("Back and Forward, where you are, the Inbox and Help, as Discord's app always shows them. {}"),
-            &[&off],
-        ))
-        .view(self.cx.look);
-        iced::widget::column![title_bar, under]
-            .spacing(form::GAP)
-            .into()
+        let entry = Key::DiscordBar.entry();
+        let found = self.s.found == Some(super::Found::Setting(Key::DiscordBar));
+        let bar = form::setting(label)
+            .hint(tr(entry.hint))
+            .more(
+                off,
+                self.s.more == Some(Key::DiscordBar),
+                crate::app::settings(SettingsEvent::More(Key::DiscordBar)),
+            )
+            .found(found)
+            .switch(
+                look.theme,
+                discord_bar,
+                Some(crate::app::settings(SettingsEvent::Pref(
+                    super::pages::Pref::DiscordBar(!discord_bar),
+                ))),
+            );
+        let bar = if found { bar.id(super::FOUND) } else { bar };
+        self.card(Card::TitleBar)
+            .push(
+                self.switch(
+                    Key::SystemTitleBar,
+                    system,
+                    Some(crate::app::settings(SettingsEvent::Pref(
+                        super::pages::Pref::SystemTitleBar(!system),
+                    ))),
+                )
+                .view(look),
+            )
+            .push(bar.view(look))
+            .view(look)
     }
 }
 
 impl<'a> Page<'a> {
     /// SEE-THROUGH WINDOW: how much of the desktop shows through, and
     /// whether it's blurred or frosted.
-    fn see_through_section(self) -> Element<'a, Message> {
+    pub(super) fn see_through_card(self) -> Option<Element<'a, Message>> {
         use super::pages::{Pref, See};
         use crate::see_through::{Backdrop, Look};
         let theme = self.cx.look.theme;
         let see = self.cx.layout.see_through;
         let message =
             |change: See| crate::app::settings(SettingsEvent::Pref(Pref::SeeThrough(change)));
-        let mut rows: Vec<Element<'a, Message>> =
-            vec![form::heading(theme, tr("SEE-THROUGH WINDOW"))];
-        if !crate::see_through::AVAILABLE {
-            rows.push(form::note(
-                theme,
-                tr("The window can't be see-through on Windows yet."),
-            ));
-            return form::group(rows);
+        let card = self.card(Card::SeeThrough);
+        let rests = if !crate::see_through::AVAILABLE {
+            Some(tr("The window can't be see-through on Windows yet."))
+        } else if !crate::renderer::gpu() {
+            Some(tr(
+                "The window can be see-through only while the GPU draws it. Turn on GPU rendering in Advanced.",
+            ))
+        } else {
+            None
+        };
+        if rests.is_some() {
+            return card
+                .push(self.row(Key::SeeThrough).off(rests).view(self.cx.look))
+                .view(self.cx.look);
         }
-        if !crate::renderer::gpu() {
-            rows.push(form::note(
-                theme,
-                tr("The window can be see-through only while the GPU draws it. Turn on GPU rendering in Advanced."),
-            ));
-            return form::group(rows);
-        }
+        let mut rows: Vec<Element<'a, Message>> = Vec::new();
         // The theme's look, or the person's own on every theme.
         rows.push(controls::choices(
             theme,
@@ -1652,7 +1642,7 @@ impl<'a> Page<'a> {
                     )
                 },
             ));
-            return form::group(rows);
+            return self.see_through_rows(card, rows);
         }
         if see.follow_theme {
             rows.push(form::note(
@@ -1673,7 +1663,7 @@ impl<'a> Page<'a> {
             tr("How much of your desktop shows through the window's background. Text, menus and popouts stay solid. 0% is the solid window."),
         ));
         if see.amount == 0 {
-            return form::group(rows);
+            return self.see_through_rows(card, rows);
         }
         let look = Look::ALL.iter().position(|&at| at == see.look).unwrap_or(0);
         rows.push(controls::choices(
@@ -1752,7 +1742,22 @@ impl<'a> Page<'a> {
                 .view(self.cx.look),
             );
         }
-        form::group(rows)
+        self.see_through_rows(card, rows)
+    }
+
+    /// The see-through settings in their card, under the setting's own
+    /// row, which a search leads to.
+    fn see_through_rows(
+        self,
+        card: form::Section<'a, Message>,
+        rows: Vec<Element<'a, Message>>,
+    ) -> Option<Element<'a, Message>> {
+        card.push(
+            self.row(Key::SeeThrough)
+                .below(column(rows).spacing(form::GAP))
+                .view(self.cx.look),
+        )
+        .view(self.cx.look)
     }
 }
 

@@ -11,6 +11,22 @@ msgstr ""
 msgid " (up to 4K)"
 msgstr " (jusqu'à 4K)"
 
+#: crates/yapfast-iced/src/markdown.rs
+msgid " added someone to the group."
+msgstr " a ajouté quelqu'un au groupe."
+
+#: crates/yapfast-iced/src/markdown.rs
+msgid " added someone to the thread."
+msgstr " a ajouté quelqu'un au fil."
+
+#: crates/yapfast-iced/src/markdown.rs
+msgid " added {} to the group."
+msgstr " a ajouté {} au groupe."
+
+#: crates/yapfast-iced/src/markdown.rs
+msgid " added {} to the thread."
+msgstr " a ajouté {} au fil."
+
 #: crates/yapfast-iced/src/server_dialogs.rs
 msgid " and works once"
 msgstr " et fonctionne une fois"
@@ -22,8 +38,48 @@ msgstr[0] " et fonctionne {n} fois"
 msgstr[1] " et fonctionne {n} fois"
 
 #: crates/yapfast-iced/src/markdown.rs
+msgid " changed the channel name: {}"
+msgstr " a modifié le nom du salon : {}"
+
+#: crates/yapfast-iced/src/markdown.rs
+msgid " changed the group icon. [Edit Group](<{}>)"
+msgstr " a modifié l'icône du groupe. [Modifier le groupe](<{}>)"
+
+#: crates/yapfast-iced/src/markdown.rs
+msgid " changed the group name: {}. [Edit Group](<{}>)"
+msgstr " a modifié le nom du groupe : {}. [Modifier le groupe](<{}>)"
+
+#: crates/yapfast-iced/src/markdown.rs
+msgid " changed the post title: {}"
+msgstr " a modifié le titre du post : {}"
+
+#: crates/yapfast-iced/src/markdown.rs
+msgid " left the group."
+msgstr " a quitté le groupe."
+
+#: crates/yapfast-iced/src/markdown.rs
+msgid " left the thread."
+msgstr " a quitté le fil."
+
+#: crates/yapfast-iced/src/markdown.rs
 msgid " pinned {} to this channel. See all {}."
 msgstr " a épinglé {} à ce salon. Voir tous les {}."
+
+#: crates/yapfast-iced/src/markdown.rs
+msgid " removed the custom group name. [Edit Group](<{}>)"
+msgstr " a supprimé le nom personnalisé du groupe. [Modifier le groupe](<{}>)"
+
+#: crates/yapfast-iced/src/markdown.rs
+msgid " removed {} from the group."
+msgstr " a retiré {} du groupe."
+
+#: crates/yapfast-iced/src/markdown.rs
+msgid " removed {} from the thread."
+msgstr " a retiré {} du fil."
+
+#: crates/yapfast-iced/src/dialogs.rs
+msgid " to bypass this confirmation entirely."
+msgstr " pour ignorer complètement cette confirmation."
 
 #: crates/yapfast-iced/src/call/details.rs
 msgid " You may sound robotic if your packet loss rate is over 10%."
@@ -115,7 +171,7 @@ msgstr "12 heures"
 msgid "12 hr"
 msgstr "12 h"
 
-#: crates/yapfast-iced/src/settings/pages/messages.rs
+#: crates/yapfast-iced/src/settings/pages/language_time.rs
 msgid "12-hour"
 msgstr "12 heures"
 
@@ -143,7 +199,7 @@ msgstr "2 semaines"
 msgid "24 hours"
 msgstr "24 heures"
 
-#: crates/yapfast-iced/src/settings/pages/messages.rs
+#: crates/yapfast-iced/src/settings/pages/language_time.rs
 msgid "24-hour"
 msgstr "24 heures"
 
@@ -239,6 +295,10 @@ msgstr "@ activé"
 msgid "@you:matrix.org"
 msgstr "@vous:matrix.org"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "A call's sound and video don't go through it. Use only a proxy you trust. socks5h:// lets the proxy look up Discord's addresses, where your network's lookups are blocked."
+msgstr "Le son et la vidéo des appels ne passent pas par lui. N'utilisez qu'un proxy de confiance. Avec socks5h://, le proxy recherche les adresses de Discord quand votre réseau bloque ces recherches."
+
 #: crates/yapfast-iced/src/message/embed.rs
 msgid "A card, \"{}\", hidden while link previews are off."
 msgstr "Une carte, « {} », est masquée tant que les aperçus de liens sont désactivés."
@@ -251,11 +311,11 @@ msgstr "Une carte, masquée tant que les aperçus de liens sont désactivés."
 msgid "A copy of {}, with its settings and permissions, in the same category."
 msgstr "Une copie de {}, avec ses paramètres et permissions, dans la même catégorie."
 
-#: crates/yapfast-iced/src/profile/editor/card.rs
+#: crates/yapfast-iced/src/profile/editor/card.rs crates/yapfast-iced/src/profile/editor/page.rs
 msgid "A display name can be up to {} characters."
 msgstr "Un nom d'affichage peut compter jusqu'à {} caractères."
 
-#: crates/yapfast-iced/src/settings/pages/messages.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "A gem by the name of each member boosting their Discord server, in the member list."
 msgstr "Une gemme au nom de chaque membre qui booste son serveur Discord, dans la liste des membres."
 
@@ -275,25 +335,45 @@ msgstr "Un message"
 msgid "a message"
 msgstr "un message"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "A name, avatar, banner and bio for one server."
+msgstr "Un nom, un avatar, une bannière et une bio pour un serveur."
+
 #: crates/yapfast-iced/src/call/details.rs
 msgid "A new code is generated when people join or leave this call. Compare it with the others in the call: everyone sees the same numbers."
 msgstr "Un nouveau code est généré quand des personnes rejoignent ou quittent cet appel. Comparez-le avec les autres participants : tout le monde voit les mêmes chiffres."
 
-#: crates/yapfast-iced/src/profile/editor/card.rs
+#: crates/yapfast-iced/src/profile/editor/card.rs crates/yapfast-iced/src/profile/editor/page.rs
 msgid "A nickname can be up to {} characters."
 msgstr "Un pseudo peut compter jusqu'à {} caractères."
 
-#: crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "A short delay keeps the end of a word from being cut off."
+msgstr "Un court délai évite que la fin d'un mot soit coupée."
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "A sound that's gone"
 msgstr "Un son qui n'existe plus"
 
-#: crates/yapfast-iced/src/settings/mod.rs crates/yapfast-iced/src/settings/pages/about.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "A theme's fade or dissolve when you change channel or server, at Full."
+msgstr "Le fondu d'un thème quand vous changez de salon ou de serveur, au niveau Complet."
+
+#: crates/yapfast-iced/src/settings/mod.rs crates/yapfast-iced/src/settings/pages/connected_apps.rs
 msgid "About"
 msgstr "À propos"
 
 #: crates/yapfast-iced/src/profile/editor/card.rs
 msgid "ABOUT ME"
 msgstr "À PROPOS DE MOI"
+
+#: crates/yapfast-iced/src/profile/editor/page.rs
+msgid "About me"
+msgstr "À propos de moi"
+
+#: crates/yapfast-iced/src/profile/editor/page.rs
+msgid "Accent"
+msgstr "Accent"
 
 #: crates/yapfast-iced/src/call/dm.rs crates/yapfast-iced/src/composer.rs crates/yapfast-iced/src/friends/requests.rs
 msgid "Accept"
@@ -315,9 +395,13 @@ msgstr "Acceptez pour répondre. Ignorer la supprime sans les prévenir."
 msgid "Accessibility"
 msgstr "Accessibilité"
 
-#: crates/yapfast-iced/src/settings/mod.rs
+#: crates/yapfast-iced/src/settings/mod.rs crates/yapfast-iced/src/settings/pages/account.rs crates/yapfast-iced/src/settings/pages/discord.rs
 msgid "Account"
 msgstr "Compte"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Accounts linked to your Discord account, such as Steam, Spotify or GitHub."
+msgstr "Les comptes liés à votre compte Discord, comme Steam, Spotify ou GitHub."
 
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Acrylic (strong)"
@@ -326,6 +410,10 @@ msgstr "Acrylique (fort)"
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "ACTIVE INVITE LINKS"
 msgstr "LIENS D'INVITATION ACTIFS"
+
+#: crates/yapfast-iced/src/sidebar/channels.rs
+msgid "ACTIVE NOW"
+msgstr "ACTIFS MAINTENANT"
 
 #: crates/yapfast-iced/src/active_now.rs
 msgid "Active Now"
@@ -359,9 +447,17 @@ msgstr "Ajouter un ami"
 msgid "Add a Keybind"
 msgstr "Ajouter un raccourci"
 
+#: crates/yapfast-iced/src/settings/pages/connected_apps.rs
+msgid "Add a new connection"
+msgstr "Ajouter une connexion"
+
 #: crates/yapfast-iced/src/channel_settings.rs
 msgid "Add a role or member"
 msgstr "Ajouter un rôle ou un membre"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Add a theme from a URL"
+msgstr "Ajouter un thème depuis une URL"
 
 #: crates/yapfast-iced/src/composer.rs crates/yapfast-iced/src/edit.rs
 msgid "Add an emoji"
@@ -375,7 +471,7 @@ msgstr "Ajouter un message facultatif..."
 msgid "Add another answer"
 msgstr "Ajouter une autre réponse"
 
-#: crates/yapfast-iced/src/friends/mod.rs crates/yapfast-iced/src/profile/look.rs
+#: crates/yapfast-iced/src/friends/mod.rs crates/yapfast-iced/src/profile/look.rs crates/yapfast-iced/src/timeline/view.rs
 msgid "Add Friend"
 msgstr "Ajouter un ami"
 
@@ -447,7 +543,11 @@ msgstr "AJOUTER AU SERVEUR"
 msgid "Add up to {} custom emojis that anyone can use in this server. Animated GIF emojis may be used by members with Discord Nitro. Emoji names must be at least 2 characters long and can only contain alphanumeric characters and underscores. Emoji must be under 256 KB in size."
 msgstr "Ajoutez jusqu'à {} émojis personnalisés que tout le monde peut utiliser sur ce serveur. Les émojis GIF animés peuvent être utilisés par les membres disposant de Discord Nitro. Les noms d'émojis doivent comporter au moins 2 caractères et ne peuvent contenir que des caractères alphanumériques et des tirets bas. Les émojis doivent peser moins de 256 Ko."
 
-#: crates/yapfast-iced/src/profile/editor/card.rs
+#: crates/yapfast-iced/src/profile/full.rs
+msgid "Add up to {} games"
+msgstr "Ajoutez jusqu'à {} jeux"
+
+#: crates/yapfast-iced/src/profile/editor/card.rs crates/yapfast-iced/src/profile/editor/page.rs
 msgid "Add your pronouns"
 msgstr "Ajoutez vos pronoms"
 
@@ -463,15 +563,19 @@ msgstr "L'ajout d'autres éléments depuis Yapfast arrive bientôt."
 msgid "Adding..."
 msgstr "Ajout..."
 
-#: crates/yapfast-iced/src/settings/pages/sounds.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Adjust each sound"
 msgstr "Régler chaque son"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Adjust the size of the chat font."
+msgstr "Ajustez la taille de la police du chat."
 
 #: crates/yapfast-iced/src/looks.rs
 msgid "ADMINS"
 msgstr "ADMINS"
 
-#: crates/yapfast-iced/src/settings/mod.rs crates/yapfast-iced/src/settings/pages/advanced.rs
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/mod.rs
 msgid "Advanced"
 msgstr "Avancé"
 
@@ -479,15 +583,15 @@ msgstr "Avancé"
 msgid "ADVANCED PERMISSIONS"
 msgstr "PERMISSIONS AVANCÉES"
 
-#: crates/yapfast-iced/src/settings/pages/discord.rs
-msgid "After 10 minutes without using Yapfast, as in Discord. Either way, your phone gets notifications while you're away."
-msgstr "Après 10 minutes sans utiliser Yapfast, comme sur Discord. Dans les deux cas, votre téléphone reçoit les notifications pendant votre absence."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "After 10 minutes without using Yapfast, as in Discord."
+msgstr "Après 10 minutes sans utiliser Yapfast, comme sur Discord."
 
 #: crates/yapfast-iced/src/channel_settings.rs
 msgid "Age-Restricted Channel"
 msgstr "Salon soumis à une limite d'âge"
 
-#: crates/yapfast-iced/src/friends/mod.rs crates/yapfast-iced/src/settings/appearance.rs
+#: crates/yapfast-iced/src/discover.rs crates/yapfast-iced/src/friends/mod.rs crates/yapfast-iced/src/settings/appearance.rs
 msgid "All"
 msgstr "Tous"
 
@@ -515,7 +619,7 @@ msgstr "Tous les messages seront filtrés pour les contenus d'images sensibles."
 msgid "All Participants Are Popped Out"
 msgstr "Tous les participants sont détachés"
 
-#: crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "All servers"
 msgstr "Tous les serveurs"
 
@@ -539,7 +643,7 @@ msgstr "Autoriser les MP des autres membres de ce serveur"
 msgid "Allow Multiple Answers"
 msgstr "Autoriser plusieurs réponses"
 
-#: crates/yapfast-iced/src/settings/pages/advanced.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Allow multiple windows"
 msgstr "Autoriser plusieurs fenêtres"
 
@@ -555,9 +659,25 @@ msgstr "et {} autres"
 msgid "Animals & nature"
 msgstr "Animaux et nature"
 
-#: crates/yapfast-iced/src/settings/appearance.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Animate decorations and nameplates"
 msgstr "Animer les décorations et les plaques nominatives"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Animate emoji"
+msgstr "Animer les émojis"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Animate GIFs"
+msgstr "Animer les GIF"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Animate other images"
+msgstr "Animer les autres images"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Animate stickers"
+msgstr "Animer les stickers"
 
 #: crates/yapfast-iced/src/server_settings/expressions.rs
 msgid "Animated Emoji"
@@ -583,11 +703,11 @@ msgstr "Toutes les modifications effectuées seront perdues si vous quittez main
 msgid "APP"
 msgstr "APP"
 
-#: crates/yapfast-iced/src/settings/mod.rs
-msgid "App Settings"
-msgstr "Paramètres de l'application"
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "App language"
+msgstr "Langue de l'application"
 
-#: crates/yapfast-iced/src/settings/appearance.rs crates/yapfast-iced/src/settings/mod.rs
+#: crates/yapfast-iced/src/settings/mod.rs
 msgid "Appearance"
 msgstr "Apparence"
 
@@ -595,9 +715,21 @@ msgstr "Apparence"
 msgid "AppImages are for Linux."
 msgstr "Les AppImage sont réservées à Linux."
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Application icon"
+msgstr "Icône de l'application"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Applied theme"
+msgstr "Thème appliqué"
+
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Apply"
 msgstr "Appliquer"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Apply, update or remove the themes you have."
+msgstr "Appliquez, mettez à jour ou supprimez vos thèmes."
 
 #: crates/yapfast-iced/src/server_settings/mod.rs
 msgid "APPS"
@@ -606,6 +738,10 @@ msgstr "APPLIS"
 #: crates/yapfast-iced/src/menus.rs crates/yapfast-iced/src/place_menus.rs
 msgid "Apps"
 msgstr "Applications"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Apps and bots allowed to use your Discord account."
+msgstr "Les applications et bots autorisés à utiliser votre compte Discord."
 
 #: crates/yapfast-iced/src/server_settings/roles/mod.rs
 msgid "Are you sure you want to delete the {} role? This action cannot be undone."
@@ -639,17 +775,45 @@ msgstr "Voulez-vous vraiment quitter {} ? Vous ne pourrez pas rejoindre ce group
 msgid "Are you sure you want to leave {}? You won't be able to rejoin this server unless you are re-invited."
 msgstr "Voulez-vous vraiment quitter {} ? Vous ne pourrez pas rejoindre ce serveur sans une nouvelle invitation."
 
+#: crates/yapfast-iced/src/dialogs.rs
+msgid "Are you sure?"
+msgstr "Voulez-vous vraiment continuer ?"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "As Discord's \"Find or start a conversation\" does."
+msgstr "Comme « Trouver ou lancer une conversation » sur Discord."
+
+#: crates/yapfast-iced/src/message/mod.rs
+msgid "Ask for a new invite"
+msgstr "Demandez une nouvelle invitation"
+
 #: crates/yapfast-iced/src/composer.rs crates/yapfast-iced/src/thread.rs crates/yapfast-iced/src/uploads.rs
 msgid "Attach files"
 msgstr "Joindre des fichiers"
 
-#: crates/yapfast-iced/src/call/popups/share.rs
+#: crates/yapfast-iced/src/call/popups/share.rs crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Audio"
 msgstr "Audio"
 
 #: crates/yapfast-iced/src/server_settings/mod.rs crates/yapfast-iced/src/server_settings/moderation.rs
 msgid "Audit Log"
 msgstr "Journal d'audit"
+
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/connected_apps.rs
+msgid "Authorized apps"
+msgstr "Applications autorisées"
+
+#: crates/yapfast-iced/src/settings/pages/connected_apps.rs
+msgid "Authorized on {}"
+msgstr "Autorisée le {}"
+
+#: crates/yapfast-iced/src/settings/pages/language_time.rs
+msgid "Auto"
+msgstr "Auto"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Auto follows your system's time format."
+msgstr "Auto suit le format d'heure de votre système."
 
 #: crates/yapfast-iced/src/call/details.rs crates/yapfast-iced/src/channel_settings.rs
 msgid "Automatic"
@@ -659,9 +823,13 @@ msgstr "Automatique"
 msgid "Automatically move members to this channel and mute them when they have been idle for longer than the inactive timeout. This does not affect browsers."
 msgstr "Déplace automatiquement les membres dans ce salon et les met en sourdine lorsqu'ils sont inactifs depuis plus longtemps que le délai d'inactivité. Cela n'affecte pas les navigateurs."
 
-#: crates/yapfast-iced/src/settings/pages/advanced.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Automatically open Yapfast when your computer starts up"
 msgstr "Ouvrir Yapfast automatiquement au démarrage de l'ordinateur"
+
+#: crates/yapfast-iced/src/profile/editor/page.rs
+msgid "Avatar"
+msgstr "Avatar"
 
 #: crates/yapfast-iced/src/profile/editor/styles.rs
 msgid "Avatar & Decoration"
@@ -675,9 +843,9 @@ msgstr "Ping moyen :"
 msgid "Back"
 msgstr "Retour"
 
-#: crates/yapfast-iced/src/settings/appearance.rs
-msgid "Back and Forward, where you are, the Inbox and Help, as Discord's app always shows them. {}"
-msgstr "Précédent et Suivant, l'endroit où vous êtes, la boîte de réception et l'aide, comme l'app de Discord les affiche toujours. {}"
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Back and Forward, where you are, the Inbox and Help, as Discord's app shows them."
+msgstr "Précédent et Suivant, l'endroit où vous êtes, la boîte de réception et l'aide, comme dans l'application Discord."
 
 #: crates/yapfast-iced/src/thread.rs
 msgid "Back to editing"
@@ -707,6 +875,10 @@ msgstr "Bannir {}"
 msgid "Ban {}?"
 msgstr "Bannir {} ?"
 
+#: crates/yapfast-iced/src/profile/editor/page.rs
+msgid "Banner"
+msgstr "Bannière"
+
 #: crates/yapfast-iced/src/profile/editor/colour.rs
 msgid "Banner color"
 msgstr "Couleur de la bannière"
@@ -718,6 +890,10 @@ msgstr "Bannissements"
 #: crates/yapfast-iced/src/server_settings/moderation.rs
 msgid "Bans by default are by account and IP.\nA user can circumvent an IP ban by using a proxy.\nBan circumvention can be made very hard by enabling phone verification in Safety Setup."
 msgstr "Par défaut, les bannissements s'appliquent au compte et à l'adresse IP.\nUn utilisateur peut contourner un bannissement par IP en utilisant un proxy.\nLe contournement des bannissements peut être rendu très difficile en activant la vérification par téléphone dans la configuration de la sécurité."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Before a call connects, sends a few small packets to the voice server, then waits, as Discord Drover does. Joining a call takes the wait longer."
+msgstr "Avant la connexion d'un appel, envoie quelques petits paquets au serveur vocal puis attend, comme Discord Drover. Rejoindre un appel prend plus longtemps."
 
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Before searching, we need to index this server. Give us a bit."
@@ -731,17 +907,21 @@ msgstr "Avant de pouvoir parler ici..."
 msgid "Bio"
 msgstr "Bio"
 
-#: crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/voice.rs
 msgid "Bitrate"
 msgstr "Débit binaire"
 
-#: crates/yapfast-iced/src/person_menu.rs crates/yapfast-iced/src/place_menus.rs
+#: crates/yapfast-iced/src/person_menu.rs crates/yapfast-iced/src/place_menus.rs crates/yapfast-iced/src/timeline/view.rs
 msgid "Block"
 msgstr "Bloquer"
 
 #: crates/yapfast-iced/src/person_menu.rs
 msgid "Block {}?"
 msgstr "Bloquer {} ?"
+
+#: crates/yapfast-iced/src/friends/mod.rs
+msgid "Blocked"
+msgstr "Bloqués"
 
 #: crates/yapfast-iced/src/settings/pages/discord.rs
 msgid "Blocked accounts"
@@ -754,6 +934,10 @@ msgstr "Message bloqué."
 #: crates/yapfast-iced/src/message/mod.rs
 msgid "Blocked user"
 msgstr "Utilisateur bloqué"
+
+#: crates/yapfast-iced/src/friends/mod.rs
+msgid "Blocked — {}"
+msgstr "Bloqués — {}"
 
 #: crates/yapfast-iced/src/person_menu.rs
 msgid "Blocking {} also removes them as a friend. Their messages show collapsed, and they can't message you."
@@ -807,6 +991,10 @@ msgstr "Parcourir les salons"
 msgid "Browse themes"
 msgstr "Parcourir les thèmes"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Browse themes people made and install one."
+msgstr "Parcourez les thèmes créés par d'autres et installez-en un."
+
 #: crates/yapfast-iced/src/channel_settings.rs
 msgid "By making a category private, only select members and roles will be able to view this category. Linked channels in this category will automatically match to this setting."
 msgstr "Si vous rendez une catégorie privée, seuls les membres et rôles choisis pourront la voir. Les salons liés de cette catégorie suivront automatiquement ce réglage."
@@ -827,15 +1015,19 @@ msgstr "Les sonneries et les sons des messages, de la voix et des streams sont j
 msgid "Calling {}..."
 msgstr "Appel de {}..."
 
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "CAMERA"
-msgstr "CAMÉRA"
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Camera"
+msgstr "Caméra"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Camera preview"
+msgstr "Aperçu de la caméra"
 
 #: crates/yapfast-iced/src/call/popups/share.rs
 msgid "CAMERAS"
 msgstr "CAMÉRAS"
 
-#: crates/yapfast-iced/src/bot_modal.rs crates/yapfast-iced/src/call/dm.rs crates/yapfast-iced/src/channel_settings.rs crates/yapfast-iced/src/dialogs.rs crates/yapfast-iced/src/friends/requests.rs crates/yapfast-iced/src/link_dialogs.rs crates/yapfast-iced/src/message/mod.rs crates/yapfast-iced/src/mfa.rs crates/yapfast-iced/src/person_menu.rs crates/yapfast-iced/src/polls.rs crates/yapfast-iced/src/server_dialogs.rs crates/yapfast-iced/src/server_settings/expressions.rs crates/yapfast-iced/src/server_settings/people.rs crates/yapfast-iced/src/server_settings/roles/members.rs crates/yapfast-iced/src/server_settings/roles/mod.rs crates/yapfast-iced/src/server_settings/soundboard.rs crates/yapfast-iced/src/settings/pages/games.rs crates/yapfast-iced/src/settings/updates.rs crates/yapfast-iced/src/status.rs crates/yapfast-iced/src/switcher.rs crates/yapfast-iced/src/unreads.rs
+#: crates/yapfast-iced/src/bot_modal.rs crates/yapfast-iced/src/call/dm.rs crates/yapfast-iced/src/channel_settings.rs crates/yapfast-iced/src/dialogs.rs crates/yapfast-iced/src/friends/requests.rs crates/yapfast-iced/src/link_dialogs.rs crates/yapfast-iced/src/message/mod.rs crates/yapfast-iced/src/mfa.rs crates/yapfast-iced/src/person_menu.rs crates/yapfast-iced/src/polls.rs crates/yapfast-iced/src/server_dialogs.rs crates/yapfast-iced/src/server_settings/expressions.rs crates/yapfast-iced/src/server_settings/people.rs crates/yapfast-iced/src/server_settings/roles/members.rs crates/yapfast-iced/src/server_settings/roles/mod.rs crates/yapfast-iced/src/server_settings/soundboard.rs crates/yapfast-iced/src/settings/pages/account.rs crates/yapfast-iced/src/settings/pages/connected_apps.rs crates/yapfast-iced/src/settings/pages/games.rs crates/yapfast-iced/src/settings/updates.rs crates/yapfast-iced/src/status.rs crates/yapfast-iced/src/switcher.rs crates/yapfast-iced/src/unreads.rs
 msgid "Cancel"
 msgstr "Annuler"
 
@@ -851,7 +1043,7 @@ msgstr "Annuler la demande d'ami"
 msgid "Cancel reply"
 msgstr "Annuler la réponse"
 
-#: crates/yapfast-iced/src/settings/pages/messages.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Cards for links, videos and bots under messages. Linked pictures still show."
 msgstr "Cartes pour les liens, vidéos et bots sous les messages. Les images liées s'affichent toujours."
 
@@ -871,11 +1063,11 @@ msgstr "NOM DE LA CATÉGORIE"
 msgid "Category Settings"
 msgstr "Paramètres de la catégorie"
 
-#: crates/yapfast-iced/src/profile/editor/menus.rs crates/yapfast-iced/src/profile/editor/mod.rs
+#: crates/yapfast-iced/src/profile/editor/menus.rs crates/yapfast-iced/src/profile/editor/mod.rs crates/yapfast-iced/src/profile/editor/page.rs
 msgid "Change Avatar"
 msgstr "Changer d'avatar"
 
-#: crates/yapfast-iced/src/profile/editor/menus.rs crates/yapfast-iced/src/profile/editor/mod.rs
+#: crates/yapfast-iced/src/profile/editor/menus.rs crates/yapfast-iced/src/profile/editor/mod.rs crates/yapfast-iced/src/profile/editor/page.rs
 msgid "Change Banner"
 msgstr "Changer de bannière"
 
@@ -899,9 +1091,17 @@ msgstr "Modifier le surnom"
 msgid "Change Server Icon"
 msgstr "Changer l'icône du serveur"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Change your Discord username."
+msgstr "Modifiez votre nom d'utilisateur Discord."
+
 #: crates/yapfast-iced/src/person_menu.rs
 msgid "Change your nickname"
 msgstr "Modifier votre surnom"
+
+#: crates/yapfast-iced/src/settings/pages/account.rs
+msgid "Change your username"
+msgstr "Modifier votre nom d'utilisateur"
 
 #: crates/yapfast-iced/src/person_menu.rs
 msgid "Change {}'s nickname"
@@ -939,7 +1139,7 @@ msgstr "TYPE DE SALON"
 msgid "CHANNELS"
 msgstr "SALONS"
 
-#: crates/yapfast-iced/src/settings/pages/discord.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Channels you read in Yapfast show as read in the Discord apps too."
 msgstr "Les salons que vous lisez dans Yapfast apparaissent aussi comme lus dans les applications Discord."
 
@@ -947,7 +1147,7 @@ msgstr "Les salons que vous lisez dans Yapfast apparaissent aussi comme lus dans
 msgid "Check again"
 msgstr "Vérifier à nouveau"
 
-#: src/tray.rs crates/yapfast-iced/src/settings/pages/about.rs
+#: src/tray.rs crates/yapfast-iced/src/settings/catalog.rs
 msgid "Check for updates"
 msgstr "Rechercher des mises à jour"
 
@@ -979,13 +1179,17 @@ msgstr "Vérification du jeton..."
 msgid "Checking the update…"
 msgstr "Vérification de la mise à jour…"
 
-#: crates/yapfast-iced/src/settings/pages/about.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Checks for new versions every 6 hours."
 msgstr "Recherche de nouvelles versions toutes les 6 heures."
 
-#: crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Choose"
 msgstr "Choisir"
+
+#: crates/yapfast-iced/src/profile/full.rs
+msgid "Choose 1 game"
+msgstr "Choisissez 1 jeu"
 
 #: crates/yapfast-iced/src/composer.rs
 msgid "Choose a DM or server channel to write a message."
@@ -995,11 +1199,19 @@ msgstr "Choisissez un MP ou un salon de serveur pour écrire un message."
 msgid "Choose a file"
 msgstr "Choisir un fichier"
 
+#: crates/yapfast-iced/src/settings/pages/profiles.rs
+msgid "Choose a server"
+msgstr "Choisir un serveur"
+
+#: crates/yapfast-iced/src/settings/pages/profiles.rs
+msgid "Choose a server to change your nickname, avatar, banner and About Me there. What you leave alone stays as your main profile has it."
+msgstr "Choisissez un serveur pour y modifier votre pseudo, votre avatar, votre bannière et « À propos de moi ». Le reste suit votre profil principal."
+
 #: crates/yapfast-iced/src/onboarding.rs
 msgid "Choose all that apply."
 msgstr "Choisissez toutes les réponses qui s'appliquent."
 
-#: crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Choose an entrance sound"
 msgstr "Choisir un son d'entrée"
 
@@ -1023,6 +1235,10 @@ msgstr "Choisissez si les membres du serveur peuvent partager des médias image 
 msgid "Choose Image"
 msgstr "Choisir une image"
 
+#: crates/yapfast-iced/src/settings/font.rs
+msgid "Choose its TTF, OTF, TTC or WOFF files, every weight and italic you have. WOFF2 isn't supported."
+msgstr "Choisissez ses fichiers TTF, OTF, TTC ou WOFF, toutes les graisses et italiques que vous avez. WOFF2 n'est pas pris en charge."
+
 #: crates/yapfast-iced/src/onboarding.rs
 msgid "Choose one."
 msgstr "Choisissez-en une."
@@ -1039,7 +1255,7 @@ msgstr "Choisissez ce que vous voulez partager"
 msgid "Chosen device"
 msgstr "Périphérique choisi"
 
-#: crates/yapfast-iced/src/forum.rs
+#: crates/yapfast-iced/src/forum.rs crates/yapfast-iced/src/settings/pages/advanced.rs
 msgid "Clear"
 msgstr "Effacer"
 
@@ -1079,9 +1295,9 @@ msgstr "Cliquer pour copier"
 msgid "Click to see what's new."
 msgstr "Cliquez pour voir les nouveautés."
 
-#: crates/yapfast-iced/src/settings/pages/messages.rs
-msgid "CLOCK"
-msgstr "HORLOGE"
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Clicks, hovers, menus and send. Only while Yapfast is in front, never in Do Not Disturb."
+msgstr "Clics, survols, menus et envoi. Seulement quand Yapfast est au premier plan, jamais en Ne pas déranger."
 
 #: crates/yapfast-iced/src/bot_modal.rs crates/yapfast-iced/src/forum.rs crates/yapfast-iced/src/header_popovers.rs crates/yapfast-iced/src/image_viewer.rs crates/yapfast-iced/src/link_dialogs.rs crates/yapfast-iced/src/profile/editor/mod.rs crates/yapfast-iced/src/profile/name_style.rs crates/yapfast-iced/src/server_dialogs.rs crates/yapfast-iced/src/sidebar/boosts.rs crates/yapfast-iced/src/thread.rs crates/yapfast-iced-kit/src/dialog.rs
 msgid "Close"
@@ -1091,7 +1307,7 @@ msgstr "Fermer"
 msgid "Close all folders"
 msgstr "Fermer tous les dossiers"
 
-#: crates/yapfast-iced/src/place_menus.rs
+#: crates/yapfast-iced/src/place_menus.rs crates/yapfast-iced/src/sidebar/rows.rs
 msgid "Close DM"
 msgstr "Fermer le MP"
 
@@ -1107,7 +1323,7 @@ msgstr "Fermer les paramètres"
 msgid "Close thread"
 msgstr "Fermer le fil"
 
-#: crates/yapfast-iced/src/settings/pages/advanced.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Close to tray"
 msgstr "Fermer dans la zone de notification"
 
@@ -1115,15 +1331,15 @@ msgstr "Fermer dans la zone de notification"
 msgid "Close {}"
 msgstr "Fermer {}"
 
-#: crates/yapfast-iced/src/settings/pages/advanced.rs
-msgid "Closing the window keeps Yapfast running in the system tray, with any call. Quit from the tray icon's menu."
-msgstr "Fermer la fenêtre laisse Yapfast actif dans la zone de notification, avec tout appel en cours. Quittez depuis le menu de l'icône."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Closing the window keeps Yapfast running in the system tray, with any call."
+msgstr "Fermer la fenêtre garde Yapfast actif dans la zone de notification, appel compris."
 
 #: crates/yapfast-iced/src/unreads.rs
 msgid "Collapse"
 msgstr "Réduire"
 
-#: crates/yapfast-iced/src/settings/pages/messages.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Collapse long messages"
 msgstr "Réduire les longs messages"
 
@@ -1155,6 +1371,14 @@ msgstr "Confirmation..."
 msgid "Connect your accounts to share your in-game status and activity. You're in control of what you share."
 msgstr "Connectez vos comptes pour partager votre statut en jeu et votre activité. Vous décidez de ce que vous partagez."
 
+#: crates/yapfast-iced/src/settings/pages/connected_apps.rs
+msgid "Connect your accounts to unlock special Discord integrations"
+msgstr "Connectez vos comptes pour débloquer des intégrations Discord spéciales"
+
+#: crates/yapfast-iced/src/settings/mod.rs
+msgid "Connected Apps"
+msgstr "Applications connectées"
+
 #: crates/yapfast-iced/src/sidebar/voice.rs
 msgid "Connected on another client"
 msgstr "Connecté sur un autre client"
@@ -1175,11 +1399,11 @@ msgstr "Connexion"
 msgid "Connection lost"
 msgstr "Connexion perdue"
 
-#: crates/yapfast-iced/src/profile/body.rs crates/yapfast-iced/src/profile/editor/card.rs
+#: crates/yapfast-iced/src/profile/body.rs crates/yapfast-iced/src/profile/editor/card.rs crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/connected_apps.rs
 msgid "Connections"
 msgstr "Connexions"
 
-#: crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Constant bitrate"
 msgstr "Débit binaire constant"
 
@@ -1195,7 +1419,7 @@ msgstr "Copié"
 msgid "Copied the theme to the clipboard."
 msgstr "Thème copié dans le presse-papiers."
 
-#: crates/yapfast-iced/src/call/details.rs crates/yapfast-iced/src/composer.rs crates/yapfast-iced/src/link_dialogs.rs crates/yapfast-iced/src/server_dialogs.rs crates/yapfast-iced/src/settings/appearance.rs
+#: crates/yapfast-iced/src/call/details.rs crates/yapfast-iced/src/composer.rs crates/yapfast-iced/src/link_dialogs.rs crates/yapfast-iced/src/server_dialogs.rs crates/yapfast-iced/src/settings/appearance.rs crates/yapfast-iced/src/settings/pages/advanced.rs
 msgid "Copy"
 msgstr "Copier"
 
@@ -1243,6 +1467,14 @@ msgstr "Copier l'identifiant utilisateur"
 msgid "Copy version"
 msgstr "Copier la version"
 
+#: crates/yapfast-iced/src/settings/mod.rs
+msgid "Could not clear the log: {}"
+msgstr "Impossible d'effacer le journal : {}"
+
+#: crates/yapfast-iced/src/settings/mod.rs
+msgid "Could not read the log: {}"
+msgstr "Impossible de lire le journal : {}"
+
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "Could not start your camera."
 msgstr "Impossible de démarrer votre caméra."
@@ -1287,13 +1519,21 @@ msgstr "Impossible de charger les régions vocales disponibles."
 msgid "Couldn’t load regions"
 msgstr "Impossible de charger les régions"
 
-#: crates/yapfast-iced/src/header_popovers.rs
+#: crates/yapfast-iced/src/header_popovers.rs crates/yapfast-iced/src/server_dialogs.rs
 msgid "Create"
 msgstr "Créer"
 
 #: crates/yapfast-iced/src/switcher.rs
 msgid "Create a Poll"
 msgstr "Créer un sondage"
+
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "Create a Server"
+msgstr "Créer un serveur"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Create a theme"
+msgstr "Créer un thème"
 
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Create an invite link anyone can use to join, or invite friends directly."
@@ -1343,7 +1583,11 @@ msgstr "Créer un salon vocal"
 msgid "Create {}"
 msgstr "Créer {}"
 
-#: crates/yapfast-iced/src/thread.rs
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "Creating server..."
+msgstr "Création du serveur..."
+
+#: crates/yapfast-iced/src/server_dialogs.rs crates/yapfast-iced/src/thread.rs
 msgid "Creating..."
 msgstr "Création..."
 
@@ -1355,6 +1599,10 @@ msgstr "Les identifiants sont stockés dans le coffre d'identifiants du système
 msgid "Current activity"
 msgstr "Activité en cours"
 
+#: crates/yapfast-iced/src/settings/pages/account.rs
+msgid "CURRENT PASSWORD"
+msgstr "MOT DE PASSE ACTUEL"
+
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Current: {}"
 msgstr "Actuel : {}"
@@ -1364,15 +1612,15 @@ msgid "Custom"
 msgstr "Personnalisé"
 
 #: crates/yapfast-iced/src/settings/pages/games.rs
-msgid "CUSTOM GAMES"
-msgstr "JEUX PERSONNALISÉS"
+msgid "Custom games"
+msgstr "Jeux personnalisés"
 
 #: crates/yapfast-iced/src/sidebar/boosts.rs
 msgid "Custom invite link"
 msgstr "Lien d'invitation personnalisé"
 
-#: crates/yapfast-iced/src/settings/keybinds.rs
-msgid "Custom Keybinds"
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/keybinds.rs
+msgid "Custom keybinds"
 msgstr "Raccourcis personnalisés"
 
 #: crates/yapfast-iced/src/sidebar/boosts.rs
@@ -1383,9 +1631,13 @@ msgstr "Icônes de rôle personnalisées"
 msgid "Custom server invite background"
 msgstr "Arrière-plan d'invitation personnalisé"
 
-#: crates/yapfast-iced/src/settings/pages/sounds.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Custom sound set"
 msgstr "Jeu de sons personnalisé"
+
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/account.rs
+msgid "Custom status"
+msgstr "Statut personnalisé"
 
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Custom themes"
@@ -1403,6 +1655,10 @@ msgstr "Personnalisez l'apparence de votre serveur dans les liens d'invitation e
 msgid "Customize your profile for every server, from avatar decorations to bios. Only with Nitro."
 msgstr "Personnalisez votre profil pour chaque serveur, des décorations d'avatar aux bios. Uniquement avec Nitro."
 
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "Customize Your Server"
+msgstr "Personnalisez votre serveur"
+
 #: crates/yapfast-iced/src/composer.rs
 msgid "Cut"
 msgstr "Couper"
@@ -1411,15 +1667,19 @@ msgstr "Couper"
 msgid "Dark"
 msgstr "Sombre"
 
-#: crates/yapfast-iced/src/settings/pages/messages.rs
-msgid "DATE FORMAT"
-msgstr "FORMAT DE LA DATE"
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Date and time"
+msgstr "Date et heure"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Date format"
+msgstr "Format de date"
 
 #: crates/yapfast-iced/src/forum.rs
 msgid "Date Posted"
 msgstr "Date de publication"
 
-#: crates/yapfast-iced/src/settings/pages/messages.rs
+#: crates/yapfast-iced/src/settings/pages/language_time.rs
 msgid "Day/Month/Year"
 msgstr "Jour/Mois/Année"
 
@@ -1435,15 +1695,27 @@ msgstr "En sourdine casque"
 msgid "Deafening"
 msgstr "Sourdine casque"
 
+#: crates/yapfast-iced/src/settings/pages/connected_apps.rs
+msgid "Deauthorize"
+msgstr "Révoquer"
+
+#: crates/yapfast-iced/src/settings/pages/connected_apps.rs
+msgid "Deauthorize Application"
+msgstr "Révoquer l'application"
+
+#: crates/yapfast-iced/src/settings/pages/connected_apps.rs
+msgid "Deauthorizing..."
+msgstr "Révocation..."
+
 #: crates/yapfast-iced/src/call/dm.rs
 msgid "Decline"
 msgstr "Refuser"
 
-#: crates/yapfast-iced/src/call/popups/device.rs crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/call/popups/device.rs
 msgid "DeepFilterNet"
 msgstr "DeepFilterNet"
 
-#: crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "DeepFilterNet also takes out typing and other sudden noise. RNNoise uses less processing. Off sends your microphone as it is, for a quiet room. A call going on switches straight away."
 msgstr "DeepFilterNet supprime aussi les bruits de frappe et autres bruits soudains. RNNoise demande moins de calcul. Désactivé envoie votre micro tel quel, pour une pièce calme. Un appel en cours change immédiatement."
 
@@ -1456,7 +1728,7 @@ msgid "Default ({})"
 msgstr "Par défaut ({})"
 
 #: crates/yapfast-iced/src/settings/keybinds.rs
-msgid "Default Keybinds"
+msgid "Default keybinds"
 msgstr "Raccourcis par défaut"
 
 #: crates/yapfast-iced/src/server_settings/profile.rs
@@ -1507,6 +1779,10 @@ msgstr "Supprimer le message"
 msgid "Delete message"
 msgstr "Supprimer le message"
 
+#: crates/yapfast-iced/src/dialogs.rs
+msgid "delete message"
+msgstr "supprimer le message"
+
 #: crates/yapfast-iced/src/channel_settings.rs
 msgid "Delete Permission Settings"
 msgstr "Supprimer les paramètres de permissions"
@@ -1543,13 +1819,29 @@ msgstr "DESCRIPTION"
 msgid "Descriptions are optional but must be more than 1 character."
 msgstr "Les descriptions sont facultatives mais doivent comporter plus d'un caractère."
 
-#: crates/yapfast-iced/src/settings/pages/advanced.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Desktop notifications"
+msgstr "Notifications de bureau"
+
+#: crates/yapfast-iced/src/settings/pages/notifications.rs
+msgid "Desktop notifications are off."
+msgstr "Les notifications de bureau sont désactivées."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Developer"
+msgstr "Développeur"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Developer Mode"
 msgstr "Mode développeur"
 
 #: src/build_info.rs
 msgid "Development build"
 msgstr "Version de développement"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Devices"
+msgstr "Appareils"
 
 #: crates/yapfast-iced/src/server_settings/ownership.rs
 msgid "Didn’t receive a code or it expired? Resend it."
@@ -1567,7 +1859,15 @@ msgstr "Messages privés"
 msgid "Direct messages"
 msgstr "Messages privés"
 
-#: src/tray.rs crates/yapfast-iced/src/place_menus.rs
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "Discard"
+msgstr "Abandonner"
+
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "Discard unsaved changes?"
+msgstr "Abandonner les modifications non enregistrées ?"
+
+#: src/tray.rs crates/yapfast-iced/src/place_menus.rs crates/yapfast-iced/src/settings/pages/connected_apps.rs
 msgid "Disconnect"
 msgstr "Se déconnecter"
 
@@ -1587,6 +1887,14 @@ msgstr "Discord est déconnecté. Yapfast se reconnecte."
 msgid "Discord is sending a code to your phone."
 msgstr "Discord envoie un code à votre téléphone."
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Discord keeps it for all your devices."
+msgstr "Discord le conserve pour tous vos appareils."
+
+#: crates/yapfast-iced/src/settings/pages/connected_apps.rs
+msgid "Discord no longer trusts this link. Remove it and link the account again."
+msgstr "Discord ne fait plus confiance à ce lien. Retirez-le et liez à nouveau le compte."
+
 #: crates/yapfast-iced/src/settings/pages/messages.rs
 msgid "Discord shows"
 msgstr "Discord affiche"
@@ -1603,23 +1911,19 @@ msgstr "Jeton Discord"
 msgid "Discord voice and its level aren't available on this system yet."
 msgstr "La voix Discord et son niveau ne sont pas encore disponibles sur ce système."
 
-#: crates/yapfast-iced/src/composer.rs
-msgid "Discord · not end-to-end encrypted."
-msgstr "Discord · non chiffré de bout en bout."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Discord's own app sends the channel's bitrate, 64 kbps unless the server changes it, and at most 384 kbps on a server with three boosts, which is as far as this goes."
+msgstr "L'application Discord envoie au débit du salon, 64 kbps sauf si le serveur le change, et au plus 384 kbps sur un serveur à trois boosts, ce qui est aussi la limite ici."
 
-#: crates/yapfast-iced/src/composer.rs
-msgid "Discord · not end-to-end encrypted. Enter to send, Shift+Enter for a new line."
-msgstr "Discord · non chiffré de bout en bout. Entrée pour envoyer, Maj+Entrée pour un retour à la ligne."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "discord:// links from other apps and shortcuts open here instead of Discord."
+msgstr "Les liens discord:// d'autres applications et raccourcis s'ouvrent ici plutôt que dans Discord."
 
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "Discord's own app sends the channel's bitrate, 64 kbps unless the server changes it, and at most 384 kbps on a server with three boosts, which is as far as this goes. Yapfast sends 128 kbps unless changed."
-msgstr "L'app de Discord envoie au débit du salon, 64 kbps sauf si le serveur le change, et au plus 384 kbps sur un serveur avec trois boosts, la limite de ce réglage. Yapfast envoie 128 kbps sauf si vous le changez."
+#: crates/yapfast-iced/src/friends/mod.rs crates/yapfast-iced/src/rail.rs
+msgid "Discover"
+msgstr "Découvrir"
 
-#: crates/yapfast-iced/src/settings/pages/advanced.rs
-msgid "discord:// links from other apps and shortcuts open here instead of Discord. Turning it off gives them back to the app that had them."
-msgstr "Les liens discord:// provenant d'autres applications et raccourcis s'ouvrent ici au lieu de Discord. Si vous le désactivez, ils retournent à l'application qui les avait."
-
-#: crates/yapfast-iced/src/banners.rs crates/yapfast-iced/src/call/dock.rs crates/yapfast-iced/src/onboarding.rs
+#: crates/yapfast-iced/src/banners.rs crates/yapfast-iced/src/call/dock.rs crates/yapfast-iced/src/friends/mod.rs crates/yapfast-iced/src/onboarding.rs
 msgid "Dismiss"
 msgstr "Ignorer"
 
@@ -1627,17 +1931,29 @@ msgstr "Ignorer"
 msgid "Dismiss message"
 msgstr "Masquer le message"
 
-#: crates/yapfast-iced/src/server_settings/roles/editor.rs
+#: crates/yapfast-iced/src/server_settings/roles/editor.rs crates/yapfast-iced/src/settings/catalog.rs
 msgid "Display"
 msgstr "Affichage"
+
+#: crates/yapfast-iced/src/profile/editor/page.rs
+msgid "Display name"
+msgstr "Nom d'affichage"
 
 #: crates/yapfast-iced/src/profile/editor/styles.rs
 msgid "Display Name Style"
 msgstr "Style du nom d'affichage"
 
+#: crates/yapfast-iced/src/settings/pages/connected_apps.rs
+msgid "Display on profile"
+msgstr "Afficher sur le profil"
+
 #: crates/yapfast-iced/src/server_settings/roles/editor.rs
 msgid "Display role members separately from online members"
 msgstr "Afficher les membres d'un rôle séparément des membres en ligne"
+
+#: crates/yapfast-iced/src/settings/pages/connected_apps.rs
+msgid "Display {} as your status"
+msgstr "Afficher {} comme statut"
 
 #: crates/yapfast-iced/src/friends/mod.rs crates/yapfast-iced/src/status.rs
 msgid "Do Not Disturb"
@@ -1659,7 +1975,7 @@ msgstr "Ne rien supprimer"
 msgid "Don't show again"
 msgstr "Ne plus afficher"
 
-#: crates/yapfast-iced/src/server_dialogs.rs crates/yapfast-iced/src/server_settings/moderation.rs
+#: crates/yapfast-iced/src/server_dialogs.rs crates/yapfast-iced/src/server_settings/moderation.rs crates/yapfast-iced/src/settings/pages/account.rs
 msgid "Done"
 msgstr "Terminé"
 
@@ -1672,14 +1988,14 @@ msgid "Downloading {}%"
 msgstr "Téléchargement : {} %"
 
 #: crates/yapfast-iced/src/settings/font.rs
-msgid "Draw all of Yapfast in your own font. Choose its TTF, OTF, TTC or WOFF files, every weight and italic you have; WOFF2 isn't supported. Code and emoji keep their fonts."
-msgstr "Affiche tout Yapfast dans votre propre police. Choisissez ses fichiers TTF, OTF, TTC ou WOFF, toutes les graisses et italiques dont vous disposez ; le WOFF2 n'est pas pris en charge. Le code et les émojis gardent leurs polices."
+msgid "Draw all of Yapfast in your own font. Code and emoji keep their fonts."
+msgstr "Affichez tout Yapfast dans votre propre police. Le code et les émojis gardent les leurs."
 
-#: crates/yapfast-iced/src/settings/appearance.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Draw role colour gradients"
 msgstr "Dessiner les dégradés des couleurs de rôle"
 
-#: crates/yapfast-iced/src/settings/appearance.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Draw text glow"
 msgstr "Dessiner la lueur du texte"
 
@@ -1719,11 +2035,19 @@ msgstr "Les paramètres de notification de chaque serveur Discord et vos règles
 msgid "Each Discord server's notification settings decide"
 msgstr "Les paramètres de notification de chaque serveur Discord décident de ce que"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Each is numbered in its corner."
+msgstr "Chacun est numéroté dans son coin."
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Each sound"
+msgstr "Chaque son"
+
 #: crates/yapfast-iced/src/timeline/view.rs
 msgid "Earlier messages"
 msgstr "Messages précédents"
 
-#: crates/yapfast-iced/src/message/hover_bar.rs crates/yapfast-iced/src/server_settings/expressions.rs crates/yapfast-iced/src/server_settings/roles/list.rs crates/yapfast-iced/src/settings/appearance.rs crates/yapfast-iced/src/settings/pages/games.rs
+#: crates/yapfast-iced/src/message/hover_bar.rs crates/yapfast-iced/src/server_settings/expressions.rs crates/yapfast-iced/src/server_settings/roles/list.rs crates/yapfast-iced/src/settings/appearance.rs crates/yapfast-iced/src/settings/pages/account.rs crates/yapfast-iced/src/settings/pages/games.rs
 msgid "Edit"
 msgstr "Modifier"
 
@@ -1734,6 +2058,18 @@ msgstr "Modifier la catégorie"
 #: crates/yapfast-iced/src/place_menus.rs
 msgid "Edit channel"
 msgstr "Modifier le salon"
+
+#: crates/yapfast-iced/src/header.rs crates/yapfast-iced/src/server_dialogs.rs
+msgid "Edit Group"
+msgstr "Modifier le groupe"
+
+#: crates/yapfast-iced/src/place_menus.rs
+msgid "Edit group"
+msgstr "Modifier le groupe"
+
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "Edit Group Icon"
+msgstr "Modifier l'icône du groupe"
 
 #: crates/yapfast-iced/src/settings/keybinds.rs
 msgid "Edit keybind"
@@ -1767,6 +2103,10 @@ msgstr "Modifier le son"
 msgid "Edit Sticker"
 msgstr "Modifier le sticker"
 
+#: crates/yapfast-iced/src/discover.rs
+msgid "Education"
+msgstr "Éducation"
+
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Effect"
 msgstr "Effet"
@@ -1774,6 +2114,10 @@ msgstr "Effet"
 #: crates/yapfast-iced/src/profile/editor/styles.rs
 msgid "Effect on"
 msgstr "Effet activé"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Either way, your phone gets notifications while you're away."
+msgstr "Dans les deux cas, votre téléphone reçoit les notifications pendant votre absence."
 
 #: crates/yapfast-iced/src/picker/kit.rs crates/yapfast-iced/src/server_settings/expressions.rs crates/yapfast-iced/src/server_settings/mod.rs crates/yapfast-iced/src/server_settings/roles/editor.rs
 msgid "Emoji"
@@ -1787,11 +2131,11 @@ msgstr "ÉMOJIS CORRESPONDANTS :{}"
 msgid "Enable Invites"
 msgstr "Activer les invitations"
 
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "Enable Quality of Service High Packet Priority"
-msgstr "Activer la priorité élevée des paquets (qualité de service)"
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Enable Reduced Motion"
+msgstr "Activer la réduction des mouvements"
 
-#: crates/yapfast-iced/src/settings/pages/advanced.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Encode streams with the GPU"
 msgstr "Encoder les flux avec le GPU"
 
@@ -1807,10 +2151,6 @@ msgstr "Terminer le sondage maintenant ? Il sera fermé immédiatement et les r�
 msgid "End-to-end encrypted"
 msgstr "Chiffré de bout en bout"
 
-#: crates/yapfast-iced/src/composer.rs
-msgid "End-to-end encrypted. Enter to send, Shift+Enter for a new line."
-msgstr "Chiffré de bout en bout. Entrée pour envoyer, Maj+Entrée pour un retour à la ligne."
-
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Engaged in suspected spam activity"
 msgstr "Participation à une activité de spam présumée"
@@ -1819,7 +2159,7 @@ msgstr "Participation à une activité de spam présumée"
 msgid "Engagement"
 msgstr "Engagement"
 
-#: crates/yapfast-iced/src/settings/pages/advanced.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Enhanced live preview quality"
 msgstr "Qualité de l'aperçu en direct améliorée"
 
@@ -1834,6 +2174,10 @@ msgstr "Écrivez un message pour lancer la conversation !"
 #: crates/yapfast-iced/src/forum.rs
 msgid "Enter a message..."
 msgstr "Saisissez un message..."
+
+#: crates/yapfast-iced/src/settings/pages/account.rs
+msgid "Enter a new username and your existing password."
+msgstr "Saisissez un nouveau nom d'utilisateur et votre mot de passe actuel."
 
 #: crates/yapfast-iced/src/settings/pages/games.rs
 msgid "Enter an executable and a name of up to 128 characters, without line breaks."
@@ -1859,11 +2203,15 @@ msgstr "Saisissez le code à 6 chiffres de votre application d'authentification.
 msgid "Enter your password."
 msgstr "Saisissez votre mot de passe."
 
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "ENTRANCE SOUNDS"
-msgstr "SONS D'ENTRÉE"
+#: crates/yapfast-iced/src/discover.rs
+msgid "Entertainment"
+msgstr "Divertissement"
 
-#: crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Entrance sound"
+msgstr "Son d'arrivée"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Entrance sounds play to everyone as you join a voice channel. They need Nitro."
 msgstr "Les sons d'entrée sont joués pour tout le monde quand vous rejoignez un salon vocal. Ils nécessitent Nitro."
 
@@ -1879,11 +2227,11 @@ msgstr "Échap pour"
 msgid "Est. {}"
 msgstr "Fondé {}"
 
-#: crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Even out your voice"
 msgstr "Uniformiser votre voix"
 
-#: crates/yapfast-iced/src/settings/pages/sounds.rs
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Event volume"
 msgstr "Volume des événements"
 
@@ -1967,6 +2315,10 @@ msgid_plural "expires in {n} hours"
 msgstr[0] "expire dans {n} heure"
 msgstr[1] "expire dans {n} heures"
 
+#: crates/yapfast-iced/src/discover.rs
+msgid "Explore communities"
+msgstr "Explorer les communautés"
+
 #: crates/yapfast-iced/src/signin.rs
 msgid "Explore local preview"
 msgstr "Explorer l'aperçu local"
@@ -1987,7 +2339,7 @@ msgstr "Exporté vers {}."
 msgid "EXPRESSION"
 msgstr "EXPRESSION"
 
-#: crates/yapfast-iced/src/picker/emoji.rs crates/yapfast-iced/src/picker/gifs.rs
+#: crates/yapfast-iced/src/picker/emoji.rs crates/yapfast-iced/src/picker/gifs.rs crates/yapfast-iced/src/rail.rs crates/yapfast-iced/src/sidebar/rows.rs
 msgid "Favorites"
 msgstr "Favoris"
 
@@ -2059,6 +2411,10 @@ msgstr "Un grain fin dans le givre, comme sur du verre dépoli."
 msgid "Finish"
 msgstr "Terminer"
 
+#: crates/yapfast-iced/src/settings/pages/connected_apps.rs
+msgid "Finish linking {} in your browser, signed in to Discord there. It shows here once Discord has it."
+msgstr "Terminez la liaison de {} dans votre navigateur, connecté à Discord. Elle apparaît ici dès que Discord l'a."
+
 #: crates/yapfast-iced/src/onboarding.rs
 msgid "Finish this server's onboarding questions to customize your channels and roles."
 msgstr "Répondez aux questions d'accueil de ce serveur pour personnaliser vos salons et rôles."
@@ -2067,7 +2423,7 @@ msgstr "Répondez aux questions d'accueil de ce serveur pour personnaliser vos s
 msgid "Flags"
 msgstr "Drapeaux"
 
-#: crates/yapfast-iced/src/settings/pages/notifications.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Flash the taskbar"
 msgstr "Faire clignoter la barre des tâches"
 
@@ -2095,13 +2451,13 @@ msgstr "Suivre le thème"
 msgid "Following"
 msgstr "Suivi"
 
-#: crates/yapfast-iced/src/profile/name_style.rs
+#: crates/yapfast-iced/src/profile/name_style.rs crates/yapfast-iced/src/settings/catalog.rs
 msgid "Font"
 msgstr "Police"
 
-#: crates/yapfast-iced/src/settings/font.rs
-msgid "FONT SMOOTHING"
-msgstr "LISSAGE DES POLICES"
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Font smoothing"
+msgstr "Lissage des polices"
 
 #: crates/yapfast-iced/src/settings/font.rs
 msgid "Font smoothing changes when Yapfast restarts. Restarting leaves any call."
@@ -2123,13 +2479,25 @@ msgstr "Pour 1 heure"
 msgid "For 15 minutes"
 msgstr "Pour 15 minutes"
 
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "For a bare or echoey room that makes your voice sound far away. Uses a little more processing, and your voice goes out 10 ms later."
-msgstr "Pour une pièce nue ou qui résonne et donne l'impression que votre voix vient de loin. Demande un peu plus de calcul, et votre voix part 10 ms plus tard."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "For a bare or echoey room that makes your voice sound far away."
+msgstr "Pour une pièce nue ou qui résonne et donne une voix lointaine."
 
-#: crates/yapfast-iced/src/settings/pages/notifications.rs
-msgid "For new messages while Yapfast isn't in front. {} which: usually DMs and mentions. Clicking one opens the conversation."
-msgstr "Pour les nouveaux messages quand Yapfast n'est pas au premier plan. {} lesquels : en général les MP et les mentions. Un clic en ouvre la conversation."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "For a mic you process with EasyEffects and the like. Turns off echo cancellation, noise suppression, automatic gain, evening out your voice and the voice gate, so voice activity sends all the time. Push to talk still works."
+msgstr "Pour un micro traité avec EasyEffects ou un outil semblable. Désactive l'annulation d'écho, la réduction du bruit, le gain automatique, l'égalisation de la voix et le seuil vocal : la détection vocale émet donc en continu. Appuyer pour parler fonctionne toujours."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "For a mic you process with Equalizer APO and the like. Turns off echo cancellation, noise suppression, automatic gain, evening out your voice and the voice gate, so voice activity sends all the time. Push to talk still works. Turning it on also lets Windows' effects run, which Equalizer APO needs."
+msgstr "Pour un micro traité avec Equalizer APO ou un outil semblable. Désactive l'annulation d'écho, la réduction du bruit, le gain automatique, l'égalisation de la voix et le seuil vocal : la détection vocale émet donc en continu. Appuyer pour parler fonctionne toujours. L'activer permet aussi les effets de Windows, nécessaires à Equalizer APO."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "For Discord's messages, pictures, captchas and the connections calls start with."
+msgstr "Pour les messages, images et captchas de Discord et les connexions qui lancent les appels."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "For new messages while Yapfast isn't in front. Clicking one opens the conversation."
+msgstr "Pour les nouveaux messages quand Yapfast n'est pas au premier plan. Un clic ouvre la conversation."
 
 #: crates/yapfast-iced/src/members.rs
 msgid "for {} d"
@@ -2175,7 +2543,7 @@ msgstr "Emplacements libres"
 msgid "Frequently Used"
 msgstr "Fréquemment utilisés"
 
-#: crates/yapfast-iced/src/profile/look.rs
+#: crates/yapfast-iced/src/profile/look.rs crates/yapfast-iced/src/timeline/view.rs
 msgid "Friend Request Sent"
 msgstr "Demande d'ami envoyée"
 
@@ -2223,7 +2591,7 @@ msgstr "Complet"
 msgid "Full screen"
 msgstr "Plein écran"
 
-#: crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Full takes out the most noise, but can cut off giggles and breathy laughs. Medium and Light leave a little of the room's sound in, which can sound more natural, and let a little more noise through."
 msgstr "Complet supprime le plus de bruit, mais peut couper les gloussements et les rires soufflés. Moyen et Léger laissent un peu du son de la pièce, ce qui peut sembler plus naturel, et laissent passer un peu plus de bruit."
 
@@ -2235,15 +2603,15 @@ msgstr "Vue galerie"
 msgid "Game Activity"
 msgstr "Activité de jeu"
 
-#: crates/yapfast-iced/src/settings/pages/games.rs
-msgid "Game activity"
-msgstr "Activité de jeu"
+#: crates/yapfast-iced/src/discover.rs
+msgid "Gaming"
+msgstr "Jeux"
 
 #: crates/yapfast-iced/src/server_dialogs.rs
 msgid "Generate a new link"
 msgstr "Générer un nouveau lien"
 
-#: crates/yapfast-iced/src/settings/pages/about.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Get the newest features before release. Expect some bugs."
 msgstr "Obtenez les dernières fonctionnalités avant leur sortie. Attendez-vous à quelques bugs."
 
@@ -2266,6 +2634,10 @@ msgstr "Gg"
 #: crates/yapfast-iced/src/picker/kit.rs
 msgid "GIFs"
 msgstr "GIF"
+
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "Give your new server a personality with a name and an icon. You can always change it later."
+msgstr "Donnez une personnalité à votre nouveau serveur avec un nom et une icône. Vous pourrez toujours les changer."
 
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Glass edges"
@@ -2299,6 +2671,10 @@ msgstr "Aller au serveur"
 msgid "Got It"
 msgstr "Compris"
 
+#: crates/yapfast-iced/src/call/dock.rs
+msgid "GPU encoding is unavailable for this stream. Using H.264 on the CPU."
+msgstr "L'encodage GPU est indisponible pour ce stream. Utilisation de H.264 sur le processeur."
+
 #: crates/yapfast-iced/src/graphics.rs
 msgid "GPU rendering failed to start, so Yapfast is using software rendering."
 msgstr "Le rendu GPU n'a pas pu démarrer, Yapfast utilise donc le rendu logiciel."
@@ -2315,6 +2691,10 @@ msgstr "Grain"
 msgid "Grayscale"
 msgstr "Niveaux de gris"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Grayscale smooths letter edges with shades of gray. Subpixel uses the display's color channels for sharper edges. None turns smoothing off."
+msgstr "Le mode niveaux de gris lisse les bords avec des gris. Le mode sous-pixel utilise les canaux de couleur de l'écran pour des bords plus nets. Aucun désactive le lissage."
+
 #: crates/yapfast-iced/src/server_dialogs.rs
 msgid "group"
 msgstr "groupe"
@@ -2327,13 +2707,9 @@ msgstr "Gummy"
 msgid "Happening now"
 msgstr "En ce moment"
 
-#: crates/yapfast-iced/src/settings/pages/advanced.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Hardware acceleration. Off, Yapfast draws on the processor, which uses about half the memory."
 msgstr "Accélération matérielle. Désactivée, Yapfast dessine avec le processeur, ce qui utilise environ moitié moins de mémoire."
-
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "Having mic issues? Start a test and say something fun, and Yapfast plays your voice back to you, with your noise suppression and volumes. Wear headphones, or it echoes."
-msgstr "Des problèmes de micro ? Lancez un test et dites quelque chose d'amusant, et Yapfast vous fait réécouter votre voix, avec votre réduction du bruit et vos volumes. Portez un casque, sinon il y aura de l'écho."
 
 #: crates/yapfast-iced/src/looks.rs crates/yapfast-iced/src/profile/name_style.rs
 msgid "Headbang"
@@ -2355,7 +2731,7 @@ msgstr "Masquer la liste des membres"
 msgid "Hide Members"
 msgstr "Masquer les membres"
 
-#: crates/yapfast-iced/src/settings/pages/discord.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Hide messages from people you blocked"
 msgstr "Masquer les messages des personnes que vous avez bloquées"
 
@@ -2367,6 +2743,10 @@ msgstr "Masquer les salons en sourdine"
 msgid "Hide post guidelines"
 msgstr "Masquer les règles des posts"
 
+#: crates/yapfast-iced/src/composer.rs
+msgid "Hide preview"
+msgstr "Masquer l'aperçu"
+
 #: crates/yapfast-iced/src/header.rs
 msgid "Hide profile"
 msgstr "Masquer le profil"
@@ -2374,6 +2754,10 @@ msgstr "Masquer le profil"
 #: crates/yapfast-iced/src/profile/editor/styles.rs
 msgid "Hide Styles"
 msgstr "Masquer les styles"
+
+#: crates/yapfast-iced/src/sidebar/channels.rs
+msgid "Hide Voice Channels"
+msgstr "Masquer les salons vocaux"
 
 #: crates/yapfast-iced/src/server_settings/moderation.rs
 msgid "High"
@@ -2387,29 +2771,77 @@ msgstr "Qualité supérieure"
 msgid "Highest"
 msgstr "Le plus élevé"
 
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "Hints to your router that the packets Discord is transmitting are high priority. Some routers or internet service providers may misbehave when this is set. Takes effect when you rejoin the call."
-msgstr "Indique à votre routeur que les paquets envoyés par Discord sont prioritaires. Certains routeurs ou fournisseurs d'accès peuvent mal réagir à ce réglage. Prend effet quand vous rejoignez à nouveau l'appel."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Hints to your router that voice packets are high priority."
+msgstr "Indique à votre routeur que les paquets vocaux sont prioritaires."
 
-#: crates/yapfast-iced/src/settings/pages/messages.rs
-msgid "Hold Alt over a channel or DM in the list to see its newest messages without opening it or marking it read."
-msgstr "Maintenez Alt sur un salon ou un MP de la liste pour voir ses derniers messages sans l'ouvrir ni le marquer comme lu."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Hold Alt over a channel or DM to see its newest messages without opening it."
+msgstr "Maintenez Alt sur un salon ou un MP pour voir ses derniers messages sans l'ouvrir."
+
+#: crates/yapfast-iced/src/dialogs.rs
+msgid "Hold shift when clearing embeds to skip this modal."
+msgstr "Maintenez Maj en supprimant les intégrations pour ignorer cette fenêtre."
 
 #: crates/yapfast-iced/src/signin.rs
 msgid "HOMESERVER"
 msgstr "SERVEUR MATRIX"
 
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "How long your microphone keeps sending after you let go of the key, so the end of a word isn't cut off."
-msgstr "Combien de temps votre micro continue d'émettre après que vous avez relâché la touche, pour que la fin d'un mot ne soit pas coupée."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "How far the mouse wheel or touchpad moves lists and message fields."
+msgstr "La distance parcourue par les listes et champs de message avec la molette ou le pavé tactile."
 
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "How loud soundboard sounds play in Discord calls, yours and everyone else's. Discord keeps it for all your devices."
-msgstr "Le volume des sons de la table de mixage dans les appels Discord, les vôtres et ceux des autres. Discord le conserve pour tous vos appareils."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "How letter edges are smoothed. Changes take effect after restarting Yapfast."
+msgstr "La façon de lisser les bords des lettres. Appliqué après redémarrage de Yapfast."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "How long your microphone keeps sending after you let go of the key."
+msgstr "Combien de temps votre micro continue d'émettre après avoir relâché la touche."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "How loud calls play."
+msgstr "Le volume de lecture des appels."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "How loud calls send your microphone."
+msgstr "Le volume auquel les appels envoient votre micro."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "How loud soundboard sounds play in calls, yours and everyone else's."
+msgstr "Le volume des sons de la table de mixage en appel, les vôtres et ceux des autres."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "How loud sounds for messages, voice and streams play."
+msgstr "Le volume des sons de messages, de voix et de streams."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "How loud the theme's interface sounds play."
+msgstr "Le volume des sons d'interface du thème."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "How much data your voice takes. Yapfast sends 128 kbps unless changed."
+msgstr "La quantité de données de votre voix. Yapfast envoie 128 kbps sauf modification."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "How much of an installed theme runs: every animation, the light ones, or none."
+msgstr "La part d'un thème installé qui tourne : toutes les animations, les légères ou aucune."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "How much of the noise it takes out."
+msgstr "La quantité de bruit retirée."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "How much of your desktop shows through the window's background."
+msgstr "La part du bureau visible à travers le fond de la fenêtre."
 
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "How much of your desktop shows through the window's background. Text, menus and popouts stay solid. 0% is the solid window."
 msgstr "La part de votre bureau visible à travers le fond de la fenêtre. Le texte, les menus et les fenêtres contextuelles restent opaques. 0 % correspond à la fenêtre opaque."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "How much Yapfast writes to its log."
+msgstr "La quantité d'informations que Yapfast écrit dans son journal."
 
 #: crates/yapfast-iced/src/server_settings/ownership.rs
 msgid "I acknowledge that by transferring ownership of this server to {}, it officially belongs to them."
@@ -2423,7 +2855,11 @@ msgstr "J'ai lu et j'accepte les règles"
 msgid "ICON"
 msgstr "ICÔNE"
 
-#: crates/yapfast-iced/src/settings/pages/advanced.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Icons"
+msgstr "Icônes"
+
+#: crates/yapfast-iced/src/settings/pages/about.rs
 msgid "Icons from Solar by 480 Design (CC BY 4.0), many of them adapted, and from Lucide (ISC)."
 msgstr "Icônes de Solar par 480 Design (CC BY 4.0), dont beaucoup adaptées, et de Lucide (ISC)."
 
@@ -2434,6 +2870,10 @@ msgstr "Inactif"
 #: crates/yapfast-iced/src/composer.rs crates/yapfast-iced/src/friends/requests.rs crates/yapfast-iced/src/place_menus.rs
 msgid "Ignore"
 msgstr "Ignorer"
+
+#: crates/yapfast-iced/src/settings/pages/discord.rs
+msgid "Ignored accounts"
+msgstr "Comptes ignorés"
 
 #: crates/yapfast-iced/src/message/mod.rs
 msgid "Ignored message."
@@ -2487,9 +2927,13 @@ msgstr "SALON INACTIF"
 msgid "Inbox"
 msgstr "Boîte de réception"
 
-#: crates/yapfast-iced/src/settings/pages/about.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Include nightly builds"
 msgstr "Inclure les versions nocturnes"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Include seconds in message timestamps."
+msgstr "Inclure les secondes dans l'horodatage des messages."
 
 #: crates/yapfast-iced/src/call/dm.rs crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Incoming call"
@@ -2499,7 +2943,7 @@ msgstr "Appel entrant"
 msgid "Incoming call."
 msgstr "Appel entrant."
 
-#: crates/yapfast-iced/src/call/popups/device.rs
+#: crates/yapfast-iced/src/call/popups/device.rs crates/yapfast-iced/src/settings/catalog.rs
 msgid "Input"
 msgstr "Entrée"
 
@@ -2507,25 +2951,29 @@ msgstr "Entrée"
 msgid "INPUT LEVEL"
 msgstr "NIVEAU D'ENTRÉE"
 
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "INPUT MODE"
-msgstr "MODE D'ENTRÉE"
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Input mode"
+msgstr "Mode d'entrée"
 
 #: crates/yapfast-iced/src/account.rs
 msgid "Input options"
 msgstr "Options d'entrée"
 
-#: crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Input sensitivity"
 msgstr "Sensibilité d'entrée"
 
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "INPUT SENSITIVITY IN DISCORD CALLS"
-msgstr "SENSIBILITÉ D'ENTRÉE DANS LES APPELS DISCORD"
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Install a theme from its GitHub repository."
+msgstr "Installez un thème depuis son dépôt GitHub."
 
 #: crates/yapfast-iced/src/settings/pages/about.rs
 msgid "Install updates automatically"
 msgstr "Installer les mises à jour automatiquement"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Installed themes"
+msgstr "Thèmes installés"
 
 #: src/update/install.rs
 msgid "Installers are for Windows."
@@ -2542,6 +2990,18 @@ msgstr "Intégration"
 #: crates/yapfast-iced/src/server_settings/mod.rs
 msgid "Integrations"
 msgstr "Intégrations"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Interface sound volume"
+msgstr "Volume des sons d'interface"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Interface sounds"
+msgstr "Sons d'interface"
+
+#: crates/yapfast-iced/src/message/mod.rs
+msgid "Invalid Invite"
+msgstr "Invitation non valide"
 
 #: crates/yapfast-iced/src/status.rs
 msgid "Invisible"
@@ -2579,6 +3039,14 @@ msgstr "INVITANT"
 msgid "Invites"
 msgstr "Invitations"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "It holds whatever Performance is set to."
+msgstr "Cela s'applique quel que soit le réglage Performances."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "It takes almost no processor time and looks better at low bitrates. Off, or without one, Yapfast encodes on the processor."
+msgstr "Il n'utilise presque pas le processeur et rend mieux à bas débit. Désactivé ou absent, Yapfast encode sur le processeur."
+
 #: crates/yapfast-iced/src/active_now.rs
 msgid "It's quiet for now..."
 msgstr "C'est calme pour le moment..."
@@ -2595,7 +3063,7 @@ msgstr "J'en suis sûr, utiliser un code de secours"
 msgid "Jellybean"
 msgstr "Jellybean"
 
-#: crates/yapfast-iced/src/browse_channels.rs crates/yapfast-iced/src/call/dm.rs crates/yapfast-iced/src/profile/activity.rs
+#: crates/yapfast-iced/src/browse_channels.rs crates/yapfast-iced/src/call/dm.rs crates/yapfast-iced/src/discover.rs crates/yapfast-iced/src/message/mod.rs crates/yapfast-iced/src/profile/activity.rs
 msgid "Join"
 msgstr "Rejoindre"
 
@@ -2663,6 +3131,10 @@ msgstr "Rejoindre l'appel vocal"
 msgid "Join {0} to watch {1}'s stream?"
 msgstr "Rejoindre {0} pour regarder le stream de {1} ?"
 
+#: crates/yapfast-iced/src/message/mod.rs
+msgid "Joined"
+msgstr "Rejoint"
+
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "JOINED DISCORD"
 msgstr "A REJOINT DISCORD"
@@ -2707,9 +3179,13 @@ msgstr "vient de commencer"
 msgid "Keep Current Permissions"
 msgstr "Conserver les permissions actuelles"
 
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "Keeps your voice steady as you lean towards the microphone or away from it. Whispers and shouts still come through as they are."
-msgstr "Garde votre voix stable quand vous vous penchez vers le micro ou vous en éloignez. Les chuchotements et les cris passent toujours tels quels."
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "Keep Editing"
+msgstr "Continuer les modifications"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Keeps your voice steady as you lean towards the microphone or away from it."
+msgstr "Garde votre voix stable quand vous vous approchez ou éloignez du micro."
 
 #: crates/yapfast-iced/src/settings/mod.rs
 msgid "Keybinds"
@@ -2731,9 +3207,13 @@ msgstr "Expulser {}"
 msgid "Kick {}?"
 msgstr "Expulser {} ?"
 
-#: crates/yapfast-iced/src/settings/appearance.rs
-msgid "LANGUAGE"
-msgstr "LANGUE"
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Language"
+msgstr "Langue"
+
+#: crates/yapfast-iced/src/settings/mod.rs
+msgid "Language & Time"
+msgstr "Langue et heure"
 
 #: crates/yapfast-iced/src/header_popovers.rs
 msgid "Last active {}"
@@ -2759,6 +3239,10 @@ msgstr "Quitter le groupe"
 msgid "Leave server"
 msgstr "Quitter le serveur"
 
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/account.rs
+msgid "Leave this account on this device."
+msgstr "Quittez ce compte sur cet appareil."
+
 #: crates/yapfast-iced/src/place_menus.rs
 msgid "Leave thread"
 msgstr "Quitter le fil"
@@ -2775,7 +3259,7 @@ msgstr "Quitter sans prévenir les autres membres"
 msgid "Leave {}"
 msgstr "Quitter {}"
 
-#: crates/yapfast-iced/src/settings/pages/discord.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Leaves them out entirely, rather than showing a line you can open."
 msgstr "Les omet entièrement, au lieu d'afficher une ligne que vous pouvez ouvrir."
 
@@ -2787,6 +3271,10 @@ msgstr "Déconnexion du vocal..."
 msgid "Leaving Yapfast"
 msgstr "Quitter Yapfast"
 
+#: crates/yapfast-iced/src/settings/pages/connected_apps.rs
+msgid "Less"
+msgstr "Moins"
+
 #: crates/yapfast-iced/src/status.rs
 msgid "less than a minute"
 msgstr "moins d'une minute"
@@ -2795,13 +3283,17 @@ msgstr "moins d'une minute"
 msgid "Let everyone know how to use this channel!"
 msgstr "Expliquez à tout le monde comment utiliser ce salon !"
 
-#: crates/yapfast-iced/src/settings/pages/messages.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Let others see when you're typing"
 msgstr "Laisser les autres voir quand vous écrivez"
 
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "Let Windows process your microphone in Discord calls"
-msgstr "Laisser Windows traiter votre micro dans les appels Discord"
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Let the theme style people's profiles and media"
+msgstr "Laisser le thème styliser les profils et médias des autres"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Let Windows process your microphone"
+msgstr "Laisser Windows traiter votre micro"
 
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "Let's check"
@@ -2856,8 +3348,8 @@ msgid "Linking {}. Tap Log in on your phone to finish."
 msgstr "Liaison de {}. Touchez Se connecter sur votre téléphone pour terminer."
 
 #: crates/yapfast-iced/src/settings/pages/about.rs
-msgid "LINKS"
-msgstr "LIENS"
+msgid "Links"
+msgstr "Liens"
 
 #: crates/yapfast-iced/src/forum.rs
 msgid "List View"
@@ -2866,6 +3358,10 @@ msgstr "Vue liste"
 #: crates/yapfast-iced/src/call/popout.rs crates/yapfast-iced/src/call/stage/layout.rs
 msgid "Listening"
 msgstr "Écoute"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Lists the first eight people in your call at the sidebar's foot."
+msgstr "Affiche les huit premières personnes de votre appel en bas de la barre latérale."
 
 #: crates/yapfast-iced-kit/src/controls.rs
 msgid "LIVE"
@@ -2879,9 +3375,17 @@ msgstr "Direct"
 msgid "Load More"
 msgstr "Charger plus"
 
+#: crates/yapfast-iced/src/discover.rs
+msgid "Load more servers"
+msgstr "Charger plus de serveurs"
+
 #: crates/yapfast-iced/src/timeline/view.rs
 msgid "Loading conversation..."
 msgstr "Chargement de la conversation..."
+
+#: crates/yapfast-iced/src/discover.rs
+msgid "Loading discoverable servers..."
+msgstr "Chargement des serveurs à découvrir..."
 
 #: crates/yapfast-iced/src/timeline/view.rs
 msgid "Loading earlier messages..."
@@ -2906,6 +3410,10 @@ msgstr "Chargement des messages épinglés..."
 #: crates/yapfast-iced/src/forum.rs
 msgid "Loading posts..."
 msgstr "Chargement des posts..."
+
+#: crates/yapfast-iced/src/discover.rs
+msgid "Loading public servers..."
+msgstr "Chargement des serveurs publics..."
 
 #: crates/yapfast-iced/src/onboarding.rs
 msgid "Loading server onboarding..."
@@ -2935,7 +3443,15 @@ msgstr "Chargement de la liste de souhaits..."
 msgid "Loading threads..."
 msgstr "Chargement des fils..."
 
-#: crates/yapfast-iced/src/call/corner.rs crates/yapfast-iced/src/channel_settings.rs crates/yapfast-iced/src/forum.rs crates/yapfast-iced/src/header_popovers.rs crates/yapfast-iced/src/info_cards.rs crates/yapfast-iced/src/person_menu.rs crates/yapfast-iced/src/playback.rs crates/yapfast-iced/src/profile/editor/card.rs crates/yapfast-iced/src/reactions.rs crates/yapfast-iced/src/server_settings/mod.rs crates/yapfast-iced/src/server_settings/moderation.rs crates/yapfast-iced/src/server_settings/people.rs crates/yapfast-iced/src/server_settings/roles/members.rs crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/profile/editor/page.rs
+msgid "Loading your profile in this server..."
+msgstr "Chargement de votre profil sur ce serveur..."
+
+#: crates/yapfast-iced/src/profile/editor/page.rs crates/yapfast-iced/src/settings/pages/profiles.rs
+msgid "Loading your profile..."
+msgstr "Chargement de votre profil..."
+
+#: crates/yapfast-iced/src/call/corner.rs crates/yapfast-iced/src/channel_settings.rs crates/yapfast-iced/src/discover.rs crates/yapfast-iced/src/forum.rs crates/yapfast-iced/src/header_popovers.rs crates/yapfast-iced/src/info_cards.rs crates/yapfast-iced/src/person_menu.rs crates/yapfast-iced/src/playback.rs crates/yapfast-iced/src/profile/editor/card.rs crates/yapfast-iced/src/reactions.rs crates/yapfast-iced/src/server_settings/mod.rs crates/yapfast-iced/src/server_settings/moderation.rs crates/yapfast-iced/src/server_settings/people.rs crates/yapfast-iced/src/server_settings/roles/members.rs crates/yapfast-iced/src/settings/pages/connected_apps.rs crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Loading..."
 msgstr "Chargement..."
 
@@ -2951,17 +3467,29 @@ msgstr "Local uniquement"
 msgid "Local preview: sample data. Nothing leaves this computer."
 msgstr "Aperçu local : données d'exemple. Rien ne quitte cet ordinateur."
 
+#: crates/yapfast-iced/src/settings/pages/advanced.rs
+msgid "Log"
+msgstr "Journal"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Log level"
+msgstr "Niveau de journalisation"
+
 #: crates/yapfast-iced/src/signin.rs
 msgid "Login"
 msgstr "Connexion"
 
-#: crates/yapfast-iced/src/settings/pages/messages.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Long messages and code show their first lines, with Show more to see the rest."
 msgstr "Les longs messages et le code montrent leurs premières lignes ; « Afficher plus » permet de voir le reste."
 
 #: crates/yapfast-iced/src/channel_settings.rs
 msgid "Longer slowmode"
 msgstr "Mode lent plus long"
+
+#: crates/yapfast-iced/src/settings/mod.rs
+msgid "Look and feel"
+msgstr "Apparence et style"
 
 #: crates/yapfast-iced/src/server_dialogs.rs
 msgid "Looking up the invite..."
@@ -2975,8 +3503,12 @@ msgstr "Ce profil semble encore en construction - envoyez-lui un message pour di
 msgid "Low"
 msgstr "Faible"
 
-#: crates/yapfast-iced/src/profile/editor/styles.rs
+#: crates/yapfast-iced/src/profile/editor/styles.rs crates/yapfast-iced/src/settings/pages/profiles.rs
 msgid "Main Profile"
+msgstr "Profil principal"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Main profile"
 msgstr "Profil principal"
 
 #: crates/yapfast-iced/src/looks.rs crates/yapfast-iced/src/profile/name_style.rs
@@ -2986,6 +3518,10 @@ msgstr "Mainframe"
 #: crates/yapfast-iced/src/bot_modal.rs
 msgid "Make a selection"
 msgstr "Faites une sélection"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Make a theme of your own from a colour or a picture."
+msgstr "Créez votre propre thème à partir d'une couleur ou d'une image."
 
 #: crates/yapfast-iced/src/place_menus.rs
 msgid "Make Group Owner"
@@ -3027,7 +3563,7 @@ msgstr "Tout marquer comme lu ?"
 msgid "Mark As Read"
 msgstr "Marquer comme lu"
 
-#: crates/yapfast-iced/src/place_menus.rs
+#: crates/yapfast-iced/src/place_menus.rs crates/yapfast-iced/src/timeline/view.rs
 msgid "Mark as read"
 msgstr "Marquer comme lu"
 
@@ -3035,7 +3571,7 @@ msgstr "Marquer comme lu"
 msgid "Mark folder as read"
 msgstr "Marquer le dossier comme lu"
 
-#: crates/yapfast-iced/src/settings/pages/discord.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Mark messages read on Discord"
 msgstr "Marquer les messages comme lus sur Discord"
 
@@ -3082,10 +3618,6 @@ msgstr "Rhodes doux"
 #: crates/yapfast-iced/src/tag_card.rs
 msgid "Member"
 msgstr "Membre"
-
-#: crates/yapfast-iced/src/settings/appearance.rs
-msgid "MEMBER LIST"
-msgstr "LISTE DES MEMBRES"
 
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "MEMBER SINCE"
@@ -3139,7 +3671,7 @@ msgstr "Les membres seront limités à un message et à la création d'un fil pa
 msgid "Mention"
 msgstr "Mentionner"
 
-#: crates/yapfast-iced/src/settings/pages/messages.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Mention people you reply to"
 msgstr "Mentionner les personnes auxquelles vous répondez"
 
@@ -3151,9 +3683,13 @@ msgstr "Mentionner la personne à qui vous répondez"
 msgid "Mentions"
 msgstr "Mentions"
 
-#: crates/yapfast-iced/src/settings/pages/advanced.rs
-msgid "Menus offer Copy ID for servers, channels and people, which helps when you write apps that use the Discord API."
-msgstr "Les menus proposent « Copier l'identifiant » pour les serveurs, salons et personnes, utile si vous écrivez des applications qui utilisent l'API Discord."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Menus"
+msgstr "Menus"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Menus offer Copy ID for servers, channels and people."
+msgstr "Les menus proposent Copier l'identifiant pour les serveurs, salons et personnes."
 
 #: crates/yapfast-iced/src/friends/mod.rs crates/yapfast-iced/src/place_menus.rs crates/yapfast-iced/src/profile/editor/card.rs crates/yapfast-iced/src/profile/full.rs crates/yapfast-iced/src/switcher.rs
 msgid "Message"
@@ -3171,15 +3707,11 @@ msgstr "Message à @{}"
 msgid "Message requests"
 msgstr "Demandes de message"
 
-#: crates/yapfast-iced/src/settings/pages/messages.rs
-msgid "Message times show them, as 21:41:05."
-msgstr "Les heures des messages les affichent, comme 21:41:05."
-
 #: crates/yapfast-iced/src/composer.rs crates/yapfast-iced/src/thread.rs
 msgid "Message {}"
 msgstr "Message à {}"
 
-#: crates/yapfast-iced/src/settings/mod.rs crates/yapfast-iced/src/settings/pages/messages.rs
+#: crates/yapfast-iced/src/settings/mod.rs
 msgid "Messages"
 msgstr "Messages"
 
@@ -3191,13 +3723,13 @@ msgstr "Les messages des membres du serveur sans rôle seront filtrés pour dét
 msgid "Messages will not be filtered for sensitive image-based media."
 msgstr "Les messages ne seront pas filtrés pour les contenus d'images sensibles."
 
-#: crates/yapfast-iced/src/settings/appearance.rs
-msgid "Messages, names, channels and what you type use Yapfast's own font in every theme. The theme's art, colours and layout stay."
-msgstr "Les messages, les noms, les salons et ce que vous saisissez utilisent la police propre à Yapfast dans tous les thèmes. Les visuels, les couleurs et la mise en page du thème sont conservés."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Messages, names, channels and what you type use Yapfast's own font in every theme."
+msgstr "Messages, noms, salons et saisie utilisent la police de Yapfast dans tous les thèmes."
 
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "MIC TEST"
-msgstr "TEST DU MICRO"
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Mic test"
+msgstr "Test du micro"
 
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Mica (light)"
@@ -3207,15 +3739,15 @@ msgstr "Mica (léger)"
 msgid "Mica Alt"
 msgstr "Mica Alt"
 
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "MICROPHONE"
-msgstr "MICROPHONE"
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Microphone"
+msgstr "Microphone"
 
-#: crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/voice.rs
 msgid "Microphone boost"
 msgstr "Amplification du microphone"
 
-#: crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/voice.rs
 msgid "Microphone volume"
 msgstr "Volume du microphone"
 
@@ -3239,17 +3771,21 @@ msgstr "Moderne"
 msgid "Monkey Bars"
 msgstr "Barres de singe"
 
-#: crates/yapfast-iced/src/settings/pages/messages.rs
+#: crates/yapfast-iced/src/settings/pages/language_time.rs
 msgid "Month/Day/Year"
 msgstr "Mois/Jour/Année"
 
-#: crates/yapfast-iced/src/friends/mod.rs crates/yapfast-iced/src/header.rs crates/yapfast-iced/src/message/hover_bar.rs crates/yapfast-iced/src/profile/activity.rs crates/yapfast-iced/src/server_settings/roles/list.rs crates/yapfast-iced/src/thread.rs
+#: crates/yapfast-iced/src/friends/mod.rs crates/yapfast-iced/src/header.rs crates/yapfast-iced/src/message/hover_bar.rs crates/yapfast-iced/src/profile/activity.rs crates/yapfast-iced/src/server_settings/roles/list.rs crates/yapfast-iced/src/settings/pages/connected_apps.rs crates/yapfast-iced/src/thread.rs
 msgid "More"
 msgstr "Plus"
 
 #: crates/yapfast-iced/src/profile/body.rs
 msgid "More actions"
 msgstr "Plus d'actions"
+
+#: crates/yapfast-iced/src/call/stage/mod.rs
+msgid "More call options"
+msgstr "Plus d'options d'appel"
 
 #: crates/yapfast-iced/src/window_bar.rs
 msgid "More channels with mentions"
@@ -3263,13 +3799,13 @@ msgstr "Plus d'options"
 msgid "More options"
 msgstr "Plus d'options"
 
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "More than Yapfast sends unless changed ({0} kbps). Uses about {1} KB of upload a second, and a weak connection may drop more of it."
-msgstr "Plus que ce que Yapfast envoie par défaut ({0} kbps). Utilise environ {1} Ko d'envoi par seconde, et une connexion faible risque d'en perdre davantage."
-
 #: crates/yapfast-iced/src/members.rs
 msgid "Most played: {}h"
 msgstr "Le plus joué : {} h"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Motion"
+msgstr "Mouvement"
 
 #: crates/yapfast-iced/src/server_settings/roles/list.rs
 msgid "Move Down"
@@ -3283,9 +3819,17 @@ msgstr "Déplacer vers"
 msgid "Move Up"
 msgstr "Monter"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Moving pictures"
+msgstr "Images animées"
+
 #: crates/yapfast-iced/src/mfa.rs
 msgid "Multi-Factor Authentication"
 msgstr "Authentification multifacteur"
+
+#: crates/yapfast-iced/src/discover.rs
+msgid "Music"
+msgstr "Musique"
 
 #: crates/yapfast-iced/src/server_settings/moderation.rs
 msgid "Must also be a member of this server for longer than 10 minutes."
@@ -3327,6 +3871,10 @@ msgstr "Mettre le serveur en sourdine"
 msgid "Mute Soundboard"
 msgstr "Couper la table de sons"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Mute, deafen or talk from any app."
+msgstr "Coupez le micro, le son ou parlez depuis n'importe quelle application."
+
 #: crates/yapfast-iced/src/call/popout.rs crates/yapfast-iced/src/call/stage/layout.rs crates/yapfast-iced/src/place_menus.rs
 msgid "Muted"
 msgstr "Micro coupé"
@@ -3355,10 +3903,6 @@ msgstr "Serveurs en commun"
 msgid "My Account"
 msgstr "Mon compte"
 
-#: crates/yapfast-iced/src/settings/pages/account.rs
-msgid "My account"
-msgstr "Mon compte"
-
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "My own"
 msgstr "Personnalisé"
@@ -3383,17 +3927,21 @@ msgstr "Plaque nominative"
 msgid "Neon"
 msgstr "Néon"
 
-#: crates/yapfast-iced/src/settings/pages/advanced.rs
-msgid "NETWORK"
-msgstr "RÉSEAU"
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Network"
+msgstr "Réseau"
 
-#: crates/yapfast-iced/src/server_dialogs.rs crates/yapfast-iced/src/status.rs
+#: crates/yapfast-iced/src/server_dialogs.rs crates/yapfast-iced/src/settings/pages/accessibility.rs crates/yapfast-iced/src/status.rs
 msgid "Never"
 msgstr "Jamais"
 
 #: crates/yapfast-iced/src/server_dialogs.rs
 msgid "never expires"
 msgstr "n'expire jamais"
+
+#: crates/yapfast-iced/src/settings/pages/games.rs
+msgid "Never show as a game"
+msgstr "Ne jamais afficher comme jeu"
 
 #: crates/yapfast-iced/src/forum.rs crates/yapfast-iced/src/timeline/view.rs crates/yapfast-iced-kit/src/form.rs
 msgid "NEW"
@@ -3431,7 +3979,7 @@ msgstr "Nouveau fil"
 msgid "Newer messages"
 msgstr "Messages plus récents"
 
-#: crates/yapfast-iced/src/onboarding.rs crates/yapfast-iced/src/server_settings/moderation.rs
+#: crates/yapfast-iced/src/onboarding.rs crates/yapfast-iced/src/server_settings/moderation.rs crates/yapfast-iced/src/settings/keybinds.rs
 msgid "Next"
 msgstr "Suivant"
 
@@ -3451,9 +3999,9 @@ msgstr "Nightly"
 msgid "NO ACTIVE INVITE LINKS"
 msgstr "AUCUN LIEN D'INVITATION ACTIF"
 
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "No audio devices found. Connect one, then refresh."
-msgstr "Aucun périphérique audio trouvé. Branchez-en un, puis actualisez."
+#: crates/yapfast-iced/src/settings/pages/connected_apps.rs
+msgid "No apps match your search."
+msgstr "Aucune application ne correspond à votre recherche."
 
 #: crates/yapfast-iced/src/profile/editor/styles.rs
 msgid "No banner"
@@ -3462,6 +4010,10 @@ msgstr "Aucune bannière"
 #: crates/yapfast-iced/src/server_settings/moderation.rs
 msgid "No Bans"
 msgstr "Aucun bannissement"
+
+#: crates/yapfast-iced/src/friends/mod.rs
+msgid "No blocked account matches that."
+msgstr "Aucun compte bloqué ne correspond."
 
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "No camera found. Connect one and try again."
@@ -3478,6 +4030,10 @@ msgstr "Aucun nom de salon ne correspond."
 #: crates/yapfast-iced/src/sidebar/rows.rs
 msgid "No channels in this server that you can see."
 msgstr "Aucun salon visible pour vous dans ce serveur."
+
+#: crates/yapfast-iced/src/settings/pages/connected_apps.rs
+msgid "No Connections"
+msgstr "Aucune connexion"
 
 #: crates/yapfast-iced/src/forward.rs
 msgid "No conversations match."
@@ -3559,6 +4115,10 @@ msgstr "Aucun membre ne correspond à ces résultats de recherche."
 msgid "No members were found."
 msgstr "Aucun membre n'a été trouvé."
 
+#: crates/yapfast-iced/src/settings/voice.rs
+msgid "No microphone found. Connect one, then refresh."
+msgstr "Aucun micro trouvé. Branchez-en un puis actualisez."
+
 #: crates/yapfast-iced/src/call/popups/device.rs
 msgid "No microphones found. Connect one, then reopen this menu."
 msgstr "Aucun microphone trouvé. Branchez-en un, puis rouvrez ce menu."
@@ -3631,6 +4191,14 @@ msgstr "Aucun tag de serveur"
 msgid "No servers in common"
 msgstr "Aucun serveur en commun"
 
+#: crates/yapfast-iced/src/discover.rs
+msgid "No servers matched your search."
+msgstr "Aucun serveur ne correspond à votre recherche."
+
+#: crates/yapfast-iced/src/settings/mod.rs
+msgid "No settings match \"{}\"."
+msgstr "Aucun réglage ne correspond à « {} »."
+
 #: crates/yapfast-iced/src/server_settings/expressions.rs
 msgid "no slots available"
 msgstr "aucune place disponible"
@@ -3643,6 +4211,10 @@ msgstr "Aucun son"
 msgid "No speakers found. Connect one, then reopen this menu."
 msgstr "Aucun haut-parleur trouvé. Branchez-en un, puis rouvrez ce menu."
 
+#: crates/yapfast-iced/src/settings/voice.rs
+msgid "No speakers found. Connect some, then refresh."
+msgstr "Aucun haut-parleur trouvé. Branchez-en puis actualisez."
+
 #: crates/yapfast-iced/src/picker/stickers.rs
 msgid "No stickers match your search."
 msgstr "Aucun sticker ne correspond à votre recherche."
@@ -3651,7 +4223,7 @@ msgstr "Aucun sticker ne correspond à votre recherche."
 msgid "No System Messages"
 msgstr "Aucun message système"
 
-#: crates/yapfast-iced/src/settings/pages/advanced.rs
+#: crates/yapfast-iced/src/settings/pages/window.rs
 msgid "No system tray is running, so closing the window quits Yapfast."
 msgstr "Aucune zone de notification n'est active, donc fermer la fenêtre quitte Yapfast."
 
@@ -3667,15 +4239,19 @@ msgstr "Personne d'autre n'est encore dans l'appel."
 msgid "NOISE SUPPRESSION"
 msgstr "RÉDUCTION DU BRUIT"
 
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "NOISE SUPPRESSION IN DISCORD CALLS"
-msgstr "SUPPRESSION DU BRUIT DANS LES APPELS DISCORD"
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Noise suppression"
+msgstr "Réduction du bruit"
 
 #: crates/yapfast-iced/src/settings/voice.rs
-msgid "NOISE SUPPRESSION STRENGTH"
-msgstr "FORCE DE LA SUPPRESSION DU BRUIT"
+msgid "Noise suppression is off."
+msgstr "La réduction du bruit est désactivée."
 
-#: crates/yapfast-iced/src/server_settings/moderation.rs crates/yapfast-iced/src/settings/font.rs crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Noise suppression strength"
+msgstr "Intensité de la réduction du bruit"
+
+#: crates/yapfast-iced/src/server_settings/moderation.rs crates/yapfast-iced/src/settings/font.rs crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "None"
 msgstr "Aucune"
 
@@ -3699,6 +4275,10 @@ msgstr "Tous les membres ne sont pas affichés, utilisez la recherche pour trouv
 msgid "Not available yet."
 msgstr "Pas encore disponible."
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Not in stage channels. A server's own sound comes before the one for all servers. Choosing one needs Nitro."
+msgstr "Pas dans les salons de conférence. Le son propre à un serveur passe avant celui de tous les serveurs. Nitro est requis pour en choisir un."
+
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "Not sending"
 msgstr "N'envoie pas"
@@ -3714,6 +4294,10 @@ msgstr "Non envoyé."
 #: crates/yapfast-iced/src/message/mod.rs
 msgid "Not sent. The server refused this message."
 msgstr "Non envoyé. Le serveur a refusé ce message."
+
+#: crates/yapfast-iced/src/settings/pages/account.rs
+msgid "Not set"
+msgstr "Non défini"
 
 #: crates/yapfast-iced/src/person_menu.rs
 msgid "Note"
@@ -3775,7 +4359,11 @@ msgstr "Paramètres de notification"
 msgid "Notification settings, muted"
 msgstr "Paramètres de notification, en sourdine"
 
-#: crates/yapfast-iced/src/settings/mod.rs crates/yapfast-iced/src/settings/pages/notifications.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Notification sounds"
+msgstr "Sons de notification"
+
+#: crates/yapfast-iced/src/settings/mod.rs
 msgid "Notifications"
 msgstr "Notifications"
 
@@ -3783,7 +4371,7 @@ msgstr "Notifications"
 msgid "Notifications disabled"
 msgstr "Notifications désactivées"
 
-#: crates/yapfast-iced/src/settings/pages/messages.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Number keys for quick reactions"
 msgstr "Touches numériques pour les réactions rapides"
 
@@ -3795,11 +4383,23 @@ msgstr "Objets"
 msgid "Off"
 msgstr "Désactivé"
 
-#: crates/yapfast-iced/src/settings/pages/notifications.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Off shows only who wrote and where, for a screen others can see."
 msgstr "Désactivé n'affiche que qui a écrit et où, pour un écran que d'autres peuvent voir."
 
-#: crates/yapfast-iced/src/settings/appearance.rs
+#: crates/yapfast-iced/src/settings/voice.rs
+msgid "Off while your microphone goes out raw or in stereo. See Advanced, below."
+msgstr "Désactivé tant que votre micro est envoyé brut ou en stéréo. Voir Avancé, plus bas."
+
+#: crates/yapfast-iced/src/settings/voice.rs
+msgid "Off while your microphone goes out raw or in stereo: voice activity sends all the time."
+msgstr "Désactivé tant que votre micro est envoyé brut ou en stéréo : la détection vocale émet en continu."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Off, a channel shows at once."
+msgstr "Désactivé, un salon s'affiche immédiatement."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Off, a menu's lists open and fold at once."
 msgstr "Désactivé, les listes d'un menu s'ouvrent et se replient instantanément."
 
@@ -3807,9 +4407,49 @@ msgstr "Désactivé, les listes d'un menu s'ouvrent et se replient instantanéme
 msgid "Off, a slim bar keeps only the window's buttons, and the Inbox and Help go to the channel's header."
 msgstr "Désactivé, une barre fine ne garde que les boutons de la fenêtre, et la boîte de réception et l'aide passent dans l'en-tête du salon."
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Off, everyone's pictures, colours and profiles show as they made them."
+msgstr "Désactivé, les images, couleurs et profils de chacun s'affichent tels qu'ils les ont faits."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Off, it brings the open window forward."
+msgstr "Désactivé, la fenêtre ouverte passe au premier plan."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Off, neither their pictures nor their levels are asked for."
+msgstr "Désactivé, ni leurs images ni leurs niveaux ne sont demandés."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Off, only the Activity heading stays, and its eye shows them again."
+msgstr "Désactivé, seul le titre Activité reste, et son œil les réaffiche."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Off, text keeps its shadow and outline and takes less drawing."
+msgstr "Désactivé, le texte garde son ombre et son contour et demande moins de dessin."
+
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Off, the desktop's title bar alone, and the Inbox and Help in the channel's header."
 msgstr "Désactivé, seule la barre de titre du bureau reste, et la boîte de réception et l'aide sont dans l'en-tête du salon."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Off, the Inbox and Help go to the channel's header."
+msgstr "Désactivé, la boîte de réception et l'aide passent dans l'en-tête du salon."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Off, the name keeps the role's first colour."
+msgstr "Désactivé, le nom garde la première couleur du rôle."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Off, the top keeps the card's own colour and no banner is asked for."
+msgstr "Désactivé, le haut garde la couleur de la carte et aucune bannière n'est demandée."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Off, the tray icon has its own choice."
+msgstr "Désactivé, l'icône de la zone de notification a son propre choix."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Off, you join muted and unmute when you're ready."
+msgstr "Désactivé, vous rejoignez micro coupé et le réactivez quand vous êtes prêt."
 
 #: crates/yapfast-iced/src/sidebar/dms.rs
 msgid "OFFICIAL"
@@ -3842,6 +4482,10 @@ msgstr "FILS PLUS ANCIENS"
 #: crates/yapfast-iced/src/message/mod.rs
 msgid "on @{}"
 msgstr "sur @{}"
+
+#: crates/yapfast-iced/src/settings/pages/accessibility.rs
+msgid "On hover"
+msgstr "Au survol"
 
 #: crates/yapfast-iced/src/server_settings/moderation.rs
 msgid "Once moderators begin moderating, you can moderate the moderation here."
@@ -3887,7 +4531,7 @@ msgstr "Vous seul voyez votre note, dans Discord aussi."
 msgid "OP"
 msgstr "OP"
 
-#: src/notify.rs crates/yapfast-iced/src/browse_channels.rs crates/yapfast-iced/src/profile/activity.rs
+#: src/notify.rs crates/yapfast-iced/src/browse_channels.rs crates/yapfast-iced/src/discover.rs crates/yapfast-iced/src/profile/activity.rs
 msgid "Open"
 msgstr "Ouvrir"
 
@@ -3899,7 +4543,7 @@ msgstr "Ouvrir à côté"
 msgid "Open chat"
 msgstr "Ouvrir le chat"
 
-#: crates/yapfast-iced/src/settings/pages/advanced.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Open Discord links in Yapfast"
 msgstr "Ouvrir les liens Discord dans Yapfast"
 
@@ -3967,9 +4611,17 @@ msgstr "Émoji facultatif"
 msgid "Original message was deleted"
 msgstr "Le message d'origine a été supprimé"
 
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "Otherwise you join muted, and unmute when you're ready."
-msgstr "Sinon, vous rejoignez en sourdine et réactivez votre micro quand vous êtes prêt."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Other people's profiles"
+msgstr "Profils des autres"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Other sounds are sent when they're 18 dB louder still. The bar is your microphone after noise suppression and at its volume, as Yapfast hears it to decide."
+msgstr "Les autres sons sont envoyés quand ils sont encore 18 dB plus forts. La barre montre votre micro après réduction du bruit et à son volume, tel que Yapfast l'entend pour décider."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Others still show here when they type."
+msgstr "Les autres s'affichent toujours ici quand ils écrivent."
 
 #: crates/yapfast-iced/src/call/details.rs
 msgid "Outbound packet loss rate:"
@@ -4007,6 +4659,10 @@ msgstr "MOT DE PASSE"
 msgid "Password"
 msgstr "Mot de passe"
 
+#: crates/yapfast-iced/src/settings/voice.rs
+msgid "Past what your microphone can reach, so loud sounds clip."
+msgstr "Au-delà de ce que votre micro peut atteindre, les sons forts saturent."
+
 #: crates/yapfast-iced/src/composer.rs
 msgid "Paste"
 msgstr "Coller"
@@ -4027,9 +4683,13 @@ msgstr "Mettre les MP en pause"
 msgid "Pause Invites"
 msgstr "Mettre les invitations en pause"
 
-#: crates/yapfast-iced/src/settings/pages/messages.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Peek at channels"
 msgstr "Jeter un œil aux salons"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Peeking doesn't mark it read."
+msgstr "Un coup d'œil ne marque rien comme lu."
 
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Pending"
@@ -4043,6 +4703,22 @@ msgstr "PERSONNES"
 msgid "People & body"
 msgstr "Personnes et corps"
 
+#: crates/yapfast-iced/src/settings/pages/profiles.rs
+msgid "Per-server Profiles"
+msgstr "Profils par serveur"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Per-server profiles"
+msgstr "Profils par serveur"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Performance"
+msgstr "Performances"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Performance and motion"
+msgstr "Performances et mouvement"
+
 #: crates/yapfast-iced/src/channel_settings.rs crates/yapfast-iced/src/server_settings/roles/editor.rs
 msgid "Permissions"
 msgstr "Permissions"
@@ -4054,6 +4730,12 @@ msgstr "Permissions non synchronisées avec la catégorie : "
 #: crates/yapfast-iced/src/channel_settings.rs
 msgid "Permissions synced with category: "
 msgstr "Permissions synchronisées avec la catégorie : "
+
+#: crates/yapfast-iced/src/settings/pages/connected_apps.rs
+msgid "Permissions: {n} permission enabled"
+msgid_plural "Permissions: {n} permissions enabled"
+msgstr[0] "Autorisations : {n} autorisation activée"
+msgstr[1] "Autorisations : {n} autorisations activées"
 
 #: crates/yapfast-iced/src/picker/emoji.rs
 msgid "Pick an emoji for your message."
@@ -4071,7 +4753,7 @@ msgstr "Choisissez un émoji pour réagir."
 msgid "Picked in the system's dialog"
 msgstr "Choisi dans la boîte de dialogue du système"
 
-#: crates/yapfast-iced/src/profile/editor/mod.rs crates/yapfast-iced/src/server_settings/mod.rs
+#: crates/yapfast-iced/src/profile/editor/mod.rs crates/yapfast-iced/src/server_dialogs.rs crates/yapfast-iced/src/server_settings/mod.rs
 msgid "Pictures"
 msgstr "Images"
 
@@ -4107,11 +4789,15 @@ msgstr "messages épinglés"
 msgid "Play"
 msgstr "Lire"
 
-#: crates/yapfast-iced/src/settings/appearance.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Play animations"
+msgstr "Lire les animations"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Play profile effects"
 msgstr "Lire les effets de profil"
 
-#: crates/yapfast-iced/src/settings/pages/sounds.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Play sound files of your own. Choose Custom in a sound's menu to pick its file."
 msgstr "Jouez vos propres fichiers son. Choisissez Personnalisé dans le menu d'un son pour sélectionner son fichier."
 
@@ -4123,13 +4809,21 @@ msgstr "Joue à"
 msgid "Playing back your beautiful voice"
 msgstr "Lecture de votre magnifique voix"
 
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "Plays to everyone in a voice channel or DM call as you join it, outside stage channels. A server's own comes before the one for all servers."
-msgstr "Joué pour tout le monde dans un salon vocal ou un appel MP quand vous le rejoignez, hors salons de conférence. Celui d'un serveur passe avant celui de tous les serveurs."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Plays to everyone in a voice channel or DM call as you join it."
+msgstr "Joué à tous dans un salon vocal ou un appel en MP quand vous le rejoignez."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Plays your voice back to you, with your noise suppression and volumes."
+msgstr "Vous fait réentendre votre voix, avec la réduction du bruit et vos volumes."
 
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "Please check that you've selected the right input device."
 msgstr "Vérifiez que vous avez sélectionné le bon périphérique d'entrée."
+
+#: crates/yapfast-iced/src/settings/pages/account.rs
+msgid "Please only use numbers, letters, underscores _ , or periods."
+msgstr "Utilisez uniquement des chiffres, des lettres, des tirets bas _ ou des points."
 
 #: crates/yapfast-iced/src/polls.rs
 msgid "Poll closed"
@@ -4195,13 +4889,17 @@ msgstr "Appuyez ensemble sur les touches à maintenir pendant que vous parlez. �
 msgid "Pretty sure you don't want to do this"
 msgstr "Vous ne voulez sans doute pas faire ça"
 
-#: crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/settings/pages/profiles.rs
 msgid "PREVIEW"
 msgstr "APERÇU"
 
-#: crates/yapfast-iced/src/account.rs crates/yapfast-iced/src/server_settings/expressions.rs crates/yapfast-iced/src/signin.rs
+#: crates/yapfast-iced/src/account.rs crates/yapfast-iced/src/composer.rs crates/yapfast-iced/src/server_settings/expressions.rs crates/yapfast-iced/src/settings/pages/accessibility.rs crates/yapfast-iced/src/signin.rs
 msgid "Preview"
 msgstr "Aperçu"
+
+#: crates/yapfast-iced/src/composer.rs
+msgid "Preview formatting"
+msgstr "Prévisualiser la mise en forme"
 
 #: crates/yapfast-iced/src/message/attachments.rs
 msgid "Preview unavailable"
@@ -4223,6 +4921,10 @@ msgstr "Précédent"
 msgid "PREVIOUS CHANNELS"
 msgstr "SALONS PRÉCÉDENTS"
 
+#: crates/yapfast-iced/src/profile/editor/page.rs
+msgid "Primary"
+msgstr "Principale"
+
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Prism"
 msgstr "Prisme"
@@ -4230,6 +4932,14 @@ msgstr "Prisme"
 #: crates/yapfast-iced/src/call/details.rs
 msgid "Privacy"
 msgstr "Confidentialité"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Privacy and sync"
+msgstr "Confidentialité et synchronisation"
+
+#: crates/yapfast-iced/src/settings/pages/connected_apps.rs
+msgid "Privacy Policy"
+msgstr "Politique de confidentialité"
 
 #: crates/yapfast-iced/src/place_menus.rs crates/yapfast-iced/src/server_dialogs.rs
 msgid "Privacy settings"
@@ -4251,6 +4961,10 @@ msgstr "Serveur privé"
 msgid "Private Thread"
 msgstr "Fil privé"
 
+#: crates/yapfast-iced/src/message/mod.rs
+msgid "Processing..."
+msgstr "Traitement..."
+
 #: crates/yapfast-iced/src/place_menus.rs
 msgid "Profile"
 msgstr "Profil"
@@ -4259,21 +4973,37 @@ msgstr "Profil"
 msgid "Profile Effect & Frame"
 msgstr "Effet de profil et cadre"
 
-#: crates/yapfast-iced/src/settings/appearance.rs
-msgid "PROFILES"
-msgstr "PROFILS"
+#: crates/yapfast-iced/src/profile/editor/page.rs
+msgid "Profile theme"
+msgstr "Thème du profil"
+
+#: crates/yapfast-iced/src/settings/mod.rs
+msgid "Profiles"
+msgstr "Profils"
 
 #: crates/yapfast-iced/src/server_settings/profile.rs
 msgid "Prompt members to reply to welcome messages with a sticker."
 msgstr "Invitez les membres à répondre aux messages de bienvenue avec un sticker."
 
-#: crates/yapfast-iced/src/profile/editor/card.rs
+#: crates/yapfast-iced/src/profile/editor/page.rs
+msgid "Pronouns"
+msgstr "Pronoms"
+
+#: crates/yapfast-iced/src/profile/editor/card.rs crates/yapfast-iced/src/profile/editor/page.rs
 msgid "Pronouns can be up to {} characters."
 msgstr "Les pronoms peuvent comporter jusqu'à {} caractères."
+
+#: crates/yapfast-iced/src/dialogs.rs
+msgid "Protip:"
+msgstr "Astuce :"
 
 #: crates/yapfast-iced/src/unreads.rs
 msgid "Protip: "
 msgstr "Astuce : "
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Proxy"
+msgstr "Proxy"
 
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "Push to talk"
@@ -4291,17 +5021,17 @@ msgstr "Appuyer pour parler désactivé"
 msgid "Push to talk is on, but no keybind is set, so your microphone sends nothing."
 msgstr "Appuyer pour parler est activé, mais aucun raccourci n'est défini, donc votre micro n'envoie rien."
 
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "PUSH TO TALK KEYBIND"
-msgstr "RACCOURCI D'APPUYER POUR PARLER"
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Push to talk keybind"
+msgstr "Raccourci Appuyer pour parler"
 
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "PUSH TO TALK RELEASE DELAY"
-msgstr "DÉLAI DE RELÂCHEMENT D'APPUYER POUR PARLER"
-
-#: crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/voice.rs
 msgid "Push to talk release delay"
 msgstr "Délai de relâchement d'appuyer pour parler"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Quality of Service high packet priority"
+msgstr "Priorité élevée des paquets (Quality of Service)"
 
 #: crates/yapfast-iced/src/call/popups/share.rs
 msgid "Quality preset for the GPU encoder"
@@ -4319,17 +5049,17 @@ msgstr "Question {0} sur {1}"
 msgid "Quit"
 msgstr "Quitter"
 
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "Raises a quiet microphone before anything else hears it. Your microphone's volume above still applies after."
-msgstr "Amplifie un microphone faible avant tout autre traitement. Le volume du microphone ci-dessus s'applique toujours ensuite."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Quit from the tray icon's menu."
+msgstr "Quittez depuis le menu de l'icône de la zone de notification."
 
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "Raises your microphone before anything else hears it, past what it can reach, so loud sounds clip."
-msgstr "Amplifie votre microphone avant tout autre traitement, au-delà de sa limite, donc les sons forts saturent."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Raises a quiet microphone before anything else hears it."
+msgstr "Amplifie un micro faible avant tout autre traitement."
 
-#: crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Raw microphone"
-msgstr "Microphone brut"
+msgstr "Micro brut"
 
 #: crates/yapfast-iced/src/forum.rs
 msgid "React to post"
@@ -4339,15 +5069,23 @@ msgstr "Réagir à la publication"
 msgid "Reactions"
 msgstr "Réactions"
 
-#: crates/yapfast-iced/src/settings/appearance.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Readable text"
 msgstr "Texte lisible"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Reading"
+msgstr "Lecture"
 
 #: crates/yapfast-iced/src/server_settings/soundboard.rs
 msgid "Reading audio file..."
 msgstr "Lecture du fichier audio..."
 
-#: crates/yapfast-iced/src/server_settings/profile.rs crates/yapfast-iced/src/server_settings/roles/editor.rs
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "Reading picture..."
+msgstr "Lecture de l'image..."
+
+#: crates/yapfast-iced/src/profile/editor/page.rs crates/yapfast-iced/src/server_settings/profile.rs crates/yapfast-iced/src/server_settings/roles/editor.rs
 msgid "Reading the picture..."
 msgstr "Lecture de l'image..."
 
@@ -4379,6 +5117,10 @@ msgstr "Actifs récemment"
 msgid "Reconnect"
 msgstr "Se reconnecter"
 
+#: crates/yapfast-iced/src/settings/pages/account.rs
+msgid "Reconnect asks Discord to try again now."
+msgstr "Se reconnecter demande à Discord de réessayer maintenant."
+
 #: crates/yapfast-iced/src/call/dock.rs
 msgid "Reconnecting voice..."
 msgstr "Reconnexion au vocal..."
@@ -4391,9 +5133,9 @@ msgstr "Enregistrer"
 msgid "Record keybind"
 msgstr "Enregistrer le raccourci"
 
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "Records both channels of your microphone or audio interface and sends them apart. Yapfast's voice processing hears one channel, so stereo goes out raw. Others hear stereo in Discord's desktop app and Yapfast; the browser and phones may play it as mono."
-msgstr "Enregistre les deux canaux de votre microphone ou interface audio et les envoie séparément. Le traitement vocal de Yapfast n'entend qu'un canal, donc la stéréo part brute. Les autres l'entendent en stéréo dans l'app de bureau Discord et dans Yapfast ; le navigateur et les téléphones peuvent la lire en mono."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Records both channels of your microphone or audio interface and sends them apart."
+msgstr "Enregistre les deux canaux de votre micro ou interface audio et les envoie séparément."
 
 #: crates/yapfast-iced/src/signin.rs
 msgid "Recover"
@@ -4402,6 +5144,18 @@ msgstr "Récupérer"
 #: crates/yapfast-iced/src/signin.rs
 msgid "Recovery key"
 msgstr "Clé de récupération"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Reduce motion"
+msgstr "Réduire les mouvements"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Reduced motion follows whether your desktop turns its animations off."
+msgstr "La réduction des mouvements suit le réglage des animations de votre bureau."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Reduces animations, hover effects and other moving effects."
+msgstr "Réduit les animations, effets de survol et autres effets animés."
 
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "Refresh devices"
@@ -4419,15 +5173,19 @@ msgstr "Région :"
 msgid "RELATED EMOJI"
 msgstr "ÉMOJI ASSOCIÉ"
 
-#: crates/yapfast-iced/src/bot_modal.rs crates/yapfast-iced/src/server_settings/people.rs crates/yapfast-iced/src/server_settings/roles/mod.rs crates/yapfast-iced/src/settings/font.rs crates/yapfast-iced/src/settings/pages/games.rs crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/bot_modal.rs crates/yapfast-iced/src/server_dialogs.rs crates/yapfast-iced/src/server_settings/people.rs crates/yapfast-iced/src/server_settings/roles/mod.rs crates/yapfast-iced/src/settings/font.rs crates/yapfast-iced/src/settings/pages/games.rs crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Remove"
 msgstr "Retirer"
+
+#: crates/yapfast-iced/src/dialogs.rs
+msgid "Remove All Embeds"
+msgstr "Supprimer toutes les intégrations"
 
 #: crates/yapfast-iced/src/switcher.rs
 msgid "Remove answer"
 msgstr "Supprimer la réponse"
 
-#: crates/yapfast-iced/src/profile/editor/menus.rs
+#: crates/yapfast-iced/src/profile/editor/menus.rs crates/yapfast-iced/src/profile/editor/page.rs
 msgid "Remove Avatar"
 msgstr "Supprimer l'avatar"
 
@@ -4435,7 +5193,7 @@ msgstr "Supprimer l'avatar"
 msgid "Remove Background"
 msgstr "Supprimer l'arrière-plan"
 
-#: crates/yapfast-iced/src/profile/editor/menus.rs
+#: crates/yapfast-iced/src/profile/editor/menus.rs crates/yapfast-iced/src/profile/editor/page.rs
 msgid "Remove Banner"
 msgstr "Supprimer la bannière"
 
@@ -4459,7 +5217,7 @@ msgstr "Retirer du groupe"
 msgid "Remove From Top"
 msgstr "Ne plus rester au premier plan"
 
-#: crates/yapfast-iced/src/server_settings/profile.rs crates/yapfast-iced/src/server_settings/roles/editor.rs
+#: crates/yapfast-iced/src/server_dialogs.rs crates/yapfast-iced/src/server_settings/profile.rs crates/yapfast-iced/src/server_settings/roles/editor.rs
 msgid "Remove Icon"
 msgstr "Supprimer l'icône"
 
@@ -4479,7 +5237,7 @@ msgstr "Retirer la réaction"
 msgid "Remove timeout"
 msgstr "Annuler l'exclusion temporaire"
 
-#: crates/yapfast-iced/src/settings/pages/messages.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Remove tracking from links you send"
 msgstr "Supprimer le suivi des liens que vous envoyez"
 
@@ -4503,7 +5261,7 @@ msgstr "Retirer {}"
 msgid "Remove {} as a friend?"
 msgstr "Retirer {} de vos amis ?"
 
-#: crates/yapfast-iced/src/settings/pages/advanced.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Render with the GPU"
 msgstr "Rendu avec le GPU"
 
@@ -4539,15 +5297,15 @@ msgstr "Obligatoire. Choisissez-en une."
 msgid "Resend Code"
 msgstr "Renvoyer le code"
 
-#: crates/yapfast-iced-kit/src/form.rs
+#: crates/yapfast-iced/src/settings/mod.rs crates/yapfast-iced-kit/src/form.rs
 msgid "Reset"
 msgstr "Réinitialiser"
 
-#: crates/yapfast-iced/src/profile/editor/menus.rs
+#: crates/yapfast-iced/src/profile/editor/menus.rs crates/yapfast-iced/src/profile/editor/page.rs
 msgid "Reset Avatar"
 msgstr "Réinitialiser l'avatar"
 
-#: crates/yapfast-iced/src/profile/editor/menus.rs
+#: crates/yapfast-iced/src/profile/editor/menus.rs crates/yapfast-iced/src/profile/editor/page.rs
 msgid "Reset Banner"
 msgstr "Réinitialiser la bannière"
 
@@ -4558,6 +5316,10 @@ msgstr "Réinitialiser par défaut"
 #: crates/yapfast-iced/src/call/popups/share.rs
 msgid "Resolution"
 msgstr "Résolution"
+
+#: crates/yapfast-iced/src/message/mod.rs
+msgid "RESOLVING INVITE"
+msgstr "VÉRIFICATION DE L'INVITATION"
 
 #: src/tray.rs crates/yapfast-iced/src/settings/font.rs crates/yapfast-iced/src/settings/pages/advanced.rs
 msgid "Restart Yapfast"
@@ -4591,7 +5353,7 @@ msgstr "Révoquer le bannissement"
 msgid "Revoking..."
 msgstr "Révocation..."
 
-#: crates/yapfast-iced/src/call/popups/device.rs crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/call/popups/device.rs
 msgid "RNNoise"
 msgstr "RNNoise"
 
@@ -4635,9 +5397,9 @@ msgstr "RÔLES – {}"
 msgid "ROLES/MEMBERS"
 msgstr "RÔLES/MEMBRES"
 
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "Runs the effects Windows and your sound driver add to the microphone, such as their own noise suppression. Off, Yapfast skips them, as they can muffle your voice on top of Yapfast's. Turn it on if your microphone sounds worse without them, as some laptop microphones can."
-msgstr "Applique les effets que Windows et votre pilote audio ajoutent au micro, comme leur propre réduction du bruit. Désactivé, Yapfast les ignore, car ils peuvent étouffer votre voix en plus du traitement de Yapfast. Activez-le si votre micro sonne moins bien sans eux, comme certains micros d'ordinateur portable."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Runs the effects Windows and your sound driver add to the microphone."
+msgstr "Applique les effets que Windows et votre pilote audio ajoutent au micro."
 
 #: crates/yapfast-iced/src/server_settings/mod.rs crates/yapfast-iced/src/server_settings/moderation.rs
 msgid "Safety Setup"
@@ -4647,7 +5409,7 @@ msgstr "Configuration de la sécurité"
 msgid "Sakura"
 msgstr "Sakura"
 
-#: crates/yapfast-iced/src/image_viewer.rs crates/yapfast-iced/src/message/attachments.rs crates/yapfast-iced/src/onboarding.rs crates/yapfast-iced/src/person_menu.rs crates/yapfast-iced/src/server_settings/people.rs crates/yapfast-iced/src/server_settings/soundboard.rs crates/yapfast-iced/src/status.rs
+#: crates/yapfast-iced/src/image_viewer.rs crates/yapfast-iced/src/message/attachments.rs crates/yapfast-iced/src/onboarding.rs crates/yapfast-iced/src/person_menu.rs crates/yapfast-iced/src/server_dialogs.rs crates/yapfast-iced/src/server_settings/people.rs crates/yapfast-iced/src/server_settings/soundboard.rs crates/yapfast-iced/src/status.rs
 msgid "Save"
 msgstr "Enregistrer"
 
@@ -4683,7 +5445,7 @@ msgstr "Enregistrer la vidéo"
 msgid "Save {}"
 msgstr "Enregistrer {}"
 
-#: crates/yapfast-iced/src/onboarding.rs crates/yapfast-iced/src/server_settings/expressions.rs crates/yapfast-iced/src/server_settings/people.rs crates/yapfast-iced/src/server_settings/soundboard.rs crates/yapfast-iced/src/status.rs crates/yapfast-iced-kit/src/form.rs
+#: crates/yapfast-iced/src/onboarding.rs crates/yapfast-iced/src/server_dialogs.rs crates/yapfast-iced/src/server_settings/expressions.rs crates/yapfast-iced/src/server_settings/people.rs crates/yapfast-iced/src/server_settings/soundboard.rs crates/yapfast-iced/src/settings/pages/account.rs crates/yapfast-iced/src/status.rs crates/yapfast-iced-kit/src/form.rs
 msgid "Saving..."
 msgstr "Enregistrement..."
 
@@ -4695,6 +5457,10 @@ msgstr "Scannez-le avec l'application Discord"
 msgid "Scanned"
 msgstr "Scanné"
 
+#: crates/yapfast-iced/src/discover.rs
+msgid "Science & Tech"
+msgstr "Sciences et technologies"
+
 #: crates/yapfast-iced/src/call/popups/share.rs
 msgid "SCREEN"
 msgstr "ÉCRAN"
@@ -4703,15 +5469,19 @@ msgstr "ÉCRAN"
 msgid "Screen or window"
 msgstr "Écran ou fenêtre"
 
-#: crates/yapfast-iced/src/settings/pages/advanced.rs
-msgid "Screen sharing uses the graphics card's video encoder, which takes almost no processor time and looks better at low bitrates. Off, or without one, Yapfast encodes on the processor."
-msgstr "Le partage d'écran utilise l'encodeur vidéo de la carte graphique, qui demande presque aucun temps de processeur et rend mieux à faible débit. Désactivé, ou sans carte, Yapfast encode avec le processeur."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Screen sharing uses the graphics card's video encoder."
+msgstr "Le partage d'écran utilise l'encodeur vidéo de la carte graphique."
 
 #: crates/yapfast-iced/src/call/popups/share.rs
 msgid "SCREENS"
 msgstr "ÉCRANS"
 
-#: crates/yapfast-iced/src/bot_select.rs crates/yapfast-iced/src/forward.rs crates/yapfast-iced/src/friends/mod.rs crates/yapfast-iced/src/profile/editor/menus.rs crates/yapfast-iced/src/server_settings/moderation.rs
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/accessibility.rs
+msgid "Scroll speed"
+msgstr "Vitesse de défilement"
+
+#: crates/yapfast-iced/src/bot_select.rs crates/yapfast-iced/src/discover.rs crates/yapfast-iced/src/forward.rs crates/yapfast-iced/src/friends/mod.rs crates/yapfast-iced/src/profile/editor/menus.rs crates/yapfast-iced/src/server_settings/moderation.rs
 msgid "Search"
 msgstr "Rechercher"
 
@@ -4727,6 +5497,10 @@ msgstr "Rechercher par nom d'utilisateur ou identifiant"
 msgid "Search channels"
 msgstr "Rechercher des salons"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Search DMs with the quick switcher"
+msgstr "Chercher les MP avec le sélecteur rapide"
+
 #: crates/yapfast-iced/src/picker/gifs.rs
 msgid "Search Favorites"
 msgstr "Rechercher dans les favoris"
@@ -4734,6 +5508,10 @@ msgstr "Rechercher dans les favoris"
 #: crates/yapfast-iced/src/header_popovers.rs
 msgid "Search for Thread Name"
 msgstr "Rechercher un nom de fil"
+
+#: crates/yapfast-iced/src/settings/pages/connected_apps.rs
+msgid "Search installed apps"
+msgstr "Rechercher dans les applications installées"
 
 #: crates/yapfast-iced/src/picker/gifs.rs
 msgid "Search Klipy"
@@ -4761,6 +5539,10 @@ msgstr "Rechercher des posts"
 
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Search Results"
+msgstr "Résultats de recherche"
+
+#: crates/yapfast-iced/src/settings/mod.rs
+msgid "Search results"
 msgstr "Résultats de recherche"
 
 #: crates/yapfast-iced/src/server_settings/roles/list.rs
@@ -4799,6 +5581,10 @@ msgstr "Actions de sécurité"
 msgid "See Thread"
 msgstr "Voir le fil"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "See what your camera shows before a call does."
+msgstr "Voyez ce que montre votre caméra avant un appel."
+
 #: crates/yapfast-iced/src/settings/pages/discord.rs
 msgid "See {} more"
 msgstr "Voir {} de plus"
@@ -4807,9 +5593,9 @@ msgstr "Voir {} de plus"
 msgid "See-through"
 msgstr "Transparence"
 
-#: crates/yapfast-iced/src/settings/appearance.rs
-msgid "SEE-THROUGH WINDOW"
-msgstr "FENÊTRE TRANSPARENTE"
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "See-through window"
+msgstr "Fenêtre translucide"
 
 #: crates/yapfast-iced/src/composer.rs
 msgid "Select All"
@@ -4839,7 +5625,7 @@ msgstr "Sélectionnez jusqu'à 5 tags"
 msgid "Select where you want to share this message."
 msgstr "Choisissez où partager ce message."
 
-#: crates/yapfast-iced/src/forward.rs crates/yapfast-iced/src/thread.rs
+#: crates/yapfast-iced/src/composer.rs crates/yapfast-iced/src/forward.rs crates/yapfast-iced/src/thread.rs
 msgid "Send"
 msgstr "Envoyer"
 
@@ -4859,6 +5645,10 @@ msgstr "Envoyer un message de bienvenue aléatoire quand quelqu'un rejoint ce se
 msgid "Send helpful tips for server setup."
 msgstr "Envoyer des conseils utiles pour la configuration du serveur."
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Send packets before joining a call"
+msgstr "Envoyer des paquets avant de rejoindre un appel"
+
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send request"
 msgstr "Envoyer la demande"
@@ -4867,7 +5657,7 @@ msgstr "Envoyer la demande"
 msgid "Send someone a friend request on Discord with their username."
 msgstr "Envoyez une demande d'ami à quelqu'un sur Discord avec son nom d'utilisateur."
 
-#: crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/voice.rs
 msgid "Sending"
 msgstr "Envoi"
 
@@ -4875,17 +5665,13 @@ msgstr "Envoi"
 msgid "Sending is locked until this device is verified."
 msgstr "L'envoi est verrouillé tant que cet appareil n'est pas vérifié."
 
-#: crates/yapfast-iced/src/friends/mod.rs crates/yapfast-iced/src/message/mod.rs crates/yapfast-iced/src/thread.rs
+#: crates/yapfast-iced/src/composer.rs crates/yapfast-iced/src/friends/mod.rs crates/yapfast-iced/src/message/mod.rs crates/yapfast-iced/src/thread.rs
 msgid "Sending..."
 msgstr "Envoi..."
 
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "Sends your microphone as it comes, for a mic you already process yourself, such as with EasyEffects. Turns off echo cancellation, noise suppression, automatic gain, evening out your voice and the voice gate, so voice activity sends all the time. Push to talk still works."
-msgstr "Envoie votre microphone tel quel, pour un micro que vous traitez déjà vous-même, par exemple avec EasyEffects. Désactive l'annulation d'écho, la réduction du bruit, le gain automatique, l'égalisation de votre voix et le seuil vocal, donc l'activité vocale envoie en permanence. Appuyer pour parler fonctionne toujours."
-
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "Sends your microphone as it comes, for a mic you already process yourself, such as with Equalizer APO. Turns off echo cancellation, noise suppression, automatic gain, evening out your voice and the voice gate, so voice activity sends all the time. Push to talk still works. Turning it on also lets Windows' effects run, which Equalizer APO needs."
-msgstr "Envoie votre microphone tel quel, pour un micro que vous traitez déjà vous-même, par exemple avec Equalizer APO. Désactive l'annulation d'écho, la réduction du bruit, le gain automatique, l'égalisation de votre voix et le seuil vocal, donc l'activité vocale envoie en permanence. Appuyer pour parler fonctionne toujours. L'activer laisse aussi tourner les effets de Windows, dont Equalizer APO a besoin."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Sends your microphone as it comes, for a mic you already process yourself."
+msgstr "Envoie votre micro tel quel, pour un micro que vous traitez déjà vous-même."
 
 #: crates/yapfast-iced/src/server_settings/moderation.rs
 msgid "SENSITIVE CONTENT FILTERS"
@@ -4911,6 +5697,10 @@ msgstr "Demande d'ami envoyée à {}."
 msgid "SENT — {}"
 msgstr "ENVOYÉES : {}"
 
+#: crates/yapfast-iced/src/settings/pages/profiles.rs
+msgid "SERVER"
+msgstr "SERVEUR"
+
 #: crates/yapfast-iced/src/switcher.rs
 msgid "Server"
 msgstr "Serveur"
@@ -4919,11 +5709,15 @@ msgstr "Serveur"
 msgid "server"
 msgstr "serveur"
 
+#: crates/yapfast-iced/src/profile/editor/page.rs
+msgid "Server avatar"
+msgstr "Avatar du serveur"
+
 #: crates/yapfast-iced/src/server_settings/moderation.rs
 msgid "Server Ban List"
 msgstr "Liste des bannis du serveur"
 
-#: crates/yapfast-iced/src/sidebar/boosts.rs
+#: crates/yapfast-iced/src/profile/editor/page.rs crates/yapfast-iced/src/sidebar/boosts.rs
 msgid "Server banner"
 msgstr "Bannière de serveur"
 
@@ -4963,6 +5757,18 @@ msgstr "Membres du serveur"
 msgid "Server mute"
 msgstr "Micro coupé par le serveur"
 
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "SERVER NAME"
+msgstr "NOM DU SERVEUR"
+
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "Server name"
+msgstr "Nom du serveur"
+
+#: crates/yapfast-iced/src/profile/editor/page.rs
+msgid "Server nickname"
+msgstr "Pseudo sur le serveur"
+
 #: crates/yapfast-iced/src/server_settings/mod.rs crates/yapfast-iced/src/server_settings/profile.rs
 msgid "Server Profile"
 msgstr "Profil de serveur"
@@ -4991,9 +5797,9 @@ msgstr "Les serveurs qui atteignent le niveau de Boost 1 et plus obtiennent des 
 msgid "Set a custom status"
 msgstr "Définir un statut personnalisé"
 
-#: crates/yapfast-iced/src/settings/pages/sounds.rs
-msgid "Set how loud each one is, as a share of the volume above. 0% turns a sound off."
-msgstr "Réglez le volume de chacun, en proportion du volume ci-dessus. 0 % coupe un son."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Set how loud each one is, as a share of the event volume. 0% turns a sound off."
+msgstr "Réglez le volume de chaque son en proportion du volume des événements. 0 % désactive un son."
 
 #: crates/yapfast-iced/src/account.rs
 msgid "Settings"
@@ -5003,7 +5809,7 @@ msgstr "Paramètres"
 msgid "Share my activity"
 msgstr "Partager mon activité"
 
-#: crates/yapfast-iced/src/settings/pages/games.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Share the game you play"
 msgstr "Partager le jeu auquel vous jouez"
 
@@ -5011,13 +5817,17 @@ msgstr "Partager le jeu auquel vous jouez"
 msgid "Share your screen"
 msgstr "Partager votre écran"
 
-#: crates/yapfast-iced/src/call/details.rs
+#: crates/yapfast-iced/src/call/details.rs crates/yapfast-iced/src/settings/catalog.rs
 msgid "Sharing"
 msgstr "Partage"
 
 #: crates/yapfast-iced/src/call/popups/share.rs
 msgid "Sharper, at twice the CPU"
 msgstr "Plus net, pour deux fois plus de processeur"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Shortcuts"
+msgstr "Raccourcis"
 
 #: crates/yapfast-iced/src/channel_settings.rs
 msgid "Shorter slowmode"
@@ -5031,23 +5841,27 @@ msgstr "Afficher"
 msgid "Show Activity Cards"
 msgstr "Afficher les cartes d'activité"
 
-#: crates/yapfast-iced/src/settings/appearance.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Show activity cards"
 msgstr "Afficher les cartes d'activité"
+
+#: crates/yapfast-iced/src/sidebar/channels.rs
+msgid "Show All"
+msgstr "Tout afficher"
 
 #: crates/yapfast-iced/src/place_menus.rs
 msgid "Show all channels"
 msgstr "Afficher tous les salons"
 
-#: crates/yapfast-iced/src/settings/appearance.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Show avatar decorations"
 msgstr "Afficher les décorations d'avatar"
 
-#: crates/yapfast-iced/src/settings/appearance.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Show badges"
 msgstr "Afficher les badges"
 
-#: crates/yapfast-iced/src/settings/pages/messages.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Show boost gems"
 msgstr "Afficher les gemmes de boost"
 
@@ -5055,17 +5869,21 @@ msgstr "Afficher les gemmes de boost"
 msgid "Show Boost progress bar"
 msgstr "Afficher la barre de progression du Boost"
 
-#: crates/yapfast-iced/src/settings/pages/discord.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Show channels you can't access"
 msgstr "Afficher les salons auxquels vous n'avez pas accès"
 
-#: crates/yapfast-iced/src/settings/appearance.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Show connections on profile cards"
 msgstr "Afficher les connexions sur les cartes de profil"
 
-#: crates/yapfast-iced/src/settings/pages/notifications.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Show desktop notifications"
 msgstr "Afficher les notifications de bureau"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Show Discord's bar"
+msgstr "Afficher la barre de Discord"
 
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Show Discord's bar in it"
@@ -5079,15 +5897,15 @@ msgstr "Afficher la barre de Discord en dessous"
 msgid "Show it"
 msgstr "Afficher"
 
-#: crates/yapfast-iced/src/message/mod.rs
+#: crates/yapfast-iced/src/message/mod.rs crates/yapfast-iced/src/profile/full.rs crates/yapfast-iced-kit/src/form.rs
 msgid "Show less"
 msgstr "Afficher moins"
 
-#: crates/yapfast-iced/src/settings/pages/messages.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Show link previews"
 msgstr "Afficher les aperçus de liens"
 
-#: crates/yapfast-iced/src/settings/pages/discord.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Show me as idle when I'm away"
 msgstr "Me montrer comme inactif quand je suis absent"
 
@@ -5099,17 +5917,25 @@ msgstr "Afficher la liste des membres"
 msgid "Show Members"
 msgstr "Afficher les membres"
 
-#: crates/yapfast-iced/src/message/mod.rs
+#: crates/yapfast-iced/src/message/mod.rs crates/yapfast-iced/src/profile/full.rs crates/yapfast-iced-kit/src/form.rs
 msgid "Show more"
 msgstr "Afficher plus"
 
-#: crates/yapfast-iced/src/settings/appearance.rs
+#: crates/yapfast-iced/src/call/popups/mod.rs
+msgid "Show My Own Camera"
+msgstr "Afficher ma caméra"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Show name styles"
 msgstr "Afficher les styles de nom"
 
-#: crates/yapfast-iced/src/settings/appearance.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Show nameplates"
 msgstr "Afficher les plaques de nom"
+
+#: crates/yapfast-iced/src/call/popups/mod.rs
+msgid "Show Non-Video Participants"
+msgstr "Afficher les participants sans vidéo"
 
 #: crates/yapfast-iced/src/forum.rs
 msgid "Show post guidelines"
@@ -5119,11 +5945,11 @@ msgstr "Afficher les règles des posts"
 msgid "Show profile"
 msgstr "Afficher le profil"
 
-#: crates/yapfast-iced/src/settings/appearance.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Show profile backgrounds"
 msgstr "Afficher les arrière-plans de profil"
 
-#: crates/yapfast-iced/src/settings/appearance.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Show profile frames"
 msgstr "Afficher les cadres de profil"
 
@@ -5131,11 +5957,11 @@ msgstr "Afficher les cadres de profil"
 msgid "Show results"
 msgstr "Afficher les résultats"
 
-#: crates/yapfast-iced/src/settings/pages/messages.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Show seconds"
 msgstr "Afficher les secondes"
 
-#: crates/yapfast-iced/src/settings/appearance.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Show server tags"
 msgstr "Afficher les tags de serveur"
 
@@ -5151,13 +5977,13 @@ msgstr "Afficher le code"
 msgid "Show voice channel"
 msgstr "Afficher le salon vocal"
 
-#: crates/yapfast-iced/src/settings/pages/notifications.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Show what messages say"
 msgstr "Afficher ce que disent les messages"
 
-#: crates/yapfast-iced/src/settings/pages/advanced.rs
-msgid "Show your own preview at the stream's resolution and frame rate. Uses more resources and applies to the next stream."
-msgstr "Affiche votre propre aperçu à la résolution et à la fréquence d'images du stream. Utilise plus de ressources et s'applique au prochain stream."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Show who's in the call under Voice Connected"
+msgstr "Afficher les participants sous Voix connectée"
 
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Showing"
@@ -5175,6 +6001,14 @@ msgstr "{} membres affichés"
 msgid "Showing {}, an installed theme. Choose one above, or manage it in Themes."
 msgstr "{} est affiché, un thème installé. Choisissez-en un ci-dessus ou gérez-le dans Thèmes."
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Shows your own stream's preview at its resolution and frame rate."
+msgstr "Affiche l'aperçu de votre stream à sa résolution et sa fréquence d'images."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Sidebar and member list"
+msgstr "Barre latérale et liste des membres"
+
 #: crates/yapfast-iced/src/signin.rs
 msgid "Sign in"
 msgstr "Se connecter"
@@ -5187,13 +6021,21 @@ msgstr "Se connecter à Yapfast"
 msgid "Sign in with your Matrix password. Single sign-on isn't available yet."
 msgstr "Connectez-vous avec votre mot de passe Matrix. L'authentification unique n'est pas encore disponible."
 
-#: crates/yapfast-iced/src/settings/pages/account.rs
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/account.rs
 msgid "Sign out"
 msgstr "Se déconnecter"
+
+#: crates/yapfast-iced/src/settings/pages/account.rs
+msgid "Sign out of Yapfast"
+msgstr "Se déconnecter de Yapfast"
 
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "SIGNALS"
 msgstr "SIGNAUX"
+
+#: crates/yapfast-iced/src/settings/pages/discord.rs
+msgid "Signs Yapfast out of Discord on this computer."
+msgstr "Déconnecte Yapfast de Discord sur cet ordinateur."
 
 #: crates/yapfast-iced/src/onboarding.rs
 msgid "Skip"
@@ -5203,7 +6045,7 @@ msgstr "Passer"
 msgid "Skip this version"
 msgstr "Ignorer cette version"
 
-#: crates/yapfast-iced/src/settings/appearance.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Slide submenus open"
 msgstr "Faire glisser les sous-menus à l'ouverture"
 
@@ -5219,6 +6061,10 @@ msgstr "MODE LENT"
 msgid "Smileys & emotion"
 msgstr "Smileys et émotions"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "So you can see them from anywhere in the app."
+msgstr "Pour les voir de partout dans l'application."
+
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Soft marimba"
 msgstr "Marimba doux"
@@ -5231,9 +6077,17 @@ msgstr "Uni"
 msgid "Solve the captcha in your browser"
 msgstr "Résolvez le captcha dans votre navigateur"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Some networks that block calls let them through after a few small packets."
+msgstr "Certains réseaux qui bloquent les appels les laissent passer après quelques petits paquets."
+
 #: crates/yapfast-iced/src/settings/pages/games.rs
 msgid "Some programs Yapfast takes for games aren't. Name one by its executable, a file name or a full path (Browse finds one), or by the name shown after Playing, and it isn't shown as the game you play."
 msgstr "Certains programmes que Yapfast prend pour des jeux n'en sont pas. Indiquez-en un par son exécutable, un nom de fichier ou un chemin complet (Parcourir en trouve un), ou par le nom affiché après Joue à, et il ne sera plus affiché comme votre jeu."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Some routers or internet service providers may misbehave when this is set. Takes effect when you rejoin the call."
+msgstr "Certains routeurs ou fournisseurs d'accès réagissent mal à ce réglage. Appliqué quand vous rejoignez à nouveau l'appel."
 
 #: crates/yapfast-iced/src/call/dm.rs
 msgid "someone"
@@ -5279,15 +6133,15 @@ msgstr "TRIER PAR"
 msgid "SOUND NAME"
 msgstr "NOM DU SON"
 
-#: crates/yapfast-iced/src/settings/pages/sounds.rs
-msgid "SOUND SET"
-msgstr "ENSEMBLE DE SONS"
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Sound set"
+msgstr "Jeu de sons"
 
 #: crates/yapfast-iced/src/server_settings/soundboard.rs
 msgid "SOUND VOLUME"
 msgstr "VOLUME DU SON"
 
-#: crates/yapfast-iced/src/call/popups/soundboard.rs crates/yapfast-iced/src/server_settings/mod.rs crates/yapfast-iced/src/server_settings/soundboard.rs
+#: crates/yapfast-iced/src/call/popups/soundboard.rs crates/yapfast-iced/src/server_settings/mod.rs crates/yapfast-iced/src/server_settings/soundboard.rs crates/yapfast-iced/src/settings/catalog.rs
 msgid "Soundboard"
 msgstr "Table de mixage"
 
@@ -5303,15 +6157,11 @@ msgstr "Table de sons désactivée quand le micro est coupé par le serveur"
 msgid "Soundboard disabled when suppressed"
 msgstr "Table de sons désactivée quand la parole est supprimée"
 
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "SOUNDBOARD VOLUME"
-msgstr "VOLUME DE LA TABLE DE MIXAGE"
-
-#: crates/yapfast-iced/src/call/popups/device.rs
+#: crates/yapfast-iced/src/call/popups/device.rs crates/yapfast-iced/src/settings/catalog.rs
 msgid "Soundboard volume"
 msgstr "Volume de la table de mixage"
 
-#: crates/yapfast-iced/src/settings/mod.rs crates/yapfast-iced/src/settings/pages/sounds.rs
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/mod.rs
 msgid "Sounds"
 msgstr "Sons"
 
@@ -5323,19 +6173,19 @@ msgstr "Source"
 msgid "SPAM — {}"
 msgstr "SPAM : {}"
 
-#: crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/voice.rs
 msgid "Speaker volume"
 msgstr "Volume des haut-parleurs"
 
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "SPEAKERS"
-msgstr "HAUT-PARLEURS"
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Speakers"
+msgstr "Haut-parleurs"
 
 #: crates/yapfast-iced/src/call/popout.rs crates/yapfast-iced/src/call/stage/layout.rs
 msgid "Speaking"
 msgstr "Parle"
 
-#: crates/yapfast-iced/src/call/stage/mod.rs crates/yapfast-iced/src/sidebar/voice.rs
+#: crates/yapfast-iced/src/account.rs crates/yapfast-iced/src/call/stage/mod.rs crates/yapfast-iced/src/sidebar/voice.rs
 msgid "Speaking is restricted in this channel"
 msgstr "La prise de parole est restreinte dans ce salon"
 
@@ -5343,7 +6193,7 @@ msgstr "La prise de parole est restreinte dans ce salon"
 msgid "Speaking restricted"
 msgstr "Parole restreinte"
 
-#: crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Spends the whole bitrate on every moment, quiet ones too, rather than on average."
 msgstr "Utilise tout le débit à chaque instant, même dans les moments calmes, plutôt qu'en moyenne."
 
@@ -5387,17 +6237,21 @@ msgstr "Démarrer un appel vocal"
 msgid "Start watching multiple streams"
 msgstr "Regarder plusieurs streams"
 
-#: crates/yapfast-iced/src/settings/pages/advanced.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Start Yapfast in the background, out of your way."
 msgstr "Démarrer Yapfast en arrière-plan, sans vous déranger."
 
-#: crates/yapfast-iced/src/settings/pages/advanced.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Start Yapfast minimized"
 msgstr "Démarrer Yapfast réduit"
 
 #: crates/yapfast-iced/src/header_popovers.rs
 msgid "Started by "
 msgstr "Lancé par "
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Starting and closing"
+msgstr "Démarrage et fermeture"
 
 #: crates/yapfast-iced/src/call/dock.rs crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Starting camera..."
@@ -5407,9 +6261,9 @@ msgstr "Démarrage de la caméra..."
 msgid "Starting the conversation..."
 msgstr "Démarrage de la conversation..."
 
-#: crates/yapfast-iced/src/settings/pages/advanced.rs
-msgid "Starting Yapfast while it runs opens another Yapfast, with its own window and tray icon. Off, it brings the open window forward."
-msgstr "Lancer Yapfast alors qu'il tourne déjà ouvre un autre Yapfast, avec sa propre fenêtre et son icône dans la zone de notification. Désactivé, cela ramène la fenêtre ouverte au premier plan."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Starting Yapfast while it runs opens another Yapfast, with its own window and tray icon."
+msgstr "Lancer Yapfast quand il tourne déjà en ouvre un autre, avec sa fenêtre et son icône."
 
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "Starting your camera..."
@@ -5427,7 +6281,7 @@ msgstr "Restez concentré sur une conversation avec un fil, un salon textuel tem
 msgid "Stay On Top"
 msgstr "Rester au premier plan"
 
-#: crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Stereo microphone"
 msgstr "Microphone stéréo"
 
@@ -5446,6 +6300,10 @@ msgstr "Stickers"
 #: crates/yapfast-iced/src/server_settings/expressions.rs
 msgid "Stickers can be static (JPG, PNG) or animated (APNG, GIF). Stickers must be exactly 320 x 320 pixels and no larger than 512 KB. We will automatically resize static JPG, PNG and animated GIF stickers for you."
 msgstr "Les stickers peuvent être statiques (JPG, PNG) ou animés (APNG, GIF). Ils doivent faire exactement 320 x 320 pixels et pas plus de 512 Ko. Nous redimensionnons automatiquement pour vous les stickers JPG, PNG et GIF animés."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Stills themes' animations and effects, and GIFs, emoji and stickers. Accessibility has it too."
+msgstr "Fige les animations et effets des thèmes, les GIF, émojis et stickers. Aussi dans Accessibilité."
 
 #: crates/yapfast-iced/src/settings/keybinds.rs
 msgid "Stop"
@@ -5499,9 +6357,9 @@ msgstr "Diffuse pour {}"
 msgid "Student Hub"
 msgstr "Student Hub"
 
-#: crates/yapfast-iced/src/settings/appearance.rs
-msgid "SUBMENUS"
-msgstr "SOUS-MENUS"
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Submenus"
+msgstr "Sous-menus"
 
 #: crates/yapfast-iced/src/bot_modal.rs crates/yapfast-iced/src/onboarding.rs
 msgid "Submit"
@@ -5518,6 +6376,14 @@ msgstr "Envoi…"
 #: crates/yapfast-iced/src/settings/font.rs
 msgid "Subpixel"
 msgstr "Sous-pixel"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Such as avatars and profile banners."
+msgstr "Comme les avatars et bannières de profil."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Such as their own noise suppression. Off, Yapfast skips them, as they can muffle your voice on top of Yapfast's. Turn it on if your microphone sounds worse without them, as some laptop microphones can."
+msgstr "Comme leur propre réduction du bruit. Désactivé, Yapfast les ignore car ils peuvent étouffer votre voix. Activez-le si votre micro sonne moins bien sans eux, comme certains micros d'ordinateur portable."
 
 #: crates/yapfast-iced/src/place_menus.rs
 msgid "Suppress @everyone and @here"
@@ -5567,6 +6433,14 @@ msgstr "Synchroniser les permissions"
 msgid "Sync permissions?"
 msgstr "Synchroniser les permissions ?"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Sync with computer setting"
+msgstr "Suivre le réglage de l'ordinateur"
+
+#: crates/yapfast-iced/src/settings/mod.rs
+msgid "System"
+msgstr "Système"
+
 #: crates/yapfast-iced/src/call/popups/device.rs
 msgid "System default"
 msgstr "Par défaut du système"
@@ -5583,15 +6457,19 @@ msgstr "TAGS"
 msgid "TAGS (REQUIRED)"
 msgstr "TAGS (OBLIGATOIRE)"
 
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "Take out your room's echo in Discord calls"
-msgstr "Supprimer l'écho de votre pièce dans les appels Discord"
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Take out your room's echo"
+msgstr "Supprimer l'écho de la pièce"
 
-#: crates/yapfast-iced/src/settings/pages/messages.rs
-msgid "Takes out tags like utm_source and fbclid, and share ids from YouTube, Spotify and X. The links still go to the same page."
-msgstr "Supprime les balises comme utm_source et fbclid, ainsi que les identifiants de partage de YouTube, Spotify et X. Les liens mènent toujours à la même page."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Takes background noise out of your microphone."
+msgstr "Retire le bruit de fond de votre micro."
 
-#: crates/yapfast-iced/src/profile/editor/card.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Takes out tags like utm_source and fbclid, and share ids from YouTube, Spotify and X."
+msgstr "Retire les balises comme utm_source et fbclid et les identifiants de partage de YouTube, Spotify et X."
+
+#: crates/yapfast-iced/src/profile/editor/card.rs crates/yapfast-iced/src/profile/editor/page.rs
 msgid "Tell everyone a bit about yourself"
 msgstr "Dites-en un peu à tout le monde sur vous"
 
@@ -5599,7 +6477,7 @@ msgstr "Dites-en un peu à tout le monde sur vous"
 msgid "Tell people what your server is about."
 msgstr "Dites aux gens de quoi parle votre serveur."
 
-#: crates/yapfast-iced/src/profile/editor/card.rs
+#: crates/yapfast-iced/src/profile/editor/card.rs crates/yapfast-iced/src/profile/editor/page.rs
 msgid "Tell this server a bit about yourself"
 msgstr "Dites-en un peu à ce serveur sur vous"
 
@@ -5615,11 +6493,15 @@ msgstr "Arrêtez temporairement l'envoi de nouveaux messages privés entre les m
 msgid "Temporarily stop new members from joining this server via invite or vanity links."
 msgstr "Empêchez temporairement les nouveaux membres de rejoindre ce serveur via des liens d'invitation ou personnalisés."
 
+#: crates/yapfast-iced/src/settings/pages/connected_apps.rs
+msgid "Terms of Service"
+msgstr "Conditions d'utilisation"
+
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "Test video"
 msgstr "Vidéo de test"
 
-#: crates/yapfast-iced/src/server_dialogs.rs
+#: crates/yapfast-iced/src/server_dialogs.rs crates/yapfast-iced/src/settings/catalog.rs
 msgid "Text"
 msgstr "Texte"
 
@@ -5627,15 +6509,23 @@ msgstr "Texte"
 msgid "Text after Playing (up to 128 characters)"
 msgstr "Texte après Joue à (128 caractères max.)"
 
-#: crates/yapfast-iced/src/sidebar/rows.rs
+#: crates/yapfast-iced/src/sidebar/rows.rs crates/yapfast-iced/src/sidebar/tree.rs
 msgid "TEXT CHANNELS"
 msgstr "SALONS TEXTUELS"
 
-#: crates/yapfast-iced/src/settings/appearance.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Text size in chat"
+msgstr "Taille du texte dans le chat"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Text, menus and popouts stay solid."
+msgstr "Le texte, les menus et les fenêtres surgissantes restent opaques."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "The accounts people link, such as Steam or GitHub, on the card as on the full profile."
 msgstr "Les comptes que les gens associent, comme Steam ou GitHub, sur la carte comme sur le profil complet."
 
-#: crates/yapfast-iced/src/settings/appearance.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "The animations some people put over their profile cards."
 msgstr "Les animations que certains superposent à leurs cartes de profil."
 
@@ -5651,17 +6541,25 @@ msgstr "Le chemin de l'AppImage n'est pas connu."
 msgid "The application did not respond"
 msgstr "L'application n'a pas répondu"
 
-#: crates/yapfast-iced/src/settings/appearance.rs
-msgid "The badges Discord lists on a profile, and the levels its tooltips show. Off, neither their pictures nor their levels are asked for."
-msgstr "Les badges que Discord affiche sur un profil, et les niveaux indiqués dans leurs info-bulles. Désactivé, ni leurs images ni leurs niveaux ne sont demandés."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "The badges Discord lists on a profile, and the levels its tooltips show."
+msgstr "Les badges que Discord liste sur un profil et les niveaux de leurs infobulles."
 
-#: crates/yapfast-iced/src/settings/appearance.rs
-msgid "The banner picture at the top of a profile card, and its colour. Off, the top keeps the card's own colour and no banner is asked for."
-msgstr "L'image de bannière en haut d'une carte de profil, et sa couleur. Désactivé, le haut garde la couleur de la carte et aucune bannière n'est demandée."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "The banner picture at the top of a profile card, and its colour."
+msgstr "La bannière en haut d'une carte de profil et sa couleur."
+
+#: crates/yapfast-iced/src/profile/editor/page.rs
+msgid "The bio can be up to {} characters."
+msgstr "La bio peut contenir jusqu'à {} caractères."
 
 #: crates/yapfast-iced/src/call/details.rs
 msgid "The bitrate follows what Discord estimates your connection carries. Fast motion at a low bitrate looks blocky to viewers."
 msgstr "Le débit suit ce que Discord estime que votre connexion supporte. Un mouvement rapide à faible débit paraît pixelisé aux spectateurs."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "The box over the DM list opens the quick switcher instead of filtering the list."
+msgstr "Le champ au-dessus des MP ouvre le sélecteur rapide au lieu de filtrer la liste."
 
 #: crates/yapfast-iced/src/call/stage/mod.rs
 msgid "The call stays connected while you browse other conversations."
@@ -5671,9 +6569,9 @@ msgstr "L'appel reste connecté pendant que vous parcourez d'autres conversation
 msgid "The clipboard holds no text."
 msgstr "Le presse-papiers ne contient pas de texte."
 
-#: crates/yapfast-iced/src/settings/appearance.rs
-msgid "The colours that run across a name with a gradient or holographic role colour. Off, the name keeps the role's first colour."
-msgstr "Les couleurs qui parcourent un nom ayant une couleur de rôle en dégradé ou holographique. Désactivé, le nom garde la première couleur du rôle."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "The colours that run across a name with a gradient or holographic role colour."
+msgstr "Les couleurs qui parcourent un nom avec un rôle en dégradé ou holographique."
 
 #: crates/yapfast-core/src/chat.rs
 msgid "The Discord token is stored in the OS credential store."
@@ -5683,17 +6581,25 @@ msgstr "Le jeton Discord est conservé dans le magasin d’identifiants du syst�
 msgid "The download of {} couldn't be verified, so it wasn't installed."
 msgstr "Le téléchargement de {} n'a pas pu être vérifié, il n'a donc pas été installé."
 
-#: crates/yapfast-iced/src/settings/appearance.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "The fonts and colours people give their display names."
 msgstr "Les polices et les couleurs que les gens donnent à leur nom d'affichage."
 
-#: crates/yapfast-iced/src/settings/appearance.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "The frames some people put around their profile cards."
 msgstr "Les cadres que certaines personnes placent autour de leur carte de profil."
 
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "The frost's light wash over the blur."
 msgstr "Le voile clair du givre sur le flou."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "The instrument Yapfast's sounds play on."
+msgstr "L'instrument qui joue les sons de Yapfast."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "The keys you hold while you talk."
+msgstr "Les touches à maintenir pour parler."
 
 #: crates/yapfast-iced/src/person_menu.rs
 msgid "The last hour"
@@ -5710,6 +6616,18 @@ msgstr "Les {} dernières heures"
 #: crates/yapfast-iced/src/call/popups/device.rs
 msgid "The level meter isn't available on this system yet."
 msgstr "Le niveau du micro n'est pas encore disponible sur ce système."
+
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/account.rs
+msgid "The line and emoji under your name."
+msgstr "La ligne et l'émoji sous votre nom."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "The links still go to the same page."
+msgstr "Les liens mènent toujours à la même page."
+
+#: crates/yapfast-iced/src/settings/pages/advanced.rs
+msgid "The log is empty."
+msgstr "Le journal est vide."
 
 #: crates/yapfast-iced/src/forward.rs
 msgid "The message you added will not be sent to slowmode channel: {}."
@@ -5735,17 +6653,21 @@ msgstr "La nouvelle version n'a pas pu démarrer : {}."
 msgid "The new version's start-up check took too long."
 msgstr "Le contrôle de démarrage de la nouvelle version a pris trop de temps."
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "The order of the day, month and year."
+msgstr "L'ordre du jour, du mois et de l'année."
+
 #: crates/yapfast-iced/src/call/dm.rs
 msgid "the other channel"
 msgstr "l'autre salon"
 
-#: crates/yapfast-iced/src/settings/appearance.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "The pictures around people's avatars."
 msgstr "Les images autour des avatars."
 
-#: crates/yapfast-iced/src/settings/appearance.rs
-msgid "The pictures Discord members equip behind their rows in the member list and on your account card."
-msgstr "Les images que les membres Discord équipent derrière leurs lignes dans la liste des membres et sur leur carte de compte."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "The pictures behind people's rows in the member list and on your account card."
+msgstr "Les images derrière les lignes de la liste des membres et sur votre carte de compte."
 
 #: crates/yapfast-iced/src/server_settings/profile.rs
 msgid "The recommended minimum size is 960x540 and recommended aspect ratio is 16:9."
@@ -5775,13 +6697,21 @@ msgstr "Le serveur a limité les personnes pouvant voir ce profil."
 msgid "The server list and channels, and the conversation, are each their own sheet of glass. Off, the whole window is one."
 msgstr "La liste des serveurs et les salons, ainsi que la conversation, ont chacun leur propre plaque de verre. Désactivé, toute la fenêtre n'en forme qu'une."
 
-#: crates/yapfast-iced/src/settings/appearance.rs
-msgid "The soft edge a theme puts round text. Off, text keeps its shadow and outline and takes less drawing."
-msgstr "Le bord doux qu'un thème met autour du texte. Désactivé, le texte garde son ombre et son contour et demande moins de dessin."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "The soft edge a theme puts round text."
+msgstr "Le halo doux qu'un thème place autour du texte."
 
-#: crates/yapfast-iced/src/settings/appearance.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "The tag and its badge beside people's names."
 msgstr "Le tag et son badge à côté des noms."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "The theme's art, colours and layout stay."
+msgstr "Les illustrations, couleurs et la mise en page du thème restent."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "The theme's sounds for messages, mentions and calls, in place of Yapfast's."
+msgstr "Les sons du thème pour les messages, mentions et appels, à la place de ceux de Yapfast."
 
 #: src/update/install.rs
 msgid "The update stopped partway."
@@ -5799,21 +6729,37 @@ msgstr "La fenêtre ne peut être transparente que si le GPU la dessine. Activez
 msgid "The window can't be see-through on Windows yet."
 msgstr "La fenêtre ne peut pas encore être transparente sous Windows."
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "The window's title counts mentions and DMs waiting either way."
+msgstr "Le titre de la fenêtre compte de toute façon les mentions et MP en attente."
+
 #: crates/yapfast-iced/src/info_cards.rs
 msgid "THEIR NICKNAME"
 msgstr "LEUR PSEUDO"
 
-#: crates/yapfast-iced/src/settings/appearance.rs
-msgid "THEME"
-msgstr "THÈME"
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Theme"
+msgstr "Thème"
 
 #: crates/yapfast-iced/src/profile/editor/styles.rs
 msgid "Theme & Banner"
 msgstr "Thème et bannière"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Theme marketplace"
+msgstr "Boutique de thèmes"
+
+#: crates/yapfast-iced/src/settings/appearance.rs
+msgid "Theme options"
+msgstr "Options du thème"
+
 #: crates/yapfast-iced/src/settings/mod.rs
 msgid "Themes"
 msgstr "Thèmes"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Themes' animations stay still, and animated images stop playing."
+msgstr "Les animations des thèmes sont figées et les images animées s'arrêtent."
 
 #: crates/yapfast-iced/src/browse_channels.rs
 msgid "There are no channels to browse."
@@ -5847,15 +6793,23 @@ msgstr "Il n'y a pas encore de téléchargement pour votre système."
 msgid "There's no Windows installer for this version yet."
 msgstr "Il n'y a pas encore d'installateur Windows pour cette version."
 
-#: crates/yapfast-iced/src/settings/pages/discord.rs
+#: crates/yapfast-iced/src/settings/pages/connected_apps.rs
+msgid "These are accounts from other platforms. Connecting them here can unlock new features on Discord, like the ability to share what you're currently listening to, get paid safely and securely, and more."
+msgstr "Ce sont des comptes d'autres plateformes. Les connecter ici peut débloquer des fonctions sur Discord, comme partager ce que vous écoutez ou être payé en toute sécurité."
+
+#: crates/yapfast-iced/src/settings/pages/connected_apps.rs
+msgid "These include third-party services you've given permission to access your Discord account. You can review what each app can do and revoke access anytime."
+msgstr "Ils incluent les services tiers autorisés à accéder à votre compte Discord. Vous pouvez vérifier ce que chacun peut faire et révoquer l'accès à tout moment."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "They appear locked. Server admins hid them on purpose."
 msgstr "Ils semblent verrouillés. Les admins du serveur les ont masqués volontairement."
 
-#: crates/yapfast-iced/src/settings/pages/messages.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "They get notified of your reply. Switch it for one reply with @ On on the reply bar."
 msgstr "Ils sont notifiés de votre réponse. Changez-le pour une réponse avec @ activé dans la barre de réponse."
 
-#: crates/yapfast-iced/src/settings/appearance.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "They play when pointed at, as in Discord. Off, they hold still."
 msgstr "Elles se lancent au survol, comme dans Discord. Désactivées, elles restent immobiles."
 
@@ -5866,6 +6820,10 @@ msgstr "Ils arriveront dans {}."
 #: crates/yapfast-iced/src/settings/pages/messages.rs
 msgid "Thinking co-op after nine, if people are up for it."
 msgstr "Je pense à du coop après neuf heures, si ça vous dit."
+
+#: crates/yapfast-iced/src/settings/pages/connected_apps.rs
+msgid "This action will remove the link between your Discord account and {}"
+msgstr "Cela supprimera le lien entre votre compte Discord et {}"
 
 #: crates/yapfast-iced/src/header_popovers.rs
 msgid "This channel doesn't have any pinned messages yet."
@@ -5882,6 +6840,10 @@ msgstr "Cette conversation n'a pas encore de message épinglé."
 #: src/update/install.rs
 msgid "This copy can't update itself. Get the new version from the release page."
 msgstr "Cette copie ne peut pas se mettre à jour toute seule. Récupérez la nouvelle version sur la page des versions."
+
+#: crates/yapfast-iced/src/settings/pages/account.rs
+msgid "This device"
+msgstr "Cet appareil"
 
 #: crates/yapfast-iced/src/bot_modal.rs
 msgid "This form has a part Yapfast can't fill yet. Use it in Discord."
@@ -5987,6 +6949,10 @@ msgstr "Cela détermine si les membres qui n'ont pas défini explicitement leurs
 msgid "This will mark all your unmuted channels as read. Are you sure you want to continue?"
 msgstr "Cela marquera tous vos salons non mis en sourdine comme lus. Voulez-vous vraiment continuer ?"
 
+#: crates/yapfast-iced/src/dialogs.rs
+msgid "This will remove all embeds on this message for everyone."
+msgstr "Cela supprimera toutes les intégrations de ce message pour tout le monde."
+
 #: crates/yapfast-iced/src/server_settings/ownership.rs
 msgid "This will transfer ownership of {0} to {1}. This cannot be undone!"
 msgstr "Vous allez transférer la propriété de {0} à {1}. C'est irréversible !"
@@ -6007,6 +6973,10 @@ msgstr "NOM DU FIL (FACULTATIF)"
 msgid "Threads"
 msgstr "Fils"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Time format"
+msgstr "Format de l'heure"
+
 #: crates/yapfast-iced/src/person_menu.rs crates/yapfast-iced/src/place_menus.rs
 msgid "Time out"
 msgstr "Exclure temporairement"
@@ -6026,6 +6996,10 @@ msgstr "Exclu temporairement pour {}"
 #: crates/yapfast-iced/src/forum.rs
 msgid "Title"
 msgstr "Titre"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Title bar"
+msgstr "Barre de titre"
 
 #: crates/yapfast-iced/src/status.rs
 msgid "Today"
@@ -6067,17 +7041,33 @@ msgstr "Transférer la propriété de ce groupe à {} ?"
 msgid "Transferring..."
 msgstr "Transfert..."
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Transitions between channels"
+msgstr "Transitions entre les salons"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Transparency"
+msgstr "Transparence"
+
 #: crates/yapfast-core/src/emoji.rs
 msgid "Travel & places"
 msgstr "Voyages et lieux"
+
+#: crates/yapfast-iced/src/settings/desktop_icons.rs
+msgid "Tray icon"
+msgstr "Icône de la zone de notification"
 
 #: crates/yapfast-iced/src/picker/gifs.rs
 msgid "Trending GIFs"
 msgstr "GIF tendance"
 
-#: crates/yapfast-iced/src/signin.rs
+#: crates/yapfast-iced/src/settings/pages/connected_apps.rs crates/yapfast-iced/src/signin.rs
 msgid "Try again"
 msgstr "Réessayer"
+
+#: crates/yapfast-iced/src/message/mod.rs
+msgid "Try sending a new invite"
+msgstr "Envoyez une nouvelle invitation"
 
 #: crates/yapfast-iced/src/signin.rs
 msgid "Try the layout with sample conversations. Nothing leaves this computer."
@@ -6099,9 +7089,13 @@ msgstr "Activer la caméra"
 msgid "Turn on noise suppression"
 msgstr "Activer la réduction du bruit"
 
-#: crates/yapfast-iced/src/settings/voice.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Turn on your microphone when you join a call"
 msgstr "Activer votre micro quand vous rejoignez un appel"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Turning it off gives them back to the app that had them."
+msgstr "Le désactiver les rend à l'application qui les avait."
 
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Twitch (Integration)"
@@ -6135,7 +7129,7 @@ msgstr "Impossible de charger le profil du serveur"
 msgid "Unavailable"
 msgstr "Indisponible"
 
-#: crates/yapfast-iced/src/place_menus.rs crates/yapfast-iced/src/settings/pages/discord.rs
+#: crates/yapfast-iced/src/friends/mod.rs crates/yapfast-iced/src/place_menus.rs crates/yapfast-iced/src/settings/pages/discord.rs crates/yapfast-iced/src/timeline/view.rs
 msgid "Unblock"
 msgstr "Débloquer"
 
@@ -6155,6 +7149,10 @@ msgstr "Salon non chiffré. Lecture seule dans cette version."
 msgid "Unfollow channel category"
 msgstr "Ne plus suivre la catégorie de salons"
 
+#: crates/yapfast-iced/src/settings/pages/discord.rs
+msgid "Unignore"
+msgstr "Ne plus ignorer"
+
 #: crates/yapfast-iced/src/call/details.rs crates/yapfast-iced/src/server_settings/people.rs
 msgid "Unknown"
 msgstr "Inconnu"
@@ -6167,15 +7165,19 @@ msgstr "Touche inconnue"
 msgid "Unknown Server"
 msgstr "Serveur inconnu"
 
+#: crates/yapfast-iced/src/settings/pages/connected_apps.rs
+msgid "Unlink"
+msgstr "Dissocier"
+
 #: crates/yapfast-iced/src/settings/pages/discord.rs
 msgid "Unlink Discord"
 msgstr "Délier Discord"
 
-#: crates/yapfast-iced/src/settings/pages/discord.rs
-msgid "Unlinking signs Yapfast out of Discord on this computer."
-msgstr "Délier déconnecte Yapfast de Discord sur cet ordinateur."
+#: crates/yapfast-iced/src/settings/pages/connected_apps.rs
+msgid "Unlink {}"
+msgstr "Dissocier {}"
 
-#: crates/yapfast-iced/src/profile/editor/card.rs
+#: crates/yapfast-iced/src/profile/editor/card.rs crates/yapfast-iced/src/profile/editor/page.rs
 msgid "Unlock with Nitro"
 msgstr "Débloquer avec Nitro"
 
@@ -6263,15 +7265,15 @@ msgstr "Mettre à jour et redémarrer"
 msgid "Update available · {}"
 msgstr "Mise à jour disponible · {}"
 
-#: crates/yapfast-iced/src/settings/updates.rs
+#: crates/yapfast-iced/src/settings/pages/about.rs crates/yapfast-iced/src/settings/updates.rs
 msgid "Update checks are turned off."
 msgstr "La recherche de mises à jour est désactivée."
 
-#: crates/yapfast-iced/src/settings/updates.rs
-msgid "UPDATES"
-msgstr "MISES À JOUR"
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Updates"
+msgstr "Mises à jour"
 
-#: crates/yapfast-iced/src/profile/editor/card.rs
+#: crates/yapfast-iced/src/profile/editor/card.rs crates/yapfast-iced/src/profile/editor/page.rs
 msgid "Upgrade Nitro"
 msgstr "Améliorer Nitro"
 
@@ -6299,6 +7301,10 @@ msgstr "Importer un arrière-plan"
 msgid "Upload Emoji"
 msgstr "Importer un émoji"
 
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "Upload Icon"
+msgstr "Envoyer une icône"
+
 #: crates/yapfast-iced/src/server_settings/mod.rs
 msgid "Upload Invite Background"
 msgstr "Importer un arrière-plan d'invitation"
@@ -6306,6 +7312,10 @@ msgstr "Importer un arrière-plan d'invitation"
 #: crates/yapfast-iced/src/server_settings/mod.rs
 msgid "Upload Server Banner"
 msgstr "Importer une bannière de serveur"
+
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "Upload Server Icon"
+msgstr "Envoyer une icône de serveur"
 
 #: crates/yapfast-iced/src/server_settings/mod.rs crates/yapfast-iced/src/server_settings/soundboard.rs
 msgid "Upload Sound"
@@ -6330,6 +7340,10 @@ msgstr "Fichier importé"
 #: crates/yapfast-iced/src/server_settings/expressions.rs
 msgid "Uploading..."
 msgstr "Importation..."
+
+#: crates/yapfast-iced/src/message/mod.rs
+msgid "Uploading... {}%"
+msgstr "Envoi... {} %"
 
 #: crates/yapfast-iced/src/mfa.rs
 msgid "Use a backup code"
@@ -6371,7 +7385,11 @@ msgstr "Utilisez des rôles pour regrouper les membres de votre serveur et attri
 msgid "Use server default"
 msgstr "Utiliser le réglage du serveur"
 
-#: crates/yapfast-iced/src/settings/appearance.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Use the application icon in the tray"
+msgstr "Utiliser l'icône de l'application dans la zone de notification"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Use the system title bar"
 msgstr "Utiliser la barre de titre du système"
 
@@ -6403,7 +7421,11 @@ msgstr "Paramètres utilisateur"
 msgid "User volume"
 msgstr "Volume de l'utilisateur"
 
-#: crates/yapfast-iced/src/friends/mod.rs
+#: crates/yapfast-iced/src/settings/pages/account.rs
+msgid "USERNAME"
+msgstr "NOM D'UTILISATEUR"
+
+#: crates/yapfast-iced/src/friends/mod.rs crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/account.rs
 msgid "Username"
 msgstr "Nom d'utilisateur"
 
@@ -6414,6 +7436,18 @@ msgstr "Les utilisateurs devront confirmer qu'ils sont majeurs pour voir le cont
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "USES"
 msgstr "UTILISATIONS"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Uses a little more processing, and your voice goes out 10 ms later."
+msgstr "Utilise un peu plus de calcul, et votre voix part 10 ms plus tard."
+
+#: crates/yapfast-iced/src/settings/voice.rs
+msgid "Uses about {} KB of upload a second, and a weak connection may drop more of it."
+msgstr "Utilise environ {} Ko d'envoi par seconde, et une connexion faible peut en perdre davantage."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Uses more resources and applies to the next stream."
+msgstr "Utilise plus de ressources et s'applique au prochain stream."
 
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Vampyre"
@@ -6438,6 +7472,10 @@ msgstr "Vérifiez cet appareil pour envoyer des messages"
 #: crates/yapfast-iced/src/mfa.rs
 msgid "Verify with something else"
 msgstr "Vérifier autrement"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Video and streams"
+msgstr "Vidéo et streams"
 
 #: crates/yapfast-iced/src/browse_channels.rs crates/yapfast-iced/src/server_settings/roles/list.rs
 msgid "View"
@@ -6499,15 +7537,19 @@ msgstr "Vocal"
 msgid "Voice & Video"
 msgstr "Voix et vidéo"
 
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "Voice & video"
-msgstr "Voix et vidéo"
+#: crates/yapfast-iced/src/call/popups/mod.rs
+msgid "Voice & Video Settings"
+msgstr "Paramètres voix et vidéo"
 
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "Voice activity"
 msgstr "Activité vocale"
 
-#: crates/yapfast-iced/src/sidebar/rows.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Voice activity sends when you speak. Push to talk sends while you hold a key."
+msgstr "La détection vocale émet quand vous parlez. Appuyer pour parler émet tant que vous tenez une touche."
+
+#: crates/yapfast-iced/src/sidebar/rows.rs crates/yapfast-iced/src/sidebar/tree.rs
 msgid "VOICE CHANNELS"
 msgstr "SALONS VOCAUX"
 
@@ -6519,13 +7561,13 @@ msgstr "Vocal connecté"
 msgid "Voice disconnected"
 msgstr "Vocal déconnecté"
 
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "VOICE MODULES IN DISCORD CALLS"
-msgstr "MODULES VOCAUX DANS LES APPELS DISCORD"
-
 #: crates/yapfast-iced/src/call/details.rs
 msgid "Voice Privacy Code"
 msgstr "Code de confidentialité vocale"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Voice processing"
+msgstr "Traitement de la voix"
 
 #: crates/yapfast-iced/src/call/popups/device.rs
 msgid "Voice Settings"
@@ -6575,7 +7617,7 @@ msgstr "Visionnage"
 msgid "Watching: {}"
 msgstr "Vous regardez : {}"
 
-#: crates/yapfast-iced/src/settings/pages/sounds.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "WAV, Ogg, Opus and MP3 files can be up to 1 MiB, with a 4-second limit for events and a 6-second limit for call tones."
 msgstr "Les fichiers WAV, Ogg, Opus et MP3 peuvent peser jusqu'à 1 Mio, avec une limite de 4 secondes pour les événements et de 6 secondes pour les sonneries d'appel."
 
@@ -6594,6 +7636,10 @@ msgstr "Nous recommandons une image d'au moins 512x512."
 #: crates/yapfast-iced/src/forward.rs
 msgid "We searched far and wide. Unfortunately, no results were found."
 msgstr "Nous avons cherché partout. Malheureusement, aucun résultat n'a été trouvé."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Wear headphones, or it echoes."
+msgstr "Portez un casque, sinon il y a de l'écho."
 
 #: crates/yapfast-iced/src/settings/pages/about.rs
 msgid "Website"
@@ -6615,9 +7661,9 @@ msgstr "Bienvenue dans #{} !"
 msgid "We’ve paused this preview to save your resources."
 msgstr "Nous avons mis cet aperçu en pause pour économiser vos ressources."
 
-#: crates/yapfast-iced/src/settings/appearance.rs
-msgid "What people in the server are playing, above its member list. Off, only the Activity heading stays, and its eye shows them again."
-msgstr "Ce à quoi jouent les gens du serveur, au-dessus de la liste des membres. Désactivé, seul le titre Activité reste, et son œil les affiche à nouveau."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "What people in the server are playing, above its member list."
+msgstr "Ce à quoi jouent les membres du serveur, au-dessus de leur liste."
 
 #: crates/yapfast-iced/src/switcher.rs
 msgid "What question do you want to ask?"
@@ -6635,6 +7681,10 @@ msgstr "NOUVEAUTÉS DE {}"
 msgid "When a friend starts an activity — like playing a game or hanging out on voice — we'll show it here!"
 msgstr "Lorsqu'un ami démarre une activité, comme jouer à un jeu ou discuter en vocal, nous l'afficherons ici !"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "When GIFs, stickers, emoji and other moving pictures play."
+msgstr "Quand les GIF, stickers, émojis et autres images animées se lisent."
+
 #: crates/yapfast-iced/src/window_bar.rs
 msgid "Whenever someone mentions you it will be saved here for 7 days."
 msgstr "Chaque fois que quelqu'un vous mentionne, la mention est conservée ici pendant 7 jours."
@@ -6642,6 +7692,26 @@ msgstr "Chaque fois que quelqu'un vous mentionne, la mention est conservée ici 
 #: crates/yapfast-iced/src/switcher.rs
 msgid "Where would you like to go?"
 msgstr "Où voulez-vous aller ?"
+
+#: crates/yapfast-iced/src/settings/pages/account.rs
+msgid "Where your login is kept"
+msgstr "Où votre connexion est conservée"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Whether a row's submenu opens beside the menu or folds down inside it."
+msgstr "Si un sous-menu s'ouvre à côté du menu ou se déplie à l'intérieur."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Which helps when you write apps that use the Discord API."
+msgstr "Utile si vous écrivez des applications qui utilisent l'API Discord."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Whispers and shouts still come through as they are."
+msgstr "Les chuchotements et les cris passent toujours tels quels."
+
+#: crates/yapfast-iced/src/settings/mod.rs
+msgid "Window"
+msgstr "Fenêtre"
 
 #: crates/yapfast-iced/src/call/popups/share.rs
 msgid "WINDOWS"
@@ -6651,13 +7721,13 @@ msgstr "FENÊTRES"
 msgid "Wishlist"
 msgstr "Liste de souhaits"
 
-#: crates/yapfast-iced/src/settings/pages/messages.rs
-msgid "With a message's menu open, 1 to 4 add the four reactions at its top, each numbered in its corner."
-msgstr "Avec le menu d'un message ouvert, 1 à 4 ajoutent les quatre réactions du haut, chacune numérotée dans son coin."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "With a message's menu open, 1 to 4 add the four reactions at its top."
+msgstr "Avec le menu d'un message ouvert, 1 à 4 ajoutent les quatre réactions du haut."
 
-#: crates/yapfast-iced/src/settings/pages/notifications.rs
-msgid "With a notification, until you come back to Yapfast. The window's title counts mentions and DMs waiting either way."
-msgstr "Avec une notification, jusqu'à votre retour dans Yapfast. Le titre de la fenêtre compte de toute façon les mentions et MP en attente."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "With a notification, until you come back to Yapfast."
+msgstr "Avec une notification, jusqu'à votre retour sur Yapfast."
 
 #: crates/yapfast-iced/src/active_now.rs
 msgid "with {}"
@@ -6711,6 +7781,10 @@ msgstr "Yapfast ne peut pas écrire dans le dossier de l'AppImage."
 msgid "Yapfast couldn't watch keys in other apps"
 msgstr "Yapfast n'a pas pu surveiller les touches dans les autres applications"
 
+#: crates/yapfast-iced/src/settings/pages/window.rs
+msgid "Yapfast doesn't open when your computer starts."
+msgstr "Yapfast ne s'ouvre pas au démarrage de l'ordinateur."
+
 #: src/update/install.rs
 msgid "Yapfast has no folder."
 msgstr "Yapfast n'a pas de dossier."
@@ -6719,13 +7793,17 @@ msgstr "Yapfast n'a pas de dossier."
 msgid "Yapfast hasn't seen anyone with this role yet."
 msgstr "Yapfast n'a encore vu personne avec ce rôle."
 
+#: crates/yapfast-iced/src/settings/pages/account.rs
+msgid "Yapfast is offline"
+msgstr "Yapfast est hors ligne"
+
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "Yapfast isn't detecting any input from your mic."
 msgstr "Yapfast ne détecte aucune entrée de votre micro."
 
-#: crates/yapfast-iced/src/settings/pages/games.rs
-msgid "Yapfast looks for games among the programs running, and on Linux takes the Rich Presence games send. Your Discord account keeps this setting, so it's the same in Discord's apps."
-msgstr "Yapfast cherche des jeux parmi les programmes en cours d'exécution et, sous Linux, prend en compte la Rich Presence envoyée par les jeux. Votre compte Discord conserve ce réglage, il est donc identique dans les applications Discord."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Yapfast looks for games among the programs running, and on Linux takes the Rich Presence games send."
+msgstr "Yapfast cherche les jeux parmi les programmes ouverts et, sous Linux, reçoit la Rich Presence qu'ils envoient."
 
 #: src/keybinds.rs
 msgid "Yapfast lost the X server's keys"
@@ -6739,9 +7817,9 @@ msgstr "Yapfast n'envoie votre micro que tant que vous maintenez une touche."
 msgid "Yapfast sends your voice when it hears you speak."
 msgstr "Yapfast envoie votre voix quand il vous entend parler."
 
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "Yapfast sends your voice when it's louder than the handle, and other sounds when they're 18 dB louder still. The bar is your microphone after noise suppression and at its volume, as Yapfast hears it to decide."
-msgstr "Yapfast envoie votre voix quand elle est plus forte que le curseur, et les autres sons quand ils sont encore 18 dB plus forts. La barre est votre micro après suppression du bruit et à son volume, tel que Yapfast l'entend pour décider."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Yapfast sends your voice when it's louder than the handle."
+msgstr "Yapfast envoie votre voix quand elle dépasse le curseur."
 
 #: crates/yapfast-iced/src/settings/pages/advanced.rs
 msgid "Yapfast switches to the GPU when it restarts. Restarting leaves any call."
@@ -6763,7 +7841,11 @@ msgstr "Yapfast {} est disponible"
 msgid "Yapfast {} is available."
 msgstr "Yapfast {} est disponible."
 
-#: crates/yapfast-iced/src/settings/pages/messages.rs
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Yapfast's voice processing hears one channel, so stereo goes out raw. Others hear stereo in Discord's desktop app and Yapfast. The browser and phones may play it as mono."
+msgstr "Le traitement vocal de Yapfast n'entend qu'un canal, la stéréo part donc brute. Les autres l'entendent en stéréo dans l'application de bureau Discord et Yapfast. Navigateurs et téléphones peuvent la lire en mono."
+
+#: crates/yapfast-iced/src/settings/pages/language_time.rs
 msgid "Year-Month-Day"
 msgstr "Année-Mois-Jour"
 
@@ -6781,9 +7863,17 @@ msgid_plural "You can add {n} more friends."
 msgstr[0] "Vous pouvez ajouter {n} ami de plus."
 msgstr[1] "Vous pouvez ajouter {n} amis de plus."
 
+#: crates/yapfast-iced/src/dialogs.rs
+msgid "You can hold down shift when clicking "
+msgstr "Vous pouvez maintenir Maj en cliquant sur "
+
 #: crates/yapfast-iced/src/profile/editor/card.rs
 msgid "You can use markdown and links if you'd like."
 msgstr "Vous pouvez utiliser Markdown et des liens si vous le souhaitez."
+
+#: crates/yapfast-iced/src/profile/editor/page.rs
+msgid "You can't change your nickname in this server."
+msgstr "Vous ne pouvez pas changer votre pseudo sur ce serveur."
 
 #: crates/yapfast-iced/src/server_settings/roles/editor.rs
 msgid "You cannot clear permissions because it would remove one or more permissions from you."
@@ -6821,13 +7911,25 @@ msgstr "Vous n'avez aucun ami en commun"
 msgid "You don't have any servers in common"
 msgstr "Vous n'avez aucun serveur en commun"
 
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "You have unsaved changes. Are you sure you want to discard them?"
+msgstr "Vous avez des modifications non enregistrées. Voulez-vous les abandonner ?"
+
 #: crates/yapfast-iced/src/settings/keybinds.rs
 msgid "You haven't added any custom keybinds yet."
 msgstr "Vous n'avez pas encore ajouté de raccourcis personnalisés."
 
+#: crates/yapfast-iced/src/settings/pages/connected_apps.rs
+msgid "You haven't authorized any apps."
+msgstr "Vous n'avez autorisé aucune application."
+
 #: crates/yapfast-iced/src/server_settings/moderation.rs
 msgid "You haven't banned anybody...\nbut if and when you must, do not hesitate!"
 msgstr "Vous n'avez banni personne...\nmais si vous devez le faire, n'hésitez pas !"
+
+#: crates/yapfast-iced/src/friends/mod.rs
+msgid "You haven't blocked anyone."
+msgstr "Vous n'avez bloqué personne."
 
 #: crates/yapfast-iced/src/settings/updates.rs
 msgid "You installed Yapfast with {}, so update it there."
@@ -6853,9 +7955,21 @@ msgstr "Vous devez ne plus suivre cette catégorie pour ajouter ou retirer des s
 msgid "You sent a friend request"
 msgstr "Vous avez envoyé une demande d'ami"
 
+#: crates/yapfast-iced/src/message/mod.rs
+msgid "YOU SENT AN INVITE TO JOIN A SERVER"
+msgstr "VOUS AVEZ ENVOYÉ UNE INVITATION À REJOINDRE UN SERVEUR"
+
+#: crates/yapfast-iced/src/message/mod.rs
+msgid "YOU SENT AN INVITE, BUT"
+msgstr "VOUS AVEZ ENVOYÉ UNE INVITATION, MAIS"
+
 #: crates/yapfast-iced/src/settings/updates.rs
 msgid "You skipped {}. We'll tell you about the next one."
 msgstr "Vous avez ignoré {}. Nous vous préviendrons pour la suivante."
+
+#: crates/yapfast-iced/src/settings/pages/connected_apps.rs
+msgid "You will no longer be able to access features of the \"{}\" connection on your Discord account. You will also be removed from servers that require it."
+msgstr "Vous ne pourrez plus utiliser les fonctions de la connexion « {} » sur votre compte Discord. Vous serez aussi retiré des serveurs qui l'exigent."
 
 #: crates/yapfast-iced/src/status.rs
 msgid "You won't get message notifications."
@@ -6893,6 +8007,10 @@ msgstr "Vous êtes déjà dans {0}. Le quitter et rejoindre {1} ?{2}"
 msgid "You're here alone. Stay as long as you like; others can join later."
 msgstr "Vous êtes seul ici. Restez autant que vous voulez ; d'autres pourront rejoindre plus tard."
 
+#: crates/yapfast-iced/src/settings/pages/account.rs
+msgid "You're in the preview"
+msgstr "Vous êtes dans l'aperçu"
+
 #: crates/yapfast-iced/src/settings/updates.rs
 msgid "You're running a build from source, so there's nothing to update."
 msgstr "Vous utilisez une version compilée depuis les sources, il n'y a donc rien à mettre à jour."
@@ -6909,25 +8027,49 @@ msgstr "Vous êtes à jour."
 msgid "You're viewing older messages"
 msgstr "Vous consultez des messages plus anciens"
 
+#: crates/yapfast-iced/src/message/mod.rs
+msgid "YOU'VE BEEN INVITED TO JOIN A SERVER"
+msgstr "VOUS AVEZ ÉTÉ INVITÉ À REJOINDRE UN SERVEUR"
+
 #: crates/yapfast-iced/src/server_dialogs.rs
 msgid "You've been invited to join a server"
 msgstr "Vous avez été invité à rejoindre un serveur"
 
-#: crates/yapfast-iced/src/settings/voice.rs
-msgid "Your camera is off."
-msgstr "Votre caméra est désactivée."
+#: crates/yapfast-iced/src/message/mod.rs
+msgid "YOU'VE BEEN INVITED, BUT"
+msgstr "VOUS AVEZ ÉTÉ INVITÉ, MAIS"
 
 #: src/keybinds.rs
 msgid "Your desktop doesn't offer Yapfast global shortcuts"
 msgstr "Votre bureau ne propose pas de raccourcis globaux à Yapfast"
 
-#: crates/yapfast-iced/src/settings/appearance.rs
-msgid "Your desktop draws the window's title bar and buttons, as on its other windows. Off, Yapfast draws its own."
-msgstr "Votre bureau dessine la barre de titre et les boutons de la fenêtre, comme pour ses autres fenêtres. Désactivé, Yapfast dessine les siens."
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Your desktop draws the window's title bar and buttons. Off, Yapfast draws its own."
+msgstr "Votre bureau dessine la barre de titre et ses boutons. Désactivé, Yapfast dessine les siens."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Your Discord account keeps this setting, so it's the same in Discord's apps."
+msgstr "Votre compte Discord conserve ce réglage, identique dans les applications Discord."
+
+#: crates/yapfast-iced/src/profile/editor/page.rs
+msgid "Your display name style, server tag, profile effect and avatar decoration are on your profile card, under Edit Profile."
+msgstr "Le style de votre nom, le tag de serveur, l'effet de profil et la décoration d'avatar sont sur votre carte de profil, sous Modifier le profil."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Your display name, pronouns, avatar, banner and bio."
+msgstr "Votre nom d'affichage, vos pronoms, avatar, bannière et bio."
 
 #: crates/yapfast-iced/src/settings/pages/notifications.rs
 msgid "Your Matrix notification rules decide"
 msgstr "Vos règles de notification Matrix décident de ce que"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Your microphone's volume still applies after. A boost goes past what the microphone can reach, so loud sounds clip."
+msgstr "Le volume du micro s'applique toujours ensuite. L'amplification dépasse ce que le micro peut atteindre, les sons forts saturent donc."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Your own font"
+msgstr "Votre propre police"
 
 #: src/update.rs
 msgid "your package manager"
@@ -6948,6 +8090,10 @@ msgstr "Vos rôles sur ce serveur Discord ne vous permettent pas de rejoindre ce
 #: crates/yapfast-iced/src/call/corner.rs crates/yapfast-iced/src/call/dock.rs crates/yapfast-iced/src/call/popout.rs crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Your screen"
 msgstr "Votre écran"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Your sound volumes and Do Not Disturb still apply."
+msgstr "Vos volumes et Ne pas déranger s'appliquent toujours."
 
 #: crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Your stream is still running!"
@@ -7225,7 +8371,7 @@ msgstr "{weekday} à {time}"
 
 #: crates/yapfast-iced/src/settings/pages/messages.rs
 msgid "{} \"typing...\" while you write. Others still show here when they type."
-msgstr "{} « est en train d'écrire... » pendant que vous écrivez. Les autres s'affichent toujours ici quand ils écrivent."
+msgstr "{} « écrit... » pendant que vous écrivez. Les autres s'affichent toujours ici quand ils écrivent."
 
 #: crates/yapfast-iced/src/call/popups/device.rs
 msgid "{} (not connected)"
@@ -7303,6 +8449,14 @@ msgstr "Reste : {}"
 msgid "{} MB. Yapfast restarts when it's done."
 msgstr "{} Mo. Yapfast redémarre une fois terminé."
 
+#: crates/yapfast-iced/src/message/mod.rs
+msgid "{} Member"
+msgstr "{} membre"
+
+#: crates/yapfast-iced/src/discover.rs crates/yapfast-iced/src/message/mod.rs
+msgid "{} Members"
+msgstr "{} membres"
+
 #: crates/yapfast-iced/src/sidebar/rows.rs
 msgid "{} members"
 msgstr "{} membres"
@@ -7318,6 +8472,10 @@ msgstr "{} nouveau message"
 #: crates/yapfast-iced/src/timeline/view.rs
 msgid "{} new messages"
 msgstr "{} nouveaux messages"
+
+#: crates/yapfast-iced/src/discover.rs crates/yapfast-iced/src/message/mod.rs
+msgid "{} Online"
+msgstr "{} en ligne"
 
 #: crates/yapfast-iced/src/server_settings/moderation.rs
 msgid "{} Only the server owner can change this setting if they have 2FA enabled."
@@ -7354,6 +8512,10 @@ msgstr "Volume : {}"
 #: crates/yapfast-iced/src/composer.rs
 msgid "{} wants to message you"
 msgstr "{} veut vous écrire"
+
+#: crates/yapfast-iced/src/settings/pages/notifications.rs
+msgid "{} which messages notify: usually DMs and mentions."
+msgstr "{} définissent quels messages notifient : en général les MP et les mentions."
 
 #: crates/yapfast-iced/src/call/dock.rs
 msgid "{} · End-to-end encrypted"

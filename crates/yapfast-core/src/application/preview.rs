@@ -212,6 +212,7 @@ pub(super) fn preview_room(id: &str, name: &str, direct: bool, members: u64) -> 
         incoming: false,
         avatar: None,
         group_avatars: None,
+        named: false,
         decoration: None,
         nameplate: None,
         style: None,

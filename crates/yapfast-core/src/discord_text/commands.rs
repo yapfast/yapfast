@@ -101,6 +101,9 @@ pub fn command(
     let Some(command) = own_profile::command(command, discord, events) else {
         return;
     };
+    let Some(command) = super::connected_apps::command(command, discord, events) else {
+        return;
+    };
     let Some(command) = gifs::command(command, discord, events) else {
         return;
     };
@@ -149,6 +152,7 @@ pub fn command(
         | Command::RemoveReactor { room, .. }
         | Command::Delete { room, .. }
         | Command::Pin { room, .. }
+        | Command::SuppressEmbeds { room, .. }
         | Command::Retry { room, .. }
         | Command::Cancel { room, .. }
         | Command::SaveAttachment { room, .. }
@@ -337,6 +341,7 @@ pub fn command(
         } => channel.remove_reactor(discord, done, &item, &key, user),
         Command::Delete { item, .. } => channel.delete(discord, done, &item),
         Command::Pin { item, pinned, .. } => channel.pin(discord, done, &item, pinned),
+        Command::SuppressEmbeds { item, .. } => channel.suppress_embeds(discord, done, &item),
         Command::Retry { item, .. } => {
             channel.retry(discord, done, &item);
             publish(channel, discord, done, events);
@@ -482,10 +487,12 @@ pub fn finished(
     let room = match &finished {
         Done::History { room, .. }
         | Done::Original { room, .. }
+        | Done::UploadProgress { room, .. }
         | Done::Sent { room, .. }
         | Done::Edited { room, .. }
         | Done::Deleted { room, .. }
         | Done::Pinned { room, .. }
+        | Done::EmbedsSuppressed { room, .. }
         | Done::Picture { room, .. }
         | Done::Image { room, .. }
         | Done::Saved { room, .. }
@@ -601,6 +608,14 @@ pub fn finished(
             history_loaded = history.map(|history| (room, direction, history));
         }
         (_, None) => {}
+        (Done::UploadProgress { nonce, percent, .. }, Some(channel)) => {
+            if let Some(pending) = channel.pending.iter_mut().find(|pending| {
+                pending.nonce == nonce && !pending.failed && pending.upload_percent < percent
+            }) {
+                pending.upload_percent = percent;
+                changed = true;
+            }
+        }
         (Done::Sent { nonce, result, .. }, Some(channel)) => {
             if let Some(error) = channel.sent(&nonce, result) {
                 let _ = events.send(Event::RoomError {
@@ -630,6 +645,18 @@ pub fn finished(
         ) => match result {
             Ok(()) => {
                 channel.pinned(&id, pinned);
+                changed = true;
+            }
+            Err(error) => {
+                let _ = events.send(Event::RoomError {
+                    room,
+                    message: error,
+                });
+            }
+        },
+        (Done::EmbedsSuppressed { result, .. }, Some(channel)) => match result {
+            Ok(message) => {
+                channel.edited(message);
                 changed = true;
             }
             Err(error) => {
@@ -839,11 +866,25 @@ pub fn live(
         Ok(Live::Members {
             channel: id,
             members,
+            rows,
         }) => {
             if id == channel.channel || id == channel.members_of {
-                let _ = events.send(Event::Members {
-                    room: channel.room.clone(),
-                    members: Ok(members.into_iter().map(chat_member).collect()),
+                let room = channel.room.clone();
+                let members = members.into_iter().map(chat_member).collect();
+                let _ = events.send(match rows {
+                    Some(rows) => Event::MemberRows {
+                        room,
+                        members,
+                        rows: crate::chat::MemberRows {
+                            total: rows.total,
+                            headings: rows.headings,
+                            members: rows.members,
+                        },
+                    },
+                    None => Event::Members {
+                        room,
+                        members: Ok(members),
+                    },
                 });
             }
             // The list taught Names its members' roles and nicknames, which

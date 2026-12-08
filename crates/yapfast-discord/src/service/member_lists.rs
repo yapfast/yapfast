@@ -19,7 +19,7 @@ use crate::{
     cache,
     event::Event,
     gateway::{Dispatch, Gateway},
-    member_list::{ListedMember, MemberList, Presence},
+    member_list::{self, ListedMember, MemberList, Presence},
     message::Names,
     ready::PRIVATE,
 };
@@ -29,6 +29,9 @@ const LISTS: usize = 40;
 /// How long a member list Discord sent stands without asking again. A list
 /// Discord still sends stays current however old.
 const LIST_FRESH: Duration = Duration::from_secs(10 * 60);
+/// The ranges a list asks for until its rows in view say otherwise, as
+/// Discord's client asks for a channel's list as it's opened.
+const FIRST_RANGE: [[usize; 2]; 1] = [[0, member_list::ROWS - 1]];
 
 pub(super) struct MemberLists {
     live: broadcast::Sender<Live>,
@@ -49,8 +52,12 @@ pub(super) struct MemberLists {
     kept: Vec<MemberList>,
     /// The member list of the channel on screen, while connected.
     shown: Option<MemberList>,
-    /// The readers each server's subscription lists, while connected.
-    subscribed: HashMap<String, String>,
+    /// The ranges of rows the list on screen wants, for those in view;
+    /// see [`member_list::ranges`].
+    ranges: Vec<[usize; 2]>,
+    /// The readers each server's subscription lists, while connected, and
+    /// the ranges of rows it asked for.
+    subscribed: HashMap<String, (String, Vec<[usize; 2]>)>,
     /// When the list on screen goes stale, unless Discord still sends it.
     stale: Pin<Box<Sleep>>,
     /// This account's presence as it last told Discord, which its row
@@ -75,6 +82,7 @@ impl MemberLists {
             group: None,
             kept,
             shown: None,
+            ranges: FIRST_RANGE.to_vec(),
             subscribed: HashMap::new(),
             stale: Box::pin(tokio::time::sleep(LIST_FRESH)),
             own,
@@ -111,11 +119,13 @@ impl MemberLists {
         for guild in &self.viewing {
             let mut channel = None;
             if let Some(list) = self.shown.as_ref().filter(|list| list.guild() == guild) {
-                self.subscribed
-                    .insert(guild.clone(), list.readers().to_owned());
-                channel = Some(list.channel().to_owned());
+                self.subscribed.insert(
+                    guild.clone(),
+                    (list.readers().to_owned(), self.ranges.clone()),
+                );
+                channel = Some((list.channel(), self.ranges.as_slice()));
             }
-            gateway.subscribe(guild, channel.as_deref()).await?;
+            gateway.subscribe(guild, channel).await?;
         }
         if let Some(guild) = self.on_screen.clone() {
             self.ask(gateway, &guild).await?;
@@ -218,6 +228,8 @@ impl MemberLists {
                 if let Some(previous) = self.shown.replace(list) {
                     self.keep(previous);
                 }
+                // Its first range, until its rows in view say otherwise.
+                self.ranges = FIRST_RANGE.to_vec();
             }
         }
         // Shown at once from the cache, until Discord's sync.
@@ -237,7 +249,7 @@ impl MemberLists {
         self.shown.as_ref().is_some_and(|list| {
             self.subscribed
                 .get(list.guild())
-                .is_none_or(|readers| readers != list.readers())
+                .is_none_or(|(readers, _)| readers != list.readers())
         })
     }
 
@@ -246,29 +258,72 @@ impl MemberLists {
         self.stale.as_mut().await;
     }
 
-    /// Asks Discord for the member list on screen, unless Discord already
-    /// sends it or sent it within [`LIST_FRESH`]; then it's asked for when
-    /// it's due.
+    /// Asks Discord for the member list on screen, its ranges in view,
+    /// unless Discord already sends them, or sent the list within
+    /// [`LIST_FRESH`] and only its first range is in view; then it's asked
+    /// for when it's due.
     pub(super) async fn refresh(&mut self, gateway: &mut Gateway) -> Result<()> {
         let Some(list) = self.shown.as_mut() else {
             return Ok(());
         };
-        if self
+        let sent = self
             .subscribed
             .get(list.guild())
-            .is_some_and(|readers| readers == list.readers())
-        {
+            .filter(|(readers, _)| readers == list.readers());
+        if sent.is_some_and(|(_, ranges)| *ranges == self.ranges) {
             return Ok(());
         }
-        if list.heard_within(LIST_FRESH)
+        if sent.is_none()
+            && self.ranges == FIRST_RANGE
+            && list.heard_within(LIST_FRESH)
             && let Some(at) = list.stale_at(LIST_FRESH)
         {
             self.stale.as_mut().reset(at.into());
             return Ok(());
         }
-        self.subscribed
-            .insert(list.guild().to_owned(), list.readers().to_owned());
-        gateway.subscribe(list.guild(), Some(list.channel())).await
+        self.subscribed.insert(
+            list.guild().to_owned(),
+            (list.readers().to_owned(), self.ranges.clone()),
+        );
+        gateway
+            .subscribe(list.guild(), Some((list.channel(), &self.ranges)))
+            .await
+    }
+
+    /// Notes the rows of the list on screen in view, `first` to `last`, and
+    /// asks Discord for the ranges they need, as Discord's client does as
+    /// its list scrolls.
+    pub(super) async fn rows_in_view(
+        &mut self,
+        gateway: &mut Gateway,
+        target: (&str, &str),
+        first: usize,
+        last: usize,
+    ) -> Result<()> {
+        if self.wants(target, first, last) {
+            self.refresh(gateway).await?;
+        }
+        Ok(())
+    }
+
+    /// Notes the rows of the list on screen in view, for the ranges asked
+    /// for next; returns whether they changed. Rows of another list, one
+    /// no longer on screen, are left out.
+    pub(super) fn wants(&mut self, target: (&str, &str), first: usize, last: usize) -> bool {
+        let (guild, channel) = target;
+        if self
+            .listing
+            .as_ref()
+            .is_none_or(|(on, shown)| on != guild || shown != channel)
+        {
+            return false;
+        }
+        let ranges = member_list::ranges(first, last);
+        if ranges == self.ranges {
+            return false;
+        }
+        self.ranges = ranges;
+        true
     }
 
     /// Takes in a member list update, for the list on screen or one kept;
@@ -281,13 +336,13 @@ impl MemberLists {
         let (mut changed, mut counted) = (false, false);
         if let Some(list) = self.shown.as_mut() {
             let count = list.count();
-            changed = list.apply(data, &mut names);
+            changed = list.apply(data, &mut names, true);
             counted = list.count() != count;
         }
         // Or a list kept from before, which Discord still sends.
         if !changed {
             for kept in &mut self.kept {
-                if kept.apply(data, &mut names) {
+                if kept.apply(data, &mut names, false) {
                     break;
                 }
             }
@@ -301,8 +356,8 @@ impl MemberLists {
             cache::keep_lists(
                 self.kept
                     .iter()
-                    .chain(self.shown.as_ref())
                     .cloned()
+                    .chain(self.shown.as_ref().map(MemberList::first_range))
                     .collect(),
             );
         }
@@ -388,6 +443,7 @@ impl MemberLists {
             let _ = self.live.send(Live::Members {
                 channel: channel.clone(),
                 members,
+                rows: None,
             });
         }
     }
@@ -405,11 +461,12 @@ impl MemberLists {
             .names
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let mut members = list.members(server, &names);
+        let (mut members, rows) = list.listing(server, &names);
         self.show_own(&mut members, &tracker.me);
         let _ = self.live.send(Live::Members {
             channel: list.channel().to_owned(),
             members,
+            rows,
         });
     }
 
@@ -435,12 +492,12 @@ impl MemberLists {
         else {
             return;
         };
-        let mut members = {
+        let (mut members, rows) = {
             let names = self
                 .names
                 .read()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            list.members(Some(server), &names)
+            list.listing(Some(server), &names)
         };
         if let Some(me) = &snapshot.user_id {
             self.show_own(&mut members, me);
@@ -448,6 +505,7 @@ impl MemberLists {
         let _ = self.live.send(Live::Members {
             channel: channel.to_owned(),
             members,
+            rows,
         });
         if let Some(count) = list.count() {
             snapshots.send_modify(|snapshot| {
@@ -457,11 +515,12 @@ impl MemberLists {
     }
 
     /// Keeps a member list Discord sent, for when a channel with the same
-    /// readers is shown again.
+    /// readers is shown again: its first range, which shows at the top.
     fn keep(&mut self, list: MemberList) {
         if !list.synced() {
             return;
         }
+        let list = list.first_range();
         self.kept
             .retain(|kept| kept.guild() != list.guild() || kept.readers() != list.readers());
         self.kept.push(list);
@@ -512,7 +571,7 @@ mod tests {
         let (live, _) = broadcast::channel(8);
         let mut lists = MemberLists::new(Vec::new(), live, Arc::default(), Presence::Online);
         let mut list = MemberList::new("10".into(), "11".into(), "everyone".into());
-        list.apply(&sync("everyone"), &mut Names::default());
+        list.apply(&sync("everyone"), &mut Names::default(), true);
         assert!(list.synced());
         lists.listing = Some(("10".into(), "11".into()));
         lists.shown = Some(list);

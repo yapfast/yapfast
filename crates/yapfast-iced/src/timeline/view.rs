@@ -356,6 +356,7 @@ pub fn timeline_row<'a>(ctx: crate::ctx::Ctx<'a>, index: usize) -> Element<'a, M
     // A bubble carries its own bar beside it (see `message::message_content`).
     if pointed
         && !bubbled(ctx, message)
+        && !crate::message::hover_bar::steps_aside(ctx, &message.item)
         && let Some(actions) = crate::message::hover_bar::hover_bar(ctx, index)
     {
         let body = if head { 0.0 } else { top_space(look, spacing) };
@@ -385,7 +386,11 @@ pub fn timeline_row<'a>(ctx: crate::ctx::Ctx<'a>, index: usize) -> Element<'a, M
         let (lane, _) = ctx.lane_place(index);
         let origin = iced::Vector::new(lane.left, lane.top);
         Message::Timeline(Event::RowMenu(item.clone(), at + origin))
-    });
+    })
+    .intercept_left(
+        (ctx.delete_held && message.can_delete && !message.deleted)
+            .then(|| Message::QuickDelete(look.item.clone())),
+    );
     let content = if carded {
         content.into()
     } else {
@@ -832,11 +837,11 @@ fn direct_welcome<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         // Discord's buttons by how this account stands with them: a
         // blocked person only unblocks; a bot can't be befriended.
         if ctx.state.is_blocked(person) {
-            actions = actions.push(secondary("Unblock", relate(Relate::Unblock)));
+            actions = actions.push(secondary(tr("Unblock"), relate(Relate::Unblock)));
         } else {
             match ctx.state.relation(person) {
                 Relation::Stranger => {
-                    actions = actions.push(primary("Add Friend", relate(Relate::Befriend)));
+                    actions = actions.push(primary(tr("Add Friend"), relate(Relate::Befriend)));
                 }
                 Relation::Incoming => {
                     actions = actions
@@ -844,14 +849,14 @@ fn direct_welcome<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
                         .push(secondary("Ignore Request", relate(Relate::Ignore)));
                 }
                 Relation::Outgoing => {
-                    actions = actions.push(primary("Friend Request Sent", None));
+                    actions = actions.push(primary(tr("Friend Request Sent"), None));
                 }
                 Relation::Friend => {
                     actions = actions.push(secondary("Remove Friend", relate(Relate::Unfriend)));
                 }
                 Relation::Bot | Relation::Me => {}
             }
-            actions = actions.push(secondary("Block", relate(Relate::Block)));
+            actions = actions.push(secondary(tr("Block"), relate(Relate::Block)));
         }
     }
     // Its own height, taller where the sentence wraps: the row's measure
@@ -1047,7 +1052,7 @@ pub(super) fn unread_bar<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Mes
     let mark = button(
         container(
             row![
-                text("Mark as read")
+                text(tr("Mark as read"))
                     .size(14)
                     .font(SEMIBOLD)
                     .color(ink)

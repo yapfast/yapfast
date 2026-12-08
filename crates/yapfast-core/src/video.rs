@@ -9,7 +9,7 @@ use std::{
     io::{Read, Seek, SeekFrom},
 };
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 
 pub use crate::chat::fit;
 use crate::chat::{Animation, AnimationReader, Picture, Pixels};
@@ -217,7 +217,8 @@ impl<'a> Video<'a> {
 
     /// Decodes up to the next picture or sound, in the order the file has them.
     pub fn decode(&mut self) -> Result<Next> {
-        self.next(true).map(|next| next.expect("pictures come"))
+        self.next(true)?
+            .context("the video decoder stopped before returning a picture, sound or end of file")
     }
 
     /// Decodes up to the next sound, reading past pictures and keeping them
@@ -225,15 +226,19 @@ impl<'a> Video<'a> {
     /// with by a second. None at the end of the sound, or when no more
     /// pictures can be kept.
     pub fn decode_sound(&mut self) -> Result<Option<Option<u64>>> {
-        Ok(self.next(false)?.map(|next| match next {
-            Next::Sound(time) => time,
-            _ => unreachable!("only sound comes"),
-        }))
+        match self.next(false)? {
+            Some(Next::Sound(time)) => Ok(Some(time)),
+            None | Some(Next::End) => Ok(None),
+            Some(Next::Picture(_)) => {
+                bail!("the video decoder returned a picture in audio-only mode")
+            }
+        }
     }
 
     fn next(&mut self, pictures: bool) -> Result<Option<Next>> {
         let mut time_ms = -1;
-        // SAFETY: raw is a live video.
+        // SAFETY: the native decoder owns the live handle in `raw`. It
+        // writes the timestamp through `time_ms` only during this call.
         let got = unsafe { yapfast_video_next(self.raw, &mut time_ms, c_int::from(pictures)) };
         let time = u64::try_from(time_ms).ok();
         match got {
@@ -249,16 +254,21 @@ impl<'a> Video<'a> {
     /// Writes the picture [`Self::decode`] gave last into `rgba` at `width` by
     /// `height`.
     pub fn picture(&mut self, rgba: &mut [u8], width: u32, height: u32) -> Result<()> {
-        if rgba.len() < width as usize * height as usize * 4 || width == 0 || height == 0 {
+        let needed = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|pixels| pixels.checked_mul(4));
+        if width == 0 || height == 0 || needed.is_none_or(|needed| needed > rgba.len()) {
             bail!(
                 "a {width}×{height} picture doesn't fit {} bytes",
                 rgba.len()
             );
         }
-        // SAFETY: rgba holds `height` rows of `width * 4` bytes.
-        let done = unsafe {
-            yapfast_video_picture(self.raw, rgba.as_mut_ptr(), width as c_int, height as c_int)
-        };
+        let width = c_int::try_from(width).context("picture width exceeds the decoder's range")?;
+        let height =
+            c_int::try_from(height).context("picture height exceeds the decoder's range")?;
+        // SAFETY: the native converter receives a live decoder and an output
+        // slice large enough for all `height` rows of `width * 4` bytes.
+        let done = unsafe { yapfast_video_picture(self.raw, rgba.as_mut_ptr(), width, height) };
         if done < 0 {
             bail!("could not convert the video's picture");
         }

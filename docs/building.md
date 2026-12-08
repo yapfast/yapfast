@@ -152,6 +152,9 @@ dependency in Cargo.toml:
   layer inside another cut to it.
 - `cryoglyph`: cryoglyph 0.1.0, iced's GPU glyph atlas, with an RGB mask
   texture and dual-source blending for subpixel text.
+- `smithay-clipboard`: smithay-clipboard 0.7.3, Iced's Wayland clipboard,
+  taking files dropped on the window through its own data device, so a seat
+  has one device for both.
 - `cosmic-text`: cosmic-text 0.15.0, the text shaper, telling
   the client which characters no loaded font has, so it can load a system
   font that covers them.
@@ -482,15 +485,33 @@ on the tester's actual GPU.
 
 ## Logs
 
-Yapfast logs only its own operational events at info level and above. Dependency
-logs are disabled on purpose, because they can expose authentication data or
-message content. Yapfast ignores `RUST_LOG`; `YAPFAST_LOG=debug` turns on Yapfast's own
-debug logs (`crates/yapfast-core/src/logging.rs`), and naming some of Yapfast's
+Yapfast logs its own operational events at info level and above, including Matrix
+session storage notices. Dependency logs are disabled on purpose, because they
+can expose authentication data or message content. Yapfast ignores `RUST_LOG`.
+`YAPFAST_LOG=debug` turns on Yapfast's own debug logs
+(`crates/yapfast-core/src/logging.rs`), and naming some of Yapfast's
 targets, separated by commas, turns on only theirs, such as
 `YAPFAST_LOG=yapfast_discord::voice_presence` for who is in voice.
 Typed text never enters the log. Future errors must use fixed event
 names and safe classifications rather than raw protocol responses or SDK Debug
 output.
+
+**Settings → Advanced → Log** shows the last 32 KiB of `yapfast.log`
+and refreshes it while Advanced is open. Log entries are colored by level.
+**Copy** copies the displayed text. **Clear** empties `yapfast.log`.
+Choose **Info**, **Error**, or **None**. Every build, stable included,
+defaults to **Info**, so a bug report comes with a log. An explicit
+`YAPFAST_LOG` overrides the default until a level is saved. **None**
+immediately stops desktop log output to the file and console, including output
+from existing stream workers. Workers set their own verbosity at launch. After 2,000 lines,
+the next entry starts the file over. An existing file larger than 4 MiB also
+starts over when opened for logging.
+
+If the desktop main thread panics or the desktop stops with an error, Yapfast
+saves a text report in the data directory's `crash-reports` folder and shows
+a dialog. The GitHub button opens the bug report form. Review the local file
+for private data before adding any details to the issue. If the data directory
+is inaccessible, Yapfast tries the system temporary directory.
 
 ## Initial resource measurement
 

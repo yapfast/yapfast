@@ -300,6 +300,7 @@ fn a_picture_shown(app: &mut App) -> Arc<yapfast_core::chat::Picture> {
                 preview: Some(shown),
                 preview_failed: false,
                 placement: Placement::Message,
+                from_embed: false,
                 gif: None,
                 spoiler: false,
                 video: false,
@@ -421,6 +422,7 @@ fn redraw(app: &App) {
 
 mod accounts;
 mod arrange;
+mod away;
 mod calls;
 mod cards;
 mod channel_settings;

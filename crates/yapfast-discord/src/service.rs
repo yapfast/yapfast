@@ -18,7 +18,7 @@ use crate::{
     api::{self, Api, PAGE, Span},
     cache, commands, forum, gift, guild, interactions, invite, limits,
     marked::MarkedServer,
-    member_list::{ListedMember, Presence},
+    member_list::{ListedMember, Presence, Rows},
     message::{self, Message, Names, Page, Reply},
     mfa,
     notifications::Change,
@@ -156,6 +156,10 @@ pub struct Conversation {
     #[serde(default)]
     pub style: Option<crate::collectibles::Style>,
     pub group: bool,
+    /// A group DM given a name of its own, which `name` is; without one,
+    /// `name` lists its members.
+    #[serde(default)]
+    pub named: bool,
     /// The server tag the other person in a DM wears by their name.
     #[serde(default)]
     pub tag: Option<crate::message::Tag>,
@@ -436,6 +440,9 @@ pub struct Snapshot {
     /// Those this account ignores, by user id.
     #[serde(default)]
     pub ignored: Arc<[String]>,
+    /// The same ignored people by name, as Settings lists them.
+    #[serde(default)]
+    pub ignored_list: Arc<[BlockedUser]>,
     /// This account's status: `online`, `idle`, `dnd` or `invisible`.
     pub presence: String,
     /// This account's custom status, until it ends.
@@ -444,6 +451,10 @@ pub struct Snapshot {
     /// not before Discord has said.
     #[serde(default)]
     pub show_game: bool,
+    /// Goes up each time Discord says this account's linked accounts
+    /// changed, as linking one on Discord's site does.
+    #[serde(skip)]
+    pub connections_changed: u64,
     /// The settings' `status` as Discord last sent it, its protobuf bytes:
     /// what this account's next change to it starts from. Not kept, as
     /// READY sends it again.
@@ -600,10 +611,13 @@ pub enum Live {
     },
     /// Names were learned, so mentions and authors may render differently.
     Names,
-    /// The member list of the channel last viewed, as it stands now.
+    /// The member list of the channel last viewed, as it stands now, and
+    /// for a server's, where its members fall in it, sized to its full
+    /// count.
     Members {
         channel: String,
         members: Vec<ListedMember>,
+        rows: Option<Rows>,
     },
     /// The account's favourite GIFs, all of them, as another client or this
     /// one changed them.
@@ -791,6 +805,13 @@ enum Request {
     View {
         guild: String,
         channel: Option<String>,
+    },
+    /// The rows of the member list on screen in view.
+    MemberRows {
+        guild: String,
+        channel: String,
+        first: usize,
+        last: usize,
     },
     /// Asks for someone's presence in a server; `reply` hears it, or none.
     Presence {
@@ -1064,6 +1085,8 @@ impl Discord {
             snapshot: cached,
             names,
             lists,
+            client_state,
+            unreads: saved_unreads,
         } = cache::load(&token, key);
         let presence = settings::presence(
             if cached.presence.is_empty() {
@@ -1111,6 +1134,8 @@ impl Discord {
                 viewing: None,
                 beside: None,
                 heard: None,
+                client_state,
+                saved_unreads,
             },
         ));
         let kept_commands = commands::Kept::watching(live.subscribe());
@@ -1217,6 +1242,18 @@ impl Discord {
         let _ = self.requests.send(Request::View {
             guild: guild.into(),
             channel: channel.map(str::to_owned),
+        });
+    }
+
+    /// Says which rows of the channel's member list on screen are in view,
+    /// `first` to `last` of [`Rows`], so Discord sends them and those near,
+    /// as [`Live::Members`].
+    pub fn member_rows(&self, guild: &str, channel: &str, first: usize, last: usize) {
+        let _ = self.requests.send(Request::MemberRows {
+            guild: guild.into(),
+            channel: channel.into(),
+            first,
+            last,
         });
     }
 
@@ -1810,6 +1847,24 @@ impl Discord {
         })
     }
 
+    /// Fetches public discoverable servers for Server Discovery.
+    pub async fn discover_servers(
+        &self,
+        category: Option<u32>,
+        query: &str,
+        limit: u32,
+        offset: u32,
+    ) -> Result<crate::api::DiscoveryPage> {
+        self.api
+            .discoverable_guilds(category, query, limit, offset)
+            .await
+    }
+
+    /// Creates a new Discord server and returns its guild id.
+    pub async fn create_server(&self, name: &str, icon: Option<&str>) -> Result<String> {
+        self.api.create_guild(name, icon).await
+    }
+
     /// Makes a group DM with `users`; returns its channel id. The DM list
     /// has it once Discord's CHANNEL_CREATE arrives.
     pub async fn create_group(&self, users: &[String]) -> Result<String> {
@@ -1822,6 +1877,36 @@ impl Discord {
             self.api.add_recipient(channel, user).await?;
         }
         Ok(())
+    }
+
+    /// Renames a group DM and/or changes its icon (`None` leaves a field
+    /// unchanged; `Some("")` clears the custom name; `Some(None)` removes the
+    /// custom icon).
+    pub async fn edit_group_dm(
+        &self,
+        channel: &str,
+        name: Option<&str>,
+        icon: Option<Option<&str>>,
+    ) -> Result<()> {
+        let mut body = serde_json::Map::new();
+        if let Some(name) = name {
+            body.insert("name".into(), serde_json::Value::String(name.to_owned()));
+        }
+        if let Some(icon) = icon {
+            body.insert(
+                "icon".into(),
+                match icon {
+                    Some(data_uri) => serde_json::Value::String(data_uri.to_owned()),
+                    None => serde_json::Value::Null,
+                },
+            );
+        }
+        if body.is_empty() {
+            return Ok(());
+        }
+        self.api
+            .edit_channel(channel, &serde_json::Value::Object(body))
+            .await
     }
 
     /// Removes `user` from a group DM owned by this account.
@@ -1847,6 +1932,43 @@ impl Discord {
         files: Vec<(String, Vec<u8>)>,
     ) -> Result<Message> {
         let uploads = self.upload(channel, files).await?;
+        self.send_uploaded(guild, channel, content, options, uploads)
+            .await
+    }
+
+    /// Sends a message with files read from disk as their uploads proceed.
+    pub async fn send_files(
+        &self,
+        guild: &str,
+        channel: &str,
+        content: &str,
+        options: crate::api::Sending<'_>,
+        files: Vec<(String, std::path::PathBuf, u64)>,
+        progress: impl Fn(u64) + Send + Sync + 'static,
+    ) -> Result<Message> {
+        let progress = Arc::new(progress);
+        let uploads = self
+            .finish_uploads(files.into_iter().map(|(name, path, size)| {
+                let progress = progress.clone();
+                async move {
+                    self.api
+                        .upload_file(channel, &name, &path, size, move |bytes| progress(bytes))
+                        .await
+                }
+            }))
+            .await?;
+        self.send_uploaded(guild, channel, content, options, uploads)
+            .await
+    }
+
+    async fn send_uploaded(
+        &self,
+        guild: &str,
+        channel: &str,
+        content: &str,
+        options: crate::api::Sending<'_>,
+        uploads: Vec<crate::api::Upload>,
+    ) -> Result<Message> {
         let sent = self
             .api
             .send(server(guild), channel, content, options, &uploads)
@@ -1904,12 +2026,20 @@ impl Discord {
         channel: &str,
         files: Vec<(String, Vec<u8>)>,
     ) -> Result<Vec<crate::api::Upload>> {
-        let results = futures_util::future::join_all(
+        self.finish_uploads(
             files
                 .into_iter()
                 .map(|(name, data)| async move { self.api.upload(channel, &name, data).await }),
         )
-        .await;
+        .await
+    }
+
+    /// Keeps attachment order and cleans up partial success.
+    async fn finish_uploads(
+        &self,
+        uploads: impl IntoIterator<Item = impl Future<Output = Result<crate::api::Upload>>>,
+    ) -> Result<Vec<crate::api::Upload>> {
+        let results = futures_util::future::join_all(uploads).await;
         let mut uploads = Vec::with_capacity(results.len());
         let mut failed = None;
         for result in results {
@@ -2024,6 +2154,12 @@ impl Discord {
 
     pub async fn edit(&self, channel: &str, id: &str, content: &str) -> Result<Message> {
         let value = self.api.edit(channel, id, content).await?;
+        message::parse(&value).ok_or_else(|| anyhow!("could not understand Discord's answer"))
+    }
+
+    /// Suppresses every embed on a message for everyone in `channel`.
+    pub async fn suppress_embeds(&self, channel: &str, id: &str, flags: u64) -> Result<Message> {
+        let value = self.api.suppress_embeds(channel, id, flags).await?;
         message::parse(&value).ok_or_else(|| anyhow!("could not understand Discord's answer"))
     }
 
@@ -2799,6 +2935,30 @@ impl Discord {
         .await;
         self.forget_own_profile(None);
         saved
+    }
+
+    /// Changes this account's Discord username via `PATCH /users/@me`.
+    /// Discord requires the current password, may return a refreshed auth
+    /// token, and broadcasts `USER_UPDATE`.
+    pub async fn change_username(&self, username: &str, password: &str) -> Result<String> {
+        let earlier = self.api.current_token();
+        let body = serde_json::json!({
+            "username": username,
+            "password": password,
+        });
+        let answer = self.api.modify_me(&body).await?;
+        if let Some(refreshed) = answer["token"]
+            .as_str()
+            .filter(|token| !token.is_empty() && *token != earlier)
+        {
+            session::relogin(&self.api, &earlier, refreshed).await;
+        }
+        self.forget_own_profile(None);
+        Ok(answer["username"]
+            .as_str()
+            .filter(|name| !name.is_empty())
+            .unwrap_or(username)
+            .to_owned())
     }
 
     /// Drops this account's kept profiles, so they're fetched afresh: in
@@ -3609,7 +3769,7 @@ impl Discord {
     /// Yapfast doesn't join, is refused.
     pub async fn invite(&self, code: &str, typed: Option<&str>) -> Result<invite::Preview> {
         let invite = self.api.resolve_invite(code, typed).await?;
-        invite::Preview::of(&invite).context("This invite isn't to a server.")
+        invite::Preview::of(&invite).context(invite::NOT_A_SERVER)
     }
 
     /// Joins a server by the invite `preview` shows, as Discord's client
@@ -3692,6 +3852,63 @@ impl Discord {
     /// the entitlement it grants over the gateway.
     pub async fn redeem_gift(&self, code: &str, channel: Option<&str>) -> Result<()> {
         self.api.redeem_gift_code(code, channel).await.map(drop)
+    }
+
+    /// The accounts on other services linked to this one, and the
+    /// applications it authorized, as Settings' Connected Apps lists them.
+    pub async fn connected_apps(
+        &self,
+    ) -> Result<(
+        Vec<crate::connected_apps::Connection>,
+        Vec<crate::connected_apps::Authorization>,
+    )> {
+        let (connections, tokens) =
+            tokio::try_join!(self.api.connections(), self.api.oauth_tokens())?;
+        Ok((
+            crate::connected_apps::connections(&connections),
+            crate::connected_apps::authorizations(&tokens),
+        ))
+    }
+
+    /// Shows the linked account on this account's profile or not, or what
+    /// it does as its status or not; returns the account as Discord now has
+    /// it.
+    pub async fn set_connection(
+        &self,
+        kind: &str,
+        id: &str,
+        on_profile: Option<bool>,
+        show_activity: Option<bool>,
+    ) -> Result<crate::connected_apps::Connection> {
+        let mut body = serde_json::Map::new();
+        if let Some(on) = on_profile {
+            // A boolean, as Discord's client sends it.
+            body.insert("visibility".into(), Value::from(on));
+        }
+        if let Some(on) = show_activity {
+            body.insert("show_activity".into(), Value::from(on));
+        }
+        let answer = self
+            .api
+            .modify_connection(kind, id, &Value::Object(body))
+            .await?;
+        crate::connected_apps::Connection::parse(&answer)
+            .context("Discord's answer had no connection")
+    }
+
+    /// Unlinks the account `id` of `kind`.
+    pub async fn remove_connection(&self, kind: &str, id: &str) -> Result<()> {
+        self.api.remove_connection(kind, id).await
+    }
+
+    /// Where to sign in to link an account of `kind`.
+    pub async fn authorize_connection(&self, kind: &str) -> Result<String> {
+        self.api.authorize_connection(kind).await
+    }
+
+    /// Takes back the application authorization `id`.
+    pub async fn deauthorize(&self, id: &str) -> Result<()> {
+        self.api.revoke_oauth_token(id).await
     }
 
     /// A server's onboarding prompts and options.

@@ -71,7 +71,7 @@ pub fn found_marked(
         yapfast_core::clock::sent(
             message.timestamp,
             now,
-            app.layout.prefs.twelve_hour_clock,
+            app.layout.prefs.twelve_hour(),
             false,
         )
     };
@@ -169,6 +169,7 @@ pub fn found_words<'a>(
         words = words.push(match sticker.preview.as_ref() {
             Some(picture) => ctx.shot(
                 Shot::new(Some(picture), iced::Size::new(STICKER, STICKER))
+                    .animation_kind(crate::layout::AnimationKind::Sticker)
                     .fit(crate::media::Fit::Contain)
                     .bare(),
             ),

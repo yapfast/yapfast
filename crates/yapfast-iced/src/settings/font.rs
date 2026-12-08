@@ -11,10 +11,10 @@ use iced::{
 
 use yapfast_core::i18n::tr;
 
-use super::{Event, Page, Settings};
+use super::{Drop, Event, Key, Page, Settings};
 use crate::{
     app::Message,
-    controls::{Kind, action, choices},
+    controls::{Kind, action},
     ctx::{Cx, Pref as Shown, Request},
     custom_font::{self, Entry},
     form,
@@ -55,6 +55,7 @@ impl Settings {
                 }
             }
             FontEvent::Smoothing(mode) => {
+                self.open = None;
                 cx.layout.prefs.font_smoothing = Some(mode);
                 cx.keep("font_smoothing", mode);
                 cx.touch();
@@ -139,23 +140,22 @@ impl<'a> Page<'a> {
     /// The Font group: what it does, a row for each file chosen with what
     /// it gave, a note when some didn't load, the buttons, and Font
     /// smoothing's choices.
-    pub(super) fn font_section(self) -> Element<'a, Message> {
-        let theme = self.cx.look.theme;
+    pub(super) fn font_rows(self) -> [Element<'a, Message>; 2] {
+        let look = self.cx.look;
+        let theme = look.theme;
         let entries = custom_font::entries();
         let note = self.s.font_note.clone().unwrap_or_else(custom_font::note);
-        let mut parts: Vec<Element<'a, Message>> = vec![
-            form::heading(theme, "FONT"),
-            form::note(
-                theme,
-                tr(
-                    "Draw all of Yapfast in your own font. Choose its TTF, OTF, TTC or WOFF files, every weight and italic you have; WOFF2 isn't supported. Code and emoji keep their fonts.",
-                ),
-            ),
-        ];
-        let any = !entries.is_empty();
+        let choose = action(
+            theme,
+            tr("Choose font files"),
+            Kind::Plain,
+            Some(font_message(FontEvent::Choose)),
+        )
+        .icon(look.icon(Icon::Plus, 16, crate::theme::rgb(theme.text)));
+        let mut files: Vec<Element<'a, Message>> = Vec::new();
         for (index, entry) in entries.iter().enumerate() {
             let failed = entry.outcome.is_err();
-            parts.push(
+            files.push(
                 column![
                     row![
                         text(entry.name().to_owned())
@@ -184,24 +184,10 @@ impl<'a> Page<'a> {
             );
         }
         if !note.is_empty() {
-            parts.push(form::note(theme, note));
+            files.push(form::note(theme, note));
         }
-        let mut buttons = vec![
-            action(
-                theme,
-                tr("Choose font files"),
-                Kind::Plain,
-                Some(font_message(FontEvent::Choose)),
-            )
-            .icon(
-                self.cx
-                    .look
-                    .icon(Icon::Plus, 16, crate::theme::rgb(theme.text)),
-            )
-            .into(),
-        ];
-        if any {
-            buttons.push(
+        if !entries.is_empty() {
+            files.push(
                 action(
                     theme,
                     tr("Reset to default"),
@@ -211,7 +197,18 @@ impl<'a> Page<'a> {
                 .into(),
             );
         }
-        parts.push(form::buttons(buttons));
+        let mut font = self
+            .row(Key::Font)
+            .hint(tr("Draw all of Yapfast in your own font. Code and emoji keep their fonts."))
+            .more(
+                tr("Choose its TTF, OTF, TTC or WOFF files, every weight and italic you have. WOFF2 isn't supported."),
+                self.s.more == Some(Key::Font),
+                crate::app::settings(Event::More(Key::Font)),
+            )
+            .end(choose);
+        if !files.is_empty() {
+            font = font.below(column(files).spacing(8));
+        }
         let smoothing = self.cx.layout.prefs.font_smoothing();
         // In the order of `FontSmoothing`'s variants, so its own number
         // picks it out.
@@ -220,9 +217,8 @@ impl<'a> Page<'a> {
             FontSmoothing::Grayscale,
             FontSmoothing::Subpixel,
         ];
-        parts.push(form::heading(theme, tr("FONT SMOOTHING")));
-        parts.push(choices(
-            theme,
+        let mut smooth = self.row(Key::FontSmoothing).end(self.end_dropdown(
+            Drop::FontSmoothing,
             &[tr("None"), tr("Grayscale"), tr("Subpixel")],
             smoothing as usize,
             |index| font_message(FontEvent::Smoothing(SMOOTHINGS[index])),
@@ -233,7 +229,7 @@ impl<'a> Page<'a> {
             != iced::advanced::graphics::text::cosmic_text::window_font_smoothing()
         {
             let ink = crate::theme::rgb(theme.text);
-            parts.push(form::beside(
+            smooth = smooth.below(form::beside(
                 text(tr(
                     "Font smoothing changes when Yapfast restarts. Restarting leaves any call.",
                 ))
@@ -245,9 +241,9 @@ impl<'a> Page<'a> {
                     Kind::Plain,
                     Some(crate::app::settings(Event::Restart)),
                 )
-                .icon(self.cx.look.icon(Icon::Refresh, 18, ink)),
+                .icon(look.icon(Icon::Refresh, 18, ink)),
             ));
         }
-        column(parts).spacing(8).into()
+        [font.view(look), smooth.view(look)]
     }
 }

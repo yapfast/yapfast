@@ -28,6 +28,7 @@ fn viewing(app: &mut crate::app::App) {
                 preview: Some(picture),
                 preview_failed: false,
                 placement: Placement::Message,
+                from_embed: false,
                 gif: None,
                 spoiler: false,
                 video: false,
@@ -234,6 +235,7 @@ fn picture_at(name: &str, side: u32, placement: Placement, spoiler: bool) -> Att
         preview: None,
         preview_failed: false,
         placement,
+        from_embed: false,
         gif: None,
         spoiler,
         video: false,
@@ -990,4 +992,66 @@ fn spoilers_cover_again_when_the_channel_opens_again() {
             .contains(&crate::message::fold_key("i0")),
         "a long message shown whole stays so"
     );
+}
+
+#[test]
+fn an_invite_link_shows_its_servers_card_which_joins() {
+    use crate::app::Message;
+    use std::collections::HashMap;
+    use yapfast_core::{application::InlineInvite, chat::InvitePreview};
+    let (mut app, _folder) = preview();
+    let server = InvitePreview {
+        code: "abc".into(),
+        server: "discord:guild:99".into(),
+        name: "Aliens".into(),
+        icon: None,
+        room: "discord:99:999".into(),
+        channel: "general".into(),
+        channel_type: 0,
+        voice: false,
+        members: Some(4644),
+        online: Some(1200),
+    };
+    change(&mut app, |state| {
+        state.inline_invites = HashMap::from([
+            ("abc".to_owned(), InlineInvite::Valid(server)),
+            ("friend".to_owned(), InlineInvite::NotAServer),
+        ]);
+    });
+    only(
+        &mut app,
+        ChatMessage {
+            body: "Come to https://discord.gg/abc, or add me: discord.gg/friend".into(),
+            formatted: true,
+            sender: yapfast_core::discord::sender_id("7"),
+            ..Default::default()
+        },
+    );
+    for words in [
+        "YOU'VE BEEN INVITED TO JOIN A SERVER",
+        "Aliens",
+        "1,200 Online",
+        "4,644 Members",
+    ] {
+        assert!(shows(&app, words), "{words}");
+    }
+    assert!(
+        !shows(&app, "Invalid Invite"),
+        "a friend's invite has no card"
+    );
+    let join = clicked(
+        &app,
+        bounds_of(&app, "Join").center(),
+        iced::mouse::Button::Left,
+    );
+    assert!(join.iter().any(|message| matches!(
+        message,
+        Message::Timeline(crate::timeline::Event::AcceptInvite(code)) if code == "abc"
+    )));
+    change(&mut app, |state| {
+        state
+            .inline_invites
+            .insert("abc".into(), InlineInvite::Invalid);
+    });
+    assert!(shows(&app, "Invalid Invite") && shows(&app, "Ask for a new invite"));
 }
