@@ -78,8 +78,9 @@ jobs:
           MACOSX_DEPLOYMENT_TARGET: '15.0'
         run: |
           brew install cmake nasm protobuf
-          export LIBCLANG_PATH="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
-          export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+          LIBCLANG_PATH="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
+          SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+          export LIBCLANG_PATH SDKROOT
           rustc -vV | grep -Fx "host: $RUST_TARGET"
           cargo check --locked --profile fast --target "$RUST_TARGET"
       - name: Install Windows LLVM
