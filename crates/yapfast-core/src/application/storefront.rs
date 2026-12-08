@@ -18,7 +18,7 @@ impl Application {
         match screen {
             DmScreen::Quests => self.load_quests(),
             DmScreen::Shop => self.load_shop(),
-            DmScreen::Friends | DmScreen::Requests | DmScreen::Nitro => vec![],
+            DmScreen::Friends | DmScreen::Requests | DmScreen::Nitro | DmScreen::Discover => vec![],
         }
     }
 

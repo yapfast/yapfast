@@ -1,5 +1,25 @@
 # Interface icons
 
+## Discord account connections
+
+`assets/icons/connections/` contains monochrome SVGs for supported
+[Discord profile connection types](https://docs.discord.food/resources/connected-accounts#connection-type).
+PlayStation Network staging uses the same mark as `playstation`.
+`twitter.svg` uses the X mark, which also covers the `x` alias.
+`domain.svg` is a generic globe for domains.
+GitHub uses the existing mark in `assets/icons/ui/github.svg`.
+
+The service marks are from [Simple Icons](https://simpleicons.org/) 16.40.0,
+except Amazon Music, Battle.net and Xbox, which come from the
+[Iconify Simple Icons collection](https://icon-sets.iconify.design/simple-icons/)
+at 16.39.0. The marks are distributed under CC0 1.0 and their respective
+brand guidelines apply. The globe uses `web` from
+[Material Design Icons](https://icon-sets.iconify.design/mdi/) via
+`@iconify-json/mdi` 1.2.3, under Apache 2.0. License notices are in
+`assets/licenses/connection-icons/`.
+
+## General interface icons
+
 Most icons come from Solar, the icon set by 480 Design
 (https://www.figma.com/community/file/1166831539721848736), under CC BY 4.0
 (https://creativecommons.org/licenses/by/4.0/). They were taken from Iconify's

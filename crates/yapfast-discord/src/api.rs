@@ -1,15 +1,22 @@
 //! Discord's HTTP API, called the way the web client calls it.
 
 use std::fmt::Write as _;
-use std::sync::RwLock;
+use std::{
+    path::Path,
+    sync::{Arc, RwLock},
+};
+use tokio::io::AsyncReadExt as _;
 
 use anyhow::{Context, Result, anyhow, bail};
-use reqwest::{Client, Method, RequestBuilder, Response, StatusCode, header};
+use reqwest::{
+    Client, Method, RequestBuilder, Response, StatusCode,
+    header::{self, HeaderName, HeaderValue},
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::{
-    captcha::Captcha,
+    captcha::{self, Captcha},
     client,
     limits::{self, Limits, Refusals, Stopped},
     mfa, scheduled_event, search,
@@ -19,6 +26,28 @@ const API: &str = "https://discord.com/api/v9";
 /// The web client's page, which carries its build number.
 const WEB_APP: &str = "https://discord.com/app";
 const UNAUTHORIZED: &str = "Discord rejected the login. Link Discord again.";
+/// A public server returned by Discord's Server Discovery endpoints.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiscoverableGuild {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub icon: Option<String>,
+    pub splash: Option<String>,
+    pub members: u64,
+    pub online: u64,
+    pub vanity_url: Option<String>,
+    pub verified: bool,
+    pub partnered: bool,
+}
+
+/// One page of Server Discovery results.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DiscoveryPage {
+    pub guilds: Vec<DiscoverableGuild>,
+    pub total: u64,
+}
+
 /// How a message goes, besides what it says.
 #[derive(Clone, Copy, Debug)]
 pub struct Sending<'a> {
@@ -304,6 +333,17 @@ pub fn may_work_later(error: &anyhow::Error) -> bool {
     }
 }
 
+type CaptchaCallback = Arc<dyn Fn(Option<&str>) + Send + Sync>;
+
+/// Clears the captcha notice when waiting for a browser solution ends or is dropped.
+struct ClearCaptcha<'a>(&'a CaptchaCallback);
+
+impl Drop for ClearCaptcha<'_> {
+    fn drop(&mut self) {
+        (self.0)(None);
+    }
+}
+
 pub struct Api {
     http: Client,
     /// Empty without a login; Discord may refresh it in READY.
@@ -317,6 +357,9 @@ pub struct Api {
     downloads: tokio::sync::Semaphore,
     /// [`STALL`], shorter in tests.
     stall: std::time::Duration,
+    /// Called with `Some(url)` when Discord asks for a captcha on any request
+    /// and with `None` once waiting ends.
+    on_captcha: Option<CaptchaCallback>,
 }
 
 /// The most files Yapfast downloads from Discord at once. They share one HTTP/2
@@ -349,7 +392,19 @@ impl Api {
             refusals: Refusals::default(),
             downloads: tokio::sync::Semaphore::new(DOWNLOADS),
             stall: STALL,
+            on_captcha: None,
         })
+    }
+
+    /// Opens Discord's captchas in the browser automatically on any request
+    /// that doesn't drive its own captcha loop: `on_captcha(Some(url))` shows
+    /// the local challenge page and `on_captcha(None)` signals it finished.
+    pub fn with_captcha(
+        mut self,
+        on_captcha: impl Fn(Option<&str>) + Send + Sync + 'static,
+    ) -> Self {
+        self.on_captcha = Some(Arc::new(on_captcha));
+        self
     }
 
     /// Without a login, for linking one.
@@ -430,6 +485,10 @@ impl Api {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    pub(crate) fn current_token(&self) -> String {
+        self.token().clone()
+    }
+
     /// Asks with `token` from now on: Discord refreshed the login to it.
     pub fn relogin(&self, token: &str) {
         token.clone_into(
@@ -455,7 +514,7 @@ impl Api {
                 request = request.header(name, value);
             }
         }
-        let answer = self.json(with_json(request, &body)).await?;
+        let answer = self.json_without_captcha(with_json(request, &body)).await?;
         answer["encrypted_token"]
             .as_str()
             .map(str::to_owned)
@@ -607,7 +666,7 @@ impl Api {
     /// autocomplete that was limited.
     pub async fn interact(&self, body: &Value, again: bool) -> Result<()> {
         let request = with_json(self.request(Method::POST, "/interactions"), body);
-        self.send_request(request, again).await.map(drop)
+        self.send_request(request, again, true).await.map(drop)
     }
 
     /// Sends a message, as a reply when `options` names one in the same
@@ -627,6 +686,36 @@ impl Api {
         if !uploads.is_empty() {
             body["attachments"] = attachments(uploads);
         }
+        reply_to(&mut body, guild, channel, &options);
+        let path = format!("/channels/{channel}/messages");
+        self.json(with_json(self.request(Method::POST, &path), &body))
+            .await
+    }
+
+    /// Sends a Discord voice message (`IS_VOICE_MESSAGE` flag `1 << 13`) with
+    /// its uploaded Ogg Opus attachment, duration in seconds, and base64 waveform.
+    pub async fn send_voice_message(
+        &self,
+        guild: Option<&str>,
+        channel: &str,
+        upload: &Upload,
+        duration_secs: f32,
+        waveform_b64: &str,
+        options: Sending<'_>,
+    ) -> Result<Value> {
+        let mut body = message_body("", options.nonce);
+        let mut flags = 1u64 << 13; // IS_VOICE_MESSAGE
+        if options.silent {
+            flags |= SUPPRESS_NOTIFICATIONS;
+        }
+        body["flags"] = flags.into();
+        body["attachments"] = json!([{
+            "id": "0",
+            "filename": upload.filename,
+            "uploaded_filename": upload.uploaded_filename,
+            "duration_secs": duration_secs,
+            "waveform": waveform_b64,
+        }]);
         reply_to(&mut body, guild, channel, &options);
         let path = format!("/channels/{channel}/messages");
         self.json(with_json(self.request(Method::POST, &path), &body))
@@ -955,11 +1044,60 @@ impl Api {
     /// Uploads a file to Discord's storage, as the official client does
     /// before sending a message with it.
     pub async fn upload(&self, channel: &str, filename: &str, data: Vec<u8>) -> Result<Upload> {
+        self.upload_body(channel, filename, data.len() as u64, data.into())
+            .await
+    }
+
+    /// Streams a local file, reporting each chunk supplied to the HTTP client.
+    pub(crate) async fn upload_file(
+        &self,
+        channel: &str,
+        filename: &str,
+        path: &Path,
+        size: u64,
+        progress: impl Fn(u64) + Send + 'static,
+    ) -> Result<Upload> {
+        let file = tokio::fs::File::open(path)
+            .await
+            .with_context(|| format!("Yapfast could not open {filename}."))?;
+        if file.metadata().await?.len() != size {
+            bail!("{filename} changed size. Attach it again to send it.");
+        }
+        let body = if size == 0 {
+            reqwest::Body::from(Vec::new())
+        } else {
+            reqwest::Body::wrap_stream(futures_util::stream::try_unfold(
+                (file, size, progress),
+                |(mut file, remaining, progress)| async move {
+                    if remaining == 0 {
+                        return Ok(None);
+                    }
+                    let mut chunk = vec![0; remaining.min(64 * 1024) as usize];
+                    let read = file.read(&mut chunk).await?;
+                    if read == 0 {
+                        return Err(std::io::Error::from(std::io::ErrorKind::UnexpectedEof));
+                    }
+                    chunk.truncate(read);
+                    progress(read as u64);
+                    Ok(Some((chunk, (file, remaining - read as u64, progress))))
+                },
+            ))
+        };
+        self.upload_body(channel, filename, size, body).await
+    }
+
+    async fn upload_body(
+        &self,
+        channel: &str,
+        filename: &str,
+        size: u64,
+        data: reqwest::Body,
+    ) -> Result<Upload> {
         let path = format!("/channels/{channel}/attachments");
         let body = json!({"files": [{
             "id": "0",
             "filename": filename,
-            "file_size": data.len(),
+            "file_size": size,
             "is_clip": false,
         }]});
         let answer = self
@@ -976,6 +1114,7 @@ impl Api {
         let response = self
             .http
             .put(url)
+            .header(header::CONTENT_LENGTH, size)
             .body(data)
             .send()
             .await
@@ -999,6 +1138,15 @@ impl Api {
     pub async fn edit(&self, channel: &str, message: &str, content: &str) -> Result<Value> {
         let path = format!("/channels/{channel}/messages/{message}");
         let body = json!({"content": content});
+        self.json(with_json(self.request(Method::PATCH, &path), &body))
+            .await
+    }
+
+    /// Suppresses all embeds on `message` for everyone in `channel`, keeping
+    /// its existing flags (`PATCH /channels/{channel}/messages/{message}`).
+    pub async fn suppress_embeds(&self, channel: &str, message: &str, flags: u64) -> Result<Value> {
+        let path = format!("/channels/{channel}/messages/{message}");
+        let body = json!({"flags": flags | crate::message::SUPPRESS_EMBEDS});
         self.json(with_json(self.request(Method::PATCH, &path), &body))
             .await
     }
@@ -1168,6 +1316,110 @@ impl Api {
             .context("Discord didn't open the DM.")
     }
 
+    /// Fetches public discoverable servers, optionally filtered by `category`
+    /// and/or `query`.
+    pub async fn discoverable_guilds(
+        &self,
+        category: Option<u32>,
+        query: &str,
+        limit: u32,
+        offset: u32,
+    ) -> Result<DiscoveryPage> {
+        // Discord's client asks the directory for `categories` and reads
+        // `total`, and asks search for `category_id` and reads `total_count`.
+        let trimmed = query.trim();
+        let search = !trimmed.is_empty();
+        let mut path = if search {
+            format!(
+                "/discoverable-guilds/search?query={}&limit={limit}&offset={offset}",
+                encode(trimmed)
+            )
+        } else {
+            format!("/discoverable-guilds?limit={limit}&offset={offset}")
+        };
+        if let Some(cat) = category.filter(|&cat| cat > 0) {
+            use std::fmt::Write as _;
+            let key = if search { "category_id" } else { "categories" };
+            let _ = write!(path, "&{key}={cat}");
+        }
+        let body = self.json(self.request(Method::GET, &path)).await?;
+        let total = body[if search { "total_count" } else { "total" }]
+            .as_u64()
+            .unwrap_or(0);
+        let cdn = crate::ready::cdn();
+        let guilds = body["guilds"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|guild| {
+                let id = guild["id"].as_str()?.to_owned();
+                let name = guild["name"].as_str()?.to_owned();
+                let description = guild["description"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                let icon = guild["icon"]
+                    .as_str()
+                    .filter(|hash| !hash.is_empty())
+                    .map(|hash| format!("{cdn}/icons/{id}/{hash}.png?size=128"));
+                let splash = guild["discovery_splash"]
+                    .as_str()
+                    .or_else(|| guild["splash"].as_str())
+                    .or_else(|| guild["banner"].as_str())
+                    .filter(|hash| !hash.is_empty())
+                    .map(|hash| {
+                        let folder = if guild["discovery_splash"].as_str().is_some() {
+                            "discovery-splashes"
+                        } else if guild["splash"].as_str().is_some() {
+                            "splashes"
+                        } else {
+                            "banners"
+                        };
+                        format!("{cdn}/{folder}/{id}/{hash}.png?size=512")
+                    });
+                let features = guild["features"].as_array();
+                let has = |flag: &str| {
+                    features.is_some_and(|list| list.iter().any(|v| v.as_str() == Some(flag)))
+                };
+                Some(DiscoverableGuild {
+                    id,
+                    name,
+                    description,
+                    icon,
+                    splash,
+                    members: guild["approximate_member_count"].as_u64().unwrap_or(0),
+                    online: guild["approximate_presence_count"].as_u64().unwrap_or(0),
+                    vanity_url: guild["vanity_url_code"]
+                        .as_str()
+                        .filter(|code| !code.is_empty())
+                        .map(str::to_owned),
+                    verified: has("VERIFIED"),
+                    partnered: has("PARTNERED"),
+                })
+            })
+            .collect();
+        Ok(DiscoveryPage { guilds, total })
+    }
+
+    /// Creates a new Discord server (`POST /guilds`), returning its guild id.
+    pub async fn create_guild(&self, name: &str, icon: Option<&str>) -> Result<String> {
+        let body = json!({
+            "name": name,
+            "icon": icon,
+            "channels": [],
+            "system_channel_id": null,
+            "guild_template_code": "2TffvPucqHkN",
+        });
+        let created = self
+            .json(with_json(self.request(Method::POST, "/guilds"), &body))
+            .await?;
+        created["id"]
+            .as_str()
+            .map(str::to_owned)
+            .context("Discord didn't return the new server's id.")
+    }
+
     /// Makes a group DM with `recipients`, as adding friends to a one-to-one
     /// DM does, which stays as it was; returns its channel id.
     pub async fn create_group(&self, recipients: &[String]) -> Result<String> {
@@ -1189,6 +1441,12 @@ impl Api {
         let path = format!("/channels/{channel}/recipients/{user}");
         self.empty(with_json(self.request(Method::PUT, &path), &json!({})))
             .await
+    }
+
+    /// Removes `user` from a group DM (owner only).
+    pub async fn remove_recipient(&self, channel: &str, user: &str) -> Result<()> {
+        let path = format!("/channels/{channel}/recipients/{user}");
+        self.empty(self.request(Method::DELETE, &path)).await
     }
 
     /// Pins a message to its channel's pinned messages, or unpins it.
@@ -1499,6 +1757,44 @@ impl Api {
             .await
     }
 
+    /// Changes the linked account `id` of `kind`: `body` holds the fields
+    /// that change, such as `visibility` or `show_activity`.
+    pub async fn modify_connection(&self, kind: &str, id: &str, body: &Value) -> Result<Value> {
+        let path = format!("/users/@me/connections/{}/{}", encode(kind), encode(id));
+        self.json(with_json(self.request(Method::PATCH, &path), body))
+            .await
+    }
+
+    /// Unlinks the account `id` of `kind`.
+    pub async fn remove_connection(&self, kind: &str, id: &str) -> Result<()> {
+        let path = format!("/users/@me/connections/{}/{}", encode(kind), encode(id));
+        self.empty(self.request(Method::DELETE, &path)).await
+    }
+
+    /// Where to sign in to `kind` to link an account of it; Discord's site
+    /// finishes the link and tells the gateway.
+    pub async fn authorize_connection(&self, kind: &str) -> Result<String> {
+        let path = format!("/connections/{}/authorize", encode(kind));
+        let answer = self.json(self.request(Method::GET, &path)).await?;
+        answer["url"]
+            .as_str()
+            .filter(|url| url.starts_with("https://"))
+            .map(str::to_owned)
+            .context("Discord's answer had no address to sign in at")
+    }
+
+    /// The applications this account authorized, the latest authorization
+    /// of each.
+    pub async fn oauth_tokens(&self) -> Result<Value> {
+        self.json(self.request(Method::GET, "/oauth2/tokens")).await
+    }
+
+    /// Takes back the authorization `id`.
+    pub async fn revoke_oauth_token(&self, id: &str) -> Result<()> {
+        let path = format!("/oauth2/tokens/{}", encode(id));
+        self.empty(self.request(Method::DELETE, &path)).await
+    }
+
     /// A token for the linked Spotify account `id`, which Discord renews.
     pub(crate) async fn spotify_access_token(&self, id: &str) -> Result<String> {
         let path = format!("/users/@me/connections/spotify/{}/access-token", encode(id));
@@ -1571,10 +1867,7 @@ impl Api {
 
     /// Closes a DM, which leaves the DM list until either side writes again.
     pub async fn close_dm(&self, channel: &str) -> Result<()> {
-        let path = format!("/channels/{channel}");
-        self.json(self.request(Method::DELETE, &path))
-            .await
-            .map(drop)
+        self.delete_channel_request(channel).await
     }
 
     /// Leaves a group DM; with `silent`, as its dialog's "Leave without
@@ -2301,7 +2594,7 @@ impl Api {
                 request = request.header(name, value);
             }
         }
-        self.json(request).await
+        self.json_without_captcha(request).await
     }
 
     /// Voice regions offered globally or for a particular guild.
@@ -2348,6 +2641,10 @@ impl Api {
     /// Deletes a server's channel or category for good; Discord sends
     /// CHANNEL_DELETE, and moves a category's channels out of it.
     pub async fn delete_channel(&self, channel: &str) -> Result<()> {
+        self.delete_channel_request(channel).await
+    }
+
+    async fn delete_channel_request(&self, channel: &str) -> Result<()> {
         let path = format!("/channels/{channel}");
         self.json(self.request(Method::DELETE, &path))
             .await
@@ -2377,6 +2674,61 @@ impl Api {
             &json!({"lurking": false}),
         ))
         .await
+    }
+
+    /// Lists a server's webhooks (`GET /guilds/{id}/webhooks`).
+    pub async fn guild_webhooks(&self, guild: &str) -> Result<Value> {
+        let path = format!("/guilds/{guild}/webhooks");
+        self.json(self.request(Method::GET, &path)).await
+    }
+
+    /// Creates an incoming webhook in a channel (`POST /channels/{id}/webhooks`).
+    pub async fn create_webhook(&self, channel: &str, name: &str) -> Result<Value> {
+        let path = format!("/channels/{channel}/webhooks");
+        self.json(with_json(
+            self.request(Method::POST, &path),
+            &json!({ "name": name }),
+        ))
+        .await
+    }
+
+    /// Deletes a webhook (`DELETE /webhooks/{id}`).
+    pub async fn delete_webhook(&self, webhook: &str) -> Result<()> {
+        let path = format!("/webhooks/{webhook}");
+        self.empty(self.request(Method::DELETE, &path)).await
+    }
+
+    /// Lists a server's integrations (`GET /guilds/{id}/integrations`).
+    pub async fn guild_integrations(&self, guild: &str) -> Result<Value> {
+        let path = format!("/guilds/{guild}/integrations");
+        self.json(self.request(Method::GET, &path)).await
+    }
+
+    /// Lists a server's templates (`GET /guilds/{id}/templates`).
+    pub async fn guild_templates(&self, guild: &str) -> Result<Value> {
+        let path = format!("/guilds/{guild}/templates");
+        self.json(self.request(Method::GET, &path)).await
+    }
+
+    /// Creates a server template (`POST /guilds/{id}/templates`).
+    pub async fn create_guild_template(&self, guild: &str, body: &Value) -> Result<Value> {
+        let path = format!("/guilds/{guild}/templates");
+        self.json(with_json(self.request(Method::POST, &path), body))
+            .await
+    }
+
+    /// Syncs a server template to the server's current state (`PUT /guilds/{id}/templates/{code}`).
+    pub async fn sync_guild_template(&self, guild: &str, code: &str) -> Result<Value> {
+        let path = format!("/guilds/{guild}/templates/{code}");
+        self.json(self.request(Method::PUT, &path)).await
+    }
+
+    /// Deletes a server template (`DELETE /guilds/{id}/templates/{code}`).
+    pub async fn delete_guild_template(&self, guild: &str, code: &str) -> Result<()> {
+        let path = format!("/guilds/{guild}/templates/{code}");
+        self.json(self.request(Method::DELETE, &path))
+            .await
+            .map(drop)
     }
 
     /// Changes the region of an active private call.
@@ -2623,23 +2975,43 @@ impl Api {
         serde_json::from_slice(&body).context("could not understand Discord's answer")
     }
 
+    /// Like [`Self::json`], returning [`Captcha`] to callers that drive their
+    /// own captcha flow (`remote_auth_login`, `accept_invite`).
+    async fn json_without_captcha(&self, request: RequestBuilder) -> Result<Value> {
+        let response = self.send_request(request, true, false).await?;
+        let body = response
+            .bytes()
+            .await
+            .context("could not read Discord's answer")?;
+        serde_json::from_slice(&body).context("could not understand Discord's answer")
+    }
+
     async fn empty(&self, request: RequestBuilder) -> Result<()> {
         self.execute(request).await.map(drop)
     }
 
     /// Sends a request within Discord's rate limits; see [`crate::limits`].
     /// A 429 means Discord didn't act on it, so it goes once more after the
-    /// wait Discord asks for.
+    /// wait Discord asks for. When [`Self::with_captcha`] is set, a Discord
+    /// hCaptcha refusal opens in the browser and retries with its solution.
     async fn execute(&self, request: RequestBuilder) -> Result<Response> {
-        self.send_request(request, true).await
+        self.send_request(request, true, true).await
     }
 
-    /// [`Self::execute`], sent again after a 429 only with `again`.
-    async fn send_request(&self, request: RequestBuilder, again: bool) -> Result<Response> {
+    /// [`Self::execute`], sent again after a 429 only with `again`, and
+    /// solving captchas automatically only with `solve_captcha`.
+    async fn send_request(
+        &self,
+        request: RequestBuilder,
+        again: bool,
+        solve_captcha: bool,
+    ) -> Result<Response> {
         let (client, request) = request.build_split();
         let mut request = request.context("could not build the request")?;
         let route = limits::route(request.method(), request.url().path());
         let mut retried = !again;
+        let mut captcha_tries = 0usize;
+        let captcha_cb = solve_captcha.then_some(self.on_captcha.as_ref()).flatten();
         loop {
             match self.refusals.check() {
                 Ok(()) => {}
@@ -2655,7 +3027,11 @@ impl Api {
                     wait.as_secs()
                 );
             }
-            let again = if retried { None } else { request.try_clone() };
+            let backup = if !retried || captcha_cb.is_some() {
+                request.try_clone()
+            } else {
+                None
+            };
             let response = client
                 .execute(request)
                 .await
@@ -2677,12 +3053,44 @@ impl Api {
             }
             if status != StatusCode::TOO_MANY_REQUESTS {
                 self.limits.update(&route, response.headers());
-                return checked(response).await;
+                if status.is_success() {
+                    return Ok(response);
+                }
+                let body = body(response).await;
+                if status == StatusCode::BAD_REQUEST
+                    && let Some(show) = captcha_cb
+                    && let Some(captcha) = Captcha::from_body(&body)
+                    && let Some(mut next) = backup
+                {
+                    if captcha_tries >= captcha::TRIES {
+                        bail!("Discord didn't take the captcha. Try again.");
+                    }
+                    captcha_tries += 1;
+                    let page = captcha::Page::serve(&captcha).await?;
+                    show(Some(&page.url));
+                    let clear = ClearCaptcha(show);
+                    let solution = page.solution().await?;
+                    drop(clear);
+                    let headers = next.headers_mut();
+                    headers.remove("x-captcha-key");
+                    headers.remove("x-captcha-rqtoken");
+                    headers.remove("x-captcha-session-id");
+                    for (name, value) in captcha.headers(&solution) {
+                        let key = HeaderName::from_bytes(name.to_ascii_lowercase().as_bytes())
+                            .context("could not build captcha header name")?;
+                        let val = HeaderValue::from_str(value)
+                            .context("could not build captcha header value")?;
+                        headers.insert(key, val);
+                    }
+                    request = next;
+                    continue;
+                }
+                return Err(refusal(status, &body));
             }
             let headers = response.headers().clone();
             let body = body(response).await;
             self.limits.limited(&route, &headers, &body);
-            let Some(next) = again else {
+            let Some(next) = backup.filter(|_| !retried) else {
                 return Err(refusal(status, &body));
             };
             tracing::warn!(
@@ -2701,15 +3109,6 @@ pub(crate) enum GameList {
     Unchanged,
     /// A new list went to the file, with its version.
     Written(Option<String>),
-}
-
-/// Turns Discord's refusals into errors a person can act on.
-async fn checked(response: Response) -> Result<Response> {
-    let status = response.status();
-    if status.is_success() {
-        return Ok(response);
-    }
-    Err(refusal(status, &body(response).await))
 }
 
 /// An answer's JSON body, or null.
@@ -2941,8 +3340,8 @@ fn message_body(content: &str, nonce: &str) -> Value {
     })
 }
 
-/// Uploaded files as a message's `attachments` name them.
-fn attachments(uploads: &[Upload]) -> Value {
+/// Uploaded files as messages and interactions name them, indexed from zero.
+pub(crate) fn attachments(uploads: &[Upload]) -> Value {
     uploads
         .iter()
         .enumerate()
@@ -3391,6 +3790,78 @@ mod tests {
         assert_eq!(
             super::search_threads_path("15", Some("dark mode"), &["7".into()], false, 0),
             "/channels/15/threads/search?name=dark%20mode&tag=7&tag_setting=match_some"
+        );
+    }
+
+    #[tokio::test]
+    async fn retries_any_request_after_captcha_is_solved() {
+        use serde_json::json;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let captcha_body = json!({
+                "captcha_key": ["captcha-required"],
+                "captcha_service": "hcaptcha",
+                "captcha_sitekey": "site-key-123",
+                "captcha_rqdata": "rq-data",
+                "captcha_rqtoken": "rq-tok",
+                "captcha_session_id": "sess-id",
+            })
+            .to_string();
+            let mut seen_headers = String::new();
+            for attempt in 0..2 {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut buf = vec![0u8; 4096];
+                let n = stream.read(&mut buf).await.unwrap();
+                let req = String::from_utf8_lossy(&buf[..n]).into_owned();
+                if attempt == 0 {
+                    let resp = format!(
+                        "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        captcha_body.len(),
+                        captcha_body
+                    );
+                    stream.write_all(resp.as_bytes()).await.unwrap();
+                } else {
+                    seen_headers = req.to_ascii_lowercase();
+                    stream
+                        .write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                        .await
+                        .unwrap();
+                }
+            }
+            seen_headers
+        });
+
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Option<String>>();
+        let mut api = super::Api::new("tok".into())
+            .unwrap()
+            .with_captcha(move |url| {
+                let _ = tx.send(url.map(str::to_owned));
+            });
+        api.base = format!("http://127.0.0.1:{port}");
+
+        let call = tokio::spawn(async move { api.add_friend("42", "User Profile").await });
+
+        let page_url = rx.recv().await.unwrap().expect("expected captcha page URL");
+        reqwest::Client::new()
+            .post(&page_url)
+            .body("solved-token")
+            .send()
+            .await
+            .unwrap();
+
+        call.await.unwrap().unwrap();
+        assert_eq!(rx.recv().await.unwrap(), None);
+
+        let headers = server.await.unwrap();
+        assert!(headers.contains("x-captcha-key: solved-token"), "{headers}");
+        assert!(headers.contains("x-captcha-rqtoken: rq-tok"), "{headers}");
+        assert!(
+            headers.contains("x-captcha-session-id: sess-id"),
+            "{headers}"
         );
     }
 }

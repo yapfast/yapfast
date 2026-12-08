@@ -215,6 +215,135 @@ pub fn discord_link(link: &str) -> Option<String> {
     yapfast_discord::link::parse_written(link).map(|(_, link)| link)
 }
 
+/// How many coded links Discord's client takes from one message.
+#[cfg(feature = "discord")]
+const CODED_LINKS: usize = 10;
+
+/// The hosts a link may be written without `http://` for, at a word's
+/// start, as Discord's client reads them: its invite, template and web
+/// hosts.
+#[cfg(feature = "discord")]
+const BARE_HOSTS: [&str; 4] = ["discord.gg", "discord.new", "discord.com", "discordapp.com"];
+
+/// The invite codes linked in `body`, each once and in order, as Discord's
+/// client finds them for its invite cards: code blocks and spans left out,
+/// a link ending at a space or one of `"()[]<>` and losing trailing
+/// punctuation, `discord.gg/...` taken without its `https://`, and a link
+/// in `<...>` still taken. At most 10, as the client takes.
+pub fn invite_codes(body: &str) -> Vec<String> {
+    #[cfg(not(feature = "discord"))]
+    {
+        let _ = body;
+        Vec::new()
+    }
+    #[cfg(feature = "discord")]
+    {
+        if !body
+            .as_bytes()
+            .windows(7)
+            .any(|word| word.eq_ignore_ascii_case(b"discord"))
+        {
+            return Vec::new();
+        }
+        let text = without_code(body);
+        let mut codes: Vec<String> = Vec::new();
+        let mut at = 0;
+        while at < text.len() && codes.len() < CODED_LINKS {
+            let rest = &text[at..];
+            let schemed = ["http://", "https://"].iter().any(|scheme| {
+                rest.get(..scheme.len())
+                    .is_some_and(|start| start.eq_ignore_ascii_case(scheme))
+            });
+            // Unblanked text sits on the same characters as `body`'s.
+            let bare = !schemed
+                && BARE_HOSTS.iter().any(|host| rest.starts_with(host))
+                && body[..at]
+                    .chars()
+                    .next_back()
+                    .is_none_or(char::is_whitespace);
+            if !schemed && !bare {
+                at += rest.chars().next().map_or(1, char::len_utf8);
+                continue;
+            }
+            let end = rest
+                .find(|c: char| {
+                    c.is_whitespace() || matches!(c, '"' | '(' | ')' | '[' | ']' | '<' | '>')
+                })
+                .unwrap_or(rest.len());
+            let link =
+                rest[..end].trim_end_matches(['.', ',', ';', ':', '?', '\'', '*', '_', '~', '|']);
+            let link = if bare {
+                format!("http://{link}")
+            } else {
+                link.to_owned()
+            };
+            if let Some((DiscordRoute::Invite { code }, _)) =
+                yapfast_discord::link::parse_written(&link)
+                && !codes.contains(&code)
+            {
+                codes.push(code);
+            }
+            at += end.max(1);
+        }
+        codes
+    }
+}
+
+/// `body` with its code blanked to spaces, as Discord's client blanks it
+/// before looking for links: a block in three or more backticks, to the
+/// next three or the end, and a span in one or two.
+#[cfg(feature = "discord")]
+fn without_code(body: &str) -> String {
+    let mut text = body.as_bytes().to_vec();
+    let ticks = |at: usize| {
+        body.as_bytes()[at..]
+            .iter()
+            .take_while(|&&b| b == b'`')
+            .count()
+    };
+    let mut at = 0;
+    while at < text.len() {
+        if text[at] != b'`' {
+            at += 1;
+            continue;
+        }
+        let opening = ticks(at);
+        let end = if opening >= 3 {
+            let mut look = at + opening;
+            loop {
+                if look >= text.len() {
+                    break Some(text.len());
+                }
+                let run = ticks(look);
+                if run >= 3 {
+                    break Some(look + run);
+                }
+                look += run.max(1);
+            }
+        } else {
+            // The span's ticks, its text without a tick, then as many
+            // ticks again and no more.
+            let inside = at + opening;
+            let text_end = inside
+                + body.as_bytes()[inside..]
+                    .iter()
+                    .take_while(|&&b| b != b'`')
+                    .count();
+            (text_end > inside && text_end < text.len() && ticks(text_end) == opening)
+                .then_some(text_end + opening)
+        };
+        match end {
+            Some(end) => {
+                text[at..end].fill(b' ');
+                at = end;
+            }
+            None => at += 1,
+        }
+    }
+    // Only whole characters became spaces, between backticks.
+    String::from_utf8(text).unwrap_or_default()
+}
+
 /// The Discord server a server id names, as [`server_id`] makes it.
 pub fn parse_server(id: &str) -> Option<&str> {
     id.strip_prefix(PREFIX).filter(|guild| !guild.contains(':'))
@@ -802,6 +931,7 @@ fn dm_room(snapshot: &Snapshot, dm: &Conversation, premium: u8, me: &str) -> Cha
             .collect(),
         incoming: dm.ringing.iter().any(|person| person.user_id == me),
         avatar: dm.avatar.clone(),
+        named: dm.named,
         group_avatars: dm.group_avatars.as_ref().map(|pair| {
             pair.clone().map(|member| chat::GroupAvatar {
                 id: member.id,
@@ -894,11 +1024,11 @@ fn server_rooms(
         .into_iter()
         .map(|(_, _, channel)| room_id(&server.id, channel))
         .collect();
-    // With Show All Channels off, the list leaves out the text channels
-    // this account doesn't follow, itself or through their category, as
-    // Discord's client does; pinned ones show above the rest all the same,
-    // and voice channels all show, as Discord's client lists them after
-    // the rest.
+    // With Show All Channels off, the list leaves out channels this account
+    // doesn't follow directly or through their category, as Discord's
+    // client does; pinned ones show above the rest all the same, and voice
+    // ones left out list after the categories, as Discord's client lists
+    // them.
     let follows_only = server.follows_only();
     let unlisted = |channel: &yapfast_discord::ready::Channel| {
         follows_only
@@ -965,6 +1095,7 @@ fn server_rooms(
                 incoming: false,
                 avatar: None,
                 group_avatars: None,
+                named: false,
                 decoration: None,
                 nameplate: None,
                 style: None,
@@ -978,7 +1109,7 @@ fn server_rooms(
                 parent: None,
                 forum: false,
                 mark: mark(server, channel),
-                unlisted: false,
+                unlisted: unlisted(channel),
                 tag: None,
                 official: false,
                 empty: false,
@@ -1024,6 +1155,7 @@ fn server_rooms(
                 incoming: false,
                 avatar: None,
                 group_avatars: None,
+                named: false,
                 decoration: None,
                 nameplate: None,
                 style: None,
@@ -1206,6 +1338,7 @@ fn thread_room(
         incoming: false,
         avatar: None,
         group_avatars: None,
+        named: false,
         decoration: None,
         nameplate: None,
         style: None,

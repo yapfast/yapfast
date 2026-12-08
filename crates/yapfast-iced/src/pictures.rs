@@ -461,7 +461,7 @@ pub fn plays(app: &App) -> bool {
         return false;
     }
     match app.layout.animate() {
-        crate::layout::Animate::Focused => app.shell.focused,
+        crate::layout::Animate::Focused | crate::layout::Animate::Hover => app.shell.focused,
         crate::layout::Animate::Always => true,
         crate::layout::Animate::Never => false,
     }
@@ -936,11 +936,19 @@ impl<'a> crate::ctx::Ctx<'a> {
         })
     }
 
+    pub fn plays_kind(self, kind: crate::layout::AnimationKind) -> bool {
+        self.plays && kind.enabled(&self.layout.prefs)
+    }
+
+    pub fn plays_on_hover(self) -> bool {
+        self.layout.animate() == crate::layout::Animate::Hover
+    }
+
     /// An animated custom emoji's picture at `url`, `side` across, playing
     /// in `players` while pictures play, its still showing until the first
     /// frame; none for a still emoji or one whose picture hasn't come.
     pub fn playing_emoji(self, url: &str, side: u32, players: &'a Players) -> Option<Animated<'a>> {
-        if !self.plays {
+        if !self.plays_kind(crate::layout::AnimationKind::Emoji) {
             return None;
         }
         let picture = self.state.pictures.get(url)?;
@@ -956,7 +964,8 @@ impl<'a> crate::ctx::Ctx<'a> {
                     false,
                     self.media_look(),
                 )
-                .still(still),
+                .still(still)
+                .on_hover(self.plays_on_hover()),
         )
     }
 
@@ -965,14 +974,22 @@ impl<'a> crate::ctx::Ctx<'a> {
     /// at `at` within a layout of `size`; it shows nothing until its first
     /// frame unless given a still.
     pub fn moving(self, url: &str, size: Size, at: Rectangle, cover: bool) -> Option<Animated<'a>> {
-        if !self.plays {
+        if !self.plays_kind(crate::layout::AnimationKind::Other) {
             return None;
         }
         let picture = self.state.pictures.get(url)?;
         picture.animation.as_ref()?;
+        let hover = self.plays_on_hover();
+        let still = if hover {
+            self.fit(picture, at.width as u32, at.height as u32, cover)
+        } else {
+            None
+        };
         Some(
             self.pictures
-                .animated(picture, size, at, cover, self.media_look()),
+                .animated(picture, size, at, cover, self.media_look())
+                .still(still)
+                .on_hover(hover),
         )
     }
 

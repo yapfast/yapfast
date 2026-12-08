@@ -157,6 +157,11 @@ What your linked Spotify account plays shows as "Listening to Spotify" with only
 Yapfast open, from any player, as Discord's own "Display Spotify as your status"
 setting says. See [Spotify](docs/discord/people.md#listening-to-spotify).
 
+**Settings → Connected Apps** lists the accounts linked to yours, links more
+through your browser, shows them on your profile or as your status, and lists
+the apps you authorized, to see what each may do or deauthorize it. See
+[Connected Apps](docs/discord/people.md#connected-apps).
+
 <p align="center">
   <img src="assets/images/features/playing.webp" width="260" alt="A profile card saying Playing Deadlock, with the game's icon.">
 </p>
@@ -481,7 +486,8 @@ the same libwebrtc archive the Nix shell pins.
 
 | Read this | For |
 | --- | --- |
-| [Contributing](CONTRIBUTING.md) | What a pull request needs: checks, memory numbers, commit style |
+| [Contributing](CONTRIBUTING.md) | Planning a change, preparing a pull request, and reporting checks |
+| [Code style](docs/code-style.md) | Rust design principles and formatting tools |
 | [Development](docs/development.md) | Day-to-day work: the preview, local Matrix and LiveKit servers, voice tests |
 | [Architecture](docs/architecture.md) | How `yapfast-core` and the window fit together |
 | [Building](docs/building.md) | Toolchain, Cargo features, checks, releases |

@@ -1275,6 +1275,7 @@ pub fn window_bar(app: &App) -> Option<Element<'_, Message>> {
             DmScreen::Nitro => ("Nitro".to_owned(), Icon::Gem),
             DmScreen::Shop => ("Shop".to_owned(), Icon::Shop),
             DmScreen::Quests => ("Quests".to_owned(), Icon::Trophy),
+            DmScreen::Discover => (place, Icon::Dm),
         }
     } else {
         (place, Icon::Dm)

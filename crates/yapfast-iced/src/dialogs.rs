@@ -1,6 +1,6 @@
 //! Dialogs over the dimmed window, drawn in the kit's frame
-//! ([`crate::dialog`]): Delete's confirmation and the question before
-//! following a masked link.
+//! ([`crate::dialog`]): Delete's confirmation, the question before
+//! following a masked link and the one before removing a message's embeds.
 
 use iced::{
     Element, Length, Task,
@@ -14,7 +14,7 @@ use crate::{
     controls::{Kind, action},
     ctx::Ctx,
     dialog::{CONFIRM_WIDTH, dialog},
-    fonts::{BOLD, MEDIUM},
+    fonts::{BOLD, MEDIUM, SEMIBOLD},
 };
 
 /// The dialogs' answers.
@@ -25,6 +25,9 @@ pub enum Event {
     CancelDelete,
     /// The question before a masked link: visit it, or go back.
     Leave(bool),
+    /// The question before removing a message's embeds: remove them, or
+    /// cancel.
+    Suppress(bool),
 }
 
 /// What each answer does.
@@ -39,6 +42,7 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             Task::batch([app.sync(), crate::composer::refocus(app)])
         }
         Event::Leave(visit) => leave(app, visit),
+        Event::Suppress(remove) => suppress(app, remove),
     }
 }
 
@@ -62,71 +66,155 @@ pub fn confirm_key(app: &mut App, named: Option<key::Named>) -> Task<Message> {
     }
 }
 
-/// Delete's confirmation over the dimmed window: the question, the
-/// message as it shows, Cancel and Delete (focused when `focus`, as it is
-/// first). A click on the dimmed window cancels; nothing under it takes a
-/// key.
-pub fn delete_view(focus: bool, cx: Ctx<'_>) -> Option<Element<'_, Message>> {
-    let state = cx.state;
-    let item = state.confirm_delete.as_ref()?;
-    let message = state.message(item);
-    let theme = cx.look.theme;
-    let line = theme.line;
-    let mut body = column![
-        text("Delete Message").size(20).font(BOLD).color(theme.text),
-        text("Are you sure you want to delete this message?")
-            .size(15)
-            .color(theme.secondary),
-    ]
-    .spacing(12)
-    .padding(16);
-    if let Some(message) = message {
-        body = body.push(
-            container(
-                column![
-                    text(message.author.clone()).font(MEDIUM).color(theme.text),
-                    text(message.body.clone())
-                        .color(theme.text)
-                        .wrapping(text::Wrapping::WordOrGlyph),
-                ]
-                .spacing(2),
+/// The message text parsed once when a delete confirmation opens.
+#[derive(Default)]
+pub struct DeletePreview {
+    item: Option<String>,
+    body: Option<crate::markdown::Body>,
+    embeds: Vec<crate::timeline::EmbedText>,
+}
+
+impl DeletePreview {
+    pub fn sync(
+        &mut self,
+        state: &yapfast_core::application::AppState,
+        theme: &crate::theme::Theme,
+    ) {
+        let item = state.confirm_delete.as_deref();
+        if self.item.as_deref() == item {
+            return;
+        }
+        self.item = item.map(str::to_owned);
+        let message = item.and_then(|item| state.message(item));
+        use crate::theme::rgb;
+        self.embeds = message
+            .map(|message| crate::timeline::embed_text(message, rgb(theme.mention)))
+            .unwrap_or_default();
+        self.body = message.map(|message| {
+            crate::timeline::message_body(
+                message,
+                rgb(theme.mention),
+                rgb(theme.text),
+                rgb(theme.muted),
+                |_| false,
             )
-            .padding(12)
-            .width(Length::Fill)
-            .max_height(160)
-            .clip(true)
-            .style(move |_| container::Style {
-                border: crate::style::edge(line, 6.0),
-                ..Default::default()
-            }),
-        );
+        });
     }
-    body = body.push(
-        row![
-            Space::new().width(Length::Fill),
-            action(
-                theme,
-                "Cancel",
-                Kind::Ghost,
-                Some(Message::Dialog(Event::CancelDelete))
+
+    pub fn view<'a>(&'a self, focus: bool, cx: Ctx<'a>) -> Option<Element<'a, Message>> {
+        const WIDTH: f32 = 520.0;
+        let item = cx.state.confirm_delete.as_deref()?;
+        let theme = cx.look.theme;
+        let cancel = Message::Dialog(Event::CancelDelete);
+        let header = container(
+            column![
+                cx.look.dialog_head("Delete Message", cancel.clone()),
+                text("Are you sure you want to delete this message?")
+                    .size(15)
+                    .color(theme.secondary),
+            ]
+            .spacing(8),
+        )
+        .padding([16, 20]);
+        let mut content = column![header];
+        if let Some(message) = cx.state.message(item) {
+            let heading = row![
+                text(message.author.as_str())
+                    .font(MEDIUM)
+                    .color(message.color.map_or(theme.text, crate::style::hex)),
+                text(message.time.as_str()).size(12).color(theme.secondary),
+            ]
+            .spacing(8)
+            .align_y(iced::Alignment::Center);
+            let mut preview = column![heading].spacing(4).width(Length::Fill);
+            if let Some(body) = &self.body {
+                preview = preview.push(
+                    cx.body_view(
+                        body,
+                        usize::MAX,
+                        crate::markdown::FIRST_PART,
+                        crate::markdown::Look {
+                            size: crate::message::text_size(cx),
+                            line_height: crate::message::line_height(cx),
+                            ink: theme.text,
+                        },
+                    )
+                    .map(|_| Message::Nothing),
+                );
+            }
+            if cx.layout.prefs.link_previews.unwrap_or(true) {
+                let width = WIDTH.min(cx.look.window.width - 48.0) - 116.0;
+                for (place, (embed, laid)) in message.embeds.iter().zip(&self.embeds).enumerate() {
+                    preview = preview.push(
+                        crate::message::embed::embed(
+                            cx,
+                            usize::MAX,
+                            message,
+                            place,
+                            embed,
+                            laid,
+                            width,
+                        )
+                        .map(|_| Message::Nothing),
+                    );
+                }
+            }
+            let card = container(
+                row![
+                    cx.face(crate::pictures::Face::new(
+                        message.avatar.as_deref(),
+                        &message.author,
+                        40.0,
+                    )),
+                    preview,
+                ]
+                .spacing(12),
             )
-            .ring(!focus),
-            action(
-                theme,
-                "Delete",
-                Kind::Danger,
-                Some(Message::Dialog(Event::ConfirmDelete))
-            )
-            .ring(focus),
+            .width(Length::Fill)
+            .padding(12)
+            .style(move |_| crate::style::rounded(theme.sunken, 8));
+            let preview = crate::widgets::scroll_view(container(card).padding([12, 20]))
+                .height(Length::Shrink)
+                .width(Length::Fill)
+                .style(crate::style::scrollbar(theme));
+            content = content
+                .push(crate::form::rule(theme))
+                .push(container(preview).max_height((cx.look.window.height - 272.0).max(60.0)))
+                .push(crate::form::rule(theme));
+        }
+        // Discord's protip, word for word, "delete message" in bold.
+        let tip: iced::widget::text::Rich<'_, (), Message> = iced::widget::rich_text![
+            iced::widget::span("You can hold down shift when clicking "),
+            iced::widget::span("delete message").font(BOLD),
+            iced::widget::span(" to bypass this confirmation entirely."),
         ]
-        .spacing(8),
-    );
-    Some(dialog(
-        theme,
-        body.into(),
-        CONFIRM_WIDTH,
-        Message::Dialog(Event::CancelDelete),
-    ))
+        .size(14)
+        .line_height(iced::Pixels(16.0))
+        .color(theme.text);
+        let footer = column![
+            column![
+                text("Protip:").size(14).font(SEMIBOLD).color(theme.live),
+                tip
+            ],
+            row![
+                action(theme, "Cancel", Kind::Plain, Some(cancel.clone()))
+                    .wide(38.0)
+                    .ring(!focus),
+                action(
+                    theme,
+                    "Delete",
+                    Kind::Danger,
+                    Some(Message::Dialog(Event::ConfirmDelete))
+                )
+                .wide(38.0)
+                .ring(focus),
+            ]
+            .spacing(8),
+        ]
+        .spacing(10);
+        content = content.push(container(footer).padding([16, 20]));
+        Some(dialog(theme, content.into(), WIDTH, cancel))
+    }
 }
 
 /// The question before following a masked link (one whose words aren't
@@ -190,6 +278,51 @@ pub fn leave(app: &mut App, visit: bool) -> Task<Message> {
         crate::browser::open(&link);
     }
     Task::none()
+}
+
+/// The question before removing a message's embeds, in Discord's words:
+/// Cancel and Remove All Embeds, which Enter presses. Holding Shift on the
+/// `×` skips it.
+pub fn suppress_view<'a>(item: Option<&'a str>, cx: Ctx<'a>) -> Option<Element<'a, Message>> {
+    item?;
+    let theme = cx.look.theme;
+    let cancel = Message::Dialog(Event::Suppress(false));
+    let body = column![
+        text("Are you sure?").size(20).font(BOLD).color(theme.text),
+        text("This will remove all embeds on this message for everyone.")
+            .size(16)
+            .color(theme.text),
+        text("Hold shift when clearing embeds to skip this modal.")
+            .size(16)
+            .color(theme.secondary),
+        row![
+            Space::new().width(Length::Fill),
+            action(theme, "Cancel", Kind::Ghost, Some(cancel.clone())),
+            action(
+                theme,
+                "Remove All Embeds",
+                Kind::Primary,
+                Some(Message::Dialog(Event::Suppress(true)))
+            )
+            .ring(true),
+        ]
+        .spacing(8),
+    ]
+    .spacing(12)
+    .padding(16);
+    Some(dialog(theme, body.into(), CONFIRM_WIDTH, cancel))
+}
+
+/// The question's answer: the message's embeds go for everyone, or stay.
+pub fn suppress(app: &mut App, remove: bool) -> Task<Message> {
+    match app.suppressing.take() {
+        Some(item) if remove => {
+            app.client
+                .dispatch(Action::SuppressEmbeds(item.to_string()));
+            app.sync()
+        }
+        _ => Task::none(),
+    }
 }
 
 /// An emoji to pick in a form: 40 px on a sunken ground, the emoji chosen

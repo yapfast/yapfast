@@ -1,6 +1,7 @@
 //! The call's dock above the account's card: what the connection is doing
 //! and for how long, its channel's line (which opens the call), noise
-//! suppression and leaving; who's in the call, with their marks; while
+//! suppression and leaving; who's in the call, with their marks, when
+//! Settings turn the list on; while
 //! sharing, that it's live; the soundboard, camera and share buttons; and
 //! what went wrong, with a way to dismiss it.
 
@@ -106,7 +107,7 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
         );
     }
     // The status, as the signal, opens the connection's details.
-    let mut words = column![crate::call::details::link_touch(ctx, head, false)];
+    let mut words = column![crate::call::details::link_touch(ctx, head)];
     if active {
         words = words.push(detail_line(ctx));
     }
@@ -121,7 +122,6 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
                     ..Padding::ZERO
                 })
                 .align_y(Alignment::Center),
-            false
         ),
         container(words.width(Length::Fill))
             .width(Length::Fill)
@@ -183,7 +183,10 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
         right: 8.0,
         left: 0.0,
     });
-    if active && let Some(people) = people(ctx, voice) {
+    if active
+        && ctx.layout.dock_people
+        && let Some(people) = people(ctx, voice)
+    {
         dock = dock.push(people);
     }
     if active && let Some(sharing) = &voice.sharing {
@@ -282,6 +285,19 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
     } else if let Some(warning) = &voice.warning {
         dock = dock.push(indent(
             text(warning.clone()).size(13).color(theme.accent).into(),
+            LEAD,
+        ));
+    }
+    if voice
+        .sharing
+        .as_ref()
+        .is_some_and(|sharing| sharing.gpu_encoding_fallback)
+    {
+        dock = dock.push(indent(
+            text("GPU encoding is unavailable for this stream. Using H.264 on the CPU.")
+                .size(13)
+                .color(theme.accent)
+                .into(),
             LEAD,
         ));
     }

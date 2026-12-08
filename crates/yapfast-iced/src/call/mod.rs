@@ -63,6 +63,8 @@ pub struct Call {
     /// hidden: kept for each channel while Yapfast runs, through leaving
     /// and joining again, as Discord's client keeps it.
     pub members_hidden: HashSet<String>,
+    pub hide_own_camera: bool,
+    pub hide_non_video: bool,
     /// How far the stage is scrolled, and the tile the pointer is on, by its
     /// place.
     pub scrolled: f32,
@@ -74,7 +76,7 @@ pub struct Call {
     pub listing: bool,
     /// The soundboard slider's position while it is being adjusted.
     pub soundboard_volume: Option<u32>,
-    /// The DM call whose region menu is open in the call's details.
+    /// The DM call whose region picker is open.
     pub region_picker: Option<String>,
     /// The share menu's choices, once its sources are listed; while
     /// they're being listed, which listing the menu waits for, by its
@@ -94,6 +96,8 @@ pub struct Call {
     /// The call was connected as the window last looked: it unmutes or
     /// deafens on joining once.
     pub ready: bool,
+    /// Push-to-talk activated its sound and has not yet played deactivation.
+    pub ptt_sounded: bool,
     /// The microphone's level while the input menu shows it, read as
     /// its meter is drawn.
     pub meter: Option<InputMeter>,
@@ -134,6 +138,7 @@ pub enum Popup {
     Share,
     Soundboard,
     SoundboardVolume,
+    DmOptions,
     /// The connection's details, from the signal.
     Link,
 }
@@ -169,6 +174,8 @@ pub enum Event {
     PanStream(iced::Vector),
     /// The bottom participant strip hidden or shown while a tile is large.
     ToggleMembers,
+    ToggleOwnCamera,
+    ToggleNonVideo,
     Scrolled(f32),
     Point(usize, bool),
     /// A control's popup, opened above it, or the open one closed.
@@ -275,6 +282,15 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::SetRegion(room, region) => {
             app.call.region_picker = None;
             Action::SetCallRegion { room, region }
+        }
+        Event::ToggleOwnCamera | Event::ToggleNonVideo => {
+            if matches!(event, Event::ToggleOwnCamera) {
+                app.call.hide_own_camera = !app.call.hide_own_camera;
+            } else {
+                app.call.hide_non_video = !app.call.hide_non_video;
+            }
+            app.call.pointed = None;
+            return call_sync(app);
         }
         Event::Mute => Action::Voice(Command::Mute(!voice.muted)),
         Event::Deafen => Action::Voice(Command::Deafen(!voice.deafened)),
@@ -596,9 +612,20 @@ pub fn call_sync(app: &mut App) -> Task<Message> {
     if app.call.region_picker.is_some()
         && (!voice.active()
             || app.call.region_picker != voice.room
-            || app.call.popup != Some(Popup::Link))
+            || app.call.popup != Some(Popup::DmOptions))
     {
         app.call.region_picker = None;
+    }
+    if app.call.popup == Some(Popup::DmOptions) && !stage::dm_stage(app) {
+        popups::close_popup(app);
+    }
+    let voice = &app.client.state().voice;
+    if !voice.active()
+        || voice.muted
+        || voice.deafened
+        || app.layout.voice.input_mode != crate::layout::InputMode::PushToTalk
+    {
+        app.call.ptt_sounded = false;
     }
     if !voice.active() {
         app.call.full = false;
@@ -616,6 +643,25 @@ pub fn call_sync(app: &mut App) -> Task<Message> {
     ring(app);
     crate::call::stage::place_videos(app);
     closed
+}
+
+/// Plays the push-to-talk activate or deactivate sound on key transitions
+/// while in a call in push-to-talk mode.
+pub fn push_to_talk(app: &mut App, held: bool) {
+    let voice = &app.client.state().voice;
+    let active = voice.active()
+        && app.layout.voice.input_mode == crate::layout::InputMode::PushToTalk
+        && !voice.muted
+        && !voice.deafened
+        && !yapfast_core::push_to_talk::muting();
+    if held {
+        if active && !app.call.ptt_sounded {
+            app.call.ptt_sounded = true;
+            play(app, Sound::PttActivate);
+        }
+    } else if std::mem::take(&mut app.call.ptt_sounded) && voice.active() {
+        play(app, Sound::PttDeactivate);
+    }
 }
 
 /// One of Yapfast's sounds, as loud as Voice's settings say, unless a

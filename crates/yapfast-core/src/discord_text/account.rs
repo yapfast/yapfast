@@ -173,6 +173,12 @@ pub(super) fn command(
         }
         return None;
     }
+    if let Command::Discord(DiscordCommand::MemberRows { room, first, last }) = command {
+        if let (Ok(discord), Some((guild, channel))) = (discord, discord::parse_room(&room)) {
+            discord.member_rows(guild, channel, first, last);
+        }
+        return None;
+    }
     if let Command::Discord(DiscordCommand::ActivityFeed) = command {
         match discord {
             Ok(discord) => {
@@ -592,7 +598,7 @@ pub(super) fn command(
         match discord {
             Ok(discord) => {
                 let events = events.clone();
-                let change = discord.set_status(&status);
+                let change = discord.set_status(status.as_wire());
                 tokio::spawn(async move {
                     let result = change.await.map_err(|error| {
                         tracing::warn!(error = format!("{error:#}"), "could not set the status");
@@ -1091,6 +1097,285 @@ pub(super) fn command(
                 }
             });
             let _ = events.send(Event::GroupChanged(result));
+        });
+        return None;
+    }
+    if let Command::Discord(DiscordCommand::ReadGroupIcon(path)) = command {
+        let events = events.clone();
+        tokio::spawn(async move {
+            let result = tokio::task::spawn_blocking(move || {
+                super::own_profile::read_shaped(&path, (512, 512), (128, 128), "a group icon")
+            })
+            .await
+            .map_err(|_| "Could not read the group icon.".to_owned())
+            .and_then(|res| res);
+            let _ = events.send(Event::GroupIconRead(result));
+        });
+        return None;
+    }
+    if let Command::Discord(DiscordCommand::EditGroupDm { room, name, icon }) = command {
+        let discord = match discord {
+            Ok(discord) => discord.clone(),
+            Err(why) => {
+                let _ = events.send(Event::GroupEdited(Err(why.into())));
+                return None;
+            }
+        };
+        let events = events.clone();
+        tokio::spawn(async move {
+            let channel = discord::parse_room(&room).map(|(_, channel)| channel.to_owned());
+            let result = match channel {
+                Some(channel) => {
+                    let encoded = icon.map(|picked| {
+                        super::own_profile::picture(&picked)
+                            .as_str()
+                            .map(str::to_owned)
+                    });
+                    discord
+                        .edit_group_dm(
+                            &channel,
+                            name.as_deref(),
+                            encoded.as_ref().map(|opt| opt.as_deref()),
+                        )
+                        .await
+                        .map_err(|error| {
+                            tracing::warn!(error = format!("{error:#}"), "could not edit group DM");
+                            format!("Could not update the group: {error}")
+                        })
+                }
+                None => Err(NOT_DISCORD.to_owned()),
+            };
+            let _ = events.send(Event::GroupEdited(result));
+        });
+        return None;
+    }
+    if let Command::Discord(DiscordCommand::DiscoverServers {
+        category,
+        query,
+        offset,
+    }) = command
+    {
+        let discord = match discord {
+            Ok(discord) => discord.clone(),
+            Err(why) => {
+                let _ = events.send(Event::DiscoverLoaded {
+                    category,
+                    query,
+                    offset,
+                    result: Err(why.into()),
+                });
+                return None;
+            }
+        };
+        let events = events.clone();
+        tokio::spawn(async move {
+            let result = discord
+                .discover_servers(category, &query, 24, offset)
+                .await
+                .map(|page| crate::chat::DiscoveryPage {
+                    total: page.total,
+                    guilds: page
+                        .guilds
+                        .into_iter()
+                        .map(|guild| crate::chat::DiscoverableServer {
+                            id: guild.id,
+                            name: guild.name,
+                            description: guild.description,
+                            icon: guild.icon,
+                            splash: guild.splash,
+                            members: guild.members,
+                            online: guild.online,
+                            vanity_url: guild.vanity_url,
+                            verified: guild.verified,
+                            partnered: guild.partnered,
+                        })
+                        .collect(),
+                })
+                .map_err(|error| {
+                    tracing::warn!(
+                        error = format!("{error:#}"),
+                        "could not load server discovery"
+                    );
+                    format!("Could not load discoverable servers: {error}")
+                });
+            let _ = events.send(Event::DiscoverLoaded {
+                category,
+                query,
+                offset,
+                result,
+            });
+        });
+        return None;
+    }
+    if let Command::Discord(DiscordCommand::ReadServerCreateIcon(path)) = command {
+        let events = events.clone();
+        tokio::spawn(async move {
+            let result = tokio::task::spawn_blocking(move || {
+                super::own_profile::read_shaped(&path, (512, 512), (128, 128), "a server icon")
+            })
+            .await
+            .map_err(|_| "Could not read the server icon.".to_owned())
+            .and_then(|res| res);
+            let _ = events.send(Event::ServerCreateIconRead(result));
+        });
+        return None;
+    }
+    if let Command::Discord(DiscordCommand::CreateServer { name, icon }) = command {
+        let discord = match discord {
+            Ok(discord) => discord.clone(),
+            Err(why) => {
+                let _ = events.send(Event::ServerCreated(Err(why.into())));
+                return None;
+            }
+        };
+        let events = events.clone();
+        tokio::spawn(async move {
+            let encoded = icon.and_then(|picked| {
+                super::own_profile::picture(&Some(picked))
+                    .as_str()
+                    .map(str::to_owned)
+            });
+            let result = discord
+                .create_server(&name, encoded.as_deref())
+                .await
+                .map_err(|error| {
+                    tracing::warn!(error = format!("{error:#}"), "could not create server");
+                    format!("Could not create the server: {error}")
+                });
+            let _ = events.send(Event::ServerCreated(result));
+        });
+        return None;
+    }
+    if let Command::Discord(DiscordCommand::StartVoiceRecording { room, device }) = command {
+        if let Err(error) = crate::voice_recorder::start(room, device, events.clone()) {
+            tracing::warn!(
+                error = format!("{error:#}"),
+                "could not start voice recording"
+            );
+            let _ = events.send(Event::VoiceRecordingEnded(Err(format!(
+                "Could not start recording: {error}"
+            ))));
+        }
+        return None;
+    }
+    if let Command::Discord(DiscordCommand::CancelVoiceRecording) = command {
+        tokio::task::spawn_blocking(crate::voice_recorder::cancel);
+        return None;
+    }
+    if let Command::Discord(DiscordCommand::SendVoiceRecording {
+        room,
+        reply_to,
+        reply_ping,
+    }) = command
+    {
+        let discord = match discord {
+            Ok(discord) => discord.clone(),
+            Err(why) => {
+                tokio::task::spawn_blocking(crate::voice_recorder::cancel);
+                let _ = events.send(Event::VoiceRecordingEnded(Err(why.into())));
+                return None;
+            }
+        };
+        let events = events.clone();
+        tokio::spawn(async move {
+            let parsed = discord::parse_room(&room)
+                .map(|(guild, channel)| (guild.to_owned(), channel.to_owned()));
+            let room_for_finish = room.clone();
+            let recorded = tokio::task::spawn_blocking(move || {
+                crate::voice_recorder::finish(&room_for_finish)
+            })
+            .await
+            .map_err(|_| "Voice recording failed.".to_owned())
+            .and_then(|res| res.map_err(|error| format!("Could not finish recording: {error}")));
+            let result = match (parsed, recorded) {
+                (Some((guild, channel)), Ok(recorded)) => {
+                    let nonce = yapfast_discord::message::nonce();
+                    let reply_id = reply_to.as_deref().and_then(|item| item.strip_prefix("d:"));
+                    let options = yapfast_discord::api::Sending {
+                        nonce: &nonce,
+                        reply: reply_id,
+                        ping_reply: reply_ping,
+                        silent: false,
+                    };
+                    discord
+                        .send_voice_message(
+                            &guild,
+                            &channel,
+                            recorded.ogg,
+                            recorded.duration_secs,
+                            &recorded.waveform,
+                            options,
+                        )
+                        .await
+                        .map(|_| ())
+                        .map_err(|error| {
+                            tracing::warn!(
+                                error = format!("{error:#}"),
+                                "could not send voice message"
+                            );
+                            format!("Could not send voice message: {error}")
+                        })
+                }
+                (None, _) => Err(NOT_DISCORD.to_owned()),
+                (_, Err(error)) => Err(error),
+            };
+            let _ = events.send(Event::VoiceRecordingEnded(result));
+        });
+        return None;
+    }
+    if let Command::Discord(DiscordCommand::RemoveFromGroup { room, user }) = command {
+        let discord = match discord {
+            Ok(discord) => discord.clone(),
+            Err(why) => {
+                let _ = events.send(Event::PersonSaved(Err(why.into())));
+                return None;
+            }
+        };
+        let events = events.clone();
+        tokio::spawn(async move {
+            let result = match discord::parse_room(&room) {
+                Some((_, channel)) => {
+                    discord
+                        .remove_from_group(channel, &user)
+                        .await
+                        .map_err(|error| {
+                            tracing::warn!(
+                                error = format!("{error:#}"),
+                                "could not remove member from group DM"
+                            );
+                            format!("Could not remove them from the group: {error}")
+                        })
+                }
+                None => Err(NOT_DISCORD.to_owned()),
+            };
+            let _ = events.send(Event::PersonSaved(result));
+        });
+        return None;
+    }
+    if let Command::Discord(DiscordCommand::TransferGroupOwnership { room, user }) = command {
+        let discord = match discord {
+            Ok(discord) => discord.clone(),
+            Err(why) => {
+                let _ = events.send(Event::PersonSaved(Err(why.into())));
+                return None;
+            }
+        };
+        let events = events.clone();
+        tokio::spawn(async move {
+            let result = match discord::parse_room(&room) {
+                Some((_, channel)) => discord
+                    .transfer_group_ownership(channel, &user)
+                    .await
+                    .map_err(|error| {
+                        tracing::warn!(
+                            error = format!("{error:#}"),
+                            "could not transfer group DM ownership"
+                        );
+                        format!("Could not transfer group ownership: {error}")
+                    }),
+                None => Err(NOT_DISCORD.to_owned()),
+            };
+            let _ = events.send(Event::PersonSaved(result));
         });
         return None;
     }

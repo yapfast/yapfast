@@ -161,7 +161,7 @@ fn status_line(app: &App) -> Option<(Element<'_, Message>, bool)> {
     let ctx = app.ctx();
     let time = yapfast_core::clock::time_on(
         yapfast_core::clock::now_ms() / 1000,
-        app.layout.prefs.twelve_hour_clock,
+        app.layout.prefs.twelve_hour(),
     );
     let unread = app
         .sidebar
@@ -221,6 +221,10 @@ pub fn conversation(app: &App) -> Element<'_, Message> {
             | yapfast_core::application::DmScreen::Quests => (
                 crate::sidebar::destinations::header(app.ctx(), screen),
                 crate::sidebar::destinations::page(app.ctx(), screen),
+            ),
+            yapfast_core::application::DmScreen::Discover => (
+                crate::friends::friends_header(app.ctx(), screen),
+                crate::discover::view(app.ctx()),
             ),
         };
         return column![header, line, page]

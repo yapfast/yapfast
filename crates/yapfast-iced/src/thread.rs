@@ -72,6 +72,7 @@ pub struct Aside {
     pub from_end: f32,
     pub height: f32,
     pub width: f32,
+    shown: bool,
     reported: Option<Instant>,
     /// A report held back by the throttle is due: the view as it is then
     /// goes, so where a scroll stopped is told.
@@ -95,6 +96,7 @@ impl Aside {
             from_end: 0.0,
             height: 400.0,
             width,
+            shown: false,
             reported: None,
             report_due: false,
         }
@@ -348,6 +350,7 @@ pub fn thread_sync(app: &mut App) -> Task<Message> {
             app.drafts.aside.reset("");
         }
         app.drafts.aside_known.clear();
+        crate::composer::close_preview(&mut app.composer, Writing::Aside);
         return new_thread_sync(app);
     };
     let width = aside_width(app);
@@ -362,6 +365,7 @@ pub fn thread_sync(app: &mut App) -> Task<Message> {
         let draft = state.aside_draft().to_owned();
         app.drafts.aside.reset(&draft);
         app.drafts.aside_known = draft;
+        crate::composer::close_preview(&mut app.composer, Writing::Aside);
     }
     let name = state
         .aside_room()
@@ -381,10 +385,13 @@ pub fn thread_sync(app: &mut App) -> Task<Message> {
             app.drafts.aside.reset(&draft);
         }
         app.drafts.aside_known = draft;
+        crate::composer::update_preview(app, Writing::Aside);
     }
+    let shown = aside_shown(app);
     let Some(aside) = &mut app.aside else {
         return Task::none();
     };
+    let visibility_changed = std::mem::replace(&mut aside.shown, shown) != shown;
     let edge_changed =
         (aside.ready, aside.loading, aside.start, aside.failed) != (ready, loading, start, failed);
     aside.name = name;
@@ -393,10 +400,13 @@ pub fn thread_sync(app: &mut App) -> Task<Message> {
     aside.start = start;
     aside.failed = failed;
     let mut due = Task::none();
-    if edge_changed || !Arc::ptr_eq(&aside.messages, &messages) {
+    let rows_changed = edge_changed || !Arc::ptr_eq(&aside.messages, &messages);
+    if rows_changed {
         let old = std::mem::replace(&mut aside.messages, messages);
         app.seen_aside = seen;
         measure_aside(app, &old, edge_changed);
+    }
+    if rows_changed || visibility_changed {
         // The rows in view are told as they change, as the timeline's are:
         // a thread whose rows all fit never scrolls, so its scrollable
         // never reports a viewport, and without this its pictures wouldn't
@@ -433,6 +443,7 @@ fn new_thread_sync(app: &mut App) -> Task<Message> {
                 app.drafts.first.reset("");
                 app.drafts.first_known.clear();
             }
+            crate::composer::close_preview(&mut app.composer, Writing::NewThread);
             app.drafts.name.clear();
             app.drafts.starter = None;
         }
@@ -469,6 +480,7 @@ fn measure_aside(app: &mut App, old: &Messages, edge_changed: bool) {
         aside.heights = heights;
         aside.place_rows();
     }
+    app.resolve_invites();
 }
 
 /// A resolved theme can change the thread's fonts and geometry without
@@ -569,6 +581,7 @@ enum Told {
 /// The core hears which of the thread's rows are in view, unless the
 /// throttle holds the report back.
 fn tell_rows(app: &mut App) -> Told {
+    let shown = aside_shown(app);
     let Some(aside) = &mut app.aside else {
         return Told::Later(Task::none());
     };
@@ -600,7 +613,7 @@ fn tell_rows(app: &mut App) -> Told {
     app.client.dispatch(Action::VisibleMessages {
         room,
         items,
-        at_end: false,
+        at_end: shown && last == end + 1,
     });
     Told::Now
 }
@@ -757,7 +770,11 @@ impl<'a> SideComposer<'a> {
                 attach,
             )));
         }
-        line = line.push(field);
+        line = line.push(field).push(lift(crate::composer::preview_button(
+            cx,
+            self.which,
+            self.enabled,
+        )));
         if let Some((label, message, lit)) = self.send {
             let tint = if lit { theme.accent } else { theme.secondary };
             line = line.push(lift(crate::composer::composer_button(
@@ -775,7 +792,7 @@ impl<'a> SideComposer<'a> {
         } else {
             10.0.into()
         };
-        let mut inside = column![];
+        let mut inside = column![crate::composer::preview_view(cx, self.which)];
         if let Some(tray) = self.tray {
             inside = inside.push(tray);
         }

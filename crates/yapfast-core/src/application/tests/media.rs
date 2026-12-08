@@ -13,6 +13,7 @@ fn videos_play_in_the_open_room_until_it_closes() {
         preview: None,
         preview_failed: false,
         placement: chat::Placement::Message,
+        from_embed: false,
         gif: None,
         spoiler: false,
         video,
@@ -216,6 +217,7 @@ fn the_viewer_steps_through_a_messages_images() {
         preview: None,
         preview_failed: false,
         placement: chat::Placement::Message,
+        from_embed: false,
         gif: None,
         spoiler: false,
         video: false,
@@ -275,6 +277,7 @@ fn the_viewer_steps_through_a_messages_images() {
         "and around backwards"
     );
     app.apply(Event::Image {
+        request: 1,
         room: "dm".into(),
         item: "e:m".into(),
         index: 2,
@@ -299,6 +302,7 @@ fn a_picture_with_an_address_is_copied_to_the_clipboard() {
         preview: None,
         preview_failed: false,
         placement: chat::Placement::Message,
+        from_embed: false,
         gif: None,
         spoiler: false,
         video: false,
@@ -447,4 +451,102 @@ fn a_closed_avatar_viewer_releases_its_picture_and_ignores_late_downloads() {
     assert!(!app.state.pictures.contains_key(&url));
     app.apply(result());
     assert!(!app.state.pictures.contains_key(&url));
+}
+
+#[test]
+#[cfg(feature = "discord")]
+fn voice_recording_starts_tracks_progress_cancels_and_sends() {
+    use yapfast_discord::{
+        ready::{self, permission},
+        service::{Snapshot, Status},
+    };
+    let bits = |bits: u64| bits.to_string();
+    // Send Voice Messages is asked in a server's channels, as Discord's
+    // client asks it; Attach Files isn't.
+    let server = ready::server(&serde_json::json!({
+        "id": "10", "owner_id": "99", "properties": {"name": "Test"},
+        "roles": [{"id": "10", "name": "@everyone", "position": 0, "permissions": bits(
+            permission::VIEW_CHANNEL | permission::SEND_MESSAGES
+                | permission::SEND_VOICE_MESSAGES)}],
+        "channels": [
+            {"id": "11", "type": 0, "name": "general", "position": 0},
+            {"id": "14", "type": 0, "name": "quiet", "position": 1,
+             "permission_overwrites": [{"id": "10", "type": 0, "allow": "0",
+                                        "deny": bits(permission::SEND_VOICE_MESSAGES)}]},
+        ],
+    }))
+    .unwrap();
+    let mut app = Application::default();
+    app.apply(Event::Discord(Arc::new(Snapshot {
+        status: Status::Online,
+        user_id: Some("1".into()),
+        servers: vec![MarkedServer::from(server)],
+        ..Default::default()
+    })));
+    app.dispatch(Action::Navigate(Navigation::Server("discord:10".into())));
+    let open = |app: &mut Application, room: &str| {
+        app.dispatch(Action::SelectRoom(room.into()));
+        app.apply(Event::Timeline {
+            room: room.into(),
+            messages: timeline(vec![]),
+        });
+    };
+    open(&mut app, "discord:10:14");
+    assert!(
+        !app.can_record_voice_messages(),
+        "Send Voice Messages is denied there"
+    );
+    assert!(app.dispatch(Action::StartVoiceRecording).is_empty());
+    assert!(app.state.voice_recording.is_none());
+    let room = "discord:10:11".to_owned();
+    open(&mut app, &room);
+    assert!(app.can_record_voice_messages());
+
+    assert!(matches!(
+        app.dispatch(Action::StartVoiceRecording).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::StartVoiceRecording { room: r, .. }))]
+            if *r == room
+    ));
+    assert!(app.state.voice_recording.is_some());
+
+    app.apply(Event::VoiceRecordingProgress {
+        room: room.clone(),
+        duration_ms: 1400,
+        levels: vec![10, 120, 200],
+    });
+    let rec = app.state.voice_recording.as_ref().unwrap();
+    assert_eq!(rec.duration_ms, 1400);
+    assert_eq!(rec.levels, vec![10, 120, 200]);
+
+    assert!(matches!(
+        app.dispatch(Action::CancelVoiceRecording).as_slice(),
+        [Effect::Backend(Command::Discord(
+            DiscordCommand::CancelVoiceRecording
+        ))]
+    ));
+    assert!(app.state.voice_recording.is_none());
+
+    app.dispatch(Action::StartVoiceRecording);
+    assert!(matches!(
+        app.dispatch(Action::SendVoiceRecording).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::SendVoiceRecording { room: r, .. }))]
+            if *r == room
+    ));
+    assert!(app.state.voice_recording.as_ref().unwrap().sending);
+    app.apply(Event::VoiceRecordingEnded(Ok(())));
+    assert!(app.state.voice_recording.is_none());
+
+    // Leaving the account lets go of the microphone too.
+    app.dispatch(Action::StartVoiceRecording);
+    assert!(app.state.voice_recording.is_some());
+    let cancels = |effects: &[Effect]| {
+        effects.iter().any(|effect| {
+            matches!(
+                effect,
+                Effect::Backend(Command::Discord(DiscordCommand::CancelVoiceRecording))
+            )
+        })
+    };
+    assert!(cancels(&app.apply(Event::DiscordUnlinked)));
+    assert!(app.state.voice_recording.is_none());
 }

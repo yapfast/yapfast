@@ -9,18 +9,6 @@ use yapfast_discord::ready::permission;
 
 const SERVER: &str = "discord:10";
 
-/// `discord_server`, with Alice's Mods role holding `bits`.
-fn granting(bits: u64) -> Application {
-    let mut app = discord_server();
-    change_server(&mut app, |server| {
-        server.put_role(
-            &serde_json::json!({"id": "20", "name": "Mods", "position": 2,
-                                "permissions": bits.to_string()}),
-        );
-    });
-    app
-}
-
 fn person(id: &str) -> RoleMember {
     RoleMember {
         id: id.into(),
@@ -137,7 +125,7 @@ fn expression_pages_follow_the_servers_pages_for_expression_managers() {
         !app.settings_sections(SERVER)
             .contains(&SettingsSection::Emoji)
     );
-    let app = granting(permission::CREATE_GUILD_EXPRESSIONS);
+    let app = discord_server_granting(permission::CREATE_GUILD_EXPRESSIONS);
     assert_eq!(
         app.settings_sections(SERVER),
         [
@@ -146,7 +134,8 @@ fn expression_pages_follow_the_servers_pages_for_expression_managers() {
             SettingsSection::Soundboard,
         ]
     );
-    let app = granting(permission::MANAGE_GUILD | permission::MANAGE_GUILD_EXPRESSIONS);
+    let app =
+        discord_server_granting(permission::MANAGE_GUILD | permission::MANAGE_GUILD_EXPRESSIONS);
     let sections = app.settings_sections(SERVER);
     let at = |section| sections.iter().position(|&known| known == section).unwrap();
     assert!(at(SettingsSection::BoostPerks) < at(SettingsSection::Emoji));
@@ -187,7 +176,7 @@ fn emoji_slots_and_names_are_counted_as_discords_client_counts_them() {
 
 #[test]
 fn an_emoji_is_uploaded_from_a_file_and_named_after_it() {
-    let mut app = granting(permission::CREATE_GUILD_EXPRESSIONS);
+    let mut app = discord_server_granting(permission::CREATE_GUILD_EXPRESSIONS);
     open(
         &mut app,
         SettingsSection::Emoji,
@@ -250,7 +239,7 @@ fn an_emoji_is_uploaded_from_a_file_and_named_after_it() {
 
 #[test]
 fn emoji_without_slots_isnt_sent() {
-    let mut app = granting(permission::MANAGE_GUILD_EXPRESSIONS);
+    let mut app = discord_server_granting(permission::MANAGE_GUILD_EXPRESSIONS);
     let full = (0..50).map(|n| emoji(&n.to_string(), false, "2")).collect();
     open(
         &mut app,
@@ -282,7 +271,7 @@ fn emoji_without_slots_isnt_sent() {
 #[test]
 fn emoji_change_at_once_and_create_only_changes_its_own() {
     // Alice is "1": Create Expressions changes only what she uploaded.
-    let mut app = granting(permission::CREATE_GUILD_EXPRESSIONS);
+    let mut app = discord_server_granting(permission::CREATE_GUILD_EXPRESSIONS);
     open(
         &mut app,
         SettingsSection::Emoji,
@@ -341,7 +330,7 @@ fn emoji_change_at_once_and_create_only_changes_its_own() {
 
 #[test]
 fn emoji_changed_elsewhere_are_fetched_again() {
-    let mut app = granting(permission::MANAGE_GUILD_EXPRESSIONS);
+    let mut app = discord_server_granting(permission::MANAGE_GUILD_EXPRESSIONS);
     open(
         &mut app,
         SettingsSection::Emoji,
@@ -406,7 +395,7 @@ fn sticker_cards_fill_by_boost_level() {
 
 #[test]
 fn a_sticker_is_uploaded_and_edited_with_discords_form() {
-    let mut app = granting(permission::CREATE_GUILD_EXPRESSIONS);
+    let mut app = discord_server_granting(permission::CREATE_GUILD_EXPRESSIONS);
     open(
         &mut app,
         SettingsSection::Stickers,
@@ -497,7 +486,7 @@ fn a_sticker_is_uploaded_and_edited_with_discords_form() {
 
 #[test]
 fn stickers_changed_elsewhere_keep_who_uploaded_them() {
-    let mut app = granting(permission::MANAGE_GUILD_EXPRESSIONS);
+    let mut app = discord_server_granting(permission::MANAGE_GUILD_EXPRESSIONS);
     open(
         &mut app,
         SettingsSection::Stickers,
@@ -565,6 +554,7 @@ fn a_stickers_card_says_where_it_is_from_as_discords_does() {
                     preview: None,
                     preview_failed: false,
                     placement: Placement::Sticker,
+                    from_embed: false,
                     spoiler: false,
                     video: false,
                     audio: false,
@@ -621,7 +611,7 @@ fn soundboard_settings_uploads_edits_and_deletes_respecting_permissions() {
     };
 
     // Create Expressions lets Alice upload and edit/delete only her own sounds.
-    let mut app = granting(permission::CREATE_GUILD_EXPRESSIONS);
+    let mut app = discord_server_granting(permission::CREATE_GUILD_EXPRESSIONS);
     open(
         &mut app,
         SettingsSection::Soundboard,

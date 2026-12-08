@@ -61,6 +61,7 @@ impl App {
             composer: &self.composer,
             playback: &self.playback,
             modifiers: self.modifiers,
+            delete_held: self.delete_held,
             in_server: self.in_server,
             post_author: self.post_author.as_deref(),
             header: &self.header,
@@ -125,11 +126,20 @@ impl App {
     }
 
     pub fn settings_escape(&mut self) -> Task<Message> {
-        let mut cx = cx!(self);
-        if let Some(settings) = self.win.settings.get_mut() {
-            settings.escape(&mut cx);
+        // A theme colour's pad open on Profiles' form closes first, as on
+        // the card's editor.
+        if let Some(editor) = self.profiles.editor.get_mut()
+            && editor.page
+            && let Some(closed) = editor.close_open()
+        {
+            return Task::batch([closed, self.settle()]);
         }
-        self.settle()
+        let mut cx = cx!(self);
+        let task = match self.win.settings.get_mut() {
+            Some(settings) => settings.escape(&mut cx),
+            None => Task::none(),
+        };
+        Task::batch([task, self.settle()])
     }
 
     /// Whether a keybind is being recorded, so the keys go to it.
@@ -206,6 +216,12 @@ impl App {
             for request in std::mem::take(&mut self.requests) {
                 match request {
                     Request::Close(screen) => self.close_screen(screen, Why::User),
+                    Request::OpenSettings(section) => {
+                        let mut cx = cx!(self);
+                        let settings = self.win.settings.open(|| Settings::open(&mut cx));
+                        tasks.push(settings.show(section, &mut cx));
+                        self.win.settings_section = section;
+                    }
                     Request::CloseMenus => self.win.menu = None,
                     Request::ClosePopups => {
                         crate::call::popups::close_popup(self);

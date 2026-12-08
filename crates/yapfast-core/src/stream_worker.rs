@@ -356,6 +356,9 @@ pub enum Report {
     Ready,
     /// Audio could not be captured; video continues without it.
     AudioError(String),
+    /// Whether the stream is on x264 after a GPU encoder it had failed, or
+    /// gave way to an H264 the GPU doesn't encode.
+    GpuEncodingFallback { active: bool },
     /// Frames are flowing, at this size after scaling.
     Sharing { width: u32, height: u32 },
     /// Sharing: the video reaches the stream server. Watching: the first
@@ -418,7 +421,8 @@ fn see_real_pixels() {
     use windows::core::{s, w};
     type SetProcessDpiAwarenessContext = unsafe extern "system" fn(DPI_AWARENESS_CONTEXT) -> i32;
     // SAFETY: user32 stays loaded while the process runs, and the function
-    // by that name has that signature.
+    // by that name has that signature. Static linking would prevent the
+    // worker from starting on Windows versions without this entry point.
     unsafe {
         let Ok(user32) = GetModuleHandleW(w!("user32.dll")) else {
             return;
@@ -624,6 +628,11 @@ struct Sink {
 struct Video {
     sender: StreamSender,
     encoder: Encoder,
+    /// Whether this share has had a GPU encoder: x264 after one is a
+    /// fallback the voice panel warns about, x264 from the start is not.
+    gpu_used: bool,
+    /// Whether the voice panel was last told the stream fell back to x264.
+    cpu_fallback: bool,
     /// Other applications' sound, while sharing a screen.
     sound: Option<stream_audio::Capture>,
     /// When the stream last reported how it goes out, and the bytes it had
@@ -741,9 +750,13 @@ impl Sink {
             } else {
                 None
             };
+            let gpu_used =
+                encoder.hardware() || self.video.as_ref().is_some_and(|video| video.gpu_used);
             self.video = Some(Video {
                 sender,
                 encoder,
+                gpu_used,
+                cpu_fallback: self.video.as_ref().is_some_and(|video| video.cpu_fallback),
                 sound,
                 measured: (Instant::now(), 0),
             });
@@ -752,13 +765,16 @@ impl Sink {
             return Ok(());
         };
         // Discord's choice of codec changes as viewers come and go.
-        let codec = video.sender.codec().unwrap_or(video.encoder.codec());
+        let Some(codec) = video.sender.codec() else {
+            return Ok(());
+        };
         let resized = video.encoder.size() != (width, height);
         if resized || codec != video.encoder.codec() {
             let opened = self.encoder(codec, width, height);
             let video = self.video.as_mut().expect("checked above");
             match opened {
                 Ok(encoder) => {
+                    video.gpu_used |= encoder.hardware();
                     video.encoder = encoder;
                     if resized {
                         video.sender.resize(width, height);
@@ -809,6 +825,7 @@ impl Sink {
             Err(error) if codec != stream_connection::SEND_CODEC => {
                 tracing::warn!(
                     error = format!("{error:#}"),
+                    engine = video.encoder.engine(),
                     ?codec,
                     "the GPU's encoder failed"
                 );
@@ -914,6 +931,15 @@ impl Sink {
                 }
             }
             _ => self.lost = None,
+        }
+        if let Some(video) = self.video.as_mut() {
+            let cpu_fallback = video.gpu_used && !video.encoder.hardware();
+            if cpu_fallback != video.cpu_fallback {
+                video.cpu_fallback = cpu_fallback;
+                report(Report::GpuEncodingFallback {
+                    active: cpu_fallback,
+                });
+            }
         }
         if let Some(thumbnail) = self.thumbnail.take() {
             report(Report::Preview { thumbnail });
@@ -1811,8 +1837,8 @@ impl Worker {
         command
             .arg(ARGUMENT)
             .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(crate::logging::for_worker());
+            .stdout(Stdio::piped());
+        crate::logging::configure_worker(&mut command);
         if crate::picture::wakes_for_frames() {
             command.env(FRAME_LINES, "1");
         }
@@ -1821,6 +1847,10 @@ impl Worker {
             .context("could not start the stream worker")?;
         let mut stdin = child.stdin.take();
         let stdout = child.stdout.take();
+        if let Some(stderr) = child.stderr.take() {
+            crate::logging::forward_worker_stderr(stderr)
+                .context("could not read the stream worker's diagnostics")?;
+        }
         let line = serde_json::to_string(job)?;
         if let Some(stdin) = stdin.as_mut() {
             writeln!(stdin, "{line}").context("could not reach the stream worker")?;

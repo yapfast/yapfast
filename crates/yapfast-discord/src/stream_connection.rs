@@ -17,7 +17,7 @@ use std::{
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use tokio::{
-    sync::{mpsc, oneshot},
+    sync::{Notify, mpsc, oneshot},
     time::Instant,
 };
 
@@ -36,10 +36,19 @@ const KEYFRAME_REQUESTS: Duration = Duration::from_millis(500);
 const SENDER_REPORTS: Duration = Duration::from_secs(1);
 /// How often a viewer logs what it received while no picture comes through.
 const LOG_EVERY: Duration = Duration::from_secs(5);
+/// How long a withdrawn codec can leave the stream waiting for video.
+const CODEC_SWITCH_TIMEOUT: Duration = Duration::from_secs(5);
 /// The most packets resent for one NACK, which can name hundreds.
 const RESENDS: usize = 128;
 /// The most video SSRCs a watched stream puts frames together for.
 const MAX_SSRCS: usize = 4;
+/// Whole frames waiting for the decoder. A missing packet holds the frames
+/// after it for up to [`rtp::GIVE_UP`], and once it comes they all go to the
+/// decoder at once: 66 at 60 fps, 132 at 120. Only past that many is the
+/// decoder behind, and then the frames after wait for a keyframe. They're
+/// encoded frames, a few kilobytes each, and wait only while the decoder
+/// catches up.
+const DECODE_QUEUE: usize = 144;
 /// A frame's packets past the first `BURST` go out paced, at
 /// [`pacing_rate`]: a 1080p keyframe sent at once can overflow buffers on
 /// the way, and fills the uplink's queue.
@@ -55,6 +64,21 @@ const ECHOED: usize = 4;
 fn pacing_rate(target: u64, bytes: usize, fps: u32) -> u64 {
     let within = bytes as u64 * 8 * u64::from(fps.max(1)) / 2;
     (target * 5 / 2).max(within).max(1)
+}
+
+/// The most of the target that resends take from the encoder, in hundredths:
+/// libwebrtc's `FecControllerDefault` caps its protection overhead at half.
+const MOST_RESENT: u64 = 50;
+
+/// The bit/s the encoder gets of `target`: what the resends of the last half
+/// second didn't take of what went out, as libwebrtc's FEC controller gives
+/// its encoder the estimate less the share NACK resends took. Resends that
+/// go out on top of a full encoder fill a path the target was set to fit.
+fn encoder_rate(target: u64, resent: u64, sending: Option<u64>) -> u64 {
+    let share = sending
+        .filter(|&sending| sending > 0)
+        .map_or(0, |sending| (resent * 100 / sending).min(MOST_RESENT));
+    target * (100 - share) / 100
 }
 
 /// When each of a frame's packets is due, from `started`: the first
@@ -160,7 +184,7 @@ struct Shared {
     /// Sending: the codecs offered, most wanted first, and whether that
     /// changed since Discord was told. Receiving: the codecs decoded.
     offers: Mutex<Vec<Codec>>,
-    offers_changed: AtomicBool,
+    offers_changed: Notify,
     /// Sending: the codec Discord chose, in op 4 and then op 14, once it
     /// said.
     chosen: Mutex<Option<Codec>>,
@@ -173,6 +197,9 @@ struct Shared {
     video_packets: AtomicU64,
     /// Receiving: what came in so far, as of the last second.
     received: Mutex<ReceivedSoFar>,
+    /// Receiving, in tests: no transport-wide feedback, as before it was sent.
+    #[cfg(test)]
+    no_feedback: AtomicBool,
 }
 
 impl Shared {
@@ -183,13 +210,15 @@ impl Shared {
             size: Mutex::new(size),
             target: AtomicU64::new(congestion::start(max_bitrate(size.1).into())),
             offers: Mutex::new(vec![SEND_CODEC]),
-            offers_changed: AtomicBool::new(false),
+            offers_changed: Notify::new(),
             chosen: Mutex::new(None),
             video_bytes: AtomicU64::new(0),
             keyframe_requests: AtomicU64::new(0),
             resent: AtomicU64::new(0),
             video_packets: AtomicU64::new(0),
             received: Mutex::default(),
+            #[cfg(test)]
+            no_feedback: AtomicBool::new(false),
         })
     }
 }
@@ -304,16 +333,13 @@ impl StreamSender {
         lock(&self.shared.link).clone()
     }
 
-    /// The codec Discord wants the frames in, once it said. It changes when
-    /// a viewer joins who can't decode it, or leaves; frames in another
-    /// codec are dropped.
+    /// Discord's choice while it is still offered. After a withdrawal,
+    /// wait for the new choice before producing frames again.
     pub fn codec(&self) -> Option<Codec> {
         let chosen = (*lock(&self.shared.chosen))?;
-        let offers = lock(&self.shared.offers);
-        // Withdrawn, while Discord hasn't chosen again yet.
-        Some(chosen)
-            .filter(|chosen| offers.contains(chosen))
-            .or(offers.first().copied())
+        lock(&self.shared.offers)
+            .contains(&chosen)
+            .then_some(chosen)
     }
 
     /// What the stream sent so far, and what viewers asked of it.
@@ -327,13 +353,15 @@ impl StreamSender {
         }
     }
 
-    /// Stops offering `codec`, which the encoder can't produce any more:
-    /// Discord then picks another, which [`Self::codec`] gives.
+    /// Falls back past a failed GPU codec for the rest of this stream.
+    /// Offers are in preference order, with H264 last.
     pub fn withdraw(&self, codec: Codec) {
         let mut offers = lock(&self.shared.offers);
-        if offers.len() > 1 && offers.contains(&codec) {
-            offers.retain(|&offered| offered != codec);
-            self.shared.offers_changed.store(true, Ordering::Relaxed);
+        if let Some(index) = offers.iter().position(|&offered| offered == codec)
+            && index + 1 < offers.len()
+        {
+            offers.drain(..=index);
+            self.shared.offers_changed.notify_one();
         }
     }
 }
@@ -384,7 +412,7 @@ impl StreamReceiver {
         let shared = Shared::new((0, 0));
         *lock(&shared.offers) = decodes;
         // Frames waiting to be decoded; more means decoding can't keep up.
-        let (frames, receiver) = channel::sync_channel(4);
+        let (frames, receiver) = channel::sync_channel(DECODE_QUEUE);
         // Opus frames waiting to be played: 320 ms.
         let (sounds, heard) = channel::sync_channel(16);
         let (stop, stopped) = oneshot::channel();
@@ -419,6 +447,12 @@ impl StreamReceiver {
     /// It ends with the connection.
     pub fn take_sounds(&mut self) -> Option<channel::Receiver<ReceivedSound>> {
         self.sounds.take()
+    }
+
+    /// Stops the transport-wide feedback, to measure a viewer without it.
+    #[cfg(test)]
+    pub(crate) fn without_feedback(&self) {
+        self.shared.no_feedback.store(true, Ordering::Relaxed);
     }
 
     /// Asks the streamer for a keyframe, as after a frame that wouldn't decode.
@@ -461,15 +495,6 @@ pub(crate) fn video_attributes(
     })
 }
 
-/// Which way the video goes.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Role {
-    Send,
-    Receive,
-}
-
-/// Connects to a stream's server: identifying with its RTC server and a
-/// screen, and offering the codecs `role` needs.
 /// Select protocol's codecs for a sender: Opus, then each of `offers` by
 /// priority, and `withdrawn` ones it can't encode any more. A sender
 /// decodes nothing of its own stream.
@@ -503,13 +528,8 @@ fn codecs(video: impl Iterator<Item = (Codec, bool, bool)>) -> Value {
     Value::Array(codecs)
 }
 
-async fn open(
-    server: &StreamServer,
-    user: u64,
-    channel: u64,
-    role: Role,
-    shared: &Shared,
-) -> Result<Connection> {
+/// Connects to a stream's server with the screen identity and codec offer.
+async fn open(server: &StreamServer, user: u64, channel: u64, codecs: Value) -> Result<Connection> {
     // Discord made a stream's DAVE group id just before its RTC server id,
     // in the one stream seen so far; Dave moves to the id the voice server
     // uses if this guess is wrong.
@@ -526,11 +546,6 @@ async fn open(
         streams: json!([{"type": "screen", "rid": rtp::STREAM_RID, "quality": 100}]),
         user,
         group,
-    };
-    // Yapfast encodes in what it offers, and decodes what it was given.
-    let codecs = match role {
-        Role::Send => send_codecs(&lock(&shared.offers), &[]),
-        Role::Receive => receive_codecs(&lock(&shared.offers)),
     };
     let streamer: Vec<u64> = stream::parse(&server.stream_key)
         .and_then(|(_, _, streamer)| streamer.parse().ok())
@@ -560,7 +575,9 @@ async fn send(
     mut frames: mpsc::Receiver<Frame>,
     mut sounds: mpsc::Receiver<Sound>,
 ) -> Result<()> {
-    let mut connection = open(server, user, channel, Role::Send, shared).await?;
+    // Keep the exact offer sent in Select Protocol to validate Discord's reply.
+    let offered = lock(&shared.offers).clone();
+    let mut connection = open(server, user, channel, send_codecs(&offered, &[])).await?;
     let (ssrc, video, rtx) = (connection.ssrc, connection.video, connection.rtx);
     let mut size = *lock(&shared.size);
     let mut pacing = Controller::new(max_bitrate(size.1).into());
@@ -580,21 +597,22 @@ async fn send(
         json!({"speaking": SOUNDSHARE, "delay": 0, "ssrc": ssrc}),
     )
     .await?;
-    *lock(&shared.link) = Link::Connected;
-
     // Discord's choice, or the first offered while it hasn't said.
-    let offered = lock(&shared.offers).clone();
     let chosen = connection.codec.unwrap_or(offered[0]);
     if !offered.contains(&chosen) {
         bail!("Discord asked for {chosen:?} video, and Yapfast offered {offered:?}");
     }
     *lock(&shared.chosen) = Some(chosen);
+    *lock(&shared.link) = Link::Connected;
     tracing::info!(codec = ?chosen, ?offered, "Discord chose the stream's codec");
-    let mut withdrawn: Vec<Codec> = vec![];
+    let mut withdrawn = &offered[..0];
+    let mut codec_deadline = None;
     let mut packetizer = Packetizer::new(video, chosen);
     let mut history = rtp::History::default();
     // The packets viewers asked for again, waiting their turn on the wire.
     let mut again = rtp::Resends::default();
+    // Resends at most at the target's rate, as libwebrtc's limiter keeps them.
+    let mut resend_limit = rtp::ResendLimit::default();
     // When a keyframe was last made for a viewer, which is how often one may
     // be made; see `keyframe_due`.
     let mut answered: Option<std::time::Instant> = None;
@@ -624,12 +642,17 @@ async fn send(
                     let _ = connection.ws.close(None).await;
                     return Ok(());
                 };
+                let now = std::time::Instant::now();
+                shared.target.store(
+                    encoder_rate(pacing.target(), resend_limit.rate(now), pacing.sending(now)),
+                    Ordering::Relaxed,
+                );
                 let wanted = *lock(&shared.size);
                 if wanted != size {
                     size = wanted;
                     send_json(&mut connection.ws, 12, video_attributes(ssrc, video, rtx, size, fps)).await?;
                     if let Some(reason) = pacing.set_cap(max_bitrate(size.1).into(), std::time::Instant::now()) {
-                        retarget(shared, &pacing, reason, None);
+                        retarget(&pacing, reason, None);
                     }
                 }
                 let encrypting = connection.dave.encrypting();
@@ -641,14 +664,8 @@ async fn send(
                         "sending stream frames"
                     );
                 }
-                if shared.offers_changed.swap(false, Ordering::Relaxed) {
-                    let offers = lock(&shared.offers).clone();
-                    withdrawn = offered.iter().copied().filter(|codec| !offers.contains(codec)).collect();
-                    tracing::info!(?offers, ?withdrawn, "offering fewer codecs");
-                    send_json(&mut connection.ws, 14, json!({"codecs": send_codecs(&offers, &withdrawn)})).await?;
-                }
                 // Frames encoded before the encoder followed Discord's choice.
-                if Some(frame.codec) != *lock(&shared.chosen) {
+                if Some(frame.codec) != *lock(&shared.chosen) || withdrawn.contains(&frame.codec) {
                     continue;
                 }
                 packetizer.set_codec(frame.codec);
@@ -704,6 +721,29 @@ async fn send(
                 }
             }
             _ = heartbeat.tick() => connection.heartbeat().await?,
+            _ = tokio::time::sleep_until(codec_deadline.unwrap_or_else(Instant::now)), if codec_deadline.is_some() => {
+                bail!("Discord did not select a replacement video codec after the encoder failed");
+            }
+            _ = shared.offers_changed.notified() => {
+                // Withdrawal only removes a prefix of the original offer.
+                let remaining = lock(&shared.offers).len();
+                let (next, offers) = offered.split_at(offered.len() - remaining);
+                if next.len() != withdrawn.len() {
+                    withdrawn = next;
+                    let waiting = lock(&shared.chosen).is_some_and(|codec| withdrawn.contains(&codec));
+                    if waiting {
+                        pending.clear();
+                        codec_deadline = Some(Instant::now() + CODEC_SWITCH_TIMEOUT);
+                    }
+                    tracing::info!(?offers, ?withdrawn, "offering fewer codecs");
+                    let update = send_json(&mut connection.ws, 14, json!({"codecs": send_codecs(offers, withdrawn)}));
+                    if let Some(deadline) = codec_deadline {
+                        tokio::time::timeout_at(deadline, update).await.context("Timed out sending the replacement video codecs to Discord")??;
+                    } else {
+                        update.await?;
+                    }
+                }
+            }
             message = receive(&mut connection.ws, &mut connection.seq) => {
                 // Not heartbeat acks, nor the keys in the ready message and
                 // session description.
@@ -718,10 +758,15 @@ async fn send(
                     if op == 14
                         && let Some(codec) = data["video_codec"].as_str().and_then(Codec::from_name)
                     {
-                        if offered.contains(&codec) && !withdrawn.contains(&codec) {
+                        if lock(&shared.offers).contains(&codec) {
+                            codec_deadline = None;
                             tracing::info!(?codec, "Discord switched the stream's codec");
-                            *lock(&shared.chosen) = Some(codec);
+                            let mut chosen = lock(&shared.chosen);
+                            if *chosen != Some(codec) {
+                                pending.clear();
+                            }
                             shared.keyframe.store(true, Ordering::Relaxed);
+                            *chosen = Some(codec);
                         } else {
                             tracing::warn!(?codec, "Discord asked for a codec Yapfast didn't offer");
                         }
@@ -790,7 +835,7 @@ async fn send(
                 if let Some(estimate) = rtp::bandwidth_estimate(rtcp, video)
                     && let Some(reason) = pacing.set_estimate(estimate, std::time::Instant::now())
                 {
-                    retarget(shared, &pacing, reason, None);
+                    retarget(&pacing, reason, None);
                 }
                 if let Some(reception) = rtp::reception(rtcp, video) {
                     let now = std::time::Instant::now();
@@ -802,7 +847,7 @@ async fn send(
                         sent.round_trip_ms = Some(trip.as_millis() as u32);
                     }
                     if let Some(reason) = pacing.report(now, trip, &reception) {
-                        retarget(shared, &pacing, reason, Some((trip, reception.fraction_lost)));
+                        retarget(&pacing, reason, Some((trip, reception.fraction_lost)));
                     }
                 }
                 // Answered when their turn comes, a batch a turn: a NACK names
@@ -828,10 +873,17 @@ async fn send(
                     let Some(lost) = again.next(now) else {
                         break;
                     };
-                    let Some(mut packet) = history
-                        .get(lost, now)
-                        .and_then(|original| packetizer.retransmit(original, rtx))
-                    else {
+                    let Some(original) = history.get(lost, now) else {
+                        sent.too_late += 1;
+                        continue;
+                    };
+                    // Its RTX copy is two bytes longer.
+                    if !resend_limit.allows(original.len() + 2, pacing.target(), now) {
+                        again.unsent(lost);
+                        sent.limited += 1;
+                        continue;
+                    }
+                    let Some(mut packet) = packetizer.retransmit(original, rtx) else {
                         sent.too_late += 1;
                         continue;
                     };
@@ -860,16 +912,14 @@ async fn send(
     }
 }
 
-/// Hands the encoder the controller's new target, and logs why it changed,
-/// with what the receiver report that changed it said: the round trip it
-/// measured, and the packets lost out of 256.
+/// Logs why the controller's target changed, with what the receiver report
+/// that changed it said: the round trip it measured, and the packets lost out
+/// of 256. The encoder gets it, less what resends take, with the next frame.
 fn retarget(
-    shared: &Shared,
     pacing: &Controller,
     reason: congestion::Reason,
     report: Option<(Option<Duration>, u8)>,
 ) {
-    shared.target.store(pacing.target(), Ordering::Relaxed);
     tracing::debug!(
         kbps = pacing.target() / 1000,
         %reason,
@@ -902,6 +952,8 @@ struct Sent {
     /// gone from the history or too old to be worth sending.
     resent: u32,
     too_late: u32,
+    /// Resends not made because they'd have passed the target's rate.
+    limited: u32,
     /// RTCP that wouldn't decrypt.
     unopened: u32,
     /// RTP, which a streamer isn't sent.
@@ -939,16 +991,27 @@ struct Streamer {
 impl Streamer {
     fn learn(&mut self, op: u64, data: &Value) {
         match op {
-            // Video: the streamer's SSRCs.
+            // Video: the server puts the RTX SSRC in the matching stream.
             12 => {
                 let ssrc = |value: &Value| {
                     value
                         .as_u64()
+                        .and_then(|ssrc| u32::try_from(ssrc).ok())
                         .filter(|&ssrc| ssrc != 0)
-                        .map(|ssrc| ssrc as u32)
                 };
-                self.video = ssrc(&data["video_ssrc"]).or(self.video);
-                self.rtx = ssrc(&data["rtx_ssrc"]).or(self.rtx);
+                let Some(video) = ssrc(&data["video_ssrc"]) else {
+                    return;
+                };
+                let stream = data["streams"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|stream| ssrc(&stream["ssrc"]) == Some(video));
+                self.rtx = stream
+                    .and_then(|stream| ssrc(&stream["rtx_ssrc"]))
+                    .or_else(|| ssrc(&data["rtx_ssrc"]))
+                    .or_else(|| self.rtx.filter(|_| self.video == Some(video)));
+                self.video = Some(video);
             }
             // Session update: the codec may change.
             14 => {
@@ -1008,6 +1071,12 @@ struct Received {
     behind: u64,
     /// The picture's bytes, as RTP payloads.
     video_bytes: u64,
+    /// Packets that carried a transport-wide sequence number (extension 5),
+    /// and the feedback packets sent about them.
+    numbered: u64,
+    feedback: u64,
+    /// The header extension ids packets carried, as bits.
+    extensions: u16,
     payload_types: std::collections::BTreeSet<u8>,
     ssrcs: std::collections::BTreeSet<u32>,
 }
@@ -1024,6 +1093,17 @@ impl Received {
             behind: self.behind,
         }
     }
+}
+
+/// Whether a viewer sends transport-wide feedback: always, outside the tests
+/// that measure one that doesn't.
+fn transport_feedback(shared: &Shared) -> bool {
+    #[cfg(test)]
+    if shared.no_feedback.load(Ordering::Relaxed) {
+        return false;
+    }
+    let _ = shared;
+    true
 }
 
 /// One SSRC's video on its way to frames.
@@ -1068,7 +1148,8 @@ async fn receive_stream(
     ),
     mut stopped: oneshot::Receiver<()>,
 ) -> Result<()> {
-    let mut connection = open(server, user, channel, Role::Receive, shared).await?;
+    let codecs = receive_codecs(&lock(&shared.offers));
+    let mut connection = open(server, user, channel, codecs).await?;
     let mut streamer = Streamer {
         codec: connection.codec,
         ..Streamer::default()
@@ -1090,6 +1171,12 @@ async fn receive_stream(
     // nothing arrives.
     let mut repairs = tokio::time::interval(Duration::from_millis(20));
     let mut reports = tokio::time::interval(Duration::from_secs(1));
+    // Transport-wide feedback: when each numbered packet arrived, sent every
+    // 100 ms as libwebrtc's receivers send it, about the SSRC of the last
+    // numbered packet, as theirs name it.
+    let mut arrivals = rtp::Arrivals::default();
+    let mut numbered_ssrc = None;
+    let mut feedbacks = tokio::time::interval(rtp::FEEDBACK_EVERY);
     // The streamer's last sender report, as its NTP time's middle and when
     // it came, which receiver reports echo for the round trip.
     let mut last_report: Option<(u32, std::time::Instant)> = None;
@@ -1118,6 +1205,17 @@ async fn receive_stream(
             }
             _ = keyframes.tick() => {}
             _ = repairs.tick() => {}
+            _ = feedbacks.tick() => {
+                let Some(media) = numbered_ssrc else { continue };
+                if !transport_feedback(shared) {
+                    continue;
+                }
+                for mut feedback in arrivals.feedback(connection.ssrc, media) {
+                    connection.transport.seal(&mut feedback, rtp::RTCP_CLEAR)?;
+                    connection.udp.send(&feedback).await?;
+                    received.feedback += 1;
+                }
+            }
             _ = reports.tick() => {
                 *lock(&shared.received) = received.so_far();
                 let Some(media) = streamer.video else { continue };
@@ -1154,6 +1252,7 @@ async fn receive_stream(
             }
             length = connection.udp.recv(&mut datagram) => {
                 let packet = &mut datagram[..length?];
+                let arrived = std::time::Instant::now();
                 received.packets += 1;
                 if rtp::is_rtcp(packet) {
                     received.rtcp += 1;
@@ -1173,6 +1272,13 @@ async fn receive_stream(
                     received.unopened += 1;
                     continue;
                 };
+                // Every numbered packet counts for the path, whatever it carries.
+                received.extensions |= rtp::extension_ids(plain);
+                if let Some(sequence) = rtp::transport_sequence(plain) {
+                    arrivals.arrived(sequence, arrived);
+                    received.numbered += 1;
+                    numbered_ssrc = plain.get(8..12).map(|ssrc| u32::from_be_bytes([ssrc[0], ssrc[1], ssrc[2], ssrc[3]]));
+                }
                 let Some(packet) = rtp::parse(plain) else {
                     received.unparsed += 1;
                     continue;
@@ -1287,8 +1393,33 @@ async fn receive_stream(
 }
 
 #[cfg(test)]
+#[path = "stream_loss_tests.rs"]
+mod loss_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn h265_failure_falls_back_to_h264_even_when_av1_was_offered() {
+        let shared = Shared::new((320, 180));
+        let (frames, _) = mpsc::channel(1);
+        let (sounds, _) = mpsc::channel(1);
+        let sender = StreamSender {
+            frames,
+            sounds,
+            shared,
+        };
+        *lock(&sender.shared.offers) = vec![Codec::Av1, Codec::H265, Codec::H264];
+        *lock(&sender.shared.chosen) = Some(Codec::H265);
+
+        sender.withdraw(Codec::H265);
+
+        assert_eq!(lock(&sender.shared.offers).as_slice(), &[Codec::H264]);
+        assert_eq!(sender.codec(), None);
+        *lock(&sender.shared.chosen) = Some(Codec::H264);
+        assert_eq!(sender.codec(), Some(Codec::H264));
+    }
 
     #[cfg(windows)]
     #[test]
@@ -1337,6 +1468,21 @@ mod tests {
             }
         }
         assert_eq!(Video::new(Codec::H264).orientation, Orientation::default());
+    }
+
+    #[test]
+    fn the_encoder_gets_what_resends_leave() {
+        assert_eq!(encoder_rate(4_000_000, 0, Some(4_000_000)), 4_000_000);
+        assert_eq!(
+            encoder_rate(4_000_000, 1_000_000, Some(4_000_000)),
+            3_000_000
+        );
+        assert_eq!(
+            encoder_rate(4_000_000, 3_000_000, Some(4_000_000)),
+            2_000_000,
+            "half at most"
+        );
+        assert_eq!(encoder_rate(4_000_000, 1_000_000, None), 4_000_000);
     }
 
     #[test]
@@ -1397,6 +1543,40 @@ mod tests {
             "retransmissions aren't frames"
         );
         assert_eq!(streamer.codec(&packet(30, 96)), None);
+    }
+
+    #[test]
+    fn routes_hevc_retransmissions_from_the_matching_stream() {
+        let mut streamer = Streamer::default();
+        streamer.learn(
+            12,
+            &json!({
+                "video_ssrc": 626714,
+                "streams": [
+                    {"ssrc": 626712, "rtx_ssrc": 626716},
+                    {"ssrc": 626714, "rtx_ssrc": 626715}
+                ]
+            }),
+        );
+        let packet = rtp::Packet {
+            payload_type: rtp::H265_RTX,
+            marker: true,
+            sequence: 90,
+            timestamp: 3000,
+            ssrc: 626715,
+            payload: &[0, 42, 0x26, 1, 9],
+            orientation: None,
+        };
+        assert_eq!(streamer.rtx, Some(packet.ssrc));
+        let repaired = rtp::Held::unwrap_rtx(&packet, streamer.video.unwrap()).unwrap();
+        assert_eq!(repaired.ssrc, 626714);
+        assert_eq!(repaired.sequence, 42);
+        assert_eq!(streamer.codec(&repaired.packet()), Some(Codec::H265));
+
+        streamer.learn(12, &json!({"video_ssrc": 626714}));
+        assert_eq!(streamer.rtx, Some(626715));
+        streamer.learn(12, &json!({"video_ssrc": 626720}));
+        assert_eq!(streamer.rtx, None);
     }
 
     #[test]

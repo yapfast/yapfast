@@ -208,18 +208,21 @@ it. The status and the signal icon open the connection details instead.
 
 ## Who's in the call
 
-The dock lists who else is in the call under its status, so they can be seen
-from anywhere in the app: up to eight rows, each with the person's picture
+With Settings › Appearance's "Show who's in the call under Voice
+Connected" turned on (off by default, kept in `layout.json` as
+`dock_people`), the dock lists who else is in the call under its status, so
+they can be seen from anywhere in the app: up to eight rows, each with the person's picture
 (ringed while they speak), their name (bold while they speak) and their mic
 and headphone marks (red when the server set them), faint while their
 connection is gone, then "and N more". A click opens their profile and a
 right click their voice menu, as from their tile. This account isn't listed,
 and alone in the call there is no list.
 
-The list is Yapfast's own, always shown. Discord's voice panel has only an
-opt-in row of faces (from its client's code): "Show Voice Users" in the menu
-on the panel's channel line turns it on, saved in the synced setting
-`debug.rtcPanelShowVoiceStates`, off by default. That row is one line of
+The named list is Yapfast's own; that it's opt-in and off by default follows
+Discord, whose voice panel has only an opt-in row of faces (from its client's
+code): "Show Voice Users" in the menu on the panel's channel line turns it
+on, saved in the synced setting `debug.rtcPanelShowVoiceStates`, off by
+default. Yapfast's switch is its own and isn't synced. That row is one line of
 24 px avatars without names, each with a speaking ring, one status icon and
 a tooltip with the name and status; it fits as many as the width allows,
 with a "Show All Users" button for the rest, and leaves out the current user
@@ -229,13 +232,12 @@ as Yapfast does.
 
 As in Discord's voice panel, the dock's status has a signal icon graded by
 the call's connection, and hovering it or the status shows the last ping
-("42 ms"). The same icon sits in the call's conversation header. A click on
-either opens the details, as Discord's popout from its panel has them: a
+("42 ms"). A click on the signal or status opens the details with a
 Connection tab with a graph of the ping over the last five minutes, the
-average and last ping, and the outbound packet loss rate; and while the call
-is end-to-end encrypted with someone else in it, a Privacy tab with the voice
-privacy code in six groups of five digits, to compare with the others, and
-a button that copies it. Discord's client shows its graph only in developer
+connected voice server’s name, average and last ping, and outbound packet
+loss. While the call is end-to-end encrypted with someone else in it, a
+Privacy tab shows the voice privacy code in six groups of five digits,
+with a button that copies it. Discord's client shows its graph only in developer
 mode; Yapfast shows it to everyone. A notice at the bottom says "End-to-end
 encrypted" while DAVE encrypts the call's frames, and "Secure connection"
 otherwise, as Discord's does; the dock's detail line says the same.
@@ -324,11 +326,9 @@ A connection that stays up for a minute resets the retry limit.
 
 ### Playing what others say
 
-In an active Discord DM or group DM call, the call's details (the signal)
-show its Region on the Connection tab: Automatic until someone changes the
-call's region, then that region, with a menu that lets participants choose
-another region for the entire call. Copy diagnostics includes it. Discord's
-client keeps this in the call's More menu, which Yapfast doesn't have.
+In an active Discord DM or group DM call, the More menu shows Region as
+Automatic until someone chooses a region. Participants can use it to change
+the region for the entire call. Copy diagnostics includes the chosen region.
 
 On Windows and Linux, Voice & Video settings can request network priority for
 outgoing Discord call packets. Voice and camera share this socket. Go Live
@@ -414,8 +414,9 @@ ending gives both back. Linux has neither.
 Before it selects the protocol, a connection, a call's or a stream's, learns
 its public address and port with UDP address discovery: a 74-byte ask, which
 the voice server answers with them. A lost packet would otherwise end the
-connection, so it asks again each second while no answer comes, up to five
-times, and takes the first answer it can read, passing over any other packet.
+connection. It first retries after 250 ms, then spaces the remaining
+requests across the five-second window. It makes up to five requests and
+takes the first valid answer.
 After five asks without one, five seconds, the connection fails with "the
 voice server didn't answer address discovery". At the default log level, an
 answer to a later ask logs at info ("address discovery answered on attempt 3
@@ -461,6 +462,7 @@ larger call, the largest step at which they fit (90 for two cameras, 80
 for three). Any other camera, 0. Frames come together as Go Live's
 do (reordering, NACK, a PLI after a loss) and are decrypted with the
 sender's DAVE key. Whole frames go to one thread, `yapfast-discord-video`,
+up to 48 waiting, as a repaired gap hands on a second's frames at once,
 which keeps an FFmpeg H264 or libvpx VP8 decoder on one thread for each
 camera in sight, and writes each picture straight into the tile's feed at the
 tile's size. A tile that leaves the screen loses its decoder within a second,
@@ -604,9 +606,9 @@ so does Yapfast, in its layout.
 ### Soundboard volume and entrance sounds
 
 Discord's soundboard volume is a slider from 0% to 100%. It is in Settings
-under Voice & video and in the menu that opens when you right-click Open
+under Sounds and in the menu that opens when you right-click Open
 Soundboard, as in Discord's client (its output device menu has no such
-slider). Voice & video also has the account's entrance sounds. Discord
+slider). Sounds also has the account's entrance sounds. Discord
 keeps both settings for every client in `PreloadedUserSettings`. The volume is
 `voice_and_video.soundboard_settings.volume` (fields 5, 9, 1), a float
 Discord stores on its slider's curve, (slider / 100)^2.8 × 100, the same
@@ -853,8 +855,9 @@ settings finds them in one place.
 
 ## Push to talk
 
-Settings → Voice & video → Input mode chooses voice activity or push to talk,
-as Discord's Input Mode does (`input_mode` in `layout.json`). In push to talk
+Settings → Voice & video → Push to talk switches between voice activity and
+push to talk, as Discord's Push-to-talk switch does (`input_mode` in
+`layout.json`). In push to talk
 the microphone sends only while a push-to-talk keybind is held, and for a
 release delay after it comes up: 20 ms unless changed, from 0 to 2 s, Discord's
 default and its slider's range (`push_to_talk_release_delay`). As in Discord's
@@ -871,7 +874,14 @@ Discord has no default key, and neither does Yapfast. The Voice page records
 one push-to-talk keybind (`push_to_talk_key`), and the Keybinds page may add
 more; until there's one, settings say the microphone sends nothing. How
 keybinds are recorded, kept and heard in other apps is in
-[Keybinds](../keybinds.md).
+[Keybinds](../keybinds.md). Pressing and releasing a push-to-talk key while
+unmuted in a call plays short activation and deactivation sounds
+(`Sound::PttActivate` and `Sound::PttDeactivate`), which Settings → Sounds
+can adjust, mute or replace like the other call sounds. As Discord's
+`ptt_start` and `ptt_stop`, they follow the key, not the microphone: the
+release sound plays as the key comes up, before the release delay ends. The
+window plays them (`call::push_to_talk`), listening to the core's changes
+only during a push-to-talk call.
 
 `crates/yapfast-core/src/push_to_talk.rs` keeps the mode, whether push to talk
 or push to mute is held, and the delay in atomics. The microphone reads them

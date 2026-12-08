@@ -1,4 +1,4 @@
-//! Appearance's choices for the running app and its tray icon.
+//! Window's choices for the running app's icon and its tray icon.
 
 use std::{path::Path, sync::Arc};
 
@@ -9,7 +9,7 @@ use iced::{
 };
 use yapfast_core::theme::BUILT_IN;
 
-use super::{Event as SettingsEvent, Page, Settings};
+use super::{Card, Event as SettingsEvent, Key, Page, Settings};
 use crate::{
     app::Message,
     controls::{Kind, action, lights, tip},
@@ -196,47 +196,51 @@ impl Settings {
 }
 
 impl<'a> Page<'a> {
-    pub(super) fn desktop_icons(self) -> Element<'a, Message> {
-        let Some(icons) = self.s.icons.as_ref() else {
-            return widget::Space::new().into();
-        };
+    /// The application's icon, whether the tray shows it too, and the
+    /// tray's own while it doesn't.
+    pub(super) fn desktop_icons_card(self) -> Option<Element<'a, Message>> {
+        let icons = self.s.icons.as_ref()?;
+        let look = self.cx.look;
         let prefs = &self.cx.layout.prefs;
-        let theme = self.cx.look.theme;
         let follows = prefs.tray_uses_application_icon();
         let enabled = icons.picker.is_none();
-        let mut parts = vec![
-            form::rule(theme),
-            self.icon_picker(
-                "APPLICATION ICON",
-                IconTarget::Application,
-                &prefs.application_icon,
-                &icons.application,
-                icons,
-            ),
-            form::switch(
-                "Use the application icon in the tray",
-                follows,
-                enabled.then(|| message(Event::FollowApplication(!follows))),
+        let mut card = self
+            .card(Card::AppIcon)
+            .push(
+                self.row(Key::AppIcon)
+                    .below(self.icon_picker(
+                        IconTarget::Application,
+                        &prefs.application_icon,
+                        &icons.application,
+                        icons,
+                    ))
+                    .view(look),
             )
-            .description("Show the application icon in the notification area. Turn this off to choose a separate tray icon.")
-            .view(self.cx.look),
-        ];
+            .push(
+                self.switch(
+                    Key::TrayIcon,
+                    follows,
+                    enabled.then(|| message(Event::FollowApplication(!follows))),
+                )
+                .view(look),
+            );
         if let Some(grid) = &icons.tray {
-            parts.push(self.icon_picker(
-                "TRAY ICON",
-                IconTarget::Tray,
-                prefs.tray_icon.as_ref().unwrap_or(&IconChoice::Default),
-                grid,
-                icons,
-            ));
+            card = card.push(
+                form::setting("Tray icon")
+                    .below(self.icon_picker(
+                        IconTarget::Tray,
+                        prefs.tray_icon.as_ref().unwrap_or(&IconChoice::Default),
+                        grid,
+                        icons,
+                    ))
+                    .view(look),
+            );
         }
-        parts.push(form::rule(theme));
-        column(parts).spacing(16).width(Length::Fill).into()
+        card.view(look)
     }
 
     fn icon_picker(
         self,
-        label: &'static str,
         target: IconTarget,
         choice: &'a IconChoice,
         grid: &'a Grid,
@@ -255,25 +259,28 @@ impl<'a> Page<'a> {
             let fit = ((size.width + TILE_GAP) / (MIN_TILE_WIDTH + TILE_GAP)).floor() as usize;
             let columns = fit.clamp(1, MAX_COLUMNS);
             let width = (size.width - (columns - 1) as f32 * TILE_GAP) / columns as f32;
-            column(grid.presets.chunks(columns).map(|tiles| {
-                row(tiles
-                    .iter()
-                    .map(|tile| self.icon_tile(target, tile, tile.icon == *chosen, enabled, width)))
+            let count = grid.presets.len() + 1;
+            column((0..count).step_by(columns).map(|first| {
+                row((first..(first + columns).min(count)).map(|index| {
+                    let Some(tile) = grid.presets.get(index) else {
+                        return self.custom_icon(
+                            target,
+                            grid.custom.as_ref(),
+                            *chosen == IconChoice::Custom,
+                            enabled,
+                            width,
+                        );
+                    };
+                    self.icon_tile(target, tile, tile.icon == *chosen, enabled, width)
+                }))
                 .spacing(TILE_GAP)
                 .into()
             }))
-            .push(self.custom_icon(
-                target,
-                grid.custom.as_ref(),
-                *chosen == IconChoice::Custom,
-                enabled,
-                width,
-            ))
             .spacing(TILE_GAP)
             .into()
         })
         .height(Length::Shrink);
-        let mut parts = vec![form::heading(look.theme, label), tiles.into()];
+        let mut parts: Vec<Element<'a, Message>> = vec![tiles.into()];
         if let Some((_, error)) = icons.error.as_ref().filter(|(which, _)| *which == target) {
             parts.push(form::error(look.theme, error.as_str()).into());
         }

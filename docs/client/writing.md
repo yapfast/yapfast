@@ -8,9 +8,9 @@ with "@ On" or "@ Off" (whether the reply mentions its author) and its
 cancel; in a channel this account may not write in, Discord's one bar
 saying so; on the strip over it, why it can't send (timed out until a
 time in the clock Settings chose, Discord disconnected) when it can't,
-and in a build with Matrix whether the room is end-to-end encrypted (with
-a lock if it is; an unencrypted Matrix room is read only), which someone
-typing takes the place of. The field writes the core's
+and in a build with Matrix why a Matrix room can't be written in (this
+device not verified, or the room unencrypted and so read only). The
+field writes the core's
 draft for the open room, which
 also tells the room this account is typing; its outline lightens while
 it has the keys. Enter sends, Shift+Enter breaks the line, Up in an
@@ -21,6 +21,11 @@ Shift held extends the selection, text selected with the pointer becomes
 the desktop's primary selection, and a middle click pastes it at the
 pointer, taking no autoscroll; the field that took the keys last, by any
 button, holds them alone.
+
+The eye button (Preview formatting) by a composer shows its draft above
+it, laid out as the timeline will show the message, by Discord's rules
+(`composer::draft_preview`); it follows the typing and closes when the
+draft empties. Enter sends the text as typed.
 
 Typing with no field focused takes the text reported by the keyboard layout
 into the composer. A dead key waits for the next key to produce text.
@@ -37,8 +42,8 @@ folder removed as Yapfast closes; text otherwise; files are looked for
 even with ten waiting, so the core says why they can't go, and not where
 files never go, the preview or a channel not to write in, which take the
 text), or dropped on the
-window (winit's drops on X11 and Windows, the root crate's `drop.rs` on
-Wayland, whose data device winit doesn't take). Files over the thread
+window (winit's drops on X11 and Windows, Iced's clipboard device on
+Wayland, where winit takes none). Files over the thread
 beside below its head go to the thread instead, and over the New Thread
 form to its first message (`uploads.rs`'s `over_aside` and
 `drop_place`): on Wayland the desktop says where the drag is; on X11 and
@@ -99,9 +104,11 @@ the emoji alone at the reaction popup's size (408 by 432). The emoji tab
 lists the Discord account's Favorites, its Frequently Used (for a
 reaction, the emoji it reacts with most), each server's custom emoji
 (those this account may not use here greyed with a lock), then Unicode's
-categories; the rail jumps between them, a search lists the matches, the
-foot names the emoji pointed at (or the rail's section, by its mark and
-name), and each emoji's star keeps it among the
+categories (Symbols ending as Discord's does with the 26 lone letters,
+`:regional_indicator_z:` to `:regional_indicator_a:`); the rail jumps
+between them, a search lists the matches, the foot names the emoji
+pointed at (or the rail's section, by its mark and name), and each
+emoji's star keeps it among the
 favourites as Discord's settings do. A click puts the emoji in and closes
 the picker; Shift and a click puts it in and keeps the picker open, as in
 Discord's client, for the composer, the edit and a reaction (a status or a
@@ -140,8 +147,10 @@ the tab lets go of them all the same way (the window going, with
 `Action::UnloadEmojiPictures`, as no settle follows), and opening it starts
 `Action::CacheEmojiPictures`.
 
-Over the composer is a 24 px strip of the chat's own ground (`typing.rs`),
-laid out as Discord's in a text channel: the list ends above it, so
+Over the composer is a 16 px strip of the chat's own ground (`typing.rs`),
+laid out as Discord's in a text channel, whose 24 px strip fills the 24 px
+between the last message and the box; here the list's 8 px tail is part
+of those 24 px. The list ends above the strip, so
 nothing in it ever lies over a message, and it is there whether anyone
 types or not, so nothing moves as its line comes and goes. On its left is
 who else is typing, or why this account can't send when it can't. The
@@ -172,9 +181,10 @@ sent: the draft stays, and the note turns red for a second
 (`AppState::slowmode_held`). While the wait counts down the window ticks
 each second.
 
-Under a message of one's own that didn't go:
-"Sending..." with Cancel while its files upload, "Not sent yet" while
-the connection is down, "Not sent" with Retry; under an answer only this
+Under a message of one's own that didn't go: "Uploading... N%" with a
+bar while its files upload to Discord and "Processing..." once they are
+up ("Sending..." with Cancel on Matrix), "Not sent yet" while the
+connection is down, "Not sent" with Retry; under an answer only this
 account sees, "Only you can see this · Dismiss message".
 
 Rows are built only near the view at heights worked out ahead; once built,

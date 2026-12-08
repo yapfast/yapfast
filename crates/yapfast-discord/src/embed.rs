@@ -83,6 +83,7 @@ fn picture(value: &Value, shown: Shown, thumbnail: bool) -> Option<Attachment> {
         link_url: None,
         animated: crate::message::animated(value),
         shown,
+        from_embed: true,
         spoiler: false,
         description: None,
     })

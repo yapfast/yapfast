@@ -91,7 +91,7 @@ fn packetizes_frames_with_vp8_descriptors() {
 
 #[test]
 fn seals_and_opens_both_modes() {
-    for mode in Transport::MODES {
+    for mode in TransportMode::PREFERRED {
         let mut transport = Transport::new(mode, &[7; 32]).unwrap();
         let mut packet = Packetizer::new(1, Codec::Vp8)
             .packets(b"frame", 0, false)
@@ -114,7 +114,7 @@ fn seals_and_opens_both_modes() {
             "tampering fails"
         );
     }
-    assert!(Transport::new("xsalsa20_poly1305", &[0; 32]).is_err());
+    assert!(TransportMode::from_wire("xsalsa20_poly1305").is_err());
 }
 
 fn packet(sequence: u16, timestamp: u32, marker: bool, payload: &[u8]) -> Vec<u8> {
@@ -252,21 +252,26 @@ fn puts_packets_back_in_order_and_asks_for_lost_ones() {
     assert_eq!(sequences(reorder.ready(at(20)).0), [0, 1]);
     assert_eq!(reorder.insert(held(0), at(30)), Arrival::Late);
 
-    // 2 and 3 never come: asked for three times, then given up on.
+    // 2 and 3 never come: asked for ten times, 100 ms apart as libwebrtc
+    // asks, held a round trip past the last ask, then given up on.
     reorder.insert(held(4), at(100));
-    assert_eq!(reorder.to_ask(at(100)), [2, 3]);
-    assert_eq!(reorder.to_ask(at(180)), [2, 3]);
-    assert_eq!(reorder.to_ask(at(260)), [2, 3]);
-    assert!(reorder.to_ask(at(340)).is_empty());
-    assert_eq!(reorder.ready(at(399)), (vec![], 0));
-    let (ready, skipped) = reorder.ready(at(400));
+    for ask in 0..10 {
+        assert_eq!(reorder.to_ask(at(100 + ask * 100)), [2, 3], "ask {ask}");
+        assert!(
+            reorder.to_ask(at(150 + ask * 100)).is_empty(),
+            "not again so soon"
+        );
+    }
+    assert!(reorder.to_ask(at(1100)).is_empty(), "asked ten times");
+    assert_eq!(reorder.ready(at(1199)), (vec![], 0));
+    let (ready, skipped) = reorder.ready(at(1200));
     assert_eq!((sequences(ready), skipped), (vec![4], 2));
     // 3 was given up on, and comes anyway: it arrived, so the report says
     // the path lost one rather than two.
-    assert_eq!(reorder.insert(held(3), at(410)), Arrival::Recovered);
+    assert_eq!(reorder.insert(held(3), at(1210)), Arrival::Recovered);
     assert_eq!(reorder.counts(), Some((65536 + 4, 1)), "one wrap, one lost");
     // And once it has come, another copy of it isn't a second packet.
-    assert_eq!(reorder.insert(held(3), at(420)), Arrival::Late);
+    assert_eq!(reorder.insert(held(3), at(1220)), Arrival::Late);
     assert_eq!(reorder.counts(), Some((65536 + 4, 1)));
 }
 
@@ -276,7 +281,7 @@ fn counts_a_packet_that_came_late_as_arrived() {
     // delivery point went on without 12, so a count read from it called 12
     // lost, and a streamer reads that as its own uplink losing it.
     let now = std::time::Instant::now();
-    let later = now + std::time::Duration::from_millis(400);
+    let later = now + GIVE_UP;
     let held = |sequence: u16| Held {
         payload_type: VP8,
         marker: false,
@@ -304,13 +309,13 @@ fn counts_a_packet_that_came_late_as_arrived() {
 #[test]
 fn remembers_the_arrivals_near_the_highest() {
     let mut arrived = Arrived::default();
-    assert!(arrived.note(1000));
-    assert!(!arrived.note(1000), "a duplicate");
-    assert!(arrived.note(999), "out of order, and new");
+    assert!(arrived.note(3000));
+    assert!(!arrived.note(3000), "a duplicate");
+    assert!(arrived.note(2999), "out of order, and new");
     assert_eq!(arrived.count, 2);
     // Older than what's remembered: it can't be told from a packet counted
     // when it first came, so it isn't counted again.
-    assert!(!arrived.note(1000 - ARRIVED));
+    assert!(!arrived.note(3000 - ARRIVED));
     assert_eq!(arrived.count, 2);
     // A window that moves keeps what it holds, across a word's worth of it.
     let mut arrived = Arrived::default();
@@ -1322,4 +1327,177 @@ fn an_audio_packet_takes_the_room_the_last_one_left() {
     assert_eq!(packet, opus_packet(1, 1, 960, false, b"the next frame"));
     // The room past the frame is for sealing it where it lies.
     assert!(packet.capacity() >= packet.len() + TAG + 4);
+}
+
+/// What libwebrtc's `rtcp::TransportFeedback` built (livekit's prebuilt
+/// libwebrtc, 51ef663) from 20 about 11, its seventh: base 65530 at 1000 ms,
+/// then 65531 at 1001.25 ms, 65532 and 65533 lost, 65534 at 1003, 65535 at
+/// 1100, 0 and 1 at 1099 (a negative delta), 2 lost, 3 at 1200.
+#[test]
+fn reads_libwebrtcs_transport_feedback() {
+    let hex = "afcd0008000000140000000bfffa000a00000f07d41ad200a005070184fffc0001940002";
+    let bytes: Vec<u8> = (0..hex.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
+        .collect();
+    let ms = |ms: f64| Some((ms * 1000.0) as i64);
+    assert_eq!(
+        transport_feedback(&bytes),
+        [Feedback {
+            sender: 20,
+            media: 11,
+            count: 7,
+            packets: vec![
+                (65530, ms(1000.0)),
+                (65531, ms(1001.25)),
+                (65532, None),
+                (65533, None),
+                (65534, ms(1003.0)),
+                (65535, ms(1100.0)),
+                (0, ms(1099.0)),
+                (1, ms(1099.0)),
+                (2, None),
+                (3, ms(1200.0)),
+            ],
+        }]
+    );
+}
+
+/// Arrival times as a feedback says them, from the first's.
+fn arrivals_from_first(feedback: &Feedback) -> Vec<(u16, Option<i64>)> {
+    let first = feedback.packets.iter().find_map(|&(_, at)| at).unwrap();
+    feedback
+        .packets
+        .iter()
+        .map(|&(sequence, at)| (sequence, at.map(|at| at - first)))
+        .collect()
+}
+
+#[test]
+fn feeds_back_each_numbered_packet_and_a_late_one_again() {
+    let mut arrivals = Arrivals::default();
+    let start = Instant::now();
+    let at = |micros: u64| start + Duration::from_micros(micros);
+    // Across the wrap, 1 missing, then one 297 ms on: a delta past a byte.
+    for (sequence, micros) in [
+        (65534, 0),
+        (65535, 1_000),
+        (0, 2_000),
+        (2, 3_000),
+        (3, 300_000),
+    ] {
+        arrivals.arrived(sequence, at(micros));
+    }
+    let sent = arrivals.feedback(20, 11);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].len() % 4, 0, "whole words");
+    assert_eq!(
+        usize::from(u16::from_be_bytes([sent[0][2], sent[0][3]]) + 1) * 4,
+        sent[0].len()
+    );
+    let read = transport_feedback(&sent[0]);
+    assert_eq!((read[0].sender, read[0].media, read[0].count), (20, 11, 0));
+    assert_eq!(
+        arrivals_from_first(&read[0]),
+        [
+            (65534, Some(0)),
+            (65535, Some(1_000)),
+            (0, Some(2_000)),
+            (1, None),
+            (2, Some(3_000)),
+            (3, Some(300_000)),
+        ]
+    );
+    assert!(arrivals.feedback(20, 11).is_empty(), "nothing new");
+
+    // 1 comes after the feedback that called it lost: the next says it came,
+    // and the ones after it again.
+    arrivals.arrived(1, at(310_000));
+    arrivals.arrived(4, at(311_000));
+    let read = transport_feedback(&arrivals.feedback(20, 11)[0]);
+    assert_eq!(read[0].count, 1);
+    assert_eq!(
+        arrivals_from_first(&read[0]),
+        [
+            (1, Some(0)),
+            (2, Some(3_000 - 310_000)),
+            (3, Some(300_000 - 310_000)),
+            (4, Some(1_000)),
+        ]
+    );
+    assert_eq!((arrivals.numbered, arrivals.sent), (7, 2));
+}
+
+#[test]
+fn splits_feedback_on_many_packets_and_skips_a_stretch_all_lost() {
+    let mut arrivals = Arrivals::default();
+    let start = Instant::now();
+    for sequence in 0..1000u16 {
+        arrivals.arrived(
+            sequence,
+            start + Duration::from_micros(u64::from(sequence) * 100),
+        );
+    }
+    // 1200 lost, then one: two stretches of 400 with nothing in them.
+    arrivals.arrived(2200, start + Duration::from_millis(150));
+    let sent = arrivals.feedback(1, 2);
+    let read: Vec<Feedback> = sent
+        .iter()
+        .flat_map(|packet| transport_feedback(packet))
+        .collect();
+    assert!(sent.iter().all(|packet| packet.len() <= 1200));
+    let counts: Vec<usize> = read.iter().map(|feedback| feedback.packets.len()).collect();
+    assert_eq!(counts, [400, 400, 400, 201], "1200 to 1999 go unreported");
+    assert_eq!(
+        read[3].packets.first().map(|&(sequence, _)| sequence),
+        Some(2000)
+    );
+    assert!(
+        read[..2]
+            .iter()
+            .all(|feedback| feedback.packets.iter().all(|(_, at)| at.is_some()))
+    );
+    assert_eq!(
+        read[2]
+            .packets
+            .iter()
+            .filter(|(_, at)| at.is_some())
+            .count(),
+        200
+    );
+}
+
+#[test]
+fn reads_and_renumbers_the_transport_sequence() {
+    let mut packetizer = Packetizer::new(77, Codec::H264);
+    let packets = packetizer.packets(&[0, 0, 0, 1, 0x65, 1, 2, 3], 9000, true);
+    let mut packet = packets[0].clone();
+    assert_eq!(transport_sequence(&packet), Some(1));
+    assert_eq!(
+        extension_ids(&packet),
+        1 << TRANSPORT_SEQUENCE | 1 << CONTENT_TYPE | 1 << RID
+    );
+    assert!(set_transport_sequence(&mut packet, 0xbeef));
+    assert_eq!(transport_sequence(&packet), Some(0xbeef));
+    assert_eq!(
+        parse(&packet).unwrap().payload,
+        parse(&packets[0]).unwrap().payload
+    );
+    assert_eq!(
+        transport_sequence(&opus_packet(1, 2, 3, true, &[1, 2, 3])),
+        None
+    );
+}
+
+#[test]
+fn holds_resends_to_the_target_over_half_a_second() {
+    let mut limit = crate::rtp::ResendLimit::default();
+    let start = Instant::now();
+    // 1 Mbit/s: 62,500 bytes a half second, 52 packets of 1,200.
+    let allowed = (0..60)
+        .filter(|_| limit.allows(1_200, 1_000_000, start))
+        .count();
+    assert_eq!(allowed, 52);
+    assert!(!limit.allows(1_200, 1_000_000, start + Duration::from_millis(499)));
+    assert!(limit.allows(1_200, 1_000_000, start + Duration::from_millis(500)));
 }

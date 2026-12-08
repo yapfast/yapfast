@@ -2,11 +2,11 @@
 //! device gone away, the share menu in a short window, its settings' rows
 //! with their choices beside them, the application remembered for the
 //! stream's audio, the microphone's level only while its menu shows, the
-//! dock's channel line and who it lists, the call's hint closed for good, a
-//! voice channel's Join, someone's volumes and menu from their tile, a
-//! camera's tile before its first frame, the corner picture's grip resizing
-//! it, the call's own order under its channel, and a tile popped out into a
-//! window of its own.
+//! dock's channel line and who it lists once turned on, the call's hint
+//! closed for good, a voice channel's Join, someone's volumes and menu from
+//! their tile, a camera's tile before its first frame, the corner picture's
+//! grip resizing it, the call's own order under its channel, and a tile
+//! popped out into a window of its own.
 
 use iced::{Point, Rectangle, Size};
 use yapfast_core::{
@@ -66,6 +66,37 @@ fn undeafening_leaves_the_mute_as_it_was() {
         deafen(&mut app);
         assert_eq!(call(&app), (!unmute, false), "and so each time");
     }
+}
+
+#[test]
+fn push_to_talk_sounds_activate_and_deactivate_only_while_unmuted_in_ptt_call() {
+    let (mut app, _folder, _room) = in_call();
+    // Silence output so tests don't play audio on the host.
+    app.layout.voice.sound_volume = Some(0);
+    // Unmute the call.
+    app.client
+        .dispatch(Action::Voice(voice::Command::Mute(false)));
+    let _ = app.sync();
+    assert!(!app.client.state().voice.muted);
+
+    // Voice activity mode: pressing PTT does not trigger PTT sound state.
+    app.layout.voice.input_mode = crate::layout::InputMode::VoiceActivity;
+    let _ = app.update(crate::app::Message::PushToTalk(true));
+    assert!(!app.call.ptt_sounded);
+
+    // Push-to-talk mode: pressing activates, releasing deactivates.
+    app.layout.voice.input_mode = crate::layout::InputMode::PushToTalk;
+    let _ = app.update(crate::app::Message::PushToTalk(true));
+    assert!(app.call.ptt_sounded);
+    let _ = app.update(crate::app::Message::PushToTalk(false));
+    assert!(!app.call.ptt_sounded);
+
+    // While muted, pressing PTT does not activate.
+    app.client
+        .dispatch(Action::Voice(voice::Command::Mute(true)));
+    let _ = app.sync();
+    let _ = app.update(crate::app::Message::PushToTalk(true));
+    assert!(!app.call.ptt_sounded);
 }
 
 #[test]
@@ -628,6 +659,7 @@ fn an_application_chosen_for_the_audio_is_found_again_or_everything_is_shared() 
     super::change(&mut app, |state| {
         state.voice.sharing = Some(voice::Sharing {
             phase: voice::SharePhase::Live,
+            gpu_encoding_fallback: false,
             frames: std::sync::Arc::new(yapfast_core::frames::Frames::create(16, 16).unwrap()),
             viewers: vec![],
         });
@@ -747,7 +779,7 @@ fn the_calls_stays_connected_hint_closes_for_good() {
 }
 
 #[test]
-fn the_dock_lists_whos_in_the_call_and_opens_their_menu() {
+fn the_dock_lists_whos_in_the_call_once_turned_on_and_opens_their_menu() {
     let (mut app, _folder, room) = in_call();
     super::change(&mut app, |state| {
         let mut bob = state.voice.participants[0].clone();
@@ -759,11 +791,15 @@ fn the_dock_lists_whos_in_the_call_and_opens_their_menu() {
         bob.speaking = true;
         state.voice.participants.push(bob);
     });
-    // Away from the channel, only the dock lists them.
+    // Away from the channel, nothing lists them unless the dock's list
+    // is turned on.
     app.client
         .dispatch(Action::Navigate(Navigation::DirectMessages));
     let _ = app.sync();
     assert_ne!(app.client.state().selected.as_deref(), Some(room.as_str()));
+    assert!(!app.layout.dock_people, "off by default");
+    assert!(!super::present(&app, "Bobbington"));
+    app.layout.dock_people = true;
     assert!(shows(&app, "Bobbington"));
     interact(&mut app, |ui| super::right_click(ui, "Bobbington"));
     let volumes = app.win.menu.as_ref().and_then(|menu| menu.volumes.as_ref());
@@ -950,15 +986,11 @@ fn the_signal_opens_the_connections_details_with_their_tabs() {
     assert_eq!(app.call.details.tab, LinkTab::Connection);
 }
 
-/// A Discord DM call's region is in the call's details, not above the
-/// call: Automatic until someone in the call picks one, then its name,
-/// and its menu closes with the details.
+/// Connection details show the voice host. A Discord DM's region picker
+/// opens from the call options.
 #[test]
-fn a_dm_calls_region_shows_in_its_details() {
+fn a_dm_calls_region_is_available_from_call_options() {
     let (mut app, _folder, _) = in_call();
-    let _ = crate::call::update(&mut app, Event::Open(Popup::Link));
-    assert!(!shows(&app, "Region:"), "a server's channel has none here");
-    let _ = crate::call::update(&mut app, Event::Close);
     super::change(&mut app, |state| {
         let riley = state
             .rooms
@@ -969,6 +1001,7 @@ fn a_dm_calls_region_shows_in_its_details() {
         riley.capabilities.dm_calls = true;
         assert!(riley.direct);
         state.voice.room = Some("riley".into());
+        state.voice.server_host = Some("c-otp01-cc88ee98".into());
         state.discord_online = true;
         state.call_regions = Some(Ok(vec![
             yapfast_core::chat::VoiceRegion {
@@ -985,6 +1018,9 @@ fn a_dm_calls_region_shows_in_its_details() {
     let _ = app.sync();
     assert!(!shows(&app, "Region"), "nothing above the DM's call");
     let _ = crate::call::update(&mut app, Event::Open(Popup::Link));
+    assert!(shows(&app, "c-otp01-cc88ee98"));
+    assert!(!shows(&app, "Region:"));
+    let _ = crate::call::update(&mut app, Event::Open(Popup::DmOptions));
     assert!(shows(&app, "Region:"));
     assert!(shows(&app, "Automatic"));
     super::change(&mut app, |state| {
@@ -1000,7 +1036,7 @@ fn a_dm_calls_region_shows_in_its_details() {
     assert_eq!(app.call.region_picker.as_deref(), Some("riley"));
     assert!(shows(&app, "Tel Aviv"), "the menu lists Discord's regions");
     let _ = crate::call::update(&mut app, Event::Close);
-    assert_eq!(app.call.region_picker, None, "closes with the details");
+    assert_eq!(app.call.region_picker, None, "closes with call options");
     assert!(!shows(&app, "Region:"));
 }
 
@@ -1054,7 +1090,8 @@ fn a_camera_without_a_frame_yet_shows_their_picture_and_name() {
 }
 
 /// Discord's picture in picture: its grip resizes it horizontally only,
-/// between 200 and 960 px, and settles on the nearest 40 px when let go.
+/// from 200 px up to the window's room, and settles on the nearest 40 px
+/// when let go.
 #[test]
 fn the_corner_pictures_grip_resizes_it_and_the_width_is_kept() {
     use crate::app::Message;
@@ -1120,20 +1157,26 @@ fn the_corner_pictures_grip_resizes_it_and_the_width_is_kept() {
     assert_eq!(width(&app), 200.0, "no narrower");
     let _ = app.update(Message::Call(Event::Drop));
     assert_eq!(width(&app), 200.0);
-    // And to 960 px at most, 20 past it while dragged, in a window with
-    // the room.
+    // And as wide as the window has room for, no cap under it, in a window
+    // with plenty of room.
     app.shell.frame = Size::new(3000.0, 2000.0);
     crate::window_bar::fit_window(&mut app);
+    let room = crate::call::corner::room(&app);
     let grip = crate::call::corner::grip(&app).center();
     app.pressed.set(grip);
     let _ = app.update(Message::Call(Event::Grab));
     let _ = app.update(Message::Call(Event::DragTo(Point::new(
-        grip.x - 2000.0,
+        grip.x - 5000.0,
         grip.y,
     ))));
-    assert_eq!(width(&app), 980.0, "20 px past while dragged");
+    assert!(width(&app) > 960.0, "no 960 px cap: {}", width(&app));
+    assert!(
+        (width(&app) - room).abs() < 1.0,
+        "the window's room, {room}: {}",
+        width(&app)
+    );
     let _ = app.update(Message::Call(Event::Drop));
-    assert_eq!(width(&app), 960.0, "no wider");
+    assert!(width(&app) > 960.0 && width(&app) % 40.0 == 0.0);
     // A smaller window narrows it to the room it settles on.
     app.shell.frame = Size::new(1000.0, 700.0);
     crate::window_bar::fit_window(&mut app);
@@ -1178,6 +1221,7 @@ fn the_corner_pictures_grip_over_its_stop_button_resizes() {
     super::change(&mut app, |state| {
         state.voice.sharing = Some(voice::Sharing {
             phase: voice::SharePhase::Live,
+            gpu_encoding_fallback: false,
             frames: std::sync::Arc::new(yapfast_core::frames::Frames::create(16, 16).unwrap()),
             viewers: vec![],
         });
@@ -1373,6 +1417,7 @@ fn stream_audio_can_change_while_sharing_without_picking_a_new_source() {
     super::change(&mut app, |state| {
         state.voice.sharing = Some(voice::Sharing {
             phase: voice::SharePhase::Live,
+            gpu_encoding_fallback: false,
             frames: std::sync::Arc::new(yapfast_core::frames::Frames::create(16, 16).unwrap()),
             viewers: vec![],
         });
@@ -1634,6 +1679,7 @@ fn the_own_stream_preview_follows_its_tile_and_the_corner() {
     super::change(&mut app, |state| {
         state.voice.sharing = Some(voice::Sharing {
             phase: voice::SharePhase::Live,
+            gpu_encoding_fallback: false,
             frames: Arc::new(Frames::create(16, 16).unwrap()),
             viewers: vec![],
         });
