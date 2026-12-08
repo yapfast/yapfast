@@ -148,6 +148,68 @@ const DROP_EDGE: f32 = 6.0;
 const DRAGGED: f32 = 0.5;
 /// Discord's colour for a folder that wasn't given one.
 const FOLDER_COLOR: u32 = 0x5865f2;
+
+/// How the text rail draws its rows: the theme's `chrome.rail.rows` over
+/// the stock row.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct RowLook {
+    height: f32,
+    /// At most half the height.
+    radius: f32,
+    gap: f32,
+    padding: f32,
+    spacing: f32,
+    /// The hybrid rail's icon side.
+    icon: f32,
+    /// The name's size; `None` for the theme's small type.
+    text: Option<f32>,
+    /// The selected row on a faint neutral card rather than the accent.
+    neutral: bool,
+}
+
+impl RowLook {
+    fn of(rows: &yapfast_core::themes::chrome::RailRows) -> Self {
+        let height = rows.height.unwrap_or(22.0);
+        Self {
+            height,
+            radius: rows.radius.unwrap_or(0.0).min(height / 2.0),
+            gap: rows.gap.unwrap_or(1.0),
+            padding: rows.padding.unwrap_or(4.0),
+            spacing: rows.spacing.unwrap_or(4.0),
+            icon: rows.icon.unwrap_or(20.0),
+            text: rows.text,
+            neutral: rows.selected == Some(yapfast_core::themes::chrome::RailSelected::Neutral),
+        }
+    }
+
+    /// The selected row's ground.
+    fn selected_ground(self, theme: &crate::theme::Theme) -> Color {
+        if self.neutral {
+            crate::style::faded(theme.text, 0.14)
+        } else {
+            theme.accent
+        }
+    }
+
+    /// What's drawn on the selected row's ground.
+    fn on_selected(self, theme: &crate::theme::Theme) -> Color {
+        if self.neutral {
+            theme.text
+        } else {
+            theme.on_accent
+        }
+    }
+
+    /// The icon's side in whole pixels, for pictures and glyphs.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the side is 12 to 24 px"
+    )]
+    fn icon_px(self) -> u32 {
+        self.icon.round() as u32
+    }
+}
 /// The pill at the rail's edge: open, pointed at, unread.
 const PILL_OPEN: f32 = 40.0;
 const PILL_POINTED: f32 = 20.0;
@@ -1283,7 +1345,12 @@ impl<'a> View<'a> {
                 .font(theme.font(role, MEDIUM))
                 .color(theme.muted)
         };
-        let mut content = column![].spacing(1).padding(8).width(Length::Fill);
+        let row_style = self.rows();
+        let on_selected = row_style.on_selected(theme);
+        let mut content = column![]
+            .spacing(row_style.gap)
+            .padding(8)
+            .width(Length::Fill);
         if let Some(title) = chrome
             .labels
             .get(&yapfast_core::themes::chrome::Label::RailTitle)
@@ -1301,7 +1368,7 @@ impl<'a> View<'a> {
             crate::theme_chrome::tree(self.cx, yapfast_core::themes::chrome::TreeList::Rail);
         let home_icon = hybrid.then(|| {
             let ink = if self.s.home.selected {
-                theme.on_accent
+                on_selected
             } else {
                 theme.accent
             };
@@ -1322,7 +1389,7 @@ impl<'a> View<'a> {
             Message::Rail(Event::Home),
         ));
 
-        let mut rows = column![].spacing(1).width(Length::Fill);
+        let mut rows = column![].spacing(row_style.gap).width(Length::Fill);
         let count = self.s.items.len();
         for (index, item) in self.s.items.iter().enumerate() {
             if item.kind == Kind::Divider {
@@ -1397,11 +1464,7 @@ impl<'a> View<'a> {
                 let lit = selected || self.cx.pointed.rail.as_deref() == Some(item.id.as_str());
                 match &item.kind {
                     Kind::Folder { tint, .. } => {
-                        let ink = if selected {
-                            theme.on_accent
-                        } else {
-                            hex(*tint)
-                        };
+                        let ink = if selected { on_selected } else { hex(*tint) };
                         self.text_rail_glyph(Icon::Folder, ink)
                     }
                     _ => self.text_rail_icon(item, lit),
@@ -1449,7 +1512,7 @@ impl<'a> View<'a> {
                 String::new(),
                 hybrid.then(|| {
                     let ink = if discover_selected {
-                        theme.on_accent
+                        on_selected
                     } else {
                         theme.secondary
                     };
@@ -1581,29 +1644,45 @@ impl<'a> View<'a> {
             .into()
     }
 
-    /// A glyph in the hybrid text rail's 20 px icon column.
+    /// The text rail's rows, as the theme sizes them.
+    fn rows(self) -> RowLook {
+        self.cx.themes.chrome(&self.cx.look.theme.id).map_or_else(
+            || RowLook::of(&yapfast_core::themes::chrome::RailRows::default()),
+            |chrome| RowLook::of(&chrome.rail_rows),
+        )
+    }
+
+    /// A glyph in the hybrid text rail's icon column, 0.7 of its side.
     fn text_rail_glyph(self, icon: Icon, ink: Color) -> Element<'a, Message> {
-        container(self.cx.look.glyph(icon, 14, ink))
-            .center_x(20.0)
-            .center_y(20.0)
+        let rows = self.rows();
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "the side is 12 to 24 px"
+        )]
+        let glyph = (rows.icon * 0.7).round() as u32;
+        container(self.cx.look.glyph(icon, glyph, ink))
+            .center_x(rows.icon)
+            .center_y(rows.icon)
             .into()
     }
 
     /// A row's icon in the hybrid text rail: its picture, else its group
     /// face, else its initials on the raised ground (the accent while lit),
-    /// 20 px across with 6 px corners; faded while out of reach.
+    /// the rows' icon side across with corners 0.3 of it; faded while out of
+    /// reach.
     fn text_rail_icon(self, item: &RailItem, lit: bool) -> Element<'a, Message> {
-        const SIDE: f32 = 20.0;
-        const RADIUS: f32 = 6.0;
+        let rows = self.rows();
+        let (side, px, radius) = (rows.icon, rows.icon_px(), rows.icon * 0.3);
         let theme = self.cx.look.theme;
         let opacity = if item.unavailable { 0.5 } else { 1.0 };
         if let Some(picture) = item
             .icon
             .as_deref()
-            .and_then(|url| self.cx.picture(url, SIDE as u32, SIDE as u32, true))
+            .and_then(|url| self.cx.picture(url, px, px, true))
         {
-            return Pic::square(picture, SIDE)
-                .radius(RADIUS)
+            return Pic::square(picture, side)
+                .radius(radius)
                 .opacity(opacity)
                 .into();
         }
@@ -1612,9 +1691,9 @@ impl<'a> View<'a> {
         {
             return match group_icon {
                 GroupIcon::Placeholder(ground) => {
-                    self.cx.group_placeholder(*ground, SIDE, RADIUS, opacity)
+                    self.cx.group_placeholder(*ground, side, radius, opacity)
                 }
-                GroupIcon::Pair(pair) => self.cx.group_pair(pair, SIDE, opacity),
+                GroupIcon::Pair(pair) => self.cx.group_pair(pair, side, opacity),
             };
         }
         let (ground, ink) = if lit {
@@ -1623,16 +1702,16 @@ impl<'a> View<'a> {
             (theme.raised, theme.text)
         };
         let letters = tile_initials(item);
-        let size = acronym_size(&letters, SIDE).max(10.0);
+        let size = acronym_size(&letters, side).max(10.0);
         container(
             text(letters)
                 .size(size)
                 .font(theme.font("body", MEDIUM))
                 .color(crate::style::faded(ink, opacity)),
         )
-        .center_x(SIDE)
-        .center_y(SIDE)
-        .style(move |_| crate::style::rounded(crate::style::faded(ground, opacity), RADIUS))
+        .center_x(side)
+        .center_y(side)
+        .style(move |_| crate::style::rounded(crate::style::faded(ground, opacity), radius))
         .into()
     }
 
@@ -1658,22 +1737,24 @@ impl<'a> View<'a> {
             .chrome(&theme.id)
             .and_then(|chrome| chrome.font)
             .map_or("body", yapfast_core::themes::package::Role::name);
+        let rows = self.rows();
+        let on_selected = rows.on_selected(theme);
         let pointed = self.cx.pointed.rail.as_deref() == Some(id.as_str());
         let ink = if selected {
-            theme.on_accent
+            on_selected
         } else if unread || pointed {
             theme.text
         } else {
             theme.secondary
         };
-        let mut line = row![].align_y(Alignment::Center).spacing(4);
+        let mut line = row![].align_y(Alignment::Center).spacing(rows.spacing);
         if !branch.is_empty() {
             line = line.push(
                 text(branch)
                     .font(crate::theme_chrome::mono(self.cx))
                     .size(14)
                     .color(if selected {
-                        theme.on_accent
+                        on_selected
                     } else {
                         crate::theme_chrome::tree_ink(self.cx)
                     }),
@@ -1684,7 +1765,7 @@ impl<'a> View<'a> {
         }
         line = line.push(
             crate::elide::elide(label)
-                .size(theme.type_size("small", 14.0))
+                .size(rows.text.unwrap_or_else(|| theme.type_size("small", 14.0)))
                 .font(if unread && !selected {
                     crate::fonts::BOLD
                 } else {
@@ -1711,25 +1792,22 @@ impl<'a> View<'a> {
                 text(words)
                     .size(14)
                     .font(crate::fonts::BOLD)
-                    .color(if selected {
-                        theme.on_accent
-                    } else {
-                        theme.danger
-                    }),
+                    .color(if selected { on_selected } else { theme.danger }),
             );
         }
         let ground = if selected {
-            theme.accent
+            rows.selected_ground(theme)
         } else if pointed {
             crate::style::faded(theme.text, 0.08)
         } else {
             Color::TRANSPARENT
         };
         let row = container(line)
-            .height(22)
+            .height(rows.height)
             .width(Length::Fill)
-            .padding([0.0, 4.0])
-            .style(move |_| crate::style::fill(ground));
+            .align_y(Alignment::Center)
+            .padding([0.0, rows.padding])
+            .style(move |_| crate::style::rounded(ground, rows.radius));
         let hit = mouse_area(row)
             .interaction(iced::mouse::Interaction::Pointer)
             .on_enter(Message::Rail(Event::Point(id.clone(), true)))

@@ -281,6 +281,37 @@ closed! {
 }
 
 closed! {
+    /// The ground of the text rail's selected row.
+    RailSelected {
+        /// The accent, its text on-accent.
+        Accent => "accent",
+        /// A faint card of the text colour, its text the text colour.
+        Neutral => "neutral",
+    }
+}
+
+/// The text rail's rows (`chrome.rail.rows`); each field left out keeps
+/// the stock row.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RailRows {
+    /// A row's height (16–48).
+    pub height: Option<f32>,
+    /// Its ground's corners (0–24), at most half its height.
+    pub radius: Option<f32>,
+    /// Between rows (0–12).
+    pub gap: Option<f32>,
+    /// Inside a row, before and after what it shows (0–16).
+    pub padding: Option<f32>,
+    /// Between the icon and the name (0–16).
+    pub spacing: Option<f32>,
+    /// The hybrid rail's icon side (12–24).
+    pub icon: Option<f32>,
+    /// The name's size (11–18).
+    pub text: Option<f32>,
+    pub selected: Option<RailSelected>,
+}
+
+closed! {
     /// The composer's caret.
     Caret { Line => "line", Block => "block" }
 }
@@ -418,6 +449,8 @@ pub struct Chrome {
     pub rail: Option<RailMode>,
     /// Pixels of the rail in its text mode (96–320).
     pub rail_width: Option<f32>,
+    /// The text rail's rows.
+    pub rail_rows: RailRows,
     pub caret: Option<Caret>,
     /// Drawn before the composer's text, such as `$`.
     pub prompt: Option<String>,
@@ -729,6 +762,35 @@ fn marks(
     Ok(())
 }
 
+/// Reads `chrome.rail.rows`: the text rail's row sizes and its selected
+/// row's ground.
+fn read_rail_rows(
+    value: &Value,
+    here: &str,
+    rows: &mut RailRows,
+    notes: &mut Vec<String>,
+) -> Result<(), Error> {
+    for (key, value) in object(value, here)? {
+        let at = format!("{here}.{key}");
+        match key.as_str() {
+            "height" => rows.height = Some(number(value, &at, (16.0, 48.0))?),
+            "radius" => rows.radius = Some(number(value, &at, (0.0, 24.0))?),
+            "gap" => rows.gap = Some(number(value, &at, (0.0, 12.0))?),
+            "padding" => rows.padding = Some(number(value, &at, (0.0, 16.0))?),
+            "spacing" => rows.spacing = Some(number(value, &at, (0.0, 16.0))?),
+            "icon" => rows.icon = Some(number(value, &at, (12.0, 24.0))?),
+            "text" => rows.text = Some(number(value, &at, (11.0, 18.0))?),
+            "selected" => {
+                rows.selected = Some(named(value, &at, RailSelected::ALL, RailSelected::name)?);
+            }
+            _ => notes.push(format!(
+                "\"{at}\" isn't something a rail row takes; ignored"
+            )),
+        }
+    }
+    Ok(())
+}
+
 fn read_composer(
     value: &Value,
     here: &str,
@@ -957,6 +1019,7 @@ pub(super) fn read_chrome(
                             chrome.rail = Some(named(value, &at, RailMode::ALL, RailMode::name)?);
                         }
                         "width" => chrome.rail_width = Some(number(value, &at, (96.0, 320.0))?),
+                        "rows" => read_rail_rows(value, &at, &mut chrome.rail_rows, notes)?,
                         _ => {
                             notes.push(format!("\"{at}\" isn't something the rail takes; ignored"));
                         }
@@ -1238,6 +1301,34 @@ mod tests {
         let text = theme(r#"{ "rail": { "mode": "text" } }"#).unwrap();
         let chrome = text.resolve(Mode::Dark).unwrap().chrome;
         assert!(chrome.rail_text() && !chrome.rail_hybrid());
+    }
+
+    #[test]
+    fn a_theme_sizes_the_text_rail_rows_within_range() {
+        let package = theme(
+            r#"{ "rail": { "mode": "hybrid", "rows": { "height": 34, "radius": 17, "gap": 4,
+                 "padding": 9, "spacing": 8, "icon": 16, "text": 14, "selected": "neutral" } } }"#,
+        )
+        .unwrap();
+        assert!(package.notes.is_empty(), "{:?}", package.notes);
+        let rows = package.resolve(Mode::Dark).unwrap().chrome.rail_rows;
+        assert_eq!(
+            rows,
+            RailRows {
+                height: Some(34.0),
+                radius: Some(17.0),
+                gap: Some(4.0),
+                padding: Some(9.0),
+                spacing: Some(8.0),
+                icon: Some(16.0),
+                text: Some(14.0),
+                selected: Some(RailSelected::Neutral),
+            }
+        );
+        assert!(theme(r#"{ "rail": { "rows": { "height": 60 } } }"#).is_err());
+        assert!(theme(r#"{ "rail": { "rows": { "selected": "glow" } } }"#).is_err());
+        let noted = theme(r#"{ "rail": { "rows": { "shadow": 2 } } }"#).unwrap();
+        assert_eq!(noted.notes.len(), 1, "{:?}", noted.notes);
     }
 
     #[test]
