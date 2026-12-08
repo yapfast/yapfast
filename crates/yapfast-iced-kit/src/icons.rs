@@ -314,7 +314,6 @@ pub enum Icon {
     Star,
     StarFilled,
     Clock,
-    Languages,
     /// Discord's stopwatch, by a slowmode's note.
     Timer,
     MessageCircle,
@@ -377,11 +376,69 @@ pub enum Icon {
     CopyPlus,
     /// A window with an arrow into it: a pop-out's Return.
     WindowReturn,
+    Connection(ConnectionIcon),
+}
+
+macro_rules! connection_icons {
+    ($($variant:ident: $kind:literal $(| $alias:literal)?),+ $(,)?) => {
+        #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+        pub enum ConnectionIcon {
+            $($variant),+
+        }
+
+        impl ConnectionIcon {
+            fn svg(self) -> &'static str {
+                match self {
+                    $(Self::$variant => include_str!(concat!(
+                        "../../../assets/icons/connections/", $kind, ".svg"
+                    ))),+
+                }
+            }
+        }
+
+        impl Icon {
+            /// The service mark for a Discord profile connection, or a chain link.
+            pub fn for_connection(kind: &str) -> Self {
+                match kind {
+                    "github" => Self::GitHub,
+                    $($kind $(| $alias)? => Self::Connection(ConnectionIcon::$variant),)+
+                    _ => Self::Chain,
+                }
+            }
+        }
+    };
+}
+
+connection_icons! {
+    AmazonMusic: "amazon-music",
+    BattleNet: "battlenet",
+    Bluesky: "bluesky",
+    Bungie: "bungie",
+    Crunchyroll: "crunchyroll",
+    Domain: "domain",
+    Ebay: "ebay",
+    EpicGames: "epicgames",
+    Facebook: "facebook",
+    LeagueOfLegends: "leagueoflegends",
+    Letterboxd: "letterboxd",
+    Mastodon: "mastodon",
+    PayPal: "paypal",
+    PlayStation: "playstation" | "playstation-stg",
+    Reddit: "reddit",
+    RiotGames: "riotgames",
+    Roblox: "roblox",
+    SoundCloud: "soundcloud",
+    Spotify: "spotify",
+    Steam: "steam",
+    TikTok: "tiktok",
+    Twitch: "twitch",
+    X: "twitter" | "x",
+    Xbox: "xbox",
+    YouTube: "youtube",
 }
 
 impl Icon {
-    /// The public theme-icon name for this glyph. The two kit-only drawings
-    /// have no package replacement.
+    /// The public theme-icon name for this glyph, if packs can replace it.
     fn name(self) -> Option<Cow<'static, str>> {
         let special = match self {
             Self::PlayMark => "play",
@@ -412,7 +469,7 @@ impl Icon {
             Self::Refresh => "refresh-cw",
             Self::Send => "send-horizontal",
             Self::GitHub => "github",
-            Self::ChevronUp | Self::ReplySpine => return None,
+            Self::ChevronUp | Self::ReplySpine | Self::Connection(_) => return None,
             _ => return Some(Cow::Owned(kebab(&format!("{self:?}")))),
         };
         Some(Cow::Borrowed(special))
@@ -425,6 +482,7 @@ impl Icon {
             };
         }
         match self {
+            Icon::Connection(service) => service.svg(),
             Icon::History => icon!("history.svg"),
             Icon::File => icon!("file.svg"),
             Icon::Download => icon!("download.svg"),
@@ -445,7 +503,6 @@ impl Icon {
             Icon::Star => icon!("star.svg"),
             Icon::StarFilled => icon!("star-filled.svg"),
             Icon::Clock => icon!("clock.svg"),
-            Icon::Languages => icon!("languages.svg"),
             Icon::Timer => icon!("timer.svg"),
             Icon::MessageCircle => icon!("message-circle.svg"),
             Icon::PinOff => icon!("pin-off.svg"),
@@ -644,6 +701,26 @@ mod tests {
             Handle::Rgba { width, height, .. } => (*width, *height),
             _ => panic!("icons are drawn as pixels"),
         }
+    }
+
+    #[test]
+    fn connection_icons_use_the_chain_for_unknown_or_retired_services() {
+        let spotify = Icon::for_connection("spotify");
+        assert_ne!(spotify, Icon::Chain);
+        let canvas = crate::canvas::svg_icon(spotify.svg(), 24, 0xffffff);
+        assert!(
+            canvas
+                .pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|pixel| pixel[3] != 0)
+        );
+
+        for kind in ["future-service", "instagram", "samsung", "skype"] {
+            assert_eq!(Icon::for_connection(kind), Icon::Chain, "{kind}");
+        }
+        assert_eq!(Icon::for_connection("twitter"), Icon::for_connection("x"));
     }
 
     #[test]

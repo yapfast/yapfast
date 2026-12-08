@@ -276,7 +276,21 @@ and the app uses them with its one `Message`, so nothing is mapped:
   and send. `thread::leave_question` asks before a form with changes
   closes.
 - `form.rs`, the form kit Settings is built of and the editors to come
-  will be: `title` (a page's), `heading` (a group's), `note` (what a
+  will be. A settings page is `sections` (a column of cards 24 px apart)
+  of `section(title)`: a `Section` with its title in sentence case over a
+  raised, bordered box, its rows (`push`, `push_maybe`, `extend`) divided
+  by hairlines, an `action` at the title's end, and `fold` to make the
+  title a button that shows or hides the rows, with a dot when something
+  inside changed. Its `view` is `None` for a card with no rows. A row is
+  `setting(label)`, a `Row`: `hint` (a line or two under the name),
+  `more` (a longer explanation behind an info button beside the name),
+  `badge`, `fresh` (the NEW tag), `off` (greyed, with the reason in the
+  hint's place), `end` (the control at the row's end; `ROW_END`, 240 px, is
+  the width a slider or a row of choices takes there), `below` (something wider under the row), `switch`
+  (a `toggle` at the end, the whole row a click), `press` (the row a
+  button), `found` (tinted, as a search's result) and `id`. `padded`
+  gives anything else a row's padding inside a card. The older pieces
+  stay for dialogs, editors and server settings: `title` (a page's), `heading` (a group's), `note` (what a
   control does, under it), `rule`, `group` and `page` (the spacing of
   each), `buttons`, `beside` (a stretched thing and one at its end) and
   `halves` (two equal columns); `Switch` (a label, what it does, the
@@ -288,7 +302,8 @@ and the app uses them with its one `Message`, so nothing is mapped:
   `entry` (a single-line field 40 px tall), `area` (a text several
   lines high with what's left of it),
   `colour_row` (a swatch, with an optional `picker` popover, its name and its
-  hex), `colour_card` (a colour's `widgets::ColourPad` over its code) and `card`. Rows of choices
+  hex), `colour_card` (a colour's `widgets::ColourPad` over its code) and `card`
+  (something that isn't rows on a section's ground, inside its hairline). Rows of choices
   are `controls::choices` (`choices_within` for a wider row): each option
   takes a share of its line as long as its words, and when one's words,
   bold as when chosen, are wider than its share, the options go onto as
@@ -297,8 +312,10 @@ and the app uses them with its one `Message`, so nothing is mapped:
   (`choice_words`), and again after the font system's version moves. The
   lines fit the room the row is given (a `responsive`), up to its widest,
   so a narrow window wraps them too. Sliders are
-  `controls::Slider` with `step`, `shown` (the value in other words) and
-  `mark`. The `Unsaved` bar is an editor's bar once something changed, which
+  `controls::Slider` with `step`, `shown` (the value in other words),
+  `mark` and `inline` (no name over it and the value beside the track, for
+  a `Row`'s end; the rail past the handle is the default button's grey, so
+  it shows on a card). The `Unsaved` bar is an editor's bar once something changed, which
   `Shake` shakes red after leaving was refused (`Shake::start` takes the
   core's nudge and `Shake::step` its timer's steps, which the owner
   forwards as one event carrying a `ShakeStep`); `error` is what went

@@ -1,65 +1,76 @@
-//! Language & Time: the language the window reads in and the clock its
-//! times read on, as Discord's page of that name offers them.
+//! Language and the formats used to show dates and times.
 
-use iced::Element;
-use yapfast_core::i18n::{Language, tr};
+use iced::{Element, widget::container};
+use yapfast_core::i18n::{Language, later, tr};
 
-use super::{Pref, pref};
+use super::{Page, Pref, pref};
 use crate::{
     app::Message,
-    form,
-    settings::{Drop, Event, Page},
-    time_format::TimeFormat,
+    controls, form,
+    settings::{Card, Drop, Key},
 };
+
+const DATE_FORMATS: [&str; 3] = [
+    later("Day/Month/Year"),
+    later("Month/Day/Year"),
+    later("Year-Month-Day"),
+];
+/// Auto, 12-hour and 24-hour, as `twelve_hour_clock` keeps them.
+const TIME_FORMATS: [Option<bool>; 3] = [None, Some(true), Some(false)];
 
 impl<'a> Page<'a> {
     pub(in crate::settings) fn language_time_page(self) -> Element<'a, Message> {
-        let theme = self.cx.look.theme;
+        let look = self.cx.look;
         let prefs = &self.cx.layout.prefs;
-        let languages = std::iter::once(tr("System language").to_owned())
-            .chain(
-                Language::offered()
-                    .into_iter()
-                    .map(|language| language.name().to_owned()),
-            )
-            .collect();
-        let formats = TimeFormat::ALL
+        let date = prefs
+            .date_format
+            .and_then(|index| usize::try_from(index).ok())
+            .filter(|&index| index < DATE_FORMATS.len())
+            .unwrap_or_else(|| usize::from(prefs.twelve_hour()));
+        let time = TIME_FORMATS
             .iter()
-            .map(|format| format.label().to_owned())
+            .position(|format| *format == prefs.twelve_hour_clock)
+            .unwrap_or(0);
+        let languages: Vec<&str> = std::iter::once(tr("System language"))
+            .chain(Language::offered().into_iter().map(Language::name))
             .collect();
-        let chosen_format = TimeFormat::ALL
-            .iter()
-            .position(|&format| format == prefs.time_format());
-        form::page([
-            form::title(theme, tr("Language & Time")),
-            form::group([
-                form::heading(theme, tr("LANGUAGE")),
-                form::dropdown(
-                    languages,
-                    Some(prefs.language_place()),
-                    self.s.open == Some(Drop::Language),
-                    crate::app::settings(Event::Drop(Drop::Language)),
+        let language = self.card(Card::Language).push(
+            self.row(Key::Language)
+                .end(self.end_dropdown(
+                    Drop::Language,
+                    &languages,
+                    prefs.language_place(),
                     |place| pref(Pref::Language(place)),
-                )
-                .width(280.0)
-                .view(self.cx.look),
-            ]),
-            form::group([
-                form::heading(theme, tr("TIME FORMAT")),
-                form::dropdown(
-                    formats,
-                    chosen_format,
-                    self.s.open == Some(Drop::TimeFormat),
-                    crate::app::settings(Event::Drop(Drop::TimeFormat)),
-                    |place| pref(Pref::TimeFormat(TimeFormat::ALL[place])),
-                )
-                .width(280.0)
-                .view(self.cx.look),
-                form::note(
-                    theme,
-                    tr("Auto follows the clock your system's regional settings use."),
-                ),
-            ]),
-        ])
+                ))
+                .view(look),
+        );
+        let clock = self
+            .card(Card::DateTime)
+            .push(
+                self.row(Key::TimeFormat)
+                    .end(
+                        container(controls::choices_within(
+                            look.theme,
+                            &[tr("Auto"), tr("12-hour"), tr("24-hour")],
+                            time,
+                            form::ROW_END,
+                            |index| pref(Pref::TimeFormat(TIME_FORMATS[index])),
+                        ))
+                        .width(form::ROW_END),
+                    )
+                    .view(look),
+            )
+            .push(self.flip(Key::ClockSeconds, prefs.clock_seconds, Pref::Seconds))
+            .push(
+                self.row(Key::DateFormat)
+                    .end(self.end_dropdown(
+                        Drop::DateFormat,
+                        &DATE_FORMATS.map(tr),
+                        date,
+                        |index| pref(Pref::DateFormat(index)),
+                    ))
+                    .view(look),
+            );
+        form::sections(language.view(look).into_iter().chain(clock.view(look)))
     }
 }

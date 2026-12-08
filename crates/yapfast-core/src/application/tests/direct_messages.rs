@@ -588,7 +588,16 @@ fn leaving_a_group_dm_asks_first_and_may_tell_no_one() {
     // After muting, as in Discord's menu; a one-to-one DM closes instead.
     assert_eq!(
         app.state.menu_choices(&group),
-        [Pin, AddFavorite, Call, Mute, LeaveGroup, CopyLink, CopyId]
+        [
+            Pin,
+            AddFavorite,
+            Call,
+            EditGroup,
+            Mute,
+            LeaveGroup,
+            CopyLink,
+            CopyId
+        ]
     );
     assert!(
         !app.state
@@ -1017,6 +1026,135 @@ fn friends_added_to_a_group_fill_it_to_ten() {
         Some(&group),
         "the group stays open"
     );
+}
+
+#[test]
+#[cfg(feature = "discord")]
+fn editing_a_group_dm_sends_only_changed_fields_and_closes_on_success() {
+    let mut app = discord_dms(vec![]);
+    let group = "discord:@me:31".to_owned();
+
+    // A one-to-one DM has no Edit Group.
+    app.dispatch(Action::OpenGroupEdit("discord:@me:30".into()));
+    assert!(app.state.group_edit.is_none());
+
+    // A group without a name of its own starts with the field empty and
+    // its members' names suggested, as Discord's dialog has it; it opens
+    // from the group's menu without the group being open.
+    assert!(
+        app.state
+            .menu_choices(&group)
+            .contains(&MenuChoice::EditGroup)
+    );
+    app.dispatch(Action::OpenGroupEdit(group.clone()));
+    let edit = app.state.group_edit.as_ref().unwrap();
+    assert_eq!(edit.name, "");
+    assert_eq!(edit.placeholder, "Hikers");
+
+    // Saving with no changes closes without calling the backend.
+    assert!(app.dispatch(Action::SaveGroupEdit).is_empty());
+    assert!(app.state.group_edit.is_none());
+
+    // Renaming and picking an icon reads the image for preview, then dispatches EditGroupDm.
+    app.dispatch(Action::SelectRoom(group.clone()));
+    app.dispatch(Action::OpenGroupEdit(group.clone()));
+    app.dispatch(Action::GroupEditName("coup d'état".into()));
+    let icon_path = std::path::PathBuf::from("group.png");
+    assert!(matches!(
+        app.dispatch(Action::GroupEditIcon(Some(icon_path.clone()))).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::ReadGroupIcon(path)))]
+            if *path == icon_path
+    ));
+    assert!(app.state.group_edit.as_ref().unwrap().reading_icon);
+    let picked = chat::PickedPicture {
+        mime: "image/png",
+        data: vec![1, 2, 3].into(),
+        preview: std::sync::Arc::new(chat::Picture {
+            width: 1,
+            height: 1,
+            rgba: chat::Pixels::new(1, 1, vec![0; 4]),
+            animation: None,
+        }),
+    };
+    app.apply(Event::GroupIconRead(Ok(picked.clone())));
+    assert!(!app.state.group_edit.as_ref().unwrap().reading_icon);
+    assert!(matches!(
+        app.dispatch(Action::SaveGroupEdit).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::EditGroupDm {
+            room,
+            name: Some(name),
+            icon: Some(Some(icon)),
+        }))] if *room == group
+            && name == "coup d'état"
+            && icon.mime == picked.mime
+            && icon.data == picked.data
+    ));
+    assert!(app.state.group_edit.as_ref().unwrap().saving);
+
+    // An error keeps the editor open and surfaces the message.
+    app.apply(Event::GroupEdited(Err("nope".into())));
+    let edit = app.state.group_edit.as_ref().unwrap();
+    assert!(!edit.saving);
+    assert_eq!(edit.error.as_deref(), Some("nope"));
+
+    // A successful save closes the editor.
+    app.dispatch(Action::SaveGroupEdit);
+    app.apply(Event::GroupEdited(Ok(())));
+    assert!(app.state.group_edit.is_none());
+}
+
+#[test]
+#[cfg(feature = "discord")]
+fn closing_edit_group_with_changes_asks_to_discard_them() {
+    let mut app = discord_dms(vec![]);
+    let group = "discord:@me:31".to_owned();
+    // Unchanged, it closes at once.
+    app.dispatch(Action::OpenGroupEdit(group.clone()));
+    app.dispatch(Action::CloseGroupEdit);
+    assert!(app.state.group_edit.is_none());
+
+    app.dispatch(Action::OpenGroupEdit(group));
+    app.dispatch(Action::GroupEditIcon(None));
+    app.dispatch(Action::CloseGroupEdit);
+    let edit = app.state.group_edit.as_ref().expect("it asks first");
+    assert!(edit.discarding);
+    app.dispatch(Action::KeepEditingGroup);
+    let edit = app.state.group_edit.as_ref().unwrap();
+    assert!(!edit.discarding);
+    assert!(matches!(edit.icon, Some(None)), "the change is kept");
+    app.dispatch(Action::CloseGroupEdit);
+    app.dispatch(Action::DiscardGroupEdit);
+    assert!(app.state.group_edit.is_none());
+}
+
+#[test]
+#[cfg(feature = "discord")]
+fn emptying_a_group_name_of_its_own_clears_it() {
+    use yapfast_discord::service::Conversation;
+    let mut app = discord_dms(vec![Conversation {
+        id: "32".into(),
+        name: "Weekend".into(),
+        group: true,
+        named: true,
+        people: 3,
+        avatar: Some("weekend.png".into()),
+        ..Default::default()
+    }]);
+    let group = "discord:@me:32".to_owned();
+    app.dispatch(Action::OpenGroupEdit(group.clone()));
+    let edit = app.state.group_edit.as_ref().unwrap();
+    assert_eq!(edit.name, "Weekend");
+    assert_eq!(edit.placeholder, "");
+    assert!(edit.has_icon);
+    app.dispatch(Action::GroupEditName("  ".into()));
+    assert!(matches!(
+        app.dispatch(Action::SaveGroupEdit).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::EditGroupDm {
+            room,
+            name: Some(name),
+            icon: None,
+        }))] if *room == group && name.is_empty()
+    ));
 }
 
 #[test]

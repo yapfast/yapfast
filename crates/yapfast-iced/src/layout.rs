@@ -258,16 +258,10 @@ impl KeptSticker {
 #[derive(Default, serde::Deserialize)]
 #[serde(default)]
 pub struct Prefs {
-    /// Language & Time's language: Discord's code for it, following the
-    /// system's unless chosen.
+    /// Appearance's language: Discord's code for it, following the system's
+    /// unless chosen.
     pub interface_language: Option<String>,
-    /// Language & Time's time format; unset, the clock older versions kept
-    /// as `twelve_hour_clock`, and Auto when that is unset too
-    /// ([`Prefs::time_format`]).
-    pub time_format: Option<crate::time_format::TimeFormat>,
-    #[serde(rename = "twelve_hour_clock")]
-    legacy_twelve_hour_clock: Option<bool>,
-    /// Messages: the clock's seconds, the date's order (an index into
+    /// Messages: the clock, its seconds, the date's order (an index into
     /// `clock::DateFormat::ALL`, following the clock unless chosen; the
     /// language's own order when it isn't English), link
     /// previews, boost gems, mentioning those replied to, tracking taken out
@@ -276,6 +270,8 @@ pub struct Prefs {
     /// `chat_text_size` in pixels; before it, older versions kept
     /// `text_size` (0 small, 1 default, 2 large), which counts while the
     /// pixels are unset ([`Prefs::text_px`]).
+    /// None follows the system. Older layouts store an explicit boolean.
+    pub twelve_hour_clock: Option<bool>,
     pub clock_seconds: bool,
     pub date_format: Option<i32>,
     pub text_size: Option<i32>,
@@ -287,6 +283,10 @@ pub struct Prefs {
     pub strip_tracking: Option<bool>,
     pub share_typing: Option<bool>,
     pub animate: Animate,
+    pub animate_gifs: Option<bool>,
+    pub animate_stickers: Option<bool>,
+    pub animate_emoji: Option<bool>,
+    pub animate_other_images: Option<bool>,
     /// Appearance's profile switches, and nameplates.
     pub nameplates: Option<bool>,
     pub profile_effects: Option<bool>,
@@ -328,6 +328,7 @@ pub struct Prefs {
     pub gpu_rendering: bool,
     pub close_to_tray: Option<bool>,
     pub multiple_windows: bool,
+    pub log_level: Option<yapfast_core::logging::LogLevel>,
     /// Advanced's Start minimized: the startup entry is the setting while
     /// it's on, and this keeps the choice while it's off, as Discord keeps
     /// `START_MINIMIZED` apart from opening on startup. Off until chosen.
@@ -370,7 +371,38 @@ pub fn active_blocked(blocked: &[BlockedGame]) -> Vec<String> {
         .collect()
 }
 
-/// When GIFs, animated emoji and stickers play, as Messages' choice.
+#[derive(Clone, Copy, Debug)]
+pub enum AnimationKind {
+    Gif,
+    Sticker,
+    Emoji,
+    Other,
+}
+
+impl AnimationKind {
+    pub fn enabled(self, prefs: &Prefs) -> bool {
+        match self {
+            Self::Gif => prefs.animate_gifs,
+            Self::Sticker => prefs.animate_stickers,
+            Self::Emoji => prefs.animate_emoji,
+            Self::Other => prefs.animate_other_images,
+        }
+        .unwrap_or(true)
+    }
+
+    pub fn set(self, prefs: &mut Prefs, on: bool) -> &'static str {
+        let (key, value) = match self {
+            Self::Gif => ("animate_gifs", &mut prefs.animate_gifs),
+            Self::Sticker => ("animate_stickers", &mut prefs.animate_stickers),
+            Self::Emoji => ("animate_emoji", &mut prefs.animate_emoji),
+            Self::Other => ("animate_other_images", &mut prefs.animate_other_images),
+        };
+        *value = Some(on);
+        key
+    }
+}
+
+/// When animated images play, as chosen in Accessibility.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Animate {
@@ -379,6 +411,7 @@ pub enum Animate {
     Focused,
     Always,
     Never,
+    Hover,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
@@ -428,7 +461,7 @@ impl Layout {
     }
 }
 
-pub const SCROLL_SPEEDS: [u16; 5] = [50, 100, 150, 200, 300];
+pub const SCROLL_SPEEDS: [u16; 7] = [25, 50, 100, 150, 200, 250, 300];
 
 #[test]
 fn font_smoothing_reads_existing_layouts() {
@@ -533,22 +566,6 @@ impl Prefs {
             .map_or(0, |place| place + 1)
     }
 
-    /// The time format chosen, or the one an older version's clock carries over.
-    pub fn time_format(&self) -> crate::time_format::TimeFormat {
-        use crate::time_format::TimeFormat::{Auto, Hour12, Hour24};
-        self.time_format
-            .unwrap_or(match self.legacy_twelve_hour_clock {
-                None => Auto,
-                Some(true) => Hour12,
-                Some(false) => Hour24,
-            })
-    }
-
-    /// Whether times read on a 12-hour clock.
-    pub fn twelve_hour_clock(&self) -> bool {
-        self.time_format().twelve_hour()
-    }
-
     /// Hands the language to every text, and what words the dates and times
     /// in it.
     pub fn apply_language(&self) {
@@ -561,6 +578,11 @@ impl Prefs {
         yapfast_core::discord::set_blocked_games(&active_blocked(&self.blocked_games));
     }
 
+    pub fn twelve_hour(&self) -> bool {
+        self.twelve_hour_clock
+            .unwrap_or_else(crate::system_clock::twelve_hour)
+    }
+
     /// Hands the date's order and the clock to what formats times.
     pub fn apply_clock(&self) {
         use yapfast_core::clock;
@@ -570,7 +592,7 @@ impl Prefs {
                 .copied()
         }));
         // After the date's order, which Discord's timestamps follow.
-        clock::set_twelve_hour_clock(self.twelve_hour_clock());
+        clock::set_twelve_hour_clock(self.twelve_hour());
     }
 }
 

@@ -1,11 +1,11 @@
 name: Feature request
-description: Suggest an improvement to Yapfast.
+description: Share an idea for Yapfast, from a small tweak to a new feature.
 title: "[Feature]: "
 labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
-      value: Search existing issues first. Describe the problem you want to solve and who it affects.
+      value: Thanks for helping make Yapfast better!
   - type: textarea
     id: problem
     attributes:
@@ -17,18 +17,9 @@ body:
     id: solution
     attributes:
       label: Proposed behavior
-      description: Describe how the feature would work. Add mockups or examples if useful.
+      description: Tell us how it could work. Feel free to add a sketch or example.
     validations:
       required: true
-  - type: dropdown
-    id: network
-    attributes:
-      label: Relevant network
-      options:
-        - Discord
-        - Matrix
-        - Both
-        - Not network-specific
   - type: textarea
     id: alternatives
     attributes:
@@ -37,5 +28,16 @@ body:
   - type: textarea
     id: resources
     attributes:
-      label: Performance and additional context
-      description: Mention expected memory, CPU, download or storage costs, if known, and whether an optional setting would help.
+      label: Anything else?
+      description: Add any links or details that would help us understand the idea.
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Checklist
+      options:
+        - label: I have searched existing issues to verify this has not been reported before.
+          required: true
+        - label: I have verified that no private tokens, credentials, or sensitive personal data are included.
+          required: true
+        - label: I am using the latest release or main branch commit.
+          required: false

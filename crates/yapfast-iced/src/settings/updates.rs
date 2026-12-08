@@ -40,7 +40,7 @@ impl<'a> Page<'a> {
         let theme = self.cx.look.theme;
         let prefs = &self.cx.layout.prefs;
         let shown = crate::updates::shown(self.cx.layout).unwrap_or_default();
-        let mut parts: Vec<Element<'a, Message>> = vec![form::heading(theme, tr("UPDATES"))];
+        let mut parts: Vec<Element<'a, Message>> = Vec::new();
         if !shown.manager.is_empty() {
             parts.push(form::note(
                 theme,

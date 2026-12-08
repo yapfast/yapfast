@@ -17,7 +17,7 @@ use iced::{
     widget::{Space, column, container, mouse_area, row, stack, text, tooltip},
 };
 use yapfast_core::{
-    application::{Action, AppState, Navigation},
+    application::{Action, AppState, DmScreen, Navigation},
     chat::{ChatRoom, ChatServer, MarkKind, VoicePerson},
     discord,
     i18n::{self, tr},
@@ -128,8 +128,9 @@ pub const FOLDER: f32 = 48.0;
 pub const GAP: f32 = 8.0;
 /// A tile's corners: a server's, and a folder's.
 const RADIUS: f32 = 12.0;
-/// The add-a-server tile's id, and the disc and plus drawn on it.
+/// The add-a-server and discover tiles' ids, and the disc and plus drawn on add.
 const ADD: &str = "+";
+const DISCOVER: &str = "discover";
 const ADD_DISC: f32 = 18.0;
 const ADD_PLUS: u32 = 14;
 const FOLDER_RADIUS: f32 = 16.0;
@@ -175,6 +176,7 @@ pub enum Event {
     /// An unread DM on the rail opens.
     Dm(String),
     Join,
+    Discover,
     /// A right click on a server, a folder or an unread DM: its menu, where
     /// the pointer was pressed.
     Menu(String, iced::Point),
@@ -214,6 +216,8 @@ pub enum Kind {
     },
     /// Discord's "Add a server" tile, after the last server.
     Add,
+    /// Discord's Server Discovery tile, after Add a server.
+    Discover,
 }
 
 /// One row of the rail.
@@ -314,7 +318,7 @@ impl RailItem {
             Kind::Folder { open: true, .. } => folder + label + 4.0,
             Kind::Folder { open: false, .. } => folder + label + gap,
             Kind::Nested { last, .. } => tile + label + if *last { 4.0 } else { 0.0 } + gap,
-            Kind::Server | Kind::Dm | Kind::Add => tile + label + gap,
+            Kind::Server | Kind::Dm | Kind::Add | Kind::Discover => tile + label + gap,
         }
     }
 }
@@ -343,7 +347,8 @@ pub fn home(state: &AppState) -> Home {
         .filter(|request| request.incoming && !request.spam)
         .count() as u64;
     Home {
-        selected: state.navigation == Navigation::DirectMessages,
+        selected: state.navigation == Navigation::DirectMessages
+            && !(state.selected.is_none() && state.dm_screen == Some(DmScreen::Discover)),
         unread: state
             .rooms
             .iter()
@@ -568,7 +573,7 @@ pub fn rail(state: &AppState, open_folders: &BTreeSet<String>) -> Vec<RailItem> 
             0,
             RailItem {
                 id: "@favorites".into(),
-                name: "Favorites".into(),
+                name: tr("Favorites").into(),
                 icon: None,
                 group_icon: None,
                 kind: Kind::Server,
@@ -590,6 +595,22 @@ pub fn rail(state: &AppState, open_folders: &BTreeSet<String>) -> Vec<RailItem> 
             group_icon: None,
             kind: Kind::Add,
             selected: false,
+            unread: false,
+            badge: String::new(),
+            call: false,
+            media: None,
+            busy: Busy::default(),
+            unavailable: false,
+        });
+        items.push(RailItem {
+            id: DISCOVER.into(),
+            name: tr("Discover").into(),
+            icon: None,
+            group_icon: None,
+            kind: Kind::Discover,
+            selected: state.navigation == Navigation::DirectMessages
+                && state.selected.is_none()
+                && state.dm_screen == Some(DmScreen::Discover),
             unread: false,
             badge: String::new(),
             call: false,
@@ -884,8 +905,17 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             return app.sync();
         }
         Event::Home => {
-            app.client
-                .dispatch(Action::Navigate(Navigation::DirectMessages));
+            // Server Discovery stands in the direct messages without being
+            // Home, so Home leaves it for the friends list.
+            let state = app.client.state();
+            let discover = state.navigation == Navigation::DirectMessages
+                && state.dm_screen == Some(DmScreen::Discover);
+            if discover {
+                app.client.dispatch(Action::OpenDmScreen(DmScreen::Friends));
+            } else {
+                app.client
+                    .dispatch(Action::Navigate(Navigation::DirectMessages));
+            }
         }
         Event::Server(id) => {
             app.client.dispatch(Action::Navigate(if id == "@favorites" {
@@ -918,6 +948,7 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::Dm(id) => app.client.dispatch(Action::Open(id)),
         Event::Join => app.client.dispatch(Action::OpenJoinServer),
+        Event::Discover => app.client.dispatch(Action::OpenDiscover),
         Event::Menu(id, at) => {
             return crate::place_menus::open_place_menu(app, &id, at, false);
         }
@@ -1263,7 +1294,7 @@ impl<'a> View<'a> {
         let home = self.cx.themes.label(
             &theme.id,
             yapfast_core::themes::chrome::Label::RailHome,
-            "Direct messages",
+            tr("Direct messages"),
             &[],
         );
         let tree_rail =
@@ -1289,8 +1320,8 @@ impl<'a> View<'a> {
                 rows = rows.push(Space::new().height(6));
                 continue;
             }
-            // The text rail writes its own add line, below.
-            if item.kind == Kind::Add {
+            // The text rail writes its own add and discover lines, below.
+            if matches!(item.kind, Kind::Add | Kind::Discover) {
                 continue;
             }
             let (label, nested, selected, unread, badge, message) = match &item.kind {
@@ -1351,7 +1382,7 @@ impl<'a> View<'a> {
                     item.badge.as_str(),
                     Message::Rail(Event::Server(item.id.clone())),
                 ),
-                Kind::Divider | Kind::Add => unreachable!(),
+                Kind::Divider | Kind::Add | Kind::Discover => unreachable!(),
             };
             let line = match (tree_rail, nested) {
                 (true, true) => format!("│   {}", branch(index + 1 == count)),
@@ -1384,6 +1415,18 @@ impl<'a> View<'a> {
                 "",
                 Message::Rail(Event::Join),
             ));
+            let discover_selected = self.cx.state.navigation == Navigation::DirectMessages
+                && self.cx.state.selected.is_none()
+                && self.cx.state.dm_screen == Some(DmScreen::Discover);
+            content = content.push(self.tree_button(
+                DISCOVER.into(),
+                String::new(),
+                "discover".into(),
+                discover_selected,
+                false,
+                "",
+                Message::Rail(Event::Discover),
+            ));
         }
         let selected =
             self.s.items.iter().find(|item| {
@@ -1411,8 +1454,8 @@ impl<'a> View<'a> {
             .align_y(Alignment::Center)
             .spacing(0);
         for (index, item) in self.s.items.iter().enumerate() {
-            // The theme's own add button ends the row, below.
-            if item.kind == Kind::Add {
+            // The theme's own add and discover buttons end the row, below.
+            if matches!(item.kind, Kind::Add | Kind::Discover) {
                 continue;
             }
             if item.kind == Kind::Divider {
@@ -1463,6 +1506,16 @@ impl<'a> View<'a> {
                     Icon::Plus,
                     "Join a server",
                     Message::Rail(Event::Join),
+                ))
+                .width(cell_width)
+                .height(height),
+            );
+            cells = cells.push(
+                container(self.action_tile(
+                    DISCOVER,
+                    Icon::Community,
+                    tr("Discover"),
+                    Message::Rail(Event::Discover),
                 ))
                 .width(cell_width)
                 .height(height),
@@ -1793,6 +1846,44 @@ impl<'a> View<'a> {
         .center(TILE)
         .style(move |_| rounded(ground, RADIUS))
         .into()
+    }
+
+    /// The server discovery tile, below Add a server.
+    fn discover_face(self, lit: bool) -> Element<'a, Message> {
+        let theme = self.cx.look.theme;
+        if self.tiles().is_some_and(|tiles| tiles.add_gap.is_some()) {
+            let (width, height) = self.tile_size();
+            let side = (width.min(48.0), height.min(48.0));
+            let radius = theme.surface_radius("rail-icon", 12.0);
+            let ground = if lit {
+                theme.raised.into()
+            } else {
+                theme.surface_paint("raised")
+            };
+            let mut border = theme.surface_border("rail-icon", 12.0, 0.0, Color::TRANSPARENT);
+            border.radius = radius.into();
+            let shadow = theme.surface_shadow("rail-icon", iced::Shadow::default());
+            return container(self.cx.look.glyph(Icon::Community, 20, theme.accent_text()))
+                .center_x(side.0)
+                .center_y(side.1)
+                .style(move |_| container::Style {
+                    background: Some(ground),
+                    border,
+                    shadow,
+                    ..Default::default()
+                })
+                .into();
+        }
+        let ground = if lit {
+            theme.accent
+        } else {
+            crate::theme::mix(theme.raised, theme.rail, 0.83)
+        };
+        let ink = if lit { theme.on_accent } else { theme.text };
+        container(self.cx.look.glyph(Icon::Community, 20, ink))
+            .center(TILE)
+            .style(move |_| rounded(ground, RADIUS))
+            .into()
     }
 
     /// A tile at the rail's foot that does something rather than open a
@@ -2211,6 +2302,11 @@ impl<'a> View<'a> {
                 (tile_width, tile_height),
                 Message::Rail(Event::Join),
             ),
+            Kind::Discover => (
+                self.discover_face(lit),
+                (tile_width, tile_height),
+                Message::Rail(Event::Discover),
+            ),
             _ => (
                 self.server_face(item, lit),
                 (tile_width, tile_height),
@@ -2242,14 +2338,17 @@ impl<'a> View<'a> {
             pointed,
             folder: matches!(item.kind, Kind::Folder { .. }),
             open_folder,
-            menu: item.kind != Kind::Add,
+            menu: !matches!(item.kind, Kind::Add | Kind::Discover),
             draggable: self.can_drag()
                 && !self.cx.state.preview
                 && self.cx.state.discord_user.is_some()
                 && (matches!(item.kind, Kind::Folder { .. })
                     || (matches!(item.kind, Kind::Server | Kind::Nested { .. })
                         && discord::parse_server(&item.id).is_some())),
-            read: !matches!(item.kind, Kind::Add | Kind::Dm | Kind::Divider),
+            read: !matches!(
+                item.kind,
+                Kind::Add | Kind::Discover | Kind::Dm | Kind::Divider
+            ),
         };
         // A server out of reach in a Discord outage says so, besides
         // fading.

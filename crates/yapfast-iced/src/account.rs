@@ -165,12 +165,7 @@ pub fn account(state: &AppState) -> Account {
     } else if !state.discord_online {
         Some(Presence::Offline)
     } else {
-        Some(match state.discord_presence.as_deref() {
-            Some("idle") => Presence::Idle,
-            Some("dnd") => Presence::DoNotDisturb,
-            Some("invisible") => Presence::Offline,
-            _ => Presence::Online,
-        })
+        Some(state.discord_presence.unwrap_or_default().indicator())
     };
     Account {
         name: name.to_owned(),
@@ -338,9 +333,7 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     let names = mouse_area(
         container(
             column![
-                // As Slint's dock: 15 px bold in the window's own face (a
-                // theme's body), not the theme's names; cut with "…" where
-                // the card is narrow, as Discord's.
+                // Account names use the theme's body face in the dock.
                 crate::elide::elide(account.name.as_str())
                     .size(15.0)
                     .font(if theme.packaged() {
@@ -379,7 +372,7 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         ctx.layout.deafen_on_join,
     );
     let (mic, mic_label) = if account.speaking_blocked {
-        (Icon::MicOff, "Speaking is restricted in this channel")
+        (Icon::MicOff, tr("Speaking is restricted in this channel"))
     } else if account.shown_muted(join) {
         (
             Icon::MicOff,

@@ -44,6 +44,13 @@ pub struct Roster {
     pub lines: Vec<crate::looks::MemberLine>,
     pub made: Option<crate::looks::LooksMadeWith>,
     pub(crate) room: Option<String>,
+    /// Where the members fall in a Discord server channel's list, sized to
+    /// its full count, as the lines were made.
+    pub(crate) rows: Option<std::sync::Arc<yapfast_core::chat::MemberRows>>,
+    /// The rows in view last told, and the scroll whose report tells them
+    /// next, as Discord's client tells them 50 ms after scrolling stops.
+    pub(crate) rows_told: Option<(usize, usize)>,
+    pub(crate) rows_due: u64,
     pub(crate) motion: Option<RosterMotion>,
     /// What this account shared as the lines were made, which its own row
     /// shows: a new set makes them again.
@@ -93,19 +100,20 @@ pub(crate) struct RosterMotion {
 fn member(line: &MemberLine) -> Option<&std::sync::Arc<MemberLook>> {
     match line {
         MemberLine::Member(look) => Some(look),
-        MemberLine::Heading { .. } => None,
+        MemberLine::Heading { .. } | MemberLine::Placeholder => None,
     }
 }
 
 /// What a line is known by from one list to the next: a member by their
 /// id, a heading by its group, without the count that changes as people
-/// come and go.
-fn known_by(line: &MemberLine) -> (bool, &str) {
+/// come and go. A placeholder is known by nothing.
+fn known_by(line: &MemberLine) -> Option<(bool, &str)> {
     match line {
-        MemberLine::Member(look) => (true, look.id.as_str()),
+        MemberLine::Member(look) => Some((true, look.id.as_str())),
         MemberLine::Heading { text, .. } => {
-            (false, yapfast_core::themes::chrome::split_group(text).0)
+            Some((false, yapfast_core::themes::chrome::split_group(text).0))
         }
+        MemberLine::Placeholder => None,
     }
 }
 
@@ -156,7 +164,7 @@ impl RosterMotion {
             after
                 .iter()
                 .enumerate()
-                .map(|(index, line)| (known_by(line), index))
+                .filter_map(|(index, line)| Some((known_by(line)?, index)))
                 .collect()
         };
         let mut held: Vec<(usize, MemberLine)> = (old_first..old_last)
@@ -167,11 +175,11 @@ impl RosterMotion {
                 let place = before[..index]
                     .iter()
                     .rev()
-                    .find_map(|line| places.get(&known_by(line)).map(|at| at + 1))
+                    .find_map(|line| places.get(&known_by(line)?).map(|at| at + 1))
                     .or_else(|| {
                         before[index + 1..]
                             .iter()
-                            .find_map(|line| places.get(&known_by(line)).copied())
+                            .find_map(|line| places.get(&known_by(line)?).copied())
                     })
                     .unwrap_or(after.len());
                 (place, before[index].clone())
@@ -226,7 +234,8 @@ struct View<'a> {
 
 enum GridLine<'a> {
     Heading(&'a str, Option<&'a str>),
-    Members(Vec<&'a MemberLook>),
+    /// Its members, a placeholder for each row Discord hasn't sent.
+    Members(Vec<Option<&'a MemberLook>>),
 }
 
 /// A grid's measures at `room` wide: as many columns as whole tiles, their
@@ -301,8 +310,8 @@ fn grid_lines(lines: &[MemberLine], columns: usize) -> Vec<GridLine<'_>> {
                 }
                 visual.push(GridLine::Heading(text, icon.as_deref()));
             }
-            MemberLine::Member(look) => {
-                pending.push(look.as_ref());
+            MemberLine::Member(_) | MemberLine::Placeholder => {
+                pending.push(member(line).map(AsRef::as_ref));
                 if pending.len() == columns {
                     visual.push(GridLine::Members(std::mem::take(&mut pending)));
                 }
@@ -366,7 +375,7 @@ pub fn lines_shown(app: &App) -> Vec<&MemberLine> {
     {
         let members: Vec<&MemberLine> = lines
             .iter()
-            .filter(|line| matches!(line, MemberLine::Member(_)))
+            .filter(|line| !matches!(line, MemberLine::Heading { .. }))
             .collect();
         let (first, last) = strip_range(&app.roster.strip, members.len());
         return members[first..last].to_vec();
@@ -448,6 +457,9 @@ impl Roster {
             lines: Vec::new(),
             made: None,
             room: None,
+            rows: None,
+            rows_told: None,
+            rows_due: 0,
             motion: None,
             own_activities: std::sync::Arc::from([]),
             shown: None,
@@ -570,6 +582,21 @@ impl Tops {
         }
     }
 
+    /// The line at `y`, the last for one past the end.
+    pub(crate) fn at(&self, y: f32) -> usize {
+        match self {
+            Self::Even { pitch, count } => {
+                (((y - TOP) / pitch).max(0.0) as usize).min(count.saturating_sub(1))
+            }
+            Self::Each(tops) => {
+                let count = tops.len().saturating_sub(1);
+                tops[1..]
+                    .partition_point(|end| *end <= y)
+                    .min(count.saturating_sub(1))
+            }
+        }
+    }
+
     /// The lines in view of `scroll`, and [`MARGIN`] beyond.
     pub(crate) fn in_view(&self, scroll: &crate::sync::Scroll) -> (usize, usize) {
         match self {
@@ -621,6 +648,10 @@ impl<'l> Walk<'l> {
                 self.place += 1;
                 at
             }
+            MemberLine::Placeholder => {
+                self.place += 1;
+                Self { online: 0, ..*self }
+            }
         }
     }
 }
@@ -636,7 +667,7 @@ fn line_tops(lines: &[MemberLine], pitch: f32, heading: Option<f32>) -> Vec<f32>
     for line in lines {
         top += match line {
             MemberLine::Heading { .. } => heading.map_or(pitch, |height| height + 2.0),
-            MemberLine::Member(_) => pitch,
+            MemberLine::Member(_) | MemberLine::Placeholder => pitch,
         };
         tops.push(top);
     }
@@ -720,6 +751,9 @@ pub enum Event {
     /// The strip's size as laid out, which a strip whose faces all fit
     /// never says by scrolling.
     StripSized(iced::Size),
+    /// The list stopped scrolling a moment ago, by the report numbered so,
+    /// if no other came since: the rows in view are told.
+    RowsDue(u64),
     /// The pointer came onto or left a member's row, by their id.
     Point(String, bool),
     /// A member's line was clicked, by their id.
@@ -777,16 +811,120 @@ pub fn activity_height(app: &App) -> f32 {
         .activity_height(app.client.state(), crate::header::members_shown(app))
 }
 
+/// Tells the rows in view once the list has stopped scrolling for 50 ms,
+/// as Discord's client does (its member list's `updateSubscription`).
+fn tell_rows_later(app: &mut App) -> Task<Message> {
+    if app.roster.rows.is_none() {
+        return Task::none();
+    }
+    app.roster.rows_due += 1;
+    crate::after(
+        std::time::Duration::from_millis(50),
+        Message::Members(Event::RowsDue(app.roster.rows_due)),
+    )
+}
+
+/// Tells the core which rows of a Discord server channel's list are in
+/// view, when they changed, so Discord sends them and those near.
+pub(crate) fn tell_rows(app: &mut App) {
+    if app.roster.rows.is_none() {
+        return;
+    }
+    let Some(rows) = rows_in_view(app) else {
+        return;
+    };
+    if app.roster.rows_told != Some(rows) {
+        app.roster.rows_told = Some(rows);
+        app.client.dispatch(Action::MemberRowsInView {
+            first: rows.0,
+            last: rows.1,
+        });
+    }
+}
+
+/// The first and last of the list's lines in view, each a row of Discord's
+/// list, as the list, the grid or the collapsed strip lays them out.
+pub(crate) fn rows_in_view(app: &App) -> Option<(usize, usize)> {
+    let lines = &app.roster.lines;
+    if lines.is_empty() {
+        return None;
+    }
+    let package = app.themes.package_layout(&app.theme.id);
+    if package.and_then(|layout| layout.members)
+        == Some(yapfast_core::themes::layout::MembersSide::Collapsed)
+        && !app.roster.collapsed_open
+    {
+        let faces: Vec<usize> = lines
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| !matches!(line, MemberLine::Heading { .. }))
+            .map(|(index, _)| index)
+            .collect();
+        let scroll = app.roster.strip.within(strip_total(faces.len()));
+        let face = |y: f32| ((y - STRIP_TOP) / STRIP_PITCH).max(0.0) as usize;
+        let last = faces.len().checked_sub(1)?;
+        return Some((
+            faces[face(scroll.offset).min(last)],
+            faces[face(scroll.offset + scroll.height).min(last)],
+        ));
+    }
+    if let Some(package) = package.filter(|layout| {
+        layout.members_style == Some(yapfast_core::themes::layout::MembersStyle::Grid)
+    }) {
+        let room = Some(app.roster.grid_room.get())
+            .filter(|room| *room > 0.0)
+            .unwrap_or_else(|| width(&app.layout, &app.theme) - 1.0);
+        let grid = Grid::at(&app.theme, package, room);
+        let visual = grid_lines(lines, grid.columns);
+        let total = TOP
+            + visual
+                .iter()
+                .map(|line| match line {
+                    GridLine::Heading(..) => grid.heading_height + grid.gap,
+                    GridLine::Members(..) => grid.tile_height + grid.gap,
+                })
+                .sum::<f32>();
+        let scroll = app.roster.scroll.within(total);
+        let (mut top, mut at) = (TOP, 0);
+        let mut shown: Option<(usize, usize)> = None;
+        for line in &visual {
+            let (height, count) = match line {
+                GridLine::Heading(..) => (grid.heading_height, 1),
+                GridLine::Members(members) => (grid.tile_height, members.len()),
+            };
+            if top + height > scroll.offset && top < scroll.offset + scroll.height {
+                let first = shown.map_or(at, |(first, _)| first);
+                shown = Some((first, at + count - 1));
+            }
+            top += height + grid.gap;
+            at += count;
+        }
+        return shown;
+    }
+    let tops = Tops::of(&app.theme, app.themes.member_rows(&app.theme.id), lines);
+    let scroll = app.roster.scroll.within(tops.end() + 10.0);
+    Some((
+        tops.at(scroll.offset),
+        tops.at(scroll.offset + scroll.height),
+    ))
+}
+
 /// What's done in the member list and its Activity panel.
 pub fn update(app: &mut App, event: Event) -> Task<Message> {
     match event {
         Event::Scrolled(viewport) => {
             app.roster.scroll = Scroll::of(viewport);
-            app.ask()
+            Task::batch([app.ask(), tell_rows_later(app)])
         }
         Event::StripScrolled(viewport) => {
             app.roster.strip = Scroll::of(viewport);
-            app.ask()
+            Task::batch([app.ask(), tell_rows_later(app)])
+        }
+        Event::RowsDue(due) => {
+            if due == app.roster.rows_due {
+                tell_rows(app);
+            }
+            Task::none()
         }
         Event::StripSized(size) => {
             app.roster.strip.height = size.height;
@@ -1271,11 +1409,16 @@ impl<'a> View<'a> {
             let at = walk.step(line);
             let line_height = match line {
                 MemberLine::Heading { .. } => heading_height(themed_rows).unwrap_or(row_height),
-                MemberLine::Member(_) => row_height,
+                MemberLine::Member(_) | MemberLine::Placeholder => row_height,
             };
+            let placeholder;
             let (id, row) = match line {
                 MemberLine::Heading { text, icon } => {
                     (text.as_str(), self.heading_row(text, icon.as_deref()))
+                }
+                MemberLine::Placeholder => {
+                    placeholder = format!("placeholder:{index}");
+                    (placeholder.as_str(), self.placeholder_row(index))
                 }
                 MemberLine::Member(look) => {
                     let mark = by_role.map(|marks| {
@@ -1546,19 +1689,38 @@ impl<'a> View<'a> {
     /// opens the ordinary pane over its share; leaving closes it again.
     fn collapsed_view(self) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
-        // Only the faces in view and near it, as the list's rows.
-        let members: Vec<&MemberLook> = self
+        // Only the faces in view and near it, as the list's rows; a
+        // placeholder for each row Discord hasn't sent.
+        let members: Vec<Option<&MemberLook>> = self
             .s
             .lines
             .iter()
-            .filter_map(|line| match line {
-                MemberLine::Member(look) => Some(look.as_ref()),
-                MemberLine::Heading { .. } => None,
-            })
+            .filter(|line| !matches!(line, MemberLine::Heading { .. }))
+            .map(|line| member(line).map(AsRef::as_ref))
             .collect();
         let (first, last) = strip_range(&self.s.strip, members.len());
         let mut faces = Rows::new(strip_total(members.len()));
         for (index, look) in members.into_iter().enumerate().take(last).skip(first) {
+            let top = STRIP_TOP + index as f32 * STRIP_PITCH;
+            let Some(look) = look else {
+                let ink = theme.raised;
+                faces.push(
+                    key(&format!("placeholder:{index}")),
+                    top,
+                    40.0,
+                    crate::widgets::motion::skeleton(move |renderer, bounds, opacity| {
+                        let x = bounds.x + (bounds.width - 40.0) / 2.0;
+                        let face = Rectangle {
+                            x,
+                            y: bounds.y,
+                            width: 40.0,
+                            height: 40.0,
+                        };
+                        crate::widgets::motion::rounded_quad(renderer, face, 20.0, ink, opacity);
+                    }),
+                );
+                continue;
+            };
             let id = look.id.clone();
             let menu_id = look.id.clone();
             let origin = self.member_list_origin();
@@ -1579,7 +1741,7 @@ impl<'a> View<'a> {
             });
             faces.push(
                 key(&look.id),
-                STRIP_TOP + index as f32 * STRIP_PITCH,
+                top,
                 40.0,
                 container(
                     tooltip(
@@ -1693,9 +1855,9 @@ impl<'a> View<'a> {
         let list = iced::widget::responsive(move |size| self.grid_list(size.width));
 
         let note = match &self.cx.state.members {
-            None => Some("Loading members..."),
+            None => Some(tr("Loading members...")),
             Some(Err(error)) => Some(*error),
-            Some(Ok(members)) if members.is_empty() => Some("No one else has joined yet."),
+            Some(Ok(members)) if members.is_empty() => Some(tr("No one else has joined yet.")),
             Some(Ok(_)) => None,
         }
         .map(|note| {
@@ -1805,14 +1967,19 @@ impl<'a> View<'a> {
                     rows.push(key(heading), at, height, self.heading_row(heading, icon));
                 }
                 GridLine::Members(members) => {
-                    let first = members.first().map_or("grid", |look| look.id.as_str());
+                    let first = members
+                        .iter()
+                        .flatten()
+                        .next()
+                        .map_or("grid", |look| look.id.as_str());
                     let mut tiles = row![].spacing(gap).height(height);
                     let count = members.len();
                     for look in members {
-                        tiles = tiles.push(
-                            container(self.grid_tile(look, package.grid.size, height))
-                                .width(Length::FillPortion(1)),
-                        );
+                        let tile = match look {
+                            Some(look) => self.grid_tile(look, package.grid.size, height),
+                            None => self.placeholder_tile(package.grid.size),
+                        };
+                        tiles = tiles.push(container(tile).width(Length::FillPortion(1)));
                     }
                     for _ in count..columns {
                         tiles = tiles.push(Space::new().width(Length::FillPortion(1)));
@@ -2248,6 +2415,52 @@ impl<'a> View<'a> {
 
     /// A group's heading: 14 px medium in the channel grey, 20 px above,
     /// its role's icon before it.
+    /// A row Discord hasn't sent, as its client shows one until its range
+    /// comes: an avatar's circle and a name's bar, the bar's width by the
+    /// row.
+    fn placeholder_row(self, index: usize) -> Element<'a, Message> {
+        let ink = self.cx.look.theme.raised;
+        let name = 72.0 + (index % 3) as f32 * 22.0;
+        crate::widgets::motion::skeleton(move |renderer, bounds, opacity| {
+            use iced::advanced::Renderer as _;
+            renderer.with_layer(bounds, |renderer| {
+                let x = bounds.x + 8.0;
+                let y = bounds.y + (bounds.height - 32.0) / 2.0;
+                let face = Rectangle {
+                    x,
+                    y,
+                    width: 32.0,
+                    height: 32.0,
+                };
+                crate::widgets::motion::rounded_quad(renderer, face, 16.0, ink, opacity);
+                let width = name.min((bounds.width - 58.0).max(0.0));
+                if width > 0.0 {
+                    let bar = Rectangle {
+                        x: x + 42.0,
+                        y: y + 10.0,
+                        width,
+                        height: 12.0,
+                    };
+                    crate::widgets::motion::rounded_quad(renderer, bar, 6.0, ink, opacity);
+                }
+            });
+        })
+    }
+
+    /// A grid's tile for a row Discord hasn't sent: its face's circle.
+    fn placeholder_tile(self, avatar: f32) -> Element<'a, Message> {
+        let ink = self.cx.look.theme.raised;
+        crate::widgets::motion::skeleton(move |renderer, bounds, opacity| {
+            let face = Rectangle {
+                x: bounds.x + (bounds.width - avatar) / 2.0,
+                y: bounds.y + 8.0,
+                width: avatar,
+                height: avatar,
+            };
+            crate::widgets::motion::rounded_quad(renderer, face, avatar / 2.0, ink, opacity);
+        })
+    }
+
     fn heading_row(self, heading: &str, icon: Option<&str>) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
         let (role, count) = yapfast_core::themes::chrome::split_group(heading);

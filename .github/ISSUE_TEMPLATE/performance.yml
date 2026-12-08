@@ -1,0 +1,48 @@
+name: Performance
+description: Tell us when Yapfast feels slow or uses too much CPU, GPU, RAM, Network.
+title: "[Performance]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > [!TIP]
+        > If you can, compare resource usage while Yapfast is idle and while the problem is happening.
+
+        > [!CAUTION]
+        > Check logs and screenshots for tokens, email addresses, and private messages before attaching them.
+  - type: textarea
+    id: symptoms
+    attributes:
+      label: What's slow or using too much?
+      description: Tell us what you notice, like choppy scrolling, a slow startup, a CPU spike, or memory that keeps growing.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Tell us what you were doing and how long it takes to show up. Mention whether it goes away when you stop.
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: System and installation
+      description: Share your OS, CPU, GPU, RAM, and Yapfast version. You can copy the version from **Settings → About → Copy version** or run `yapfast --version`.
+  - type: textarea
+    id: measurements
+    attributes:
+      label: Measurements and screenshots
+      description: If you have them, add CPU, GPU, or RAM readings from before and during the slowdown. A Task Manager screenshot is fine. If an older version ran better, tell us which one.
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Checklist
+      options:
+        - label: I have searched existing issues to verify this has not been reported before.
+          required: true
+        - label: I have verified that no private Discord tokens, credentials, or sensitive personal data are included.
+          required: true
+        - label: I am using the latest release or main branch commit.
+          required: false

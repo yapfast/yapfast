@@ -882,3 +882,42 @@ fn the_filters_dialog_writes_the_box_in_discords_order_and_searches() {
         Some(want)
     );
 }
+
+#[test]
+fn clicking_a_group_dm_header_opens_edit_group() {
+    use std::sync::Arc;
+    use yapfast_core::{
+        chat::ChatRoom,
+        network::{Capabilities, Network},
+    };
+    let (mut app, _folder) = preview();
+    change(&mut app, |state| {
+        let mut room = ChatRoom::clone(&state.rooms[0]);
+        room.id = "discord:@me:31".into();
+        room.name = "Weekend plans".into();
+        room.network = Network::Discord;
+        room.direct = true;
+        room.person = None;
+        room.capabilities = Capabilities {
+            group_dms: true,
+            ..Capabilities::default()
+        };
+        state.preview = false;
+        state.account = Some("1".into());
+        state.discord_user = Some("1".into());
+        state.discord_online = true;
+        state.rooms = vec![Arc::new(room)];
+        state.selected = Some("discord:@me:31".into());
+    });
+    assert_eq!(app.header.edit_group.as_deref(), Some("discord:@me:31"));
+    interact(&mut app, |ui| {
+        ui.click("Weekend plans").expect("group DM header name");
+    });
+    assert!(app.client.state().group_edit.is_some());
+    // Discord's dialog, not a popover: its title, Cancel and Save.
+    for words in ["Edit Group", "Cancel", "Save"] {
+        assert!(shows(&app, words), "{words}");
+    }
+    escape(&mut app);
+    assert!(app.client.state().group_edit.is_none());
+}

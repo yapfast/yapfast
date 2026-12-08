@@ -27,6 +27,7 @@ use iced::{
     widget::{Space, column, container, mouse_area, operation, row, scrollable::AbsoluteOffset},
 };
 use yapfast_core::application::{Action, Navigation};
+use yapfast_core::i18n::tr;
 
 use crate::{
     app::{App, Message, key},
@@ -266,9 +267,9 @@ fn fold_of(app: &App, room: &str) -> Option<String> {
             .unwrap_or(&room.category)
             .to_owned()
     } else if room.voice {
-        "VOICE CHANNELS".to_owned()
+        tr("VOICE CHANNELS").to_owned()
     } else {
-        "TEXT CHANNELS".to_owned()
+        tr("TEXT CHANNELS").to_owned()
     })
 }
 
@@ -340,7 +341,7 @@ pub fn build(app: &App) -> Vec<TreeRow> {
             }
             Kind::Server | Kind::Nested { .. } => tops.push(server_entry(app, item)),
             // The unread DMs the rail shows are the direct messages' own.
-            Kind::Dm | Kind::Divider | Kind::Add => {}
+            Kind::Dm | Kind::Divider | Kind::Add | Kind::Discover => {}
         }
     }
     let mut rows = vec![TreeRow {

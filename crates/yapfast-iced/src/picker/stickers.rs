@@ -299,6 +299,7 @@ impl<'a> View<'a> {
                 };
                 self.cx.shot(
                     Shot::new(shown, Size::new(side, side))
+                        .animation_kind(crate::layout::AnimationKind::Sticker)
                         .fit(Fit::Contain)
                         .bare(),
                 )
@@ -348,6 +349,7 @@ impl<'a> View<'a> {
                     let mut face = stack![
                         self.cx.shot(
                             Shot::new(shown, Size::new(TILE, TILE))
+                                .animation_kind(crate::layout::AnimationKind::Sticker)
                                 .fit(Fit::Contain)
                                 .bare()
                         )

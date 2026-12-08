@@ -132,16 +132,25 @@ The open text channel lists its members on the right as Discord's sidebar
 does: under hoisted roles, then online, then offline, with offline members
 faded. Each shows a status dot for online, idle or do not disturb, their name
 in their highest coloured role's colour, and their custom status or what
-they're playing below it. Yapfast shows the list's first 100 rows, headings
-included. Discord keeps one list for all channels with the same readers, and
+they're playing below it. As in Discord's client, the list is one scrolling
+list sized to everyone in it: a heading over each group, then a row for each
+of its members, from the groups' sizes Discord sends. Discord sends rows in
+ranges of 100, headings included, only those subscribed with op 37. Yapfast
+asks for the ranges its client does (module 361610 of the web client, from
+the member list's `updateSubscription`, 50 ms after scrolling stops): the
+rows in view and half a view's rows over and under them, in whole ranges,
+and always `[0, 99]`. A row Discord hasn't sent shows a placeholder until it
+comes; rows of a range Discord stops sending (INVALIDATE) go back to
+placeholders. Discord keeps one list for all channels with the same readers, and
 its id says who they are: `everyone` when @everyone sees the channel and no
 overwrite hides it, else a MurmurHash3 of the overwrites that allow or deny
 seeing it, as Discord's client computes it. Yapfast keys its lists by that id, so
 moving between such channels shows the same list and asks Discord for
 nothing, and an update applies only to the list it names. Yapfast keeps the last
-40 lists. An INVALIDATE, by which Discord stops sending rows, leaves them as
-they were, to show when their channel is again. One Discord still sends, or
-sent within 10 minutes, shows without asking again. An older one shows at
+40 lists, each its first range of rows. An INVALIDATE of a list no longer on
+screen, by which Discord stops sending it, leaves its rows as they were, to
+show when their channel is again. One Discord still sends, or sent within 10
+minutes, shows without asking again while its first range is in view. An older one shows at
 once while Yapfast subscribes, and Discord's sync replaces it. A list
 on screen that Discord doesn't send is asked for again once it's 10 minutes
 old. When no list comes within 8 seconds of opening a channel, the panel
@@ -249,7 +258,11 @@ Yapfast is back, rather than showing an error.
   storage first and then named in the message. As in Discord's client,
   each file asks `POST /channels/{id}/attachments` for its upload URL and
   then `PUT`s itself there, all files at once; if one fails, the others
-  are deleted. Each file is limited as
+  are deleted. In server channels and DMs, the pending message shows a
+  progress bar based on the total attachment bytes passed to the HTTP client.
+  Files stream from disk in chunks. Once the bar fills, the row shows
+  "Processing...", as Discord's client words it, while Discord finishes
+  the uploads and creates the message. Each file is limited as
   Discord limits it: 20 MB without Nitro, 50 MB with
   Nitro Basic or the old Nitro Classic, and 500 MB with Nitro, by the
   account's `premium_type`. A server boosted to level 2 allows 50 MB and one
@@ -284,7 +297,15 @@ Yapfast is back, rather than showing an error.
   video alone, plays under the message as an attached video does, its first
   frame from the media proxy as its poster. Pictures come through Discord's
   media proxy (`images-ext-*.discordapp.net`), so Yapfast never contacts the
-  linked site, and embeds of a message marked to hide them don't show.
+  linked site, and embeds of a message marked to hide them don't show. Hovering
+  an embed card on a message you authored (or on anyone's in a server channel
+  where you hold `MANAGE_MESSAGES`) shows a `×` beside its top-right corner,
+  as Discord's client does, when the message keeps something besides its
+  embeds: text, stickers, components or a poll. A picture or GIF shown on its
+  own, without a card, has none. The `×` asks first ("Remove All Embeds"),
+  unless Shift is held, then calls `PATCH /channels/{id}/messages/{id}` with
+  `flags | SUPPRESS_EMBEDS` (`1 << 2`) to remove every embed on that message
+  for everyone, leaving only the raw link without marking the message edited.
 - Discord's own links to a server, channel, message or person open that
   place in Yapfast, DM links included; an invite opens Join a Server first,
   an event link shows the scheduled event with its Interested button

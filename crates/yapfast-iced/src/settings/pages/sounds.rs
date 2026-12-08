@@ -1,22 +1,24 @@
-//! Sounds: the sound set, volumes and the user's own sound files.
+//! Sounds: the sound set, volumes and the user's own sound files, and
+//! with Discord linked the soundboard's volume and entrance sounds.
 
 use std::sync::Arc;
 
 use iced::{
-    Alignment, Element, Task,
-    widget::{self, column, row, text},
+    Alignment, Element, Length, Task,
+    widget::{self, column, container, row, text},
 };
 use yapfast_core::{
+    application::{Action, AppState},
     ring::{Ringer, Tone},
     sounds::{Sound, SoundSet},
     themes::media::{SOUND_EXTENSIONS, SoundSlot},
 };
 
 use super::{Pref, pref, try_sound};
-use crate::settings::{Event as SettingsEvent, MARGIN, NAV, Page, Settings};
+use crate::settings::{Card, Drop, Event as SettingsEvent, Key, MARGIN, NAV, Page, Settings};
 use crate::{
-    app::Message,
-    controls::slider,
+    app::{App, Message},
+    controls::{Kind, action, slider},
     ctx::Cx,
     custom_sounds::{self, Choice},
     form,
@@ -57,6 +59,10 @@ pub(in crate::settings) struct Editor {
     picking: Option<(widget::Id, iced::task::Handle)>,
     error: Option<(SoundSlot, String)>,
     ring_preview: Option<Ringer>,
+    /// The soundboard's volume while its slider is dragged.
+    soundboard: Option<u32>,
+    /// Entrance sounds: the server chosen ("All servers" first).
+    entrance_server: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -68,6 +74,9 @@ pub enum Event {
     Choose(SoundSlot),
     Chosen(widget::Id, SoundSlot, Option<Result<Arc<[i16]>, String>>),
     Remove(SoundSlot),
+    SoundboardVolume(u32, bool),
+    EntranceServer(usize),
+    Entrance(Option<String>),
 }
 
 fn message(event: Event) -> Message {
@@ -93,6 +102,28 @@ impl Settings {
                 *files = Editor::default();
             }
             Event::Menu(slot) => files.menu = slot,
+            Event::SoundboardVolume(value, done) => {
+                if !done {
+                    files.soundboard = Some(value.min(100));
+                    return Task::none();
+                }
+                // Where the drag or the keys left it; the core puts it on
+                // the slider's curve.
+                let value = files.soundboard.take().unwrap_or(value).min(100);
+                cx.dispatch(Action::SoundboardVolume(value as f32));
+            }
+            Event::EntranceServer(index) => {
+                files.entrance_server = index;
+                self.open = None;
+            }
+            Event::Entrance(sound) => {
+                let server = entrance_servers(cx.state())
+                    .get(files.entrance_server)
+                    .cloned()
+                    .flatten();
+                self.open = None;
+                cx.dispatch(Action::SetJoinSound { server, sound });
+            }
             Event::Select(slot, choice) => {
                 files.menu = None;
                 files.error = None;
@@ -110,7 +141,7 @@ impl Settings {
                     async move {
                         let picked = rfd::AsyncFileDialog::new()
                             .set_title(tr("Choose a custom sound"))
-                            .add_filter("Audio", &SOUND_EXTENSIONS)
+                            .add_filter(tr("Audio"), &SOUND_EXTENSIONS)
                             .pick_file()
                             .await?;
                         Some(
@@ -216,7 +247,8 @@ fn preview(cx: &Cx<'_>, files: &mut Editor, slot: SoundSlot) {
 
 impl<'a> Page<'a> {
     pub(in crate::settings) fn sounds_page(self) -> Element<'a, Message> {
-        let theme = self.cx.look.theme;
+        let look = self.cx.look;
+        let theme = look.theme;
         let voice = &self.cx.layout.voice;
         let set = SoundSet::ALL
             .iter()
@@ -224,71 +256,206 @@ impl<'a> Page<'a> {
             .unwrap_or(0);
         let volume = u32::from(voice.sound_volume.unwrap_or(100));
         let custom = voice.uses_custom_sounds();
-        let mut parts = vec![
-            form::title(theme, tr("Sounds")),
-            form::note(
-                theme,
-                tr("Call tones and sounds for messages, voice and streams play on the speakers chosen for calls."),
-            ),
-            form::group([
-                form::heading(theme, tr("SOUND SET")),
-                crate::controls::choices_within(theme, &SOUND_SETS.map(tr), set, 520.0, |index| {
-                    pref(Pref::SoundSet(index))
-                }),
-            ]),
-            slider(tr("Event volume"), volume, 200, |value| {
-                pref(Pref::SoundVolume(value, false))
-            })
-            .on_release(pref(Pref::SoundVolume(volume, true)))
-            .view(theme),
-            self.flip(
-                tr("Adjust each sound"),
-                tr("Set how loud each one is, as a share of the volume above. 0% turns a sound off."),
+        let sounds = self
+            .card(Card::Sounds)
+            .push(
+                self.row(Key::SoundSet)
+                    .end(
+                        self.end_dropdown(Drop::SoundSet, &SOUND_SETS, set, |index| {
+                            pref(Pref::SoundSet(index))
+                        }),
+                    )
+                    .view(look),
+            )
+            .push(
+                self.row(Key::SoundVolume)
+                    .end(
+                        self.end_slider(
+                            slider(tr("Event volume"), volume, 200, |value| {
+                                pref(Pref::SoundVolume(value, false))
+                            })
+                            .on_release(pref(Pref::SoundVolume(volume, true))),
+                        ),
+                    )
+                    .view(look),
+            )
+            .push(self.flip(
+                Key::AdjustEachSound,
                 voice.adjust_each_sound,
                 Pref::AdjustEach,
+            ))
+            .push(
+                self.switch(
+                    Key::CustomSounds,
+                    custom,
+                    Some(message(Event::Enable(!custom))),
+                )
+                .view(look),
+            );
+        let mut parts = vec![form::note(
+            theme,
+            tr(
+                "Call tones and sounds for messages, voice and streams play on the speakers chosen for calls.",
             ),
-            form::switch(
-                tr("Custom sound set"),
-                custom,
-                Some(message(Event::Enable(!custom))),
-            )
-            .description(
-                tr("Play sound files of your own. Choose Custom in a sound's menu to pick its file."),
-            )
-            .view(self.cx.look),
-        ];
-        if !custom && !voice.adjust_each_sound {
-            return form::page(parts);
-        }
-        let mut each = column![].spacing(12);
-        if custom {
-            each = each.push(form::note(
-                theme,
-                tr("WAV, Ogg, Opus and MP3 files can be up to 1 MiB, with a 4-second limit for events and a 6-second limit for call tones."),
-            ));
-            for (slot, name) in [
-                (SoundSlot::Ring, later("Incoming call")),
-                (SoundSlot::Ringback, later("Outgoing call")),
-            ] {
-                each = each
-                    .push(self.sound_row(slot, text(tr(name)).size(14).color(theme.text).into()));
+        )];
+        parts.extend(sounds.view(look));
+        if custom || voice.adjust_each_sound {
+            let mut each = form::section(tr("Each sound"));
+            if custom {
+                for (slot, name) in [
+                    (SoundSlot::Ring, tr("Incoming call")),
+                    (SoundSlot::Ringback, tr("Outgoing call")),
+                ] {
+                    each = each.push(form::padded(
+                        self.sound_row(slot, text(name).size(15).color(theme.text).into()),
+                    ));
+                }
             }
+            for (index, (&name, sound)) in SOUND_NAMES.iter().zip(Sound::ALL).enumerate() {
+                let label: Element<'_, Message> = if voice.adjust_each_sound {
+                    let value = u32::from(voice.each_sound.get(&sound).copied().unwrap_or(100));
+                    slider(name, value, 100, move |value| {
+                        pref(Pref::EachSound(index, value, false))
+                    })
+                    .on_release(pref(Pref::EachSound(index, value, true)))
+                    .view(theme)
+                } else {
+                    text(name).size(15).color(theme.text).into()
+                };
+                each = each.push(form::padded(
+                    self.sound_row(SoundSlot::of_sound(sound), label),
+                ));
+            }
+            parts.extend(each.view(look));
         }
-        for (index, (&name, sound)) in SOUND_NAMES.iter().zip(Sound::ALL).enumerate() {
-            let label: Element<'_, Message> = if voice.adjust_each_sound {
-                let value = u32::from(voice.each_sound.get(&sound).copied().unwrap_or(100));
-                slider(tr(name), value, 100, move |value| {
-                    pref(Pref::EachSound(index, value, false))
-                })
-                .on_release(pref(Pref::EachSound(index, value, true)))
-                .view(theme)
-            } else {
-                text(tr(name)).size(14).color(theme.text).into()
-            };
-            each = each.push(self.sound_row(SoundSlot::of_sound(sound), label));
+        if self.linked() {
+            parts.extend(self.soundboard_card());
         }
-        parts.push(each.into());
-        form::page(parts)
+        form::sections(parts)
+    }
+
+    /// Discord's soundboard: how loud its sounds play, which Discord
+    /// keeps (the slider follows a drag and what it's left at is sent),
+    /// and the entrance sound.
+    fn soundboard_card(self) -> Option<Element<'a, Message>> {
+        let look = self.cx.look;
+        let volume = crate::call::popups::device::soundboard_slider(
+            self.cx,
+            self.s.sound_editor.soundboard,
+            |value, done| message(Event::SoundboardVolume(value, done)),
+        );
+        self.card(Card::Soundboard)
+            .push(
+                self.row(Key::SoundboardVolume)
+                    .badge(self.discord_only())
+                    .end(self.end_slider(volume))
+                    .view(look),
+            )
+            .push(self.entrance_sound())
+            .view(look)
+    }
+
+    /// The entrance sound: the server to choose one for, its sound,
+    /// Choose (which needs Nitro) and Remove.
+    fn entrance_sound(self) -> Element<'a, Message> {
+        let settings = self.s;
+        let theme = self.cx.look.theme;
+        let state = self.cx.state;
+        let servers = entrance_servers(state);
+        let chosen = settings.sound_editor.entrance_server.min(servers.len() - 1);
+        let server = servers[chosen].clone();
+        let names: Vec<String> = std::iter::once(tr("All servers").to_owned())
+            .chain(state.servers.iter().filter_map(|server| {
+                yapfast_core::discord::parse_server(&server.id).map(|_| server.name.clone())
+            }))
+            .collect();
+        let catalog = state.sound_catalog.as_ref();
+        let sound = state
+            .join_sounds
+            .iter()
+            .find(|join| join.server == server)
+            .map(|join| {
+                let named = catalog
+                    .iter()
+                    .flat_map(|groups| groups.iter())
+                    .flat_map(|group| &group.sounds)
+                    .find(|sound| sound.id == join.sound && sound.guild == join.guild);
+                match (named, catalog) {
+                    (Some(sound), _) => sound.name.clone(),
+                    (None, None) => tr("Loading...").to_owned(),
+                    (None, Some(_)) => tr("A sound that's gone").to_owned(),
+                }
+            });
+        let nitro = self.cx.app.discord_nitro();
+        let open = settings.open;
+        let mut line = vec![
+            container(
+                form::dropdown(
+                    names,
+                    Some(chosen),
+                    open == Some(Drop::Entrance),
+                    crate::app::settings(SettingsEvent::Drop(Drop::Entrance)),
+                    |index| message(Event::EntranceServer(index)),
+                )
+                .view(self.cx.look),
+            )
+            .width(200)
+            .into(),
+            form::readout(theme, sound.clone().unwrap_or_default(), tr("None"), false)
+                .width(Length::Fill)
+                .into(),
+        ];
+        // Choose opens the soundboard under it, a click on a sound
+        // choosing it.
+        let board = (nitro && open == Some(Drop::Start)).then(|| {
+            let groups = catalog.map_or(&[][..], |groups| &groups[..]);
+            let board = crate::call::popups::soundboard::sound_board(
+                self.cx,
+                tr("Choose an entrance sound"),
+                groups,
+                None,
+                false,
+                |sound| message(Event::Entrance(Some(sound.id.clone()))),
+            );
+            let panel = container(board).style(crate::controls::menu_panel(theme));
+            crate::controls::themed_outline(panel, theme, "menu", theme.menu_line, 1.0, 8.0)
+        });
+        let choose: Element<'a, Message> = crate::popover::Popover::new(
+            action(
+                theme,
+                tr("Choose"),
+                Kind::Plain,
+                nitro.then(|| crate::app::settings(SettingsEvent::Drop(Drop::Start))),
+            ),
+            board,
+            crate::popover::Side::Below,
+        )
+        .width(crate::popover::Width::Own(
+            crate::call::popups::SOUNDBOARD_WIDTH,
+        ))
+        .right()
+        .gap(6.0)
+        .outside(crate::app::settings(SettingsEvent::Drop(Drop::Start)))
+        .into();
+        line.push(choose);
+        if sound.is_some() {
+            line.push(
+                action(
+                    theme,
+                    tr("Remove"),
+                    Kind::Ghost,
+                    Some(message(Event::Entrance(None))),
+                )
+                .into(),
+            );
+        }
+        self.row(Key::EntranceSound)
+            .badge(self.discord_only())
+            .off((!nitro).then_some(tr(
+                "Entrance sounds play to everyone as you join a voice channel. They need Nitro.",
+            )))
+            .below(row(line).spacing(8).align_y(Alignment::Center))
+            .view(self.cx.look)
     }
 
     fn sound_row(&self, slot: SoundSlot, label: Element<'a, Message>) -> Element<'a, Message> {
@@ -355,4 +522,32 @@ impl<'a> Page<'a> {
         }
         row
     }
+}
+
+/// The servers an entrance sound can be chosen for: every server (none),
+/// then each Discord server by its own id.
+fn entrance_servers(state: &AppState) -> Vec<Option<String>> {
+    std::iter::once(None)
+        .chain(state.servers.iter().filter_map(|server| {
+            yapfast_core::discord::parse_server(&server.id).map(|guild| Some(guild.to_owned()))
+        }))
+        .collect()
+}
+
+/// The entrance sounds' pictures, while Choose's soundboard is open.
+pub fn entrance_pictures(app: &App) -> Vec<String> {
+    let open = app.win.settings.get().is_some_and(|settings| {
+        settings.open == Some(Drop::Start) && settings.section() == crate::settings::Section::Sounds
+    });
+    if !open {
+        return Vec::new();
+    }
+    app.client
+        .state()
+        .sound_catalog
+        .iter()
+        .flat_map(|groups| groups.iter())
+        .flat_map(|group| &group.sounds)
+        .filter_map(|sound| sound.picture.clone())
+        .collect()
 }

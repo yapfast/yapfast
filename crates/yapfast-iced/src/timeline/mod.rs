@@ -39,6 +39,7 @@ pub use rows::{
     Edge, EmbedText, Intro, Laid, Marks, RowLook, body_of, continues, row_height, row_looks,
     same_text,
 };
+pub(crate) use rows::{embed_text, message_body};
 
 /// The timeline's scrollable, for the app's scroll tasks.
 pub const TIMELINE: &str = "timeline";
@@ -403,6 +404,10 @@ pub enum Event {
         room: String,
         item: String,
     },
+    /// Suppress all embeds on a Discord message for everyone in the channel.
+    SuppressEmbeds(Arc<str>),
+    /// Click Join / Joined on an inline Discord invite card in a message.
+    AcceptInvite(String),
 }
 
 /// What each of the timeline's events does.
@@ -548,6 +553,20 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::JumpInRoom { room, item } => {
             app.client.dispatch(Action::JumpInRoom { room, item });
+            app.sync()
+        }
+        // Discord's client asks first, unless Shift is held.
+        Event::SuppressEmbeds(item) if app.modifiers.shift() => {
+            app.client
+                .dispatch(Action::SuppressEmbeds(item.to_string()));
+            app.sync()
+        }
+        Event::SuppressEmbeds(item) => {
+            app.suppressing = Some(item);
+            Task::none()
+        }
+        Event::AcceptInvite(code) => {
+            app.client.dispatch(Action::AcceptInlineInvite(code));
             app.sync()
         }
     }

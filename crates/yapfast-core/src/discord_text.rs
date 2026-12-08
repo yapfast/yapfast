@@ -42,6 +42,7 @@ mod app_commands;
 mod audit_log;
 mod channels;
 mod commands;
+mod connected_apps;
 mod expressions;
 mod gifs;
 mod interactions;
@@ -114,6 +115,11 @@ pub enum Done {
         id: String,
         result: Result<Option<DiscordReply>, String>,
     },
+    UploadProgress {
+        room: String,
+        nonce: String,
+        percent: u8,
+    },
     Sent {
         room: String,
         nonce: String,
@@ -134,6 +140,10 @@ pub enum Done {
         id: String,
         pinned: bool,
         result: Result<(), String>,
+    },
+    EmbedsSuppressed {
+        room: String,
+        result: Result<Message, String>,
     },
     Picture {
         room: String,
