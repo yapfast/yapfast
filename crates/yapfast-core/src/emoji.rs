@@ -474,6 +474,17 @@ mod tests {
         assert_eq!(title("👍"), "Thumbs up");
         assert_eq!(title("talk:5"), ":talk:");
         assert_eq!(composer_text("talk:5"), ":talk:");
-        assert_eq!(shortcode("👍"), ":thumbsup:");
+    }
+
+    #[test]
+    fn names_reactions_with_unicode_shortcodes_and_preserves_other_keys() {
+        for (key, expected) in [
+            ("👍", ":thumbsup:"),
+            ("🎉", ":tada:"),
+            (":talk:", ":talk:"),
+            ("talk:5", "talk:5"),
+        ] {
+            assert_eq!(shortcode(key), expected);
+        }
     }
 }

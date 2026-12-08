@@ -41,8 +41,10 @@ shows cards two to a row, or a list (toggled on the INSTALLED line), each with
 its preview, modes tag, authors and cost in plain words with Details. A card
 offers **Apply**, or **Turn off theme** on the applied one (ringed and tagged),
 and behind **…** **Try for 30 seconds**, **Roll back** when core has retained an
-earlier revision, and **Remove**. The applied theme's own settings (options,
-people's content, sounds) follow under its name, then Performance and Motion.
+earlier revision, and **Remove**. Two cards of settings follow, as the other
+settings pages have them: Applied theme (the theme's own options, people's
+content and its sounds) and Performance and motion. Settings' search finds
+them, and Appearance shows the applied theme's options in a Theme options card.
 A trial shows as a pill over Settings' foot. Try shows the package for 30
 seconds without changing `layout.json`; its banner offers **Keep** and
 **Revert**, and expiry reverts automatically. A reviewed remote package can be
@@ -546,7 +548,7 @@ fetched.
 
 ## Fonts
 
-Settings → Appearance has a FONT section for drawing all of Yapfast in the
+Settings → Appearance has a Font card for drawing all of Yapfast in the
 person's own font. Choose font files opens the system's file dialog, which
 takes several files at once; the list shows each file by name with the faces
 it gave ("Regular, Bold Italic") and a Remove button. Choosing again adds to

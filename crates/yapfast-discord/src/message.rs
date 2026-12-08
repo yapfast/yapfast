@@ -25,7 +25,11 @@ use crate::{
 pub(crate) const DISCORD_EPOCH_MS: u64 = 1_420_070_400_000;
 
 const DEFAULT: u64 = 0;
+const RECIPIENT_ADD: u64 = 1;
+const RECIPIENT_REMOVE: u64 = 2;
 const CALL: u64 = 3;
+const CHANNEL_NAME_CHANGE: u64 = 4;
+const CHANNEL_ICON_CHANGE: u64 = 5;
 const PINNED: u64 = 6;
 const MEMBER_JOIN: u64 = 7;
 const THREAD_CREATED: u64 = 18;
@@ -44,7 +48,7 @@ const FORWARD: u64 = 1;
 const USER_INSTALL: &str = "1";
 
 /// The message flag that hides its embeds.
-const SUPPRESS_EMBEDS: u64 = 1 << 2;
+pub const SUPPRESS_EMBEDS: u64 = 1 << 2;
 /// The message flag of an app's answer only the person who used the app
 /// sees, which Discord keeps out of the channel's history.
 pub const EPHEMERAL: u64 = 1 << 6;
@@ -515,6 +519,10 @@ pub struct Attachment {
     #[serde(default)]
     pub animated: bool,
     pub shown: Shown,
+    /// Came from one of the message's embeds (such as a linked image or GIF),
+    /// rather than an uploaded attachment, so suppressing embeds removes it.
+    #[serde(default)]
+    pub from_embed: bool,
     /// Marked as a spoiler: by a name starting `SPOILER_`, or by its flags.
     pub spoiler: bool,
     /// Its alt text, which a screen reader reads in place of the picture.
@@ -752,6 +760,14 @@ pub enum Notice {
     ThreadStarted,
     Call,
     PollResult,
+    /// Its author added a recipient `(user id, display name)` to a group DM or thread.
+    RecipientAdd(Option<(String, String)>),
+    /// Its author left a group DM or thread, or removed `Some((user id, display name))`.
+    RecipientRemove(Option<(String, String)>),
+    /// Its author renamed a group DM or thread (empty when cleared).
+    ChannelNameChange(String),
+    /// Its author changed a group DM's icon.
+    ChannelIconChange,
 }
 
 /// A message object, from the API or the gateway. Kinds Yapfast doesn't show,
@@ -777,8 +793,44 @@ pub fn parse(value: &Value) -> Option<Message> {
         message.thread = None;
         return Some(message);
     }
+    let recipient = matches!(kind, RECIPIENT_ADD | RECIPIENT_REMOVE)
+        .then(|| {
+            let user = value["mentions"].get(0)?;
+            let id = user["id"].as_str().filter(|id| !id.is_empty())?;
+            let name = ready::display_name(user).unwrap_or("Discord user");
+            Some((id.to_owned(), name.to_owned()))
+        })
+        .flatten();
+    let removed_recipient = recipient
+        .as_ref()
+        .filter(|(id, _)| Some(id.as_str()) != value["author"]["id"].as_str())
+        .cloned();
+    let renamed = (kind == CHANNEL_NAME_CHANGE).then(|| {
+        value["content"]
+            .as_str()
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
+    });
     let system = match kind {
         kind if written(kind) => None,
+        RECIPIENT_ADD => Some(match recipient.as_ref() {
+            Some((_, name)) => format!("added {name} to the group."),
+            None => "added someone to the group.".to_owned(),
+        }),
+        RECIPIENT_REMOVE => Some(match removed_recipient.as_ref() {
+            Some((_, name)) => format!("removed {name} from the group."),
+            None => "left the group.".to_owned(),
+        }),
+        CHANNEL_NAME_CHANGE => {
+            let name = renamed.as_deref().unwrap_or_default();
+            Some(if name.is_empty() {
+                "removed the custom group name.".to_owned()
+            } else {
+                format!("changed the group name: {name}.")
+            })
+        }
+        CHANNEL_ICON_CHANGE => Some("changed the group icon.".to_owned()),
         THREAD_CREATED => Some(format!(
             "started a thread: {}.",
             value["content"].as_str().unwrap_or_default()
@@ -897,6 +949,7 @@ pub fn parse(value: &Value) -> Option<Message> {
                 url,
                 still_url: None,
                 shown: Shown::Message,
+                from_embed: false,
                 spoiler: name.starts_with("SPOILER_")
                     || attachment["flags"].as_u64().unwrap_or_default() & IS_SPOILER != 0,
                 description: alt_text(&attachment["description"]),
@@ -963,6 +1016,7 @@ pub fn parse(value: &Value) -> Option<Message> {
             link_url: None,
             animated: false,
             shown: Shown::Sticker,
+            from_embed: false,
             spoiler: false,
             description: None,
         });
@@ -993,6 +1047,10 @@ pub fn parse(value: &Value) -> Option<Message> {
             THREAD_CREATED => Some(Notice::ThreadStarted),
             CALL => Some(Notice::Call),
             POLL_RESULT => Some(Notice::PollResult),
+            RECIPIENT_ADD => Some(Notice::RecipientAdd(recipient)),
+            RECIPIENT_REMOVE => Some(Notice::RecipientRemove(removed_recipient)),
+            CHANNEL_NAME_CHANGE => Some(Notice::ChannelNameChange(renamed.unwrap_or_default())),
+            CHANNEL_ICON_CHANGE => Some(Notice::ChannelIconChange),
             _ => None,
         }),
         system,
@@ -1038,7 +1096,10 @@ pub fn parse(value: &Value) -> Option<Message> {
             ]
             .iter()
             .all(|field| value[*field].is_null()),
-        undeletable: kind == CALL,
+        undeletable: matches!(
+            kind,
+            CALL | RECIPIENT_ADD | RECIPIENT_REMOVE | CHANNEL_NAME_CHANGE | CHANNEL_ICON_CHANGE
+        ),
         invoker: invoker(&value["interaction_metadata"]),
         interaction,
         poll: Poll::of(&shown["poll"]),
@@ -2558,6 +2619,85 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(joined.notice, Some(Notice::Joined));
+    }
+
+    #[test]
+    fn parses_group_dm_system_notices() {
+        let added = parse(&json!({
+            "id": "10", "channel_id": "9", "type": 1, "content": "",
+            "author": {"id": "2", "username": "bob", "global_name": "Bob"},
+            "mentions": [{"id": "3", "username": "cara", "global_name": "Cara"}],
+        }))
+        .unwrap();
+        assert_eq!(added.system.as_deref(), Some("added Cara to the group."));
+        assert_eq!(
+            added.notice,
+            Some(Notice::RecipientAdd(Some(("3".into(), "Cara".into()))))
+        );
+        assert!(added.undeletable);
+
+        let left = parse(&json!({
+            "id": "11", "channel_id": "9", "type": 2, "content": "",
+            "author": {"id": "3", "username": "cara"},
+            "mentions": [{"id": "3", "username": "cara"}],
+        }))
+        .unwrap();
+        assert_eq!(left.system.as_deref(), Some("left the group."));
+        assert_eq!(left.notice, Some(Notice::RecipientRemove(None)));
+        assert!(left.undeletable);
+
+        let removed = parse(&json!({
+            "id": "12", "channel_id": "9", "type": 2, "content": "",
+            "author": {"id": "2", "username": "bob"},
+            "mentions": [{"id": "3", "username": "cara", "global_name": "Cara"}],
+        }))
+        .unwrap();
+        assert_eq!(
+            removed.system.as_deref(),
+            Some("removed Cara from the group.")
+        );
+        assert_eq!(
+            removed.notice,
+            Some(Notice::RecipientRemove(Some(("3".into(), "Cara".into()))))
+        );
+
+        let renamed = parse(&json!({
+            "id": "13", "channel_id": "9", "type": 4, "content": "coup d'état",
+            "author": {"id": "2", "username": "bob"},
+        }))
+        .unwrap();
+        assert_eq!(
+            renamed.system.as_deref(),
+            Some("changed the group name: coup d'état.")
+        );
+        assert_eq!(
+            renamed.notice,
+            Some(Notice::ChannelNameChange("coup d'état".into()))
+        );
+        assert!(renamed.undeletable);
+
+        let cleared = parse(&json!({
+            "id": "14", "channel_id": "9", "type": 4, "content": "",
+            "author": {"id": "2", "username": "bob"},
+        }))
+        .unwrap();
+        assert_eq!(
+            cleared.system.as_deref(),
+            Some("removed the custom group name.")
+        );
+        assert_eq!(
+            cleared.notice,
+            Some(Notice::ChannelNameChange(String::new()))
+        );
+
+        let icon = parse(&json!({
+            "id": "15", "channel_id": "9", "type": 5, "content": "",
+            "author": {"id": "2", "username": "bob"},
+        }))
+        .unwrap();
+        assert_eq!(icon.system.as_deref(), Some("changed the group icon."));
+        assert_eq!(icon.notice, Some(Notice::ChannelIconChange));
+        assert!(icon.undeletable);
     }
 
     #[test]

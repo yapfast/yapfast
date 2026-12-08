@@ -78,6 +78,9 @@ pub struct Header {
     pub can_pin: bool,
     /// Add people: to a DM (true) or a group.
     pub add_people: Option<bool>,
+    /// The Discord group DM whose icon and name open Edit Group, by room
+    /// id, as Discord's header does.
+    pub edit_group: Option<String>,
     pub members_available: bool,
     /// How many members the selected room reports, for theme chrome that
     /// writes the count beside its topic.
@@ -162,6 +165,10 @@ pub fn header(state: &AppState, was: &Header, link: u32) -> Header {
             .is_some_and(|room| !room.forum),
         add_people: (state.discord_online && state.dm_that(|can| can.group_dms).is_some())
             .then_some(room.person.is_some()),
+        edit_group: (state.discord_online
+            && room.person.is_none()
+            && state.dm_that(|can| can.group_dms).is_some())
+        .then(|| room.id.clone()),
         members_available: state.lists_members(),
         members_n: room.members,
         members: match room.members {
@@ -243,17 +250,21 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     let header = ctx.header;
     let theme = ctx.look.theme;
     let mut head = row![].spacing(10).align_y(Alignment::Center);
-    if header.direct {
-        head =
-            head.push(
-                ctx.face(
-                    Face::new(header.avatar.as_deref(), &header.name, AVATAR)
-                        .group(header.group_icon.as_ref().map(GroupIcon::as_face))
-                        .dot(header.presence.map(|presence| {
-                            (presence, rgb(theme.chat), iced::Point::new(14.0, 14.0))
-                        })),
+    let mut face = header.direct.then(|| {
+        ctx.face(
+            Face::new(header.avatar.as_deref(), &header.name, AVATAR)
+                .group(header.group_icon.as_ref().map(GroupIcon::as_face))
+                .dot(
+                    header
+                        .presence
+                        .map(|presence| (presence, rgb(theme.chat), iced::Point::new(14.0, 14.0))),
                 ),
-            );
+        )
+    });
+    if header.edit_group.is_none()
+        && let Some(face) = face.take()
+    {
+        head = head.push(face);
     }
     if let Some((id, name, forum)) = &header.parent {
         let icon = if *forum { Icon::ForumPost } else { Icon::Hash };
@@ -301,11 +312,30 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         None,
     ))
     .clip(true);
-    head = head.push(if fills {
-        name.width(Length::Fill)
+    if let Some(room) = &header.edit_group {
+        let mut group = row![].spacing(10).align_y(Alignment::Center);
+        if let Some(face) = face.take() {
+            group = group.push(face);
+        }
+        group = group.push(name);
+        let edit = tooltip(
+            button(container(group).clip(true))
+                .padding([4, 6])
+                .on_press(Message::ServerDialog(
+                    crate::server_dialogs::Event::EditGroup(room.clone()),
+                ))
+                .style(controls::lit_style(None, theme.hover, 6.0)),
+            controls::tip(theme, "Edit Group"),
+            tooltip::Position::Bottom,
+        );
+        head = head.push(container(edit).width(Length::Fill).clip(true));
     } else {
-        name
-    });
+        head = head.push(if fills {
+            name.width(Length::Fill)
+        } else {
+            name
+        });
+    }
     if let Some((_, topic)) = &header.topic {
         // A click shows it in full under the line, as Discord does;
         // its links open from there.
@@ -608,11 +638,6 @@ fn header_buttons<'a>(ctx: crate::ctx::Ctx<'a>) -> Vec<Element<'a, Message>> {
             false,
         );
     }
-    // The call's signal, in the conversation it's in, as in Discord's
-    // voice panel.
-    if let Some(signal) = header_signal(ctx) {
-        buttons.push(signal);
-    }
     let mut push = |icon, label, message, lit| {
         buttons.push(header_icon_button(ctx, icon, label, message, lit));
     };
@@ -669,27 +694,6 @@ fn header_buttons<'a>(ctx: crate::ctx::Ctx<'a>) -> Vec<Element<'a, Message>> {
         );
     }
     buttons
-}
-
-/// The call's signal in the conversation it's in, once it's
-/// connected and measured: its ping under it, the details on a click.
-fn header_signal<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
-    let state = ctx.state;
-    let voice = &state.voice;
-    let here = voice.room.is_some() && voice.room == state.selected;
-    if !here || !crate::call::voice_ready(voice) || !crate::call::details::link_measured(ctx) {
-        return None;
-    }
-    let face = ctx.look.glyph(
-        crate::call::signal_icon(voice.link_quality),
-        GLYPH,
-        crate::call::signal_ink(ctx.look.theme, voice.link_quality),
-    );
-    Some(crate::call::details::link_touch(
-        ctx,
-        face.boxed(BUTTON),
-        true,
-    ))
 }
 
 /// A group DM's member list toggle: its icon and count.

@@ -362,6 +362,7 @@ impl Application {
         };
         self.state.pins = None;
         self.state.add_people = None;
+        self.state.group_edit = None;
         // Without its history, Discord's client lists only the active ones.
         let archived = self.may(&room, chat::Permission::ReadHistory);
         let (list, asked) = ThreadList::open(room, archived);

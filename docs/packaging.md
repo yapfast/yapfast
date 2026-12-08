@@ -307,9 +307,9 @@ has met 0.3.0, so everything tagged since shows. Updating over several
 releases without opening Settings shows what each one added.
 
 To tag the next new setting, add its key, page and release to the list and
-mark its row in Settings' page with `self.fresh("<key>")`; a test
-(`every_tagged_setting_has_its_tag`) fails if a listed setting has no tag on
-a page. Remove an entry once its release is old.
+give its setting the key in `Key::tag` (`settings/catalog.rs`), which tags
+its row; a test (`every_tagged_setting_has_its_tag`) fails if a listed
+setting has no tag. Remove an entry once its release is old.
 
 ## Signing releases
 

@@ -44,6 +44,7 @@ struct Kept {
     blocked: Option<(u64, Arc<[String]>)>,
     blocked_list: Option<(u64, Arc<[BlockedUser]>)>,
     ignored: Option<(u64, Arc<[String]>)>,
+    ignored_list: Option<(u64, Arc<[BlockedUser]>)>,
     friend_requests: Option<(u64, Arc<[FriendRequest]>)>,
 }
 
@@ -55,6 +56,7 @@ struct People {
     blocked: Arc<[String]>,
     blocked_list: Arc<[BlockedUser]>,
     ignored: Arc<[String]>,
+    ignored_list: Arc<[BlockedUser]>,
     friend_requests: Arc<[FriendRequest]>,
 }
 
@@ -185,6 +187,8 @@ pub(super) struct Tracker {
     /// Whether the account shares the game it plays, from the settings, and
     /// the game it shows.
     pub(super) show_game: bool,
+    /// How many times Discord said this account's linked accounts changed.
+    connections_changed: u64,
     /// The settings' `status`, as Discord last sent it: what a change to the
     /// status, custom status or game sharing starts from.
     status_settings: Option<Arc<[u8]>>,
@@ -257,7 +261,18 @@ impl PrivateCall {
 }
 
 impl Tracker {
+    #[cfg(test)]
     pub(super) fn from_ready(me: String, ready: &Value, names: Arc<RwLock<Names>>) -> Self {
+        Self::from_ready_with_cache(me, ready, names, &[], None)
+    }
+
+    pub(super) fn from_ready_with_cache(
+        me: String,
+        ready: &Value,
+        names: Arc<RwLock<Names>>,
+        cached_servers: &[MarkedServer],
+        cached_unreads: Option<&crate::unread::SavedUnreads>,
+    ) -> Self {
         let mut tracker = Self {
             me,
             session: ready["session_id"].as_str().map(str::to_owned),
@@ -266,7 +281,10 @@ impl Tracker {
             email: ready["user"]["email"].is_string(),
             nsfw_allowed: ready["user"]["nsfw_allowed"].as_bool().unwrap_or_default(),
             nsfw_commands_in_dms: false,
-            servers: ready::servers(ready).into_iter().map(Arc::new).collect(),
+            servers: ready::servers_with_cache(ready, cached_servers)
+                .into_iter()
+                .map(Arc::new)
+                .collect(),
             published: HashMap::new(),
             emptied: HashMap::new(),
             kept: Kept::default(),
@@ -278,7 +296,7 @@ impl Tracker {
             my_roles: HashMap::new(),
             my_pending: HashMap::new(),
             my_member_flags: HashMap::new(),
-            unreads: Unreads::from_ready(ready),
+            unreads: Unreads::from_ready_with_cache(ready, cached_unreads),
             private: Vec::new(),
             presences: HashMap::new(),
             friends: Vec::new(),
@@ -293,6 +311,7 @@ impl Tracker {
             afk_timeout: settings::AFK_TIMEOUT,
             // As in Discord's apps, until the settings say otherwise.
             show_game: true,
+            connections_changed: 0,
             status_settings: None,
             privacy: Arc::default(),
             playing: None,
@@ -420,6 +439,10 @@ impl Tracker {
     fn apply_servers(&mut self, event: &Event, data: &Value) -> bool {
         match event {
             Event::SessionsReplace => self.sessions(data),
+            Event::UserConnectionsUpdate => {
+                self.connections_changed += 1;
+                true
+            }
             Event::ReadySupplemental => {
                 // The DMs left out of READY to make it smaller.
                 for channel in data["lazy_private_channels"]
@@ -682,6 +705,7 @@ impl Tracker {
                     let names = tracker.read_names();
                     (
                         names.user_name(&tracker.me).map(str::to_owned),
+                        names.username(&tracker.me).map(str::to_owned),
                         names.avatar(None, &tracker.me),
                         names.decoration(None, &tracker.me),
                         names.nameplate(None, &tracker.me),
@@ -1825,7 +1849,15 @@ impl Tracker {
             names.username(user).hash(&mut hasher);
         }
         let blocked_list = shared(&mut kept.blocked_list, hasher.finish(), || {
-            self.blocked_list(names).into()
+            Self::user_list(&self.blocked, names).into()
+        });
+        let mut hasher = DefaultHasher::new();
+        for user in &self.ignored {
+            shown(&mut hasher, user);
+            names.username(user).hash(&mut hasher);
+        }
+        let ignored_list = shared(&mut kept.ignored_list, hasher.finish(), || {
+            Self::user_list(&self.ignored, names).into()
         });
         let mut hasher = DefaultHasher::new();
         for (user, request) in &self.requests {
@@ -1842,6 +1874,7 @@ impl Tracker {
             blocked,
             blocked_list,
             ignored,
+            ignored_list,
             friend_requests,
         }
     }
@@ -1893,10 +1926,9 @@ impl Tracker {
         friends
     }
 
-    /// Those this account blocked, by name.
-    fn blocked_list(&self, names: &Names) -> Vec<BlockedUser> {
-        let mut blocked: Vec<BlockedUser> = self
-            .blocked
+    /// People (blocked or ignored) sorted by display name.
+    fn user_list(ids: &[String], names: &Names) -> Vec<BlockedUser> {
+        let mut list: Vec<BlockedUser> = ids
             .iter()
             .map(|user| {
                 let name = names.user_name(user).unwrap_or("Discord user");
@@ -1912,8 +1944,8 @@ impl Tracker {
                 }
             })
             .collect();
-        blocked.sort_by_cached_key(|user| (user.name.to_lowercase(), user.user_id.clone()));
-        blocked
+        list.sort_by_cached_key(|user| (user.name.to_lowercase(), user.user_id.clone()));
+        list
     }
 
     /// DMs and group DMs, the latest conversation first. Each one the
@@ -2081,6 +2113,7 @@ impl Tracker {
         Conversation {
             id: private.id.clone(),
             name: title,
+            named: private.group && private.name.is_some(),
             avatar,
             group_avatars,
             decoration: (!private.group)
@@ -2399,12 +2432,14 @@ impl Tracker {
             blocked: people.blocked,
             blocked_list: people.blocked_list,
             ignored: people.ignored,
+            ignored_list: people.ignored_list,
             presence: self.status.clone(),
             custom_status: self
                 .custom_status
                 .clone()
                 .filter(|custom| !custom.expired(now_ms())),
             show_game: self.show_game,
+            connections_changed: self.connections_changed,
             status_settings: self.status_settings.clone(),
             privacy: self.privacy.clone(),
             soundboard_volume: self.soundboard_volume,
@@ -3248,7 +3283,7 @@ mod tests {
                 settings::Folder { servers: vec!["20".into()], ..Default::default() },
                 games.clone(),
                 settings::Folder { servers: vec!["30".into()], ..Default::default() },
-            ])}}),
+            ]).unwrap()}}),
         );
         assert_eq!(
             order(&tracker),
@@ -3406,6 +3441,22 @@ mod tests {
         tracker.apply(&Event::RelationshipRemove, &json!({"id": "2", "type": 2}));
         assert!(tracker.snapshot().blocked.is_empty());
         assert!(tracker.notifies(&from("2")));
+
+        // Ignoring Bob populates ignored_list with his name.
+        tracker.apply(
+            &Event::RelationshipAdd,
+            &json!({"id": "3", "type": 1, "user_ignored": true}),
+        );
+        assert_eq!(*tracker.snapshot().ignored, ["3"]);
+        let ignored = &tracker.snapshot().ignored_list[0];
+        assert_eq!(ignored.user_id, "3");
+        assert_eq!(ignored.name, "bob");
+        assert_eq!(ignored.username, None);
+        tracker.apply(
+            &Event::RelationshipUpdate,
+            &json!({"id": "3", "type": 1, "user_ignored": false}),
+        );
+        assert!(tracker.snapshot().ignored_list.is_empty());
 
         // Do Not Disturb silences everyone, until the status changes.
         tracker.status = DO_NOT_DISTURB.into();
@@ -4403,6 +4454,26 @@ mod tests {
         let five = snap.conversations.iter().find(|dm| dm.id == "101").unwrap();
         assert_eq!(five.avatar, None);
         assert!(five.group_avatars.is_some());
+    }
+
+    #[test]
+    fn user_update_changing_only_username_refreshes_the_snapshot() {
+        let ready = json!({
+            "user": {"id": "1", "username": "alice", "global_name": "Alice"},
+        });
+        let mut tracker = Tracker::from_ready("1".into(), &ready, Arc::default());
+        assert_eq!(
+            tracker.snapshot().account.as_ref().unwrap().username,
+            "alice"
+        );
+        assert!(tracker.apply(
+            &Event::UserUpdate,
+            &json!({"id": "1", "username": "alice_new", "global_name": "Alice"}),
+        ));
+        assert_eq!(
+            tracker.snapshot().account.as_ref().unwrap().username,
+            "alice_new"
+        );
     }
 
     #[test]

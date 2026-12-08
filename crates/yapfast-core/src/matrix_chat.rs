@@ -609,8 +609,8 @@ impl Matrix {
             | Command::SendPoll { .. }
             | Command::EndPoll { .. }
             | Command::Voters { .. } => {}
-            // Yapfast pins only Discord's messages.
-            Command::Pin { .. } => {}
+            // Yapfast pins and suppresses embeds only on Discord's messages.
+            Command::Pin { .. } | Command::SuppressEmbeds { .. } => {}
             // Matrix's attachments have no address, which copying asks for.
             Command::CopyAttachment { .. } => {}
             Command::Delete { room, item } => {
@@ -1224,6 +1224,7 @@ async fn room_index(client: &Client) -> RoomIndex {
             incoming: false,
             avatar: None,
             group_avatars: None,
+            named: false,
             upload_limit: MAX_ATTACHMENT_BYTES,
             presence: None,
             activity: None,
@@ -1970,6 +1971,7 @@ async fn publish_timeline(
                             dimensions,
                             preview_failed: matches!(cached, Some(None)),
                             placement: Placement::Message,
+                            from_embed: false,
                             gif: None,
                             url: None,
                             spoiler: false,
@@ -1993,6 +1995,7 @@ async fn publish_timeline(
                             preview: None,
                             preview_failed: false,
                             placement: Placement::Message,
+                            from_embed: false,
                             gif: None,
                             url: None,
                             spoiler: false,
@@ -2015,6 +2018,7 @@ async fn publish_timeline(
                             preview: None,
                             preview_failed: false,
                             placement: Placement::Message,
+                            from_embed: false,
                             gif: None,
                             url: None,
                             spoiler: false,
@@ -2037,6 +2041,7 @@ async fn publish_timeline(
                             preview: None,
                             preview_failed: false,
                             placement: Placement::Message,
+                            from_embed: false,
                             gif: None,
                             url: None,
                             spoiler: false,

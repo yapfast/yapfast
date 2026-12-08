@@ -1,7 +1,11 @@
 //! Discord's HTTP API, called the way the web client calls it.
 
 use std::fmt::Write as _;
-use std::sync::{Arc, RwLock};
+use std::{
+    path::Path,
+    sync::{Arc, RwLock},
+};
+use tokio::io::AsyncReadExt as _;
 
 use anyhow::{Context, Result, anyhow, bail};
 use reqwest::{
@@ -22,6 +26,28 @@ const API: &str = "https://discord.com/api/v9";
 /// The web client's page, which carries its build number.
 const WEB_APP: &str = "https://discord.com/app";
 const UNAUTHORIZED: &str = "Discord rejected the login. Link Discord again.";
+/// A public server returned by Discord's Server Discovery endpoints.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiscoverableGuild {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub icon: Option<String>,
+    pub splash: Option<String>,
+    pub members: u64,
+    pub online: u64,
+    pub vanity_url: Option<String>,
+    pub verified: bool,
+    pub partnered: bool,
+}
+
+/// One page of Server Discovery results.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DiscoveryPage {
+    pub guilds: Vec<DiscoverableGuild>,
+    pub total: u64,
+}
+
 /// How a message goes, besides what it says.
 #[derive(Clone, Copy, Debug)]
 pub struct Sending<'a> {
@@ -459,6 +485,10 @@ impl Api {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    pub(crate) fn current_token(&self) -> String {
+        self.token().clone()
+    }
+
     /// Asks with `token` from now on: Discord refreshed the login to it.
     pub fn relogin(&self, token: &str) {
         token.clone_into(
@@ -656,6 +686,36 @@ impl Api {
         if !uploads.is_empty() {
             body["attachments"] = attachments(uploads);
         }
+        reply_to(&mut body, guild, channel, &options);
+        let path = format!("/channels/{channel}/messages");
+        self.json(with_json(self.request(Method::POST, &path), &body))
+            .await
+    }
+
+    /// Sends a Discord voice message (`IS_VOICE_MESSAGE` flag `1 << 13`) with
+    /// its uploaded Ogg Opus attachment, duration in seconds, and base64 waveform.
+    pub async fn send_voice_message(
+        &self,
+        guild: Option<&str>,
+        channel: &str,
+        upload: &Upload,
+        duration_secs: f32,
+        waveform_b64: &str,
+        options: Sending<'_>,
+    ) -> Result<Value> {
+        let mut body = message_body("", options.nonce);
+        let mut flags = 1u64 << 13; // IS_VOICE_MESSAGE
+        if options.silent {
+            flags |= SUPPRESS_NOTIFICATIONS;
+        }
+        body["flags"] = flags.into();
+        body["attachments"] = json!([{
+            "id": "0",
+            "filename": upload.filename,
+            "uploaded_filename": upload.uploaded_filename,
+            "duration_secs": duration_secs,
+            "waveform": waveform_b64,
+        }]);
         reply_to(&mut body, guild, channel, &options);
         let path = format!("/channels/{channel}/messages");
         self.json(with_json(self.request(Method::POST, &path), &body))
@@ -892,11 +952,60 @@ impl Api {
     /// Uploads a file to Discord's storage, as the official client does
     /// before sending a message with it.
     pub async fn upload(&self, channel: &str, filename: &str, data: Vec<u8>) -> Result<Upload> {
+        self.upload_body(channel, filename, data.len() as u64, data.into())
+            .await
+    }
+
+    /// Streams a local file, reporting each chunk supplied to the HTTP client.
+    pub(crate) async fn upload_file(
+        &self,
+        channel: &str,
+        filename: &str,
+        path: &Path,
+        size: u64,
+        progress: impl Fn(u64) + Send + 'static,
+    ) -> Result<Upload> {
+        let file = tokio::fs::File::open(path)
+            .await
+            .with_context(|| format!("Yapfast could not open {filename}."))?;
+        if file.metadata().await?.len() != size {
+            bail!("{filename} changed size. Attach it again to send it.");
+        }
+        let body = if size == 0 {
+            reqwest::Body::from(Vec::new())
+        } else {
+            reqwest::Body::wrap_stream(futures_util::stream::try_unfold(
+                (file, size, progress),
+                |(mut file, remaining, progress)| async move {
+                    if remaining == 0 {
+                        return Ok(None);
+                    }
+                    let mut chunk = vec![0; remaining.min(64 * 1024) as usize];
+                    let read = file.read(&mut chunk).await?;
+                    if read == 0 {
+                        return Err(std::io::Error::from(std::io::ErrorKind::UnexpectedEof));
+                    }
+                    chunk.truncate(read);
+                    progress(read as u64);
+                    Ok(Some((chunk, (file, remaining - read as u64, progress))))
+                },
+            ))
+        };
+        self.upload_body(channel, filename, size, body).await
+    }
+
+    async fn upload_body(
+        &self,
+        channel: &str,
+        filename: &str,
+        size: u64,
+        data: reqwest::Body,
+    ) -> Result<Upload> {
         let path = format!("/channels/{channel}/attachments");
         let body = json!({"files": [{
             "id": "0",
             "filename": filename,
-            "file_size": data.len(),
+            "file_size": size,
             "is_clip": false,
         }]});
         let answer = self
@@ -913,6 +1022,7 @@ impl Api {
         let response = self
             .http
             .put(url)
+            .header(header::CONTENT_LENGTH, size)
             .body(data)
             .send()
             .await
@@ -936,6 +1046,15 @@ impl Api {
     pub async fn edit(&self, channel: &str, message: &str, content: &str) -> Result<Value> {
         let path = format!("/channels/{channel}/messages/{message}");
         let body = json!({"content": content});
+        self.json(with_json(self.request(Method::PATCH, &path), &body))
+            .await
+    }
+
+    /// Suppresses all embeds on `message` for everyone in `channel`, keeping
+    /// its existing flags (`PATCH /channels/{channel}/messages/{message}`).
+    pub async fn suppress_embeds(&self, channel: &str, message: &str, flags: u64) -> Result<Value> {
+        let path = format!("/channels/{channel}/messages/{message}");
+        let body = json!({"flags": flags | crate::message::SUPPRESS_EMBEDS});
         self.json(with_json(self.request(Method::PATCH, &path), &body))
             .await
     }
@@ -1103,6 +1222,110 @@ impl Api {
             .as_str()
             .map(str::to_owned)
             .context("Discord didn't open the DM.")
+    }
+
+    /// Fetches public discoverable servers, optionally filtered by `category`
+    /// and/or `query`.
+    pub async fn discoverable_guilds(
+        &self,
+        category: Option<u32>,
+        query: &str,
+        limit: u32,
+        offset: u32,
+    ) -> Result<DiscoveryPage> {
+        // Discord's client asks the directory for `categories` and reads
+        // `total`, and asks search for `category_id` and reads `total_count`.
+        let trimmed = query.trim();
+        let search = !trimmed.is_empty();
+        let mut path = if search {
+            format!(
+                "/discoverable-guilds/search?query={}&limit={limit}&offset={offset}",
+                encode(trimmed)
+            )
+        } else {
+            format!("/discoverable-guilds?limit={limit}&offset={offset}")
+        };
+        if let Some(cat) = category.filter(|&cat| cat > 0) {
+            use std::fmt::Write as _;
+            let key = if search { "category_id" } else { "categories" };
+            let _ = write!(path, "&{key}={cat}");
+        }
+        let body = self.json(self.request(Method::GET, &path)).await?;
+        let total = body[if search { "total_count" } else { "total" }]
+            .as_u64()
+            .unwrap_or(0);
+        let cdn = crate::ready::cdn();
+        let guilds = body["guilds"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|guild| {
+                let id = guild["id"].as_str()?.to_owned();
+                let name = guild["name"].as_str()?.to_owned();
+                let description = guild["description"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                let icon = guild["icon"]
+                    .as_str()
+                    .filter(|hash| !hash.is_empty())
+                    .map(|hash| format!("{cdn}/icons/{id}/{hash}.png?size=128"));
+                let splash = guild["discovery_splash"]
+                    .as_str()
+                    .or_else(|| guild["splash"].as_str())
+                    .or_else(|| guild["banner"].as_str())
+                    .filter(|hash| !hash.is_empty())
+                    .map(|hash| {
+                        let folder = if guild["discovery_splash"].as_str().is_some() {
+                            "discovery-splashes"
+                        } else if guild["splash"].as_str().is_some() {
+                            "splashes"
+                        } else {
+                            "banners"
+                        };
+                        format!("{cdn}/{folder}/{id}/{hash}.png?size=512")
+                    });
+                let features = guild["features"].as_array();
+                let has = |flag: &str| {
+                    features.is_some_and(|list| list.iter().any(|v| v.as_str() == Some(flag)))
+                };
+                Some(DiscoverableGuild {
+                    id,
+                    name,
+                    description,
+                    icon,
+                    splash,
+                    members: guild["approximate_member_count"].as_u64().unwrap_or(0),
+                    online: guild["approximate_presence_count"].as_u64().unwrap_or(0),
+                    vanity_url: guild["vanity_url_code"]
+                        .as_str()
+                        .filter(|code| !code.is_empty())
+                        .map(str::to_owned),
+                    verified: has("VERIFIED"),
+                    partnered: has("PARTNERED"),
+                })
+            })
+            .collect();
+        Ok(DiscoveryPage { guilds, total })
+    }
+
+    /// Creates a new Discord server (`POST /guilds`), returning its guild id.
+    pub async fn create_guild(&self, name: &str, icon: Option<&str>) -> Result<String> {
+        let body = json!({
+            "name": name,
+            "icon": icon,
+            "channels": [],
+            "system_channel_id": null,
+            "guild_template_code": "2TffvPucqHkN",
+        });
+        let created = self
+            .json(with_json(self.request(Method::POST, "/guilds"), &body))
+            .await?;
+        created["id"]
+            .as_str()
+            .map(str::to_owned)
+            .context("Discord didn't return the new server's id.")
     }
 
     /// Makes a group DM with `recipients`, as adding friends to a one-to-one
@@ -1442,6 +1665,44 @@ impl Api {
             .await
     }
 
+    /// Changes the linked account `id` of `kind`: `body` holds the fields
+    /// that change, such as `visibility` or `show_activity`.
+    pub async fn modify_connection(&self, kind: &str, id: &str, body: &Value) -> Result<Value> {
+        let path = format!("/users/@me/connections/{}/{}", encode(kind), encode(id));
+        self.json(with_json(self.request(Method::PATCH, &path), body))
+            .await
+    }
+
+    /// Unlinks the account `id` of `kind`.
+    pub async fn remove_connection(&self, kind: &str, id: &str) -> Result<()> {
+        let path = format!("/users/@me/connections/{}/{}", encode(kind), encode(id));
+        self.empty(self.request(Method::DELETE, &path)).await
+    }
+
+    /// Where to sign in to `kind` to link an account of it; Discord's site
+    /// finishes the link and tells the gateway.
+    pub async fn authorize_connection(&self, kind: &str) -> Result<String> {
+        let path = format!("/connections/{}/authorize", encode(kind));
+        let answer = self.json(self.request(Method::GET, &path)).await?;
+        answer["url"]
+            .as_str()
+            .filter(|url| url.starts_with("https://"))
+            .map(str::to_owned)
+            .context("Discord's answer had no address to sign in at")
+    }
+
+    /// The applications this account authorized, the latest authorization
+    /// of each.
+    pub async fn oauth_tokens(&self) -> Result<Value> {
+        self.json(self.request(Method::GET, "/oauth2/tokens")).await
+    }
+
+    /// Takes back the authorization `id`.
+    pub async fn revoke_oauth_token(&self, id: &str) -> Result<()> {
+        let path = format!("/oauth2/tokens/{}", encode(id));
+        self.empty(self.request(Method::DELETE, &path)).await
+    }
+
     /// A token for the linked Spotify account `id`, which Discord renews.
     pub(crate) async fn spotify_access_token(&self, id: &str) -> Result<String> {
         let path = format!("/users/@me/connections/spotify/{}/access-token", encode(id));
@@ -1514,10 +1775,7 @@ impl Api {
 
     /// Closes a DM, which leaves the DM list until either side writes again.
     pub async fn close_dm(&self, channel: &str) -> Result<()> {
-        let path = format!("/channels/{channel}");
-        self.json(self.request(Method::DELETE, &path))
-            .await
-            .map(drop)
+        self.delete_channel_request(channel).await
     }
 
     /// Leaves a group DM; with `silent`, as its dialog's "Leave without
@@ -2291,6 +2549,10 @@ impl Api {
     /// Deletes a server's channel or category for good; Discord sends
     /// CHANNEL_DELETE, and moves a category's channels out of it.
     pub async fn delete_channel(&self, channel: &str) -> Result<()> {
+        self.delete_channel_request(channel).await
+    }
+
+    async fn delete_channel_request(&self, channel: &str) -> Result<()> {
         let path = format!("/channels/{channel}");
         self.json(self.request(Method::DELETE, &path))
             .await
@@ -2320,6 +2582,61 @@ impl Api {
             &json!({"lurking": false}),
         ))
         .await
+    }
+
+    /// Lists a server's webhooks (`GET /guilds/{id}/webhooks`).
+    pub async fn guild_webhooks(&self, guild: &str) -> Result<Value> {
+        let path = format!("/guilds/{guild}/webhooks");
+        self.json(self.request(Method::GET, &path)).await
+    }
+
+    /// Creates an incoming webhook in a channel (`POST /channels/{id}/webhooks`).
+    pub async fn create_webhook(&self, channel: &str, name: &str) -> Result<Value> {
+        let path = format!("/channels/{channel}/webhooks");
+        self.json(with_json(
+            self.request(Method::POST, &path),
+            &json!({ "name": name }),
+        ))
+        .await
+    }
+
+    /// Deletes a webhook (`DELETE /webhooks/{id}`).
+    pub async fn delete_webhook(&self, webhook: &str) -> Result<()> {
+        let path = format!("/webhooks/{webhook}");
+        self.empty(self.request(Method::DELETE, &path)).await
+    }
+
+    /// Lists a server's integrations (`GET /guilds/{id}/integrations`).
+    pub async fn guild_integrations(&self, guild: &str) -> Result<Value> {
+        let path = format!("/guilds/{guild}/integrations");
+        self.json(self.request(Method::GET, &path)).await
+    }
+
+    /// Lists a server's templates (`GET /guilds/{id}/templates`).
+    pub async fn guild_templates(&self, guild: &str) -> Result<Value> {
+        let path = format!("/guilds/{guild}/templates");
+        self.json(self.request(Method::GET, &path)).await
+    }
+
+    /// Creates a server template (`POST /guilds/{id}/templates`).
+    pub async fn create_guild_template(&self, guild: &str, body: &Value) -> Result<Value> {
+        let path = format!("/guilds/{guild}/templates");
+        self.json(with_json(self.request(Method::POST, &path), body))
+            .await
+    }
+
+    /// Syncs a server template to the server's current state (`PUT /guilds/{id}/templates/{code}`).
+    pub async fn sync_guild_template(&self, guild: &str, code: &str) -> Result<Value> {
+        let path = format!("/guilds/{guild}/templates/{code}");
+        self.json(self.request(Method::PUT, &path)).await
+    }
+
+    /// Deletes a server template (`DELETE /guilds/{id}/templates/{code}`).
+    pub async fn delete_guild_template(&self, guild: &str, code: &str) -> Result<()> {
+        let path = format!("/guilds/{guild}/templates/{code}");
+        self.json(self.request(Method::DELETE, &path))
+            .await
+            .map(drop)
     }
 
     /// Changes the region of an active private call.
@@ -2917,8 +3234,8 @@ fn message_body(content: &str, nonce: &str) -> Value {
     })
 }
 
-/// Uploaded files as a message's `attachments` name them.
-fn attachments(uploads: &[Upload]) -> Value {
+/// Uploaded files as messages and interactions name them, indexed from zero.
+pub(crate) fn attachments(uploads: &[Upload]) -> Value {
     uploads
         .iter()
         .enumerate()

@@ -50,6 +50,8 @@ void yapfast_decoder_free(struct yapfast_decoder *decoder) {
 }
 
 struct yapfast_decoder *yapfast_decoder_new(int codec, unsigned threads) {
+  /* The caller reports decode errors through Yapfast's logger. */
+  av_log_set_level(AV_LOG_QUIET);
   struct yapfast_decoder *decoder = calloc(1, sizeof *decoder);
   if (!decoder) return NULL;
   decoder->codec = codec;

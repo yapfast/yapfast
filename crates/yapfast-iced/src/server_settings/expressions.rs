@@ -398,6 +398,7 @@ impl<'a> View<'a> {
                 self.cx.state.pictures.get(&listed.picture),
                 Size::new(EMOJI, EMOJI),
             )
+            .animation_kind(crate::layout::AnimationKind::Emoji)
             .fit(Fit::Contain)
             .bare(),
         );
@@ -503,6 +504,7 @@ impl<'a> View<'a> {
                         upload.picture.as_ref().map(|picture| &picture.preview),
                         Size::new(side, side),
                     )
+                    .animation_kind(crate::layout::AnimationKind::Emoji)
                     .fit(Fit::Contain)
                     .bare(),
                 ),
@@ -667,6 +669,7 @@ impl<'a> View<'a> {
                 container(
                     self.cx.shot(
                         Shot::new(picture, Size::new(STICKER, STICKER))
+                            .animation_kind(crate::layout::AnimationKind::Sticker)
                             .fit(Fit::Contain)
                             .bare()
                     )
@@ -786,6 +789,7 @@ impl<'a> View<'a> {
             match kept.or(draft.file.as_ref().map(|file| &file.preview)) {
                 Some(picture) => self.cx.shot(
                     Shot::new(Some(picture), Size::new(PREVIEW, PREVIEW))
+                        .animation_kind(crate::layout::AnimationKind::Sticker)
                         .fit(Fit::Contain)
                         .bare(),
                 ),

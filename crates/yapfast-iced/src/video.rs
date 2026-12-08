@@ -155,6 +155,8 @@ struct FrameBytes(Arc<FrameMemory>);
 
 impl AsRef<[u8]> for FrameBytes {
     fn as_ref(&self) -> &[u8] {
+        // The renderer needs an owned byte view without a copy. A lock guard
+        // cannot back the slice returned by `AsRef`.
         // SAFETY: the renderer reads a frame only while it's on screen or
         // the one before, when the feed doesn't write it; see `FrameMemory`.
         // `Bytes::from_owner` takes this slice once, as the handle is made,

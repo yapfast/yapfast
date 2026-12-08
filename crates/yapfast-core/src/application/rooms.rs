@@ -35,6 +35,9 @@ pub enum MenuChoice {
     CloseDm,
     /// Leave a Discord group DM, asking first.
     LeaveGroup,
+    /// Rename a Discord group DM or change its icon, in Discord's Edit
+    /// Group dialog.
+    EditGroup,
     /// Send someone an invite to one of this account's Discord servers, in
     /// a submenu of them; see `places.rs`.
     InviteToServer,
@@ -332,6 +335,16 @@ impl AppState {
                 choices.push(MenuChoice::CloseDm);
             }
             choices.extend(self.relationship_choices(person));
+        }
+        // Before muting, as in Discord's group menu; Discord edits a group
+        // only while connected.
+        if discord
+            && room.person.is_none()
+            && !room.request
+            && room.capabilities.group_dms
+            && self.discord_online
+        {
+            choices.push(MenuChoice::EditGroup);
         }
         if discord && !room.request {
             choices.push(if room.muted {
@@ -1041,6 +1054,7 @@ impl Application {
         self.state.messages = Arc::new(vec![]);
         self.visible_messages.clear();
         self.state.members = None;
+        self.state.member_rows = None;
         // A voice channel's call leaves its chat's messages for later.
         if !self.state.preview
             && !voice_room
@@ -1049,6 +1063,7 @@ impl Application {
             let shown = self.shown.remove(index);
             self.state.messages = shown.messages;
             self.state.members = shown.members;
+            self.state.member_rows = shown.member_rows;
             self.state.room_ready = true;
             // Its commands' rows as they are now, not as they were.
             self.show_sent_commands();
@@ -1067,11 +1082,13 @@ impl Application {
             self.state.search = None;
         }
         self.state.add_people = None;
+        self.state.group_edit = None;
+        let mut effects = self.close_threads();
+        effects.extend(self.drop_voice_recording());
         self.state.topic = None;
         self.searched.clear();
         // The list of threads goes, as the popout does in Discord's client,
         // and so does a new thread's form.
-        let mut effects = self.close_threads();
         effects.extend(self.close_forum());
         self.state.new_thread = None;
         if self.state.preview {
@@ -1149,6 +1166,7 @@ impl Application {
         self.held_unread = None;
         let mut effects = self.close_threads();
         effects.extend(self.close_forum());
+        effects.extend(self.drop_voice_recording());
         self.remember_view();
         self.state.selected = None;
         self.state.confirm_delete = None;
@@ -1176,6 +1194,7 @@ impl Application {
         self.state.messages = Arc::new(vec![]);
         self.visible_messages.clear();
         self.state.members = None;
+        self.state.member_rows = None;
         self.state.topic = None;
         self.state.selection_version = self.state.selection_version.wrapping_add(1);
         self.forget_matrix_typing();

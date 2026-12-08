@@ -15,7 +15,10 @@ use std::{
 use iced::{
     Element, Length, Point, Rectangle, Size, Theme, Vector,
     advanced::{
-        Clipboard, Layout, Shell, Widget, image::Handle, layout, mouse, renderer, widget::Tree,
+        Clipboard, Layout, Shell, Widget,
+        image::Handle,
+        layout, mouse, renderer,
+        widget::{Tree, tree},
     },
     window,
 };
@@ -178,6 +181,7 @@ pub struct Animated<'a> {
     cover: bool,
     radius: [f32; 4],
     opacity: f32,
+    on_hover: bool,
     /// What shows until the first frame.
     still: Option<Handle>,
     media: MediaLook,
@@ -200,6 +204,7 @@ impl<'a> Animated<'a> {
             cover,
             radius: [0.0; 4],
             opacity: 1.0,
+            on_hover: false,
             still: None,
             media,
             playing,
@@ -229,13 +234,39 @@ impl<'a> Animated<'a> {
         self
     }
 
+    /// Plays only while the pointer is over it, showing its still
+    /// otherwise.
+    pub fn on_hover(mut self, on: bool) -> Self {
+        self.on_hover = on;
+        self
+    }
+
+    /// Whether it plays now, laid out at `origin`: always, or for one
+    /// that plays on hover, while `cursor` is over it in `viewport`.
+    fn active(&self, origin: Point, viewport: &Rectangle, cursor: mouse::Cursor) -> bool {
+        !self.on_hover
+            || (cursor.is_over(*viewport)
+                && cursor.is_over(self.at + Vector::new(origin.x, origin.y)))
+    }
+
     pub fn still(mut self, still: Option<Handle>) -> Self {
         self.still = still;
         self
     }
 }
 
+#[derive(Default)]
+struct Hovered(bool);
+
 impl<M> Widget<M, Theme, Renderer> for Animated<'_> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<Hovered>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(Hovered::default())
+    }
+
     fn size(&self) -> Size<Length> {
         Size::new(
             Length::Fixed(self.size.width),
@@ -254,20 +285,42 @@ impl<M> Widget<M, Theme, Renderer> for Animated<'_> {
 
     fn update(
         &mut self,
-        _tree: &mut Tree,
+        tree: &mut Tree,
         event: &iced::Event,
         layout: Layout<'_>,
-        _cursor: mouse::Cursor,
+        cursor: mouse::Cursor,
         _renderer: &Renderer,
         _clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, M>,
         viewport: &Rectangle,
     ) {
-        let iced::Event::Window(window::Event::RedrawRequested(now)) = event else {
-            return;
-        };
-        if let Some(due) = self.step(layout.position(), viewport, *now) {
+        if self.on_hover
+            && matches!(
+                event,
+                iced::Event::Mouse(mouse::Event::CursorMoved { .. } | mouse::Event::CursorLeft)
+            )
+        {
+            let hovered = tree.state.downcast_mut::<Hovered>();
+            let active = self.active(layout.position(), viewport, cursor);
+            if hovered.0 != active {
+                hovered.0 = active;
+                shell.request_redraw();
+            }
+        }
+        if let iced::Event::Window(window::Event::RedrawRequested(now)) = event
+            && let Some(due) =
+                crate::piece::Moving::redraw(self, layout.position(), viewport, cursor, *now)
+        {
             shell.request_redraw_at(due);
+        }
+        if self.on_hover
+            && matches!(
+                event,
+                iced::Event::Window(window::Event::RedrawRequested(_))
+            )
+        {
+            tree.state.downcast_mut::<Hovered>().0 =
+                self.active(layout.position(), viewport, cursor);
         }
     }
 
@@ -278,21 +331,41 @@ impl<M> Widget<M, Theme, Renderer> for Animated<'_> {
         _theme: &Theme,
         _style: &renderer::Style,
         layout: Layout<'_>,
-        _cursor: mouse::Cursor,
-        _viewport: &Rectangle,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
     ) {
-        self.paint(renderer, layout.position());
+        crate::piece::Moving::draw(self, renderer, layout.position(), viewport, cursor);
     }
 }
 
 /// In a piece of text, over a custom emoji's span.
 impl crate::piece::Moving for Animated<'_> {
-    fn redraw(&self, at: Point, viewport: &Rectangle, now: Instant) -> Option<Instant> {
-        self.step(at, viewport, now)
+    fn hovered(&self, at: Point, viewport: &Rectangle, cursor: mouse::Cursor) -> bool {
+        self.on_hover && self.active(at, viewport, cursor)
     }
 
-    fn draw(&self, renderer: &mut Renderer, at: Point) {
-        self.paint(renderer, at);
+    fn redraw(
+        &self,
+        at: Point,
+        viewport: &Rectangle,
+        cursor: mouse::Cursor,
+        now: Instant,
+    ) -> Option<Instant> {
+        if self.active(at, viewport, cursor) {
+            self.step(at, viewport, now)
+        } else {
+            None
+        }
+    }
+
+    fn draw(
+        &self,
+        renderer: &mut Renderer,
+        at: Point,
+        viewport: &Rectangle,
+        cursor: mouse::Cursor,
+    ) {
+        self.paint(renderer, at, self.active(at, viewport, cursor));
     }
 }
 
@@ -393,13 +466,17 @@ impl Animated<'_> {
 
     /// The frame showing, or the still until there is one, laid out at
     /// `origin`.
-    fn paint(&self, renderer: &mut Renderer, origin: Point) {
+    fn paint(&self, renderer: &mut Renderer, origin: Point, active: bool) {
         let bounds = self.at + Vector::new(origin.x, origin.y);
         let playing = self.playing.borrow();
-        let frame = playing
-            .get(&self.key())
-            .and_then(|entry| entry.frame.as_ref())
-            .or(self.still.as_ref());
+        let frame = if active {
+            playing
+                .get(&self.key())
+                .and_then(|entry| entry.frame.as_ref())
+        } else {
+            None
+        }
+        .or(self.still.as_ref());
         if let Some(frame) = frame {
             draw_picture(renderer, frame, bounds, self.radius, self.opacity);
         }
@@ -415,6 +492,46 @@ impl<'a, M: 'a> From<Animated<'a>> for Element<'a, M> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn animation_on_hover_only_schedules_frames_under_the_pointer() {
+        use crate::piece::Moving;
+
+        let gif = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../testing/fixtures/gifs/hello.gif"
+        );
+        let picture = Arc::new(
+            yapfast_core::chat::decode_picture_at(std::path::Path::new(gif), 64, 64)
+                .expect("decoded"),
+        );
+        let players = Players::default();
+        let size = Size::new(64.0, 64.0);
+        let animated = players
+            .animated(
+                &picture,
+                size,
+                Rectangle::with_size(size),
+                false,
+                MediaLook::default(),
+            )
+            .on_hover(true);
+        let at = Point::new(10.0, 10.0);
+        let viewport = Rectangle::with_size(Size::new(50.0, 50.0));
+        let now = Instant::now();
+
+        let clipped = mouse::Cursor::Available(Point::new(60.0, 60.0));
+        assert!(animated.redraw(at, &viewport, clipped, now).is_none());
+        assert!(players.is_empty());
+        let inside = mouse::Cursor::Available(Point::new(20.0, 20.0));
+        assert!(animated.redraw(at, &viewport, inside, now).is_some());
+        assert!(!players.is_empty());
+        assert!(
+            animated
+                .redraw(at, &viewport, mouse::Cursor::Unavailable, now)
+                .is_none()
+        );
+    }
 
     #[test]
     fn animation_caches_frames_after_first_loop() {

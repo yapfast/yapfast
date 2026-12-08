@@ -123,10 +123,13 @@ pub struct App {
     pub uploads: crate::uploads::Uploads,
     /// The keys held with a click: Shift puts a GIF in the composer.
     pub modifiers: keyboard::Modifiers,
+    pub delete_held: bool,
+    pub(crate) delete_on_release: Option<String>,
     /// The message added to one being forwarded.
     pub forward: crate::forward::Forward,
     /// The confirmation's focused button: Delete (true) or Cancel.
     pub confirm_focus: bool,
+    pub delete_preview: crate::dialogs::DeletePreview,
     /// Whether a batch of pictures to ask for is due; what was asked for
     /// is the core's to know (`Application::picture_requested`).
     pub asking: bool,
@@ -137,6 +140,9 @@ pub struct App {
     pub playback: crate::playback::Playback,
     /// A masked link clicked, while the question before it shows.
     pub leaving: Option<String>,
+    /// A message whose embeds the `×` beside its card asks to remove, while
+    /// the question before it shows.
+    pub suppressing: Option<Arc<str>>,
     /// The profiles on screen.
     pub profiles: crate::profile::Profiles,
     /// Where in the window the last press was, for a menu its button opens.
@@ -348,13 +354,17 @@ impl App {
             composer: Default::default(),
             uploads: Default::default(),
             modifiers: keyboard::Modifiers::default(),
+            delete_held: false,
+            delete_on_release: None,
             forward: Default::default(),
             confirm_focus: true,
+            delete_preview: crate::dialogs::DeletePreview::default(),
             asking: false,
             reporting: false,
             keyed: None,
             playback: Default::default(),
             leaving: None,
+            suppressing: None,
             profiles: Default::default(),
             pressed: Default::default(),
             link_spot: Default::default(),
@@ -554,6 +564,7 @@ impl App {
             Message::Link(link, at) => crate::links::follow_link(self, &link, at),
             Message::Members(event) => crate::members::update(self, event),
             Message::Rail(event) => crate::rail::update(self, event),
+            Message::Discover(event) => crate::discover::update(self, event),
             Message::Side(event) => crate::sidebar::update(self, event),
             Message::Arrange(event) => crate::arrange::update(self, event),
             Message::Account(event) => crate::account::update(self, event),
@@ -610,6 +621,13 @@ impl App {
                 {
                     return Task::none();
                 }
+                if key == keyboard::Key::Named(keyboard::key::Named::Delete)
+                    && self.keyed.is_some()
+                    && !self.keys_held()
+                {
+                    self.delete_on_release.clone_from(&self.keyed);
+                    return Task::none();
+                }
                 self.talk_pressed = crate::keybinds::is_talk_key(self, physical);
                 // A shortcut's letter, where the layout has no Latin ones
                 // (Cyrillic, Greek, Thai), is the key's in a layout that does.
@@ -628,6 +646,30 @@ impl App {
             Message::Modifiers(modifiers) => {
                 self.modifiers = modifiers;
                 crate::peek::follow(self)
+            }
+            Message::DeleteKey(held) => {
+                self.delete_held = held;
+                if !held
+                    && let Some(item) = self.delete_on_release.take()
+                    && self.keyed.as_deref() == Some(item.as_str())
+                    && !self.keys_held()
+                {
+                    return self.key(
+                        keyboard::Key::Named(keyboard::key::Named::Delete),
+                        self.modifiers,
+                        None,
+                    );
+                }
+                Task::none()
+            }
+            Message::QuickDelete(item) => {
+                self.delete_on_release = None;
+                if self.delete_held && !self.keys_held() {
+                    self.client.dispatch(Action::DeleteNow(item.to_string()));
+                    self.sync()
+                } else {
+                    Task::none()
+                }
             }
             Message::FontsLoaded => Task::none(),
             Message::SystemTheme(mode) => {

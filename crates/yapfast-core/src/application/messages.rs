@@ -201,6 +201,32 @@ impl Application {
         }
     }
 
+    pub(super) fn suppress_embeds(&mut self, item: String) -> Vec<Effect> {
+        let Some(room) = self.state.room_of(&item).cloned() else {
+            return vec![];
+        };
+        let allowed = self
+            .state
+            .message(&item)
+            .is_some_and(|message| message.can_suppress_embeds);
+        if !allowed {
+            return vec![];
+        }
+        if self.state.preview {
+            self.update_sample(&room, &item, |message| {
+                message.flags |= 1 << 2;
+                message.embeds.clear();
+                message
+                    .attachments
+                    .retain(|attachment| !attachment.from_embed);
+                message.can_suppress_embeds = false;
+            });
+            vec![]
+        } else {
+            vec![Effect::Backend(Command::SuppressEmbeds { room, item })]
+        }
+    }
+
     pub(super) fn start_forward(&mut self, item: String) -> Vec<Effect> {
         let Some(room) = self.state.room_of(&item).cloned() else {
             return vec![];

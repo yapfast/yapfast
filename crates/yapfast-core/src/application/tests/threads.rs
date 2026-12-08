@@ -231,6 +231,7 @@ fn discord_threads_show_beside_their_channel() {
                 preview: None,
                 preview_failed: false,
                 placement: chat::Placement::Message,
+                from_embed: false,
                 gif: None,
                 spoiler: false,
                 video: false,
