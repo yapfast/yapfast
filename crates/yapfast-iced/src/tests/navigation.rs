@@ -1958,3 +1958,74 @@ fn favorites_keep_saved_category_order_and_open_real_conversations() {
         }
     )));
 }
+
+#[test]
+fn a_text_rails_edge_drags_the_themes_own_width_slider() {
+    let folder = tempfile::tempdir_in(super::local()).expect("test folder");
+    let source = folder.path().join("rail-theme");
+    std::fs::create_dir_all(&source).expect("theme source");
+    let manifest = serde_json::json!({
+        "theme_api": 1,
+        "id": "dev.example.rail",
+        "name": "Rail",
+        "version": "1.0.0",
+        "variants": { "dark": { "base": "yap" } },
+        "chrome": { "rail": { "mode": "text", "width": 220, "resize": "width" } },
+        "options": [{ "id": "width", "label": "Rail width", "kind": "slider",
+                      "min": 160, "max": 320, "step": 10, "default": 220,
+                      "paths": ["chrome.rail.width"] }]
+    });
+    std::fs::write(
+        source.join(yapfast_core::themes::MANIFEST),
+        serde_json::to_vec(&manifest).expect("manifest JSON"),
+    )
+    .expect("theme manifest");
+    let fetched = yapfast_core::themes::install::Fetched::local(&source).expect("local package");
+    yapfast_core::themes::install::Themes::open(folder.path())
+        .install(&fetched)
+        .expect("installed package");
+    std::fs::write(
+        folder.path().join("layout.json"),
+        br#"{"theme":"installed:dev.example.rail"}"#,
+    )
+    .expect("chosen theme");
+    let mut app = super::start(&folder, true);
+    let _ = app.sync();
+    let rail = |app: &mut App, event| {
+        let _ = app.update(Message::Rail(event));
+    };
+    let width = |app: &App| {
+        crate::rail::resolved_width(
+            app.themes.package_layout(&app.theme.id),
+            app.themes.chrome(&app.theme.id),
+        )
+    };
+    assert_eq!(app.themes.rail_resize(&app.theme.id), Some("width"));
+    assert_eq!(width(&app), 220.0);
+    // Each move says how far the pointer is from where it pressed; the
+    // theme's slider keeps its own steps and ends.
+    rail(&mut app, crate::rail::Event::Resize(20.0));
+    rail(&mut app, crate::rail::Event::Resize(43.0));
+    assert_eq!(width(&app), 260.0);
+    rail(&mut app, crate::rail::Event::Resize(1000.0));
+    assert_eq!(width(&app), 320.0);
+    rail(&mut app, crate::rail::Event::Resize(-1000.0));
+    assert_eq!(width(&app), 160.0);
+    rail(&mut app, crate::rail::Event::Resize(-30.0));
+    rail(&mut app, crate::rail::Event::Resized);
+    assert_eq!(width(&app), 190.0);
+    // The next start has it, as the theme's option.
+    crate::layout::flush(folder.path());
+    let mut next = super::start(&folder, true);
+    let _ = next.sync();
+    assert_eq!(width(&next), 190.0);
+    // A double click gives the slider its default back.
+    rail(&mut next, crate::rail::Event::ResetWidth);
+    assert_eq!(width(&next), 220.0);
+}
+
+#[test]
+fn a_rail_without_a_named_slider_has_no_edge_to_drag() {
+    let (app, _folder) = preview();
+    assert_eq!(app.themes.rail_resize(&app.theme.id), None);
+}

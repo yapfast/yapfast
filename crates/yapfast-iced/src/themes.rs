@@ -2229,6 +2229,24 @@ impl Themes {
         self.package_layout(id)?.member_rows.as_ref()
     }
 
+    /// The theme's slider that its text rail's edge drags, as
+    /// `chrome.rail.resize` names it; none when it names no slider.
+    pub fn rail_resize(&self, id: &str) -> Option<&str> {
+        let installed = self.package(id)?;
+        let option_id = installed
+            .chrome
+            .rail_resize
+            .as_deref()
+            .filter(|_| installed.chrome.rail_text())?;
+        installed
+            .options
+            .iter()
+            .any(|option| {
+                option.id == option_id && matches!(option.kind, options::Kind::Slider { .. })
+            })
+            .then_some(option_id)
+    }
+
     /// Changes one installed theme option and resolves the package again.
     /// The normalized choices are returned for the caller to keep in
     /// `layout.json`; an invalid id or value changes nothing.

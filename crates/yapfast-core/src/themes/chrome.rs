@@ -412,6 +412,10 @@ pub struct Chrome {
     pub rail: Option<RailMode>,
     /// Pixels of the rail in its text mode (96–320).
     pub rail_width: Option<f32>,
+    /// The id of the theme's own slider that the text rail's inner edge
+    /// moves when dragged, such as one setting `chrome.rail.width`; unset,
+    /// the edge doesn't drag.
+    pub rail_resize: Option<String>,
     pub caret: Option<Caret>,
     /// Drawn before the composer's text, such as `$`.
     pub prompt: Option<String>,
@@ -943,6 +947,7 @@ pub(super) fn read_chrome(
                             chrome.rail = Some(named(value, &at, RailMode::ALL, RailMode::name)?);
                         }
                         "width" => chrome.rail_width = Some(number(value, &at, (96.0, 320.0))?),
+                        "resize" => chrome.rail_resize = Some(plain(value, &at, 64)?),
                         _ => {
                             notes.push(format!("\"{at}\" isn't something the rail takes; ignored"));
                         }
@@ -1211,6 +1216,17 @@ mod tests {
             hex.resolve(Mode::Dark).unwrap().chrome.tree_colour,
             Some(0xff2e7d45)
         );
+    }
+
+    #[test]
+    fn a_theme_names_the_slider_its_text_rail_edge_drags() {
+        let package = theme(r#"{ "rail": { "mode": "text", "resize": "width" } }"#).unwrap();
+        assert!(package.notes.is_empty(), "{:?}", package.notes);
+        let chrome = package.resolve(Mode::Dark).unwrap().chrome;
+        assert_eq!(chrome.rail_resize.as_deref(), Some("width"));
+        let stock = theme(r#"{ "rail": { "mode": "text" } }"#).unwrap();
+        assert_eq!(stock.resolve(Mode::Dark).unwrap().chrome.rail_resize, None);
+        assert!(theme(r#"{ "rail": { "resize": true } }"#).is_err());
     }
 
     #[test]
