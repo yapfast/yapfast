@@ -28,7 +28,7 @@ use crate::{
 
 mod layout;
 pub use layout::{
-    CORNER, Focus, Pip, Slot, Stage, share_status, shown_at, speaking, status, tiles,
+    CORNER, Focus, Pip, Slot, Stage, camera_shown, share_status, shown_at, speaking, status, tiles,
 };
 
 /// The room a voice channel's stage leaves for the line over it and the
@@ -261,6 +261,12 @@ pub fn place_videos(app: &mut App) {
         let Some(feed) = &person.video else {
             continue;
         };
+        if !layout::camera_shown(person) {
+            feed.show_at(None);
+            feed.show_large(false);
+            feed.release();
+            continue;
+        }
         let in_corner = corner == Pip::Camera(index);
         let at = if in_corner {
             Some(corner_pixels)
@@ -275,6 +281,18 @@ pub fn place_videos(app: &mut App) {
             sources.feeds.push((person.id.clone(), feed.clone()));
         }
     }
+    // Any camera disabled by the user whose tile isn't in `slots` (for example
+    // when hide_non_video is on) is still explicitly turned off so the call
+    // stops requesting or decoding it.
+    for person in &voice.participants {
+        if !layout::camera_shown(person)
+            && let Some(feed) = &person.video
+        {
+            feed.show_at(None);
+            feed.show_large(false);
+            feed.release();
+        }
+    }
     // A tile popped out shows large in its own window, at that window's
     // size.
     let out = popped(app);
@@ -283,6 +301,7 @@ pub fn place_videos(app: &mut App) {
         match &popout.tile {
             Focus::Person(id) => {
                 if let Some(person) = voice.participants.iter().find(|person| &person.id == id)
+                    && layout::camera_shown(person)
                     && let Some(feed) = &person.video
                 {
                     feed.show_at(Some(pixels));
@@ -930,10 +949,9 @@ fn stage_tile(
             let streams_here = stage.stream_in_tile(person);
             let watching = watched(&person.id).filter(|_| streams_here);
             let watched = watching.is_some();
-            let filmed = person
-                .video
-                .as_ref()
-                .and_then(|_| frame(app, &person.id, corners));
+            let filmed = layout::camera_shown(person)
+                .then(|| frame(app, &person.id, corners))
+                .flatten();
             let (content, ground) = if let Some(filmed) = filmed {
                 (filmed, Color::BLACK)
             } else if let Some(watching) = watching {
@@ -986,7 +1004,7 @@ fn stage_tile(
             let note =
                 (!matches!(said, "Muted" | "Deafened" | "Speaking" | "Listening")).then_some(said);
             // A stream with a tile of its own is LIVE there.
-            let live = person.streaming && (person.local || person.video.is_none());
+            let live = person.streaming && (person.local || !layout::camera_shown(person));
             let mut tile = Tile::new(size, content, Some(ground))
                 .ring(speaking(person).then_some(theme.live))
                 .chip(tile::chip_in(

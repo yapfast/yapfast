@@ -59,6 +59,13 @@ pub struct Stage<'a> {
     pub out: &'a [Focus],
 }
 
+/// Whether `person`'s camera video should be shown and received: they have a
+/// feed and this account hasn't disabled their video.
+pub fn camera_shown(person: &Participant) -> bool {
+    person.video.is_some()
+        && (person.local || !yapfast_core::volume::video_disabled(&person.person))
+}
+
 impl<'a> Stage<'a> {
     pub fn of(voice: &'a voice::State) -> Self {
         Self {
@@ -85,7 +92,7 @@ impl<'a> Stage<'a> {
         self.participants
             .iter()
             .enumerate()
-            .filter(|(_, person)| person.streaming && person.video.is_some() && !person.local)
+            .filter(|(_, person)| person.streaming && camera_shown(person) && !person.local)
             .map(|(index, _)| index)
     }
 
@@ -94,7 +101,7 @@ impl<'a> Stage<'a> {
     pub fn stream_in_tile(&self, person: &Participant) -> bool {
         person.streaming
             && !person.local
-            && person.video.is_none()
+            && !camera_shown(person)
             && !self
                 .out
                 .iter()
@@ -122,7 +129,7 @@ impl<'a> Stage<'a> {
     }
 
     fn person_visible(&self, person: &Participant) -> bool {
-        if person.video.is_some() {
+        if camera_shown(person) {
             return !(person.local && self.hide_own_camera);
         }
         !self.hide_non_video || self.stream_in_tile(person)
@@ -218,7 +225,7 @@ impl<'a> Stage<'a> {
         let camera = |person: usize| {
             let person = &self.participants[person];
             self.person_visible(person)
-                && person.video.is_some()
+                && camera_shown(person)
                 && !self.out.contains(&Focus::Person(person.id.clone()))
         };
         match focus {

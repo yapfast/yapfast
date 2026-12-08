@@ -123,6 +123,7 @@ pub(in crate::call) fn open_voice_menu(
             let ticked = match choice {
                 MenuChoice::LocalMute => Some(yapfast_core::volume::muted(&person)),
                 MenuChoice::SoundboardMute => Some(yapfast_core::volume::soundboard_muted(&person)),
+                MenuChoice::DisableVideo => Some(yapfast_core::volume::video_disabled(&person)),
                 MenuChoice::SelfMute => Some(voice.muted),
                 MenuChoice::SelfDeafen => Some(voice.deafened),
                 MenuChoice::ServerMute => Some(server_muted),
@@ -223,6 +224,19 @@ pub fn choose_voice(
             }
             crate::layout::store(&root, "soundboard_muted_people", &*people);
             None
+        }
+        (MenuChoice::DisableVideo, Some(disabled)) => {
+            yapfast_core::volume::disable_video(&user, disabled);
+            let people = &mut app.layout.voice.video_disabled_people;
+            if disabled {
+                people.insert(user.clone());
+            } else {
+                people.remove(&user);
+            }
+            crate::layout::store(&root, "video_disabled_people", &*people);
+            crate::call::stage::keep_focus(app);
+            crate::call::stage::place_videos(app);
+            return crate::call::popout::close_gone(app);
         }
         (MenuChoice::SelfMute, Some(muted)) => Some(Action::Voice(Command::Mute(muted))),
         (MenuChoice::SelfDeafen, Some(deafened)) => Some(Action::Voice(Command::Deafen(deafened))),

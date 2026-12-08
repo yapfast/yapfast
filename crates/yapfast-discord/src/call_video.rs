@@ -295,6 +295,11 @@ impl Receiving {
                 pixels.insert(ssrc.to_string(), json!(shown));
                 // The decoder starts from a keyframe.
                 incoming.assembler = None;
+            } else {
+                // Drop buffered packets and assembly state immediately when
+                // this camera is unwanted or disabled.
+                incoming.assembler = None;
+                incoming.reorder = rtp::Reorder::default();
             }
         }
         asked.insert("pixelCounts".into(), Value::Object(pixels));
@@ -324,6 +329,13 @@ impl Receiving {
         let Some(incoming) = self.incoming.get_mut(&held.ssrc) else {
             return Ok(true);
         };
+        if self
+            .wants
+            .get(&incoming.user)
+            .is_none_or(|&(quality, _)| quality == 0)
+        {
+            return Ok(true);
+        }
         let Some(codec) = Codec::from_payload_type(held.packet().payload_type)
             .or(connection.codec)
             .or_else(|| incoming.assembler.as_ref().map(Assembler::codec))

@@ -115,7 +115,19 @@ impl Application {
             self.offer_invite(user, &mut choices);
             return choices;
         }
-        let _ = (room, user);
+        // In a DM, Matrix, or preview call this account is in, offer local
+        // Mute and Disable Video for other participants.
+        let in_active_call = self.state.voice.active()
+            && self.state.voice.room.as_deref() == Some(room)
+            && self
+                .state
+                .voice
+                .participants
+                .iter()
+                .any(|person| !person.local && (person.person == user || person.id == user));
+        if in_active_call {
+            return vec![MenuChoice::LocalMute, MenuChoice::DisableVideo];
+        }
         vec![]
     }
 
@@ -263,7 +275,11 @@ impl Application {
         // there.
         let in_voice = self.voice_person(place, user).is_some();
         if in_voice && !me {
-            choices.extend([MenuChoice::LocalMute, MenuChoice::SoundboardMute]);
+            choices.extend([
+                MenuChoice::LocalMute,
+                MenuChoice::SoundboardMute,
+                MenuChoice::DisableVideo,
+            ]);
         } else if in_voice && state.voice.active() && state.voice.room.as_deref() == Some(place) {
             choices.extend([MenuChoice::SelfMute, MenuChoice::SelfDeafen]);
         }

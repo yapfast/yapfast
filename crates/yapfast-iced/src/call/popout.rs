@@ -95,7 +95,7 @@ pub fn pop_out_label(app: &App, tile: &Focus) -> &'static str {
                 .voice
                 .participants
                 .iter()
-                .any(|person| &person.id == id && person.video.is_some());
+                .any(|person| &person.id == id && stage::camera_shown(person));
             if filming {
                 "Pop Out Video"
             } else {
@@ -359,10 +359,9 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
             let Some(person) = person_of(user) else {
                 return Space::new().into();
             };
-            let filmed = person
-                .video
-                .as_ref()
-                .and_then(|_| stage::frame(app, &person.id, None));
+            let filmed = stage::camera_shown(person)
+                .then(|| stage::frame(app, &person.id, None))
+                .flatten();
             let (content, ground) = match filmed {
                 Some(filmed) => (filmed, Color::BLACK),
                 None => {
