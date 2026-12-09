@@ -357,11 +357,19 @@ pub fn message_content<'a>(
                 .color(ctx.look.theme.muted),
         );
     }
+    let link_previews = ctx.layout.prefs.link_previews.unwrap_or(true);
     for (place, card) in message.cards.iter().enumerate() {
+        if card.from_embed && !link_previews {
+            continue;
+        }
         if let Some(bodies) = look.body.cards.get(place) {
-            content = content.push(crate::components::app_card(
-                ctx, index, message, card, bodies,
-            ));
+            let rendered = crate::components::app_card(ctx, index, message, card, bodies);
+            content = content.push(if card.from_embed && message.can_suppress_embeds {
+                let width = content_width_of(ctx, index);
+                embed::with_suppress(ctx, index, rendered, width)
+            } else {
+                rendered
+            });
         }
     }
     if let Some(failed) = crate::components::bot_failed(ctx, message) {

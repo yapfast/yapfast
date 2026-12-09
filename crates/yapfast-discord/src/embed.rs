@@ -160,7 +160,9 @@ pub fn parse(embeds: &Value) -> Parsed {
                 continue;
             }
             "rich" | "article" | "link" | "video" => {}
-            // Automod notices, poll results and the like.
+            // Component embeds (`type: "components"`) are parsed in `message.rs`
+            // via `components::Parsed::append`; automod notices, poll results
+            // and the like are skipped here.
             _ => continue,
         }
         // A post with several pictures comes as one embed per picture, the

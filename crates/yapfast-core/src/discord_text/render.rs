@@ -938,6 +938,7 @@ pub(super) fn chat_card(
     Card {
         framed: card.framed,
         color: card.color,
+        from_embed: card.from_embed,
         rows: card
             .rows
             .iter()
