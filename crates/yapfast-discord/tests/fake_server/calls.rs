@@ -476,19 +476,25 @@ async fn wait_for_stream_video(
     .unwrap_or_else(|_| panic!("the fake didn't receive the expected frames for {stream_key}"))
 }
 
+/// How long a voice server's silence takes to notice and recover from: a
+/// heartbeat goes unanswered until the next is due, 5 seconds later, and the
+/// one before it may have just gone.
+const SILENCE: Duration = Duration::from_secs(25);
+
 /// The stream's server drops its connection without a word, as one
 /// restarting or draining does: the stream resumes, keeping its SSRC and what
-/// it sent; and when the server refuses the resume, it identifies again,
-/// both while it stays connected for Yapfast.
+/// it sent; and when the server refuses the resume, it identifies again; and
+/// when the server goes silent, it resumes too, all while it stays connected
+/// for Yapfast.
 async fn a_stream_comes_back_when_its_server_drops_it(
     discord: &Discord,
     server: &str,
     mine: &yapfast_discord::stream::StreamServer,
 ) {
     let sender = StreamSender::start(mine.clone(), 320, 180, 30, vec![SEND_CODEC]).unwrap();
-    let recovered = |resumes: u64, identifies: u64| {
+    let recovered = |resumes: u64, identifies: u64, wait: Duration| {
         let sender = &sender;
-        timeout(WAIT, async move {
+        timeout(wait, async move {
             loop {
                 let counts: serde_json::Value =
                     serde_json::from_str(&control(server, "GET", "/_control/stream-drop", ""))
@@ -517,7 +523,7 @@ async fn a_stream_comes_back_when_its_server_drops_it(
     .await;
 
     control(server, "POST", "/_control/stream-drop", "");
-    recovered(1, 0)
+    recovered(1, 0, WAIT)
         .await
         .expect("the stream didn't resume, asking for a keyframe");
     assert_eq!(sender.link(), Link::Connected);
@@ -530,7 +536,7 @@ async fn a_stream_comes_back_when_its_server_drops_it(
     assert_eq!(resumed["undecryptable"], 0);
 
     control(server, "POST", "/_control/stream-drop?refuse", "");
-    recovered(1, 1)
+    recovered(1, 1, WAIT)
         .await
         .expect("the stream didn't connect again, asking for a keyframe");
     assert_eq!(sender.link(), Link::Connected);
@@ -545,6 +551,159 @@ async fn a_stream_comes_back_when_its_server_drops_it(
         again["speaking"], 2,
         "the new connection marks its sound again"
     );
+
+    control(server, "POST", "/_control/stream-drop?silent", "");
+    recovered(1, 0, SILENCE)
+        .await
+        .expect("the stream didn't notice the server went silent");
+    assert_eq!(sender.link(), Link::Connected);
+    send_recording(&sender, SEND_CODEC, 9, 3).await;
+    let unsilenced = wait_for_stream_video(discord, server, &mine.stream_key, |found| {
+        found["frames"] == 6
+    })
+    .await;
+    assert_eq!(
+        unsilenced["ssrc"], again["ssrc"],
+        "a resume keeps the session"
+    );
+}
+
+/// Reads frames of a watched stream until `count` came, or fails.
+fn frames_until(receiver: &StreamReceiver, count: usize) {
+    let deadline = std::time::Instant::now() + WAIT;
+    let mut frames = 0;
+    while frames < count {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "only {frames} frames arrived: {:?}",
+            receiver.link()
+        );
+        frames += usize::from(receiver.next(Duration::from_millis(100)).is_some());
+    }
+}
+
+/// Waits until the fake counted these stream resumes and identifies since
+/// its last drop, while `receiver` stays connected, then empties the frames
+/// that came before.
+async fn watch_recovered(
+    server: &str,
+    receiver: &StreamReceiver,
+    resumes: u64,
+    identifies: u64,
+    wait: Duration,
+) {
+    let expected = serde_json::json!({"resumes": resumes, "identifies": identifies});
+    timeout(wait, async {
+        while serde_json::from_str::<serde_json::Value>(&control(
+            server,
+            "GET",
+            "/_control/stream-drop",
+            "",
+        ))
+        .unwrap()
+            != expected
+        {
+            assert_eq!(receiver.link(), Link::Connected);
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the watched stream didn't recover: {expected}"));
+    assert_eq!(receiver.link(), Link::Connected);
+    while receiver.next(Duration::ZERO).is_some() {}
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "starts testing/fake_discord.ts with bun; run scripts/test-fake-discord"]
+async fn watching_comes_back_when_the_stream_server_drops_it() {
+    let Fixture {
+        _fake,
+        discord,
+        server,
+        guild,
+        lounge,
+        bob,
+        ..
+    } = Fixture::start("watching_comes_back_when_the_stream_server_drops_it").await;
+    let assigned = discord.join(&guild, &lounge).await.unwrap();
+    let _call = timeout(
+        WAIT,
+        Call::connect(&assigned, &guild, &lounge, Arc::new(Quiet)),
+    )
+    .await
+    .expect("timed out connecting to voice")
+    .unwrap();
+    let watched = discord
+        .watch(&stream::key(&guild, &lounge, &bob))
+        .await
+        .unwrap();
+    let receiver = StreamReceiver::start(watched, vec![Codec::H264, Codec::Vp8]).unwrap();
+    frames_until(&receiver, 5);
+
+    // Dropped without a word, it resumes, and the picture goes on.
+    post_control(server, "/_control/stream-drop?viewer", "");
+    watch_recovered(server, &receiver, 1, 0, WAIT).await;
+    frames_until(&receiver, 5);
+    // A resume refused, it connects again, and the picture starts over.
+    post_control(server, "/_control/stream-drop?viewer&refuse", "");
+    watch_recovered(server, &receiver, 1, 1, WAIT).await;
+    frames_until(&receiver, 5);
+    // A server gone silent is noticed, and resumed.
+    post_control(server, "/_control/stream-drop?viewer&silent", "");
+    watch_recovered(server, &receiver, 1, 0, SILENCE).await;
+    frames_until(&receiver, 5);
+}
+
+/// A voice server that stops answering, heartbeats included, is noticed
+/// by the next heartbeat, and the call resumes, as Discord's client does.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "starts testing/fake_discord.ts with bun; run scripts/test-fake-discord"]
+async fn a_call_resumes_when_the_voice_server_goes_silent() {
+    let Fixture {
+        _fake,
+        discord,
+        server,
+        guild,
+        lounge,
+        ..
+    } = Fixture::start("a_call_resumes_when_the_voice_server_goes_silent").await;
+    let assigned = discord.join(&guild, &lounge).await.unwrap();
+    let mut call = timeout(
+        WAIT,
+        Call::connect(&assigned, &guild, &lounge, Arc::new(Quiet)),
+    )
+    .await
+    .expect("timed out connecting to voice")
+    .unwrap();
+    let (microphone, input) = yapfast_discord::voice::live_microphone();
+    let track = call.play(input);
+
+    post_control(server, "/_control/voice-drop?silent", "");
+    timeout(SILENCE, async {
+        while control(server, "GET", "/_control/voice-drop", "") != r#"{"resumes":1,"limited":0}"# {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the call didn't notice the voice server went silent");
+    let before = call_audio(server, &assigned.token)["packets"]
+        .as_u64()
+        .unwrap_or(0);
+    say(&microphone, 15).await;
+    until("audio went out after resuming", || {
+        call_audio(server, &assigned.token)["packets"]
+            .as_u64()
+            .unwrap_or(0)
+            >= before + 10
+    })
+    .await;
+    assert_eq!(
+        call_audio(server, &assigned.token)["resumed"],
+        1,
+        "the same session"
+    );
+    track.pause().unwrap();
+    call.leave();
 }
 
 async fn send_recording(sender: &StreamSender, codec: Codec, from: usize, count: usize) {
