@@ -1260,6 +1260,23 @@ fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Messag
     // As Discord's: the GIFs, the stickers, then the emoji, in one
     // picker, in a Discord room.
     let mut buttons = row![].spacing(6).align_y(Alignment::End);
+    // The formatting preview leads the row, the voice message after it.
+    if !commanding {
+        buttons = buttons.push(lift(preview_button(ctx, Writing::Draft, look.enabled)));
+    }
+    let can_voice = look.enabled && ctx.app.can_record_voice_messages();
+    if can_voice {
+        buttons = buttons.push(lift(
+            ctx.look
+                .icon_button(
+                    Icon::Mic,
+                    "Record voice message",
+                    Some(Message::Write(Event::StartVoiceRecording)),
+                )
+                .size(32.0, 22)
+                .into(),
+        ));
+    }
     let state = ctx.state;
     // A theme can draw a key under each button (Bubblegum's candy keys);
     // the preview, which has no GIFs or stickers, still shows a button
@@ -1287,10 +1304,7 @@ fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Messag
             opens(Tab::Stickers).filter(|_| state.can_pick_stickers()),
         )));
     }
-    if !commanding {
-        buttons = buttons.push(lift(preview_button(ctx, Writing::Draft, look.enabled)));
-    }
-    let mut buttons = buttons.push(lift(keyed_button(
+    let buttons = buttons.push(lift(keyed_button(
         ctx,
         KeySlot::Emoji,
         Icon::Smile,
@@ -1299,19 +1313,6 @@ fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Messag
         tint(Tab::Emoji),
         opens(Tab::Emoji),
     )));
-    let can_voice = look.enabled && ctx.app.can_record_voice_messages();
-    if can_voice {
-        buttons = buttons.push(lift(
-            ctx.look
-                .icon_button(
-                    Icon::Mic,
-                    "Record voice message",
-                    Some(Message::Write(Event::StartVoiceRecording)),
-                )
-                .size(32.0, 22)
-                .into(),
-        ));
-    }
     let recording = state
         .voice_recording
         .as_ref()
