@@ -70,6 +70,7 @@ pub enum Pref {
     ReactionDigits(bool),
     DmSearchSwitcher(bool),
     BoostGems(bool),
+    BoostGoal(bool),
     ShareTyping(bool),
     ReplyPing(bool),
     StripTracking(bool),
@@ -302,6 +303,11 @@ impl Settings {
                 prefs.boost_gems = Some(on);
                 cx.keep("boost_gems", on);
                 cx.request(Request::Changed(Shown::Roster));
+            }
+            Pref::BoostGoal(on) => {
+                prefs.boost_goal = Some(on);
+                cx.keep("boost_goal", on);
+                cx.request(Request::Changed(Shown::Sidebar));
             }
             Pref::ShareTyping(on) => {
                 prefs.share_typing = Some(on);

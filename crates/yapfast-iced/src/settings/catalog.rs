@@ -346,6 +346,8 @@ catalog! {
     DockPeople in Sidebar: "Show who's in the call under Voice Connected",
         "Lists the first eight people in your call at the sidebar's foot.",
         "So you can see them from anywhere in the app.", "voice users";
+    BoostGoal in Sidebar: "Show boost goal",
+        "The server's boost progress bar over its channels.", "", "boosts progress";
     ActivityCards in Sidebar: "Show activity cards",
         "What people in the server are playing, above its member list.",
         "Off, only the Activity heading stays, and its eye shows them again.", "";
@@ -801,6 +803,7 @@ pub fn restore(key: Key, layout: &Layout, state: &AppState) -> Vec<Event> {
         Key::Submenus if crate::menus::folds(layout) => pref(Pref::SubmenusBeside(true)),
         Key::SubmenusSlide => back_on(layout.submenus_slide, Pref::SubmenusSlide),
         Key::DockPeople if layout.dock_people => call(Voice::DockPeople(false)),
+        Key::BoostGoal => back_on(prefs.boost_goal, Pref::BoostGoal),
         Key::ActivityCards if state.activity_cards_hidden => {
             look(Look::Profile(Cosmetic::MemberActivity, true))
         }

@@ -1041,6 +1041,7 @@ impl<'a> Page<'a> {
         );
         parts.extend(self.menus());
         let people = layout.dock_people;
+        let goal = prefs.boost_goal.unwrap_or(true);
         parts.extend(
             self.card(Card::Sidebar)
                 .push(
@@ -1049,6 +1050,16 @@ impl<'a> Page<'a> {
                         people,
                         Some(crate::app::settings(SettingsEvent::Voice(
                             super::voice::Event::DockPeople(!people),
+                        ))),
+                    )
+                    .view(look),
+                )
+                .push(
+                    self.switch(
+                        Key::BoostGoal,
+                        goal,
+                        Some(crate::app::settings(SettingsEvent::Pref(
+                            super::pages::Pref::BoostGoal(!goal),
                         ))),
                     )
                     .view(look),

@@ -274,6 +274,9 @@ pub struct Prefs {
     pub scroll_speed: Option<u16>,
     pub link_previews: Option<bool>,
     pub boost_gems: Option<bool>,
+    /// The open server's boost goal over its channels; shown unless
+    /// turned off.
+    pub boost_goal: Option<bool>,
     pub reply_ping: Option<bool>,
     pub strip_tracking: Option<bool>,
     pub share_typing: Option<bool>,

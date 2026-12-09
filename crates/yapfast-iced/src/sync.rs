@@ -193,7 +193,10 @@ impl App {
             self.sidebar.tree = tree;
         }
         let state = self.client.state();
-        let head = crate::sidebar::side_header(&self.client.app);
+        let mut head = crate::sidebar::side_header(&self.client.app);
+        if !self.layout.prefs.boost_goal.unwrap_or(true) {
+            head.boosts = None;
+        }
         if self.sidebar.header != head {
             // The boosts dialog is the server's it was opened for.
             if self.sidebar.header.server != head.server {
