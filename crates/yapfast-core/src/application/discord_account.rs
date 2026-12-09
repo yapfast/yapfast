@@ -269,6 +269,7 @@ impl Application {
                 *link = DiscordLink::Starting;
                 return vec![Effect::LinkDiscord];
             }
+            Progress::NoKeyring => *link = DiscordLink::NoKeyring,
             Progress::Failed(error) => *link = DiscordLink::Failed(error),
             Progress::Linked => {
                 self.state.discord_link = None;

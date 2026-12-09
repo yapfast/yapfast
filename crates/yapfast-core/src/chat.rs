@@ -6364,7 +6364,7 @@ pub async fn run(
     let _ = events.send(Event::Connected {
         user: "Discord".into(),
         trusted: true,
-        storage: "The Discord token is stored in the OS credential store.",
+        storage: crate::discord_link::login_storage(),
     });
 
     // The actor waits on network events rather than polling the account or the UI.

@@ -382,6 +382,34 @@ fn links_discord_by_token() {
         app.state.discord_link,
         Some(DiscordLink::Failed(_))
     ));
+    // A file is offered only where linking said there's no keyring.
+    assert!(
+        app.dispatch(Action::KeepDiscordLoginInFile(None))
+            .is_empty()
+    );
+    // Without a keyring to keep the login, the guide opens from beside the
+    // offer, and taking it keeps the logins in a file, then links again:
+    // with the token pasted, or by code without one.
+    app.dispatch(Action::LinkDiscordToken("abc.def".into()));
+    app.linking(Progress::NoKeyring);
+    assert_eq!(app.state.discord_link, Some(DiscordLink::NoKeyring));
+    assert!(matches!(
+        app.dispatch(Action::OpenKeyringGuide).as_slice(),
+        [Effect::OpenPage(page)] if page == crate::application::KEYRING_GUIDE
+    ));
+    assert!(matches!(
+        app.dispatch(Action::KeepDiscordLoginInFile(Some("abc.def".into()))).as_slice(),
+        [Effect::KeepDiscordLoginInFile, Effect::LinkDiscordToken(token)] if token == "abc.def"
+    ));
+    assert_eq!(app.state.discord_link, Some(DiscordLink::Checking));
+    app.linking(Progress::NoKeyring);
+    assert!(matches!(
+        app.dispatch(Action::KeepDiscordLoginInFile(None))
+            .as_slice(),
+        [Effect::KeepDiscordLoginInFile, Effect::LinkDiscord]
+    ));
+    assert_eq!(app.state.discord_link, Some(DiscordLink::Starting));
+    app.linking(Progress::Failed("Discord didn't accept that token.".into()));
     // Pasted again, it signs in as linking by QR code does.
     app.dispatch(Action::LinkDiscordToken("abc.def".into()));
     assert!(matches!(

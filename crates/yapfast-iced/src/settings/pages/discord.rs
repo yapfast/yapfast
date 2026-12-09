@@ -24,7 +24,7 @@ impl<'a> Page<'a> {
             return form::sections([
                 form::note(
                     theme,
-                    "Link your Discord account to see its servers and DMs in Yapfast, and join its calls. The login stays on this computer, in the system's credential store.",
+                    "Link your Discord account to see its servers and DMs in Yapfast, and join its calls. The login stays on this computer.",
                 ),
                 crate::signin::link_panel(self.cx),
             ]);

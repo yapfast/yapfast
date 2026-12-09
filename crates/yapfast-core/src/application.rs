@@ -209,8 +209,16 @@ pub enum DiscordLink {
     /// They confirmed, and Discord wants a captcha solved first, on the page
     /// at this address, open in the browser.
     Captcha(String),
+    /// No keyring is running on this Linux desktop to keep the login in:
+    /// keeping it in a file is offered ([`Action::KeepDiscordLoginInFile`]),
+    /// and [`KEYRING_GUIDE`] beside it.
+    NoKeyring,
     Failed(String),
 }
+
+/// Where setting up a keyring on Linux is explained, for
+/// [`Action::OpenKeyringGuide`].
+pub const KEYRING_GUIDE: &str = "https://yapfast.com/docs/keyring/";
 
 /// Manage Accounts, the dialog that lists the Discord accounts linked on
 /// this device, while it's open.
@@ -2803,10 +2811,15 @@ pub enum Action {
     CloseAddFriend,
     /// Link a Discord account by QR code, or start again with a new code;
     /// link one with a pasted token; open the captcha Discord asked for
-    /// again; stop linking; or forget the linked account on this device.
+    /// again; with no keyring running on Linux, keep the logins in a file
+    /// from now on and link again (with the token, if one was pasted), or
+    /// open the guide to setting a keyring up; stop linking; or forget the
+    /// linked account on this device.
     LinkDiscord,
     LinkDiscordToken(String),
     OpenDiscordCaptcha,
+    KeepDiscordLoginInFile(Option<String>),
+    OpenKeyringGuide,
     CancelDiscordLink,
     UnlinkDiscord,
     /// Open Manage Accounts, or close it. Closing it stops linking too.
@@ -2993,6 +3006,10 @@ pub enum Effect {
     LinkDiscord,
     LinkDiscordToken(String),
     StopDiscordLink,
+    /// Keep the Discord logins in a file only the person's user reads from
+    /// now on, with `crate::discord_link::keep_login_in_file`, before the
+    /// link that follows.
+    KeepDiscordLoginInFile,
     /// Open this web page in the browser.
     OpenPage(String),
     /// Ask before opening this address outside Yapfast, as a masked link
@@ -4787,6 +4804,25 @@ impl Application {
                 Some(DiscordLink::Captcha(page)) => vec![Effect::OpenPage(page.clone())],
                 _ => vec![],
             },
+            Action::KeepDiscordLoginInFile(token) => {
+                if self.state.discord_link != Some(DiscordLink::NoKeyring) {
+                    return vec![];
+                }
+                let link = match token.filter(|token| !token.trim().is_empty()) {
+                    Some(token) => {
+                        self.state.discord_link = Some(DiscordLink::Checking);
+                        Effect::LinkDiscordToken(token)
+                    }
+                    None => {
+                        self.state.discord_link = Some(DiscordLink::Starting);
+                        Effect::LinkDiscord
+                    }
+                };
+                vec![Effect::KeepDiscordLoginInFile, link]
+            }
+            Action::OpenKeyringGuide => {
+                vec![Effect::OpenPage(KEYRING_GUIDE.into())]
+            }
             Action::CancelDiscordLink => match self.state.discord_link.take() {
                 Some(_) => vec![Effect::StopDiscordLink],
                 None => vec![],
