@@ -607,8 +607,11 @@ impl<'a, M: Clone> Field<'a, M> {
 #[derive(Default)]
 struct State {
     focus: Option<Focus>,
-    /// Whether the app was last told the field has the keys.
-    told: bool,
+    /// Whether the app was last told the field has the keys; none for a
+    /// field just built. One built again (moved in the window's tree, as a
+    /// header's box is when the header changes) may have had them, and
+    /// the app still takes it as having them: it's told on its first event.
+    told: Option<bool>,
     last_click: Option<mouse::Click>,
     dragging: bool,
     drag_scroll_at: Option<Instant>,
@@ -1074,9 +1077,10 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Field<'_, M> {
         }
         // Focus moves by the app's tasks as well as by presses: the next
         // event after it tells the app.
-        if state.focus.is_some() != state.told {
-            state.told = state.focus.is_some();
-            shell.publish((self.on)(Event::Focus(state.told)));
+        let focused = state.focus.is_some();
+        if state.told != Some(focused) {
+            state.told = Some(focused);
+            shell.publish((self.on)(Event::Focus(focused)));
         }
         if !self.enabled {
             return;
