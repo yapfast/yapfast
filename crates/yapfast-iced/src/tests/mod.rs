@@ -424,6 +424,7 @@ mod link_dialogs;
 mod media;
 mod menus;
 mod navigation;
+mod paging;
 mod people;
 mod pickers;
 mod polls;

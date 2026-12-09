@@ -2,7 +2,8 @@
 //! field that grows with its text until its height limit, then scrolls to
 //! keep the caret in view. Enter sends and Shift+Enter breaks the line; with
 //! suggestions over it, Up and Down move through them, Tab or Enter takes
-//! one and Escape closes them. Mouse and keyboard selection (a click with
+//! one and Escape (or Shift+Page Down) closes them. Page Up and Down pass
+//! through to the window. Mouse and keyboard selection (a click with
 //! Shift held extends it), Ctrl+A, C, X and V, and undo (Ctrl+Z,
 //! Ctrl+Shift+Z or Ctrl+Y) by typing runs. Text selected with the pointer
 //! becomes the primary selection, which a middle click pastes at the
@@ -1433,6 +1434,13 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Field<'_, M> {
                         }
                     }
                     (Some(key::Named::Escape), _) => return publish(shell, Event::Escape),
+                    // Discord's Shift+Page Down is its Escape.
+                    (Some(key::Named::PageDown), _) if *modifiers == keyboard::Modifiers::SHIFT => {
+                        return publish(shell, Event::Escape);
+                    }
+                    // Page Up and Down scroll the list beside, as Discord's
+                    // fields let them: they go on to the window.
+                    (Some(key::Named::PageUp | key::Named::PageDown), _) => return,
                     (Some(key::Named::Tab), _) if self.tabs => {
                         return publish(shell, Event::Tab(modifiers.shift()));
                     }
@@ -1805,8 +1813,6 @@ fn motion(key: key::Named) -> Option<Motion> {
         key::Named::ArrowDown => Motion::Down,
         key::Named::Home => Motion::Home,
         key::Named::End => Motion::End,
-        key::Named::PageUp => Motion::PageUp,
-        key::Named::PageDown => Motion::PageDown,
         _ => return None,
     })
 }
