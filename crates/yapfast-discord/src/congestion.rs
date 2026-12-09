@@ -76,9 +76,10 @@ const BASELINE: Duration = Duration::from_secs(60);
 /// in percent: libwebrtc's pacer's 2.5, as a frame's.
 pub(crate) const PACE: u64 = 250;
 /// The most a copy put on the wire is assumed to still be on its way: half a
-/// round trip, and no more than this. A viewer asks again every 80 ms while it
-/// holds a gap for 300, so an answer held longer than this is one the request
-/// after it should get instead.
+/// round trip, and no more than this. A Yapfast viewer asks again every 100 ms
+/// while it holds a gap, and libwebrtc's a round trip after the last ask, so
+/// an answer held longer than this is one the request after it should get
+/// instead.
 const IN_FLIGHT: Duration = Duration::from_millis(100);
 
 /// The bit/s a stream starts at under `cap`.
@@ -842,8 +843,8 @@ mod tests {
         assert_eq!(uplink.controller.in_flight(), None, "nothing measured yet");
         uplink.busy(1, Some(ms(40)), 0);
         assert_eq!(uplink.controller.in_flight(), Some(ms(20)));
-        // A viewer asks again every 80 ms and holds a gap for 300, so no round
-        // trip holds an answer back longer than it waits.
+        // A viewer asks again every 100 ms, so no round trip holds an answer
+        // back longer than the next ask.
         let mut slow = Uplink::new(CAP);
         slow.busy(1, Some(ms(600)), 0);
         assert_eq!(slow.controller.in_flight(), Some(IN_FLIGHT));

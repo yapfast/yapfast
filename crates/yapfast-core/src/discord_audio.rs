@@ -1173,6 +1173,9 @@ impl CaptureRequest {
 /// for echo cancellation, given a 20 ms stereo frame at a time as a call
 /// gives it; then `YAPFAST_AUDIO_ECHOED` gets the microphone with only echo
 /// cancelled. `YAPFAST_LEVELING=off` turns off evening out the voice.
+/// `YAPFAST_NOISE_LIFT=off` leaves a quiet microphone as it is for
+/// DeepFilterNet; a number is the lift in dB it starts from, as one kept from
+/// an earlier call.
 /// `YAPFAST_PUSH_TO_TALK`, a byte for each block, not 0 while the key is
 /// down, puts the microphone in push-to-talk.
 #[test]
@@ -1192,6 +1195,11 @@ fn processes_a_recording() {
     }
     if std::env::var("YAPFAST_LEVELING").is_ok_and(|value| value == "off") {
         crate::leveling::set_enabled(false);
+    }
+    match std::env::var("YAPFAST_NOISE_LIFT").as_deref() {
+        Ok("off") => crate::noise::set_lifting(false),
+        Ok(lift) => crate::noise::set_lift(lift.parse().unwrap()),
+        Err(_) => {}
     }
     let input = std::fs::read(std::env::var("YAPFAST_AUDIO_IN").unwrap()).unwrap();
     let read = |name| -> Vec<i16> {
@@ -1292,6 +1300,10 @@ fn processes_a_recording() {
     println!(
         "{blocks} blocks, the gate opened {opened} times, {:?} a block",
         took / blocks
+    );
+    println!(
+        "the microphone ended lifted {:.1} dB",
+        processing.denoiser.lifted()
     );
     std::fs::write(std::env::var("YAPFAST_AUDIO_OUT").unwrap(), processed).unwrap();
     if let Ok(path) = std::env::var("YAPFAST_AUDIO_SENT") {

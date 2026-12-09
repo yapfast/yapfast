@@ -4,6 +4,7 @@
 use crate::widgets::scroll_view;
 use iced::{
     Alignment, Color, Element, Length, Padding, Point, Size,
+    advanced::{Shell, layout, mouse},
     widget::{Space, button, column, container, row, stack, text},
 };
 use yapfast_core::{
@@ -18,10 +19,86 @@ use crate::{
     fonts::{BOLD, SEMIBOLD},
     pictures::Icon,
     style::{hex, rounded, scrollbar},
-    widgets::{Pic, PlateRow},
+    widgets::{At, Hooks, Inner, Pic, PlateRow, Renderer, Wrap},
 };
 
 use super::{Editor, Event, Pop, SHOP, SIDE, TILE, message};
+
+pub(super) fn sliding_panel<'a>(
+    ctx: crate::ctx::Ctx<'a>,
+    editor: &'a Editor,
+    core: &'a ProfileEditor,
+    reveal: f32,
+) -> Element<'a, Message> {
+    let line = ctx.look.theme.line;
+    let panel = row![
+        customize(ctx, editor, core),
+        container(Space::new())
+            .width(1)
+            .height(Length::Fill)
+            .style(move |_| rounded(line, 0)),
+    ];
+    Wrap::new(panel, SlidingPanel((SIDE + 1.0) * reveal)).into()
+}
+
+/// Keep tiles at their normal width and slide the panel through its visible slot.
+struct SlidingPanel(f32);
+
+impl Hooks<Message> for SlidingPanel {
+    type State = ();
+    const NESTS: bool = true;
+
+    fn size(&self, _: Size<Length>) -> Size<Length> {
+        Size::new(Length::Fixed(self.0), Length::Fill)
+    }
+
+    fn layout(
+        &mut self,
+        limits: &layout::Limits,
+        child: &mut dyn FnMut(&layout::Limits) -> layout::Node,
+    ) -> layout::Node {
+        let side = SIDE + 1.0;
+        let panel = child(&layout::Limits::new(
+            Size::new(side, 0.0),
+            Size::new(side, limits.max().height),
+        ));
+        let width = self.0.min(limits.max().width);
+        layout::Node::with_children(
+            Size::new(width, panel.size().height),
+            vec![panel.move_to((width - side, 0.0))],
+        )
+    }
+
+    fn update(
+        &mut self,
+        _: &mut (),
+        _: &iced::Event,
+        _: At,
+        shell: &mut Shell<'_, Message>,
+        child: &mut Inner<'_, '_, Message>,
+    ) {
+        if self.overlays() {
+            child.update(shell);
+        }
+    }
+
+    fn interaction(&self, _: &(), _: At, child: mouse::Interaction) -> mouse::Interaction {
+        if self.overlays() {
+            child
+        } else {
+            mouse::Interaction::None
+        }
+    }
+
+    fn draw(&self, _: &(), renderer: &mut Renderer, at: At, child: &mut dyn FnMut(&mut Renderer)) {
+        use iced::advanced::Renderer as _;
+        renderer.with_layer(at.bounds, child);
+    }
+
+    fn overlays(&self) -> bool {
+        self.0 >= SIDE + 1.0
+    }
+}
 
 /// What the main profile wears, down the card's left, in the order
 /// Discord's editor has it; what only Discord's shop sets opens it.
@@ -114,7 +191,7 @@ pub(super) fn customize<'a>(
     );
     let style = cell(
         ctx,
-        crate::profile::body::profile_name(ctx, shown, 24.0, theme.text),
+        crate::profile::body::profile_name(ctx, shown, 16.0, theme.text),
         42.0,
         None,
         look_enabled.then(|| message(Event::Style(crate::profile::name_style::Event::Open))),
@@ -233,7 +310,10 @@ pub(super) fn customize<'a>(
     ])
     .width(SIDE)
     .height(Length::Fill)
-    .style(move |_| crate::style::fill(panel))
+    .style(move |_| {
+        let radius = super::FRAME_RADIUS - 1.0;
+        rounded(panel, crate::style::corners([radius, 0.0, 0.0, radius]))
+    })
     .into()
 }
 
@@ -276,23 +356,26 @@ pub(super) fn cell<'a>(
 
 /// Show Styles: a tab on the card's left edge once the column has gone.
 pub(super) fn show_styles<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
-    let edge = ctx.look.theme.edge;
-    let face = button(ctx.look.glyph(Icon::Brush, 18, Color::WHITE).boxed(36))
-        .padding(Padding {
-            left: 7.0,
-            ..Padding::ZERO
-        })
-        .width(42)
-        .height(36)
-        .on_press(message(Event::Side(true)))
-        .style(move |_, _| button::Style {
-            background: Some(Color::BLACK.into()),
-            border: crate::style::edge(edge, 10.0),
-            ..Default::default()
-        });
+    let theme = ctx.look.theme;
+    let (ground, edge, hovered) = (theme.panel, theme.edge, theme.raised);
+    let width = super::SHOW_STYLES_WIDTH;
+    let face = button(
+        container(ctx.look.glyph(Icon::Brush, 16, theme.text))
+            .center_x(width)
+            .center_y(36),
+    )
+    .padding(0)
+    .width(width)
+    .height(36)
+    .on_press(message(Event::Side(true)))
+    .style(move |_, status| button::Style {
+        background: Some(if lights(status) { hovered } else { ground }.into()),
+        border: crate::style::edge(edge, crate::style::corners([12.0, 0.0, 0.0, 12.0])),
+        ..Default::default()
+    });
     iced::widget::tooltip(
         face,
-        controls::tip(ctx.look.theme, "Show Styles"),
+        controls::tip(theme, "Show Styles"),
         iced::widget::tooltip::Position::Top,
     )
     .gap(6)

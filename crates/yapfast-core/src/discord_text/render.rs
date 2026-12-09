@@ -91,7 +91,12 @@ pub(super) fn found(
     let ordinary = message.system.is_none();
     let timestamp = message.timestamp();
     let (body, mentions) = rendered(discord, server, &message.content);
-    let body = match &message.system {
+    let notice = chat_notice(discord, guild, server, message);
+    let body = match notice
+        .as_ref()
+        .map(|notice| notice.text.as_str())
+        .or(message.system.as_deref())
+    {
         Some(system) => system_body(&author, system),
         None => body,
     };
@@ -128,6 +133,7 @@ pub(super) fn found(
                 preview: None,
                 preview_failed: false,
                 placement: Placement::Message,
+                from_embed: attachment.from_embed,
                 spoiler: attachment.spoiler,
                 video: attachment.video_url.is_some(),
                 audio: attachment.audio,
@@ -146,7 +152,7 @@ pub(super) fn found(
         // Shown, not voted in: its author can't end it from here either.
         poll: message.poll.as_ref().map(|poll| chat_poll(poll, false)),
         voice: chat_voice(message),
-        notice: chat_notice(message),
+        notice,
         used: used_command(discord, guild, server, message),
         ..Default::default()
     }
@@ -207,21 +213,80 @@ pub(super) fn chat_voice(message: &Message) -> Option<crate::chat::VoiceMessage>
         })
 }
 
-/// A Discord message's notice, as the timeline marks it.
-pub(super) fn chat_notice(message: &Message) -> Option<crate::chat::Notice> {
+/// A Discord message's notice, as the timeline marks it. `guild` is the
+/// message's server, none in a DM; `server` is that server as far as it's
+/// known, which tells a forum post's renaming from a thread's.
+pub(super) fn chat_notice(
+    discord: &Discord,
+    guild: Option<&str>,
+    server: Option<&yapfast_discord::ready::Server>,
+    message: &Message,
+) -> Option<crate::chat::Notice> {
     use crate::chat::NoticeKind;
     use yapfast_discord::message::Notice;
-    let kind = match message.notice.as_ref()? {
-        Notice::Pinned(id) => NoticeKind::Pinned(id.as_ref().map(|id| format!("d:{id}"))),
-        Notice::Joined => NoticeKind::Joined,
-        Notice::ThreadStarted => NoticeKind::ThreadStarted,
-        Notice::Call => NoticeKind::Call,
-        Notice::PollResult => NoticeKind::PollResult,
+    let group = guild.is_none();
+    let resolve = |target: &Option<(String, String)>| {
+        target.as_ref().map(|(id, fallback)| {
+            let name = discord
+                .name(guild.unwrap_or(yapfast_discord::ready::PRIVATE), id)
+                .unwrap_or_else(|| fallback.clone());
+            (id.clone(), name)
+        })
     };
-    Some(crate::chat::Notice {
-        kind,
-        text: message.system.clone()?,
-    })
+    let (kind, text) = match message.notice.as_ref()? {
+        Notice::Pinned(id) => (
+            NoticeKind::Pinned(id.as_ref().map(|id| format!("d:{id}"))),
+            message.system.clone()?,
+        ),
+        Notice::Joined => (NoticeKind::Joined, message.system.clone()?),
+        Notice::ThreadStarted => (NoticeKind::ThreadStarted, message.system.clone()?),
+        Notice::Call => (NoticeKind::Call, message.system.clone()?),
+        Notice::PollResult => (NoticeKind::PollResult, message.system.clone()?),
+        Notice::RecipientAdd(target) => {
+            let target = resolve(target);
+            let place = if group { "group" } else { "thread" };
+            let text = match target.as_ref() {
+                Some((_, name)) => format!("added {name} to the {place}."),
+                None => format!("added someone to the {place}."),
+            };
+            (NoticeKind::RecipientAdd { target, group }, text)
+        }
+        Notice::RecipientRemove(target) => {
+            let target = resolve(target);
+            let place = if group { "group" } else { "thread" };
+            let text = match target.as_ref() {
+                Some((_, name)) => format!("removed {name} from the {place}."),
+                None => format!("left the {place}."),
+            };
+            (NoticeKind::RecipientRemove { target, group }, text)
+        }
+        // As Discord's client words it: only a group's has a full stop.
+        Notice::ChannelNameChange(name) => {
+            let post = !group
+                && server
+                    .and_then(|server| server.parent(server.channel(&message.channel_id)?))
+                    .is_some_and(|parent| parent.forum.is_some());
+            let text = match (group, post) {
+                (true, _) if name.is_empty() => "removed the custom group name.".to_owned(),
+                (true, _) => format!("changed the group name: {name}."),
+                (false, true) => format!("changed the post title: {name}"),
+                (false, false) => format!("changed the channel name: {name}"),
+            };
+            (
+                NoticeKind::ChannelNameChange {
+                    name: name.clone(),
+                    group,
+                    post,
+                },
+                text,
+            )
+        }
+        Notice::ChannelIconChange => (
+            NoticeKind::ChannelIconChange,
+            "changed the group icon.".to_owned(),
+        ),
+    };
+    Some(crate::chat::Notice { kind, text })
 }
 
 /// What a notice, such as a pin or a call, says: its author's name, then
@@ -442,7 +507,7 @@ pub(super) fn custom_emoji(message: &Message) -> Vec<CustomEmoji> {
     }
     let reactions = message.reactions.iter().filter_map(|reaction| {
         let (_, id) = reaction.emoji.split_once(':')?;
-        Some((&reaction.key, id))
+        Some((&reaction.key, id, reaction.animated))
     });
     let answers = message
         .poll
@@ -450,18 +515,18 @@ pub(super) fn custom_emoji(message: &Message) -> Vec<CustomEmoji> {
         .flat_map(|poll| &poll.answers)
         .filter_map(|answer| {
             let (key, id) = answer.emoji.as_ref()?;
-            Some((key, id.as_deref()?))
+            Some((key, id.as_deref()?, false))
         });
-    for (key, id) in reactions.chain(answers) {
+    for (key, id, animated) in reactions.chain(answers) {
         if !found.iter().any(|known| known.id == id) {
             found.push(CustomEmoji {
                 text: key.clone(),
                 id: id.to_owned(),
-                animated: false,
+                animated,
                 usable: true,
                 picture: yapfast_discord::ready::custom_emoji(
                     id,
-                    false,
+                    animated,
                     crate::chat::EMOJI_PICTURE_SIZE,
                 ),
             });

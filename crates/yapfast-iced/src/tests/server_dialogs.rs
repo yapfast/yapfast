@@ -232,6 +232,119 @@ fn leaving_a_group_dm_asks_first_and_offers_to_tell_no_one() {
     );
 }
 
+/// A Discord group DM, Hikers, with a name of its own or not.
+fn hikers(app: &mut App, named: bool) {
+    app.client.apply(Event::Discord(Arc::new(Snapshot {
+        status: Status::Online,
+        user_id: Some("1".into()),
+        conversations: vec![Arc::new(Conversation {
+            id: "31".into(),
+            name: "Hikers".into(),
+            group: true,
+            named,
+            people: 3,
+            ..Default::default()
+        })],
+        ..Default::default()
+    })));
+    let _ = app.sync();
+}
+
+#[test]
+fn edit_group_opens_from_the_groups_menu_as_discords_dialog() {
+    let (mut app, _folder) = discord_server(0, |_, _| {});
+    hikers(&mut app, false);
+    choose(&mut app, "discord:@me:31", false, "Edit group");
+    for words in ["Edit Group", "Cancel", "Save"] {
+        assert!(shows(&app, words), "{words}");
+    }
+    // No icon to remove, and the field starts empty with the members'
+    // names suggested, as Discord's has it.
+    assert!(!shows(&app, "Remove Icon"));
+    let edit = app.client.state().group_edit.clone().expect("open");
+    assert_eq!(
+        (edit.name.as_str(), edit.placeholder.as_str()),
+        ("", "Hikers")
+    );
+
+    // Save waits for a change.
+    interact(&mut app, |ui| {
+        ui.click("Save").expect("Save");
+    });
+    assert!(!app.client.state().group_edit.as_ref().expect("open").saving);
+    interact(&mut app, |ui| {
+        ui.click(Id::new("group-edit-name"))
+            .expect("the name's field");
+        ui.typewrite("Trail crew");
+    });
+    assert_eq!(
+        app.client.state().group_edit.as_ref().expect("open").name,
+        "Trail crew"
+    );
+
+    // Closing with the change unsaved asks first, over the dialog.
+    press(&mut app, key::Named::Escape);
+    for words in [
+        "Discard unsaved changes?",
+        "You have unsaved changes. Are you sure you want to discard them?",
+        "Keep Editing",
+        "Discard",
+    ] {
+        assert!(shows(&app, words), "{words}");
+    }
+    interact(&mut app, |ui| {
+        ui.click("Keep Editing").expect("Keep Editing");
+    });
+    assert!(!shows(&app, "Discard unsaved changes?"));
+    assert_eq!(
+        app.client
+            .state()
+            .group_edit
+            .as_ref()
+            .expect("still open")
+            .name,
+        "Trail crew"
+    );
+
+    // Enter saves it.
+    press(&mut app, key::Named::Enter);
+    let edit = app.client.state().group_edit.clone().expect("open");
+    assert!(edit.saving || edit.error.is_some(), "{edit:?}");
+}
+
+#[test]
+fn discarding_edit_groups_changes_closes_it() {
+    let (mut app, _folder) = discord_server(0, |_, _| {});
+    hikers(&mut app, true);
+    choose(&mut app, "discord:@me:31", false, "Edit group");
+    // A name of its own starts in the field.
+    assert_eq!(
+        app.client.state().group_edit.as_ref().expect("open").name,
+        "Hikers"
+    );
+    // Unchanged, Cancel closes at once.
+    interact(&mut app, |ui| {
+        ui.click("Cancel").expect("Cancel");
+    });
+    assert!(app.client.state().group_edit.is_none());
+    assert!(!shows(&app, "Edit Group"));
+
+    choose(&mut app, "discord:@me:31", false, "Edit group");
+    let _ = app.update(Message::ServerDialog(
+        crate::server_dialogs::Event::GroupName(String::new()),
+    ));
+    interact(&mut app, |ui| {
+        ui.click("Cancel").expect("Cancel");
+    });
+    assert!(shows(&app, "Discard unsaved changes?"));
+    interact(&mut app, |ui| {
+        ui.click("Discard").expect("Discard");
+    });
+    assert!(app.client.state().group_edit.is_none());
+    assert!(!shows(&app, "Discard unsaved changes?"));
+    assert!(!shows(&app, "Edit Group"));
+}
+
 #[test]
 fn join_a_server_shows_the_invites_server_and_a_link_opens_it() {
     let (mut app, _folder) = discord_server(0, |_, _| {});
@@ -279,6 +392,35 @@ fn join_a_server_shows_the_invites_server_and_a_link_opens_it() {
     ] {
         assert!(shows(&app, words), "{words}");
     }
+    let _ = app.update(Message::ServerDialog(
+        crate::server_dialogs::Event::JoinLink("other".into()),
+    ));
+    assert!(!shows(&app, "Builders"));
+    interact(&mut app, |ui| {
+        ui.click("Find Invite").expect("look up the edited invite");
+    });
+    let join = app.client.state().join.as_ref().expect("open");
+    assert_eq!(join.code.as_deref(), Some("other"));
+    assert!(!join.joining);
+
+    change(&mut app, |state| {
+        state.join = Some(JoinDialog {
+            code: Some("abc".into()),
+            preview: Some(InvitePreview {
+                code: "abc".into(),
+                server: "discord:20".into(),
+                name: "Builders".into(),
+                icon: None,
+                room: "discord:20:21".into(),
+                channel: "general".into(),
+                channel_type: 0,
+                voice: false,
+                members: Some(42),
+                online: Some(7),
+            }),
+            ..Default::default()
+        });
+    });
     interact(&mut app, |ui| {
         ui.click("Join in Browser").expect("Join in Browser");
     });

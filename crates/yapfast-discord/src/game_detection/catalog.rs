@@ -179,9 +179,26 @@ fn open(path: &Path) -> Result<File> {
     Ok(file)
 }
 
+#[cfg(windows)]
+fn snapshot(mut file: &File) -> std::io::Result<File> {
+    // Windows cannot replace an open cache with MoveFileExW. Keep the index
+    // paired with its own copy so lookups can continue during refresh.
+    let mut snapshot = tempfile::tempfile()?;
+    file.rewind()?;
+    std::io::copy(&mut file, &mut snapshot)?;
+    snapshot.rewind()?;
+    Ok(snapshot)
+}
+
 impl Catalog {
     pub(super) fn read(path: &Path) -> Result<Self> {
         let file = open(path)?;
+        #[cfg(windows)]
+        let file = {
+            let copy = snapshot(&file)?;
+            drop(file);
+            copy
+        };
         let mut catalog = Self::default();
         read_games(&file, |game| {
             catalog.learn(&game);
@@ -531,7 +548,18 @@ fn compact(source: &Path, cache: Option<&Path>) -> Result<Catalog> {
     writer.flush()?;
     drop(writer);
     let file = match (output, cache) {
-        (Output::Named(file), Some(path)) => file.persist(path)?,
+        (Output::Named(file), Some(path)) => {
+            #[cfg(windows)]
+            {
+                let copy = snapshot(file.as_file())?;
+                file.persist(path)?;
+                copy
+            }
+            #[cfg(not(windows))]
+            {
+                file.persist(path)?
+            }
+        }
         (Output::Named(file), None) => file.into_file(),
         (Output::Unnamed(file), _) => file,
     };
@@ -580,10 +608,18 @@ mod tests {
                 .is_some(),
             "the catalogue reads the cache it wrote"
         );
-        assert_eq!(Catalog::read(&cache).unwrap().rule_count(), 1);
-        let saved = std::fs::read(&cache).unwrap();
-        let value: serde_json::Value = serde_json::from_slice(&saved).unwrap();
+        let loaded = Catalog::read(&cache).unwrap();
+        assert_eq!(loaded.rule_count(), 1);
+        let value: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&cache).unwrap()).unwrap();
         assert!(value[0].get("description").is_none());
+        let replacement = json!([{"id":"43","name":"New Game","executables":[{"os":host_os(),"name":"new-game"}]}]);
+        std::fs::write(&source, serde_json::to_vec(&replacement).unwrap()).unwrap();
+        let refreshed = compact(&source, Some(&cache)).unwrap();
+        let windows = cfg!(target_os = "windows");
+        assert!(refreshed.matches("/opt/new-game", &[], windows).is_some());
+        assert!(loaded.matches("/opt/game", &[], windows).is_some());
+        let saved = std::fs::read(&cache).unwrap();
         let mut invalid = std::fs::read(&source).unwrap();
         invalid.extend_from_slice(b" trailing invalid data");
         std::fs::write(&source, invalid).unwrap();
@@ -596,11 +632,7 @@ mod tests {
         std::fs::write(&source, &saved).unwrap();
         let unnamed = compact(&source, None).unwrap();
         std::fs::remove_file(&source).unwrap();
-        assert!(
-            unnamed
-                .matches("/opt/game", &[], cfg!(target_os = "windows"))
-                .is_some()
-        );
+        assert!(unnamed.matches("/opt/new-game", &[], windows).is_some());
     }
 
     #[test]

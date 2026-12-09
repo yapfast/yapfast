@@ -9,6 +9,7 @@
   <a href="#get-started"><img src="https://img.shields.io/badge/Windows%20%7C%20Linux-0078D4" alt="Windows and Linux"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/yapfast/yapfast?color=blue" alt="License: GPL 3.0"></a>
   <a href="https://yapfast.com/discord-invite"><img src="https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white" alt="Join the Yapfast Discord server"></a>
+  <a href="https://github.com/sponsors/yapfast"><img src="https://img.shields.io/badge/Sponsor-db61a2?logo=githubsponsors&logoColor=white" alt="Sponsor Yapfast on GitHub"></a>
 </p>
 
 <p align="center">
@@ -156,6 +157,11 @@ game. See
 What your linked Spotify account plays shows as "Listening to Spotify" with only
 Yapfast open, from any player, as Discord's own "Display Spotify as your status"
 setting says. See [Spotify](docs/discord/people.md#listening-to-spotify).
+
+**Settings → Connected Apps** lists the accounts linked to yours, links more
+through your browser, shows them on your profile or as your status, and lists
+the apps you authorized, to see what each may do or deauthorize it. See
+[Connected Apps](docs/discord/people.md#connected-apps).
 
 <p align="center">
   <img src="assets/images/features/playing.webp" width="260" alt="A profile card saying Playing Deadlock, with the game's icon.">
@@ -481,7 +487,8 @@ the same libwebrtc archive the Nix shell pins.
 
 | Read this | For |
 | --- | --- |
-| [Contributing](CONTRIBUTING.md) | What a pull request needs: checks, memory numbers, commit style |
+| [Contributing](CONTRIBUTING.md) | Planning a change, preparing a pull request, and reporting checks |
+| [Code style](docs/code-style.md) | Rust design principles and formatting tools |
 | [Development](docs/development.md) | Day-to-day work: the preview, local Matrix and LiveKit servers, voice tests |
 | [Architecture](docs/architecture.md) | How `yapfast-core` and the window fit together |
 | [Building](docs/building.md) | Toolchain, Cargo features, checks, releases |

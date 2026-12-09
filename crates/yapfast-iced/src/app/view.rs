@@ -617,7 +617,7 @@ impl App {
         if let Some(window) = crate::reactions::view(&self.reactions, self.ctx()) {
             layers = layers.push(self.popup(L(Layer::Reactions), window));
         }
-        if let Some(modal) = crate::dialogs::delete_view(self.confirm_focus, self.ctx()) {
+        if let Some(modal) = self.delete_preview.view(self.confirm_focus, self.ctx()) {
             layers = layers.push(modal);
         }
         if let Some(dialog) = crate::person_menu::view(&self.person, self.ctx()) {
@@ -631,6 +631,10 @@ impl App {
         }
         if let Some(leaving) = crate::dialogs::leaving_view(self.leaving.as_deref(), self.ctx()) {
             layers = layers.push(self.popup(L(Layer::Leaving), leaving));
+        }
+        if let Some(asking) = crate::dialogs::suppress_view(self.suppressing.as_deref(), self.ctx())
+        {
+            layers = layers.push(self.popup(L(Layer::Suppress), asking));
         }
         if let Some(drop) = crate::uploads::drop_view(self.ctx()) {
             layers = layers.push(drop);
@@ -985,7 +989,7 @@ fn theme_topbar(app: &App) -> Option<Element<'_, Message>> {
         .map_or("", |playing| playing.name.as_str());
     let time = yapfast_core::clock::time_on(
         yapfast_core::clock::now_ms() / 1000,
-        app.layout.prefs.twelve_hour_clock,
+        app.layout.prefs.twelve_hour(),
     );
     let values = [
         ("name", app.account.name.as_str()),

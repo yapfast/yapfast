@@ -95,6 +95,9 @@ pub mod permission {
     pub const CREATE_EVENTS: u64 = 1 << 44;
     /// Playing other servers' sounds, for those with Nitro.
     pub const USE_EXTERNAL_SOUNDS: u64 = 1 << 45;
+    /// Sending voice messages, which Discord's client asks in a server's
+    /// channels and not in DMs.
+    pub const SEND_VOICE_MESSAGES: u64 = 1 << 46;
     /// Posting polls, besides sending messages.
     pub const SEND_POLLS: u64 = 1 << 49;
     /// Pinning messages and unpinning them, which `MANAGE_MESSAGES` once gave.
@@ -1500,15 +1503,345 @@ pub fn auth_token(ready: &Value) -> Option<&str> {
         .filter(|token| !token.is_empty())
 }
 
+/// Version state from the last READY, sent in IDENTIFY's `client_state` so
+/// Discord omits unchanged servers, read states and notification settings.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ClientState {
+    #[serde(default)]
+    pub guild_versions: HashMap<String, u64>,
+    #[serde(default)]
+    pub highest_last_message_id: u64,
+    #[serde(default)]
+    pub read_state_version: i64,
+    #[serde(default)]
+    pub user_guild_settings_version: i64,
+    #[serde(default)]
+    pub api_code_version: u64,
+}
+
+impl ClientState {
+    /// The `client_state` object for IDENTIFY. Without cached versions, sends
+    /// an empty `guild_versions` so Discord answers with a full READY.
+    pub fn identify_json(&self) -> Value {
+        if self.guild_versions.is_empty()
+            && self.read_state_version == 0
+            && self.user_guild_settings_version == 0
+        {
+            return serde_json::json!({ "guild_versions": {} });
+        }
+        serde_json::json!({
+            "guild_versions": self.guild_versions,
+            "highest_last_message_id": self.highest_last_message_id.to_string(),
+            "read_state_version": self.read_state_version,
+            "user_guild_settings_version": self.user_guild_settings_version,
+            "user_settings_version": -1,
+            "private_channels_version": "0",
+            "api_code_version": self.api_code_version,
+        })
+    }
+
+    /// Reads the versions from `ready`, keeping only servers currently held
+    /// and available in `servers`.
+    pub fn from_ready(
+        ready: &Value,
+        prev: &Self,
+        highest_last_message_id: u64,
+        servers: &[Arc<Server>],
+    ) -> Self {
+        let available: HashSet<&str> = servers
+            .iter()
+            .filter(|server| !server.unavailable)
+            .map(|server| server.id.as_str())
+            .collect();
+        let mut guild_versions = HashMap::new();
+        for guild in ready["guilds"].as_array().into_iter().flatten() {
+            let Some(id) = guild["id"].as_str() else {
+                continue;
+            };
+            // Discord couldn't say what was deleted since the version sent:
+            // without its version, the next READY brings it in full.
+            if !available.contains(id) || guild["unable_to_sync_deletes"].as_bool() == Some(true) {
+                continue;
+            }
+            if let Some(version) = guild["version"]
+                .as_u64()
+                .or_else(|| prev.guild_versions.get(id).copied())
+            {
+                guild_versions.insert(id.to_owned(), version);
+            }
+        }
+        Self {
+            guild_versions,
+            highest_last_message_id,
+            read_state_version: ready["read_state"]["version"]
+                .as_i64()
+                .unwrap_or(prev.read_state_version),
+            user_guild_settings_version: ready["user_guild_settings"]["version"]
+                .as_i64()
+                .unwrap_or(prev.user_guild_settings_version),
+            api_code_version: ready["api_code_version"]
+                .as_u64()
+                .unwrap_or(prev.api_code_version),
+        }
+    }
+
+    /// Drops versions for servers no longer held or currently unavailable, and
+    /// updates `highest_last_message_id`.
+    pub fn retain_servers(&mut self, servers: &[Arc<Server>], highest_last_message_id: u64) {
+        let available: HashSet<&str> = servers
+            .iter()
+            .filter(|server| !server.unavailable)
+            .map(|server| server.id.as_str())
+            .collect();
+        self.guild_versions
+            .retain(|id, _| available.contains(id.as_str()));
+        self.highest_last_message_id = highest_last_message_id;
+    }
+}
+
 /// Servers from READY's guilds, in READY's order; the service orders them as
 /// the account's settings say.
 pub fn servers(ready: &Value) -> Vec<Server> {
+    servers_with_cache(ready, &[])
+}
+
+/// Servers from READY's guilds, filling in unchanged data for `data_mode:
+/// "partial"` guilds from `cached`.
+pub fn servers_with_cache(ready: &Value, cached: &[crate::marked::MarkedServer]) -> Vec<Server> {
     ready["guilds"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(server)
+        .filter_map(|guild| server_from_ready(guild, cached))
         .collect()
+}
+
+fn server_from_ready(guild: &Value, cached: &[crate::marked::MarkedServer]) -> Option<Server> {
+    if guild["data_mode"].as_str() == Some("partial")
+        && let Some(id) = guild["id"].as_str()
+        && let Some(known) = cached
+            .iter()
+            .find(|known| known.id == id && !known.unavailable)
+    {
+        return Some(apply_partial_server(&known.server, guild));
+    }
+    server(guild)
+}
+
+/// Merges a `data_mode: "partial"` READY guild onto its cached `Server`.
+fn apply_partial_server(known: &Server, guild: &Value) -> Server {
+    let mut server = known.clone();
+    server.unavailable = false;
+    server.my_timeout = None;
+    if guild["properties"].is_object() {
+        apply_guild_properties(&mut server, guild);
+    }
+    if let Some(count) = guild["member_count"].as_u64() {
+        server.member_count = Some(count);
+    }
+    // Beside `properties`, which comes only when they changed.
+    if let Some(count) = guild["premium_subscription_count"].as_u64() {
+        server.boosts = u32::try_from(count).unwrap_or(u32::MAX);
+    }
+    if let Some(joined) = guild["joined_at"].as_str() {
+        server.joined_at = Some(joined.to_owned());
+    }
+    if guild["guild_scheduled_events"].is_array() {
+        server.events = Arc::new(scheduled_events(&guild["guild_scheduled_events"]));
+    }
+    if let Some(updates) = guild.get("partial_updates").filter(|v| v.is_object()) {
+        for id in updates["deleted_channel_ids"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
+            server.remove_channel(id);
+        }
+        // Sorted once at the end, as `server` does, rather than for each
+        // channel as `put_channel` would.
+        for channel in updates["channels"].as_array().into_iter().flatten() {
+            if is_thread(channel) {
+                server.put_thread(channel);
+            } else if let Some(id) = channel["id"].as_str() {
+                server.forget(id);
+                server.add_channel(channel);
+            }
+        }
+        for id in updates["deleted_role_ids"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
+            server.remove_role(id);
+        }
+        for role in updates["roles"].as_array().into_iter().flatten() {
+            server.put_role(role);
+        }
+        let deleted_emojis: HashSet<&str> = updates["deleted_emoji_ids"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        let updated_emojis = emojis(&updates["emojis"]);
+        if !deleted_emojis.is_empty() || !updated_emojis.is_empty() {
+            let list = Arc::make_mut(&mut server.emojis);
+            if !deleted_emojis.is_empty() {
+                list.retain(|emoji| !deleted_emojis.contains(emoji.id.as_str()));
+            }
+            for emoji in updated_emojis {
+                if let Some(existing) = list.iter_mut().find(|known| known.id == emoji.id) {
+                    *existing = emoji;
+                } else {
+                    list.push(emoji);
+                }
+            }
+            list.sort_by_key(|emoji| emoji.name.to_lowercase());
+        }
+        let deleted_stickers: HashSet<&str> = updates["deleted_sticker_ids"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        let updated_stickers = crate::stickers::parse_all(&updates["stickers"]);
+        if !deleted_stickers.is_empty() || !updated_stickers.is_empty() {
+            let list = Arc::make_mut(&mut server.stickers);
+            if !deleted_stickers.is_empty() {
+                list.retain(|sticker| !deleted_stickers.contains(sticker.id.as_str()));
+            }
+            for sticker in updated_stickers {
+                if let Some(existing) = list.iter_mut().find(|known| known.id == sticker.id) {
+                    *existing = sticker;
+                } else {
+                    list.push(sticker);
+                }
+            }
+        }
+    }
+    if guild["threads"].is_array() {
+        let mut threads: Vec<Channel> = guild["threads"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(parse_thread)
+            .collect();
+        for details in threads
+            .iter_mut()
+            .filter_map(|thread| thread.thread.as_deref_mut())
+        {
+            details.joined = true;
+        }
+        threads
+            .sort_by_cached_key(|thread| std::cmp::Reverse(thread.id.parse::<u64>().unwrap_or(0)));
+        threads.dedup_by(|later, earlier| later.id == earlier.id);
+        server.threads = threads;
+    }
+    server.sort_channels();
+    server
+}
+
+/// Applies guild-level properties (from a full guild, `GUILD_UPDATE`, or a
+/// partial guild's `properties` object) onto `server`.
+fn apply_guild_properties(server: &mut Server, guild: &Value) {
+    let id = &server.id;
+    let name = guild["name"]
+        .as_str()
+        .or_else(|| guild["properties"]["name"].as_str())
+        .unwrap_or(id)
+        .to_owned();
+    let owner_id = guild["owner_id"]
+        .as_str()
+        .or_else(|| guild["properties"]["owner_id"].as_str())
+        .map(str::to_owned);
+    let icon = guild["icon"]
+        .as_str()
+        .or_else(|| guild["properties"]["icon"].as_str())
+        .map(|hash| server_icon(id, hash));
+    let banner = guild["banner"]
+        .as_str()
+        .or_else(|| guild["properties"]["banner"].as_str())
+        .map(|hash| self::banner(id, hash));
+    let features = guild["features"]
+        .as_array()
+        .or_else(|| guild["properties"]["features"].as_array());
+    let has = |name: &str| {
+        features
+            .into_iter()
+            .flatten()
+            .any(|feature| feature.as_str() == Some(name))
+    };
+    let premium_tier = guild["premium_tier"]
+        .as_u64()
+        .or_else(|| guild["properties"]["premium_tier"].as_u64())
+        .unwrap_or_default();
+    server.tag = offered_tag(guild);
+    server.name = name;
+    server.icon = icon;
+    server.banner = banner;
+    if owner_id.is_some() {
+        server.owner_id = owner_id;
+    }
+    server.premium_tier = u8::try_from(premium_tier).unwrap_or(u8::MAX);
+    server.age_restricted = matches!(
+        guild["nsfw_level"]
+            .as_u64()
+            .or_else(|| guild["properties"]["nsfw_level"].as_u64()),
+        Some(1 | 3)
+    );
+    server.role_icons_allowed = premium_tier >= 2 || has("ROLE_ICONS");
+    server.role_gradients_allowed = has("ENHANCED_ROLE_COLORS");
+    server.activity_feed = if has("ACTIVITY_FEED_ENABLED_BY_USER") {
+        Some(true)
+    } else if has("ACTIVITY_FEED_DISABLED_BY_USER") {
+        Some(false)
+    } else {
+        None
+    };
+    server.mfa_level = guild["mfa_level"]
+        .as_u64()
+        .or_else(|| guild["properties"]["mfa_level"].as_u64())
+        .map_or(0, |level| u8::try_from(level).unwrap_or(1));
+    if let Some(count) = guild["premium_subscription_count"]
+        .as_u64()
+        .or_else(|| guild["properties"]["premium_subscription_count"].as_u64())
+    {
+        server.boosts = u32::try_from(count).unwrap_or(u32::MAX);
+    }
+    if let Some(bar) = guild["premium_progress_bar_enabled"]
+        .as_bool()
+        .or_else(|| guild["properties"]["premium_progress_bar_enabled"].as_bool())
+    {
+        server.boost_bar = bar;
+    }
+    if let Some(level) = Level::from(&guild["properties"]["default_message_notifications"])
+        .or_else(|| Level::from(&guild["default_message_notifications"]))
+    {
+        server.default_level = level;
+    }
+    server.forwarding_disabled = has("FORWARDING_DISABLED");
+    server.verified = has("VERIFIED") || has("PARTNERED");
+    server.community = has("COMMUNITY");
+    server.onboarding = has("GUILD_ONBOARDING") && has("GUILD_ONBOARDING_HAS_PROMPTS");
+    server.member_verification = has("MEMBER_VERIFICATION_GATE_ENABLED");
+    server.invites_disabled = has("INVITES_DISABLED");
+    server.invites_paused_until =
+        crate::server_settings::parse_incidents(if guild["incidents_data"].is_null() {
+            &guild["properties"]["incidents_data"]
+        } else {
+            &guild["incidents_data"]
+        })
+        .0;
+    server.rules_channel = guild["rules_channel_id"]
+        .as_str()
+        .or_else(|| guild["properties"]["rules_channel_id"].as_str())
+        .map(str::to_owned);
+    server.afk_channel = guild["afk_channel_id"]
+        .as_str()
+        .or_else(|| guild["properties"]["afk_channel_id"].as_str())
+        .map(str::to_owned);
 }
 
 /// One guild object, from READY or GUILD_CREATE.
@@ -2883,5 +3216,108 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(from_users.recipients, ["5", "12", "30"]);
+    }
+
+    #[test]
+    fn client_state_and_partial_ready_guilds_merge_onto_cached_servers() {
+        let initial_ready = json!({
+            "api_code_version": 1,
+            "read_state": {"version": 7, "partial": false, "entries": []},
+            "user_guild_settings": {"version": 3, "partial": false, "entries": []},
+            "guilds": [{
+                "id": "10",
+                "version": 42,
+                "data_mode": "full",
+                "properties": {"name": "Alpha", "premium_tier": 1, "features": []},
+                "member_count": 5,
+                "channels": [
+                    {"id": "11", "name": "general", "type": 0, "position": 0},
+                    {"id": "12", "name": "old", "type": 0, "position": 1},
+                ],
+                "roles": [
+                    {"id": "10", "name": "@everyone", "permissions": "1024", "position": 0},
+                    {"id": "20", "name": "Mods", "permissions": "8", "position": 1},
+                ],
+                "emojis": [
+                    {"id": "100", "name": "old_emoji", "animated": false},
+                    {"id": "101", "name": "keep_emoji", "animated": true},
+                ],
+                "stickers": [
+                    {"id": "200", "name": "Old", "format_type": 1, "tags": "x"},
+                ],
+            }],
+        });
+        let full = servers(&initial_ready);
+        let full_arcs: Vec<Arc<Server>> = full.into_iter().map(Arc::new).collect();
+        let state =
+            ClientState::from_ready(&initial_ready, &ClientState::default(), 999, &full_arcs);
+        assert_eq!(state.guild_versions.get("10"), Some(&42));
+        assert_eq!(state.read_state_version, 7);
+        assert_eq!(state.user_guild_settings_version, 3);
+        assert_eq!(state.highest_last_message_id, 999);
+        assert_eq!(state.api_code_version, 1);
+
+        let identify = state.identify_json();
+        assert_eq!(identify["guild_versions"]["10"], 42);
+        assert_eq!(identify["highest_last_message_id"], "999");
+        assert_eq!(identify["read_state_version"], 7);
+        assert_eq!(identify["user_guild_settings_version"], 3);
+        assert_eq!(identify["user_settings_version"], -1);
+        assert_eq!(identify["private_channels_version"], "0");
+        assert_eq!(identify["api_code_version"], 1);
+        assert_eq!(
+            ClientState::default().identify_json(),
+            json!({"guild_versions": {}})
+        );
+
+        let cached = vec![crate::marked::MarkedServer {
+            server: full_arcs[0].clone(),
+            ..Default::default()
+        }];
+        let partial_ready = json!({
+            "guilds": [{
+                "id": "10",
+                "version": 43,
+                "data_mode": "partial",
+                "member_count": 6,
+                "premium_subscription_count": 3,
+                "partial_updates": {
+                    "deleted_channel_ids": ["12"],
+                    "channels": [{"id": "13", "name": "new-room", "type": 0, "position": 1}],
+                    "deleted_role_ids": ["20"],
+                    "roles": [{"id": "21", "name": "Helpers", "permissions": "0", "position": 2}],
+                    "deleted_emoji_ids": ["100"],
+                    "emojis": [{"id": "102", "name": "wave", "animated": false}],
+                    "deleted_sticker_ids": ["200"],
+                    "stickers": [{"id": "201", "name": "Hi", "format_type": 1, "tags": "hi"}],
+                },
+            }],
+        });
+        let merged = servers_with_cache(&partial_ready, &cached);
+        assert_eq!(merged.len(), 1);
+        let s = &merged[0];
+        assert_eq!(s.name, "Alpha");
+        assert_eq!(s.member_count, Some(6));
+        let ch_names: Vec<&str> = s.text_channels.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(ch_names, ["general", "new-room"]);
+        assert!(!s.roles.contains_key("20"));
+        assert!(s.roles.contains_key("21"));
+        let emoji_names: Vec<&str> = s.emojis.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(emoji_names, ["keep_emoji", "wave"]);
+        let sticker_names: Vec<&str> = s.stickers.iter().map(|st| st.name.as_str()).collect();
+        assert_eq!(sticker_names, ["Hi"]);
+        assert_eq!(s.boosts, 3, "beside properties, which didn't come");
+
+        // Discord couldn't say what was deleted: the next READY asks for
+        // the server in full.
+        let merged_arcs: Vec<Arc<Server>> = merged.into_iter().map(Arc::new).collect();
+        let unsynced = json!({"guilds": [{
+            "id": "10",
+            "version": 44,
+            "data_mode": "partial",
+            "unable_to_sync_deletes": true,
+        }]});
+        let state = ClientState::from_ready(&unsynced, &state, 999, &merged_arcs);
+        assert!(state.guild_versions.is_empty());
     }
 }

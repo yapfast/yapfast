@@ -637,6 +637,17 @@ fn a_servers_top_shows_its_boost_goal_and_events_as_discords_does() {
         Default::default(),
     ));
     assert!(!app.sidebar.boosts_open, "Escape closes it");
+    // Settings' Show boost goal turned off takes the goal away, and the
+    // list moves up into its place.
+    let with_goal = app.sidebar.top_height();
+    let _ = app.update(crate::app::settings(crate::settings::Event::Open(
+        crate::settings::Section::Appearance,
+    )));
+    let _ = app.update(crate::app::settings(crate::settings::Event::Pref(
+        crate::settings::Pref::BoostGoal(false),
+    )));
+    assert_eq!(app.sidebar.header.boosts, None);
+    assert_eq!(app.sidebar.top_height(), with_goal - 55.0);
 }
 
 #[test]
@@ -886,8 +897,12 @@ fn ones_own_members_menu_opens_the_server_profile_editor() {
     let _ = app.update(Message::Menu(crate::menus::Event::Choose(edit)));
     let editor = app.client.state().profile_editor.as_ref();
     assert!(
-        editor.is_some_and(|editor| editor.server.is_some()),
-        "the server's profile opens in the editor"
+        editor.is_some_and(|editor| editor.server.is_some() && editor.page),
+        "the server's profile opens in Settings' Profiles"
+    );
+    assert_eq!(
+        app.win.settings.get().map(|settings| settings.section()),
+        Some(crate::settings::Section::Profiles)
     );
 }
 

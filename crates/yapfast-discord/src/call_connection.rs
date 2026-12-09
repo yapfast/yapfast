@@ -5,7 +5,7 @@
 //! (`voice_connection.rs`).
 
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     io,
     sync::{
         Arc, Mutex,
@@ -41,6 +41,12 @@ const SILENCE: [u8; 3] = [0xf8, 0xff, 0xfe];
 const SILENT_FRAMES: u8 = 5;
 /// Op 5's flag for a microphone.
 const MICROPHONE: u8 = 1;
+/// The speaking flag of someone talking as a priority speaker: while they
+/// talk, everyone else in the call plays quieter.
+const PRIORITY: u64 = 4;
+/// How loud everyone else plays under a priority speaker, 20 dB down, as
+/// Discord's web client plays them.
+const DUCKED: f32 = 0.1;
 /// How often UDP carries a keepalive, so a quiet connection stays open
 /// through NAT, as songbird, which ran calls before, sent one.
 const KEEPALIVE: Duration = Duration::from_secs(5);
@@ -78,12 +84,12 @@ const STILL_DROPPING: u32 = 500;
 /// The most SSRCs whose audio is dropped that a call keeps count of.
 const MAX_DROPPED: usize = 64;
 /// Recovery attempts before a call ends.
-const RETRIES: u32 = 3;
+pub(crate) const RETRIES: u32 = 3;
 /// How long a connection holds before its drop no longer counts with
 /// those before.
-const STEADY: Duration = Duration::from_secs(60);
+pub(crate) const STEADY: Duration = Duration::from_secs(60);
 /// How much longer each recovery attempt after the first waits.
-const RECOVERY_WAIT: Duration = Duration::from_secs(1);
+pub(crate) const RECOVERY_WAIT: Duration = Duration::from_secs(1);
 /// How often the call's audio is summed up in the log, at debug level.
 const DIAGNOSE_EVERY: Duration = Duration::from_secs(5);
 /// Ticks' lateness is counted in steps of this many microseconds, up to
@@ -325,14 +331,14 @@ fn take_frame(buffer: &mut VecDeque<f32>, pcm: &mut [f32]) -> bool {
 }
 
 /// The voice gateway's close code, when it closed with one.
-fn closed(error: &anyhow::Error) -> Option<u16> {
+pub(crate) fn closed(error: &anyhow::Error) -> Option<u16> {
     error
         .downcast_ref::<Closed>()
         .and_then(|closed| closed.code)
 }
 
 /// A kick, a terminal close or a rate limit ends recovery on this assignment.
-fn stops_recovery(error: &anyhow::Error) -> bool {
+pub(crate) fn stops_recovery(error: &anyhow::Error) -> bool {
     matches!(closed(error), Some(4004 | 4014 | 4021 | 4022))
         || matches!(websocket_error(error), Some(WebSocketError::Http(response)) if response.status().as_u16() == 429)
 }
@@ -344,7 +350,7 @@ fn websocket_error(error: &anyhow::Error) -> Option<&WebSocketError> {
 }
 
 /// A new handshake is worth another try after a transport failure or a crash.
-fn retryable_open(error: &anyhow::Error) -> bool {
+pub(crate) fn retryable_open(error: &anyhow::Error) -> bool {
     fn network(error: &io::Error) -> bool {
         use io::ErrorKind::*;
         matches!(
@@ -417,6 +423,8 @@ struct Media {
     /// Everyone else, by their audio SSRC, and whose each SSRC is.
     speakers: HashMap<u32, Speaker>,
     users: HashMap<u32, u64>,
+    /// Who last said they speak as a priority speaker.
+    priority: HashSet<u64>,
     /// Why each SSRC's audio is being dropped and how many packets have
     /// gone, and whether the microphone was last sent end-to-end encrypted,
     /// as logged.
@@ -563,6 +571,7 @@ impl Media {
             short: 0,
             speakers: HashMap::new(),
             users: HashMap::new(),
+            priority: HashSet::new(),
             dropped: HashMap::new(),
             encrypting: None,
             filming: None,
@@ -580,6 +589,7 @@ impl Media {
         self.connected.reset();
         self.speakers.clear();
         self.users.clear();
+        self.priority.clear();
         self.dropped.clear();
         self.encrypting = None;
         self.camera_stopped = false;
@@ -755,18 +765,39 @@ impl Media {
     /// Learns whose audio each SSRC carries from their speaking messages
     /// and their video ones. Someone already talking when Yapfast joins may
     /// send no speaking message again; their video message, sent for
-    /// everyone in the call, names their audio too.
+    /// everyone in the call, names their audio too. Someone who left (13)
+    /// takes theirs along, so nothing of them plays or shows them speaking,
+    /// and no one else plays quieter for them.
     fn learn(&mut self, op: u64, data: &Value) {
         let ssrc = match op {
             5 => &data["ssrc"],
             12 => &data["audio_ssrc"],
+            13 => {
+                if let Some(user) = data["user_id"]
+                    .as_str()
+                    .and_then(|id| id.parse::<u64>().ok())
+                {
+                    self.users.retain(|_, whose| *whose != user);
+                    self.speakers.retain(|_, speaker| speaker.user != user);
+                    self.priority.remove(&user);
+                }
+                return;
+            }
             _ => return,
         };
-        if let (Some(user), Some(ssrc)) = (
-            data["user_id"].as_str().and_then(|id| id.parse().ok()),
-            ssrc.as_u64().filter(|&ssrc| ssrc != 0),
-        ) {
+        let user = data["user_id"].as_str().and_then(|id| id.parse().ok());
+        if let (Some(user), Some(ssrc)) = (user, ssrc.as_u64().filter(|&ssrc| ssrc != 0)) {
             self.users.insert(ssrc as u32, user);
+        }
+        if let (5, Some(user)) = (op, user) {
+            // Discord's web client counts a priority speaker only while
+            // their flags say they speak by voice too.
+            let flags = u64::from(MICROPHONE) | PRIORITY;
+            if data["speaking"].as_u64().unwrap_or(0) & flags == flags {
+                self.priority.insert(user);
+            } else {
+                self.priority.remove(&user);
+            }
         }
     }
 
@@ -1030,8 +1061,40 @@ impl Media {
             .values_mut()
             .filter_map(|speaker| Some((speaker.user, speaker.next()?)))
             .collect();
-        listener.tick(&voices);
+        match ducked(&voices, &self.priority) {
+            Some(quieter) => {
+                let quieter: Vec<(u64, &[i16])> = quieter
+                    .iter()
+                    .map(|(user, pcm)| (*user, &pcm[..]))
+                    .collect();
+                listener.tick(&quieter);
+            }
+            None => listener.tick(&voices),
+        }
     }
+}
+
+/// `voices` with everyone but the priority speakers played quieter, while
+/// a priority speaker talks; `None` while none does.
+fn ducked(voices: &[(u64, &[i16])], priority: &HashSet<u64>) -> Option<Vec<(u64, Vec<i16>)>> {
+    voices
+        .iter()
+        .any(|(user, _)| priority.contains(user))
+        .then(|| {
+            voices
+                .iter()
+                .map(|&(user, pcm)| {
+                    let pcm = if priority.contains(&user) {
+                        pcm.to_vec()
+                    } else {
+                        pcm.iter()
+                            .map(|&sample| (f32::from(sample) * DUCKED) as i16)
+                            .collect()
+                    };
+                    (user, pcm)
+                })
+                .collect()
+        })
 }
 
 /// One speaker's audio on its way to the mix: packets in order, waiting a
@@ -1273,8 +1336,7 @@ impl Speaker {
             // is a missing frame like any other: Opus conceals 20 ms on from
             // the last frame that played, so the mix hears the sound carry on
             // rather than a hole where a word was. A stream's playout
-            // conceals a broken frame the same way and for the same reason;
-            // this is the slot a decode error used to leave empty.
+            // conceals a broken frame the same way.
             decoded => {
                 if let Err(error) = decoded {
                     tracing::debug!(%error, "a call's audio packet didn't decode");
@@ -1640,6 +1702,46 @@ mod tests {
             &json!({"user_id": "9", "audio_ssrc": 0, "video_ssrc": 0}),
         );
         assert_eq!(media.users, HashMap::from([(100, 7), (200, 8)]));
+    }
+
+    /// A priority speaker plays everyone else quieter while they talk, and
+    /// only while their last speaking message said so.
+    #[test]
+    fn a_priority_speaker_plays_everyone_else_quieter() {
+        let (frames, _) = channel::sync_channel(1);
+        let mut media = Media::new(frames, Arc::default(), Arc::default()).unwrap();
+        media.learn(5, &json!({"user_id": "7", "ssrc": 100, "speaking": 1 | 4}));
+        media.learn(5, &json!({"user_id": "8", "ssrc": 200, "speaking": 1}));
+        let voice = [1000_i16; 4];
+        let quieter = ducked(&[(7, &voice[..]), (8, &voice[..])], &media.priority).unwrap();
+        assert_eq!(quieter, [(7, voice.to_vec()), (8, vec![100; 4])]);
+        assert!(
+            ducked(&[(8, &voice[..])], &media.priority).is_none(),
+            "nobody's quieter while the priority speaker is silent"
+        );
+        media.learn(5, &json!({"user_id": "7", "ssrc": 100, "speaking": 1}));
+        assert!(media.priority.is_empty(), "no longer a priority speaker");
+        media.learn(5, &json!({"user_id": "7", "ssrc": 100, "speaking": 2 | 4}));
+        assert!(media.priority.is_empty(), "priority counts only by voice");
+    }
+
+    /// Someone who leaves stops playing and showing as speaking at once,
+    /// rather than for as long as their buffered audio and its concealment
+    /// last, their SSRC no longer names them, and a priority speaker who
+    /// left no longer makes everyone else quieter.
+    #[test]
+    fn someone_who_left_is_no_longer_heard() {
+        let (frames, _) = channel::sync_channel(1);
+        let mut media = Media::new(frames, Arc::default(), Arc::default()).unwrap();
+        media.learn(5, &json!({"user_id": "7", "ssrc": 100, "speaking": 1 | 4}));
+        media.learn(5, &json!({"user_id": "8", "ssrc": 200, "speaking": 1}));
+        for (ssrc, user) in [(100, 7), (200, 8)] {
+            media.speakers.insert(ssrc, Speaker::new(user).unwrap());
+        }
+        media.learn(13, &json!({"user_id": "7"}));
+        assert_eq!(media.users, HashMap::from([(200, 8)]));
+        assert_eq!(media.speakers.keys().copied().collect::<Vec<_>>(), [200]);
+        assert!(media.priority.is_empty(), "a priority speaker who left");
     }
 
     /// Plays `seconds` of someone talking without a pause, their packets

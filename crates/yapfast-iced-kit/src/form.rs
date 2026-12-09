@@ -457,6 +457,7 @@ pub struct Dropdown<'a, M> {
     width: Length,
     height: f32,
     enabled: bool,
+    placeholder: &'a str,
 }
 
 pub fn dropdown<'a, M: Clone + 'a>(
@@ -475,6 +476,7 @@ pub fn dropdown<'a, M: Clone + 'a>(
         width: Length::Fill,
         height: DROPDOWN,
         enabled: true,
+        placeholder: "",
     }
 }
 
@@ -490,6 +492,12 @@ impl<'a, M: Clone + 'a> Dropdown<'a, M> {
         self
     }
 
+    /// What the box says while nothing is chosen, in the muted ink.
+    pub fn placeholder(mut self, placeholder: &'a str) -> Self {
+        self.placeholder = placeholder;
+        self
+    }
+
     /// Greyed, its list closed, while not `enabled`.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
@@ -499,12 +507,17 @@ impl<'a, M: Clone + 'a> Dropdown<'a, M> {
     pub fn view(self, look: Look<'a>) -> Element<'a, M> {
         let theme = look.theme;
         let enabled = self.enabled && !self.options.is_empty();
-        let shown = self
-            .current
-            .and_then(|index| self.options.get(index))
+        let chosen = self.current.and_then(|index| self.options.get(index));
+        let shown = chosen
             .cloned()
-            .unwrap_or_default();
-        let ink = if enabled { theme.text } else { theme.faint };
+            .unwrap_or_else(|| self.placeholder.to_owned());
+        let ink = if !enabled {
+            theme.faint
+        } else if chosen.is_none() {
+            theme.muted
+        } else {
+            theme.text
+        };
         // The chevron keeps its place however long the choice's name.
         let face = row![
             container(
@@ -916,22 +929,382 @@ impl<'a, M: Clone + 'a> From<ColourRow<'a, M>> for Element<'a, M> {
     }
 }
 
-/// A card on the sidebar's ground, as My account's and About's: 16 px in,
-/// round corners.
+/// A card of something that isn't rows, as About's build and a connected
+/// account are: 16 px in, on a [`Section`]'s ground, inside its hairline.
 pub fn card<'a, M: Clone + 'a>(theme: &Theme, body: impl Into<Element<'a, M>>) -> Element<'a, M> {
-    // The sidebar's paint, a theme's gradient included, as Slint's
-    // `Theme.sidebar-fill`.
-    let ground = theme.surface_paint("sidebar");
-    let radius = theme.radius(8.0);
+    let (ground, line) = (theme.raised, theme.line);
+    let radius = theme.radius(12.0);
     container(body)
         .padding(16)
         .width(Length::Fill)
         .style(move |_| container::Style {
-            background: Some(ground),
-            border: iced::Border::default().rounded(radius),
+            background: Some(ground.into()),
+            border: Border {
+                color: line,
+                width: 1.0,
+                radius: radius.into(),
+            },
             ..Default::default()
         })
         .into()
+}
+
+/// Between a settings page's sections.
+pub const SECTION_GAP: f32 = 24.0;
+/// A row's padding in its section's card, and how wide a control at a
+/// row's end is at most.
+const ROW_PAD: [f32; 2] = [12.0, 16.0];
+pub const ROW_END: f32 = 240.0;
+
+/// A section of a settings page: its title, with something at its end
+/// (Reset), over a card of rows with a hairline between them, as
+/// Keybinds' cards are. Folded
+/// ([`Section::fold`]) its title opens and closes it, and closed only the
+/// title shows.
+pub struct Section<'a, M> {
+    title: Cow<'a, str>,
+    action: Option<Element<'a, M>>,
+    fold: Option<Fold<M>>,
+    rows: Vec<Element<'a, M>>,
+}
+
+/// A folded section: whether it's open, what its title sends, and whether
+/// something in it was changed, which a dot by the title says.
+struct Fold<M> {
+    open: bool,
+    toggle: M,
+    changed: bool,
+}
+
+/// A [`Section`] under `title`; empty, none.
+pub fn section<'a, M: Clone + 'a>(title: impl Into<Cow<'a, str>>) -> Section<'a, M> {
+    Section {
+        title: title.into(),
+        action: None,
+        fold: None,
+        rows: Vec::new(),
+    }
+}
+
+impl<'a, M: Clone + 'a> Section<'a, M> {
+    /// A row: a [`Row`], or anything [`padded`].
+    pub fn push(mut self, row: impl Into<Element<'a, M>>) -> Self {
+        self.rows.push(row.into());
+        self
+    }
+
+    /// A row, if there is one.
+    pub fn push_maybe(mut self, row: Option<impl Into<Element<'a, M>>>) -> Self {
+        self.rows.extend(row.map(Into::into));
+        self
+    }
+
+    pub fn extend(mut self, rows: impl IntoIterator<Item = Element<'a, M>>) -> Self {
+        self.rows.extend(rows);
+        self
+    }
+
+    /// What sits at the title's end, such as Reset.
+    pub fn action(mut self, action: Option<impl Into<Element<'a, M>>>) -> Self {
+        self.action = action.map(Into::into);
+        self
+    }
+
+    /// Folds it: the title sends `toggle`, and closed its rows don't
+    /// show. `changed` puts a dot by the title.
+    pub fn fold(mut self, open: bool, toggle: M, changed: bool) -> Self {
+        self.fold = Some(Fold {
+            open,
+            toggle,
+            changed,
+        });
+        self
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+
+    /// The section, or nothing when it has no rows; a folded one that's
+    /// closed is its title alone, whatever rows it was given.
+    pub fn view(self, look: Look<'_>) -> Option<Element<'a, M>> {
+        let open = self.fold.as_ref().is_none_or(|fold| fold.open);
+        if open && self.rows.is_empty() {
+            return None;
+        }
+        let theme = look.theme;
+        let words = text(self.title)
+            .size(theme.type_size("body", 16.0))
+            .font(theme.font("headings", SEMIBOLD))
+            .color(theme.text);
+        let title: Element<'a, M> = match self.fold {
+            None => words.into(),
+            Some(fold) => {
+                let chevron = if fold.open {
+                    Icon::ChevronDown
+                } else {
+                    Icon::ChevronRight
+                };
+                let accent = theme.accent;
+                let dot = fold.changed.then(|| {
+                    container(Space::new())
+                        .width(6)
+                        .height(6)
+                        .style(move |_| rounded(accent, 3))
+                });
+                button(
+                    row![look.glyph(chevron, 16, theme.secondary), words]
+                        .push(dot)
+                        .spacing(6)
+                        .align_y(Alignment::Center),
+                )
+                .padding(0)
+                .on_press(fold.toggle)
+                .style(|_, _| button::Style::default())
+                .into()
+            }
+        };
+        let head = row![container(title).width(Length::Fill)]
+            .push(self.action)
+            .spacing(12)
+            .height(28)
+            .align_y(Alignment::Center);
+        if !open {
+            return Some(head.into());
+        }
+        let line = theme.line;
+        let mut rows = column![];
+        for (index, part) in self.rows.into_iter().enumerate() {
+            if index > 0 {
+                rows = rows.push(controls::bar(line, Length::Fill, 1));
+            }
+            rows = rows.push(part);
+        }
+        // As Keybinds' cards: the raised ground inside a hairline, on
+        // which a sunken box, a field and a toggle all show.
+        let ground = theme.raised;
+        let radius = theme.radius(12.0);
+        let card = container(rows)
+            .width(Length::Fill)
+            .clip(true)
+            .style(move |_| container::Style {
+                background: Some(ground.into()),
+                border: Border {
+                    color: line,
+                    width: 1.0,
+                    radius: radius.into(),
+                },
+                ..Default::default()
+            });
+        Some(
+            column![head, card]
+                .spacing(TIGHT)
+                .width(Length::Fill)
+                .into(),
+        )
+    }
+}
+
+/// Something of its own as a [`Section`]'s row, padded as a [`Row`] is.
+pub fn padded<'a, M: Clone + 'a>(body: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    container(body).padding(ROW_PAD).width(Length::Fill).into()
+}
+
+/// A settings page's sections, [`SECTION_GAP`] apart.
+pub fn sections<'a, M: Clone + 'a>(
+    parts: impl IntoIterator<Item = Element<'a, M>>,
+) -> Element<'a, M> {
+    column(parts)
+        .spacing(SECTION_GAP)
+        .width(Length::Fill)
+        .into()
+}
+
+/// A setting's row in a [`Section`]: its name with one line saying what it
+/// does under it, and its control at the row's end. More than a line of
+/// explanation goes behind the info button after the name ([`Row::more`]).
+/// A setting that can't change now stays where it is, greyed, saying why
+/// ([`Row::off`]).
+pub struct Row<'a, M> {
+    label: Cow<'a, str>,
+    hint: Option<Cow<'a, str>>,
+    more: Option<(Cow<'a, str>, bool, M)>,
+    badge: Option<&'a str>,
+    fresh: bool,
+    off: Option<Cow<'a, str>>,
+    end: Option<Element<'a, M>>,
+    below: Option<Element<'a, M>>,
+    press: Option<M>,
+    found: bool,
+    id: Option<iced::widget::Id>,
+}
+
+/// A [`Row`] for the setting named `label`.
+pub fn setting<'a, M: Clone + 'a>(label: impl Into<Cow<'a, str>>) -> Row<'a, M> {
+    Row {
+        label: label.into(),
+        hint: None,
+        more: None,
+        badge: None,
+        fresh: false,
+        off: None,
+        end: None,
+        below: None,
+        press: None,
+        found: false,
+        id: None,
+    }
+}
+
+impl<'a, M: Clone + 'a> Row<'a, M> {
+    /// One line saying what it does.
+    pub fn hint(mut self, words: impl Into<Cow<'a, str>>) -> Self {
+        let words = words.into();
+        self.hint = (!words.is_empty()).then_some(words);
+        self
+    }
+
+    /// The longer explanation behind the info button after the name:
+    /// whether it shows, and what the button sends.
+    pub fn more(mut self, words: impl Into<Cow<'a, str>>, open: bool, toggle: M) -> Self {
+        let words = words.into();
+        self.more = (!words.is_empty()).then_some((words, open, toggle));
+        self
+    }
+
+    /// A small tag after the name, such as the network a setting is for.
+    pub fn badge(mut self, badge: Option<&'a str>) -> Self {
+        self.badge = badge;
+        self
+    }
+
+    /// A NEW tag after the name, while the setting is new to this person.
+    pub fn fresh(mut self, fresh: bool) -> Self {
+        self.fresh = fresh;
+        self
+    }
+
+    /// Why it can't change now, shown in place of its hint; its name is
+    /// greyed. Its control is the caller's to grey.
+    pub fn off(mut self, why: Option<impl Into<Cow<'a, str>>>) -> Self {
+        self.off = why.map(Into::into);
+        self
+    }
+
+    /// The control at the row's end.
+    pub fn end(mut self, end: impl Into<Element<'a, M>>) -> Self {
+        self.end = Some(end.into());
+        self
+    }
+
+    /// What needs the row's whole width, under the name: a meter, a
+    /// slider with marks, a preview.
+    pub fn below(mut self, below: impl Into<Element<'a, M>>) -> Self {
+        self.below = Some(below.into());
+        self
+    }
+
+    /// A [`toggle`] at the row's end, which a click anywhere on the row
+    /// flips; without a message it can't change.
+    pub fn switch(mut self, theme: &Theme, on: bool, message: Option<M>) -> Self {
+        self.end = Some(toggle(theme, on, message.clone()));
+        self.press = message;
+        self
+    }
+
+    /// What a click anywhere on the row sends, for a row that leads
+    /// somewhere.
+    pub fn press(mut self, message: M) -> Self {
+        self.press = Some(message);
+        self
+    }
+
+    /// Shown found, as after a search led here.
+    pub fn found(mut self, found: bool) -> Self {
+        self.found = found;
+        self
+    }
+
+    /// The row's id, to scroll to it.
+    pub fn id(mut self, id: impl Into<iced::widget::Id>) -> Self {
+        self.id = Some(id.into());
+        self
+    }
+
+    pub fn view(self, look: Look<'_>) -> Element<'a, M> {
+        let theme = look.theme;
+        let enabled = self.off.is_none();
+        let mut name =
+            row![
+                text(self.label)
+                    .size(15)
+                    .color(if enabled { theme.text } else { theme.muted })
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center);
+        if let Some(badge) = self.badge {
+            let ground = theme.button_default;
+            name = name.push(
+                container(
+                    text(badge)
+                        .size(11)
+                        .font(theme.font("small", SEMIBOLD))
+                        .color(theme.secondary),
+                )
+                .padding([0, 6])
+                .height(16)
+                .align_y(Alignment::Center)
+                .style(move |_| rounded(ground, 4)),
+            );
+        }
+        name = name.push(self.fresh.then(|| new_tag(theme)));
+        // The info button takes its own click, inside a row that flips.
+        let mut long = None;
+        if let Some((words, open, toggle)) = self.more {
+            let ink = if open { theme.text } else { theme.muted };
+            name = name.push(iced::widget::tooltip(
+                button(look.glyph(Icon::CircleInfoFilled, 14, ink))
+                    .padding(0)
+                    .on_press(toggle)
+                    .style(|_, _| button::Style::default()),
+                controls::tip(theme, if open { "Show less" } else { "Show more" }),
+                iced::widget::tooltip::Position::Top,
+            ));
+            long = open.then_some(words);
+        }
+        let mut words = column![name].spacing(2);
+        if let Some(hint) = self.off.or(self.hint) {
+            words = words.push(note(theme, hint));
+        }
+        let line = row![container(words).width(Length::Fill)]
+            .push(self.end)
+            .spacing(16)
+            .align_y(Alignment::Center);
+        let line: Element<'a, M> = match self.press {
+            Some(message) => button(line)
+                .padding(0)
+                .width(Length::Fill)
+                .on_press(message)
+                .style(|_, _| button::Style::default())
+                .into(),
+            None => line.into(),
+        };
+        let mut body = column![line].spacing(TIGHT).width(Length::Fill);
+        body = body.push(long.map(|long| note(theme, long)));
+        body = body.push(self.below);
+        let ground = self.found.then_some(theme.accent_soft);
+        let row = container(body)
+            .padding(ROW_PAD)
+            .width(Length::Fill)
+            .style(move |_| container::Style {
+                background: ground.map(Into::into),
+                ..Default::default()
+            });
+        match self.id {
+            Some(id) => row.id(id).into(),
+            None => row.into(),
+        }
+    }
 }
 
 /// The bar an editor shows once something changed: what it says, Reset and

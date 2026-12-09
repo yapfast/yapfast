@@ -119,8 +119,13 @@ impl App {
         editor.escape(&mut cx)
     }
 
+    /// The card's editor is open, not Settings' Profiles', which Settings'
+    /// own keys leave.
     pub fn editor_open(&self) -> bool {
-        self.profiles.editor.is_open()
+        self.profiles
+            .editor
+            .get()
+            .is_some_and(|editor| !editor.page)
     }
 
     /// The switcher's, New message's and the poll's: Ctrl+K does nothing
