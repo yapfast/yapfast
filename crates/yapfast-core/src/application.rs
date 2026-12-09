@@ -220,6 +220,16 @@ pub enum DiscordLink {
 /// [`Action::OpenKeyringGuide`].
 pub const KEYRING_GUIDE: &str = "https://yapfast.com/docs/keyring/";
 
+/// Why Yapfast stopped reconnecting to Discord.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiscordStopped {
+    /// What happened and what to do, in words for the person.
+    pub reason: String,
+    /// Discord refused the saved login: linking the account again is the
+    /// way back.
+    pub relink: bool,
+}
+
 /// Manage Accounts, the dialog that lists the Discord accounts linked on
 /// this device, while it's open.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -672,6 +682,9 @@ pub struct AppState {
     pub voice: voice::State,
     /// Discord is linked on this device and connected.
     pub discord_online: bool,
+    /// Discord's connection ended and Yapfast stopped reconnecting, while
+    /// it stays so.
+    pub discord_stopped: Option<DiscordStopped>,
     pub call_regions: Option<Result<Vec<chat::VoiceRegion>, String>>,
     /// The linked Discord account's user id.
     pub discord_user: Option<String>,

@@ -738,3 +738,32 @@ fn api_captcha_opens_browser_and_clears_notice_when_done() {
     app.apply(Event::Captcha(None));
     assert_eq!(app.state.notice.as_deref(), Some("Something else"));
 }
+
+#[test]
+#[cfg(feature = "discord")]
+fn a_stopped_connection_says_why_until_it_reconnects() {
+    use yapfast_discord::service::{Snapshot, Status};
+    let mut app = connected();
+    let refused = "Discord refused the saved login. Link your Discord account again.";
+    app.apply(discord_event(Snapshot {
+        status: Status::Stopped {
+            reason: refused.into(),
+            relink: true,
+        },
+        ..Default::default()
+    }));
+    assert!(!app.state.discord_online);
+    assert_eq!(
+        app.state.discord_stopped,
+        Some(crate::application::DiscordStopped {
+            reason: refused.into(),
+            relink: true,
+        })
+    );
+    // Reconnecting, or another account connecting, isn't stopped.
+    app.apply(discord_event(Snapshot {
+        status: Status::Offline("Can't reach Discord. Reconnecting...".into()),
+        ..Default::default()
+    }));
+    assert_eq!(app.state.discord_stopped, None);
+}

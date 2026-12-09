@@ -51,8 +51,15 @@ pub enum Status {
     #[default]
     Connecting,
     Online,
-    /// Disconnected, with a reason a person can act on.
+    /// Disconnected, with a reason a person can act on; Yapfast reconnects.
     Offline(String),
+    /// Disconnected for good, as reconnecting can't help, with what to do.
+    /// `relink`: Discord refused the saved login, so only linking the
+    /// account again brings it back.
+    Stopped {
+        reason: String,
+        relink: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

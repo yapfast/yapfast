@@ -127,6 +127,9 @@ pub struct Look {
     /// The line on the strip over it: why it can't send, or nothing; in
     /// an end-to-end encrypted Matrix room, under a lock.
     pub hint: String,
+    /// The hint says Discord refused the saved login: "Link again" follows
+    /// it.
+    pub relink: bool,
     pub encrypted: bool,
     /// A message request's title, answered in place of the composer.
     pub request: Option<String>,
@@ -925,6 +928,8 @@ pub fn composer_look(ctx: crate::ctx::Ctx<'_>) -> Look {
         ""
     } else if let Some(timed_out) = &timed_out {
         timed_out.as_str()
+    } else if let Some(stopped) = state.discord_stopped.as_ref().filter(|_| discord) {
+        stopped.reason.as_str()
     } else if discord && !state.discord_online {
         "Discord is disconnected. Yapfast is reconnecting."
     } else if discord {
@@ -936,12 +941,17 @@ pub fn composer_look(ctx: crate::ctx::Ctx<'_>) -> Look {
     } else {
         ""
     };
+    let relink = state
+        .discord_stopped
+        .as_ref()
+        .is_some_and(|stopped| stopped.relink && hint == stopped.reason);
     let hint = hint.to_owned();
     Look {
         enabled,
         locked,
         encrypted: room.is_some_and(|room| room.encrypted),
         hint,
+        relink,
         request,
         attach: state.can_attach(),
         plus: ctx.app.can_start_threads() || ctx.app.can_create_polls(),
@@ -999,6 +1009,20 @@ pub fn parts<'a>(ctx: crate::ctx::Ctx<'a>) -> (Element<'a, Message>, Element<'a,
                 .color(ink)
                 .wrapping(text::Wrapping::None),
         );
+        if look.relink {
+            let theme = ctx.look.theme;
+            line = line.push(
+                button(
+                    text("Link again")
+                        .size(crate::typing::SIZE)
+                        .font(MEDIUM)
+                        .wrapping(text::Wrapping::None),
+                )
+                .padding(0)
+                .on_press(Message::Accounts(crate::accounts::Event::Relink))
+                .style(controls::ink_style(theme.link, theme.accent_hover)),
+            );
+        }
         container(line)
             .padding(Padding::ZERO.left(crate::typing::EDGE))
             .width(Length::Fill)
