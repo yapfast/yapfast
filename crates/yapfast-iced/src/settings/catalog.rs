@@ -44,6 +44,7 @@ pub enum Card {
     Language,
     DateTime,
     Reading,
+    Density,
     Motion,
     Animations,
     Theme,
@@ -85,6 +86,7 @@ impl Card {
             Card::Language => "App language",
             Card::DateTime => "Date and time",
             Card::Reading => "Reading",
+            Card::Density => "Visual density",
             Card::Motion => "Motion",
             Card::Animations => "Moving pictures",
             Card::Theme => "Theme",
@@ -119,7 +121,9 @@ impl Card {
             }
             Card::Notifications => Section::Notifications,
             Card::Language | Card::DateTime => Section::LanguageTime,
-            Card::Reading | Card::Motion | Card::Animations => Section::Accessibility,
+            Card::Reading | Card::Density | Card::Motion | Card::Animations => {
+                Section::Accessibility
+            }
             Card::Theme | Card::Font | Card::Text | Card::Menus | Card::Sidebar | Card::People => {
                 Section::Appearance
             }
@@ -276,6 +280,8 @@ catalog! {
     // Messages.
     LinkPreviews in MessageDisplay: "Show link previews",
         "Cards for links, videos and bots under messages. Linked pictures still show.", "", "embeds";
+    CompactAvatars in MessageDisplay: "Show user avatars",
+        "Small avatars before names in the Compact message display.", "", "pictures";
     CollapseLong in MessageDisplay: "Collapse long messages",
         "Long messages and code show their first lines, with Show more to see the rest.", "", "fold";
     BoostGems in MessageDisplay: "Show boost gems",
@@ -317,6 +323,11 @@ catalog! {
     TextSize in Reading: "Text size in chat", "Adjust the size of the chat font.", "", "font zoom";
     ScrollSpeed in Reading: "Scroll speed",
         "How far the mouse wheel or touchpad moves lists and message fields.", "", "wheel";
+    ChatDisplay in Density: "Chat message display", "Change the appearance of chat messages.",
+        "Compact puts each message on one line: the time, the name, then the text. A theme that lays messages out its own way keeps its layout.",
+        "compact cozy irc";
+    GroupSpacing in Density: "Space between message groups",
+        "Adjust the spacing between message groups.", "", "gap padding";
     ReducedMotion in Motion: "Enable Reduced Motion",
         "Reduces animations, hover effects and other moving effects.",
         "Themes' animations stay still, and animated images stop playing.", "";
@@ -768,6 +779,7 @@ pub fn restore(key: Key, layout: &Layout, state: &AppState) -> Vec<Event> {
         }
         Key::AdjustEachSound => back_off(voice.adjust_each_sound, Pref::AdjustEach),
         Key::LinkPreviews => back_on(prefs.link_previews, Pref::LinkPreviews),
+        Key::CompactAvatars => back_off(prefs.display_compact_avatars, Pref::CompactAvatars),
         Key::CollapseLong => back_off(layout.collapse_long, Pref::CollapseLong),
         Key::BoostGems => back_on(prefs.boost_gems, Pref::BoostGems),
         Key::ShareTyping => back_on(prefs.share_typing, Pref::ShareTyping),
@@ -791,6 +803,10 @@ pub fn restore(key: Key, layout: &Layout, state: &AppState) -> Vec<Event> {
             .map(|index| Event::Pref(Pref::ScrollSpeed(index)))
             .into_iter()
             .collect(),
+        // Default sets the spacing back to the display's own, as Discord's
+        // client does.
+        Key::ChatDisplay => back_off(prefs.message_display_compact, Pref::CompactDisplay),
+        Key::GroupSpacing if prefs.group_spacing().is_some() => pref(Pref::GroupSpacing(None)),
         Key::ReducedMotion => back_off(layout.reduce_motion, Pref::ReducedMotion),
         Key::SyncReducedMotion => back_off(layout.sync_reduced_motion, Pref::SyncReducedMotion),
         Key::Animations if prefs.animate != Animate::default() => pref(Pref::Animate(0)),

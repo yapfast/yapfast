@@ -178,8 +178,11 @@ place leads to the page and no further.
   and all built-ins rest while recording.
 - Messages: a message preview using the chosen clock and text size, then
   three cards. Display: link previews (hidden ones leave "A card, hidden
-  while link previews are off." where a card was the whole message), long
-  messages folding and boost gems in the member list. Sending: sharing
+  while link previews are off." where a card was the whole message),
+  Discord's Show user avatars (`display_compact_avatars`, off), which
+  only Compact uses, so in Default it rests on with Discord's note saying
+  where Compact is, long messages folding and boost gems in the member
+  list. Sending: sharing
   that this account types (off, the core's typing commands go nowhere),
   mentioning those replied to and tracking taken out of links. Shortcuts:
   peeking at channels, number keys for quick reactions and the DM list's
@@ -207,6 +210,14 @@ place leads to the page and no further.
   far the mouse wheel or touchpad moves lists and message fields. Its slider
   stops at 25%, 50%, 100%, 150%, 200%, 250%, and 300%
   (`flick::set_scroll_speed`), defaults to 100%, and is kept as `scroll_speed`.
+  Then Discord's Visual density card: Chat message display, Default or
+  Compact (`message_display_compact`, off as Discord's; the layout is in
+  [the timeline](timeline.md)), and Space between message groups, a
+  slider that stops only at Discord's 0, 4, 8, 16 and 24 px, unset until
+  moved (`message_group_spacing`) and then the display's own, 16 px in
+  Default and none in Compact; choosing a display unsets it again, as
+  Discord's client does. A theme that lays messages out itself (a log,
+  bubbles or cards) keeps its layout, and the display's hint says so.
   Then the Motion card: Enable Reduced Motion, the
   `reduce_motion` the Themes page's switch keeps too, which skips the
   brief crossfade when applying a different theme and stills installed
@@ -226,7 +237,7 @@ place leads to the page and no further.
   the image in a focused window (`animate`). On hover shows a still frame outside the image.
   GIFs, stickers, emoji and other images (such as avatars and profile banners)
   have independent switches, all enabled by default. Timed profile effects
-  use the whole profile card as their hover area. Discord's Visual Density, Color &
+  use the whole profile card as their hover area. Discord's UI density, Color &
   Contrast, Always underline links and Minimum notification duration aren't
   there; its Display Name Styles is Appearance's Show name styles.
 - Notifications: desktop notifications, what they show of a message and,

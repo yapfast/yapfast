@@ -732,10 +732,11 @@ impl App {
                 }))
             },
         );
-        // A log's text column, which its rows' text wraps from.
-        let irc = self
-            .themes
-            .package_layout(&self.theme.id)
+        // A log's text column, which its rows' text wraps from; Compact's
+        // wraps from its own, with no author line over it either.
+        let package = self.themes.package_layout(&self.theme.id);
+        let compact = crate::message::compact_display(prefs, package);
+        let irc = package
             .and_then(|layout| {
                 crate::message::irc_left(
                     layout,
@@ -743,7 +744,13 @@ impl App {
                     self.theme
                         .type_size("body", crate::settings::message_size(prefs)),
                 )
+            })
+            .or_else(|| {
+                compact.then(|| {
+                    crate::message::compact_lead(&self.theme) + crate::message::COMPACT_INDENT
+                })
             });
+        let spacing = crate::timeline::row_spacing(&self.theme, prefs, compact);
         let heights: Vec<f32> = looks
             .iter()
             .enumerate()
@@ -767,7 +774,7 @@ impl App {
                             look,
                             width,
                             if index == 0 { edge } else { 0.0 },
-                            self.theme.spacing(),
+                            spacing,
                             irc,
                         ) + if last { foot } else { 0.0 }
                     }

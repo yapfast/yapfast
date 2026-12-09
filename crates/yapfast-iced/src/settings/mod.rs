@@ -255,6 +255,7 @@ pub enum Drop {
     Language,
     DateFormat,
     Submenus,
+    ChatDisplay,
     Performance,
     SoundSet,
     /// The server whose profile Profiles edits.
