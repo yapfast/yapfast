@@ -463,7 +463,7 @@ impl App {
     /// Whether an open layer's field keeps Escape, which the window then
     /// takes as captured (`App::subscription`).
     pub fn field_keeps_escape(&self) -> bool {
-        self.layers().any(Layer::field_keeps_escape)
+        self.call.overlay_interactive || self.layers().any(Layer::field_keeps_escape)
     }
 
     /// Keys no field took: the first open layer that takes every key has
@@ -492,6 +492,9 @@ impl App {
         {
             self.turn_package_off();
             return Task::none();
+        }
+        if self.call.overlay_interactive && named == Some(key::Named::Escape) {
+            return crate::call::overlay::set_interactive(self, false);
         }
         // The inbox's Unreads tab's list keys, while it shows; its other
         // keys go on to the composer as before.

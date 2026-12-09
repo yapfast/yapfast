@@ -145,6 +145,7 @@ pub enum Section {
     Themes,
     Window,
     Games,
+    Overlay,
     ConnectedApps,
     Keybinds,
     About,
@@ -176,6 +177,7 @@ impl Section {
             Section::Themes => "Themes",
             Section::Window => "Window",
             Section::Games => "Game Activity",
+            Section::Overlay => "Game Overlay",
             Section::ConnectedApps => "Connected Apps",
             Section::Keybinds => "Keybinds",
             Section::About => "About",
@@ -198,6 +200,7 @@ impl Section {
             Section::Themes => Icon::Brush,
             Section::Window => Icon::Maximize,
             Section::Games => Icon::Play,
+            Section::Overlay => Icon::Gamepad,
             Section::ConnectedApps => Icon::Chain,
             Section::Keybinds => Icon::Keyboard,
             Section::About => Icon::Help,
@@ -217,6 +220,7 @@ const GROUPS: [(&str, &[Section]); 4] = [
             Section::Discord,
             Section::ConnectedApps,
             Section::Games,
+            Section::Overlay,
         ],
     ),
     (
@@ -998,6 +1002,8 @@ impl<'a> Page<'a> {
     fn lists(self, section: Section) -> bool {
         match section {
             Section::Discord | Section::Games | Section::ConnectedApps => !self.cx.state.preview,
+            // Game Overlay is Windows' alone, as Discord's.
+            Section::Overlay => cfg!(windows) && !self.cx.state.preview,
             Section::Profiles => !self.cx.state.preview && self.linked(),
             _ => true,
         }
@@ -1141,6 +1147,7 @@ impl<'a> Page<'a> {
             Section::Themes => self.themes_page(),
             Section::Window => self.window_page(),
             Section::Games => self.games_page(),
+            Section::Overlay => self.overlay_page(),
             Section::ConnectedApps => self.connected_apps_page(),
             Section::Keybinds => self.keybinds_page(),
             Section::About => self.about_page(),

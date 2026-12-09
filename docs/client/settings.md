@@ -5,8 +5,9 @@ from its
 edges and at most 1400 px wide, centred; on its left, on the chat's ground, the account with Edit Profile,
 a search (see [Search](#search)), the sections under
 Account, Experience, Look and feel, and System (Profiles, Discord, Game
-Activity and Connected Apps only outside the preview, and Profiles only
-with Discord linked), and which build this is, which a click copies; on
+Activity, Connected Apps and Game Overlay only outside the preview,
+Profiles only with Discord linked, and Game Overlay only on Windows), and
+which build this is, which a click copies; on
 the right the section's title and the close button over its page, a
 column at most 696 px wide that starts at its top for each section. The
 title is the page's only one: a page starts with its first card. The
@@ -357,6 +358,11 @@ place leads to the page and no further.
   [Connected Apps](../discord/people.md#connected-apps). The page keeps its
   search and the app opened (`AppsView`); the lists are the core's
   (`AppState::connected_apps`).
+- Game Overlay (`pages/overlay.rs`), on Windows, two cards. Overlay: its
+  switch, off until turned on, with a hint pointing to Game Activity's
+  sharing while that's off. Display, while it's on: corner, avatar size,
+  background opacity (30% to 100%), Display Names and Display Users. What
+  it shows, and its keybinds, are in [Calls](calls.md).
 - About: the build with Copy version, the update switches, the releases
   (Updates in [the window](window.md#the-window-and-the-desktop)), the
   links and the icons' credits.

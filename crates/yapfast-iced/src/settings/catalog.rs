@@ -25,7 +25,10 @@ use super::{
     theme_marketplace::Tab,
     voice::Event as Voice,
 };
-use crate::layout::{Animate, AnimationKind, DEFAULT_TEXT_SIZE, InputMode, Layout, SCROLL_SPEEDS};
+use crate::layout::{
+    Animate, AnimationKind, DEFAULT_OVERLAY_OPACITY, DEFAULT_TEXT_SIZE, InputMode, Layout,
+    OverlayCorner, OverlayShow, SCROLL_SPEEDS,
+};
 
 /// A card of a settings page: a titled group of settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +66,8 @@ pub enum Card {
     Developer,
     DiscordSync,
     Games,
+    Overlay,
+    OverlayDisplay,
     Updates,
 }
 
@@ -103,6 +108,8 @@ impl Card {
             Card::Developer => "Developer",
             Card::DiscordSync => "Privacy and sync",
             Card::Games => "Sharing",
+            Card::Overlay => "Overlay",
+            Card::OverlayDisplay => "Display",
             Card::Updates => "Updates",
         }
     }
@@ -128,6 +135,7 @@ impl Card {
             Card::Performance | Card::Network | Card::Developer => Section::Advanced,
             Card::DiscordSync => Section::Discord,
             Card::Games => Section::Games,
+            Card::Overlay | Card::OverlayDisplay => Section::Overlay,
             Card::Updates => Section::About,
         }
     }
@@ -445,6 +453,18 @@ catalog! {
         "Your Discord account keeps this setting, so it's the same in Discord's apps.",
         "Yapfast looks for games among the programs running, and on Linux takes the Rich Presence games send.",
         "rich presence status playing";
+
+    // Game Overlay.
+    Overlay in Overlay: "Enable in-game overlay",
+        "The people in your call show over a game in a window or borderless window, ringed while they speak.",
+        "It's a window of its own over the game, never injected into it, so anti-cheat leaves it alone. Not over exclusive full screen. Keybinds has shortcuts to show or hide it and to unlock it to click its chat and call controls.",
+        "hud voice widget in game";
+    OverlayCorner in OverlayDisplay: "Overlay position", "The corner of the screen it shows in.", "", "corner top bottom left right";
+    OverlaySmall in OverlayDisplay: "Avatar size", "", "", "large small";
+    OverlayOpacity in OverlayDisplay: "Background opacity",
+        "How solid its chips and panel are.", "Their colours follow your theme.", "transparency";
+    OverlayNames in OverlayDisplay: "Display names", "", "", "always speaking never";
+    OverlayUsers in OverlayDisplay: "Display users", "", "", "always speaking";
 
     // About.
     CheckUpdates in Updates: "Check for updates", "Checks for new versions every 6 hours.", "", "upgrade";
@@ -848,6 +868,21 @@ pub fn restore(key: Key, layout: &Layout, state: &AppState) -> Vec<Event> {
         Key::SyncReads => back_on(prefs.sync_discord_reads, Pref::SyncReads),
         Key::ShowIdle => back_on(prefs.show_idle, Pref::ShowIdle),
         Key::HideBlocked => back_off(layout.hide_blocked, Pref::HideBlocked),
+        Key::Overlay if prefs.overlay_enabled() => pref(Pref::Overlay(false)),
+        Key::OverlayCorner if prefs.overlay_corner != OverlayCorner::default() => {
+            pref(Pref::OverlayCorner(0))
+        }
+        Key::OverlaySmall => back_off(prefs.overlay_small, Pref::OverlaySmall),
+        Key::OverlayOpacity if prefs.overlay_opacity() != DEFAULT_OVERLAY_OPACITY => vec![
+            Event::Pref(Pref::OverlayOpacity(DEFAULT_OVERLAY_OPACITY)),
+            Event::Pref(Pref::KeepOverlayOpacity),
+        ],
+        Key::OverlayNames if prefs.overlay_names != OverlayShow::default() => {
+            pref(Pref::OverlayNames(0))
+        }
+        Key::OverlayUsers if prefs.overlay_users != OverlayShow::default() => {
+            pref(Pref::OverlayUsers(0))
+        }
         _ => Vec::new(),
     }
 }
