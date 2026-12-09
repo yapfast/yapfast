@@ -1710,6 +1710,13 @@ impl OpenChannel {
         let me_name = name(&me, "You");
         let me_avatar = discord.avatar(Some(&self.guild), &me);
         let me_color = server.and_then(|server| discord.color(server, &me));
+        // Dressed as the sent message will be, so nothing pops in on send.
+        let me_decoration = discord.decoration(Some(&self.guild), &me);
+        let me_style = discord
+            .style(Some(&self.guild), &me)
+            .map(|style| Arc::new(style.into()));
+        let me_gradient = server.and_then(|server| discord.gradient(server, &me));
+        let me_tag = discord::server_tag(discord.server_tag(&me));
         for pending in pending {
             let (body, mentions) = rendered(discord, server.map(|server| &**server), &pending.body);
             rows.push(Arc::new(ChatMessage {
@@ -1719,7 +1726,11 @@ impl OpenChannel {
                 sender: discord::sender_id(&me),
                 spoilers: true,
                 avatar: Some(me_avatar.clone()),
+                decoration: me_decoration.clone(),
+                style: me_style.clone(),
                 color: me_color,
+                color_end: me_gradient,
+                tag: me_tag.clone(),
                 // Sent with its mentions in Discord's form, shown with their names.
                 body,
                 mentions,
