@@ -476,6 +476,77 @@ async fn wait_for_stream_video(
     .unwrap_or_else(|_| panic!("the fake didn't receive the expected frames for {stream_key}"))
 }
 
+/// The stream's server drops its connection without a word, as one
+/// restarting or draining does: the stream resumes, keeping its SSRC and what
+/// it sent; and when the server refuses the resume, it identifies again,
+/// both while it stays connected for Yapfast.
+async fn a_stream_comes_back_when_its_server_drops_it(
+    discord: &Discord,
+    server: &str,
+    mine: &yapfast_discord::stream::StreamServer,
+) {
+    let sender = StreamSender::start(mine.clone(), 320, 180, 30, vec![SEND_CODEC]).unwrap();
+    let recovered = |resumes: u64, identifies: u64| {
+        let sender = &sender;
+        timeout(WAIT, async move {
+            loop {
+                let counts: serde_json::Value =
+                    serde_json::from_str(&control(server, "GET", "/_control/stream-drop", ""))
+                        .unwrap();
+                if counts == serde_json::json!({"resumes": resumes, "identifies": identifies})
+                    && sender.take_keyframe_request()
+                {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+    };
+    timeout(WAIT, async {
+        while sender.link() != Link::Connected {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the stream didn't connect");
+    assert!(sender.take_keyframe_request());
+    send_recording(&sender, SEND_CODEC, 0, 3).await;
+    let first = wait_for_stream_video(discord, server, &mine.stream_key, |found| {
+        found["frames"] == 3
+    })
+    .await;
+
+    control(server, "POST", "/_control/stream-drop", "");
+    recovered(1, 0)
+        .await
+        .expect("the stream didn't resume, asking for a keyframe");
+    assert_eq!(sender.link(), Link::Connected);
+    send_recording(&sender, SEND_CODEC, 3, 3).await;
+    let resumed = wait_for_stream_video(discord, server, &mine.stream_key, |found| {
+        found["frames"] == 6
+    })
+    .await;
+    assert_eq!(resumed["ssrc"], first["ssrc"], "a resume keeps the session");
+    assert_eq!(resumed["undecryptable"], 0);
+
+    control(server, "POST", "/_control/stream-drop?refuse", "");
+    recovered(1, 1)
+        .await
+        .expect("the stream didn't connect again, asking for a keyframe");
+    assert_eq!(sender.link(), Link::Connected);
+    send_recording(&sender, SEND_CODEC, 6, 3).await;
+    let again = wait_for_stream_video(discord, server, &mine.stream_key, |found| {
+        found["frames"] == 3
+    })
+    .await;
+    assert_ne!(again["ssrc"], first["ssrc"], "a new connection");
+    assert_eq!(again["undecryptable"], 0);
+    assert_eq!(
+        again["speaking"], 2,
+        "the new connection marks its sound again"
+    );
+}
+
 async fn send_recording(sender: &StreamSender, codec: Codec, from: usize, count: usize) {
     let frames = recording(codec);
     assert!(
@@ -1086,6 +1157,7 @@ async fn calls_and_goes_live() {
     assert!(sent.video_packets > 1, "{sent:?}");
     assert_eq!(sent.resent, 1);
     drop(sender);
+    a_stream_comes_back_when_its_server_drops_it(&discord, server, &mine).await;
     for codec in [Codec::Av1, Codec::H265] {
         streams_gpu_codec_until_a_viewer_cant_decode_it(&discord, server, &mine, codec).await;
     }

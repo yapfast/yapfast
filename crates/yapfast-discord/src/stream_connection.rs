@@ -22,6 +22,7 @@ use tokio::{
 };
 
 use crate::{
+    call_connection::{RECOVERY_WAIT, RETRIES, STEADY, closed, retryable_open, stops_recovery},
     congestion::{self, Controller},
     rtp::{self, Assembler, Codec, Orientation, Packetizer},
     stream::{self, StreamServer},
@@ -528,8 +529,8 @@ fn codecs(video: impl Iterator<Item = (Codec, bool, bool)>) -> Value {
     Value::Array(codecs)
 }
 
-/// Connects to a stream's server with the screen identity and codec offer.
-async fn open(server: &StreamServer, user: u64, channel: u64, codecs: Value) -> Result<Connection> {
+/// Who a stream's connection identifies as, and resumes as: the screen.
+fn identity(server: &StreamServer, user: u64, channel: u64) -> Identity {
     // Discord made a stream's DAVE group id just before its RTC server id,
     // in the one stream seen so far; Dave moves to the id the voice server
     // uses if this guess is wrong.
@@ -537,7 +538,7 @@ async fn open(server: &StreamServer, user: u64, channel: u64, codecs: Value) -> 
         .rtc_server_id
         .parse::<u64>()
         .map_or(channel, |id| id.saturating_sub(1));
-    let identity = Identity {
+    Identity {
         endpoint: server.endpoint.clone(),
         server_id: server.rtc_server_id.clone(),
         user_id: server.user_id.clone(),
@@ -546,7 +547,12 @@ async fn open(server: &StreamServer, user: u64, channel: u64, codecs: Value) -> 
         streams: json!([{"type": "screen", "rid": rtp::STREAM_RID, "quality": 100}]),
         user,
         group,
-    };
+    }
+}
+
+/// Connects to a stream's server with the screen identity and codec offer.
+async fn open(server: &StreamServer, user: u64, channel: u64, codecs: Value) -> Result<Connection> {
+    let identity = identity(server, user, channel);
     let streamer: Vec<u64> = stream::parse(&server.stream_key)
         .and_then(|(_, _, streamer)| streamer.parse().ok())
         .into_iter()
@@ -566,6 +572,11 @@ fn keyframe_due(answered: Option<std::time::Instant>, now: std::time::Instant) -
     answered.is_none_or(|answered| now.duration_since(answered) >= KEYFRAME_REQUESTS)
 }
 
+/// The voice server's heartbeats, one an `interval` from now.
+fn beats(interval: Duration) -> tokio::time::Interval {
+    tokio::time::interval_at(Instant::now() + interval, interval)
+}
+
 async fn send(
     server: &StreamServer,
     user: u64,
@@ -575,340 +586,406 @@ async fn send(
     mut frames: mpsc::Receiver<Frame>,
     mut sounds: mpsc::Receiver<Sound>,
 ) -> Result<()> {
+    let identity = identity(server, user, channel);
     // Keep the exact offer sent in Select Protocol to validate Discord's reply.
     let offered = lock(&shared.offers).clone();
     let mut connection = open(server, user, channel, send_codecs(&offered, &[])).await?;
-    let (ssrc, video, rtx) = (connection.ssrc, connection.video, connection.rtx);
     let mut size = *lock(&shared.size);
     let mut pacing = Controller::new(max_bitrate(size.1).into());
     shared.target.store(pacing.target(), Ordering::Relaxed);
-    // When the last video sender reports went out, by the time in them.
-    let mut echoed = [(0u32, std::time::Instant::now()); ECHOED];
-    let mut reports_sent = 0usize;
-    send_json(
-        &mut connection.ws,
-        12,
-        video_attributes(ssrc, video, rtx, size, fps),
-    )
-    .await?;
-    send_json(
-        &mut connection.ws,
-        5,
-        json!({"speaking": SOUNDSHARE, "delay": 0, "ssrc": ssrc}),
-    )
-    .await?;
-    // Discord's choice, or the first offered while it hasn't said.
-    let chosen = connection.codec.unwrap_or(offered[0]);
-    if !offered.contains(&chosen) {
-        bail!("Discord asked for {chosen:?} video, and Yapfast offered {offered:?}");
-    }
-    *lock(&shared.chosen) = Some(chosen);
-    *lock(&shared.link) = Link::Connected;
-    tracing::info!(codec = ?chosen, ?offered, "Discord chose the stream's codec");
     let mut withdrawn = &offered[..0];
     let mut codec_deadline = None;
-    let mut packetizer = Packetizer::new(video, chosen);
-    let mut history = rtp::History::default();
-    // The packets viewers asked for again, waiting their turn on the wire.
-    let mut again = rtp::Resends::default();
-    // Resends at most at the target's rate, as libwebrtc's limiter keeps them.
-    let mut resend_limit = rtp::ResendLimit::default();
-    // When a keyframe was last made for a viewer, which is how often one may
-    // be made; see `keyframe_due`.
-    let mut answered: Option<std::time::Instant> = None;
-    let interval = connection.interval;
-    let mut heartbeat = tokio::time::interval_at(Instant::now() + interval, interval);
-    let mut datagram = vec![0u8; 1500];
-    // For RTCP sender reports: packets and payload bytes sent so far.
-    let (mut packets, mut octets) = (0u32, 0u32);
-    let mut reported = Instant::now() - SENDER_REPORTS;
-    // For the log: whether frames went out encrypted, and what came back.
-    let mut encrypted = None;
-    let mut sent = Sent::default();
-    let mut log = tokio::time::interval_at(Instant::now() + LOG_EVERY, LOG_EVERY);
-    // The sound's RTP numbering and sender report counts, on the audio SSRC.
-    let mut sound_sequence: u16 = rand::random();
-    let (mut sound_packets, mut sound_octets) = (0u32, 0u32);
-    let mut sound_reported = Instant::now() - SENDER_REPORTS;
-    // The packets of the frame going out, each with when it's due, and its
-    // RTP timestamp. They go out from their own branch, so receiver reports
-    // are timed as they come, and the next frame waits until they're out.
-    let mut pending: VecDeque<(Instant, Vec<u8>)> = VecDeque::new();
-    let mut pending_timestamp = 0u32;
+    // Recoveries close together; see `call_connection::RETRIES`.
+    let mut attempts = 0;
+    // Each connection: the first, and another when the stream's server
+    // dropped one and couldn't resume it.
     loop {
-        tokio::select! {
-            frame = frames.recv(), if pending.is_empty() => {
-                let Some(frame) = frame else {
-                    let _ = connection.ws.close(None).await;
-                    return Ok(());
-                };
-                let now = std::time::Instant::now();
-                shared.target.store(
-                    encoder_rate(pacing.target(), resend_limit.rate(now), pacing.sending(now)),
-                    Ordering::Relaxed,
-                );
-                let wanted = *lock(&shared.size);
-                if wanted != size {
-                    size = wanted;
-                    send_json(&mut connection.ws, 12, video_attributes(ssrc, video, rtx, size, fps)).await?;
-                    if let Some(reason) = pacing.set_cap(max_bitrate(size.1).into(), std::time::Instant::now()) {
-                        retarget(&pacing, reason, None);
-                    }
-                }
-                let encrypting = connection.dave.encrypting();
-                if encrypted != Some(encrypting) {
-                    encrypted = Some(encrypting);
-                    tracing::info!(
-                        end_to_end = encrypting,
-                        dave = connection.dave.status(),
-                        "sending stream frames"
-                    );
-                }
-                // Frames encoded before the encoder followed Discord's choice.
-                if Some(frame.codec) != *lock(&shared.chosen) || withdrawn.contains(&frame.codec) {
-                    continue;
-                }
-                packetizer.set_codec(frame.codec);
-                let Some(payload) = connection.dave.encrypt(frame.codec, &frame.data) else {
-                    continue;
-                };
-                sent.frames += 1;
-                sent.keyframes += u32::from(frame.keyframe);
-                let packets_of_frame = packetizer.packets(&payload, frame.timestamp, frame.keyframe);
-                let bytes: usize = packets_of_frame.iter().map(Vec::len).sum();
-                let rate = pacing_rate(pacing.target(), bytes, fps);
-                pending.extend(schedule(Instant::now(), packets_of_frame, rate));
-                pending_timestamp = frame.timestamp;
-            }
-            _ = tokio::time::sleep_until(pending.front().map_or_else(Instant::now, |&(due, _)| due)), if !pending.is_empty() => {
-                let now = Instant::now();
-                // One clock read for the batch: a packet's age is a coarse
-                // thing beside the window the history keeps it for.
-                let sent_at = std::time::Instant::now();
-                while pending.front().is_some_and(|&(due, _)| due <= now)
-                    && let Some((_, mut packet)) = pending.pop_front()
-                {
-                    history.remember(&packet, sent_at);
-                    let clear = rtp::rtp_clear_len(&packet).unwrap_or(packet.len());
-                    let payload_len = packet.len() - clear;
-                    connection.transport.seal(&mut packet, clear)?;
-                    if !sent.send(&connection.udp, &packet).await? {
-                        continue;
-                    }
-                    packets = packets.wrapping_add(1);
-                    octets = octets.wrapping_add(payload_len as u32);
-                    shared.video_bytes.fetch_add(packet.len() as u64, Ordering::Relaxed);
-                    shared.video_packets.fetch_add(1, Ordering::Relaxed);
-                    pacing.sent(std::time::Instant::now(), packet.len());
-                }
-                if pending.is_empty() && reported.elapsed() >= SENDER_REPORTS {
-                    reported = Instant::now();
-                    let mut report = rtp::sender_report(
-                        video,
-                        std::time::SystemTime::now(),
-                        pending_timestamp,
-                        packets,
-                        octets,
-                    );
-                    let middle = rtp::sender_reports(&report).first().map(|&(_, middle)| middle);
-                    connection.transport.seal(&mut report, rtp::RTCP_CLEAR)?;
-                    if sent.send(&connection.udp, &report).await?
-                        && let Some(middle) = middle
-                    {
-                        echoed[reports_sent % ECHOED] = (middle, std::time::Instant::now());
-                        reports_sent += 1;
-                    }
-                }
-            }
-            _ = heartbeat.tick() => connection.heartbeat().await?,
-            _ = tokio::time::sleep_until(codec_deadline.unwrap_or_else(Instant::now)), if codec_deadline.is_some() => {
-                bail!("Discord did not select a replacement video codec after the encoder failed");
-            }
-            _ = shared.offers_changed.notified() => {
-                // Withdrawal only removes a prefix of the original offer.
-                let remaining = lock(&shared.offers).len();
-                let (next, offers) = offered.split_at(offered.len() - remaining);
-                if next.len() != withdrawn.len() {
-                    withdrawn = next;
-                    let waiting = lock(&shared.chosen).is_some_and(|codec| withdrawn.contains(&codec));
-                    if waiting {
-                        pending.clear();
-                        codec_deadline = Some(Instant::now() + CODEC_SWITCH_TIMEOUT);
-                    }
-                    tracing::info!(?offers, ?withdrawn, "offering fewer codecs");
-                    let update = send_json(&mut connection.ws, 14, json!({"codecs": send_codecs(offers, withdrawn)}));
-                    if let Some(deadline) = codec_deadline {
-                        tokio::time::timeout_at(deadline, update).await.context("Timed out sending the replacement video codecs to Discord")??;
-                    } else {
-                        update.await?;
-                    }
-                }
-            }
-            message = receive(&mut connection.ws, &mut connection.seq) => {
-                // Not heartbeat acks, nor the keys in the ready message and
-                // session description.
-                if let Some((op, data)) = connection.handle(message?).await?
-                    && !matches!(op, 2 | 4 | 6)
-                {
-                    let mut text = data.to_string();
-                    text.truncate(400);
-                    tracing::debug!(op, data = %text, "the stream server said");
-                    // Session update: a viewer can't decode the codec, or the
-                    // one who couldn't left.
-                    if op == 14
-                        && let Some(codec) = data["video_codec"].as_str().and_then(Codec::from_name)
-                    {
-                        if lock(&shared.offers).contains(&codec) {
-                            codec_deadline = None;
-                            tracing::info!(?codec, "Discord switched the stream's codec");
-                            let mut chosen = lock(&shared.chosen);
-                            if *chosen != Some(codec) {
-                                pending.clear();
+        let (ssrc, video, rtx) = (connection.ssrc, connection.video, connection.rtx);
+        send_json(
+            &mut connection.ws,
+            12,
+            video_attributes(ssrc, video, rtx, size, fps),
+        )
+        .await?;
+        send_json(
+            &mut connection.ws,
+            5,
+            json!({"speaking": SOUNDSHARE, "delay": 0, "ssrc": ssrc}),
+        )
+        .await?;
+        // Discord's choice, or the first offered while it hasn't said.
+        let offers = &offered[withdrawn.len()..];
+        let chosen = connection.codec.unwrap_or(offers[0]);
+        if !offers.contains(&chosen) {
+            bail!("Discord asked for {chosen:?} video, and Yapfast offered {offers:?}");
+        }
+        *lock(&shared.chosen) = Some(chosen);
+        *lock(&shared.link) = Link::Connected;
+        // A new connection's viewers start from a keyframe.
+        shared.keyframe.store(true, Ordering::Relaxed);
+        tracing::info!(codec = ?chosen, ?offers, "Discord chose the stream's codec");
+        // When the last video sender reports went out, by the time in them.
+        let mut echoed = [(0u32, std::time::Instant::now()); ECHOED];
+        let mut reports_sent = 0usize;
+        let mut packetizer = Packetizer::new(video, chosen);
+        let mut history = rtp::History::default();
+        // The packets viewers asked for again, waiting their turn on the wire.
+        let mut again = rtp::Resends::default();
+        // Resends at most at the target's rate, as libwebrtc's limiter keeps them.
+        let mut resend_limit = rtp::ResendLimit::default();
+        // When a keyframe was last made for a viewer, which is how often one may
+        // be made; see `keyframe_due`.
+        let mut answered: Option<std::time::Instant> = None;
+        let mut heartbeat = beats(connection.interval);
+        let mut datagram = vec![0u8; 1500];
+        // For RTCP sender reports: packets and payload bytes sent so far.
+        let (mut packets, mut octets) = (0u32, 0u32);
+        let mut reported = Instant::now() - SENDER_REPORTS;
+        // For the log: whether frames went out encrypted, and what came back.
+        let mut encrypted = None;
+        let mut sent = Sent::default();
+        let mut log = tokio::time::interval_at(Instant::now() + LOG_EVERY, LOG_EVERY);
+        // The sound's RTP numbering and sender report counts, on the audio SSRC.
+        let mut sound_sequence: u16 = rand::random();
+        let (mut sound_packets, mut sound_octets) = (0u32, 0u32);
+        let mut sound_reported = Instant::now() - SENDER_REPORTS;
+        // The packets of the frame going out, each with when it's due, and its
+        // RTP timestamp. They go out from their own branch, so receiver reports
+        // are timed as they come, and the next frame waits until they're out.
+        let mut pending: VecDeque<(Instant, Vec<u8>)> = VecDeque::new();
+        let mut pending_timestamp = 0u32;
+        // Each websocket of this connection: the first, and each one resumed.
+        let dropped = loop {
+            let up = std::time::Instant::now();
+            let ended: Result<()> = async {
+                loop {
+                    tokio::select! {
+                        frame = frames.recv(), if pending.is_empty() => {
+                            let Some(frame) = frame else {
+                                let _ = connection.ws.close(None).await;
+                                return Ok(());
+                            };
+                            let now = std::time::Instant::now();
+                            shared.target.store(
+                                encoder_rate(pacing.target(), resend_limit.rate(now), pacing.sending(now)),
+                                Ordering::Relaxed,
+                            );
+                            let wanted = *lock(&shared.size);
+                            if wanted != size {
+                                size = wanted;
+                                send_json(&mut connection.ws, 12, video_attributes(ssrc, video, rtx, size, fps)).await?;
+                                if let Some(reason) = pacing.set_cap(max_bitrate(size.1).into(), std::time::Instant::now()) {
+                                    retarget(&pacing, reason, None);
+                                }
                             }
-                            shared.keyframe.store(true, Ordering::Relaxed);
-                            *chosen = Some(codec);
-                        } else {
-                            tracing::warn!(?codec, "Discord asked for a codec Yapfast didn't offer");
+                            let encrypting = connection.dave.encrypting();
+                            if encrypted != Some(encrypting) {
+                                encrypted = Some(encrypting);
+                                tracing::info!(
+                                    end_to_end = encrypting,
+                                    dave = connection.dave.status(),
+                                    "sending stream frames"
+                                );
+                            }
+                            // Frames encoded before the encoder followed Discord's choice.
+                            if Some(frame.codec) != *lock(&shared.chosen) || withdrawn.contains(&frame.codec) {
+                                continue;
+                            }
+                            packetizer.set_codec(frame.codec);
+                            let Some(payload) = connection.dave.encrypt(frame.codec, &frame.data) else {
+                                continue;
+                            };
+                            sent.frames += 1;
+                            sent.keyframes += u32::from(frame.keyframe);
+                            let packets_of_frame = packetizer.packets(&payload, frame.timestamp, frame.keyframe);
+                            let bytes: usize = packets_of_frame.iter().map(Vec::len).sum();
+                            let rate = pacing_rate(pacing.target(), bytes, fps);
+                            pending.extend(schedule(Instant::now(), packets_of_frame, rate));
+                            pending_timestamp = frame.timestamp;
+                        }
+                        _ = tokio::time::sleep_until(pending.front().map_or_else(Instant::now, |&(due, _)| due)), if !pending.is_empty() => {
+                            let now = Instant::now();
+                            // One clock read for the batch: a packet's age is a coarse
+                            // thing beside the window the history keeps it for.
+                            let sent_at = std::time::Instant::now();
+                            while pending.front().is_some_and(|&(due, _)| due <= now)
+                                && let Some((_, mut packet)) = pending.pop_front()
+                            {
+                                history.remember(&packet, sent_at);
+                                let clear = rtp::rtp_clear_len(&packet).unwrap_or(packet.len());
+                                let payload_len = packet.len() - clear;
+                                connection.transport.seal(&mut packet, clear)?;
+                                if !sent.send(&connection.udp, &packet).await? {
+                                    continue;
+                                }
+                                packets = packets.wrapping_add(1);
+                                octets = octets.wrapping_add(payload_len as u32);
+                                shared.video_bytes.fetch_add(packet.len() as u64, Ordering::Relaxed);
+                                shared.video_packets.fetch_add(1, Ordering::Relaxed);
+                                pacing.sent(std::time::Instant::now(), packet.len());
+                            }
+                            if pending.is_empty() && reported.elapsed() >= SENDER_REPORTS {
+                                reported = Instant::now();
+                                let mut report = rtp::sender_report(
+                                    video,
+                                    std::time::SystemTime::now(),
+                                    pending_timestamp,
+                                    packets,
+                                    octets,
+                                );
+                                let middle = rtp::sender_reports(&report).first().map(|&(_, middle)| middle);
+                                connection.transport.seal(&mut report, rtp::RTCP_CLEAR)?;
+                                if sent.send(&connection.udp, &report).await?
+                                    && let Some(middle) = middle
+                                {
+                                    echoed[reports_sent % ECHOED] = (middle, std::time::Instant::now());
+                                    reports_sent += 1;
+                                }
+                            }
+                        }
+                        _ = heartbeat.tick() => connection.heartbeat().await?,
+                        _ = tokio::time::sleep_until(codec_deadline.unwrap_or_else(Instant::now)), if codec_deadline.is_some() => {
+                            bail!("Discord did not select a replacement video codec after the encoder failed");
+                        }
+                        _ = shared.offers_changed.notified() => {
+                            // Withdrawal only removes a prefix of the original offer.
+                            let remaining = lock(&shared.offers).len();
+                            let (next, offers) = offered.split_at(offered.len() - remaining);
+                            if next.len() != withdrawn.len() {
+                                withdrawn = next;
+                                let waiting = lock(&shared.chosen).is_some_and(|codec| withdrawn.contains(&codec));
+                                if waiting {
+                                    pending.clear();
+                                    codec_deadline = Some(Instant::now() + CODEC_SWITCH_TIMEOUT);
+                                }
+                                tracing::info!(?offers, ?withdrawn, "offering fewer codecs");
+                                let update = send_json(&mut connection.ws, 14, json!({"codecs": send_codecs(offers, withdrawn)}));
+                                if let Some(deadline) = codec_deadline {
+                                    tokio::time::timeout_at(deadline, update).await.context("Timed out sending the replacement video codecs to Discord")??;
+                                } else {
+                                    update.await?;
+                                }
+                            }
+                        }
+                        message = receive(&mut connection.ws, &mut connection.seq) => {
+                            // Not heartbeat acks, nor the keys in the ready message and
+                            // session description.
+                            if let Some((op, data)) = connection.handle(message?).await?
+                                && !matches!(op, 2 | 4 | 6)
+                            {
+                                let mut text = data.to_string();
+                                text.truncate(400);
+                                tracing::debug!(op, data = %text, "the stream server said");
+                                // Session update: a viewer can't decode the codec, or the
+                                // one who couldn't left.
+                                if op == 14
+                                    && let Some(codec) = data["video_codec"].as_str().and_then(Codec::from_name)
+                                {
+                                    if lock(&shared.offers).contains(&codec) {
+                                        codec_deadline = None;
+                                        tracing::info!(?codec, "Discord switched the stream's codec");
+                                        let mut chosen = lock(&shared.chosen);
+                                        if *chosen != Some(codec) {
+                                            pending.clear();
+                                        }
+                                        shared.keyframe.store(true, Ordering::Relaxed);
+                                        *chosen = Some(codec);
+                                    } else {
+                                        tracing::warn!(?codec, "Discord asked for a codec Yapfast didn't offer");
+                                    }
+                                }
+                                // Tell whoever connected about the video again, in case
+                                // the server doesn't pass it on to late viewers.
+                                if op == 11 {
+                                    send_json(&mut connection.ws, 12, video_attributes(ssrc, video, rtx, size, fps)).await?;
+                                    send_json(&mut connection.ws, 5, json!({"speaking": SOUNDSHARE, "delay": 0, "ssrc": ssrc})).await?;
+                                }
+                            }
+                        }
+                        Some(sound) = sounds.recv() => {
+                            let Some(payload) = connection.dave.encrypt_opus(&sound.opus) else {
+                                continue;
+                            };
+                            let mut packet =
+                                rtp::opus_packet(ssrc, sound_sequence, sound.timestamp, sound_packets == 0, &payload);
+                            sound_sequence = sound_sequence.wrapping_add(1);
+                            let clear = rtp::rtp_clear_len(&packet).unwrap_or(packet.len());
+                            connection.transport.seal(&mut packet, clear)?;
+                            if !sent.send(&connection.udp, &packet).await? {
+                                continue;
+                            }
+                            sound_packets = sound_packets.wrapping_add(1);
+                            sound_octets = sound_octets.wrapping_add(payload.len() as u32);
+                            sent.sounds += 1;
+                            if sound_reported.elapsed() >= SENDER_REPORTS {
+                                sound_reported = Instant::now();
+                                let mut report = rtp::sender_report(
+                                    ssrc,
+                                    std::time::SystemTime::now(),
+                                    sound.timestamp,
+                                    sound_packets,
+                                    sound_octets,
+                                );
+                                connection.transport.seal(&mut report, rtp::RTCP_CLEAR)?;
+                                sent.send(&connection.udp, &report).await?;
+                            }
+                        }
+                        received = connection.udp.recv(&mut datagram) => {
+                            let packet = &mut datagram[..received?];
+                            if !rtp::is_rtcp(packet) {
+                                sent.rtp_back += 1;
+                                continue;
+                            }
+                            let Some(rtcp) = connection.transport.open(packet, rtp::RTCP_CLEAR) else {
+                                sent.unopened += 1;
+                                continue;
+                            };
+                            for (kind, said) in rtp::rtcp_kinds(rtcp) {
+                                *sent.rtcp.entry(kind.clone()).or_default() += 1;
+                                if !said.is_empty() {
+                                    sent.said.insert(kind, said);
+                                }
+                            }
+                            if rtp::wants_keyframe(rtcp) {
+                                sent.requests += 1;
+                                shared.keyframe_requests.fetch_add(1, Ordering::Relaxed);
+                                let now = std::time::Instant::now();
+                                if keyframe_due(answered, now) {
+                                    answered = Some(now);
+                                    shared.keyframe.store(true, Ordering::Relaxed);
+                                }
+                            }
+                            if let Some(estimate) = rtp::bandwidth_estimate(rtcp, video)
+                                && let Some(reason) = pacing.set_estimate(estimate, std::time::Instant::now())
+                            {
+                                retarget(&pacing, reason, None);
+                            }
+                            if let Some(reception) = rtp::reception(rtcp, video) {
+                                let now = std::time::Instant::now();
+                                let trip = echoed
+                                    .iter()
+                                    .find(|&&(middle, _)| reception.last_report != 0 && middle == reception.last_report)
+                                    .and_then(|&(_, sent)| rtp::round_trip(sent, now, reception.delay));
+                                if let Some(trip) = trip {
+                                    sent.round_trip_ms = Some(trip.as_millis() as u32);
+                                }
+                                if let Some(reason) = pacing.report(now, trip, &reception) {
+                                    retarget(&pacing, reason, Some((trip, reception.fraction_lost)));
+                                }
+                            }
+                            // Answered when their turn comes, a batch a turn: a NACK names
+                            // up to 128 packets because a burst left the path's queue
+                            // full, and one burst back would fill it again. A request
+                            // repeated while its answer is still on its way is the same
+                            // lost packet, not another.
+                            let now = std::time::Instant::now();
+                            let in_flight = pacing.in_flight();
+                            for lost in rtp::nacked(rtcp, video).into_iter().take(RESENDS) {
+                                if again.ask(lost, now, in_flight) {
+                                    sent.asked += 1;
+                                } else {
+                                    sent.repeats += 1;
+                                }
+                            }
+                        }
+                        // The packets viewers asked for again, a batch a turn, between the
+                        // loop's other arms like one of its own.
+                        _ = tokio::time::sleep_until(again.due(std::time::Instant::now()).into()), if again.waiting() => {
+                            let now = std::time::Instant::now();
+                            for _ in 0..again.batch(pacing.target(), congestion::PACE, now) {
+                                let Some(lost) = again.next(now) else {
+                                    break;
+                                };
+                                let Some(original) = history.get(lost, now) else {
+                                    sent.too_late += 1;
+                                    continue;
+                                };
+                                // Its RTX copy is two bytes longer.
+                                if !resend_limit.allows(original.len() + 2, pacing.target(), now) {
+                                    again.unsent(lost);
+                                    sent.limited += 1;
+                                    continue;
+                                }
+                                let Some(mut packet) = packetizer.retransmit(original, rtx) else {
+                                    sent.too_late += 1;
+                                    continue;
+                                };
+                                let clear = rtp::rtp_clear_len(&packet).unwrap_or(packet.len());
+                                connection.transport.seal(&mut packet, clear)?;
+                                if !sent.send(&connection.udp, &packet).await? {
+                                    break;
+                                }
+                                shared.video_bytes.fetch_add(packet.len() as u64, Ordering::Relaxed);
+                                // A resend is the stream's traffic as much as a first
+                                // send, so the rate the controller reads includes it.
+                                pacing.sent(now, packet.len());
+                                shared.resent.fetch_add(1, Ordering::Relaxed);
+                                sent.resent += 1;
+                            }
+                            again.wrote(std::time::Instant::now());
+                        }
+                        _ = log.tick() => {
+                            let target_kbps = pacing.target() / 1000;
+                            let sending_kbps = pacing.sending(std::time::Instant::now()).map(|sending| sending / 1000);
+                            let received_kbps = pacing.received().map(|received| received / 1000);
+                            tracing::debug!(?sent, packets, octets, target_kbps, sending_kbps, received_kbps, "stream sent");
+                            sent = Sent::default();
                         }
                     }
-                    // Tell whoever connected about the video again, in case
-                    // the server doesn't pass it on to late viewers.
-                    if op == 11 {
-                        send_json(&mut connection.ws, 12, video_attributes(ssrc, video, rtx, size, fps)).await?;
-                        send_json(&mut connection.ws, 5, json!({"speaking": SOUNDSHARE, "delay": 0, "ssrc": ssrc})).await?;
-                    }
                 }
             }
-            Some(sound) = sounds.recv() => {
-                let Some(payload) = connection.dave.encrypt_opus(&sound.opus) else {
-                    continue;
-                };
-                let mut packet =
-                    rtp::opus_packet(ssrc, sound_sequence, sound.timestamp, sound_packets == 0, &payload);
-                sound_sequence = sound_sequence.wrapping_add(1);
-                let clear = rtp::rtp_clear_len(&packet).unwrap_or(packet.len());
-                connection.transport.seal(&mut packet, clear)?;
-                if !sent.send(&connection.udp, &packet).await? {
-                    continue;
-                }
-                sound_packets = sound_packets.wrapping_add(1);
-                sound_octets = sound_octets.wrapping_add(payload.len() as u32);
-                sent.sounds += 1;
-                if sound_reported.elapsed() >= SENDER_REPORTS {
-                    sound_reported = Instant::now();
-                    let mut report = rtp::sender_report(
-                        ssrc,
-                        std::time::SystemTime::now(),
-                        sound.timestamp,
-                        sound_packets,
-                        sound_octets,
-                    );
-                    connection.transport.seal(&mut report, rtp::RTCP_CLEAR)?;
-                    sent.send(&connection.udp, &report).await?;
-                }
+            .await;
+            let error = match ended {
+                Ok(()) => return Ok(()),
+                Err(error) => error,
+            };
+            // A stream server that restarts or drains drops its connections,
+            // with 4015 or without a word, and takes them back with a resume.
+            if stops_recovery(&error) || !retryable_open(&error) {
+                return Err(error);
             }
-            received = connection.udp.recv(&mut datagram) => {
-                let packet = &mut datagram[..received?];
-                if !rtp::is_rtcp(packet) {
-                    sent.rtp_back += 1;
-                    continue;
-                }
-                let Some(rtcp) = connection.transport.open(packet, rtp::RTCP_CLEAR) else {
-                    sent.unopened += 1;
-                    continue;
-                };
-                for (kind, said) in rtp::rtcp_kinds(rtcp) {
-                    *sent.rtcp.entry(kind.clone()).or_default() += 1;
-                    if !said.is_empty() {
-                        sent.said.insert(kind, said);
-                    }
-                }
-                if rtp::wants_keyframe(rtcp) {
-                    sent.requests += 1;
-                    shared.keyframe_requests.fetch_add(1, Ordering::Relaxed);
-                    let now = std::time::Instant::now();
-                    if keyframe_due(answered, now) {
-                        answered = Some(now);
-                        shared.keyframe.store(true, Ordering::Relaxed);
-                    }
-                }
-                if let Some(estimate) = rtp::bandwidth_estimate(rtcp, video)
-                    && let Some(reason) = pacing.set_estimate(estimate, std::time::Instant::now())
-                {
-                    retarget(&pacing, reason, None);
-                }
-                if let Some(reception) = rtp::reception(rtcp, video) {
-                    let now = std::time::Instant::now();
-                    let trip = echoed
-                        .iter()
-                        .find(|&&(middle, _)| reception.last_report != 0 && middle == reception.last_report)
-                        .and_then(|&(_, sent)| rtp::round_trip(sent, now, reception.delay));
-                    if let Some(trip) = trip {
-                        sent.round_trip_ms = Some(trip.as_millis() as u32);
-                    }
-                    if let Some(reason) = pacing.report(now, trip, &reception) {
-                        retarget(&pacing, reason, Some((trip, reception.fraction_lost)));
-                    }
-                }
-                // Answered when their turn comes, a batch a turn: a NACK names
-                // up to 128 packets because a burst left the path's queue
-                // full, and one burst back would fill it again. A request
-                // repeated while its answer is still on its way is the same
-                // lost packet, not another.
-                let now = std::time::Instant::now();
-                let in_flight = pacing.in_flight();
-                for lost in rtp::nacked(rtcp, video).into_iter().take(RESENDS) {
-                    if again.ask(lost, now, in_flight) {
-                        sent.asked += 1;
-                    } else {
-                        sent.repeats += 1;
-                    }
-                }
+            if up.elapsed() >= STEADY {
+                attempts = 0;
             }
-            // The packets viewers asked for again, a batch a turn, between the
-            // loop's other arms like one of its own.
-            _ = tokio::time::sleep_until(again.due(std::time::Instant::now()).into()), if again.waiting() => {
-                let now = std::time::Instant::now();
-                for _ in 0..again.batch(pacing.target(), congestion::PACE, now) {
-                    let Some(lost) = again.next(now) else {
-                        break;
-                    };
-                    let Some(original) = history.get(lost, now) else {
-                        sent.too_late += 1;
-                        continue;
-                    };
-                    // Its RTX copy is two bytes longer.
-                    if !resend_limit.allows(original.len() + 2, pacing.target(), now) {
-                        again.unsent(lost);
-                        sent.limited += 1;
-                        continue;
-                    }
-                    let Some(mut packet) = packetizer.retransmit(original, rtx) else {
-                        sent.too_late += 1;
-                        continue;
-                    };
-                    let clear = rtp::rtp_clear_len(&packet).unwrap_or(packet.len());
-                    connection.transport.seal(&mut packet, clear)?;
-                    if !sent.send(&connection.udp, &packet).await? {
-                        break;
-                    }
-                    shared.video_bytes.fetch_add(packet.len() as u64, Ordering::Relaxed);
-                    // A resend is the stream's traffic as much as a first
-                    // send, so the rate the controller reads includes it.
-                    pacing.sent(now, packet.len());
-                    shared.resent.fetch_add(1, Ordering::Relaxed);
-                    sent.resent += 1;
+            if attempts >= RETRIES {
+                return Err(error);
+            }
+            attempts += 1;
+            tracing::info!(
+                error = format!("{error:#}"),
+                "the stream connection dropped"
+            );
+            // The first try goes at once. Later tries give the server time.
+            tokio::time::sleep(RECOVERY_WAIT * (attempts - 1)).await;
+            match connection.resume(&identity).await {
+                Ok(()) => {
+                    heartbeat = beats(connection.interval);
+                    // Frames went missing while it was away.
+                    shared.keyframe.store(true, Ordering::Relaxed);
                 }
-                again.wrote(std::time::Instant::now());
+                Err(resume) if stops_recovery(&resume) => return Err(resume),
+                Err(resume) => break resume,
             }
-            _ = log.tick() => {
-                let target_kbps = pacing.target() / 1000;
-                let sending_kbps = pacing.sending(std::time::Instant::now()).map(|sending| sending / 1000);
-                let received_kbps = pacing.received().map(|received| received / 1000);
-                tracing::debug!(?sent, packets, octets, target_kbps, sending_kbps, received_kbps, "stream sent");
-                sent = Sent::default();
+        };
+        tracing::info!(
+            error = format!("{dropped:#}"),
+            "couldn't resume the stream; connecting again"
+        );
+        connection = loop {
+            let offers = &offered[withdrawn.len()..];
+            let again = match open(server, user, channel, send_codecs(offers, withdrawn)).await {
+                Ok(again) => break again,
+                Err(again) => again,
+            };
+            if attempts >= RETRIES || stops_recovery(&again) || !retryable_open(&again) {
+                return Err(again.context(format!("{dropped:#}")));
             }
-        }
+            attempts += 1;
+            tracing::info!(code = ?closed(&again), "retrying the stream connection");
+            tokio::time::sleep(RECOVERY_WAIT * (attempts - 1)).await;
+        };
+        // The new connection's Discord chooses from the codecs offered now.
+        codec_deadline = None;
     }
 }
 
