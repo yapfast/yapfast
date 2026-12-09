@@ -194,16 +194,36 @@ fn one_line(content: Cow<'_, str>) -> Cow<'_, str> {
 }
 
 /// Where to cut `content`, shaped in `whole`, so that it and an ellipsis
-/// `tail` wide fit in `room`: the end of the last glyph that does.
+/// `tail` wide fit in `room`: the end of the last logical cluster that does.
 fn cut_at(whole: &Paragraph, room: f32, tail: f32) -> usize {
-    let mut end = 0;
-    for run in whole.buffer().layout_runs() {
-        for glyph in run.glyphs {
-            if glyph.x + glyph.w > room - tail {
-                return end;
-            }
-            end = end.max(glyph.end);
+    let budget = room - tail;
+    let Some(run) = whole.buffer().layout_runs().next() else {
+        return 0;
+    };
+    let mut clusters: Vec<(usize, usize, f32)> = run
+        .glyphs
+        .iter()
+        .map(|glyph| (glyph.start, glyph.end, glyph.w))
+        .collect();
+    clusters.sort_by_key(|&(start, end, _)| (start, end));
+
+    let mut used = 0.0;
+    let mut end = 0usize;
+    let mut i = 0usize;
+    while i < clusters.len() {
+        let (start, c_end, _) = clusters[i];
+        let mut cluster_w = 0.0;
+        let mut cluster_end = c_end;
+        while i < clusters.len() && clusters[i].0 == start {
+            cluster_w += clusters[i].2;
+            cluster_end = cluster_end.max(clusters[i].1);
+            i += 1;
         }
+        if used + cluster_w > budget {
+            return end;
+        }
+        used += cluster_w;
+        end = end.max(cluster_end);
     }
     end
 }
@@ -464,5 +484,20 @@ mod tests {
             });
             assert!(shown.is_ok(), "one line at {room} px");
         }
+    }
+
+    #[test]
+    fn rtl_text_elides_cleanly_instead_of_collapsing_to_ellipsis() {
+        let content = "السلام عليكم ورحمة الله وبركاته هذا نص طويل";
+        let line: iced::Element<'_, Message> = container(elide(content)).width(120.0).into();
+        let mut ui = Simulator::with_size(Settings::default(), Size::new(200.0, 60.0), line);
+        let shown = ui.find(|candidate: Candidate<'_>| match candidate {
+            Candidate::Text { content: shown_text, .. } => shown_text
+                .strip_suffix(super::ELLIPSIS)
+                .filter(|prefix| !prefix.is_empty() && content.starts_with(prefix))
+                .map(|_| ()),
+            _ => None,
+        });
+        assert!(shown.is_ok(), "RTL text should keep leading Arabic words before ellipsis");
     }
 }

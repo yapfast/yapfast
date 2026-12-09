@@ -419,13 +419,10 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Selectable<'_, M> {
                 cosmic_text::Cursor::new(to.0, to.1),
             );
             for run in state.paragraph.buffer().layout_runs() {
-                if let Some((x, width)) = run.highlight(from, to) {
+                for rect in crate::bidi::line_selection_rects(&run, from, to, true) {
                     renderer.fill_quad(
                         renderer::Quad {
-                            bounds: Rectangle::new(
-                                Point::new(bounds.x + x, bounds.y + run.line_top),
-                                Size::new(width, run.line_height),
-                            ),
+                            bounds: rect + (bounds.position() - Point::ORIGIN),
                             ..Default::default()
                         },
                         self.highlight,

@@ -72,3 +72,30 @@ impl<'text> Iterator for BidiParagraphs<'text> {
             .map_or(Some(paragraph), |i| Some(&paragraph[0..i]))
     }
 }
+
+/// Yapfast port (BiDi): Returns whether the first paragraph in `text` has an RTL
+/// base direction per Unicode UAX #9 (rules P2/P3), skipping leading whitespace,
+/// symbols, digits, and isolate spans until the first strong directional char.
+pub fn is_rtl_paragraph(text: &str) -> bool {
+    if text.is_ascii() {
+        return false;
+    }
+
+    let mut isolate_depth: usize = 0;
+    for c in text.chars() {
+        match bidi_class(c) {
+            BidiClass::LRI | BidiClass::RLI | BidiClass::FSI => {
+                isolate_depth = isolate_depth.saturating_add(1);
+            }
+            BidiClass::PDI => {
+                isolate_depth = isolate_depth.saturating_sub(1);
+            }
+            BidiClass::B => break,
+            BidiClass::R | BidiClass::AL if isolate_depth == 0 => return true,
+            BidiClass::L if isolate_depth == 0 => return false,
+            _ => {}
+        }
+    }
+
+    false
+}

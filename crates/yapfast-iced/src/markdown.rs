@@ -488,12 +488,22 @@ pub fn notice(message: &ChatMessage, notice: &Notice, text: u32, muted: u32) -> 
         };
         format!("<font color=\"#{:06x}\">{words}</font>", rgb & 0xff_ffff)
     };
+    let isolate_rtl = |raw: &str, rendered: String| {
+        if yapfast_iced_kit::bidi::contains_rtl(raw) {
+            format!("\u{2068}{rendered}\u{2069}")
+        } else {
+            rendered
+        }
+    };
     let sender = yapfast_core::discord::sender_user(&message.sender).unwrap_or(&message.sender);
     let profile = (!sender.is_empty()).then(|| format!("{AUTHOR_LINK}{sender}"));
-    let author = strong(
+    let author = isolate_rtl(
         &message.author,
-        message.color.unwrap_or(text),
-        profile.as_deref(),
+        strong(
+            &message.author,
+            message.color.unwrap_or(text),
+            profile.as_deref(),
+        ),
     );
     let what = match &notice.kind {
         NoticeKind::Pinned(item) => {
@@ -509,7 +519,10 @@ pub fn notice(message: &ChatMessage, notice: &Notice, text: u32, muted: u32) -> 
             match target {
                 Some((id, name)) => {
                     let link = format!("{AUTHOR_LINK}{id}");
-                    format!(" added {} to the {place}.", strong(name, text, Some(&link)))
+                    format!(
+                        " added {} to the {place}.",
+                        isolate_rtl(name, strong(name, text, Some(&link)))
+                    )
                 }
                 None => format!(" added someone to the {place}."),
             }
@@ -521,7 +534,7 @@ pub fn notice(message: &ChatMessage, notice: &Notice, text: u32, muted: u32) -> 
                     let link = format!("{AUTHOR_LINK}{id}");
                     format!(
                         " removed {} from the {place}.",
-                        strong(name, text, Some(&link))
+                        isolate_rtl(name, strong(name, text, Some(&link)))
                     )
                 }
                 None => format!(" left the {place}."),
@@ -535,10 +548,16 @@ pub fn notice(message: &ChatMessage, notice: &Notice, text: u32, muted: u32) -> 
             }
             (true, _) => format!(
                 " changed the group name: {}. [Edit Group](<{EDIT_GROUP_LINK}>)",
-                strong(name, text, None)
+                isolate_rtl(name, strong(name, text, None))
             ),
-            (false, true) => format!(" changed the post title: {}", strong(name, text, None)),
-            (false, false) => format!(" changed the channel name: {}", strong(name, text, None)),
+            (false, true) => format!(
+                " changed the post title: {}",
+                isolate_rtl(name, strong(name, text, None))
+            ),
+            (false, false) => format!(
+                " changed the channel name: {}",
+                isolate_rtl(name, strong(name, text, None))
+            ),
         },
         NoticeKind::ChannelIconChange => {
             format!(" changed the group icon. [Edit Group](<{EDIT_GROUP_LINK}>)")
@@ -1434,5 +1453,42 @@ mod tests {
         );
         assert!(split_emoji("", &emoji).is_empty());
         assert_eq!(split_emoji("plain", &[]), vec![InlinePart::Text("plain")]);
+    }
+
+    #[test]
+    fn arabic_notice_keeps_english_sentence_ltr_and_preserves_author_run() {
+        use yapfast_core::chat::{ChatMessage, Notice, NoticeKind};
+        let message = ChatMessage {
+            author: "أحمد".into(),
+            sender: "discord:5".into(),
+            time: "21:57".into(),
+            ..Default::default()
+        };
+        let pinned = Notice {
+            kind: NoticeKind::Pinned(Some("m1".into())),
+            text: String::new(),
+        };
+        let body = notice(&message, &pinned, 0xffffff, 0x808080);
+        let plain = body.plain();
+        // UAX #9 P2 skips FSI..PDI around "أحمد" and selects LTR base direction from "pinned".
+        assert!(!yapfast_iced_kit::bidi::is_rtl_paragraph(&plain), "{plain:?}");
+        assert!(
+            body.parts[0]
+                .runs
+                .iter()
+                .any(|run| run.text == "أحمد" && run.bold && run.link.is_some())
+        );
+    }
+
+    #[test]
+    fn arabic_bullets_lists_and_parentheses_resolve_rtl_per_paragraph() {
+        let md = "- مرحبا (اختبار)\n- English bullet\n1. بند أول";
+        let body = parse(md, &[], 0x00aaff, "m1", |_| false);
+        let plain = body.plain();
+        let lines: Vec<&str> = plain.lines().collect();
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert!(yapfast_iced_kit::bidi::is_rtl_paragraph(lines[0]));
+        assert!(!yapfast_iced_kit::bidi::is_rtl_paragraph(lines[1]));
+        assert!(yapfast_iced_kit::bidi::is_rtl_paragraph(lines[2]));
     }
 }

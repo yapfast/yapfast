@@ -35,7 +35,7 @@ use iced::{
         layout, mouse, renderer,
         text::{
             self, LineHeight, Wrapping,
-            editor::{Action, Cursor, Edit, Editor as _, Motion, Position, Selection},
+            editor::{Action, Cursor, Edit, Editor as _, Motion, Position},
             highlighter::{self, Highlighter, PlainText},
         },
         widget::{Id, Tree, operation, tree},
@@ -122,6 +122,8 @@ struct Inner {
     /// in view.
     scroll_x: f32,
     scroll: Option<Scroll>,
+    /// Boundary preference at a direction change in mixed BiDi text.
+    caret_affinity: cosmic_text::Affinity,
 }
 
 /// The composer's text and its history, which the app keeps per channel
@@ -143,6 +145,7 @@ impl Default for Draft {
             styled: false,
             scroll_x: 0.0,
             scroll: None,
+            caret_affinity: cosmic_text::Affinity::Before,
         }))
     }
 }
@@ -217,6 +220,7 @@ impl Draft {
         inner.preedit = None;
         inner.editor = Editor::with_text(text);
         inner.editor.perform(Action::Move(Motion::DocumentEnd));
+        inner.caret_affinity = cosmic_text::Affinity::Before;
     }
 
     /// Replaces the text, as picking a mention or an emoji does, with the
@@ -231,6 +235,7 @@ impl Draft {
             position: at,
             selection: None,
         });
+        inner.caret_affinity = cosmic_text::Affinity::Before;
     }
 
     /// A key typed while nothing had the keys, at the end of the text, as
@@ -247,19 +252,24 @@ impl Draft {
             inner.remember(kind);
             inner.editor.perform(Action::Edit(edit));
         }
+        inner.caret_affinity = cosmic_text::Affinity::Before;
     }
 
     /// Edits as the composer's menu does: cut, copy, paste or select all.
     pub fn act(&self, edit: MenuEdit, clipboard_text: Option<String>) -> Option<String> {
         let mut inner = self.0.borrow_mut();
         match edit {
-            MenuEdit::SelectAll => inner.editor.perform(Action::SelectAll),
+            MenuEdit::SelectAll => {
+                inner.editor.perform(Action::SelectAll);
+                inner.caret_affinity = cosmic_text::Affinity::Before;
+            }
             MenuEdit::Copy => return inner.editor.copy(),
             MenuEdit::Cut => {
                 let copied = inner.editor.copy();
                 if copied.is_some() {
                     inner.remember(Kind::Other);
                     inner.editor.perform(Action::Edit(Edit::Delete));
+                    inner.caret_affinity = cosmic_text::Affinity::Before;
                 }
                 return copied;
             }
@@ -269,6 +279,7 @@ impl Draft {
                     inner
                         .editor
                         .perform(Action::Edit(Edit::Paste(Arc::new(text))));
+                    inner.caret_affinity = cosmic_text::Affinity::Before;
                 }
             }
         }
@@ -376,6 +387,7 @@ impl Inner {
             position: at,
             selection: None,
         });
+        self.caret_affinity = cosmic_text::Affinity::Before;
         self.last = None;
         true
     }
@@ -452,9 +464,6 @@ pub struct PillInks {
 const PILL_HEIGHT: f32 = 22.0;
 const PILL_RADIUS: f32 = 4.0;
 const PILL_PAD: f32 = 1.0;
-
-/// The room a one-line field lays its text out in: more than any line.
-const UNWRAPPED: f32 = 100_000.0;
 
 #[derive(Clone, Copy)]
 pub struct Colors {
@@ -866,11 +875,55 @@ impl<M: Clone> Field<'_, M> {
             at.y.clamp(shown.y, (shown.y + shown.height - 0.5).max(shown.y));
         let at = Point::new(at.x, y) - (self.origin(inner, text) - Point::ORIGIN);
         let before = inner.editor.cursor().position;
+        inner.caret_affinity = inner
+            .editor
+            .buffer()
+            .hit(at.x, at.y)
+            .map_or(cosmic_text::Affinity::Before, |cursor| cursor.affinity);
         inner.editor.perform(Action::Drag(at));
         if inner.editor.cursor().position != before {
             self.moved(inner, shell);
         }
         shell.request_redraw();
+    }
+
+    /// Horizontal visual bounds `[min_x, max_x]` of laid out glyphs in `inner`.
+    fn horizontal_span(&self, inner: &Inner) -> (f32, f32) {
+        let mut min_x = f32::INFINITY;
+        let mut max_x = f32::NEG_INFINITY;
+        for run in inner.editor.buffer().layout_runs() {
+            for glyph in run.glyphs {
+                min_x = min_x.min(glyph.x);
+                max_x = max_x.max(glyph.x + glyph.w);
+            }
+        }
+        if min_x.is_finite() && max_x.is_finite() {
+            (min_x, max_x)
+        } else {
+            (0.0, 0.0)
+        }
+    }
+
+    /// Ordered `(start, end)` selection cursors when a non-empty selection exists.
+    fn selection_cursors(
+        editor: &Editor,
+    ) -> Option<(cosmic_text::Cursor, cosmic_text::Cursor)> {
+        let cursor = editor.cursor();
+        let anchor = cursor.selection?;
+        let (a_line, a_col) = (anchor.line, anchor.column);
+        let (c_line, c_col) = (cursor.position.line, cursor.position.column);
+        if (a_line, a_col) == (c_line, c_col) {
+            return None;
+        }
+        let (from, to) = if (a_line, a_col) <= (c_line, c_col) {
+            ((a_line, a_col), (c_line, c_col))
+        } else {
+            ((c_line, c_col), (a_line, a_col))
+        };
+        Some((
+            cosmic_text::Cursor::new(from.0, from.1),
+            cosmic_text::Cursor::new(to.0, to.1),
+        ))
     }
 
     /// Scrolls a one-line field's text so the caret shows in `room`.
@@ -887,8 +940,14 @@ impl<M: Clone> Field<'_, M> {
                 scroll = caret.x + 1.0 - room;
             }
         }
-        let most = (inner.editor.min_bounds().width + 1.0 - room).max(0.0);
-        inner.scroll_x = scroll.clamp(0.0, most);
+        let (min_x, max_x) = self.horizontal_span(inner);
+        let min_scroll = (min_x - 1.0).min(0.0);
+        let max_scroll = if max_x <= room + 0.5 && min_x >= -0.5 {
+            0.0
+        } else {
+            (max_x + 1.0 - room).max(0.0)
+        };
+        inner.scroll_x = scroll.clamp(min_scroll, max_scroll.max(min_scroll));
     }
 
     /// Where the text's corner is drawn: the text's room, less the scroll.
@@ -920,6 +979,7 @@ impl<M: Clone> Field<'_, M> {
             selection: Some(position(&text, atom.start)),
         });
         inner.editor.perform(Action::Edit(Edit::Delete));
+        inner.caret_affinity = cosmic_text::Affinity::Before;
         true
     }
 
@@ -947,28 +1007,30 @@ impl<M: Clone> Field<'_, M> {
                 .layout_runs()
                 .filter(|run| (start.line..=end.line).contains(&run.line_i))
             {
-                if let Some((x, width)) = run.highlight(from, to)
-                    && width > 0.0
-                {
-                    let y = run.line_top + (self.line - PILL_HEIGHT) / 2.0;
-                    boxes.push(Rectangle::new(
-                        Point::new(origin.x + x - PILL_PAD, origin.y + y),
-                        Size::new(width + 2.0 * PILL_PAD, PILL_HEIGHT),
-                    ));
+                for rect in crate::bidi::line_selection_rects(&run, from, to, false) {
+                    if rect.width > 0.0 {
+                        let y = run.line_top + (self.line - PILL_HEIGHT) / 2.0;
+                        boxes.push(Rectangle::new(
+                            Point::new(origin.x + rect.x - PILL_PAD, origin.y + y),
+                            Size::new(rect.width + 2.0 * PILL_PAD, PILL_HEIGHT),
+                        ));
+                    }
                 }
             }
         }
         boxes
     }
 
-    /// The caret's place, from the text's corner.
+    /// The caret's place, from the text's corner, placed strictly by shaped
+    /// BiDi glyph coordinates rather than iced_graphics's LTR-only sum.
     fn caret(&self, inner: &Inner) -> Option<Point> {
-        match inner.editor.selection() {
-            Selection::Caret(point) => Some(point),
-            Selection::Range(ranges) => ranges
-                .first()
-                .map(|range| Point::new(range.x + range.width, range.y)),
-        }
+        let pos = inner.editor.cursor().position;
+        crate::bidi::caret_point(
+            inner.editor.buffer(),
+            pos.line,
+            pos.column,
+            inner.caret_affinity,
+        )
     }
 }
 
@@ -999,13 +1061,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Field<'_, M> {
         let room = maximum.min(limits.max().height) - self.pad.y();
         let most = (room / self.line).floor().max(1.0) * self.line;
         let mut inner = self.draft.0.borrow_mut();
-        // A one-line field's text runs on past its end, scrolled to the
-        // caret, as a search box's does.
-        let room = if self.single {
-            UNWRAPPED
-        } else {
-            (width - self.pad.x()).max(1.0)
-        };
+        let room = (width - self.pad.x()).max(1.0);
         self.shape_editor(&mut inner.editor, Size::new(room, most));
         // Keys in semibold, or back to regular once there are none; not
         // while an input method composes, which moves the text.
@@ -1187,6 +1243,15 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Field<'_, M> {
                 let at = at - Vector::new(self.pad.left - inner.scroll_x, self.pad.top);
                 let click = mouse::Click::new(at, mouse::Button::Left, state.last_click);
                 inner.drop_preedit();
+                if matches!(click.kind(), mouse::click::Kind::Single) {
+                    inner.caret_affinity = inner
+                        .editor
+                        .buffer()
+                        .hit(at.x, at.y)
+                        .map_or(cosmic_text::Affinity::Before, |cursor| cursor.affinity);
+                } else {
+                    inner.caret_affinity = cosmic_text::Affinity::Before;
+                }
                 inner.editor.perform(match click.kind() {
                     // With Shift held, the selection runs from where it
                     // was anchored (or the caret) to the click.
@@ -1236,6 +1301,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Field<'_, M> {
                 let at = at - Vector::new(self.pad.left - inner.scroll_x, self.pad.top);
                 inner.drop_preedit();
                 inner.editor.perform(Action::Click(at));
+                inner.caret_affinity = cosmic_text::Affinity::Before;
                 match clipboard.read(clipboard::Kind::Primary) {
                     Some(pasted) => {
                         let pasted = pasted_into(pasted, self.single);
@@ -1365,6 +1431,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Field<'_, M> {
                                 });
                             }
                             inner.preedit = Some((start, end));
+                            inner.caret_affinity = cosmic_text::Affinity::Before;
                         }
                     }
                     input_method::Event::Commit(content) => {
@@ -1373,6 +1440,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Field<'_, M> {
                         inner
                             .editor
                             .perform(Action::Edit(Edit::Paste(Arc::new(content.clone()))));
+                        inner.caret_affinity = cosmic_text::Affinity::Before;
                         self.edited(&inner, shell);
                     }
                 }
@@ -1422,6 +1490,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Field<'_, M> {
                 let edit = |inner: &mut Inner, kind: Kind, action: Action| {
                     inner.remember(kind);
                     inner.editor.perform(action);
+                    inner.caret_affinity = cosmic_text::Affinity::Before;
                 };
                 match (named, latin) {
                     (Some(key::Named::Enter), _) => {
@@ -1478,6 +1547,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Field<'_, M> {
                     }
                     (_, Some('a')) if command => {
                         inner.editor.perform(Action::SelectAll);
+                        inner.caret_affinity = cosmic_text::Affinity::Before;
                         self.moved(&inner, shell);
                     }
                     (_, Some('z')) if command => {
@@ -1505,14 +1575,34 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Field<'_, M> {
                     }
                     (Some(key::Named::Backspace), _) => {
                         if command && inner.editor.copy().is_none() {
-                            inner.editor.perform(Action::Select(Motion::WordLeft));
+                            let rtl = inner
+                                .editor
+                                .buffer()
+                                .lines
+                                .get(inner.editor.cursor().position.line)
+                                .is_some_and(|line| crate::bidi::is_rtl_paragraph(line.text()));
+                            inner.editor.perform(Action::Select(if rtl {
+                                Motion::WordRight
+                            } else {
+                                Motion::WordLeft
+                            }));
                         }
                         edit(&mut inner, Kind::Delete, Action::Edit(Edit::Backspace));
                         self.edited(&inner, shell);
                     }
                     (Some(key::Named::Delete), _) => {
                         if command && inner.editor.copy().is_none() {
-                            inner.editor.perform(Action::Select(Motion::WordRight));
+                            let rtl = inner
+                                .editor
+                                .buffer()
+                                .lines
+                                .get(inner.editor.cursor().position.line)
+                                .is_some_and(|line| crate::bidi::is_rtl_paragraph(line.text()));
+                            inner.editor.perform(Action::Select(if rtl {
+                                Motion::WordLeft
+                            } else {
+                                Motion::WordRight
+                            }));
                         }
                         edit(&mut inner, Kind::Delete, Action::Edit(Edit::Delete));
                         self.edited(&inner, shell);
@@ -1525,11 +1615,21 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Field<'_, M> {
                     (Some(named), _) if motion(named).is_some() => {
                         let motion = motion(named).expect("checked");
                         let motion = if command { motion.widen() } else { motion };
+                        let before = inner.editor.cursor().position;
                         inner.editor.perform(if modifiers.shift() {
                             Action::Select(motion)
                         } else {
                             Action::Move(motion)
                         });
+                        let after = inner.editor.cursor().position;
+                        inner.caret_affinity = match motion {
+                            Motion::Home | Motion::DocumentStart => cosmic_text::Affinity::After,
+                            Motion::End | Motion::DocumentEnd => cosmic_text::Affinity::Before,
+                            _ if after.line == before.line && after.column < before.column => {
+                                cosmic_text::Affinity::After
+                            }
+                            _ => cosmic_text::Affinity::Before,
+                        };
                         self.moved(&inner, shell);
                     }
                     _ => {
@@ -1629,19 +1729,26 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Field<'_, M> {
         }
         // The selection under the text.
         if state.focus.is_some()
-            && let Selection::Range(ranges) = inner.editor.selection()
+            && let Some((from, to)) = Self::selection_cursors(&inner.editor)
         {
-            for range in ranges
-                .into_iter()
-                .filter_map(|range| text_bounds.intersection(&(range + translation)))
+            for run in inner
+                .editor
+                .buffer()
+                .layout_runs()
+                .filter(|run| run.line_i >= from.line && run.line_i <= to.line)
             {
-                renderer.fill_quad(
-                    renderer::Quad {
-                        bounds: range,
-                        ..Default::default()
-                    },
-                    self.colors.selection,
-                );
+                for range in crate::bidi::line_selection_rects(&run, from, to, !self.single)
+                    .into_iter()
+                    .filter_map(|range| text_bounds.intersection(&(range + translation)))
+                {
+                    renderer.fill_quad(
+                        renderer::Quad {
+                            bounds: range,
+                            ..Default::default()
+                        },
+                        self.colors.selection,
+                    );
+                }
             }
         }
         if !inner.editor.is_empty() {
@@ -1657,10 +1764,10 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Field<'_, M> {
                 .layout_runs()
                 .filter(|run| run.line_i == start.line)
             {
-                if let Some((x, width)) = run.highlight(from, to) {
+                for rect in crate::bidi::line_selection_rects(&run, from, to, false) {
                     let line = Rectangle::new(
-                        Point::new(origin.x + x, origin.y + run.line_y + 3.0),
-                        Size::new(width, 1.0),
+                        Point::new(origin.x + rect.x, origin.y + run.line_y + 3.0),
+                        Size::new(rect.width, 1.0),
                     );
                     if let Some(line) = text_bounds.expand(4.0).intersection(&line) {
                         renderer.fill_quad(
@@ -1676,7 +1783,8 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Field<'_, M> {
         }
         if let Some(focus) = &state.focus
             && focus.caret_shown()
-            && let Selection::Caret(point) = inner.editor.selection()
+            && inner.editor.cursor().selection.is_none()
+            && let Some(point) = self.caret(&inner)
         {
             let caret = Rectangle::new(point + translation, Size::new(1.0, self.line));
             if let Some(caret) = text_bounds.expand(1.0).intersection(&caret) {
@@ -2383,5 +2491,182 @@ mod pointer_tests {
             assert_eq!(above.text(), "a", "{button:?}");
             assert_eq!(below.text(), "b", "{button:?}");
         }
+    }
+
+    #[test]
+    fn arabic_typing_keeps_caret_at_left_end_and_ctrl_backspace_deletes_previous_word() {
+        install_fonts();
+        let mut renderer = iced_test::futures::futures::executor::block_on(iced::Renderer::new(
+            Font::DEFAULT,
+            Pixels(16.0),
+            None,
+        ))
+        .expect("a headless renderer");
+        let draft = Draft::default();
+        let colors = Colors {
+            ground: Color::BLACK,
+            text: Color::WHITE,
+            placeholder: Color::WHITE,
+            selection: Color::WHITE,
+        };
+        let key_char = |ch: &str| key(keyboard::Key::Character(ch.into()), Some(ch));
+
+        let field = Field::new(
+            &draft,
+            Id::new("bidi-field"),
+            String::new(),
+            |_| Message::Nothing,
+            colors,
+        );
+        let mut ui = UserInterface::build(
+            container(field).width(400).height(50),
+            Size::new(400.0, 100.0),
+            Cache::default(),
+            &mut renderer,
+        );
+
+        let left = mouse::Button::Left;
+        let mut events = vec![
+            Event::Mouse(mouse::Event::CursorMoved { position: START }),
+            press(left),
+            release(left),
+        ];
+        let text = "   - السلام عليكم";
+        for ch in text.chars() {
+            let s = ch.to_string();
+            events.push(key_char(&s));
+        }
+        let _ = ui.update(
+            &events,
+            mouse::Cursor::Available(START),
+            &mut renderer,
+            &mut Clipboards::default(),
+            &mut Vec::new(),
+        );
+        assert_eq!(draft.text(), text);
+
+        let field = Field::new(
+            &draft,
+            Id::new("bidi-field"),
+            String::new(),
+            |_| Message::Nothing,
+            colors,
+        );
+        let mut ui = UserInterface::build(
+            container(field).width(400).height(50),
+            Size::new(400.0, 100.0),
+            ui.into_cache(),
+            &mut renderer,
+        );
+
+        let field_ref = Field::new(
+            &draft,
+            Id::new("bidi-field"),
+            String::new(),
+            |_| Message::Nothing,
+            colors,
+        );
+        let caret = {
+            let inner = draft.0.borrow();
+            let run = inner.editor.buffer().layout_runs().next().expect("run");
+            assert!(run.rtl, "leading spaces/hyphen before Arabic must be RTL");
+            let min_x = run.glyphs.iter().map(|g| g.x).fold(f32::INFINITY, f32::min);
+            let caret = field_ref.caret(&inner).expect("caret");
+            assert!(
+                (caret.x - min_x).abs() < 0.5,
+                "caret {} must stay attached to left edge {min_x}",
+                caret.x
+            );
+            caret
+        };
+        assert!(caret.x > 100.0, "caret must not jump to far left: {caret:?}");
+
+        // Ctrl+Backspace on RTL deletes the last typed Arabic word ("عليكم"), not the first.
+        let ctrl_key = |named: keyboard::key::Named| {
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key: keyboard::Key::Named(named),
+                modified_key: keyboard::Key::Named(named),
+                physical_key: keyboard::key::Physical::Unidentified(
+                    keyboard::key::NativeCode::Unidentified,
+                ),
+                location: keyboard::Location::Standard,
+                modifiers: keyboard::Modifiers::COMMAND,
+                repeat: false,
+                text: None,
+            })
+        };
+        let _ = ui.update(
+            &[ctrl_key(keyboard::key::Named::Backspace)],
+            mouse::Cursor::Available(START),
+            &mut renderer,
+            &mut Clipboards::default(),
+            &mut Vec::new(),
+        );
+        assert_eq!(draft.text(), "   - السلام ");
+
+        // Ctrl+Delete from Home on RTL deletes forward ("   - السلام"), leaving " " or next word.
+        let rtl_two_words = Draft::default();
+        rtl_two_words.reset("مرحبا بكم");
+        let rt_field = Field::new(
+            &rtl_two_words,
+            Id::new("rt-bidi"),
+            String::new(),
+            |_| Message::Nothing,
+            colors,
+        );
+        let mut rt_ui = UserInterface::build(
+            container(rt_field).width(400).height(50),
+            Size::new(400.0, 100.0),
+            Cache::default(),
+            &mut renderer,
+        );
+        let _ = rt_ui.update(
+            &[
+                Event::Mouse(mouse::Event::CursorMoved { position: START }),
+                press(left),
+                release(left),
+                key(keyboard::Key::Named(keyboard::key::Named::Home), None),
+                ctrl_key(keyboard::key::Named::Delete),
+            ],
+            mouse::Cursor::Available(START),
+            &mut renderer,
+            &mut Clipboards::default(),
+            &mut Vec::new(),
+        );
+        assert_eq!(rtl_two_words.text(), " بكم");
+
+        // Single-line RTL field keeps short Arabic visible inside bounds without 100k overflow.
+        let single_draft = Draft::default();
+        single_draft.reset("مرحبا");
+        let s_field = Field::new(
+            &single_draft,
+            Id::new("single-bidi"),
+            String::new(),
+            |_| Message::Nothing,
+            colors,
+        )
+        .single();
+        let _ = UserInterface::build(
+            container(s_field).width(300).height(50),
+            Size::new(300.0, 100.0),
+            Cache::default(),
+            &mut renderer,
+        );
+        let s_inner = single_draft.0.borrow();
+        let s_field_ref = Field::new(
+            &single_draft,
+            Id::new("single-bidi"),
+            String::new(),
+            |_| Message::Nothing,
+            colors,
+        )
+        .single();
+        let s_caret = s_field_ref.caret(&s_inner).expect("single caret");
+        assert!(
+            s_caret.x >= 0.0 && s_caret.x <= 300.0,
+            "single-line Arabic caret {} out of [0, 300]",
+            s_caret.x
+        );
+        assert_eq!(s_inner.scroll_x, 0.0);
     }
 }

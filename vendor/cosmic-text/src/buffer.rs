@@ -902,25 +902,19 @@ impl Buffer {
                 let new_cursor = Cursor::new(run.line_i, 0);
                 new_cursor_opt = Some(new_cursor);
             } else if y >= line_top && y < line_top + line_height {
-                let mut new_cursor_glyph = run.glyphs.len();
+                // Yapfast port (BiDi): handle clicks outside/between glyphs on
+                // pure RTL and mixed BiDi visual lines accurately using logical
+                // min_start/max_end instead of visual first/last array indices.
+                let mut new_cursor_glyph = None;
                 let mut new_cursor_char = 0;
                 let mut new_cursor_affinity = Affinity::After;
 
-                let mut first_glyph = true;
-
                 'hit: for (glyph_i, glyph) in run.glyphs.iter().enumerate() {
-                    if first_glyph {
-                        first_glyph = false;
-                        if (run.rtl && x > glyph.x) || (!run.rtl && x < 0.0) {
-                            new_cursor_glyph = 0;
-                            new_cursor_char = 0;
-                        }
-                    }
                     if x >= glyph.x && x <= glyph.x + glyph.w {
-                        new_cursor_glyph = glyph_i;
+                        new_cursor_glyph = Some(glyph_i);
 
                         let cluster = &run.text[glyph.start..glyph.end];
-                        let total = cluster.grapheme_indices(true).count();
+                        let total = cluster.grapheme_indices(true).count().max(1);
                         let mut egc_x = glyph.x;
                         let egc_w = glyph.w / (total as f32);
                         for (egc_i, egc) in cluster.grapheme_indices(true) {
@@ -950,17 +944,40 @@ impl Buffer {
 
                 let mut new_cursor = Cursor::new(run.line_i, 0);
 
-                match run.glyphs.get(new_cursor_glyph) {
-                    Some(glyph) => {
-                        // Position at glyph
-                        new_cursor.index = glyph.start + new_cursor_char;
-                        new_cursor.affinity = new_cursor_affinity;
-                    }
-                    None => {
-                        if let Some(glyph) = run.glyphs.last() {
-                            // Position at end of line
+                if let Some(glyph) = new_cursor_glyph.and_then(|i| run.glyphs.get(i)) {
+                    // Position at glyph
+                    new_cursor.index = glyph.start + new_cursor_char;
+                    new_cursor.affinity = new_cursor_affinity;
+                } else if !run.glyphs.is_empty() {
+                    let min_x = run.glyphs.iter().map(|g| g.x).fold(f32::INFINITY, f32::min);
+                    let max_x = run
+                        .glyphs
+                        .iter()
+                        .map(|g| g.x + g.w)
+                        .fold(f32::NEG_INFINITY, f32::max);
+                    if x <= min_x || x >= max_x {
+                        let to_start = if run.rtl { x >= max_x } else { x <= min_x };
+                        if to_start {
+                            new_cursor.index =
+                                run.glyphs.iter().map(|g| g.start).min().unwrap_or(0);
+                            new_cursor.affinity = Affinity::After;
+                        } else {
+                            new_cursor.index =
+                                run.glyphs.iter().map(|g| g.end).max().unwrap_or(0);
+                            new_cursor.affinity = Affinity::Before;
+                        }
+                    } else if let Some(glyph) = run.glyphs.iter().min_by(|a, b| {
+                        let da = ((a.x + a.w * 0.5) - x).abs();
+                        let db = ((b.x + b.w * 0.5) - x).abs();
+                        da.total_cmp(&db)
+                    }) {
+                        let right_half = x >= glyph.x + glyph.w * 0.5;
+                        if right_half != glyph.level.is_rtl() {
                             new_cursor.index = glyph.end;
                             new_cursor.affinity = Affinity::Before;
+                        } else {
+                            new_cursor.index = glyph.start;
+                            new_cursor.affinity = Affinity::After;
                         }
                     }
                 }
@@ -969,11 +986,12 @@ impl Buffer {
 
                 break;
             } else if runs.peek().is_none() && y > run.line_y {
-                let mut new_cursor = Cursor::new(run.line_i, 0);
-                if let Some(glyph) = run.glyphs.last() {
-                    new_cursor = run.cursor_from_glyph_right(glyph);
-                }
-                new_cursor_opt = Some(new_cursor);
+                let max_end = run.glyphs.iter().map(|g| g.end).max().unwrap_or(0);
+                new_cursor_opt = Some(Cursor::new_with_affinity(
+                    run.line_i,
+                    max_end,
+                    Affinity::Before,
+                ));
             }
         }
 
@@ -1157,16 +1175,16 @@ impl Buffer {
                 )?;
             }
             Motion::Home => {
-                let mut layout_cursor = self.layout_cursor(font_system, cursor)?;
-                layout_cursor.glyph = 0;
-                #[allow(unused_assignments)]
+                // Yapfast port (BiDi): land on minimum logical byte index on the
+                // current visual line rather than visual glyph 0.
+                let layout_cursor = self.layout_cursor(font_system, cursor)?;
+                let layout = self.line_layout(font_system, layout_cursor.line)?;
+                if let Some(layout_line) =
+                    layout.get(layout_cursor.layout).or_else(|| layout.last())
                 {
-                    (cursor, cursor_x_opt) = self.cursor_motion(
-                        font_system,
-                        cursor,
-                        cursor_x_opt,
-                        Motion::LayoutCursor(layout_cursor),
-                    )?;
+                    cursor.line = layout_cursor.line;
+                    cursor.index = layout_line.glyphs.iter().map(|g| g.start).min().unwrap_or(0);
+                    cursor.affinity = Affinity::After;
                 }
                 cursor_x_opt = None;
             }
@@ -1180,16 +1198,16 @@ impl Buffer {
                 cursor_x_opt = None;
             }
             Motion::End => {
-                let mut layout_cursor = self.layout_cursor(font_system, cursor)?;
-                layout_cursor.glyph = usize::MAX;
-                #[allow(unused_assignments)]
+                // Yapfast port (BiDi): land on maximum logical byte index on the
+                // current visual line rather than visual last glyph.
+                let layout_cursor = self.layout_cursor(font_system, cursor)?;
+                let layout = self.line_layout(font_system, layout_cursor.line)?;
+                if let Some(layout_line) =
+                    layout.get(layout_cursor.layout).or_else(|| layout.last())
                 {
-                    (cursor, cursor_x_opt) = self.cursor_motion(
-                        font_system,
-                        cursor,
-                        cursor_x_opt,
-                        Motion::LayoutCursor(layout_cursor),
-                    )?;
+                    cursor.line = layout_cursor.line;
+                    cursor.index = layout_line.glyphs.iter().map(|g| g.end).max().unwrap_or(0);
+                    cursor.affinity = Affinity::Before;
                 }
                 cursor_x_opt = None;
             }
