@@ -743,13 +743,19 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
                     let mark = self.mark(state, at, bounds);
                     let click = mouse::Click::new(at, mouse::Button::Left, state.last_click);
                     state.last_click = Some(click);
+                    // The line's text, past the lead on the first line, as
+                    // its mark counts.
                     let line = state
                         .paragraph
                         .buffer()
                         .lines
                         .get(mark.line)
                         .map_or("", |line| line.text());
-
+                    let line = if mark.line == 0 {
+                        line.get(state.lead_bytes..).unwrap_or("")
+                    } else {
+                        line
+                    };
                     let range = match click.kind() {
                         mouse::click::Kind::Single => mark.index..mark.index,
                         mouse::click::Kind::Double => {
