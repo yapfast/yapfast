@@ -637,6 +637,17 @@ fn a_servers_top_shows_its_boost_goal_and_events_as_discords_does() {
         Default::default(),
     ));
     assert!(!app.sidebar.boosts_open, "Escape closes it");
+    // Settings' Show boost goal turned off takes the goal away, and the
+    // list moves up into its place.
+    let with_goal = app.sidebar.top_height();
+    let _ = app.update(crate::app::settings(crate::settings::Event::Open(
+        crate::settings::Section::Appearance,
+    )));
+    let _ = app.update(crate::app::settings(crate::settings::Event::Pref(
+        crate::settings::Pref::BoostGoal(false),
+    )));
+    assert_eq!(app.sidebar.header.boosts, None);
+    assert_eq!(app.sidebar.top_height(), with_goal - 55.0);
 }
 
 #[test]

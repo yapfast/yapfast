@@ -277,8 +277,20 @@ pub struct Prefs {
     pub text_size: Option<i32>,
     pub chat_text_size: Option<u8>,
     pub scroll_speed: Option<u16>,
+    /// Accessibility's Chat Message Display and Space Between Message
+    /// Groups, and Messages' Show user avatars, as Discord's client keeps
+    /// them (`messageDisplayCompact`, `messageGroupSpacing`,
+    /// `displayCompactAvatars`): Default (cozy) until Compact is chosen,
+    /// the spacing unset (the display's own) until one is, and no avatars
+    /// in Compact until they're asked for.
+    pub message_display_compact: bool,
+    pub message_group_spacing: Option<u8>,
+    pub display_compact_avatars: bool,
     pub link_previews: Option<bool>,
     pub boost_gems: Option<bool>,
+    /// The open server's boost goal over its channels; shown unless
+    /// turned off.
+    pub boost_goal: Option<bool>,
     pub reply_ping: Option<bool>,
     pub strip_tracking: Option<bool>,
     pub share_typing: Option<bool>,
@@ -463,6 +475,10 @@ impl Layout {
 
 pub const SCROLL_SPEEDS: [u16; 7] = [25, 50, 100, 150, 200, 250, 300];
 
+/// Space Between Message Groups' marks, in pixels, as Discord's client
+/// offers them.
+pub const GROUP_SPACINGS: [u8; 5] = [0, 4, 8, 16, 24];
+
 #[test]
 fn font_smoothing_reads_existing_layouts() {
     for (json, expected) in [
@@ -491,6 +507,13 @@ impl Prefs {
         self.scroll_speed
             .filter(|speed| SCROLL_SPEEDS.contains(speed))
             .unwrap_or(100)
+    }
+
+    /// The space between message groups chosen, one of Discord's marks;
+    /// unset, the display's own: the theme's in Default, none in Compact.
+    pub fn group_spacing(&self) -> Option<u8> {
+        self.message_group_spacing
+            .filter(|spacing| GROUP_SPACINGS.contains(spacing))
     }
 
     /// Messages' text size in pixels: the one chosen, at the nearest size

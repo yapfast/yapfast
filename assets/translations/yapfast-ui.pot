@@ -604,6 +604,10 @@ msgstr ""
 msgid "Adjust the size of the chat font."
 msgstr ""
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Adjust the spacing between message groups."
+msgstr ""
+
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
 msgid "Administrator"
 msgstr ""
@@ -1709,6 +1713,10 @@ msgid "Change Server Icon"
 msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Change the appearance of chat messages."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Change your Discord username."
 msgstr ""
 
@@ -1762,6 +1770,10 @@ msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Channels you read in Yapfast show as read in the Discord apps too."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Chat message display"
 msgstr ""
 
 #: crates/yapfast-iced/src/signin.rs
@@ -1990,6 +2002,14 @@ msgstr ""
 
 #: crates/yapfast-iced/src/settings/theme_page.rs
 msgid "Colours, fonts, shapes and spacing only: no theme animation, effect or motion."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/accessibility.rs
+msgid "Compact"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Compact puts each message on one line: the time, the name, then the text. A theme that lays messages out its own way keeps its layout."
 msgstr ""
 
 #: crates/yapfast-iced/src/onboarding.rs
@@ -2464,7 +2484,7 @@ msgstr ""
 msgid "DeepFilterNet also takes out typing and other sudden noise. RNNoise uses less processing. Off sends your microphone as it is, for a quiet room. A call going on switches straight away."
 msgstr ""
 
-#: crates/yapfast-iced/src/profile/editor/colour.rs crates/yapfast-iced/src/profile/name_style.rs crates/yapfast-iced/src/settings/pages/sounds.rs
+#: crates/yapfast-iced/src/profile/editor/colour.rs crates/yapfast-iced/src/profile/name_style.rs crates/yapfast-iced/src/settings/pages/accessibility.rs crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Default"
 msgstr ""
 
@@ -4084,6 +4104,10 @@ msgstr ""
 msgid "Keep Editing"
 msgstr ""
 
+#: crates/yapfast-iced/src/signin.rs
+msgid "Keep it in a file"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Keeps your voice steady as you lean towards the microphone or away from it."
 msgstr ""
@@ -4248,8 +4272,12 @@ msgstr ""
 msgid "Link a Discord account first."
 msgstr ""
 
+#: crates/yapfast-iced/src/composer.rs
+msgid "Link again"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/pages/discord.rs
-msgid "Link your Discord account to see its servers and DMs in Yapfast, and join its calls. The login stays on this computer, in the system's credential store."
+msgid "Link your Discord account to see its servers and DMs in Yapfast, and join its calls. The login stays on this computer."
 msgstr ""
 
 #: crates/yapfast-iced/src/signin.rs
@@ -5126,6 +5154,10 @@ msgstr ""
 
 #: crates/yapfast-iced-kit/src/form.rs
 msgid "No keybind set"
+msgstr ""
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "No keyring is running"
 msgstr ""
 
 #: crates/yapfast-iced/src/server_settings/profile.rs crates/yapfast-iced/src/sidebar/boosts.rs
@@ -6210,6 +6242,10 @@ msgstr ""
 msgid "Record keybind"
 msgstr ""
 
+#: crates/yapfast-iced/src/composer.rs
+msgid "Record voice message"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Records both channels of your microphone or audio interface and sends them apart."
 msgstr ""
@@ -6934,6 +6970,10 @@ msgstr ""
 msgid "Set how loud each one is, as a share of the event volume. 0% turns a sound off."
 msgstr ""
 
+#: crates/yapfast-iced/src/signin.rs
+msgid "Set up a keyring"
+msgstr ""
+
 #: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
 msgid "Set Voice Channel Status"
 msgstr ""
@@ -7000,6 +7040,10 @@ msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Show boost gems"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Show boost goal"
 msgstr ""
 
 #: crates/yapfast-iced/src/server_settings/profile.rs
@@ -7110,6 +7154,10 @@ msgstr ""
 msgid "Show the code"
 msgstr ""
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Show user avatars"
+msgstr ""
+
 #: crates/yapfast-iced/src/header.rs
 msgid "Show voice channel"
 msgstr ""
@@ -7192,6 +7240,10 @@ msgstr ""
 
 #: crates/yapfast-iced/src/channel_settings.rs
 msgid "SLOWMODE"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Small avatars before names in the Compact message display."
 msgstr ""
 
 #: crates/yapfast-core/src/emoji.rs
@@ -7304,6 +7356,10 @@ msgstr ""
 
 #: crates/yapfast-iced/src/call/popups/share.rs
 msgid "Source"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/accessibility.rs
+msgid "Space between message groups"
 msgstr ""
 
 #: crates/yapfast-iced/src/friends/requests.rs
@@ -7734,7 +7790,11 @@ msgstr ""
 msgid "The colours that run across a name with a gradient or holographic role colour."
 msgstr ""
 
-#: crates/yapfast-core/src/chat.rs
+#: crates/yapfast-core/src/discord_link.rs
+msgid "The Discord token is stored in a file on this computer that only your user can read."
+msgstr ""
+
+#: crates/yapfast-core/src/discord_link.rs
 msgid "The Discord token is stored in the OS credential store."
 msgstr ""
 
@@ -7860,6 +7920,10 @@ msgstr ""
 
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "The server list and channels, and the conversation, are each their own sheet of glass. Off, the whole window is one."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "The server's boost progress bar over its channels."
 msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
@@ -8196,6 +8260,10 @@ msgstr ""
 
 #: crates/yapfast-core/src/application/server_settings/safety.rs
 msgid "To change this setting, first enable 2FA on your account."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/messages.rs
+msgid "To hide avatars, go to Accessibility and select Compact under Chat Message Display."
 msgstr ""
 
 #: crates/yapfast-iced/src/status.rs
@@ -8882,6 +8950,10 @@ msgstr ""
 msgid "Visit site"
 msgstr ""
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Visual density"
+msgstr ""
+
 #: crates/yapfast-iced/src/server_dialogs.rs
 msgid "Voice"
 msgstr ""
@@ -9176,6 +9248,10 @@ msgstr ""
 
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "Yapfast isn't detecting any input from your mic."
+msgstr ""
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "Yapfast keeps your login in the system keyring, and none is running. It can keep it in a file that only your user can read instead."
 msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
@@ -9490,6 +9566,10 @@ msgstr ""
 
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Your system doesn't support blur behind windows, so this is tint only."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/accessibility.rs
+msgid "Your theme lays messages out its own way, so they keep its layout."
 msgstr ""
 
 #: crates/yapfast-iced/src/settings/theme_page.rs

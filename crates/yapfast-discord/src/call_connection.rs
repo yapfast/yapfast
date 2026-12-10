@@ -84,12 +84,12 @@ const STILL_DROPPING: u32 = 500;
 /// The most SSRCs whose audio is dropped that a call keeps count of.
 const MAX_DROPPED: usize = 64;
 /// Recovery attempts before a call ends.
-const RETRIES: u32 = 3;
+pub(crate) const RETRIES: u32 = 3;
 /// How long a connection holds before its drop no longer counts with
 /// those before.
-const STEADY: Duration = Duration::from_secs(60);
+pub(crate) const STEADY: Duration = Duration::from_secs(60);
 /// How much longer each recovery attempt after the first waits.
-const RECOVERY_WAIT: Duration = Duration::from_secs(1);
+pub(crate) const RECOVERY_WAIT: Duration = Duration::from_secs(1);
 /// How often the call's audio is summed up in the log, at debug level.
 const DIAGNOSE_EVERY: Duration = Duration::from_secs(5);
 /// Ticks' lateness is counted in steps of this many microseconds, up to
@@ -331,14 +331,14 @@ fn take_frame(buffer: &mut VecDeque<f32>, pcm: &mut [f32]) -> bool {
 }
 
 /// The voice gateway's close code, when it closed with one.
-fn closed(error: &anyhow::Error) -> Option<u16> {
+pub(crate) fn closed(error: &anyhow::Error) -> Option<u16> {
     error
         .downcast_ref::<Closed>()
         .and_then(|closed| closed.code)
 }
 
 /// A kick, a terminal close or a rate limit ends recovery on this assignment.
-fn stops_recovery(error: &anyhow::Error) -> bool {
+pub(crate) fn stops_recovery(error: &anyhow::Error) -> bool {
     matches!(closed(error), Some(4004 | 4014 | 4021 | 4022))
         || matches!(websocket_error(error), Some(WebSocketError::Http(response)) if response.status().as_u16() == 429)
 }
@@ -350,7 +350,7 @@ fn websocket_error(error: &anyhow::Error) -> Option<&WebSocketError> {
 }
 
 /// A new handshake is worth another try after a transport failure or a crash.
-fn retryable_open(error: &anyhow::Error) -> bool {
+pub(crate) fn retryable_open(error: &anyhow::Error) -> bool {
     fn network(error: &io::Error) -> bool {
         use io::ErrorKind::*;
         matches!(

@@ -33,11 +33,6 @@ pub const VIEW_AVATAR_SIDE: u32 = 512;
 /// A larger avatar used only by the image viewer, like the marked profile effects.
 pub const VIEW_AVATAR: &str = "#avatar-view";
 
-/// What Settings says about where a Discord login is kept. The interface
-/// translates it where it shows it (`tr` there), since it is sent once.
-pub const DISCORD_STORAGE: &str =
-    crate::i18n::later("The Discord token is stored in the OS credential store.");
-
 /// What someone is doing on Discord: a game, music, a stream or a Hang
 /// status, shared as the gateway parsed it.
 #[cfg(feature = "discord")]
@@ -6369,7 +6364,7 @@ pub async fn run(
     let _ = events.send(Event::Connected {
         user: "Discord".into(),
         trusted: true,
-        storage: DISCORD_STORAGE,
+        storage: crate::discord_link::login_storage(),
     });
 
     // The actor waits on network events rather than polling the account or the UI.

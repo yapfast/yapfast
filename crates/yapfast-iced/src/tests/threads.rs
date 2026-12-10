@@ -77,6 +77,27 @@ fn a_thread_beside_shows_its_messages_and_writes_in_its_own_room() {
 }
 
 #[test]
+fn escape_with_everything_read_closes_the_thread_beside() {
+    let (mut app, _folder) = thread_beside();
+    assert!(app.aside.is_some());
+    let _ = app.update(crate::app::Message::Key(
+        keyboard::Key::Named(key::Named::Escape),
+        keyboard::Modifiers::empty(),
+    ));
+    assert!(app.client.state().aside.is_none(), "as Discord's sidebar");
+}
+
+#[test]
+fn page_keys_scroll_the_thread_beside_not_the_channel() {
+    let (mut app, _folder) = thread_beside();
+    let _ = app.update(crate::app::Message::Key(
+        keyboard::Key::Named(key::Named::PageUp),
+        keyboard::Modifiers::empty(),
+    ));
+    assert_eq!(app.timeline.from_end, 0.0, "the channel stays");
+}
+
+#[test]
 fn closing_the_thread_beside_lets_go_of_its_rows() {
     let (mut app, _folder) = thread_beside();
     assert!(app.aside.is_some());

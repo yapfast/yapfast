@@ -1560,6 +1560,59 @@ fn repeated_left_clicks_select_a_word_or_line_in_the_timeline() {
     }
 }
 
+/// In the Compact display a message's first line runs on after the name:
+/// a double click on its first word, just past the name, selects that
+/// word, the blanks before it being no part of the text.
+#[test]
+fn a_double_click_in_a_compact_line_selects_the_word_under_it() {
+    use iced::mouse::{Button, Event as Mouse};
+
+    let (mut app, _folder) = preview();
+    let _ = app.update(crate::app::settings(crate::settings::Event::Open(
+        crate::settings::Section::Accessibility,
+    )));
+    let _ = app.update(crate::settings::pref_message(
+        crate::settings::Pref::CompactDisplay(true),
+    ));
+    let _ = app.update(crate::app::settings(crate::settings::Event::Close));
+    let body = text_bounds(&app, RILEYS);
+    // The name on the text's line, which the text starts after.
+    let mut name = None;
+    {
+        let mut ui = Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+        let _ = ui.find(|candidate: iced_test::selector::Candidate<'_>| {
+            if let iced_test::selector::Candidate::Text {
+                content,
+                visible_bounds: Some(bounds),
+                ..
+            } = candidate
+                && content == "Riley"
+                && (bounds.center_y() - body.y - 11.0).abs() < 8.0
+            {
+                name = Some(bounds);
+            }
+            None::<()>
+        });
+    }
+    let name = name.expect("Riley's name on the line");
+    interact(&mut app, |ui| {
+        ui.point_at(Point::new(name.x + name.width + 4.0 + 8.0, body.y + 11.0));
+        ui.simulate((0..2).flat_map(|_| {
+            [
+                iced::Event::Mouse(Mouse::ButtonPressed(Button::Left)),
+                iced::Event::Mouse(Mouse::ButtonReleased(Button::Left)),
+            ]
+        }));
+    });
+    interact(&mut app, |ui| {
+        ui.simulate([iced::Event::Mouse(Mouse::ButtonReleased(Button::Left))]);
+    });
+    assert_eq!(
+        crate::timeline::selection::copied_selection(&app).as_deref(),
+        Some("Yep")
+    );
+}
+
 #[test]
 fn a_cards_username_selects_and_ctrl_c_copies_it_not_the_timelines_selection() {
     let (mut app, _folder) = preview();

@@ -45,6 +45,7 @@ pub enum Card {
     Language,
     DateTime,
     Reading,
+    Density,
     Motion,
     Animations,
     Theme,
@@ -86,6 +87,7 @@ impl Card {
             Card::Language => later("App language"),
             Card::DateTime => later("Date and time"),
             Card::Reading => later("Reading"),
+            Card::Density => later("Visual density"),
             Card::Motion => later("Motion"),
             Card::Animations => later("Moving pictures"),
             Card::Theme => later("Theme"),
@@ -120,7 +122,9 @@ impl Card {
             }
             Card::Notifications => Section::Notifications,
             Card::Language | Card::DateTime => Section::LanguageTime,
-            Card::Reading | Card::Motion | Card::Animations => Section::Accessibility,
+            Card::Reading | Card::Density | Card::Motion | Card::Animations => {
+                Section::Accessibility
+            }
             Card::Theme | Card::Font | Card::Text | Card::Menus | Card::Sidebar | Card::People => {
                 Section::Appearance
             }
@@ -277,6 +281,8 @@ catalog! {
     // Messages.
     LinkPreviews in MessageDisplay: later("Show link previews"),
         later("Cards for links, videos and bots under messages. Linked pictures still show."), "", "embeds";
+    CompactAvatars in MessageDisplay: later("Show user avatars"),
+        later("Small avatars before names in the Compact message display."), "", "pictures";
     CollapseLong in MessageDisplay: later("Collapse long messages"),
         later("Long messages and code show their first lines, with Show more to see the rest."), "", "fold";
     BoostGems in MessageDisplay: later("Show boost gems"),
@@ -318,6 +324,11 @@ catalog! {
     TextSize in Reading: later("Text size in chat"), later("Adjust the size of the chat font."), "", "font zoom";
     ScrollSpeed in Reading: later("Scroll speed"),
         later("How far the mouse wheel or touchpad moves lists and message fields."), "", "wheel";
+    ChatDisplay in Density: later("Chat message display"), later("Change the appearance of chat messages."),
+        later("Compact puts each message on one line: the time, the name, then the text. A theme that lays messages out its own way keeps its layout."),
+        "compact cozy irc";
+    GroupSpacing in Density: later("Space between message groups"),
+        later("Adjust the spacing between message groups."), "", "gap padding";
     ReducedMotion in Motion: later("Enable Reduced Motion"),
         later("Reduces animations, hover effects and other moving effects."),
         later("Themes' animations stay still, and animated images stop playing."), "";
@@ -347,6 +358,8 @@ catalog! {
     DockPeople in Sidebar: later("Show who's in the call under Voice Connected"),
         later("Lists the first eight people in your call at the sidebar's foot."),
         later("So you can see them from anywhere in the app."), "voice users";
+    BoostGoal in Sidebar: later("Show boost goal"),
+        later("The server's boost progress bar over its channels."), "", "boosts progress";
     ActivityCards in Sidebar: later("Show activity cards"),
         later("What people in the server are playing, above its member list."),
         later("Off, only the Activity heading stays, and its eye shows them again."), "";
@@ -778,6 +791,7 @@ pub fn restore(key: Key, layout: &Layout, state: &AppState) -> Vec<Event> {
         }
         Key::AdjustEachSound => back_off(voice.adjust_each_sound, Pref::AdjustEach),
         Key::LinkPreviews => back_on(prefs.link_previews, Pref::LinkPreviews),
+        Key::CompactAvatars => back_off(prefs.display_compact_avatars, Pref::CompactAvatars),
         Key::CollapseLong => back_off(layout.collapse_long, Pref::CollapseLong),
         Key::BoostGems => back_on(prefs.boost_gems, Pref::BoostGems),
         Key::ShareTyping => back_on(prefs.share_typing, Pref::ShareTyping),
@@ -801,6 +815,10 @@ pub fn restore(key: Key, layout: &Layout, state: &AppState) -> Vec<Event> {
             .map(|index| Event::Pref(Pref::ScrollSpeed(index)))
             .into_iter()
             .collect(),
+        // Default sets the spacing back to the display's own, as Discord's
+        // client does.
+        Key::ChatDisplay => back_off(prefs.message_display_compact, Pref::CompactDisplay),
+        Key::GroupSpacing if prefs.group_spacing().is_some() => pref(Pref::GroupSpacing(None)),
         Key::ReducedMotion => back_off(layout.reduce_motion, Pref::ReducedMotion),
         Key::SyncReducedMotion => back_off(layout.sync_reduced_motion, Pref::SyncReducedMotion),
         Key::Animations if prefs.animate != Animate::default() => pref(Pref::Animate(0)),
@@ -813,6 +831,7 @@ pub fn restore(key: Key, layout: &Layout, state: &AppState) -> Vec<Event> {
         Key::Submenus if crate::menus::folds(layout) => pref(Pref::SubmenusBeside(true)),
         Key::SubmenusSlide => back_on(layout.submenus_slide, Pref::SubmenusSlide),
         Key::DockPeople if layout.dock_people => call(Voice::DockPeople(false)),
+        Key::BoostGoal => back_on(prefs.boost_goal, Pref::BoostGoal),
         Key::ActivityCards if state.activity_cards_hidden => {
             look(Look::Profile(Cosmetic::MemberActivity, true))
         }

@@ -211,7 +211,7 @@ impl Layer {
     /// Whether it takes every key no field took while it's open; the
     /// others take only Escape, the rest of the keys going on to the
     /// timeline and the composer.
-    fn takes_keys(self) -> bool {
+    pub(crate) fn takes_keys(self) -> bool {
         !matches!(
             self,
             Layer::Inbox
@@ -466,8 +466,10 @@ impl App {
         self.layers().any(Layer::field_keeps_escape)
     }
 
-    /// Keys no field took: the first open layer that takes every key has
-    /// them; else a voice message's volume open has its own, then the
+    /// Keys no field took: Page Up and Down for the list opened last
+    /// (`paging`), Shift+Page Down as Escape; the first open layer that
+    /// takes every key has them; else a voice message's volume open has
+    /// its own, then the
     /// keyboard's steps through messages, Ctrl+C for the
     /// timeline's selection, Escape for the first thing it closes, and
     /// typing and Ctrl+V for the composer.
@@ -477,6 +479,18 @@ impl App {
         modifiers: keyboard::Modifiers,
         typed: Option<yapfast_iced_kit::field::Typed>,
     ) -> Task<Message> {
+        // Discord's Escape bind is Shift+Page Down's too.
+        let (key, modifiers) = match &key {
+            keyboard::Key::Named(key::Named::PageDown)
+                if modifiers == keyboard::Modifiers::SHIFT =>
+            {
+                (
+                    keyboard::Key::Named(key::Named::Escape),
+                    keyboard::Modifiers::empty(),
+                )
+            }
+            _ => (key, modifiers),
+        };
         let named = match &key {
             keyboard::Key::Named(named) => Some(*named),
             _ => None,
@@ -496,6 +510,9 @@ impl App {
         // The inbox's Unreads tab's list keys, while it shows; its other
         // keys go on to the composer as before.
         if let Some(task) = crate::window_bar::inbox_key(self, &key, modifiers) {
+            return task;
+        }
+        if let Some(task) = crate::paging::key(self, &key, modifiers) {
             return task;
         }
         let taker = self.layers().find(|layer| layer.takes_keys());
@@ -594,7 +611,7 @@ impl App {
         let first = self.layers().find(|layer| layer.closes_on_escape());
         match first {
             Some(layer) => self.shut(layer),
-            None => Task::none(),
+            None => crate::paging::settle(self),
         }
     }
 

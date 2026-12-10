@@ -104,7 +104,7 @@ const EDITOR_COLUMN: f32 = 960.0;
 /// The search's field, the page's scrollable, and the row a search led
 /// to.
 pub const SEARCH: &str = "settings-search";
-const PAGE: &str = "settings-page";
+pub const PAGE: &str = "settings-page";
 const FOUND: &str = "settings-found";
 /// A page's room over its first card, and over a found row scrolled to.
 const PAGE_TOP: f32 = 24.0;
@@ -257,6 +257,7 @@ pub enum Drop {
     Language,
     DateFormat,
     Submenus,
+    ChatDisplay,
     Performance,
     SoundSet,
     /// The server whose profile Profiles edits.

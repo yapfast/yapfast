@@ -344,6 +344,11 @@ impl App {
                 self.dirty = true;
             }
             Pref::Roster => self.show_roster(false),
+            Pref::Sidebar => {
+                // The header is made again only as the lists' key changes.
+                self.lists_shown = None;
+                self.dirty = true;
+            }
             Pref::Keybinds => task = crate::keybinds::watch_keybinds(self),
             Pref::Idle => crate::away::idle_setting_changed(self),
             Pref::Theme => {

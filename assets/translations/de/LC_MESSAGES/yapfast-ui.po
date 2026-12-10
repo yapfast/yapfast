@@ -603,6 +603,10 @@ msgstr "Jeden Ton anpassen"
 msgid "Adjust the size of the chat font."
 msgstr "Passe die Schriftgröße im Chat an."
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Adjust the spacing between message groups."
+msgstr "Passe den Abstand zwischen Nachrichtengruppen an."
+
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
 msgid "Administrator"
 msgstr "Administrator"
@@ -1708,6 +1712,10 @@ msgid "Change Server Icon"
 msgstr "Servericon ändern"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Change the appearance of chat messages."
+msgstr "Ändere das Aussehen der Chat-Nachrichten."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Change your Discord username."
 msgstr "Ändere deinen Discord-Benutzernamen."
 
@@ -1762,6 +1770,10 @@ msgstr "KANÄLE"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Channels you read in Yapfast show as read in the Discord apps too."
 msgstr "Kanäle, die du in Yapfast liest, gelten auch in den Discord-Apps als gelesen."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Chat message display"
+msgstr "Darstellung der Chat-Nachrichten"
 
 #: crates/yapfast-iced/src/signin.rs
 msgid "Check again"
@@ -1990,6 +2002,14 @@ msgstr "Farben und Effekte werden auf Servern nicht angezeigt und können in Dis
 #: crates/yapfast-iced/src/settings/theme_page.rs
 msgid "Colours, fonts, shapes and spacing only: no theme animation, effect or motion."
 msgstr "Nur Farben, Schriften, Formen und Abstände. Animationen und Effekte des Designs sind deaktiviert."
+
+#: crates/yapfast-iced/src/settings/pages/accessibility.rs
+msgid "Compact"
+msgstr "Kompakt"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Compact puts each message on one line: the time, the name, then the text. A theme that lays messages out its own way keeps its layout."
+msgstr "Kompakt zeigt jede Nachricht in einer Zeile: Uhrzeit, Name, dann Text. Ein Design mit eigener Nachrichtenanordnung behält sie bei."
 
 #: crates/yapfast-iced/src/onboarding.rs
 msgid "Complete"
@@ -2463,7 +2483,7 @@ msgstr "DeepFilterNet"
 msgid "DeepFilterNet also takes out typing and other sudden noise. RNNoise uses less processing. Off sends your microphone as it is, for a quiet room. A call going on switches straight away."
 msgstr "DeepFilterNet filtert auch Tippgeräusche und andere plötzliche Geräusche heraus. RNNoise braucht weniger Rechenleistung. Aus sendet dein Mikrofon unverändert, für einen ruhigen Raum. Ein laufender Anruf wechselt sofort."
 
-#: crates/yapfast-iced/src/profile/editor/colour.rs crates/yapfast-iced/src/profile/name_style.rs crates/yapfast-iced/src/settings/pages/sounds.rs
+#: crates/yapfast-iced/src/profile/editor/colour.rs crates/yapfast-iced/src/profile/name_style.rs crates/yapfast-iced/src/settings/pages/accessibility.rs crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Default"
 msgstr "Standard"
 
@@ -4083,6 +4103,10 @@ msgstr "Aktuelle Berechtigungen beibehalten"
 msgid "Keep Editing"
 msgstr "Weiter bearbeiten"
 
+#: crates/yapfast-iced/src/signin.rs
+msgid "Keep it in a file"
+msgstr "In einer Datei speichern"
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Keeps your voice steady as you lean towards the microphone or away from it."
 msgstr "Hält deine Stimme gleichmäßig, wenn du dich zum Mikrofon hin oder weg bewegst."
@@ -4247,9 +4271,13 @@ msgstr "Verknüpfen"
 msgid "Link a Discord account first."
 msgstr "Verknüpfe zuerst ein Discord-Konto."
 
+#: crates/yapfast-iced/src/composer.rs
+msgid "Link again"
+msgstr "Neu verknüpfen"
+
 #: crates/yapfast-iced/src/settings/pages/discord.rs
-msgid "Link your Discord account to see its servers and DMs in Yapfast, and join its calls. The login stays on this computer, in the system's credential store."
-msgstr "Verknüpfe dein Discord-Konto, um seine Server und DMs in Yapfast zu sehen und seinen Anrufen beizutreten. Die Anmeldung bleibt auf diesem Computer, im Anmeldeinformationsspeicher des Systems."
+msgid "Link your Discord account to see its servers and DMs in Yapfast, and join its calls. The login stays on this computer."
+msgstr "Verknüpfe dein Discord-Konto, um seine Server und Direktnachrichten in Yapfast zu sehen und an Anrufen teilzunehmen. Die Anmeldung bleibt auf diesem Computer."
 
 #: crates/yapfast-iced/src/signin.rs
 msgid "Link your Discord account with your phone."
@@ -5126,6 +5154,10 @@ msgstr "Keine Tastenkombination festgelegt"
 #: crates/yapfast-iced-kit/src/form.rs
 msgid "No keybind set"
 msgstr "Keine Tastenkombination festgelegt"
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "No keyring is running"
+msgstr "Kein Schlüsselbund aktiv"
 
 #: crates/yapfast-iced/src/server_settings/profile.rs crates/yapfast-iced/src/sidebar/boosts.rs
 msgid "No Level"
@@ -6209,6 +6241,10 @@ msgstr "Aufnehmen"
 msgid "Record keybind"
 msgstr "Tastenkombination aufnehmen"
 
+#: crates/yapfast-iced/src/composer.rs
+msgid "Record voice message"
+msgstr "Sprachnachricht aufnehmen"
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Records both channels of your microphone or audio interface and sends them apart."
 msgstr "Nimmt beide Kanäle deines Mikrofons oder Audio-Interfaces auf und sendet sie getrennt."
@@ -6933,6 +6969,10 @@ msgstr "Benutzerdefinierten Status festlegen"
 msgid "Set how loud each one is, as a share of the event volume. 0% turns a sound off."
 msgstr "Lege fest, wie laut jeder Ton ist, als Anteil der Ereignislautstärke. 0 % schaltet ihn aus."
 
+#: crates/yapfast-iced/src/signin.rs
+msgid "Set up a keyring"
+msgstr "Schlüsselbund einrichten"
+
 #: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
 msgid "Set Voice Channel Status"
 msgstr "Sprachkanalstatus setzen"
@@ -7000,6 +7040,10 @@ msgstr "Abzeichen anzeigen"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Show boost gems"
 msgstr "Boost-Edelsteine anzeigen"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Show boost goal"
+msgstr "Boost-Ziel anzeigen"
 
 #: crates/yapfast-iced/src/server_settings/profile.rs
 msgid "Show Boost progress bar"
@@ -7109,6 +7153,10 @@ msgstr "Stile anzeigen"
 msgid "Show the code"
 msgstr "Den Code anzeigen"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Show user avatars"
+msgstr "Profilbilder anzeigen"
+
 #: crates/yapfast-iced/src/header.rs
 msgid "Show voice channel"
 msgstr "Sprachkanal anzeigen"
@@ -7192,6 +7240,10 @@ msgstr "Langsam! Bist du sicher?"
 #: crates/yapfast-iced/src/channel_settings.rs
 msgid "SLOWMODE"
 msgstr "LANGSAMMODUS"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Small avatars before names in the Compact message display."
+msgstr "Kleine Profilbilder vor den Namen in der kompakten Darstellung."
 
 #: crates/yapfast-core/src/emoji.rs
 msgid "Smileys & emotion"
@@ -7304,6 +7356,10 @@ msgstr "Sounds"
 #: crates/yapfast-iced/src/call/popups/share.rs
 msgid "Source"
 msgstr "Quelle"
+
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/accessibility.rs
+msgid "Space between message groups"
+msgstr "Abstand zwischen Nachrichtengruppen"
 
 #: crates/yapfast-iced/src/friends/requests.rs
 msgid "SPAM — {}"
@@ -7733,7 +7789,11 @@ msgstr "Die Zwischenablage enthält keinen Text."
 msgid "The colours that run across a name with a gradient or holographic role colour."
 msgstr "Die Farben, die bei Verlaufs- oder holografischen Rollenfarben über einen Namen laufen."
 
-#: crates/yapfast-core/src/chat.rs
+#: crates/yapfast-core/src/discord_link.rs
+msgid "The Discord token is stored in a file on this computer that only your user can read."
+msgstr "Der Discord-Token wird in einer Datei auf diesem Computer gespeichert, die nur dein Benutzer lesen kann."
+
+#: crates/yapfast-core/src/discord_link.rs
 msgid "The Discord token is stored in the OS credential store."
 msgstr "Der Discord-Token wird im Anmeldedatenspeicher des Betriebssystems abgelegt."
 
@@ -7860,6 +7920,10 @@ msgstr "Der Server hat eingeschränkt, wer dieses Profil sehen kann."
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "The server list and channels, and the conversation, are each their own sheet of glass. Off, the whole window is one."
 msgstr "Die Serverliste mit den Kanälen und das Gespräch sind jeweils eine eigene Glasscheibe. Aus, ist das ganze Fenster eine."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "The server's boost progress bar over its channels."
+msgstr "Der Boost-Fortschrittsbalken des Servers über seinen Kanälen."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "The soft edge a theme puts round text."
@@ -8196,6 +8260,10 @@ msgstr "Titelleiste"
 #: crates/yapfast-core/src/application/server_settings/safety.rs
 msgid "To change this setting, first enable 2FA on your account."
 msgstr "Aktiviere zuerst die Zwei-Faktor-Authentifizierung, um diese Einstellung zu ändern."
+
+#: crates/yapfast-iced/src/settings/pages/messages.rs
+msgid "To hide avatars, go to Accessibility and select Compact under Chat Message Display."
+msgstr "Um Profilbilder auszublenden, wähle unter Bedienungshilfen bei „Darstellung der Chat-Nachrichten“ die Option „Kompakt“."
 
 #: crates/yapfast-iced/src/status.rs
 msgid "Today"
@@ -8881,6 +8949,10 @@ msgstr "Thread ansehen"
 msgid "Visit site"
 msgstr "Website besuchen"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Visual density"
+msgstr "Visuelle Dichte"
+
 #: crates/yapfast-iced/src/server_dialogs.rs
 msgid "Voice"
 msgstr "Sprache"
@@ -9176,6 +9248,10 @@ msgstr "Yapfast ist offline"
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "Yapfast isn't detecting any input from your mic."
 msgstr "Yapfast erkennt keine Eingabe von deinem Mikrofon."
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "Yapfast keeps your login in the system keyring, and none is running. It can keep it in a file that only your user can read instead."
+msgstr "Yapfast speichert deine Anmeldung im Schlüsselbund des Systems, doch keiner ist aktiv. Stattdessen kann sie in einer Datei gespeichert werden, die nur dein Benutzer lesen kann."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Yapfast looks for games among the programs running, and on Linux takes the Rich Presence games send."
@@ -9490,6 +9566,10 @@ msgstr "Dein System verwischt, was hinter dem Fenster liegt, so stark wie seine 
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Your system doesn't support blur behind windows, so this is tint only."
 msgstr "Dein System unterstützt keine Unschärfe hinter Fenstern, daher ist das nur eine Tönung."
+
+#: crates/yapfast-iced/src/settings/pages/accessibility.rs
+msgid "Your theme lays messages out its own way, so they keep its layout."
+msgstr "Dein Design ordnet Nachrichten selbst an, deshalb behalten sie diese Anordnung."
 
 #: crates/yapfast-iced/src/settings/theme_page.rs
 msgid "YOUR THEMES"
