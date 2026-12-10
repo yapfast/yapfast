@@ -131,18 +131,25 @@ pub(super) async fn run(
         };
         tracing::warn!(%error, "Discord connection ended");
         let stopped = if error.downcast_ref::<Closed>().is_some_and(Closed::is_final) {
-            Some("Discord refused the saved login. Link your Discord account again.")
+            Some((
+                "Discord refused the saved login. Link your Discord account again.",
+                true,
+            ))
         } else if error.downcast_ref::<TooManyIdentifies>().is_some() {
-            Some(
+            Some((
                 "Discord keeps ending the connection, so Yapfast stopped reconnecting. Restart Yapfast to try again.",
-            )
+                false,
+            ))
         } else {
             None
         };
-        if let Some(reason) = stopped {
+        if let Some((reason, relink)) = stopped {
             snapshots.send_modify(|snapshot| {
                 let snapshot = Arc::make_mut(snapshot);
-                snapshot.status = Status::Offline(reason.into());
+                snapshot.status = Status::Stopped {
+                    reason: reason.into(),
+                    relink,
+                };
                 snapshot.voice.clear();
             });
             // Keep answering until Yapfast drops the handles.

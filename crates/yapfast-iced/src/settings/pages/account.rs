@@ -277,7 +277,7 @@ impl<'a> Page<'a> {
         if let Some(storage) = state.storage {
             device = device.push(
                 form::setting(tr("Where your login is kept"))
-                    .hint(storage)
+                    .hint(tr(storage))
                     .view(look),
             );
         }

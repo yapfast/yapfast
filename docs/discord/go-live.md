@@ -531,8 +531,14 @@ been compared.
 Where the GPU's encoder encodes AV1 or H265, the stream offers them too,
 first, AV1 before H265, as Discord's client orders them: each looks better
 than the one after it at the same bitrate. When the stream starts, the
-worker opens each to see that it opens, and keeps the first: an encoder
-FFmpeg has isn't enough, the GPU and its driver must encode the codec. There
+worker opens each to see that it opens, closes it, and then opens the first
+again: an encoder FFmpeg has isn't enough, the GPU and its driver must
+encode the codec. One GPU encoder is open at a time, here and when the
+codec or the size changes, where the running one closes before the next
+opens: NVIDIA's driver (595.104) keeps a thread that reads the process's
+first encoding session every ten seconds, and goes on reading it once it's
+closed while a later one is open, which ended the worker with a
+segmentation fault some seconds after a switch. There
 is no AV1 encoder on the processor, so with "Encode streams with the GPU"
 off, the stream offers H264 alone. Discord picks the codec Yapfast offers
 first that every viewer's client decodes (op 4's `video_codec`), and when
