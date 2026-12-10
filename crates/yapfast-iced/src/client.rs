@@ -295,6 +295,8 @@ impl Client {
                         cancel.cancel();
                     }
                 }
+                // A small file made at once, so the link after it finds it.
+                Effect::KeepDiscordLoginInFile => yapfast_core::discord_link::keep_login_in_file(),
                 Effect::StopDiscordLink => {
                     self.link_run += 1;
                     self.import_cancel = None;

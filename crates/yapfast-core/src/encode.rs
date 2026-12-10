@@ -188,6 +188,11 @@ impl Encoder {
     /// An encoder for `width` by `height` frames, which must be even. With
     /// a hardware preset, H264 goes to the GPU's encoder where there is one, and to
     /// x264 otherwise. H265 and AV1 have only the GPU's.
+    ///
+    /// A GPU encoder is closed before the next opens. NVIDIA's driver, 595.104
+    /// at least, keeps a thread that reads the process's first encoder every
+    /// ten seconds, and goes on reading it once it's closed while a later one
+    /// is open: the process then dies of a segmentation fault.
     pub fn new(
         codec: Codec,
         width: u32,

@@ -99,6 +99,7 @@ mod person_menu;
 mod picker;
 mod pictures;
 use yapfast_iced_kit::piece;
+mod paging;
 mod place_menus;
 mod playback;
 mod polls;

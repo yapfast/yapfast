@@ -653,6 +653,51 @@ fn the_timed_out_line_follows_the_twelve_hour_clock() {
     ));
 }
 
+/// Discord refused the saved login: the strip says so, not that Yapfast
+/// reconnects, and "Link again" opens Manage Accounts on Add Account. A
+/// connection stopped for another reason says why, with no button.
+#[test]
+fn a_refused_login_says_to_link_again() {
+    use yapfast_core::{application::DiscordStopped, chat::Event};
+    let (mut app, _folder) = with_commands(0);
+    let refused = "Discord refused the saved login. Link your Discord account again.";
+    super::change(&mut app, |state| {
+        state.discord_online = false;
+        state.discord_stopped = Some(DiscordStopped {
+            reason: "Restart Yapfast to try again.".into(),
+            relink: false,
+        });
+    });
+    assert!(shows(&app, "Restart Yapfast to try again."));
+    assert!(!shows(&app, "Link again"));
+    super::change(&mut app, |state| {
+        state.discord_stopped = Some(DiscordStopped {
+            reason: refused.into(),
+            relink: true,
+        });
+    });
+    assert!(shows(&app, refused));
+    assert!(!shows(
+        &app,
+        "Discord is disconnected. Yapfast is reconnecting."
+    ));
+    app.client.apply(Event::DiscordAccounts {
+        accounts: vec![yapfast_core::chat::DiscordAccount {
+            id: "1".into(),
+            username: "alex_main".into(),
+            name: "alex_main".into(),
+            avatar: None,
+        }],
+        active: "1".into(),
+    });
+    let _ = app.sync();
+    interact(&mut app, |ui| {
+        ui.click("Link again").expect("Link again");
+    });
+    assert!(app.client.state().manage_accounts.is_some());
+    assert!(shows(&app, "Add Account"), "on the linking steps");
+}
+
 /// With Matrix, the strip over the composer says nothing of encryption
 /// where this account can write, only why an unencrypted Matrix room
 /// can't be written in; and the Matrix device's verification never locks

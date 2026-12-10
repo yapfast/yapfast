@@ -211,6 +211,8 @@ pub enum Pref {
     Rows,
     /// The member list's rows look otherwise: boost gems.
     Roster,
+    /// The sidebar's top looks otherwise: the boost goal.
+    Sidebar,
     /// Push to talk's key, the input mode or the Keybinds page's: the
     /// keybinds are watched again.
     Keybinds,

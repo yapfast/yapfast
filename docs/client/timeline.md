@@ -97,6 +97,19 @@ and its words in Discord's wording. An app's answer still to come says
 "{app} is thinking…", and "The application did not respond" once it's 15
 minutes old.
 
+Accessibility's Compact display (`message/compact.rs`, as Discord's
+`.compact` CSS) puts every message on its own line, grouped or not: the
+clock alone at 0.6875 of the text size, the avatar at the text size if
+Messages' Show user avatars is on, the name and its tags, then the text,
+whose first line runs on after the name (the shared text widget's lead,
+em spaces before its first line that its links, selection and copying
+skip) and whose wrapped lines, pictures, embeds and reactions keep to a
+column 5rem in. A first part that isn't a line of words (code, a quote)
+starts under the name. A reply's quote sits over the line from where the
+name starts, its spine reaching down over the time. Groups have no gap
+until Space between message groups gives one (`timeline::row_spacing`,
+which also sets Default's). A theme with its own message layout keeps it.
+
 The author's avatar and name open their card, and a right click on either
 opens their menu, not the message's; the name is underlined under the
 pointer, drawn by the widget with no message sent. On the line over an

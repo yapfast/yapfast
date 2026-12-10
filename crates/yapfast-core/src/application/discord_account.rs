@@ -279,6 +279,7 @@ impl Application {
                 *link = DiscordLink::Starting;
                 return vec![Effect::LinkDiscord];
             }
+            Progress::NoKeyring => *link = DiscordLink::NoKeyring,
             Progress::Failed(error) => {
                 if *link == DiscordLink::CancellingImport {
                     return self.finish_cancelled_import(Notice::Error(error), false, false);
@@ -655,6 +656,15 @@ impl Application {
     ) -> Vec<Effect> {
         let connections_changed = snapshot.connections_changed;
         self.state.discord_online = snapshot.status == yapfast_discord::service::Status::Online;
+        self.state.discord_stopped = match &snapshot.status {
+            yapfast_discord::service::Status::Stopped { reason, relink } => {
+                Some(super::DiscordStopped {
+                    reason: reason.clone(),
+                    relink: *relink,
+                })
+            }
+            _ => None,
+        };
         if let Some(account) = &snapshot.account {
             self.state.account_username =
                 Some(account.username.clone()).filter(|name| !name.is_empty());
@@ -676,7 +686,7 @@ impl Application {
             self.state.account_status = Some(match &snapshot.status {
                 Status::Online => "Online".into(),
                 Status::Connecting => "Connecting to Discord...".into(),
-                Status::Offline(reason) => reason.clone(),
+                Status::Offline(reason) | Status::Stopped { reason, .. } => reason.clone(),
             });
         }
         self.state.discord_linked = true;
@@ -1028,6 +1038,8 @@ impl Application {
         }
         let state = &mut self.state;
         state.manage_accounts = None;
+        // The account now connecting says for itself whether it stops.
+        state.discord_stopped = None;
         state.connected_apps = Default::default();
         state.add_friend = None;
         state.status_editor = None;
