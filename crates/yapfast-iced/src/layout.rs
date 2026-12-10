@@ -143,6 +143,9 @@ pub struct Layout {
     /// How wide the expression picker's edge was dragged.
     #[serde(alias = "gif_picker_width")]
     pub picker_width: Option<f32>,
+    /// Where the GIF picker searches: Klipy, through Discord, unless Tenor or
+    /// Giphy was chosen.
+    pub gif_provider: Option<yapfast_core::chat::GifProvider>,
     /// How far the window is zoomed (`zoom::LEVELS`), and whether the
     /// desktop draws its title bar, as Appearance chose; unset, the
     /// desktop's way decides.
@@ -831,6 +834,7 @@ impl Layout {
             Action::SetCosmetics(self.prefs.cosmetics()),
             Action::StripTracking(self.prefs.strip_tracking.unwrap_or(true)),
             Action::HideNameplates(!self.prefs.nameplates.unwrap_or(true)),
+            Action::SetGifProvider(self.gif_provider.unwrap_or_default()),
         ]
     }
 }

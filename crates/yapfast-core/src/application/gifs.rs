@@ -6,7 +6,7 @@
 //! is fetched again larger, the smaller one showing until it comes.
 
 use super::*;
-use crate::chat::{FavoriteGif, Gif, GifCategory};
+use crate::chat::{FavoriteGif, Gif, GifCategory, GifProvider};
 
 /// What the picker shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -54,6 +54,8 @@ impl AskedPicture {
 #[derive(Clone, Debug, Default)]
 pub struct GifPicker {
     pub open: bool,
+    /// Where it searches: Discord's provider, or Tenor or Giphy directly.
+    pub provider: GifProvider,
     pub view: GifView,
     /// The search field: a search, or in Favorites a filter. It stays as it
     /// was when the picker opens again, as Discord's does.
@@ -145,7 +147,7 @@ impl Application {
             picker.home_loading = true;
             picker.home_error = None;
             effects.push(Effect::Backend(Command::Discord(
-                DiscordCommand::GifCategories,
+                DiscordCommand::GifCategories(picker.provider),
             )));
         }
         // A search that failed tries again.
@@ -173,7 +175,7 @@ impl Application {
         if self.state.gifs.categories.is_empty() && !self.state.gifs.home_loading {
             self.state.gifs.home_loading = true;
             effects.push(Effect::Backend(Command::Discord(
-                DiscordCommand::GifCategories,
+                DiscordCommand::GifCategories(self.state.gifs.provider),
             )));
         }
         effects.extend(self.load_favorite_gifs());
@@ -241,6 +243,43 @@ impl Application {
         }
     }
 
+    /// Searches another provider from now on: its home, and the search or
+    /// trending list on screen asked of it again. Set at a start too, before
+    /// the picker's home is fetched ahead.
+    pub(super) fn set_gif_provider(&mut self, provider: GifProvider) -> Vec<Effect> {
+        let picker = &mut self.state.gifs;
+        if picker.provider == provider {
+            return vec![];
+        }
+        picker.provider = provider;
+        picker.categories.clear();
+        picker.trending_preview = None;
+        picker.home_loading = false;
+        picker.home_error = None;
+        picker.suggestions.clear();
+        picker.suggested = None;
+        let asked = picker.results_for.take();
+        picker.results.clear();
+        picker.loading = false;
+        picker.error = None;
+        if !picker.open {
+            // Nothing to ask again until it opens: it opens on the home.
+            picker.view = GifView::Home;
+            picker.query.clear();
+            return vec![];
+        }
+        picker.home_loading = true;
+        let mut effects = vec![Effect::Backend(Command::Discord(
+            DiscordCommand::GifCategories(provider),
+        ))];
+        if matches!(picker.view, GifView::Search | GifView::Trending)
+            && let Some(asked) = asked
+        {
+            effects.extend(self.ask_gifs(asked));
+        }
+        effects
+    }
+
     /// A trending term's tile: search for it at once.
     pub(super) fn search_gif_category(&mut self, name: String) -> Vec<Effect> {
         let picker = &mut self.state.gifs;
@@ -262,6 +301,7 @@ impl Application {
         picker.suggested = None;
         vec![Effect::Backend(Command::Discord(DiscordCommand::Gifs(
             query,
+            picker.provider,
         )))]
     }
 
@@ -319,7 +359,7 @@ impl Application {
         {
             picker.suggested = Some(query.clone());
             effects.push(Effect::Backend(Command::Discord(
-                DiscordCommand::GifSuggestions(query),
+                DiscordCommand::GifSuggestions(query, picker.provider),
             )));
         }
         effects
@@ -341,7 +381,9 @@ impl Application {
             .iter()
             .find(|gif| gif.url == url)
             .and_then(|gif| gif.id.clone());
-        let query = (self.state.gifs.view == GifView::Search)
+        // Only Discord's provider hears which GIF a search led to.
+        let query = (self.state.gifs.view == GifView::Search
+            && self.state.gifs.provider == GifProvider::Klipy)
             .then(|| self.state.gifs.searched().map(str::to_owned))
             .flatten();
         let mut effects = self.close_gifs();
@@ -434,9 +476,14 @@ impl Application {
 
     pub(super) fn gif_categories_came(
         &mut self,
+        provider: GifProvider,
         result: Result<(Vec<GifCategory>, Option<Gif>), String>,
     ) {
         let picker = &mut self.state.gifs;
+        // A home asked for before the provider changed.
+        if provider != picker.provider {
+            return;
+        }
         picker.home_loading = false;
         match result {
             Ok((categories, preview)) => {
@@ -447,9 +494,14 @@ impl Application {
         }
     }
 
-    pub(super) fn gifs_came(&mut self, query: Option<String>, result: Result<Vec<Gif>, String>) {
+    pub(super) fn gifs_came(
+        &mut self,
+        provider: GifProvider,
+        query: Option<String>,
+        result: Result<Vec<Gif>, String>,
+    ) {
         let picker = &mut self.state.gifs;
-        if picker.results_for.as_ref() != Some(&query) {
+        if provider != picker.provider || picker.results_for.as_ref() != Some(&query) {
             return;
         }
         picker.loading = false;
