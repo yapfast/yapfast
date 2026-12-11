@@ -601,6 +601,10 @@ pub fn rail(state: &AppState, open_folders: &BTreeSet<String>) -> Vec<RailItem> 
             busy: Busy::default(),
             unavailable: false,
         });
+    }
+    // Discover lists Discord's servers, or without Discord, the shown Fluxer
+    // account's instance's.
+    if state.discord_online || state.preview || state.fluxer_shown.is_some() {
         items.push(RailItem {
             id: DISCOVER.into(),
             name: "Discover".into(),

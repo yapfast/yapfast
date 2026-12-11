@@ -1,12 +1,14 @@
 //! Where a Fluxer account's session token lives, and what a snapshot of its
 //! accounts may say about them.
 //!
-//! The token is only ever in the OS credential store, under a key naming the
-//! account, its instance and its user, so two accounts on one instance — or one
-//! user on two — never share a key. What is written to disk beside it is a
-//! [`Kept`]: names, origins and ids, and no secret at all.
+//! The token is in the OS credential store, under a key naming the account,
+//! its instance and its user, so two accounts on one instance — or one user on
+//! two — never share a key. On Linux with no credential store running it is in
+//! a file in Yapfast's data folder that only its user reads, as Matrix's
+//! sessions are. The listing beside it is a [`Kept`] per account: names,
+//! origins and ids, and no secret at all.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -51,6 +53,10 @@ pub struct Kept {
     pub origin: String,
     /// The name to show beside the account.
     pub name: String,
+    /// The instance is on the person's own network, which they allowed when
+    /// signing in.
+    #[serde(default)]
+    pub local: bool,
 }
 
 impl Kept {
@@ -63,6 +69,7 @@ impl Kept {
             user: key.user.clone(),
             origin: origin.to_owned(),
             name: name.to_owned(),
+            local: false,
         }
     }
 
@@ -81,30 +88,47 @@ pub struct Listing {
 }
 
 impl Listing {
-    /// Where the listing is kept.
-    ///
-    /// It is beside the window's other state, under the same directory the rest
-    /// of Yapfast uses, so a portable install carries it.
-    pub fn path() -> Result<PathBuf, Error> {
-        let base = directories::ProjectDirs::from("", "", "yapfast")
-            .ok_or_else(|| Error::File("this system has no state directory".to_owned()))?;
-        Ok(base.data_dir().join("fluxer-accounts.json"))
+    /// Where the listing is kept: in Yapfast's data folder, beside its other
+    /// sessions, so `--data-dir` keeps a profile's Fluxer accounts apart.
+    #[must_use]
+    pub fn path(root: &Path) -> PathBuf {
+        root.join("fluxer-accounts.json")
+    }
+
+    /// Where earlier builds kept the listing, whatever the data folder.
+    fn legacy_path() -> Option<PathBuf> {
+        directories::ProjectDirs::from("", "", "yapfast")
+            .map(|base| base.data_dir().join("fluxer-accounts.json"))
     }
 
     /// Reads the listing, or an empty one when no account was ever added.
-    pub fn read() -> Result<Self, Error> {
-        let path = Self::path()?;
-        match std::fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes)
-                .map_err(|err| Error::File(format!("{} is not a listing: {err}", path.display()))),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(err) => Err(Error::File(format!("{}: {err}", path.display()))),
+    ///
+    /// In the default data folder, a listing an earlier build kept in its own
+    /// folder is read until this one is first written.
+    pub fn read(root: &Path) -> Result<Self, Error> {
+        let path = Self::path(root);
+        match read_listing(&path)? {
+            Some(listing) => Ok(listing),
+            None => match Self::legacy(root) {
+                Some(legacy) => Ok(read_listing(&legacy)?.unwrap_or_default()),
+                None => Ok(Self::default()),
+            },
         }
     }
 
+    /// The earlier build's listing, when `root` is the default data folder
+    /// and that listing is there.
+    fn legacy(root: &Path) -> Option<PathBuf> {
+        let default = crate::default_directory().ok()?;
+        (root == default)
+            .then(Self::legacy_path)
+            .flatten()
+            .filter(|legacy| legacy.exists())
+    }
+
     /// Writes the listing, which holds no secret.
-    pub fn write(&self) -> Result<(), Error> {
-        let path = Self::path()?;
+    pub fn write(&self, root: &Path) -> Result<(), Error> {
+        let path = Self::path(root);
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|err| Error::File(format!("{}: {err}", parent.display())))?;
@@ -117,7 +141,12 @@ impl Listing {
         std::fs::write(&temporary, &bytes)
             .map_err(|err| Error::File(format!("{}: {err}", temporary.display())))?;
         std::fs::rename(&temporary, &path)
-            .map_err(|err| Error::File(format!("{}: {err}", path.display())))
+            .map_err(|err| Error::File(format!("{}: {err}", path.display())))?;
+        // This one is read from now on.
+        if let Some(legacy) = Self::legacy(root) {
+            let _ = std::fs::remove_file(legacy);
+        }
+        Ok(())
     }
 
     /// Adds an account, replacing one with the same id.
@@ -156,39 +185,121 @@ impl Listing {
     }
 }
 
-/// The token store: the OS credential store, and nothing else.
+/// A listing at `path`, or none when there is no file.
+fn read_listing(path: &Path) -> Result<Option<Listing>, Error> {
+    match std::fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map(Some)
+            .map_err(|err| Error::File(format!("{} is not a listing: {err}", path.display()))),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(Error::File(format!("{}: {err}", path.display()))),
+    }
+}
+
+/// The token store: the OS credential store, or on Linux with none
+/// running, a file in Yapfast's data folder only its user reads, as Matrix's
+/// sessions are kept there.
 pub struct Tokens;
 
 impl Tokens {
     /// Keeps `token` for `kept`, replacing whatever was there.
-    pub fn save(kept: &Kept, token: &str) -> Result<(), Error> {
-        let entry = keyring::Entry::new(SERVICE, &kept.entry())
-            .map_err(|err| Error::Store(err.to_string()))?;
-        entry
-            .set_password(token)
-            .map_err(|err| Error::Store(err.to_string()))
+    pub fn save(root: &Path, kept: &Kept, token: &str) -> Result<(), Error> {
+        if keyring::Entry::store_status().is_ok() {
+            return Self::entry(kept)?
+                .set_password(token)
+                .map_err(|err| Error::Store(err.to_string()));
+        }
+        if !cfg!(target_os = "linux") {
+            return Err(Error::Store(
+                "the system's credential store is unavailable; unlock it and try again".to_owned(),
+            ));
+        }
+        write_private(&Self::file(root, kept), token.as_bytes())
     }
 
-    /// The token for `kept`, if the store has one.
-    pub fn load(kept: &Kept) -> Result<String, Error> {
-        let entry = keyring::Entry::new(SERVICE, &kept.entry())
-            .map_err(|err| Error::Store(err.to_string()))?;
-        entry
-            .get_password()
-            .map_err(|err| Error::Store(err.to_string()))
+    /// The token for `kept`, from wherever it was kept.
+    pub fn load(root: &Path, kept: &Kept) -> Result<String, Error> {
+        if keyring::Entry::store_status().is_ok() {
+            match Self::entry(kept)?.get_password() {
+                Err(keyring::Error::NoEntry) => {}
+                found => return found.map_err(|err| Error::Store(err.to_string())),
+            }
+        }
+        let path = Self::file(root, kept);
+        check_private(&path)?;
+        std::fs::read_to_string(&path)
+            .map_err(|err| Error::Store(format!("{}: {err}", path.display())))
     }
 
     /// Deletes the token, which signs the account out of this device.
-    pub fn forget(kept: &Kept) -> Result<(), Error> {
-        let entry = keyring::Entry::new(SERVICE, &kept.entry())
-            .map_err(|err| Error::Store(err.to_string()))?;
-        match entry.delete_credential() {
-            Ok(()) => Ok(()),
-            // Already gone is what was asked for.
-            Err(keyring::Error::NoEntry) => Ok(()),
-            Err(err) => Err(Error::Store(err.to_string())),
+    pub fn forget(root: &Path, kept: &Kept) -> Result<(), Error> {
+        if keyring::Entry::store_status().is_ok() {
+            match Self::entry(kept)?.delete_credential() {
+                // Already gone is what was asked for.
+                Ok(()) | Err(keyring::Error::NoEntry) => {}
+                Err(err) => return Err(Error::Store(err.to_string())),
+            }
+        }
+        match std::fs::remove_file(Self::file(root, kept)) {
+            Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
+                Err(Error::Store(err.to_string()))
+            }
+            _ => Ok(()),
         }
     }
+
+    fn entry(kept: &Kept) -> Result<keyring::Entry, Error> {
+        keyring::Entry::new(SERVICE, &kept.entry()).map_err(|err| Error::Store(err.to_string()))
+    }
+
+    /// Where the token is kept without a credential store.
+    fn file(root: &Path, kept: &Kept) -> PathBuf {
+        root.join("fluxer-tokens").join(kept.account.to_string())
+    }
+}
+
+/// Writes `bytes` to `path` so only this user can read it: the folder and
+/// the file are made private, and the file is replaced whole.
+fn write_private(path: &Path, bytes: &[u8]) -> Result<(), Error> {
+    use std::io::Write as _;
+    let folder = path
+        .parent()
+        .ok_or_else(|| Error::Store(format!("{} has no folder", path.display())))?;
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder
+        .create(folder)
+        .map_err(|err| Error::Store(format!("{}: {err}", folder.display())))?;
+    let temporary = path.with_extension("new");
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let written = options
+        .open(&temporary)
+        .and_then(|mut file| file.write_all(bytes).and_then(|()| file.sync_all()));
+    written
+        .and_then(|()| std::fs::rename(&temporary, path))
+        .map_err(|err| Error::Store(format!("{}: {err}", path.display())))
+}
+
+/// Refuses a token file others could read, or a link in its place.
+fn check_private(path: &Path) -> Result<(), Error> {
+    let metadata = std::fs::symlink_metadata(path)
+        .map_err(|err| Error::Store(format!("{}: {err}", path.display())))?;
+    if metadata.file_type().is_symlink() {
+        return Err(Error::Store(format!("{} is a link", path.display())));
+    }
+    #[cfg(unix)]
+    if std::os::unix::fs::PermissionsExt::mode(&metadata.permissions()) & 0o077 != 0 {
+        return Err(Error::Store(format!(
+            "{} must be readable only by its owner",
+            path.display()
+        )));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -278,10 +389,33 @@ mod tests {
     }
 
     #[test]
-    fn the_listing_is_under_the_windows_own_state_directory() {
-        let path = Listing::path().expect("a path");
-        assert!(path.ends_with("fluxer-accounts.json"), "{}", path.display());
-        let text = path.to_string_lossy();
-        assert!(text.contains("yapfast"), "{text}");
+    #[cfg(unix)]
+    fn a_token_file_is_private_and_a_shared_one_is_refused() {
+        let root = std::env::temp_dir().join(format!("yapfast-fluxer-{}", AccountId::new()));
+        let path = root.join("fluxer-tokens").join("a");
+        write_private(&path, b"token-ann").expect("written");
+        assert!(check_private(&path).is_ok());
+        assert_eq!(std::fs::read(&path).expect("read"), b"token-ann");
+        std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o644))
+            .expect("chmod");
+        assert!(check_private(&path).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_listing_is_in_the_data_folder_it_is_given() {
+        let root = std::env::temp_dir().join(format!("yapfast-fluxer-{}", AccountId::new()));
+        assert_eq!(Listing::path(&root), root.join("fluxer-accounts.json"));
+        assert_eq!(Listing::read(&root).expect("a listing"), Listing::default());
+        let mut listing = Listing::default();
+        let instance = "https://fluxer.com";
+        listing.put(Kept::new(
+            &key(AccountId::new(), instance, "10"),
+            instance,
+            "ann",
+        ));
+        listing.write(&root).expect("written");
+        assert_eq!(Listing::read(&root).expect("a listing"), listing);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

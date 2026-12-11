@@ -136,21 +136,29 @@ fn a_search_sends_its_term_and_reads_what_matched() {
     control("POST", "/_control/rate-limit/clear", None);
     let (discovered, token) = sign_in(&url, "ann");
 
-    // The term and the guild go in the body; the page's own cursor goes there
-    // with them, because a search reads a body and not a query string.
+    // The scope, its guild, the words and the page all go in the body, as
+    // Fluxer reads a search.
     let operation = api::MessageRoute::Search.operation();
     assert_eq!(operation.method, yapfast_fluxer::http::Method::Post);
     let request = operation
         .request(&discovered.endpoints, &[])
         .expect("a request");
-    let body = r#"{"guild_id":"7","content":"hello","offset":2}"#;
+    let body = r#"{"scope":"current","context_guild_id":"7","content":"hello","page":2,"hits_per_page":25}"#;
     let (status, answer) = http("POST", &request.url, &[("Authorization", &token)], body);
     assert_eq!(status, 200, "{answer}");
 
-    // The fake echoes the term and the offset, so this proves both arrived.
-    assert!(answer.contains("hello"), "{answer}");
-    assert!(answer.contains("in 7"), "{answer}");
-    assert!(answer.contains("\"id\":\"3\""), "{answer}");
+    // The fake echoes the words, the guild and the page, so this proves each
+    // arrived, and answers as Fluxer does: the messages and how many in all.
+    let answer: serde_json::Value = serde_json::from_str(&answer).expect("json");
+    assert_eq!(answer["total"], 3);
+    let messages = answer["messages"].as_array().expect("messages");
+    assert!(
+        messages[0]["content"]
+            .as_str()
+            .expect("text")
+            .contains("hello in 7")
+    );
+    assert_eq!(messages[0]["id"], "4");
 }
 
 #[test]
@@ -163,7 +171,7 @@ fn a_search_without_a_session_is_refused() {
         .operation()
         .request(&discovered.endpoints, &[])
         .expect("a request");
-    let body = r#"{"guild_id":"7","content":"hello"}"#;
+    let body = r#"{"scope":"current","context_guild_id":"7","content":"hello"}"#;
     let (status, answer) = http("POST", &request.url, &[], body);
     assert_eq!(status, 401, "{answer}");
 }
@@ -378,4 +386,46 @@ fn an_endpoint_the_instance_published_is_the_one_used() {
     .expect("valid endpoints");
     assert!(!format!("{rebuilt:?}").contains("elsewhere.invalid"));
     assert_eq!(Credential::User.require_user(), Ok(()));
+}
+
+#[test]
+#[ignore = "needs testing/fake_fluxer.ts; run scripts/test-fake-fluxer"]
+fn a_second_factor_is_a_ticket_and_a_code() {
+    let url = server();
+    control(
+        "POST",
+        "/_control/users",
+        Some(r#"{"id":"12","username":"tfa","password":"hunter2","token":"token-tfa"}"#),
+    );
+    control(
+        "POST",
+        "/_control/mfa",
+        Some(r#"{"token":"token-tfa","code":"123456"}"#),
+    );
+    let json = [("content-type", "application/json")];
+    let (status, answer) = http(
+        "POST",
+        &format!("{url}/api/v1/auth/login"),
+        &json,
+        r#"{"login":"tfa","password":"hunter2"}"#,
+    );
+    assert_eq!(status, 200, "{answer}");
+    let answer: serde_json::Value = serde_json::from_str(&answer).expect("json");
+    assert_eq!(answer["mfa"], true);
+    let ticket = answer["ticket"].as_str().expect("a ticket");
+    let (status, _) = http(
+        "POST",
+        &format!("{url}/api/v1/auth/login/mfa/totp"),
+        &json,
+        &format!(r#"{{"code":"000000","ticket":"{ticket}"}}"#),
+    );
+    assert_eq!(status, 400);
+    let (status, answer) = http(
+        "POST",
+        &format!("{url}/api/v1/auth/login/mfa/totp"),
+        &json,
+        &format!(r#"{{"code":"123456","ticket":"{ticket}"}}"#),
+    );
+    assert_eq!(status, 200, "{answer}");
+    assert!(answer.contains("token-tfa"), "{answer}");
 }

@@ -5000,7 +5000,11 @@ pub enum Event {
     /// The Fluxer accounts signed in on this device: what to call each, its
     /// origin and the name to show.
     #[cfg(feature = "fluxer")]
-    FluxerAccounts(Vec<(crate::fluxer::AccountId, String, String)>),
+    FluxerAccounts {
+        accounts: Vec<(crate::fluxer::AccountId, String, String)>,
+        /// Each account's own user id on its instance.
+        users: Vec<(crate::fluxer::AccountId, String)>,
+    },
     /// What a Fluxer account said: a message, a deletion, or why something
     /// could not be done.
     #[cfg(feature = "fluxer")]
@@ -6225,6 +6229,11 @@ pub fn notification_text(markdown: &str) -> String {
 /// session, or always in a build without Matrix, where Discord uses the
 /// account linked on this device.
 pub fn can_restore(root: &std::path::Path) -> bool {
+    // A Fluxer account kept on this device is restored as a session is.
+    #[cfg(feature = "fluxer")]
+    if crate::fluxer_store::Listing::read(root).is_ok_and(|listing| !listing.accounts.is_empty()) {
+        return true;
+    }
     #[cfg(feature = "matrix")]
     return root.join("active.json").exists();
     #[cfg(all(not(feature = "matrix"), feature = "discord"))]
@@ -6323,6 +6332,8 @@ pub async fn run(
     events: UnboundedSender<Event>,
 ) {
     let remembered = root.join(voice::DEVICES);
+    #[cfg(feature = "fluxer")]
+    let fluxer_root = root.clone();
     #[cfg(feature = "matrix")]
     let session = match crate::matrix_chat::open(root, start).await {
         Ok(session) => session,
@@ -6352,11 +6363,13 @@ pub async fn run(
     // signing in to one starts from here: the first account on this computer is
     // discovered and signed in before anything is kept.
     #[cfg(feature = "fluxer")]
-    let mut fluxer = match crate::fluxer_chat::Chat::start() {
-        Ok(started) => Some(started.unwrap_or_default()),
+    let mut fluxer = match crate::fluxer_chat::Chat::start(&fluxer_root) {
+        Ok(started) => {
+            Some(started.unwrap_or_else(|| crate::fluxer_chat::Chat::in_folder(&fluxer_root)))
+        }
         Err(error) => {
             let _ = events.send(Event::Error(error.to_string()));
-            Some(crate::fluxer_chat::Chat::default())
+            Some(crate::fluxer_chat::Chat::in_folder(&fluxer_root))
         }
     };
     // A restore is refused only when this build has no network to restore: a
@@ -6410,7 +6423,10 @@ pub async fn run(
     let mut matrix = crate::matrix_chat::Matrix::connect(session, &events).await;
     #[cfg(feature = "fluxer")]
     if let Some(chat) = &fluxer {
-        let _ = events.send(Event::FluxerAccounts(chat.accounts()));
+        let _ = events.send(Event::FluxerAccounts {
+            accounts: chat.accounts(),
+            users: chat.users(),
+        });
     }
     #[cfg(feature = "discord")]
     if let Some(error) = &discord_error {
@@ -6418,12 +6434,22 @@ pub async fn run(
     }
     #[cfg(feature = "discord")]
     send_discord_accounts(&events);
-    #[cfg(not(feature = "matrix"))]
-    let _ = events.send(Event::Connected {
-        user: "Discord".into(),
-        trusted: true,
-        storage: crate::discord_link::login_storage(),
-    });
+    // A build with Fluxer can start with no Discord account linked, signed in
+    // to Fluxer alone: then it isn't Discord that connected.
+    #[cfg(all(not(feature = "matrix"), feature = "discord"))]
+    {
+        #[cfg(feature = "fluxer")]
+        let connected = discord.is_some();
+        #[cfg(not(feature = "fluxer"))]
+        let connected = true;
+        if connected {
+            let _ = events.send(Event::Connected {
+                user: "Discord".into(),
+                trusted: true,
+                storage: crate::discord_link::login_storage(),
+            });
+        }
+    }
 
     // The actor waits on network events rather than polling the account or the UI.
     loop {

@@ -527,9 +527,29 @@ mod protocol_tests {
     }
 }
 
+/// When a message was sent, in seconds since the epoch: Fluxer gives an
+/// ISO 8601 time; a bare number is read as milliseconds.
+#[must_use]
+pub fn seconds(stamp: &str) -> u64 {
+    if let Ok(millis) = stamp.parse::<u64>() {
+        return millis / 1000;
+    }
+    chrono::DateTime::parse_from_rfc3339(stamp)
+        .ok()
+        .and_then(|at| u64::try_from(at.timestamp()).ok())
+        .unwrap_or(0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_time_is_read_as_fluxer_writes_it() {
+        assert_eq!(seconds("2026-08-31T09:14:02.000Z"), 1_788_167_642);
+        assert_eq!(seconds("1700000000000"), 1_700_000_000);
+        assert_eq!(seconds("not a time"), 0);
+    }
 
     #[test]
     fn a_guild_room_round_trips_and_names_its_account() {

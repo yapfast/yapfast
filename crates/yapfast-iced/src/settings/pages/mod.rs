@@ -30,8 +30,6 @@ mod advanced;
 mod connected_apps;
 pub use connected_apps::{AppsEvent, AppsView};
 mod discord;
-#[cfg(feature = "fluxer")]
-mod fluxer;
 mod games;
 pub use games::{block_game, open_detected_games_menu};
 mod language_time;

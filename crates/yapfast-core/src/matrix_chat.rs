@@ -887,9 +887,10 @@ impl Matrix {
             }
             // `Command::route` sends these elsewhere.
             // Matrix videos and voice messages are files to save for now.
+            #[cfg(feature = "fluxer")]
+            Command::Fluxer(_, _) => {}
             Command::Voice(_)
             | Command::Discord(_)
-            | Command::Fluxer(_, _)
             | Command::Aside(_)
             | Command::PlayVideo { .. }
             | Command::Video(_)

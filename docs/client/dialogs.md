@@ -47,7 +47,15 @@ window's pixel density, beside the status text or activity icon.
   warning, the QR code, the token's field) with Back; once another account is
   linked the step ends. The words are Discord's client's. Escape closes the
   menu, then the step, then the dialog; closing stops any linking and lets go
-  of the token pasted.
+  of the token pasted. In a build with Fluxer the button reads "Add a Discord
+  account", and the Fluxer accounts signed in (the core's `fluxer_accounts`)
+  get the same cards, their instance under the name. "Active account" marks
+  the one whose guilds the rail lists (`fluxer_shown`), Switch lists another's
+  instead, and Log out signs it out and forgets its token. "Add a Fluxer
+  account" shows Fluxer's sign-in form (`fluxer::form`) with Back, and the
+  step ends once the account is signed in. With Fluxer accounts and no
+  Discord one, the dialog still opens, from the account popover, whose card
+  then holds only Switch Accounts and User Settings.
 - Set a custom status (`status.rs`): an emoji from the picker (opened over
   the dialog, beside its button; its badge takes it off), the words, and
   Clear After; it starts from the status set, and Save, Clear status and

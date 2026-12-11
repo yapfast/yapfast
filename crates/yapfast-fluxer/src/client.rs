@@ -205,10 +205,17 @@ impl Client<'_> {
             if batch.is_empty() {
                 break;
             }
+            // A page shorter than asked for is the last.
+            let last = batch.len() < page.limit as usize;
             let mut fresh = 0;
             let mut boundary = None;
             for item in batch {
-                let id = item.get("id").and_then(Value::as_str).map(str::to_owned);
+                // A member names itself by its user's id.
+                let id = item
+                    .get("id")
+                    .or_else(|| item.get("user").and_then(|user| user.get("id")))
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
                 boundary.clone_from(&id);
                 if let Some(id) = &id
                     && !seen.insert(id.clone())
@@ -218,7 +225,7 @@ impl Client<'_> {
                 fresh += 1;
                 items.push(item);
             }
-            if fresh == 0 {
+            if fresh == 0 || last {
                 break;
             }
             cursor = match &cursor {
@@ -583,6 +590,32 @@ mod tests {
     }
 
     #[test]
+    fn a_short_page_is_the_last_and_a_member_pages_by_its_user() {
+        let members =
+            r#"[{"user":{"id":"7","username":"ann"}},{"user":{"id":"9","username":"bo"}}]"#;
+        let transport = Recording::new(vec![json(200, members), json(200, "[]")]);
+        let mut limiter = Limiter::new(Duration::from_secs(60));
+        let session = session();
+        let mut client = Client {
+            session: &session,
+            limiter: &mut limiter,
+            transport: &transport,
+            endpoints: &endpoints(),
+            bounds: Bounds::default(),
+        };
+        let list = catalog::find("GET /v1/guilds/{guild_id}/members").expect("the operation");
+        let page = Page {
+            limit: 2,
+            cursor: Some(Cursor::After("0".to_owned())),
+        };
+        let items = client.paged(list, &["1"], &page, 10).expect("a list");
+        assert_eq!(items.len(), 2);
+        let seen = transport.seen.lock().expect("a lock");
+        assert_eq!(seen.len(), 2, "a full page asks for the next");
+        assert!(seen[1].url.contains("after=9"), "{}", seen[1].url);
+    }
+
+    #[test]
     fn a_page_that_brings_nothing_new_ends_the_walk() {
         let same = format!("[{}]", message("30"));
         let transport = Recording::new(vec![json(200, &same), json(200, &same), json(200, &same)]);
@@ -596,8 +629,9 @@ mod tests {
             bounds: Bounds::default(),
         };
         let list = catalog::find("GET /v1/channels/{channel_id}/messages").expect("the operation");
+        // Full pages of one, so only the repeat can end the walk.
         let items = client
-            .paged(list, &["2"], &Page::first(50), 10)
+            .paged(list, &["2"], &Page::first(1), 10)
             .expect("a list");
         assert_eq!(items.len(), 1);
         assert_eq!(

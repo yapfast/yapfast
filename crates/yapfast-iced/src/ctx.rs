@@ -52,9 +52,7 @@ pub struct Ctx<'a> {
     /// Linking Discord's form, which the sign-in screen and Settings'
     /// Discord page show.
     pub sign_in: &'a crate::signin::SignIn,
-    /// The Fluxer accounts on this computer, the sign-in that adds one and
-    /// the rooms they keep. One account signs in at a time, so the section
-    /// holds the sign-in it is in.
+    /// Fluxer's sign-in form.
     #[cfg(feature = "fluxer")]
     pub fluxer: &'a crate::fluxer::Fluxer,
     /// The channel's timeline and the thread's: their rows' looks and the

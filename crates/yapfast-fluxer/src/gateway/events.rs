@@ -41,6 +41,8 @@ pub enum Event {
     TypingStart(Value),
     /// A reaction was added or taken away.
     Reaction(Value),
+    /// Someone took a reaction back.
+    ReactionRemove(Value),
     /// A message was pinned or unpinned.
     Pins(Value),
     /// A member joined, changed or left.
@@ -123,6 +125,7 @@ impl Event {
             Self::MessageDelete(_) => "MESSAGE_DELETE",
             Self::TypingStart(_) => "TYPING_START",
             Self::Reaction(_) => "MESSAGE_REACTION_ADD",
+            Self::ReactionRemove(_) => "MESSAGE_REACTION_REMOVE",
             Self::Pins(_) => "CHANNEL_PINS_UPDATE",
             Self::GuildMember(_) => "GUILD_MEMBER_UPDATE",
             Self::GuildMemberRemove(_) => "GUILD_MEMBER_REMOVE",
@@ -159,6 +162,7 @@ impl Event {
             "MESSAGE_UPDATE" => Self::MessageUpdate(payload),
             "MESSAGE_DELETE" => Self::MessageDelete(payload),
             "TYPING_START" => Self::TypingStart(payload),
+            "MESSAGE_REACTION_REMOVE" => Self::ReactionRemove(payload),
             name if name.starts_with("MESSAGE_REACTION_") => Self::Reaction(payload),
             "CHANNEL_PINS_UPDATE" => Self::Pins(payload),
             name if name.starts_with("GUILD_MEMBER_UPDATE") => Self::GuildMember(payload),
@@ -294,7 +298,8 @@ mod tests {
     fn reaction_and_relationship_families_are_recognised() {
         for (name, expected) in [
             ("MESSAGE_REACTION_ADD", "MESSAGE_REACTION_ADD"),
-            ("MESSAGE_REACTION_REMOVE", "MESSAGE_REACTION_ADD"),
+            ("MESSAGE_REACTION_REMOVE", "MESSAGE_REACTION_REMOVE"),
+            ("MESSAGE_REACTION_REMOVE_ALL", "MESSAGE_REACTION_ADD"),
             ("RELATIONSHIP_ADD", "RELATIONSHIP_UPDATE"),
             ("GUILD_ROLE_CREATE", "GUILD_ROLE_UPDATE"),
             ("CALL_CREATE", "CALL_UPDATE"),

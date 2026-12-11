@@ -75,6 +75,9 @@ pub struct SignIn {
     origin: Origin,
     discovered: Discovered,
     flow: Flow,
+    /// The ticket a password answered with when a second factor is needed,
+    /// which the code is sent with.
+    ticket: Option<Secret>,
 }
 
 impl std::fmt::Debug for SignIn {
@@ -117,6 +120,7 @@ impl SignIn {
             flow: Flow::start(discovered.clone()),
             origin,
             discovered,
+            ticket: None,
         })
     }
 
@@ -128,6 +132,7 @@ impl SignIn {
             origin,
             discovered,
             flow: Flow::SignedIn { session },
+            ticket: None,
         }
     }
 
@@ -223,8 +228,48 @@ impl SignIn {
         let body = request.json();
         drop(request);
 
-        let answered = self.post(&body, transport)?;
+        let (answered, ticket) = self.post(&body, transport)?;
+        self.ticket = ticket;
         self.settle(flow, answered)
+    }
+
+    /// Sends a code from an authenticator app, or a backup code, with the
+    /// ticket the password answered with.
+    ///
+    /// A code the instance refuses leaves the sign-in waiting for another,
+    /// so a typo doesn't mean typing the password again.
+    pub fn spend_code(&mut self, code: Secret, transport: &dyn Transport) -> Result<Step, Error> {
+        let (Flow::Mfa { .. }, Some(ticket)) = (&self.flow, &self.ticket) else {
+            return Ok(Step::Failed(
+                "this sign-in isn't waiting for a code".to_owned(),
+            ));
+        };
+        let body = serde_json::json!({
+            "code": code.expose().trim(),
+            "ticket": ticket.expose(),
+        });
+        drop(code);
+        let answer = self.send_to("POST /v1/auth/login/mfa/totp", &body, transport, None);
+        // The instance refuses a wrong code as a bad request.
+        if let Err(Error::Status { status: 400, .. } | Error::AuthExpired) = &answer {
+            return Ok(Step::Failed("That code didn't work. Try again.".to_owned()));
+        }
+        let outcome = read_outcome(answer);
+        if let LoginOutcome::Refused(reason) = &outcome {
+            return Ok(Step::Failed(reason.clone()));
+        }
+        let flow = self.flow.clone();
+        let step = self.settle(flow, outcome)?;
+        if matches!(step, Step::SignedIn(_)) {
+            self.ticket = None;
+        }
+        Ok(step)
+    }
+
+    /// Whether a refused code left the sign-in waiting for another.
+    #[must_use]
+    pub const fn wants_code(&self) -> bool {
+        matches!(self.flow, Flow::Mfa { .. }) && self.ticket.is_some()
     }
 
     /// Posts the credentials, through a client that belongs to this sign-in and
@@ -238,7 +283,14 @@ impl SignIn {
     /// challenge and nothing else. It is solved here and the same request goes
     /// again with the answer, once: a second challenge is shown to the person
     /// rather than solved again.
-    fn post(&self, body: &Value, transport: &dyn Transport) -> Result<LoginOutcome, Error> {
+    ///
+    /// The MFA ticket in an answer that asks for a second factor comes back
+    /// beside the outcome.
+    fn post(
+        &self,
+        body: &Value,
+        transport: &dyn Transport,
+    ) -> Result<(LoginOutcome, Option<Secret>), Error> {
         let mut answer = self.send(body, transport, None);
         // Two challenges at most: one whose answer the instance did not take,
         // because it expired or was already spent, is worth one more, and no
@@ -249,15 +301,26 @@ impl SignIn {
                     let solved = crate::auth::solve_altcha(&challenge, CAPTCHA_BUDGET)?;
                     answer = self.send(body, transport, Some(solved.token.expose()));
                 }
-                other => return Ok(read_outcome(other)),
+                other => return Ok(with_ticket(other)),
             }
         }
-        Ok(read_outcome(answer))
+        Ok(with_ticket(answer))
     }
 
     /// One post of the credentials, with a solved CAPTCHA when there is one.
     fn send(
         &self,
+        body: &Value,
+        transport: &dyn Transport,
+        captcha: Option<&str>,
+    ) -> Result<Value, Error> {
+        self.send_to("POST /v1/auth/login", body, transport, captcha)
+    }
+
+    /// One anonymous post to one of the sign-in's operations.
+    fn send_to(
+        &self,
+        name: &str,
         body: &Value,
         transport: &dyn Transport,
         captcha: Option<&str>,
@@ -268,8 +331,8 @@ impl SignIn {
             user_agent: user_agent(),
         };
         let mut limiter = Limiter::new(std::time::Duration::from_secs(30));
-        let operation = crate::api::catalog::find("POST /v1/auth/login")
-            .ok_or_else(|| Error::unsupported("this build has no POST /v1/auth/login"))?;
+        let operation = crate::api::catalog::find(name)
+            .ok_or_else(|| Error::unsupported(format!("this build has no {name}")))?;
         let mut client = Client {
             session: &session,
             limiter: &mut limiter,
@@ -366,6 +429,17 @@ fn user_agent() -> String {
     format!("Yapfast/{}", env!("CARGO_PKG_VERSION"))
 }
 
+/// Reads a sign-in answer, with the MFA ticket when it carries one.
+fn with_ticket(answer: Result<Value, Error>) -> (LoginOutcome, Option<Secret>) {
+    let ticket = answer
+        .as_ref()
+        .ok()
+        .and_then(|body| body.get("ticket"))
+        .and_then(Value::as_str)
+        .map(|ticket| Secret::new(ticket.to_owned()));
+    (read_outcome(answer), ticket)
+}
+
 /// Reads a sign-in answer as what the instance meant.
 ///
 /// A successful sign-in names a token, at the top level or under `token`; a
@@ -389,7 +463,7 @@ fn read_outcome(answer: Result<Value, Error>) -> LoginOutcome {
     {
         return LoginOutcome::SignedIn(Session::new(token));
     }
-    if body.get("mfa").is_some_and(Value::is_boolean) {
+    if body.get("mfa").and_then(Value::as_bool) == Some(true) {
         let expiry_ms = body
             .get("expiry_ms")
             .and_then(Value::as_u64)
@@ -403,17 +477,10 @@ fn read_outcome(answer: Result<Value, Error>) -> LoginOutcome {
     {
         return LoginOutcome::Captcha(Box::new(challenge.clone()));
     }
-    if body.get("unverified").is_some_and(Value::is_boolean) {
+    if body.get("unverified").and_then(Value::as_bool) == Some(true) {
         return LoginOutcome::Unverified;
     }
-    // A second factor asked for by a second answer is a code, and the flow
-    // knows how to ask for one.
-    LoginOutcome::Mfa(MfaChallenge::Totp {
-        expiry_ms: body
-            .get("expiry_ms")
-            .and_then(Value::as_u64)
-            .unwrap_or_default(),
-    })
+    LoginOutcome::Refused("the instance's answer named no session".to_owned())
 }
 
 #[cfg(test)]
@@ -513,6 +580,7 @@ mod tests {
             flow: Flow::start(discovered.clone()),
             origin,
             discovered,
+            ticket: None,
         };
         let transport = Chaltenged {
             challenge: challenge(),
@@ -533,5 +601,111 @@ mod tests {
         );
         // Two posts: the one that asked, and the one carrying the answer.
         assert_eq!(transport.posts.lock().expect("posts").len(), 2);
+    }
+
+    /// An instance that asks for a second factor, as Fluxer's does: the
+    /// password answers with a ticket, and the code is sent with it.
+    struct TwoFactor {
+        posts: std::sync::Mutex<Vec<(String, Value)>>,
+    }
+
+    impl Transport for TwoFactor {
+        fn execute(
+            &self,
+            request: &crate::http::Request,
+            _bounds: &Bounds,
+        ) -> Result<crate::http::Response, Error> {
+            let body: Value =
+                serde_json::from_slice(request.body.as_deref().unwrap_or_default()).expect("json");
+            self.posts
+                .lock()
+                .expect("posts")
+                .push((request.url.clone(), body.clone()));
+            let (status, answer) = if request.url.ends_with("/auth/login") {
+                (
+                    200,
+                    serde_json::json!({"mfa": true, "ticket": "t-1", "totp": true}),
+                )
+            } else if body["ticket"] != "t-1" || body["code"] != "123456" {
+                (
+                    400,
+                    serde_json::json!({"code": "INVALID_FORM_BODY", "message": "invalid code"}),
+                )
+            } else {
+                (
+                    200,
+                    serde_json::json!({"token": "token-ann", "user_id": "10"}),
+                )
+            };
+            Ok(crate::http::Response {
+                status,
+                headers: Vec::new(),
+                body: answer.to_string().into_bytes(),
+            })
+        }
+    }
+
+    #[test]
+    fn a_code_goes_with_the_ticket_and_a_wrong_one_can_be_typed_again() {
+        let discovered = Discovered {
+            features: crate::instance::Features::default(),
+            ..instance()
+        };
+        let origin = discovered.origin.clone();
+        let mut sign_in = SignIn {
+            flow: Flow::start(discovered.clone()),
+            origin,
+            discovered,
+            ticket: None,
+        };
+        let transport = TwoFactor {
+            posts: std::sync::Mutex::new(Vec::new()),
+        };
+        let step = sign_in
+            .spend(
+                Secret::new("hunter2".to_owned()),
+                "ann",
+                None,
+                None,
+                &transport,
+            )
+            .expect("a step");
+        assert!(matches!(step, Step::Mfa(_)), "{step:?}");
+        assert!(sign_in.wants_code());
+
+        let step = sign_in
+            .spend_code(Secret::new("000000".to_owned()), &transport)
+            .expect("a step");
+        assert!(
+            matches!(&step, Step::Failed(why) if why == "That code didn't work. Try again."),
+            "{step:?}"
+        );
+        assert!(sign_in.wants_code(), "a wrong code leaves the step open");
+
+        let step = sign_in
+            .spend_code(Secret::new(" 123456 ".to_owned()), &transport)
+            .expect("a step");
+        assert!(matches!(step, Step::SignedIn(_)), "{step:?}");
+        assert!(!sign_in.wants_code());
+        let posts = transport.posts.lock().expect("posts");
+        assert!(
+            posts[1].0.ends_with("/auth/login/mfa/totp"),
+            "{}",
+            posts[1].0
+        );
+        assert_eq!(posts[2].1["ticket"], "t-1");
+        assert!(posts[2].1.get("password").is_none());
+    }
+
+    #[test]
+    fn an_answer_with_no_session_is_a_refusal_not_a_second_factor() {
+        assert!(matches!(
+            read_outcome(Ok(serde_json::json!({}))),
+            LoginOutcome::Refused(_)
+        ));
+        assert!(matches!(
+            read_outcome(Ok(serde_json::json!({"mfa": false}))),
+            LoginOutcome::Refused(_)
+        ));
     }
 }

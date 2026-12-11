@@ -34,6 +34,14 @@ impl Application {
             room: room.clone(),
             messages: None,
         });
+        #[cfg(feature = "fluxer")]
+        if let Ok(read) = room.parse::<crate::fluxer::RoomId>() {
+            effects.push(Effect::Backend(Command::Fluxer(
+                read.account(),
+                Box::new(crate::fluxer_chat::FluxerCommand::Pins(read)),
+            )));
+            return effects;
+        }
         effects.push(Effect::Backend(Command::Discord(DiscordCommand::Pins {
             room,
         })));
@@ -56,7 +64,10 @@ impl Application {
             self.state.search = None;
             return vec![];
         };
-        if !asks_anything(&query, discord::parse_server(&place).is_some()) {
+        // Fluxer searches the words as they are; Discord's box reads filters.
+        if Network::of(&place) != Network::Fluxer
+            && !asks_anything(&query, discord::parse_server(&place).is_some())
+        {
             return vec![];
         }
         let sort = chat::SearchSort::Newest;
@@ -362,6 +373,18 @@ impl Application {
 
 /// The command that loads `search`'s page.
 fn search_command(search: &Search) -> Effect {
+    #[cfg(feature = "fluxer")]
+    if let Ok(room) = search.place.parse::<crate::fluxer::RoomId>() {
+        return Effect::Backend(Command::Fluxer(
+            room.account(),
+            Box::new(crate::fluxer_chat::FluxerCommand::Search {
+                place: search.place.clone(),
+                query: search.query.clone(),
+                sort: search.sort,
+                page: search.page,
+            }),
+        ));
+    }
     Effect::Backend(Command::Discord(DiscordCommand::Search {
         place: search.place.clone(),
         query: search.query.clone(),

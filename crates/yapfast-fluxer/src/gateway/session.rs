@@ -140,6 +140,12 @@ impl Session {
         self.heartbeat_interval
     }
 
+    /// When the next heartbeat is due.
+    #[must_use]
+    pub const fn next_heartbeat(&self) -> Option<Instant> {
+        self.next_heartbeat
+    }
+
     /// Whether a heartbeat is still unanswered.
     #[must_use]
     pub const fn is_awaiting_ack(&self) -> bool {
@@ -151,7 +157,10 @@ impl Session {
     /// The first heartbeat is jittered into the interval, as the protocol asks,
     /// so many accounts on one instance do not beat together.
     pub fn hello(&mut self, interval_ms: u64, jitter: f64, now: Instant) -> Result<(), Error> {
-        if self.state != State::Connecting && self.state != State::Reconnecting {
+        if !matches!(
+            self.state,
+            State::Connecting | State::Reconnecting | State::Identifying
+        ) {
             return Err(Error::api("Hello came when no connection was opening"));
         }
         self.heartbeat_interval = Duration::from_millis(interval_ms.max(1));
@@ -311,6 +320,7 @@ impl Session {
                 Transition::Stop(reason)
             }
             Ending::Protocol(reason) => {
+                self.forget_session();
                 self.state = State::Ended;
                 Transition::Stop(reason)
             }
@@ -354,8 +364,9 @@ impl Session {
         self.session_id = None;
         self.replay.clear();
         self.received = None;
-        // The acknowledged sequence stays: the tracker has still applied it,
-        // and an identify sends no sequence either way.
+        // A new session counts from one again, so the old sequence would
+        // refuse every event it sends.
+        self.acknowledged = None;
     }
 }
 

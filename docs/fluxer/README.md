@@ -22,7 +22,11 @@ with the catalog in both directions.
 - **Sign-in.** Password, MFA/TOTP, single sign-on with a validated state,
   recovery, and the sudo mode some actions ask for. Tokens live in a wrapper
   whose `Debug` prints `<redacted>`, and the session record named for the OS
-  credential store carries no token.
+  credential store carries no token. The window signs in with a password,
+  then a code from an authenticator app or a backup code when the account
+  asks for one; the code goes with the instance's ticket. Security keys
+  aren't supported. Where no credential store runs on Linux, the token is a
+  file only its owner may read ([Signing in](authentication.md#where-the-token-lives)).
 - **ALTCHA.** Where an instance asks for a CAPTCHA, it is ALTCHA v2, which
   Yapfast solves itself on the caller's thread. An instance whose challenge is
   not one this build can answer stops the sign-in and says so.
@@ -49,26 +53,28 @@ with the catalog in both directions.
   for, so two accounts on one instance can never join each other's calls.
   Microphone, camera and screen share are that session's tracks: turning either
   picture off closes the device and releases its encoder.
-- **The window.** A Fluxer section in settings lists the accounts on this
-  computer and adds one from any instance: pressing "Add account" asks the
-  instance for its document straight away, and what it says decides the form.
-  A refusal names the account's own reason and offers to try again. Every
-  account but the shown one offers Switch, and switching shows that account's
-  rooms and searches.
-
-  The rail lists each guild as a server and each of its channels as a room, and
-  each open direct message beside them. Opening a room reads its newest page;
-  the timeline's controls send, edit, delete, react, unreact and page back one
-  page at a time, typing is said while it happens, and a room is marked read at
-  the newest message on screen. A message's pictures are fetched through the
-  instance's own media route and shown in their cards.
-- **Threads, expressions, discovery and GIFs.** A guild's active threads are
-  listed and open as rooms; its emoji and stickers go into the draft; an
-  instance's public guilds are listed, joined and browsed a page at a time; and
-  the instance's own GIF provider is searched and sent.
-- **Message search.** The guild whose rooms are shown is searched for a term,
-  newest match first, a page at a time. The term stays in the field, so a second
-  search narrows the first.
+- **The window.** A Fluxer account works the way a Matrix account does. It
+  signs in on the sign-in screen ("Use a Fluxer account instead") or under
+  Manage Accounts, with an instance, an email or username, and a password:
+  one press reads the instance's discovery document, then spends the
+  password. Manage Accounts lists each account beside Discord's, with Switch
+  and Log out. Its guilds are the rail's servers, each channel a room, and
+  its direct messages are rooms beside them. The timeline, composer and
+  member list are the shared ones: opening a room reads its newest page and
+  scrolling back reads the page before, down to the room's start; sending,
+  editing, deleting, reacting, typing (said once every eight seconds) and
+  read markers work there, and a message's pictures come through the
+  instance's own media route. The header's search box searches the guild
+  (`POST /v1/search/messages`, 25 a page, newest, oldest or most relevant
+  first), and its pin button lists the room's pins. With no Discord account
+  online, Discover lists the instance's public guilds
+  (`GET /v1/discovery/guilds`, 48 a page) and joins one. Fluxer has no
+  Settings page of its own.
+- **Not in the window yet.** Threads (the rooms say they have none, so the
+  thread list stays shut), the instance's own emoji and stickers in the
+  pickers, its GIF provider, and a discovered guild's icon. The core can
+  read threads, emoji, stickers and GIFs; the shared pickers and thread list
+  still speak only Discord.
 - **Answering an instance that is ahead of us.** An event this build does not
   know is kept whole, without its token fields, so a newer instance does not end
   a session. A known event with a payload that is not what was documented is a

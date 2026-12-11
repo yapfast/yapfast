@@ -55,6 +55,10 @@ impl Tracker {
     /// [`Applied::AlreadyApplied`] and changes nothing, which is what makes a
     /// resume's replay and a duplicate safe.
     pub fn apply(&mut self, sequence: Option<u64>, event: &Event) -> Applied {
+        // READY starts a new session, whose sequence counts from one again.
+        if matches!(event, Event::Ready(_)) {
+            self.applied = None;
+        }
         if let Some(sequence) = sequence
             && self.applied.is_some_and(|applied| sequence <= applied)
         {
@@ -142,15 +146,15 @@ impl Tracker {
                 let Some(guild) = payload.get("guild_id").and_then(id_of) else {
                     return Applied::Failed("a removed member named no guild".to_owned());
                 };
-                match super::read::<Member>("member", payload) {
-                    Ok(member) => {
-                        self.snapshot.put_member(&guild, member);
-                        Applied::Now
-                    }
-                    // Removal carries only ids, which the snapshot drops when
-                    // the next guild list arrives.
-                    Err(_) => Applied::Now,
-                }
+                let Some(user) = payload
+                    .get("user")
+                    .and_then(|user| user.get("id"))
+                    .and_then(id_of)
+                else {
+                    return Applied::Failed("a removed member named no user".to_owned());
+                };
+                self.snapshot.remove_member(&guild, &user);
+                Applied::Now
             }
             Event::Call(payload) | Event::VoiceServerUpdate(payload) => {
                 // Voice state is the voice layer's, not the snapshot's, but its

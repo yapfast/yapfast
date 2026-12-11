@@ -147,8 +147,25 @@ impl Operation {
             .why()
             .map_or(Ok(()), |why| Err(Error::capability(why.to_owned())))?;
         self.credential.require_user()?;
-        let path = self.path(segments)?;
-        let parts: Vec<&str> = path.split('/').collect();
+        // The builder encodes each part, so a value goes in as it is: encoded
+        // here as well, an emoji's escapes would be escaped again.
+        let mut values = segments.iter();
+        let mut parts = Vec::with_capacity(self.template.split('/').count());
+        for part in self.template.split('/') {
+            if part.starts_with('{') && part.ends_with('}') {
+                parts.push(*values.next().ok_or_else(|| {
+                    Error::validation(format!("{} needs more path segments", self.template))
+                })?);
+            } else {
+                parts.push(part);
+            }
+        }
+        if values.next().is_some() {
+            return Err(Error::validation(format!(
+                "{} needs fewer path segments",
+                self.template
+            )));
+        }
         let builder = match self.base {
             Base::Api => RequestBuilder::new(endpoints, self.method, &parts),
             other => RequestBuilder::on(endpoints.base(other)?, self.method, &parts),

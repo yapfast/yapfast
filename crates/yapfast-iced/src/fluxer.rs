@@ -1,426 +1,329 @@
-//! Fluxer in the window: the accounts signed in, the rooms they keep, and the
-//! timeline each room's messages make.
+//! Fluxer in the window: the sign-in form, and what the window asks of the
+//! core for Fluxer's accounts.
 //!
-//! This is the window's own state. Discovery, sign-in and the Gateway are
-//! core's, and reach here as messages and events; nothing in this module opens a
-//! socket or reads a file.
+//! A Fluxer account works the way a Matrix account does. It signs in on the
+//! sign-in screen, or under Manage Accounts, with an instance, a login and a
+//! password. Its guilds and direct messages are the rail's servers and rooms,
+//! and the timeline, composer and member list are the shared ones. Everything
+//! else is the core's: this module only keeps what is typed into the form.
 
-mod accounts;
-mod rooms;
+use iced::{
+    Alignment, Element, Length,
+    widget::{Space, column, row, text},
+};
+use yapfast_core::fluxer::AccountId;
+use yapfast_core::fluxer_chat::{CaptchaKind, FluxerEvent};
 
-pub use accounts::{CaptchaKind, Identity, Policy, Registration, Section, SignIn, Step};
+use crate::{
+    app::Message,
+    controls::{self, Kind, field},
+    ctx::Ctx,
+    form,
+    signin::forget,
+};
 
-use rooms::Rooms;
-pub use rooms::Row;
+/// The form's fields, for focus and the tests.
+pub const INSTANCE: &str = "fluxer-instance";
+pub const LOGIN: &str = "fluxer-login";
+pub const PASSWORD: &str = "fluxer-password";
+pub const CODE: &str = "fluxer-code";
 
-use iced::Task;
-
-use crate::app::Message;
-
-/// What the Fluxer section is asked to do.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// What is done on the sign-in form and to an account.
+#[derive(Clone, PartialEq, Eq)]
 pub enum Event {
-    /// What the person typed into the origin field.
-    Origin(String),
-    /// The official instance, which fills the field and nothing else.
-    Official(String),
-    /// Asking the instance what it offers.
-    Begin,
-    /// What the person typed into the open step's field.
-    Typed(String),
-    /// What the person typed into the password beside it.
-    TypedPassword(String),
-    /// The step's button.
-    Continue,
-    /// Closing the sign-in, which adds nothing.
-    Cancel,
-    /// Showing a room, which keeps its messages.
-    Open(String),
-    /// Closing the open room.
-    Close,
-    /// Signing one account out, by its place in the list.
-    Remove(usize),
-    /// Showing another signed-in account's rooms and searches.
-    Show(yapfast_core::fluxer::AccountId),
-    /// The allow-local choice, for an instance on this computer's network.
+    Instance(String),
+    Login(String),
+    Password(String),
     AllowLocal(bool),
-    /// What the person typed into the room's compose field.
-    Draft(String),
-    /// Sending the draft to the open room.
-    Send,
-    /// Reacting to a message in the open room.
-    React(String, String),
-    /// Taking a reaction back.
-    Unreact(String, String),
-    /// Changing one of this account's own messages.
-    Edit(String, String),
-    /// Deleting one of this account's own messages.
-    Delete(String),
-    /// Asking for the page before the oldest message shown.
-    Older,
-    /// Scrolling to the newest, which is a fresh history.
-    Newest,
-    /// Asking a guild for its active threads.
-    Threads(String),
-    /// Starting a thread in a channel.
-    CreateThread {
-        /// The channel.
-        channel: String,
-        /// What to call it.
-        name: String,
-        /// Whether only invited people may see it.
-        private: bool,
-    },
-    /// Joining a thread, or leaving it.
-    JoinThread {
-        /// The thread's channel.
-        channel: String,
-        /// Whether to join it, or leave it.
-        join: bool,
-    },
-    /// Asking a guild for its emoji and stickers.
-    Expressions(String),
-    /// Asking what the open account's instance lists.
-    Browse,
-    /// Joining a listed guild.
-    Join(String),
-    /// What the message search is looking for.
-    Search(String),
-    /// Running the search that was typed.
-    RunSearch,
-    // The GIF picker's own term.
-    Gif(String),
-    /// Sending the chosen GIF.
-    SendGif(String),
+    SignIn,
+    /// A two-factor code, typed.
+    Code(String),
+    /// Leave the code step for the form.
+    Cancel,
+    /// Show this account's guilds in the rail.
+    Show(AccountId),
+    SignOut(AccountId),
 }
 
-/// Everything Fluxer shows in the window.
-#[derive(Debug, Default)]
+impl std::fmt::Debug for Event {
+    /// The password shows as its kind only.
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Instance(text) => write!(formatter, "Instance({text:?})"),
+            Self::Login(text) => write!(formatter, "Login({text:?})"),
+            Self::Password(_) => formatter.write_str("Password(..)"),
+            Self::AllowLocal(on) => write!(formatter, "AllowLocal({on})"),
+            Self::SignIn => formatter.write_str("SignIn"),
+            Self::Code(_) => formatter.write_str("Code(..)"),
+            Self::Cancel => formatter.write_str("Cancel"),
+            Self::Show(account) => write!(formatter, "Show({account})"),
+            Self::SignOut(account) => write!(formatter, "SignOut({account})"),
+        }
+    }
+}
+
+/// The sign-in form, and what the window has yet to ask the core.
 pub struct Fluxer {
-    /// The Settings section: accounts, the origin field and the sign-in.
-    pub section: Section,
-    /// The rooms the accounts know, and the open one's timeline.
-    pub rooms: Rooms,
-    /// What is typed into the open room's compose field. It is cleared the
-    /// moment the message is sent, so a send cannot be repeated by accident.
-    pub draft: String,
-    /// The guilds an instance lists for anybody to join, and which page.
-    pub listed: Vec<(String, String, Option<String>)>,
-    /// Which page of the listing is shown.
-    pub listed_page: u32,
-    /// What the message search is looking for.
-    pub search_query: String,
-    /// What the last search found, newest first.
-    pub results: Vec<rooms::Row>,
-    /// Whether a search is running, which the field says.
-    pub searching: bool,
-    /// The GIFs the picker found, and what was searched for.
-    pub gifs: Vec<yapfast_core::fluxer_chat::Gif>,
-    /// What the picker is searching for.
-    pub gif_query: String,
-    /// A guild's emoji and stickers, which a composer offers.
-    pub emoji: Vec<yapfast_core::fluxer_chat::Expression>,
-    /// Its stickers.
-    pub stickers: Vec<yapfast_core::fluxer_chat::Expression>,
-    /// What the window has asked the core to do since it last asked anything.
+    /// The instance's address, Fluxer's own until changed.
+    pub instance: String,
+    /// An email address or a user name, as the instance takes.
+    pub login: String,
+    /// Kept only until the instance has answered discovery, then sent and
+    /// forgotten.
+    pub password: String,
+    /// Reach an instance on a private address, or over plain http.
+    pub allow_local: bool,
+    /// A sign-in is under way.
+    pub busy: bool,
+    /// Why the last sign-in didn't finish.
+    pub error: Option<String>,
+    /// The account a sign-in settles on, once its instance has answered.
+    account: Option<AccountId>,
+    /// The two-factor code typed, while the instance asks for one.
+    pub code: Option<String>,
     queued: Vec<Request>,
 }
 
-impl Fluxer {
-    /// A window with no Fluxer account yet.
-    #[expect(dead_code, reason = "the window's Fluxer state is built by Default")]
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// What an event did, and what has to happen in the core because of it.
-    ///
-    /// The sign-in's own steps are returned as a [`Request`], which the window
-    /// carries out: this module never calls the network, so a test drives the
-    /// whole sign-in with the requests it produces.
-    pub fn update(&mut self, event: Event) -> Task<Message> {
-        match event {
-            Event::Origin(text) => self.section.origin = text,
-            Event::Official(origin) => {
-                self.section.origin = origin;
-                self.section.error = None;
-            }
-            Event::Begin => {
-                match self.section.begin() {
-                    // The instance is asked straight away: the step says it is
-                    // checking, so nothing else should have to be pressed.
-                    Ok(()) => self.section.step_on(),
-                    Err(reason) => self.section.error = Some(reason),
-                }
-            }
-            Event::Typed(text) => self.section.typed(text),
-            Event::TypedPassword(text) => self.section.typed_password(text),
-            Event::Continue => self.section.step_on(),
-            Event::Cancel => self.section.cancel(),
-            // Opening a room keeps its messages and asks its account for the
-            // newest page, which is the only thing that fills a timeline.
-            Event::Open(room) => {
-                if let Ok(id) = room.parse::<yapfast_core::fluxer::RoomId>() {
-                    let account = id.account();
-                    self.rooms.open_room(&room);
-                    self.queued.push(Request::History {
-                        account,
-                        room,
-                        before: None,
-                    });
-                } else {
-                    self.rooms.close();
-                }
-            }
-
-            Event::Close => self.rooms.close(),
-            Event::Remove(index) => {
-                self.section.removed(index);
-            }
-            // Switching shows the other account's rooms at once: its list was
-            // asked for when it signed in, and its rooms are keyed by it.
-            Event::Show(account) => {
-                self.section.show(account);
-                self.results.clear();
-                self.searching = false;
-                self.queued.push(Request::Rooms(account));
-            }
-            Event::AllowLocal(on) => self.section.allow_local = on,
-            Event::Draft(text) => self.draft = text,
-            // The four newer areas each need the open account, which is the
-            // one the section is showing.
-            Event::Threads(guild) => {
-                if let Some(account) = self.section.active() {
-                    self.queued.push(Request::Threads { account, guild });
-                }
-            }
-            Event::CreateThread {
-                channel,
-                name,
-                private,
-            } => {
-                if let Some(account) = self.section.active() {
-                    self.queued.push(Request::CreateThread {
-                        account,
-                        channel,
-                        name,
-                        private,
-                    });
-                }
-            }
-            Event::JoinThread { channel, join } => {
-                if let Some(account) = self.section.active() {
-                    self.queued.push(Request::JoinThread {
-                        account,
-                        channel,
-                        join,
-                    });
-                }
-            }
-            Event::Expressions(guild) => {
-                if let Some(account) = self.section.active() {
-                    self.queued.push(Request::Expressions { account, guild });
-                }
-            }
-            Event::Browse => {
-                if let Some(account) = self.section.active() {
-                    self.listed_page = 0;
-                    self.queued.push(Request::Browse { account, page: 0 });
-                }
-            }
-            Event::Join(guild) => {
-                if let Some(account) = self.section.active() {
-                    self.queued.push(Request::JoinGuild { account, guild });
-                }
-            }
-            // The search is the window's own: it keeps the term so the field
-            // still shows it, and asks the account whose guild is showing.
-            Event::Search(query) => self.search_query = query,
-            Event::RunSearch => {
-                let query = self.search_query.trim().to_owned();
-                if !query.is_empty()
-                    && let (Some(account), Some(guild)) =
-                        (self.section.active(), self.section.guild.clone())
-                {
-                    self.searching = true;
-                    self.queued.push(Request::Search {
-                        account,
-                        guild,
-                        query,
-                        page: 0,
-                    });
-                }
-            }
-            Event::Gif(query) => {
-                self.gif_query.clone_from(&query);
-                if let Some(account) = self.section.active() {
-                    self.queued.push(Request::Gifs {
-                        account,
-                        query,
-                        page: 0,
-                    });
-                }
-            }
-            // A chosen GIF is a message whose body is its URL, which is what
-            // Fluxer renders as the picture.
-            Event::SendGif(url) => {
-                if let Ok(room) = self.rooms.open_key().unwrap_or_default().parse() {
-                    self.queued.push(Request::Send {
-                        room,
-                        body: url,
-                        reply: None,
-                    });
-                }
-            }
-            // Opening a room asks its account for the room's newest page,
-            // which is the only thing that fills a timeline.
-            // Every one of these names the open room, so the window asks the
-            // core about the room it is showing and nothing else.
-            Event::Send
-            | Event::React(_, _)
-            | Event::Unreact(_, _)
-            | Event::Edit(_, _)
-            | Event::Delete(_)
-            | Event::Older
-            | Event::Newest => self.timeline(event),
+impl Default for Fluxer {
+    fn default() -> Self {
+        Self {
+            instance: yapfast_fluxer::instance::OFFICIAL_ORIGIN.to_owned(),
+            login: String::new(),
+            password: String::new(),
+            allow_local: false,
+            busy: false,
+            error: None,
+            account: None,
+            code: None,
+            queued: Vec::new(),
         }
-        Task::none()
     }
+}
 
-    /// Takes what an instance listed, which the discovery view draws.
-    pub fn listed(
-        &mut self,
-        account: yapfast_core::fluxer::AccountId,
-        guilds: &[(String, String, Option<String>)],
-    ) {
-        let _ = account;
-        self.listed = guilds.to_vec();
+impl std::fmt::Debug for Fluxer {
+    /// Without the password.
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Fluxer")
+            .field("instance", &self.instance)
+            .field("login", &self.login)
+            .field("allow_local", &self.allow_local)
+            .field("busy", &self.busy)
+            .field("error", &self.error)
+            .field("asks_code", &self.code.is_some())
+            .finish_non_exhaustive()
     }
+}
 
-    /// Takes a GIF search's answer, which the picker draws.
-    pub fn show_gifs(&mut self, gifs: &[yapfast_core::fluxer_chat::Gif]) {
-        self.gifs = gifs.to_vec();
+/// What the window asks the core for.
+#[derive(Clone, PartialEq, Eq)]
+pub enum Request {
+    /// Read the instance's discovery document.
+    Discover {
+        origin: String,
+        allow_local: bool,
+    },
+    /// Spend the password on the instance discovery found.
+    SignIn {
+        origin: String,
+        account: AccountId,
+        identity: String,
+        password: String,
+    },
+    /// Send a two-factor code for the sign-in waiting for one.
+    Code {
+        account: AccountId,
+        code: String,
+    },
+    /// List this account's guilds in the rail.
+    Rooms(AccountId),
+    SignOut(AccountId),
+}
+
+impl std::fmt::Debug for Request {
+    /// Without the password.
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Discover {
+                origin,
+                allow_local,
+            } => write!(formatter, "Discover({origin:?}, {allow_local})"),
+            Self::SignIn {
+                origin, identity, ..
+            } => write!(formatter, "SignIn({origin:?}, {identity:?}, ..)"),
+            Self::Code { account, .. } => write!(formatter, "Code({account}, ..)"),
+            Self::Rooms(account) => write!(formatter, "Rooms({account})"),
+            Self::SignOut(account) => write!(formatter, "SignOut({account})"),
+        }
     }
+}
 
-    /// Takes a guild's own emoji and stickers.
-    pub fn expressions(
-        &mut self,
-        account: yapfast_core::fluxer::AccountId,
-        emoji: &[yapfast_core::fluxer_chat::Expression],
-        stickers: &[yapfast_core::fluxer_chat::Expression],
-    ) {
-        let _ = account;
-        self.emoji = emoji.to_vec();
-        self.stickers = stickers.to_vec();
-    }
-
-    /// The timeline's own controls: sending, reacting, editing, and paging back.
-    ///
-    /// Each is refused here rather than after a round trip when it makes no
-    /// sense: a send with nothing in it, or a control for a room nobody opened.
-    fn timeline(&mut self, event: Event) {
-        let Some(key) = self.rooms.open_key().map(str::to_owned) else {
-            return;
-        };
-        let Ok(room) = key.parse::<yapfast_core::fluxer::RoomId>() else {
-            return;
-        };
+impl Fluxer {
+    pub fn update(&mut self, event: Event) {
         match event {
-            Event::Send => {
-                let body = self.draft.trim();
-                if body.is_empty() {
+            Event::Instance(text) => self.instance = text,
+            Event::Login(text) => self.login = text,
+            Event::Password(text) => self.password = text,
+            Event::AllowLocal(on) => self.allow_local = on,
+            Event::SignIn if self.code.is_some() => self.send_code(),
+            Event::SignIn => self.sign_in(),
+            Event::Code(text) => {
+                if let Some(code) = &mut self.code {
+                    *code = text;
+                }
+            }
+            Event::Cancel => {
+                if let Some(code) = &mut self.code {
+                    forget(code);
+                }
+                self.code = None;
+                self.busy = false;
+                self.error = None;
+            }
+            Event::Show(account) => self.queued.push(Request::Rooms(account)),
+            Event::SignOut(account) => self.queued.push(Request::SignOut(account)),
+        }
+    }
+
+    /// Asks the instance about itself; the password follows once it answers.
+    fn sign_in(&mut self) {
+        if self.busy {
+            return;
+        }
+        let missing = if self.instance.trim().is_empty() {
+            Some("Enter the instance's address, such as https://fluxer.com.")
+        } else if self.login.trim().is_empty() {
+            Some("Enter your email or username.")
+        } else if self.password.is_empty() {
+            Some("Enter your password.")
+        } else {
+            None
+        };
+        if let Some(missing) = missing {
+            self.error = Some(missing.to_owned());
+            return;
+        }
+        self.busy = true;
+        self.error = None;
+        self.queued.push(Request::Discover {
+            origin: self.instance.trim().to_owned(),
+            allow_local: self.allow_local,
+        });
+    }
+
+    /// Sends the two-factor code typed.
+    fn send_code(&mut self) {
+        let (Some(code), Some(account)) = (&mut self.code, self.account) else {
+            return;
+        };
+        if self.busy {
+            return;
+        }
+        if code.trim().is_empty() {
+            self.error = Some("Enter the code from your authenticator app.".to_owned());
+            return;
+        }
+        self.busy = true;
+        self.error = None;
+        self.queued.push(Request::Code {
+            account,
+            code: std::mem::take(code),
+        });
+    }
+
+    /// Takes in what a Fluxer account or sign-in said.
+    pub fn apply(&mut self, event: &FluxerEvent) {
+        match event {
+            FluxerEvent::Discovered {
+                origin,
+                account,
+                captcha,
+                ..
+            } if self.busy => {
+                if *captcha == CaptchaKind::Unsupported {
+                    self.fail("This instance asks for a check Yapfast can't answer.");
                     return;
                 }
-                // The draft is taken before the request is queued, so a second
-                // press of Send cannot send it twice.
-                let body = std::mem::take(&mut self.draft);
-                self.queued.push(Request::Send {
-                    room,
-                    body,
-                    reply: None,
+                self.account = Some(*account);
+                self.queued.push(Request::SignIn {
+                    origin: origin.clone(),
+                    account: *account,
+                    identity: self.login.trim().to_owned(),
+                    password: std::mem::take(&mut self.password),
                 });
             }
-            Event::React(item, emoji) => self.queued.push(Request::React { room, item, emoji }),
-            Event::Unreact(item, emoji) => self.queued.push(Request::Unreact { room, item, emoji }),
-            Event::Edit(item, body) => self.queued.push(Request::Edit { room, item, body }),
-            Event::Delete(item) => self.queued.push(Request::Delete { room, item }),
-            // Older asks for the page before the oldest shown; newest asks for
-            // the newest page again.
-            Event::Older => {
-                let before = self
-                    .rooms
-                    .open()
-                    .and_then(|room| room.timeline.rows().first())
-                    .map(|row| row.id.clone());
-                self.queued.push(Request::History {
-                    account: room.account(),
-                    room: key,
-                    before,
-                });
+            FluxerEvent::NeedsMfa { kind, .. } if self.busy => {
+                if *kind == yapfast_core::fluxer_chat::MfaKind::SecurityKey {
+                    self.fail(
+                        "This account signs in with a security key, which Yapfast can't use yet.",
+                    );
+                    return;
+                }
+                self.busy = false;
+                self.error = None;
+                forget(&mut self.password);
+                self.code = Some(String::new());
             }
-            Event::Newest => self.queued.push(Request::History {
-                account: room.account(),
-                room: key,
-                before: None,
-            }),
+            // A refused code leaves the step open for another.
+            FluxerEvent::Refused { reason, .. } if self.busy && self.code.is_some() => {
+                self.busy = false;
+                self.error = Some(sentence(reason));
+            }
+            FluxerEvent::Refused { reason, .. }
+            | FluxerEvent::Failed {
+                account: None,
+                reason,
+            } if self.busy => self.fail(reason),
+            FluxerEvent::SignedIn { account, .. } => {
+                self.busy = false;
+                self.error = None;
+                self.login.clear();
+                forget(&mut self.password);
+                self.code = None;
+                self.account = None;
+                // The new account's guilds take the rail.
+                self.queued.push(Request::Rooms(*account));
+            }
             _ => {}
         }
     }
 
-    /// What the window has to carry out, given where the sign-in is.
-    ///
-    /// A sign-in that has just been discovered, or has a step that needs the
-    /// core, says so here rather than the state machine opening a socket; the
-    /// timeline's own controls queue their requests the same way.
-    #[must_use]
-    pub fn request(&mut self) -> Option<Request> {
-        self.queued.pop().or_else(|| self.section.take_request())
+    /// Ends the sign-in with why, keeping what was typed but the password.
+    fn fail(&mut self, reason: &str) {
+        self.busy = false;
+        forget(&mut self.password);
+        self.error = Some(sentence(reason));
+    }
+
+    /// What the window has yet to ask the core, oldest first.
+    pub fn requests(&mut self) -> impl Iterator<Item = Request> + '_ {
+        self.queued.drain(..)
     }
 }
 
-/// What a step's button reads while the core is working on it.
-///
-/// The step itself does not know it is waiting — its own words are what it
-/// asks for — so the words for the wait live here, beside the event loop that
-/// knows a request is out.
-#[must_use]
-pub fn busy_action(step: &Step) -> &'static str {
-    match step {
-        Step::Discovering => "Checking the instance…",
-        Step::Credentials { .. } => "Signing in…",
-        Step::Mfa | Step::Recovery | Step::Sudo => "Checking the code…",
-        Step::Age => "Checking…",
-        Step::Registration => "Creating the account…",
-        Step::Failed(_) => "Trying again…",
-        // A step with no field is one the window itself carries out, so it is
-        // never waiting on the core.
-        _ => step.action(),
+/// A reason as the form shows it: capitalised, and ending in a full stop.
+fn sentence(reason: &str) -> String {
+    let reason = reason.trim();
+    let mut chars = reason.chars();
+    let mut words: String = chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default();
+    if !words.ends_with(['.', '!', '?']) {
+        words.push('.');
     }
-}
-
-/// The account a sign-in at `origin` belongs to.
-///
-/// The origin decides it, so a sign-in restarted before it finishes settles on
-/// the same id rather than making a second account for the same person on the
-/// same instance.
-#[must_use]
-pub fn account_for(origin: &str) -> yapfast_core::fluxer::AccountId {
-    yapfast_core::fluxer::AccountId::of(origin)
+    words
 }
 
 /// The core action a request becomes.
-///
-/// The sign-in's steps belong to an account's own actor, which is core's, so
-/// the window says which account and what was typed and nothing more: a
-/// password is never part of an action.
 #[must_use]
 pub fn action(request: Request) -> yapfast_core::application::Action {
+    use yapfast_core::application::FluxerAction;
     yapfast_core::application::Action::Fluxer(Box::new(match request {
         Request::Discover {
             origin,
             allow_local,
-        } => yapfast_core::application::FluxerAction::Discover {
+        } => FluxerAction::Discover {
             origin,
             allow_local,
         },
@@ -429,412 +332,367 @@ pub fn action(request: Request) -> yapfast_core::application::Action {
             account,
             identity,
             password,
-        } => yapfast_core::application::FluxerAction::SignIn {
+        } => FluxerAction::SignIn {
             origin,
             account,
             identity,
             password: yapfast_fluxer::error::Secret::new(password),
         },
-        Request::WebAuthn { origin, account } => {
-            yapfast_core::application::FluxerAction::WebAuthn { origin, account }
-        }
-        Request::Rooms(account) => yapfast_core::application::FluxerAction::Rooms(account),
-        Request::History {
+        Request::Code { account, code } => FluxerAction::Code {
             account,
-            room,
-            before,
-        } => yapfast_core::application::FluxerAction::History {
-            account,
-            room,
-            before,
+            code: yapfast_fluxer::error::Secret::new(code),
         },
-        Request::Send { room, body, reply } => {
-            yapfast_core::application::FluxerAction::Send { room, body, reply }
-        }
-        Request::Edit { room, item, body } => {
-            yapfast_core::application::FluxerAction::Edit { room, item, body }
-        }
-        Request::Delete { room, item } => {
-            yapfast_core::application::FluxerAction::Delete { room, item }
-        }
-        Request::React { room, item, emoji } => {
-            yapfast_core::application::FluxerAction::React { room, item, emoji }
-        }
-        Request::Unreact { room, item, emoji } => {
-            yapfast_core::application::FluxerAction::Unreact { room, item, emoji }
-        }
-        Request::Search {
-            account,
-            guild,
-            query,
-            page,
-        } => yapfast_core::application::FluxerAction::Search {
-            account,
-            guild,
-            query,
-            page,
-        },
-        Request::Threads { account, guild } => {
-            yapfast_core::application::FluxerAction::Threads { account, guild }
-        }
-        Request::CreateThread {
-            account,
-            channel,
-            name,
-            private,
-        } => yapfast_core::application::FluxerAction::CreateThread {
-            account,
-            channel,
-            name,
-            private,
-        },
-        Request::JoinThread {
-            account,
-            channel,
-            join,
-        } => yapfast_core::application::FluxerAction::JoinThread {
-            account,
-            channel,
-            join,
-        },
-        Request::Expressions { account, guild } => {
-            yapfast_core::application::FluxerAction::Expressions { account, guild }
-        }
-        Request::Browse { account, page } => {
-            yapfast_core::application::FluxerAction::Browse { account, page }
-        }
-        Request::JoinGuild { account, guild } => {
-            yapfast_core::application::FluxerAction::JoinGuild { account, guild }
-        }
-        Request::Gifs {
-            account,
-            query,
-            page,
-        } => yapfast_core::application::FluxerAction::Gifs {
-            account,
-            query,
-            page,
-        },
+        Request::Rooms(account) => FluxerAction::Rooms(account),
+        Request::SignOut(account) => FluxerAction::SignOut(account),
     }))
 }
 
-/// What an account said, put where the window shows it.
-///
-/// A message belongs to the room its channel names, and is kept only while
-/// that room is the one being looked at, which is the same bound the core's
-/// tracker keeps.
-pub fn apply(fluxer: &mut Fluxer, event: &yapfast_core::fluxer_chat::FluxerEvent) {
-    use yapfast_core::fluxer_chat::FluxerEvent;
-    match event {
-        FluxerEvent::Ready(account) => {
-            fluxer.section.connected(*account);
-        }
-        FluxerEvent::Message {
-            account,
-            channel,
-            message,
-        } => {
-            let key = room_key(*account, channel);
-            fluxer.rooms.message(&key, Row::of(message));
-        }
-        FluxerEvent::Deleted {
-            account,
-            channel,
-            item,
-        } => {
-            let key = room_key(*account, channel);
-            fluxer.rooms.deleted(&key, item);
-        }
-        FluxerEvent::Failed { account, reason } => {
-            fluxer.section.failed(*account, reason);
-        }
-        FluxerEvent::BackingOff { account, for_ms } => {
-            fluxer.section.waiting(*account, *for_ms);
-        }
-        FluxerEvent::Stopped { account, reason } => {
-            fluxer.section.stopped(*account, reason);
-        }
-        // The instance described itself: the section asks for a password, with
-        // the form the instance's own document calls for.
+/// Whether an address may be one on this computer's network, for which the
+/// form offers to allow that.
+fn looks_local(address: &str) -> bool {
+    let address = address.trim();
+    if address.starts_with("http://") {
+        return true;
+    }
+    let host = address
+        .trim_start_matches("https://")
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or_default();
+    let host = host
+        .rsplit_once(':')
+        .filter(|(_, port)| port.chars().all(|c| c.is_ascii_digit()))
+        .map_or(host, |(host, _)| host);
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    host == "localhost"
+        || host.parse::<std::net::IpAddr>().is_ok()
+        || [".local", ".lan", ".home.arpa", ".internal", ".localhost"]
+            .iter()
+            .any(|suffix| host.ends_with(suffix))
+}
+
+/// The sign-in form: instance, login and password, as Matrix's has them.
+/// The sign-in screen and Manage Accounts each put it under their own
+/// heading.
+pub fn form<'a>(cx: Ctx<'a>) -> Element<'a, Message> {
+    let theme = cx.look.theme;
+    let fluxer = cx.fluxer;
+    let open = !fluxer.busy;
+    let said = Message::Fluxer;
+    if let Some(code) = &fluxer.code {
+        return code_step(cx, code);
+    }
+    let input = |id, placeholder, value, secure| field(theme, id, placeholder, value, secure, open);
+    let mut instance = input(INSTANCE, "https://fluxer.com", &fluxer.instance, false);
+    let mut login = input(LOGIN, "you@example.com", &fluxer.login, false);
+    let mut password = input(PASSWORD, "", &fluxer.password, true);
+    if open {
+        instance = instance.on_input(move |text| said(Event::Instance(text)));
+        login = login.on_input(move |text| said(Event::Login(text)));
+        password = password
+            .on_input(move |text| said(Event::Password(text)))
+            .on_submit(said(Event::SignIn));
+    }
+    let mut parts = column![
+        crate::signin::label(theme, "INSTANCE"),
+        instance,
+        Space::new().height(4),
+        crate::signin::label(theme, "EMAIL OR USERNAME"),
+        login,
+        Space::new().height(4),
+        crate::signin::label(theme, "PASSWORD"),
+        password,
+    ]
+    .spacing(8)
+    .width(Length::Fill);
+    // A server on this computer's network is refused unless allowed: the
+    // choice shows for an address that looks like one, or once a sign-in has
+    // failed, as one whose name resolves to a private address does.
+    if fluxer.allow_local || looks_local(&fluxer.instance) || fluxer.error.is_some() {
+        parts = parts.push(Space::new().height(4)).push(
+            row![
+                form::toggle(
+                    theme,
+                    fluxer.allow_local,
+                    open.then(|| said(Event::AllowLocal(!fluxer.allow_local))),
+                ),
+                text("This server is on my own network. Allow plain http and private addresses.")
+                    .size(14)
+                    .color(theme.secondary)
+                    .width(Length::Fill),
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center),
+        );
+    }
+    parts = parts.push(Space::new().height(12)).push(
+        controls::action(
+            theme,
+            if fluxer.busy {
+                "Signing in..."
+            } else {
+                "Sign in"
+            },
+            Kind::Primary,
+            open.then_some(said(Event::SignIn)),
+        )
+        .wide(44.0),
+    );
+    if let Some(error) = &fluxer.error {
+        parts = parts.push(
+            text(error.clone())
+                .size(15)
+                .color(theme.danger)
+                .width(Length::Fill),
+        );
+    }
+    parts.into()
+}
+
+/// The code step: the instance asked for a second factor.
+fn code_step<'a>(cx: Ctx<'a>, code: &str) -> Element<'a, Message> {
+    let theme = cx.look.theme;
+    let fluxer = cx.fluxer;
+    let open = !fluxer.busy;
+    let mut entry = field(theme, CODE, "123456", code, false, open);
+    if open {
+        entry = entry
+            .on_input(|text| Message::Fluxer(Event::Code(text)))
+            .on_submit(Message::Fluxer(Event::SignIn));
+    }
+    let mut parts = column![
+        crate::signin::label(theme, "TWO-FACTOR CODE"),
+        entry,
+        text("Enter the code from your authenticator app, or a backup code.")
+            .size(14)
+            .color(theme.secondary)
+            .width(Length::Fill),
+        Space::new().height(12),
+        controls::action(
+            theme,
+            if fluxer.busy { "Checking..." } else { "Verify" },
+            Kind::Primary,
+            open.then_some(Message::Fluxer(Event::SignIn)),
+        )
+        .wide(44.0),
+        controls::action(
+            theme,
+            "Start over",
+            Kind::Plain,
+            open.then_some(Message::Fluxer(Event::Cancel)),
+        )
+        .wide(36.0),
+    ]
+    .spacing(8)
+    .width(Length::Fill);
+    if let Some(error) = &fluxer.error {
+        parts = parts.push(
+            text(error.clone())
+                .size(15)
+                .color(theme.danger)
+                .width(Length::Fill),
+        );
+    }
+    parts.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use yapfast_core::fluxer_chat::{Identity, Registration};
+
+    fn filled() -> Fluxer {
+        let mut fluxer = Fluxer::default();
+        fluxer.update(Event::Login("me@example.com".into()));
+        fluxer.update(Event::Password("hunter2".into()));
+        fluxer
+    }
+
+    fn discovered(account: AccountId, captcha: CaptchaKind) -> FluxerEvent {
         FluxerEvent::Discovered {
-            origin,
+            origin: "https://fluxer.com".into(),
+            name: "Fluxer".into(),
             account,
-            identity,
-            registration,
+            identity: Identity::Either,
+            registration: Registration::Open,
             captcha,
-            ..
-        } => {
-            use yapfast_core::fluxer_chat as core;
-            fluxer.section.discovered(
-                origin,
-                Policy {
-                    identity: match identity {
-                        core::Identity::Username => Identity::Username,
-                        core::Identity::Email => Identity::Email,
-                        core::Identity::Either => Identity::Either,
-                    },
-                    registration: match registration {
-                        core::Registration::Open => Registration::Open,
-                        core::Registration::Invite => Registration::Invite,
-                        core::Registration::Closed => Registration::Closed,
-                    },
-                    captcha: match captcha {
-                        core::CaptchaKind::None => CaptchaKind::None,
-                        core::CaptchaKind::Altcha => CaptchaKind::Altcha,
-                        core::CaptchaKind::Unsupported => CaptchaKind::Unsupported,
-                    },
-                },
-                *account,
-            );
-        }
-        // A second factor is needed before the sign-in can go on.
-        FluxerEvent::NeedsMfa { kind, .. } => {
-            fluxer.section.needs_mfa(*kind);
-        }
-        // The account is running and listed.
-        FluxerEvent::SignedIn {
-            account,
-            origin,
-            name,
-        } => {
-            fluxer.section.signed_in_as(*account, origin, name);
-            // A fresh account has no rooms until its instance lists its
-            // guilds, which is what fills the room list.
-            fluxer.queued.push(Request::Rooms(*account));
-        }
-        // The sign-in cannot go on, which the section says.
-        FluxerEvent::Refused { reason, .. } => {
-            fluxer
-                .section
-                .failed(None::<yapfast_core::fluxer::AccountId>, reason);
-        }
-        // A room list, which is the section's own.
-        // A file's picture is kept by the core, which fills its card in there:
-        // the window's own rows are a copy of that, so nothing here changes.
-        // A guild's members do too: they are the list the core keeps.
-        FluxerEvent::Picture { .. } | FluxerEvent::Members { .. } => {}
-        FluxerEvent::Rooms {
-            account,
-            guilds,
-            direct,
-        } => {
-            fluxer.rooms.guilds(*account, guilds, direct);
-            // The first guild an account lists is the one it is showing, so
-            // its threads can be asked for without another step.
-            if let Some((guild, _name, _channels)) = guilds.first() {
-                fluxer.section.show_guild(guild.clone());
-            }
-        }
-        // A search's answer, which the results list shows.
-        FluxerEvent::Searched { messages, .. } => {
-            fluxer.searching = false;
-            fluxer.results = messages
-                .iter()
-                .map(|message| rooms::Row::of(message))
-                .collect();
-        }
-        // A guild's active threads, which the thread list shows.
-        FluxerEvent::Threads { account, threads } => {
-            fluxer.section.threads(*account, threads);
-        }
-        // A thread that was just made is listed and opened.
-        FluxerEvent::ThreadCreated { account, thread } => {
-            fluxer.section.thread_created(*account, thread);
-        }
-        // A guild's emoji and stickers, which a composer offers.
-        FluxerEvent::Expressions {
-            account,
-            emoji,
-            stickers,
-        } => {
-            fluxer.expressions(*account, emoji, stickers);
-        }
-        // What an instance lists for anybody to join.
-        FluxerEvent::Listing { account, guilds } => {
-            fluxer.listed(*account, guilds);
-        }
-        // A guild this account just joined joins its room list.
-        FluxerEvent::Joined { account, guild } => {
-            fluxer.section.joined(*account, guild);
-        }
-        // A GIF search's answer, which the picker shows.
-        FluxerEvent::Gifs { gifs, .. } => fluxer.show_gifs(gifs),
-        // One room's history, kept while that room is the one shown.
-        FluxerEvent::History {
-            account,
-            channel,
-            messages,
-            ..
-        } => {
-            let key = room_key(*account, channel);
-            fluxer
-                .rooms
-                .history(&key, messages.iter().map(|message| Row::of(message)));
         }
     }
-}
 
-/// A room's key: its account and its channel, so two accounts on one instance
-/// never share a room.
-#[must_use]
-pub fn room_key(account: yapfast_core::fluxer::AccountId, channel: &str) -> String {
-    format!("{account}:{channel}")
-}
+    #[test]
+    fn one_press_discovers_then_spends_the_password_once() {
+        let mut fluxer = filled();
+        fluxer.update(Event::SignIn);
+        assert!(fluxer.busy);
+        let asked: Vec<_> = fluxer.requests().collect();
+        assert_eq!(
+            asked,
+            [Request::Discover {
+                origin: "https://fluxer.com".into(),
+                allow_local: false,
+            }]
+        );
+        // A second press while it's under way asks nothing.
+        fluxer.update(Event::SignIn);
+        assert_eq!(fluxer.requests().count(), 0);
 
-/// What the core has to do for the sign-in.
-///
-/// The sign-in's own steps are core's, so the section says what it needs and
-/// the window carries it out. A password never appears here: the account's own
-/// actor holds that, and the section only says which account it is.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Request {
-    /// Read the instance's discovery document at this origin.
-    Discover {
-        /// The origin, as it was typed.
-        origin: String,
-        /// Whether a local instance was allowed.
-        allow_local: bool,
-    },
-    /// Sign in as `account`, with what the person typed into the step.
-    SignIn {
-        /// The origin.
-        origin: String,
-        /// Which account the sign-in settles on.
-        account: yapfast_core::fluxer::AccountId,
-        /// The identity the step was given, which is not a secret.
-        identity: String,
-        /// The password, which core turns into a `Secret` at the boundary and
-        /// spends once. It is never part of a log line or a snapshot.
-        password: String,
-    },
-    /// Ask the platform's authenticator for a security key's answer.
-    WebAuthn {
-        /// The origin.
-        origin: String,
-        /// Which account the sign-in is for.
-        account: yapfast_core::fluxer::AccountId,
-    },
-    /// Ask an account for its rooms, which core answers with its guilds.
-    Rooms(yapfast_core::fluxer::AccountId),
-    /// Ask an account for a room's history: the newest page, or the one before
-    /// a message already shown.
-    History {
-        /// The account.
-        account: yapfast_core::fluxer::AccountId,
-        /// The room's channel.
-        room: String,
-        /// The oldest message already shown.
-        before: Option<String>,
-    },
-    /// Say something in a room.
-    Send {
-        /// The room, which names its account.
-        room: yapfast_core::fluxer::RoomId,
-        /// What it says.
-        body: String,
-        /// The message it answers.
-        reply: Option<String>,
-    },
-    /// Change one of this account's own messages.
-    Edit {
-        /// The room.
-        room: yapfast_core::fluxer::RoomId,
-        /// The message.
-        item: String,
-        /// The new text.
-        body: String,
-    },
-    /// Delete one of this account's own messages.
-    Delete {
-        /// The room.
-        room: yapfast_core::fluxer::RoomId,
-        /// The message.
-        item: String,
-    },
-    /// React to a message.
-    React {
-        /// The room.
-        room: yapfast_core::fluxer::RoomId,
-        /// The message.
-        item: String,
-        /// What to react with.
-        emoji: String,
-    },
-    /// Take a reaction back.
-    Unreact {
-        /// The room.
-        room: yapfast_core::fluxer::RoomId,
-        /// The message.
-        item: String,
-        /// What the reaction was.
-        emoji: String,
-    },
-    /// Search a guild's messages.
-    Search {
-        /// The account.
-        account: yapfast_core::fluxer::AccountId,
-        /// The guild.
-        guild: String,
-        /// What to look for.
-        query: String,
-        /// Which page.
-        page: u32,
-    },
-    /// Ask a guild for its active threads.
-    Threads {
-        /// The account.
-        account: yapfast_core::fluxer::AccountId,
-        /// The guild.
-        guild: String,
-    },
-    /// Start a thread in a channel.
-    CreateThread {
-        /// The account.
-        account: yapfast_core::fluxer::AccountId,
-        /// The channel.
-        channel: String,
-        /// What to call it.
-        name: String,
-        /// Whether only invited people may see it.
-        private: bool,
-    },
-    /// Join a thread, or leave it.
-    JoinThread {
-        /// The account.
-        account: yapfast_core::fluxer::AccountId,
-        /// The thread's channel.
-        channel: String,
-        /// Whether to join it, or leave it.
-        join: bool,
-    },
-    /// Ask a guild for its emoji and stickers.
-    Expressions {
-        /// The account.
-        account: yapfast_core::fluxer::AccountId,
-        /// The guild.
-        guild: String,
-    },
-    /// Ask what an instance lists for anybody to join.
-    Browse {
-        /// The account.
-        account: yapfast_core::fluxer::AccountId,
-        /// Which page.
-        page: u32,
-    },
-    /// Join a listed guild.
-    JoinGuild {
-        /// The account.
-        account: yapfast_core::fluxer::AccountId,
-        /// The guild.
-        guild: String,
-    },
-    /// Search the instance's GIF provider.
-    Gifs {
-        /// The account.
-        account: yapfast_core::fluxer::AccountId,
-        /// The search term.
-        query: String,
-        /// Which page.
-        page: u32,
-    },
+        let account = AccountId::of("https://fluxer.com");
+        fluxer.apply(&discovered(account, CaptchaKind::Altcha));
+        let asked: Vec<_> = fluxer.requests().collect();
+        assert_eq!(
+            asked,
+            [Request::SignIn {
+                origin: "https://fluxer.com".into(),
+                account,
+                identity: "me@example.com".into(),
+                password: "hunter2".into(),
+            }]
+        );
+        assert!(fluxer.password.is_empty(), "sent, and no longer kept");
+
+        fluxer.apply(&FluxerEvent::SignedIn {
+            account,
+            origin: "https://fluxer.com".into(),
+            name: "me".into(),
+            user: "10".into(),
+        });
+        assert!(!fluxer.busy);
+        assert!(fluxer.login.is_empty());
+        assert_eq!(
+            fluxer.requests().collect::<Vec<_>>(),
+            [Request::Rooms(account)]
+        );
+    }
+
+    #[test]
+    fn a_refusal_says_why_and_keeps_the_login() {
+        let mut fluxer = filled();
+        fluxer.update(Event::SignIn);
+        fluxer.apply(&FluxerEvent::Refused {
+            origin: None,
+            reason: "the password is wrong".into(),
+        });
+        assert!(!fluxer.busy);
+        assert_eq!(fluxer.error.as_deref(), Some("The password is wrong."));
+        assert_eq!(fluxer.login, "me@example.com");
+        assert!(fluxer.password.is_empty());
+    }
+
+    #[test]
+    fn an_empty_field_is_named_before_anything_is_asked() {
+        let mut fluxer = Fluxer::default();
+        fluxer.update(Event::SignIn);
+        assert!(!fluxer.busy);
+        assert_eq!(
+            fluxer.error.as_deref(),
+            Some("Enter your email or username.")
+        );
+        assert_eq!(fluxer.requests().count(), 0);
+    }
+
+    #[test]
+    fn an_unanswerable_check_or_a_second_factor_stops_the_sign_in() {
+        let account = AccountId::of("https://fluxer.com");
+        let mut fluxer = filled();
+        fluxer.update(Event::SignIn);
+        let _ = fluxer.requests().count();
+        fluxer.apply(&discovered(account, CaptchaKind::Unsupported));
+        assert!(!fluxer.busy);
+        assert!(fluxer.password.is_empty());
+        assert_eq!(fluxer.requests().count(), 0);
+
+        let mut fluxer = filled();
+        fluxer.update(Event::SignIn);
+        fluxer.apply(&FluxerEvent::NeedsMfa {
+            origin: "https://fluxer.com".into(),
+            kind: yapfast_core::fluxer_chat::MfaKind::SecurityKey,
+        });
+        assert!(!fluxer.busy);
+        assert!(fluxer.error.as_deref().unwrap().contains("security key"));
+    }
+
+    #[test]
+    fn a_code_is_asked_for_sent_once_and_asked_again_when_refused() {
+        let account = AccountId::of("https://fluxer.com");
+        let mut fluxer = filled();
+        fluxer.update(Event::SignIn);
+        fluxer.apply(&discovered(account, CaptchaKind::None));
+        let _ = fluxer.requests().count();
+        fluxer.apply(&FluxerEvent::NeedsMfa {
+            origin: "https://fluxer.com".into(),
+            kind: yapfast_core::fluxer_chat::MfaKind::Code,
+        });
+        assert!(!fluxer.busy);
+        assert_eq!(fluxer.code.as_deref(), Some(""));
+
+        fluxer.update(Event::Code("123456".into()));
+        fluxer.update(Event::SignIn);
+        assert!(fluxer.busy);
+        assert_eq!(
+            fluxer.requests().collect::<Vec<_>>(),
+            [Request::Code {
+                account,
+                code: "123456".into(),
+            }]
+        );
+        assert_eq!(fluxer.code.as_deref(), Some(""), "sent, and no longer kept");
+
+        fluxer.apply(&FluxerEvent::Refused {
+            origin: None,
+            reason: "invalid code".into(),
+        });
+        assert!(!fluxer.busy);
+        assert_eq!(fluxer.code.as_deref(), Some(""));
+        assert_eq!(fluxer.error.as_deref(), Some("Invalid code."));
+
+        fluxer.apply(&FluxerEvent::SignedIn {
+            account,
+            origin: "https://fluxer.com".into(),
+            name: "me".into(),
+            user: "10".into(),
+        });
+        assert!(fluxer.code.is_none());
+    }
+
+    #[test]
+    fn a_discovery_nobody_asked_for_sends_nothing() {
+        let mut fluxer = filled();
+        fluxer.apply(&discovered(
+            AccountId::of("https://fluxer.com"),
+            CaptchaKind::None,
+        ));
+        assert_eq!(fluxer.requests().count(), 0);
+        assert_eq!(fluxer.password, "hunter2");
+    }
+
+    #[test]
+    fn local_addresses_are_told_apart() {
+        for local in [
+            "http://chat.example.com",
+            "https://localhost:8080",
+            "https://192.168.1.4",
+            "https://[::1]:443/",
+            "https://box.lan",
+            "https://nas.home.arpa/fluxer",
+        ] {
+            assert!(looks_local(local), "{local}");
+        }
+        for public in ["https://fluxer.com", "https://chat.example.com:8443/x"] {
+            assert!(!looks_local(public), "{public}");
+        }
+    }
+
+    #[test]
+    fn debug_leaves_the_password_out() {
+        let fluxer = filled();
+        assert!(!format!("{fluxer:?}").contains("hunter2"));
+        assert!(!format!("{:?}", Event::Password("hunter2".into())).contains("hunter2"));
+        let request = Request::SignIn {
+            origin: "o".into(),
+            account: AccountId::of("o"),
+            identity: "me".into(),
+            password: "hunter2".into(),
+        };
+        assert!(!format!("{request:?}").contains("hunter2"));
+    }
 }

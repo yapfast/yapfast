@@ -89,6 +89,13 @@ pub enum Command {
     },
     /// Close the open room.
     Close,
+    /// Ask for a room's pinned messages. [`Event::Pins`] answers.
+    Pins {
+        /// The room.
+        room: Id,
+    },
+    /// End the session on the instance, which revokes its token.
+    Logout,
     /// Ask for the guilds this account is in, which is what its room list is
     /// built from. [`Event::Rooms`] answers.
     Rooms,
@@ -103,15 +110,9 @@ pub enum Command {
         /// The address, on the instance's own media route.
         url: String,
     },
-    /// Search a guild's messages. [`Event::Searched`] answers.
-    Search {
-        /// The guild.
-        guild: Id,
-        /// What to look for.
-        query: String,
-        /// Which page.
-        page: u32,
-    },
+    /// Search a guild's or a direct message's messages. [`Event::Searched`]
+    /// answers.
+    Search(crate::service::account::SearchAsked),
     /// Ask for a guild's active threads. [`Event::Threads`] answers.
     Threads {
         /// The guild.
@@ -141,8 +142,12 @@ pub enum Command {
     /// Ask what an instance lists for anybody to join. [`Event::Discovered`]
     /// answers.
     Discover {
-        /// Which page.
-        page: u32,
+        /// What to look for; empty lists everything.
+        query: String,
+        /// Only the guilds in this category.
+        category: Option<u32>,
+        /// How many guilds to skip.
+        offset: u32,
     },
     /// Joining a listed guild. [`Event::Joined`] answers.
     JoinGuild {
@@ -151,10 +156,8 @@ pub enum Command {
     },
     /// Search the instance's GIF provider. [`Event::Gifs`] answers.
     Gifs {
-        /// The search term.
+        /// The search term; empty asks for what is trending.
         query: String,
-        /// Which page.
-        page: u32,
     },
     /// Ask for one room's newest messages, or the page before one that is
     /// already shown. [`Event::History`] answers.
@@ -167,6 +170,10 @@ pub enum Command {
     },
 }
 
+/// The most messages one page of a room's history holds: a page with fewer
+/// is the room's first.
+pub const HISTORY_PAGE: u32 = 50;
+
 /// What carrying one out did.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
@@ -174,6 +181,13 @@ pub enum Event {
     Ready,
     /// A message arrived, or was edited.
     Message(Message),
+    /// A room's pinned messages, or why they couldn't be read.
+    Pins {
+        /// The room.
+        room: Id,
+        /// The messages, newest pinned first.
+        result: Result<Vec<Message>, String>,
+    },
     /// A message was deleted.
     Deleted {
         /// The room.
@@ -183,6 +197,34 @@ pub enum Event {
     },
     /// A message was sent or edited, as the instance stored it.
     Sent(Message),
+    /// A message of this account's own was edited, as the instance now has it.
+    Edited(Message),
+    /// Someone added a reaction to a message, or took one back.
+    Reacted {
+        /// The room.
+        room: Id,
+        /// The message.
+        item: Id,
+        /// The emoji, as [`crate::model::message::EmojiRef::key`] names it.
+        emoji: String,
+        /// Who reacted.
+        user: Id,
+        /// Whether it was added rather than taken back.
+        added: bool,
+    },
+    /// This account's own reaction could not be added or taken back.
+    ReactFailed {
+        /// The room.
+        room: Id,
+        /// The message.
+        item: Id,
+        /// The emoji, as a reaction's key.
+        emoji: String,
+        /// Whether it was being added.
+        added: bool,
+        /// Why.
+        reason: String,
+    },
     /// An action failed, and why.
     Failed(String),
     /// The account's guilds, as the instance lists them, and the direct
@@ -204,7 +246,12 @@ pub enum Event {
         members: Vec<crate::model::Member>,
     },
     /// A guild's messages matching a search, newest first.
-    Searched(Vec<crate::model::Message>),
+    Searched {
+        /// What was asked for.
+        asked: crate::service::account::SearchAsked,
+        /// The page, or why there is none.
+        result: Result<crate::service::account::SearchPage, String>,
+    },
     /// A guild's active threads.
     Threads(Vec<crate::model::Channel>),
     /// A thread that was just made.
@@ -216,16 +263,37 @@ pub enum Event {
         /// The stickers.
         stickers: Vec<crate::model::Expression>,
     },
-    /// What an instance lists for anybody to join.
-    Discovered(Vec<crate::model::Guild>),
-    /// A listed guild this account just joined.
-    Joined(crate::model::Guild),
+    /// A page of what an instance lists for anybody to join.
+    Discovered {
+        /// What was looked for.
+        query: String,
+        /// In which category.
+        category: Option<u32>,
+        /// From where.
+        offset: u32,
+        /// The page, or why there is none.
+        result: Result<crate::service::account::ListedPage, String>,
+    },
+    /// A listed guild this account just joined, or why it couldn't.
+    Joined {
+        /// The guild.
+        guild: Id,
+        /// Why it couldn't, if it couldn't.
+        failed: Option<String>,
+    },
     /// A GIF search's answer.
-    Gifs(Vec<crate::model::Gif>),
-    /// A room's newest messages, oldest first, and which room they belong to.
+    Gifs {
+        /// What was looked for.
+        query: String,
+        /// The GIFs, or why there are none.
+        result: Result<Vec<crate::model::Gif>, String>,
+    },
+    /// A page of a room's messages, and which room they belong to.
     History {
         /// The room.
         room: Id,
+        /// The message the page goes before; `None` for the newest page.
+        before: Option<Id>,
         /// Its messages.
         messages: Vec<Message>,
         /// Where this account's instance serves media, so a message's files
@@ -348,16 +416,8 @@ impl Worker {
     /// the tracker has taken it, so a resume replays exactly what was missed.
     pub fn receive(&mut self, socket: &mut dyn Socket, now: Instant) -> Result<Event, Error> {
         match self.connection.receive(socket, now)? {
-            Step::Waiting => Ok(Event::Nothing),
-            Step::Ready | Step::Send(_) => {
-                let _ = self.connection.send(
-                    socket,
-                    crate::gateway::Command::Heartbeat {
-                        sequence: self.sequence(),
-                    },
-                );
-                Ok(Event::Ready)
-            }
+            Step::Waiting | Step::Send(_) => Ok(Event::Nothing),
+            Step::Ready => Ok(Event::Ready),
             Step::Event { sequence, event } => {
                 let applied = self.account.apply(sequence, &event);
                 if matches!(applied, Applied::Now | Applied::Ignored)
@@ -377,14 +437,22 @@ impl Worker {
     /// instead of being handed one: the frame came from the same decoder and
     /// goes through the same acknowledgement, so a resume replays exactly what
     /// the tracker did not take, whichever way the frame arrived.
-    pub fn take(&mut self, bytes: &[u8], now: Instant) -> Result<Event, Error> {
+    /// What the frame calls for, an Identify after Hello or a heartbeat the
+    /// instance asked for, is written to `socket`.
+    pub fn take(
+        &mut self,
+        bytes: &[u8],
+        socket: &mut dyn Socket,
+        now: Instant,
+    ) -> Result<Event, Error> {
         let Some(frame) = self.connection.decode(bytes)? else {
             return Ok(Event::Nothing);
         };
         let envelope = crate::gateway::Envelope::parse(&frame)?;
-        match self.connection.frame_without_socket(envelope, now)? {
-            Step::Waiting => Ok(Event::Nothing),
-            Step::Ready | Step::Send(_) => Ok(Event::Ready),
+        match self.connection.frame(socket, envelope, now)? {
+            // Hello only opens the session: it is ready when READY comes.
+            Step::Waiting | Step::Send(_) => Ok(Event::Nothing),
+            Step::Ready => Ok(Event::Ready),
             Step::Event { sequence, event } => {
                 let applied = self.account.apply(sequence, &event);
                 if matches!(applied, Applied::Now | Applied::Ignored)
@@ -401,6 +469,23 @@ impl Worker {
     /// Sends a heartbeat when one is due.
     pub fn heartbeat(&mut self, socket: &mut dyn Socket, now: Instant) -> Result<bool, Error> {
         Ok(self.connection.heartbeat(socket, now)?.is_some())
+    }
+
+    /// Whether the last heartbeat went unanswered until the next was due.
+    #[must_use]
+    pub fn heartbeat_missed(&self, now: Instant) -> bool {
+        self.connection.heartbeat_missed(now)
+    }
+
+    /// When the next heartbeat is due, once Hello has set the clock.
+    #[must_use]
+    pub const fn next_heartbeat(&self) -> Option<Instant> {
+        self.connection.next_heartbeat()
+    }
+
+    /// The instance closed the socket with `code`: what comes next.
+    pub fn closed(&mut self, code: Option<u16>) -> crate::gateway::session::Transition {
+        self.connection.closed(code)
     }
 
     /// Carries out a command from the window.
@@ -423,7 +508,7 @@ impl Worker {
             Command::Edit { room, item, body } => self
                 .account
                 .edit(transport, room, item, body)
-                .map(Event::Sent)
+                .map(Event::Edited)
                 .unwrap_or_else(failed),
             Command::Delete { room, item } => self
                 .account
@@ -433,16 +518,24 @@ impl Worker {
                     item: item.clone(),
                 })
                 .unwrap_or_else(failed),
-            Command::React { room, item, emoji } => self
-                .account
-                .react(transport, room, item, emoji)
-                .map(|()| Event::Nothing)
-                .unwrap_or_else(failed),
-            Command::Unreact { room, item, emoji } => self
-                .account
-                .unreact(transport, room, item, emoji)
-                .map(|()| Event::Nothing)
-                .unwrap_or_else(failed),
+            Command::React { room, item, emoji } | Command::Unreact { room, item, emoji } => {
+                let added = matches!(command, Command::React { .. });
+                let done = if added {
+                    self.account.react(transport, room, item, emoji)
+                } else {
+                    self.account.unreact(transport, room, item, emoji)
+                };
+                done.map_or_else(
+                    |error| Event::ReactFailed {
+                        room: room.clone(),
+                        item: item.clone(),
+                        emoji: emoji.clone(),
+                        added,
+                        reason: error.to_string(),
+                    },
+                    |()| Event::Nothing,
+                )
+            }
             Command::Typing { room } => self
                 .account
                 .typing(transport, room)
@@ -462,7 +555,7 @@ impl Worker {
                         guild.as_str().to_owned(),
                         room.as_str().to_owned(),
                         0,
-                        u64::MAX,
+                        99,
                     );
                     let _ = self
                         .connection
@@ -470,23 +563,29 @@ impl Worker {
                 }
                 Event::Nothing
             }
+            Command::Logout => self
+                .account
+                .logout(transport)
+                .map(|()| Event::Nothing)
+                .unwrap_or_else(failed),
+            Command::Pins { room } => Event::Pins {
+                room: room.clone(),
+                result: self
+                    .account
+                    .pins(transport, room)
+                    .map_err(|error| error.to_string()),
+            },
             Command::Close => {
                 self.account.close_room_everywhere();
                 Event::Nothing
             }
-            Command::Search { guild, query, page } => self
-                .account
-                .search(
-                    transport,
-                    guild,
-                    query,
-                    &Page {
-                        limit: 25,
-                        cursor: Some(Cursor::Offset(u64::from(*page) * 25)),
-                    },
-                )
-                .map(Event::Searched)
-                .unwrap_or_else(failed),
+            Command::Search(asked) => Event::Searched {
+                asked: asked.clone(),
+                result: self
+                    .account
+                    .search(transport, asked)
+                    .map_err(|error| error.to_string()),
+            },
             Command::Threads { guild } => self
                 .account
                 .threads(transport, guild)
@@ -514,34 +613,34 @@ impl Worker {
                 .expressions(transport, guild)
                 .map(|(emoji, stickers)| Event::Expressions { emoji, stickers })
                 .unwrap_or_else(failed),
-            Command::Discover { page } => self
-                .account
-                .discover(
-                    transport,
-                    &Page {
-                        limit: 50,
-                        cursor: Some(Cursor::Offset(u64::from(*page) * 50)),
-                    },
-                )
-                .map(Event::Discovered)
-                .unwrap_or_else(failed),
-            Command::JoinGuild { guild } => self
-                .account
-                .join_discovered(transport, guild)
-                .map(Event::Joined)
-                .unwrap_or_else(failed),
-            Command::Gifs { query, page } => self
-                .account
-                .gifs(
-                    transport,
-                    query,
-                    &Page {
-                        limit: 50,
-                        cursor: Some(Cursor::Offset(u64::from(*page) * 50)),
-                    },
-                )
-                .map(Event::Gifs)
-                .unwrap_or_else(failed),
+            Command::Discover {
+                query,
+                category,
+                offset,
+            } => Event::Discovered {
+                query: query.clone(),
+                category: *category,
+                offset: *offset,
+                result: self
+                    .account
+                    .discover(transport, query, *category, *offset)
+                    .map_err(|error| error.to_string()),
+            },
+            Command::JoinGuild { guild } => Event::Joined {
+                guild: guild.clone(),
+                failed: self
+                    .account
+                    .join_discovered(transport, guild)
+                    .err()
+                    .map(|error| error.to_string()),
+            },
+            Command::Gifs { query } => Event::Gifs {
+                query: query.clone(),
+                result: self
+                    .account
+                    .gifs(transport, query)
+                    .map_err(|error| error.to_string()),
+            },
             // A guild list on its own names servers with nothing in them, so
             // each guild's channels are read too: that is what makes its rooms.
             // A list read a page at a time shares one bucket, so the second
@@ -612,10 +711,10 @@ impl Worker {
                         // limit larger than the route allows is refused rather
                         // than clamped.
                         limit: 100,
-                        // Offset, which pages forward: a member list is read
-                        // from its first page on, where a message list starts at
-                        // its newest and pages back.
-                        cursor: Some(Cursor::Offset(0)),
+                        // After a user id, from the first: a member list is
+                        // read forwards, as Fluxer pages it, where a message
+                        // list starts at its newest and pages back.
+                        cursor: Some(Cursor::After("0".to_owned())),
                     },
                     10,
                 )
@@ -641,10 +740,10 @@ impl Worker {
                 // oldest already shown, and a fresh room is the newest page.
                 let page = match before {
                     Some(oldest) => Page {
-                        limit: 50,
+                        limit: HISTORY_PAGE,
                         cursor: Some(Cursor::Before(oldest.as_str().to_owned())),
                     },
-                    None => Page::first(50),
+                    None => Page::first(HISTORY_PAGE),
                 };
                 let media = self
                     .account
@@ -658,6 +757,7 @@ impl Worker {
                     .history(transport, room, &page, 1)
                     .map(|messages| Event::History {
                         room: room.clone(),
+                        before: before.clone(),
                         messages,
                         media,
                     })
@@ -719,6 +819,24 @@ fn what(event: &crate::gateway::Event) -> Event {
             let item = payload.get("id").and_then(|id| id.as_str()).map(Id::new);
             match (room, item) {
                 (Some(room), Some(item)) => Event::Deleted { room, item },
+                _ => Event::Nothing,
+            }
+        }
+        Dispatch::Reaction(payload) | Dispatch::ReactionRemove(payload) => {
+            let added = matches!(event, Dispatch::Reaction(_));
+            let id = |name: &str| payload.get(name).and_then(|id| id.as_str()).map(Id::new);
+            let emoji = payload.get("emoji").and_then(|emoji| {
+                serde_json::from_value::<crate::model::message::EmojiRef>(emoji.clone()).ok()
+            });
+            match (id("channel_id"), id("message_id"), id("user_id"), emoji) {
+                (Some(room), Some(item), Some(user), Some(emoji)) => Event::Reacted {
+                    room,
+                    item,
+                    emoji: emoji.key(),
+                    user,
+                    added,
+                },
+                // A bulk removal names no one emoji; the next page read shows it.
                 _ => Event::Nothing,
             }
         }
@@ -828,12 +946,15 @@ mod tests {
             Some(serde_json::to_vec(&serde_json::json!({"op": 0, "s": 2, "t": "MESSAGE_CREATE", "d": {"id": "40", "channel_id": "2", "author": {"id": "10", "username": "ann"}, "content": "hi"}})).unwrap()),
         ]);
         let now = Instant::now();
-        // Hello sends the identify, which is how a session starts.
+        // Hello sends the identify, and nothing else: the session is ready
+        // when READY comes.
         assert_eq!(
             worker.receive(&mut socket, now).expect("hello"),
-            Event::Ready
+            Event::Nothing
         );
-        assert!(!socket.sent().is_empty());
+        assert_eq!(socket.sent().len(), 1);
+        let sent = String::from_utf8(socket.sent()[0].clone()).expect("text");
+        assert!(sent.contains("\"op\":2"), "{sent}");
         assert_eq!(
             worker.receive(&mut socket, now).expect("ready"),
             Event::Ready
@@ -853,6 +974,55 @@ mod tests {
             0,
             "the room was never opened, so nothing is kept"
         );
+    }
+
+    #[test]
+    fn a_frame_taken_from_the_actor_writes_the_identify_and_answers_a_heartbeat_asked_for() {
+        let mut worker = worker();
+        let mut socket = Canned::new([]);
+        let now = Instant::now();
+        let hello =
+            serde_json::to_vec(&serde_json::json!({"op": 10, "d": {"heartbeat_interval": 1000}}))
+                .unwrap();
+        assert_eq!(
+            worker.take(&hello, &mut socket, now).expect("hello"),
+            Event::Nothing
+        );
+        let asked = serde_json::to_vec(&serde_json::json!({"op": 1, "d": null})).unwrap();
+        assert_eq!(
+            worker.take(&asked, &mut socket, now).expect("asked"),
+            Event::Nothing
+        );
+        let sent: Vec<String> = socket
+            .sent()
+            .iter()
+            .map(|frame| String::from_utf8(frame.clone()).expect("text"))
+            .collect();
+        assert_eq!(sent.len(), 2, "{sent:?}");
+        assert!(sent[0].contains("\"op\":2"), "{sent:?}");
+        assert!(sent[1].contains("\"op\":1"), "{sent:?}");
+        let ready = serde_json::to_vec(&serde_json::json!({"op": 0, "s": 1, "t": "READY", "d": {"session_id": "s", "user": {"id": "10", "username": "ann"}}})).unwrap();
+        assert_eq!(
+            worker.take(&ready, &mut socket, now).expect("ready"),
+            Event::Ready
+        );
+        // The instance timed the session out: the next socket identifies
+        // afresh, with no sequence from the old one.
+        assert_eq!(
+            worker.closed(Some(4009)),
+            crate::gateway::session::Transition::Identify
+        );
+        assert_eq!(worker.sequence(), None);
+        assert!(matches!(
+            worker.opening(),
+            crate::gateway::Command::Identify(_)
+        ));
+        assert_eq!(
+            worker.take(&hello, &mut socket, now).expect("hello again"),
+            Event::Nothing
+        );
+        // A refused token stops the account.
+        assert!(!worker.closed(Some(4004)).will_reconnect());
     }
 
     #[test]

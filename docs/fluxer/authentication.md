@@ -91,10 +91,16 @@ is shown in its place.
 
 ## Where the token lives
 
-Only in the OS credential store, under a key naming the account, the instance and
+In the OS credential store, under a key naming the account, the instance and
 the user:
 
     yapfast-fluxer:<account>:<origin>:<user>
+
+On Linux with no credential store running, as under WSL, it is a file only its
+owner may read, `fluxer-tokens/<account>` in the data folder (`--data-dir`),
+the way Matrix keeps its session there. A token file shared with the group or
+others, or reached through a link, is refused rather than read. The list of
+accounts, with no token in it, is `fluxer-accounts.json` beside it.
 
 Memory holds a `Secret`, whose `Debug` prints `<redacted>` and whose bytes are
 zeroed when it is dropped. Removing an account revokes its session where the

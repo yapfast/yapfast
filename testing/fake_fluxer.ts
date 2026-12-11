@@ -12,7 +12,9 @@
 //   POST /_control/discovery   what the next discovery document says
 //   POST /_control/users       an account to sign in as
 //   POST /_control/rate-limit  make a bucket, or the whole instance, 429
-//   POST /_control/gateway     dispatch an event to every connection
+//   POST /_control/gateway     dispatch an event to every identified connection
+//   GET  /_control/frames      the ops clients sent over the Gateway
+//   POST /_control/close       close every connection with a code
 //   GET  /_control/requests    every request this instance has seen
 //
 // The Gateway is a WebSocket speaking Fluxer's framing: a JSON envelope with
@@ -20,7 +22,31 @@
 // client asked for `compress=zstd-stream`. A frame is written in pieces when a
 // test asked for fragmentation, so a client's decoder is exercised.
 
+import zlib from "node:zlib";
+
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
+/** One Gateway connection: its instance, the account it identified as, and
+ * for a `zstd-stream` connection, its two halves of the stream. */
+interface Connection {
+  instance: string;
+  zstd: boolean;
+  account?: string;
+  compress?: zlib.ZstdCompress;
+  decompress?: zlib.ZstdDecompress;
+}
+
+/** A message as Fluxer sends it: ISO 8601 times, its author whole. */
+interface Message {
+  id: string;
+  channel_id: string;
+  author: { id: string; username: string; global_name: string | null };
+  content: string;
+  timestamp: string;
+  edited_timestamp: string | null;
+  attachments: unknown[];
+  reactions: { emoji: { id: string | null; name: string }; count: number; me: boolean }[];
+}
 
 interface RecordedRequest {
   method: string;
@@ -50,13 +76,25 @@ interface InstanceState {
   /** Every request, in order. */
   requests: RecordedRequest[];
   /** Gateway connections, with the session each identified as. */
-  sockets: Set<ServerWebSocket<{ instance: string }>>;
+  sockets: Set<ServerWebSocket<Connection>>;
   /** Frames of the replay buffer, by session. */
   replay: Map<string, string[]>;
   /** Whether frames are written in pieces. */
   fragment: boolean;
   /** MFA codes this instance accepts. */
   mfa: Map<string, string>;
+  /** MFA tickets a password answered with, and whose token each is. */
+  tickets: Map<string, string>;
+  /** Each channel's messages, oldest first. */
+  messages: Map<string, Message[]>;
+  /** Guilds an account joined from discovery, by account. */
+  joined: Map<string, string[]>;
+  /** The last snowflake handed out. */
+  snowflake: number;
+  /** The ops clients sent over the Gateway, in order. */
+  frames: number[];
+  /** The last dispatch's sequence. */
+  sequence?: number;
 }
 
 const instances = new Map<string, InstanceState>();
@@ -110,6 +148,11 @@ function emptyState(origin: string, name: string): InstanceState {
     replay: new Map(),
     fragment: false,
     mfa: new Map(),
+    tickets: new Map(),
+    messages: new Map(),
+    joined: new Map(),
+    snowflake: 1000,
+    frames: [],
   };
 }
 
@@ -196,6 +239,9 @@ async function control(request: Request, url: URL): Promise<Response> {
       const body = (await request.json()) as { id: string; username: string; password: string; token: string };
       state.users.set(body.username, body);
       state.users.set(body.id, body);
+      // Its token is a session already, as one signed in before the fake
+      // restarted.
+      state.sessions.set(body.token, body.id);
       return json({ ok: true, token: body.token });
     }
     case "/_control/mfa": {
@@ -233,30 +279,50 @@ async function control(request: Request, url: URL): Promise<Response> {
     }
     case "/_control/gateway": {
       const body = (await request.json()) as { t: string; d: unknown; s?: number };
-      dispatch(state, body.t, body.d, body.s);
-      return json({ ok: true, sent: state.sockets.size });
+      const sent = dispatch(state, body.t, body.d, body.s);
+      return json({ ok: true, sent });
+    }
+    case "/_control/frames":
+      // The ops the clients sent, in order, so a test can see an identify.
+      return json({ frames: state.frames });
+    case "/_control/close": {
+      // Closes every connection with a code, as an instance ending sessions.
+      const body = (await request.json()) as { code: number };
+      for (const socket of state.sockets) socket.close(body.code, "closed by the test");
+      return json({ ok: true });
     }
     default:
       return json({ code: "UNKNOWN_CONTROL", message: url.pathname }, 404);
   }
 }
 
-/** Sends one dispatch to a connection, or to all of them when `session` is none. */
-function dispatch(state: InstanceState, name: string, payload: unknown, sequence?: number): void {
+/** Sends one dispatch to every connection that identified, as Fluxer sends
+ * an account's events only to its own sessions. */
+function dispatch(state: InstanceState, name: string, payload: unknown, sequence?: number): number {
   const envelope = JSON.stringify({ op: 0, t: name, d: payload, s: sequence ?? nextSequence(state) });
-  state.connections = (state.connections ?? 0) + 1;
+  let sent = 0;
   for (const socket of state.sockets) {
+    if (!socket.data.account) continue;
     write(socket, envelope, state);
+    sent += 1;
   }
+  return sent;
 }
 
-function nextSequence(state: InstanceState & { connections?: number }): number {
+function nextSequence(state: InstanceState): number {
   state.sequence = (state.sequence ?? 0) + 1;
   return state.sequence;
 }
 
-/** Writes a frame, in pieces when the test asked for fragmentation. */
-function write(socket: ServerWebSocket<{ instance: string }>, frame: string, state: InstanceState): void {
+/** Writes a frame: through the connection's zstd stream when it asked for
+ * one, else in pieces when the test asked for fragmentation. */
+function write(socket: ServerWebSocket<Connection>, frame: string, state: InstanceState): void {
+  const { compress } = socket.data;
+  if (compress) {
+    compress.write(frame);
+    compress.flush();
+    return;
+  }
   const encoded = new TextEncoder().encode(frame);
   if (!state.fragment || encoded.length < 8) {
     socket.send(encoded);
@@ -266,6 +332,54 @@ function write(socket: ServerWebSocket<{ instance: string }>, frame: string, sta
   const cut = Math.floor(encoded.length / 2);
   socket.send(encoded.subarray(0, cut));
   socket.send(encoded.subarray(cut));
+}
+
+/** A new snowflake, larger than every one before it. */
+function snowflake(state: InstanceState): string {
+  state.snowflake += 1;
+  return `${state.snowflake}`;
+}
+
+/** The user an account is, as a message's author names it. */
+function author(id: string) {
+  return { id, username: `user${id}`, global_name: `User ${id}` };
+}
+
+/** A channel's messages, made the first time it is read: one by someone else
+ * and one by the account reading, a minute apart. A guild's second channel
+ * has seventy, more than one page holds. */
+function channelMessages(state: InstanceState, channel: string, account: string): Message[] {
+  let kept = state.messages.get(channel);
+  if (!kept) {
+    const at = Date.parse("2026-08-31T09:14:02.000Z");
+    const written = channel.endsWith("1")
+      ? Array.from({ length: 70 }, (_, index) => ["99", `number ${index + 1}`])
+      : [
+          ["99", `first in ${channel}`],
+          [account, `read by ${account}`],
+        ];
+    kept = written.map(([by, content], index) => ({
+      id: `${100 + index}`,
+      channel_id: channel,
+      author: author(by),
+      content,
+      timestamp: new Date(at + index * 60_000).toISOString(),
+      edited_timestamp: null,
+      attachments: [],
+      reactions: [],
+    }));
+    state.messages.set(channel, kept);
+  }
+  return kept;
+}
+
+/** The guilds an account is in. */
+function guildsOf(state: InstanceState, account: string) {
+  return [
+    { id: "1", name: `guild of ${account}` },
+    { id: "2", name: `second guild of ${account}` },
+    ...(state.joined.get(account) ?? []).map((id) => ({ id, name: "Open guild" })),
+  ];
 }
 
 /** The routes the API answers, by template. */
@@ -283,54 +397,179 @@ async function api(request: Request, url: URL, state: InstanceState): Promise<Re
   const account = state.sessions.get(token);
 
   if (path === "/auth/login" && method === "POST") {
-    const parsed = JSON.parse(body) as { login: string; password: string; mfa_code?: string };
+    const parsed = JSON.parse(body) as { login: string; password: string };
     const user = state.users.get(parsed.login);
     if (!user || user.password !== parsed.password) {
       return json({ code: "INVALID_CREDENTIALS", message: "the name or password is wrong" }, 401);
     }
-    const code = state.mfa.get(user.token);
-    if (code && parsed.mfa_code !== code) {
-      return json({ code: "MFA_REQUIRED", message: "a code is needed" }, 401);
+    // As Fluxer does: an account with a second factor answers with a ticket,
+    // which the code is sent with.
+    if (state.mfa.has(user.token)) {
+      const ticket = `ticket-${user.token}`;
+      state.tickets.set(ticket, user.token);
+      return json({ mfa: true, ticket, totp: true, sms: false, webauthn: false });
     }
     state.sessions.set(user.token, user.id);
-    return json({ token: user.token, user: { id: user.id, username: user.username } });
+    return json({ token: user.token, user_id: user.id });
+  }
+  if (path === "/auth/login/mfa/totp" && method === "POST") {
+    const parsed = JSON.parse(body) as { code: string; ticket: string };
+    const owner = state.tickets.get(parsed.ticket);
+    if (!owner || state.mfa.get(owner) !== parsed.code) {
+      return json({ code: "INVALID_FORM_BODY", message: "invalid code" }, 400);
+    }
+    state.tickets.delete(parsed.ticket);
+    const user = [...state.users.values()].find((u) => u.token === owner)!;
+    state.sessions.set(user.token, user.id);
+    return json({ token: user.token, user_id: user.id });
   }
   if (path === "/auth/logout") {
     state.sessions.delete(token);
-    return json({});
+    return new Response(null, { status: 204 });
   }
+  if (!account) return json({ code: "UNAUTHORIZED", message: "no session" }, 401);
   if (path === "/users/@me") {
-    if (!account) return json({ code: "UNAUTHORIZED", message: "no session" }, 401);
-    return json({ id: account, username: `user ${account}` });
+    return json(author(account));
   }
   if (path === "/users/@me/guilds") {
-    if (!account) return json({ code: "UNAUTHORIZED", message: "no session" }, 401);
+    return json(guildsOf(state, account));
+  }
+  if (path === "/users/@me/channels") {
+    return json([]);
+  }
+  let match = path.match(/^\/guilds\/(\d+)\/channels$/);
+  if (match) {
+    const guild = match[1];
     return json([
-      { id: "1", name: `guild of ${account}` },
-      { id: "2", name: `second guild of ${account}` },
+      { id: `${guild}0`, type: 0, guild_id: guild, name: "general" },
+      { id: `${guild}1`, type: 0, guild_id: guild, name: "random" },
     ]);
   }
-  if (path === "/channels/10/messages" && method === "GET") {
-    return json([{ id: "100", channel_id: "10", content: `read by ${account ?? "nobody"}` }]);
+  match = path.match(/^\/guilds\/(\d+)\/members$/);
+  if (match) {
+    return json([{ user: author(account), roles: [] }, { user: author("99"), roles: [] }]);
   }
-  if (path === "/channels/10/messages" && method === "POST") {
-    return json({ id: "101", channel_id: "10", content: JSON.parse(body).content });
+  match = path.match(/^\/channels\/(\d+)\/messages\/pins$/);
+  if (match) {
+    const [first] = channelMessages(state, match[1], account);
+    return json({ items: [{ message: first, pinned_at: first.timestamp }], has_more: false });
+  }
+  match = path.match(/^\/channels\/(\d+)\/messages\/(\d+)\/reactions\/([^/]+)\/@me$/);
+  if (match && (method === "PUT" || method === "DELETE")) {
+    const message = channelMessages(state, match[1], account).find((kept) => kept.id === match![2]);
+    if (!message) return json({ code: "UNKNOWN_MESSAGE", message: "no such message" }, 404);
+    const name = decodeURIComponent(match[3]);
+    let reaction = message.reactions.find((kept) => kept.emoji.name === name);
+    if (method === "PUT" && !reaction?.me) {
+      if (!reaction) {
+        reaction = { emoji: { id: null, name }, count: 0, me: false };
+        message.reactions.push(reaction);
+      }
+      reaction.count += 1;
+      reaction.me = true;
+    } else if (method === "DELETE" && reaction?.me) {
+      reaction.count -= 1;
+      reaction.me = false;
+      message.reactions = message.reactions.filter((kept) => kept.count > 0);
+    }
+    // The session that reacted is not told: it changed its own row.
+    return new Response(null, { status: 204 });
+  }
+  match = path.match(/^\/channels\/(\d+)\/messages\/(\d+)\/ack$/);
+  if (match && method === "POST") {
+    return new Response(null, { status: 204 });
+  }
+  match = path.match(/^\/channels\/(\d+)\/messages\/(\d+)$/);
+  if (match && (method === "PATCH" || method === "DELETE")) {
+    const kept = channelMessages(state, match[1], account);
+    const at = kept.findIndex((message) => message.id === match![2]);
+    if (at < 0) return json({ code: "UNKNOWN_MESSAGE", message: "no such message" }, 404);
+    if (method === "DELETE") {
+      kept.splice(at, 1);
+      dispatch(state, "MESSAGE_DELETE", { id: match[2], channel_id: match[1] });
+      return new Response(null, { status: 204 });
+    }
+    if (kept[at].author.id !== account) {
+      return json({ code: "CANNOT_EDIT_OTHER_USER_MESSAGE", message: "not yours" }, 403);
+    }
+    kept[at] = { ...kept[at], content: JSON.parse(body).content, edited_timestamp: new Date().toISOString() };
+    dispatch(state, "MESSAGE_UPDATE", kept[at]);
+    return json(kept[at]);
+  }
+  if (/^\/channels\/\d+\/typing$/.test(path) && method === "POST") {
+    return new Response(null, { status: 204 });
+  }
+  match = path.match(/^\/channels\/(\d+)\/messages$/);
+  if (match && method === "GET") {
+    // Newest first, as Fluxer pages a channel: at most `limit`, before a
+    // message when one is named.
+    const limit = Math.min(Number(url.searchParams.get("limit") ?? 50), 100);
+    const before = url.searchParams.get("before");
+    const older = channelMessages(state, match[1], account).filter(
+      (kept) => !before || BigInt(kept.id) < BigInt(before),
+    );
+    return json(older.reverse().slice(0, limit));
+  }
+  if (match && method === "POST") {
+    const message: Message = {
+      id: snowflake(state),
+      channel_id: match[1],
+      author: author(account),
+      content: JSON.parse(body).content,
+      timestamp: new Date().toISOString(),
+      edited_timestamp: null,
+      attachments: [],
+      reactions: [],
+    };
+    channelMessages(state, match[1], account).push(message);
+    dispatch(state, "MESSAGE_CREATE", message);
+    return json(message);
   }
   if (path === "/search/messages" && method === "POST") {
-    if (!account) return json({ code: "UNAUTHORIZED", message: "no session" }, 401);
-    // A search reads a guild's messages for a term; the fake answers with the
-    // term it was given, so a test can tell whether the term arrived.
-    const parsed = JSON.parse(body) as { guild_id?: string; content?: string; offset?: number };
-    if (!parsed.guild_id) {
-      return json({ code: "INVALID_FORM_BODY", message: "guild_id is required" }, 400);
+    // As Fluxer reads a search: a scope, its context, the words, and a page
+    // counted from one.
+    const parsed = JSON.parse(body) as {
+      context_guild_id?: string;
+      context_channel_id?: string;
+      content?: string;
+      page?: number;
+      hits_per_page?: number;
+    };
+    const place = parsed.context_guild_id ?? parsed.context_channel_id;
+    if (!place) {
+      return json({ code: "INVALID_FORM_BODY", message: "a context is required" }, 400);
     }
-    const offset = parsed.offset ?? 0;
-    const found = Array.from({ length: 3 }, (_, at) => ({
-      id: `${offset + at + 1}`,
-      channel_id: "10",
-      content: `match for ${parsed.content ?? ""} in ${parsed.guild_id}`,
+    const page = parsed.page ?? 1;
+    const channel = parsed.context_guild_id ? `${parsed.context_guild_id}0` : place;
+    const messages = Array.from({ length: 3 }, (_, at) => ({
+      ...channelMessages(state, channel, account)[0],
+      id: `${(page - 1) * 3 + at + 1}`,
+      content: `match for ${parsed.content ?? ""} in ${place}`,
     }));
-    return json(found);
+    return json({ messages, channels: [], total: 3, hits_per_page: parsed.hits_per_page ?? 25, page });
+  }
+  if (path === "/discovery/guilds" && method === "GET") {
+    const limit = Number(url.searchParams.get("limit") ?? 24);
+    if (limit > 48) return json({ code: "INVALID_FORM_BODY", message: "limit is at most 48" }, 400);
+    const query = url.searchParams.get("query") ?? "";
+    const guilds = [
+      {
+        id: "50",
+        name: "Open guild",
+        icon: null,
+        description: "Anybody may join.",
+        member_count: 12,
+        online_count: 3,
+      },
+    ].filter((guild) => guild.name.toLowerCase().includes(query.toLowerCase()));
+    return json({ guilds, total: guilds.length, category_counts: [] });
+  }
+  match = path.match(/^\/discovery\/guilds\/(\d+)\/join$/);
+  if (match && method === "POST") {
+    const joined = state.joined.get(account) ?? [];
+    if (!joined.includes(match[1])) joined.push(match[1]);
+    state.joined.set(account, joined);
+    return new Response(null, { status: 204 });
   }
   if (path === "/gateway") {
     return json({ url: `${url.origin.replace(/^http/, "ws")}/gateway` });
@@ -347,7 +586,7 @@ function gateway(request: Request, name: string): Response {
 }
 
 const port = Number(process.argv[process.argv.indexOf("--port") + 1] ?? 0);
-const server = Bun.serve<{ instance: string }>({
+const server = Bun.serve<Connection>({
   port: port || undefined,
   fetch(request, serverRef) {
     const url = new URL(request.url);
@@ -359,7 +598,8 @@ const server = Bun.serve<{ instance: string }>({
     }
     if (url.pathname === "/gateway") {
       const name = url.port || "0";
-      const upgraded = serverRef.upgrade(request, { data: { instance: name } });
+      const zstd = url.searchParams.get("compress") === "zstd-stream";
+      const upgraded = serverRef.upgrade(request, { data: { instance: name, zstd } });
       if (upgraded) return undefined as unknown as Response;
       return json({ code: "NOT_A_WEBSOCKET" }, 426);
     }
@@ -376,62 +616,95 @@ const server = Bun.serve<{ instance: string }>({
       const state = instances.get(socket.data.instance);
       if (!state) return;
       state.sockets.add(socket);
+      if (socket.data.zstd) {
+        // One stream each way for the connection's life, as Fluxer's.
+        const compress = zlib.createZstdCompress();
+        compress.on("data", (chunk: Buffer) => socket.send(chunk));
+        const decompress = zlib.createZstdDecompress();
+        decompress.on("data", (chunk: Buffer) => frame(socket, chunk.toString()));
+        socket.data.compress = compress;
+        socket.data.decompress = decompress;
+      }
       // Hello, with the interval the client heartbeats at.
       write(socket, JSON.stringify({ op: 10, d: { heartbeat_interval: 41_250 } }), state);
     },
     message(socket, message) {
-      const state = instances.get(socket.data.instance);
-      if (!state) return;
-      const frame = JSON.parse(new TextDecoder().decode(message as Uint8Array)) as {
-        op: number;
-        d?: { token?: string; session_id?: string; seq?: number };
-      };
-      if (frame.op === 1) {
-        // A heartbeat is acknowledged at once, as the instance must.
-        write(socket, JSON.stringify({ op: 11 }), state);
+      const bytes = typeof message === "string" ? Buffer.from(message) : Buffer.from(message);
+      if (socket.data.decompress) {
+        socket.data.decompress.write(bytes);
         return;
       }
-      if (frame.op === 2) {
-        const token = frame.d?.token ?? "";
-        const account = state.sessions.get(token);
-        if (!account) {
-          write(socket, JSON.stringify({ op: 9, d: false }), state);
-          return;
-        }
-        write(
-          socket,
-          JSON.stringify({
-            op: 0,
-            t: "READY",
-            s: nextSequence(state),
-            d: {
-              session_id: `session-${account}`,
-              user: { id: account, username: `user ${account}` },
-              guilds: [{ id: "1", name: `guild of ${account}`, channels: [{ id: "10", type: 0, guild_id: "1" }] }],
-              private_channels: [],
-            },
-          }),
-          state,
-        );
-        return;
-      }
-      if (frame.op === 6) {
-        // A resume replays what the session has not acknowledged, then says so.
-        const session = frame.d?.session_id ?? "";
-        for (const buffered of state.replay.get(session) ?? []) {
-          write(socket, buffered, state);
-        }
-        write(
-          socket,
-          JSON.stringify({ op: 0, t: "RESUMED", s: nextSequence(state), d: { session_id: session } }),
-          state,
-        );
-      }
+      frame(socket, bytes.toString());
     },
     close(socket) {
       instances.get(socket.data.instance)?.sockets.delete(socket);
+      socket.data.compress?.end();
+      socket.data.decompress?.end();
     },
   },
 });
+
+/** What one client frame does. */
+function frame(socket: ServerWebSocket<Connection>, text: string): void {
+  const state = instances.get(socket.data.instance);
+  if (!state) return;
+  const frame = JSON.parse(text) as {
+    op: number;
+    d?: { token?: string; session_id?: string; seq?: number };
+  };
+  state.frames.push(frame.op);
+  if (frame.op === 1) {
+    // A heartbeat is acknowledged at once, as the instance must.
+    write(socket, JSON.stringify({ op: 11 }), state);
+    return;
+  }
+  if (frame.op === 2) {
+    const token = frame.d?.token ?? "";
+    const account = state.sessions.get(token);
+    if (!account) {
+      // Fluxer closes a connection whose token it refuses.
+      socket.close(4004, "Authentication failed");
+      return;
+    }
+    socket.data.account = account;
+    write(
+      socket,
+      JSON.stringify({
+        op: 0,
+        t: "READY",
+        s: nextSequence(state),
+        d: {
+          session_id: `session-${account}`,
+          user: author(account),
+          guilds: guildsOf(state, account).map((guild) => ({
+            ...guild,
+            channels: [{ id: `${guild.id}0`, type: 0, guild_id: guild.id, name: "general" }],
+          })),
+          private_channels: [],
+        },
+      }),
+      state,
+    );
+    return;
+  }
+  if (frame.op === 6) {
+    // A resume replays what the session has not acknowledged, then says so.
+    const session = frame.d?.session_id ?? "";
+    const account = [...state.sessions.entries()].find(([token]) => token === frame.d?.token)?.[1];
+    if (!account) {
+      socket.close(4004, "Authentication failed");
+      return;
+    }
+    socket.data.account = account;
+    for (const buffered of state.replay.get(session) ?? []) {
+      write(socket, buffered, state);
+    }
+    write(
+      socket,
+      JSON.stringify({ op: 0, t: "RESUMED", s: nextSequence(state), d: { session_id: session } }),
+      state,
+    );
+  }
+}
 
 console.error(`fake Fluxer listening on ${server.url}`);

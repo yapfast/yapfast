@@ -95,7 +95,7 @@ impl fmt::Display for Error {
                 write!(f, "Fluxer answered {status}: {message}")
             }
             Self::Api(why) => write!(f, "Fluxer's answer was not expected: {why}"),
-            Self::Validation(why) => write!(f, "not a Fluxer value: {why}"),
+            Self::Validation(why) => f.write_str(why),
             Self::Capability(why) => write!(f, "Fluxer does not allow this: {why}"),
             Self::Unsupported(why) => write!(f, "Fluxer has no such thing: {why}"),
             Self::RateLimited {
@@ -206,10 +206,7 @@ mod tests {
             Error::status(404, "gone").to_string(),
             "Fluxer answered 404: gone"
         );
-        assert_eq!(
-            Error::validation("empty").to_string(),
-            "not a Fluxer value: empty"
-        );
+        assert_eq!(Error::validation("empty").to_string(), "empty");
         assert_eq!(
             Error::unsupported("voices").to_string(),
             "Fluxer has no such thing: voices"

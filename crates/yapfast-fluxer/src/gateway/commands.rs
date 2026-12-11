@@ -78,7 +78,7 @@ impl Command {
             },
             Self::LazyRequest(request) => Envelope {
                 op: Opcode::LazyRequest.number(),
-                d: Some(json!(request)),
+                d: Some(request.payload()),
                 s: None,
                 t: None,
             },
@@ -110,7 +110,7 @@ impl Command {
 }
 
 /// What Yapfast says it is when it identifies.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Identify {
     /// The session token.
     pub token: String,
@@ -120,6 +120,26 @@ pub struct Identify {
     pub properties: Properties,
     /// Whether the connection wants compressed frames.
     pub compress: bool,
+}
+
+// The token stays out of logs and panics.
+impl std::fmt::Debug for Identify {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Identify")
+            .field("capabilities", &self.capabilities)
+            .field("properties", &self.properties)
+            .field("compress", &self.compress)
+            .finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for Resume {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Resume")
+            .field("session_id", &self.session_id)
+            .field("sequence", &self.sequence)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Identify {
@@ -165,7 +185,7 @@ impl Default for Properties {
 }
 
 /// What a dropped session resumes with.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Resume {
     /// The session's token, as Hello's answer gave it.
     pub token: String,
@@ -300,7 +320,7 @@ pub struct RequestMembers {
 }
 
 /// Asking for one channel's members, which is how a room is opened.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LazyRequest {
     /// The guild.
     pub guild_id: String,
@@ -325,6 +345,26 @@ impl LazyRequest {
             presences: false,
             threads: false,
         }
+    }
+
+    /// The frame's `d`, as Fluxer reads op 14: a subscription per guild, each
+    /// channel's ranges at most a hundred wide.
+    #[must_use]
+    pub fn payload(&self) -> Value {
+        let ranges: Vec<[u64; 2]> = self
+            .ranges
+            .iter()
+            .map(|&(from, to)| [from, to.min(from.saturating_add(99))])
+            .collect();
+        json!({
+            "subscriptions": {
+                self.guild_id.as_str(): {
+                    "active": !ranges.is_empty(),
+                    "typing": !ranges.is_empty(),
+                    "member_list_channels": { self.channel_id.as_str(): ranges },
+                }
+            }
+        })
     }
 
     /// Releasing the subscription that opened a room.
@@ -525,11 +565,24 @@ mod tests {
         let open = LazyRequest::open("1".to_owned(), "2".to_owned(), 0, 99);
         assert_eq!(open.ranges, vec![(0, 99)]);
         let frame = Command::LazyRequest(open).envelope().unwrap();
-        assert_eq!(payload(&frame)["ranges"], json!([[0, 99]]));
+        assert_eq!(
+            payload(&frame),
+            json!({"subscriptions": {"1": {"active": true, "typing": true, "member_list_channels": {"2": [[0, 99]]}}}})
+        );
+        // A range wider than Fluxer takes is cut to a hundred.
+        let wide = LazyRequest::open("1".to_owned(), "2".to_owned(), 0, u64::MAX);
+        let frame = Command::LazyRequest(wide).envelope().unwrap();
+        assert_eq!(
+            payload(&frame)["subscriptions"]["1"]["member_list_channels"]["2"],
+            json!([[0, 99]])
+        );
 
         let close = LazyRequest::close("1", "2");
         assert!(close.ranges.is_empty());
         let frame = Command::LazyRequest(close).envelope().unwrap();
-        assert_eq!(payload(&frame)["ranges"], json!([]));
+        assert_eq!(
+            payload(&frame)["subscriptions"]["1"]["member_list_channels"]["2"],
+            json!([])
+        );
     }
 }

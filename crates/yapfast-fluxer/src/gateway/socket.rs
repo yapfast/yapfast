@@ -158,10 +158,19 @@ pub struct Reader {
 }
 
 impl Reader {
-    /// The next frame, or `None` once the connection closed.
-    pub async fn read(&mut self, bounds: &Bounds) -> Result<Option<Vec<u8>>, Error> {
+    /// The next frame, or how the connection closed.
+    pub async fn read(&mut self, bounds: &Bounds) -> Result<Read, Error> {
         read_frame(&mut self.stream, bounds).await
     }
+}
+
+/// What a read off the reading half got.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Read {
+    /// A frame.
+    Frame(Vec<u8>),
+    /// The connection closed, with the code the instance gave, if any.
+    Closed(Option<u16>),
 }
 
 /// Reads the next frame from a split connection's reading half.
@@ -176,7 +185,7 @@ pub async fn read_frame(
         >,
     >,
     bounds: &Bounds,
-) -> Result<Option<Vec<u8>>, Error> {
+) -> Result<Read, Error> {
     loop {
         let message = reading
             .next()
@@ -184,23 +193,25 @@ pub async fn read_frame(
             .transpose()
             .map_err(|err| Error::transport(format!("the Gateway could not be read: {err}")))?;
         match message {
-            None => return Ok(None),
+            None => return Ok(Read::Closed(None)),
             Some(Message::Binary(bytes)) => {
                 if bytes.len() > bounds.max_frame_bytes {
                     return Err(Error::ability_frame(bounds.max_frame_bytes));
                 }
-                return Ok(Some(bytes.to_vec()));
+                return Ok(Read::Frame(bytes.to_vec()));
             }
             Some(Message::Text(text)) => {
                 let text = text.as_str().as_bytes().to_vec();
                 if text.len() > bounds.max_frame_bytes {
                     return Err(Error::ability_frame(bounds.max_frame_bytes));
                 }
-                return Ok(Some(text));
+                return Ok(Read::Frame(text));
             }
-            // A close ends the read; a ping is answered by the connection's own
-            // layer.
-            Some(Message::Close(_)) => return Ok(None),
+            // A close ends the read, and its code says what comes next; a ping
+            // is answered by the connection's own layer.
+            Some(Message::Close(frame)) => {
+                return Ok(Read::Closed(frame.map(|frame| u16::from(frame.code))));
+            }
             Some(_) => {}
         }
     }

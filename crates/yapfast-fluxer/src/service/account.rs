@@ -217,6 +217,30 @@ impl Account {
         read_list::<Channel>("channel", &body)
     }
 
+    /// A room's pinned messages.
+    ///
+    /// Each may come as the message itself or inside an entry that says when
+    /// it was pinned; both are read.
+    pub fn pins(&mut self, transport: &dyn Transport, room: &Id) -> Result<Vec<Message>, Error> {
+        let operation = named(crate::api::messages::MessageRoute::Pins.key())?;
+        let body = self.client(transport).call(operation, &[room.as_str()])?;
+        let items = match &body {
+            Value::Array(items) => items.as_slice(),
+            Value::Object(object) => object
+                .get("items")
+                .or_else(|| object.get("messages"))
+                .and_then(Value::as_array)
+                .map_or(&[][..], Vec::as_slice),
+            _ => &[],
+        };
+        items
+            .iter()
+            .map(|item| {
+                crate::model::read::<Message>("message", item.get("message").unwrap_or(item))
+            })
+            .collect()
+    }
+
     /// A guild's active threads.
     pub fn threads(
         &mut self,
@@ -296,18 +320,39 @@ impl Account {
         ))
     }
 
-    /// The guilds an instance lists for anybody to join.
+    /// A page of the guilds an instance lists for anybody to join, from
+    /// `offset`, those matching `query` in `category` when given.
     pub fn discover(
         &mut self,
         transport: &dyn Transport,
-        page: &Page,
-    ) -> Result<Vec<Guild>, Error> {
+        query: &str,
+        category: Option<u32>,
+        offset: u32,
+    ) -> Result<ListedPage, Error> {
         let operation = named(crate::api::discovery::DiscoveryRoute::Guilds.key())?;
-        self.client(transport)
-            .paged(operation, &[], page, 1)?
-            .into_iter()
-            .map(|item| crate::model::read::<Guild>("guild", &item))
-            .collect()
+        let mut params = vec![
+            ("limit", DISCOVERY_PAGE.to_string()),
+            ("offset", offset.to_string()),
+        ];
+        let query = query.trim();
+        if !query.is_empty() {
+            params.push(("query", query.chars().take(100).collect()));
+        }
+        if let Some(category) = category {
+            params.push(("category", category.to_string()));
+        }
+        let body = self
+            .client(transport)
+            .call_with(operation, &[], &params, None)?;
+        let guilds = match body.get("guilds") {
+            Some(guilds) => read_list::<Listed>("guild", guilds)?,
+            None => Vec::new(),
+        };
+        let total = body
+            .get("total")
+            .and_then(Value::as_u64)
+            .unwrap_or(guilds.len() as u64);
+        Ok(ListedPage { guilds, total })
     }
 
     /// The categories an instance sorts its listed guilds by.
@@ -320,32 +365,29 @@ impl Account {
         read_list::<Category>("category", &body)
     }
 
-    /// Joining a listed guild.
-    pub fn join_discovered(
-        &mut self,
-        transport: &dyn Transport,
-        guild: &Id,
-    ) -> Result<Guild, Error> {
+    /// Joining a listed guild, which the instance answers with nothing: the
+    /// guild itself comes over the Gateway.
+    pub fn join_discovered(&mut self, transport: &dyn Transport, guild: &Id) -> Result<(), Error> {
         let operation = named(crate::api::discovery::DiscoveryRoute::Join.key())?;
-        let body = self.client(transport).call(operation, &[guild.as_str()])?;
-        crate::model::read::<Guild>("guild", &body)
+        self.client(transport)
+            .call(operation, &[guild.as_str()])
+            .map(|_| ())
     }
 
-    /// Searching the instance's GIF provider.
-    pub fn gifs(
-        &mut self,
-        transport: &dyn Transport,
-        query: &str,
-        page: &Page,
-    ) -> Result<Vec<Gif>, Error> {
-        let operation = named(crate::api::gifs::GifRoute::Search.key())?;
-        // The query is this operation's own parameter, not a path segment, so
-        // it goes on the query string beside the limit.
-        self.client(transport)
-            .search(operation, &[], &[("q", query)], page)?
-            .into_iter()
-            .map(|item| crate::model::read::<Gif>("gif", &item))
-            .collect()
+    /// Searching the instance's GIF provider, or with no query, what is
+    /// trending there. Fluxer answers with one page of at most fifty.
+    pub fn gifs(&mut self, transport: &dyn Transport, query: &str) -> Result<Vec<Gif>, Error> {
+        let query = query.trim();
+        let body = if query.is_empty() {
+            let operation = named(crate::api::gifs::GifRoute::Trending.key())?;
+            self.client(transport).call(operation, &[])?
+        } else {
+            let operation = named(crate::api::gifs::GifRoute::Search.key())?;
+            let query: String = query.chars().take(256).collect();
+            self.client(transport)
+                .call_with(operation, &[], &[("q", query)], None)?
+        };
+        read_list::<Gif>("gif", &body)
     }
 
     /// The account's own user, which `READY` normally brought already.
@@ -466,7 +508,7 @@ impl Account {
         emoji: &str,
     ) -> Result<(), Error> {
         let operation =
-            named("PUT /v1/channels/{channel_id}/messages/{message_id}/reactions/{emoji}/@me")?;
+            named("PUT /v1/channels/{channel_id}/messages/{message_id}/reactions/{}/@me")?;
         self.client(transport)
             .call(operation, &[room.as_str(), message.as_str(), emoji])?;
         Ok(())
@@ -481,17 +523,10 @@ impl Account {
         emoji: &str,
     ) -> Result<(), Error> {
         let operation =
-            named("DELETE /v1/channels/{channel_id}/messages/{message_id}/reactions/{emoji}/@me")?;
+            named("DELETE /v1/channels/{channel_id}/messages/{message_id}/reactions/{}/@me")?;
         self.client(transport)
             .call(operation, &[room.as_str(), message.as_str(), emoji])?;
         Ok(())
-    }
-
-    /// A channel's pins.
-    pub fn pins(&mut self, transport: &dyn Transport, room: &Id) -> Result<Vec<Message>, Error> {
-        let operation = named("GET /v1/channels/{channel_id}/messages/pins")?;
-        let body = self.client(transport).call(operation, &[room.as_str()])?;
-        read_list::<Message>("message", &body)
     }
 
     /// Marks the room read up to a message.
@@ -514,35 +549,55 @@ impl Account {
         Ok(())
     }
 
-    /// Searches a guild's messages, one page at a time.
-    ///
-    /// The term goes in the body rather than the query string, so the page's own
-    /// cursor goes there too: a search reads newest first, and `offset` is what
-    /// asks for the next page of the same term.
+    /// Searches a guild's messages, or a direct message's, a page at a time.
     pub fn search(
         &mut self,
         transport: &dyn Transport,
-        guild: &Id,
-        query: &str,
-        page: &Page,
-    ) -> Result<Vec<Message>, Error> {
+        asked: &SearchAsked,
+    ) -> Result<SearchPage, Error> {
         let operation = named(crate::api::messages::MessageRoute::Search.key())?;
-        let mut body = json!({ "guild_id": guild.as_str(), "content": query });
-        if let Some(cursor) = &page.cursor {
-            let (name, value) = cursor.pair();
-            // An offset is a number to the instance, and the rest are ids.
-            body[name] = match name {
-                "offset" => json!(value.parse::<u64>().unwrap_or_default()),
-                _ => json!(value),
-            };
+        let (sort_by, sort_order) = match asked.order {
+            SearchOrder::Newest => ("timestamp", "desc"),
+            SearchOrder::Oldest => ("timestamp", "asc"),
+            SearchOrder::Relevant => ("relevance", "desc"),
+        };
+        let mut body = json!({
+            "scope": "current",
+            "content": asked.query,
+            "hits_per_page": SEARCH_PAGE,
+            // The instance counts pages from one.
+            "page": asked.page.saturating_add(1),
+            "sort_by": sort_by,
+            "sort_order": sort_order,
+        });
+        match &asked.guild {
+            Some(guild) => body["context_guild_id"] = json!(guild.as_str()),
+            None => body["context_channel_id"] = json!(asked.channel.as_str()),
         }
-        let body = self.client(transport).call_with(
-            operation,
-            &[],
-            &[("limit", page.limit.to_string())],
-            Some(&body),
-        )?;
-        read_list::<Message>("message", &body)
+        let body = self
+            .client(transport)
+            .call_with(operation, &[], &[], Some(&body))?;
+        if body.get("indexing").and_then(Value::as_bool) == Some(true) {
+            return Ok(SearchPage {
+                indexing: true,
+                ..SearchPage::default()
+            });
+        }
+        let messages = match body.get("messages") {
+            Some(messages) => read_list::<Message>("message", messages)?,
+            None => Vec::new(),
+        };
+        let total = body
+            .get("total")
+            .and_then(Value::as_u64)
+            .map_or(messages.len() as u32, |total| {
+                u32::try_from(total).unwrap_or(u32::MAX)
+            });
+        Ok(SearchPage {
+            messages,
+            total,
+            indexing: false,
+        })
     }
 
     /// A guild's members, paged.
@@ -674,6 +729,80 @@ fn named(key: &str) -> Result<&'static Operation, Error> {
 }
 
 /// A list of models from an answer that may be bare or under a name.
+/// How many guilds a page of discovery holds, the most Fluxer gives.
+pub const DISCOVERY_PAGE: u32 = 48;
+
+/// A guild an instance lists for anybody to join.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+pub struct Listed {
+    /// The guild.
+    pub id: Id,
+    /// Its name.
+    pub name: String,
+    /// Its icon's hash.
+    #[serde(default)]
+    pub icon: Option<String>,
+    /// What it says about itself.
+    #[serde(default)]
+    pub description: Option<String>,
+    /// How many members it has.
+    #[serde(default)]
+    pub member_count: u64,
+    /// How many of them are online.
+    #[serde(default)]
+    pub online_count: u64,
+}
+
+/// One page of discovery.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ListedPage {
+    /// The guilds on this page.
+    pub guilds: Vec<Listed>,
+    /// How many match in all.
+    pub total: u64,
+}
+
+/// How many messages a page of search results holds, the most Fluxer gives.
+pub const SEARCH_PAGE: u32 = 25;
+
+/// The order search results come in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SearchOrder {
+    /// The newest first.
+    #[default]
+    Newest,
+    /// The oldest first.
+    Oldest,
+    /// The best matches first.
+    Relevant,
+}
+
+/// One page of a search, as it was asked for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SearchAsked {
+    /// The guild searched, or none for a direct message.
+    pub guild: Option<Id>,
+    /// The channel the search was started from.
+    pub channel: Id,
+    /// What to look for.
+    pub query: String,
+    /// In what order.
+    pub order: SearchOrder,
+    /// Which page, from 0.
+    pub page: u32,
+}
+
+/// One page of search results.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SearchPage {
+    /// The messages found on this page.
+    pub messages: Vec<Message>,
+    /// How many were found in all.
+    pub total: u32,
+    /// The instance is still indexing what was searched, and found nothing yet.
+    pub indexing: bool,
+}
+
 fn read_list<T: serde::de::DeserializeOwned>(what: &str, body: &Value) -> Result<Vec<T>, Error> {
     let items = match body {
         Value::Array(items) => items.clone(),
@@ -682,6 +811,7 @@ fn read_list<T: serde::de::DeserializeOwned>(what: &str, body: &Value) -> Result
             .or_else(|| object.get("guilds"))
             .or_else(|| object.get("channels"))
             .or_else(|| object.get("messages"))
+            .or_else(|| object.get("threads"))
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default(),
@@ -873,6 +1003,36 @@ mod tests {
     }
 
     #[test]
+    fn a_reaction_is_added_and_taken_back_on_the_documented_route() {
+        let transport = Answers::new(vec![json(204, ""), json(204, "")]);
+        let mut account = account();
+        let (room, item) = (Id::new("2"), Id::new("40"));
+        account
+            .react(&transport, &room, &item, "blob:77")
+            .expect("added");
+        account
+            .unreact(&transport, &room, &item, "👍")
+            .expect("taken back");
+        let seen = transport.seen.lock().unwrap();
+        assert_eq!(seen[0].method, crate::http::Method::Put);
+        assert!(
+            seen[0]
+                .url
+                .ends_with("/v1/channels/2/messages/40/reactions/blob:77/@me"),
+            "{}",
+            seen[0].url
+        );
+        assert_eq!(seen[1].method, crate::http::Method::Delete);
+        assert!(
+            seen[1]
+                .url
+                .ends_with("/v1/channels/2/messages/40/reactions/%F0%9F%91%8D/@me"),
+            "{}",
+            seen[1].url
+        );
+    }
+
+    #[test]
     fn every_operation_is_one_the_catalog_names_and_an_administration_one_is_refused() {
         let transport = Answers::new(Vec::new());
         let mut account = account();
@@ -905,11 +1065,14 @@ mod tests {
         assert_eq!(account.apply(Some(1), &ready), crate::model::Applied::Now);
         assert_eq!(account.sequence(), Some(1));
         assert_eq!(account.snapshot().me.as_ref().unwrap().username, "ann");
-        // The same one again changes nothing and keeps the sequence.
+        // One at the same sequence again changes nothing and keeps it.
+        let resumed = crate::gateway::Event::parse("RESUMED", json!({})).expect("resumed");
         assert_eq!(
-            account.apply(Some(1), &ready),
+            account.apply(Some(1), &resumed),
             crate::model::Applied::AlreadyApplied
         );
+        // A new READY is a new session, which counts from one again.
+        assert_eq!(account.apply(Some(1), &ready), crate::model::Applied::Now);
         assert_eq!(account.sequence(), Some(1));
     }
 }

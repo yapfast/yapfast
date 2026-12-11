@@ -108,6 +108,16 @@ impl EmojiRef {
         self.name.as_deref().unwrap_or_default()
     }
 
+    /// What names it in a reaction's route: `name:id` for one the instance
+    /// stores, the emoji itself otherwise.
+    #[must_use]
+    pub fn key(&self) -> String {
+        match &self.id {
+            Some(id) => format!("{}:{}", self.text(), id.as_str()),
+            None => self.text().to_owned(),
+        }
+    }
+
     /// Whether this is one the instance stores rather than a unicode emoji.
     #[must_use]
     pub const fn is_custom(&self) -> bool {

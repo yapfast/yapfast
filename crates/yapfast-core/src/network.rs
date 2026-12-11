@@ -50,18 +50,17 @@ impl Network {
                 group_dms: true,
                 threads: true,
             },
-            // What Fluxer offers once discovery says so; a room whose instance
-            // has voice or search turned off hides them, so this is the most it
-            // can be rather than the least.
+            // What Yapfast does in Fluxer rooms: forwarding, threads and
+            // adding people to a DM aren't wired to Fluxer.
             Self::Fluxer => Capabilities {
-                forward: true,
+                forward: false,
                 spoilers: false,
                 categories: true,
                 dm_calls: true,
                 pins: true,
                 search: true,
-                group_dms: true,
-                threads: true,
+                group_dms: false,
+                threads: false,
             },
         }
     }

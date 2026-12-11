@@ -116,7 +116,12 @@ impl Snapshot {
 
     /// Adds or replaces a member, keeping their presence as it was.
     pub fn put_member(&mut self, guild: &Id, member: Member) {
-        self.active.push_back(guild.clone());
+        // The guild moves to the newest end once, however many of its
+        // members arrive, so only the guilds least recently touched are let go.
+        if self.active.back() != Some(guild) {
+            self.active.retain(|kept| kept != guild);
+            self.active.push_back(guild.clone());
+        }
         while self.active.len() > self.max_active_guilds {
             if let Some(forgotten) = self.active.pop_front() {
                 self.members.remove(&forgotten);
@@ -126,6 +131,13 @@ impl Snapshot {
             .entry(guild.clone())
             .or_default()
             .insert(member.user.id.clone(), member);
+    }
+
+    /// Removes a member who left a guild.
+    pub fn remove_member(&mut self, guild: &Id, user: &Id) {
+        if let Some(members) = self.members.get_mut(guild) {
+            members.remove(user);
+        }
     }
 
     /// One member of a guild.

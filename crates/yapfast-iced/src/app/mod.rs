@@ -526,15 +526,10 @@ impl App {
         );
     }
 
-    /// What a Fluxer account said, put in the window's own Fluxer state.
-    ///
-    /// The section, the sign-in and the rooms are the window's, not the core's.
-    /// What the answer moves the sign-in on to may need the core again — a
-    /// finished sign-in asks that account for its rooms — so that is taken here.
+    /// Hands the core what the Fluxer form asked for.
     #[cfg(feature = "fluxer")]
-    fn fluxer_event(&mut self, event: &yapfast_core::fluxer_chat::FluxerEvent) {
-        crate::fluxer::apply(&mut self.fluxer, event);
-        if let Some(request) = self.fluxer.request() {
+    pub(crate) fn fluxer_requests(&mut self) {
+        for request in self.fluxer.requests() {
             self.client.dispatch(crate::fluxer::action(request));
         }
     }
@@ -546,17 +541,15 @@ impl App {
             Message::Events(batch) => {
                 let events = std::mem::take(&mut *batch.lock().expect("event batch"));
                 for event in events {
-                    // A Fluxer account's answer is the window's own state, so it
-                    // reaches it here: the core keeps its own copy and nothing
-                    // hands one to the other by itself.
+                    // The sign-in form follows its sign-in's answers.
                     #[cfg(feature = "fluxer")]
-                    {
-                        if let yapfast_core::chat::Event::Fluxer(said) = &event {
-                            self.fluxer_event(said);
-                        }
+                    if let yapfast_core::chat::Event::Fluxer(said) = &event {
+                        self.fluxer.apply(said);
                     }
                     self.client.apply(event);
                 }
+                #[cfg(feature = "fluxer")]
+                self.fluxer_requests();
                 self.sync()
             }
             Message::Stopped => {
@@ -852,21 +845,10 @@ impl App {
             Message::Settings(event) => self.settings_event(*event),
             #[cfg(feature = "fluxer")]
             Message::Fluxer(event) => {
-                let task = self.fluxer.update(event);
-                // What the step needs the core to do, taken once and handed to
-                // the application, which owns the accounts.
-                if let Some(request) = self.fluxer.request() {
-                    self.client.dispatch(crate::fluxer::action(request));
-                }
-                // A command is the first thing a device with no saved session
-                // does, so the backend it just started has to be followed here:
-                // without that, its answer is never read and the step waits on
-                // forever.
-                Task::batch([task, self.sync()])
-            }
-            #[cfg(feature = "fluxer")]
-            Message::FluxerSaid(event) => {
-                self.fluxer_event(&event);
+                self.fluxer.update(event);
+                self.fluxer_requests();
+                // The first Fluxer request can start the backend, whose events
+                // the sync follows.
                 self.sync()
             }
             Message::Updates(event) => crate::updates::update(self, event),

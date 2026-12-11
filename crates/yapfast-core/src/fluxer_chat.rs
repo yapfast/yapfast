@@ -14,6 +14,8 @@ use tokio::sync::{mpsc, watch};
 use crate::fluxer::{AccountId, RoomId};
 use yapfast_fluxer::error::Secret;
 use yapfast_fluxer::gateway::commands::Identify;
+use yapfast_fluxer::gateway::session::Transition;
+use yapfast_fluxer::gateway::socket::Read;
 use yapfast_fluxer::gateway::socket::WebSocket;
 use yapfast_fluxer::gateway::{Bounds, connect_url};
 use yapfast_fluxer::http::Bounds as HttpBounds;
@@ -22,6 +24,7 @@ use yapfast_fluxer::instance::{AddressPolicy, Origin};
 use yapfast_fluxer::model::{Id, Message};
 use yapfast_fluxer::service::Account;
 use yapfast_fluxer::service::account::Parts;
+use yapfast_fluxer::service::account::SearchOrder;
 use yapfast_fluxer::service::worker::{Command as WorkerCommand, Event as WorkerEvent, Worker};
 use yapfast_fluxer::transport::Http;
 
@@ -105,13 +108,24 @@ pub enum FluxerCommand {
     },
     /// Ask the open account for its rooms.
     Rooms,
-    /// Search a guild's messages.
+    /// Ask for a room's pinned messages.
+    Pins(RoomId),
+    /// Stop the account and forget its token.
+    SignOut,
+    /// Send a second factor's code for the sign-in waiting for one.
+    Code {
+        /// An authenticator's code, or a backup code.
+        code: Secret,
+    },
+    /// Search a room's guild, or a direct message, for messages.
     Search {
-        /// The guild.
-        guild: String,
+        /// The room the search box is beside.
+        place: String,
         /// What to look for.
         query: String,
-        /// Which page.
+        /// In what order.
+        sort: crate::chat::SearchSort,
+        /// Which page, from 0.
         page: u32,
     },
     /// Ask for a guild's active threads.
@@ -142,8 +156,12 @@ pub enum FluxerCommand {
     },
     /// Ask what an instance lists for anybody to join.
     Discover {
-        /// Which page.
-        page: u32,
+        /// What to look for; empty lists everything.
+        query: String,
+        /// Only the guilds in this category.
+        category: Option<u32>,
+        /// How many to skip.
+        offset: u32,
     },
     /// Join a listed guild.
     JoinGuild {
@@ -152,10 +170,8 @@ pub enum FluxerCommand {
     },
     /// Search the instance's GIF provider.
     Gifs {
-        /// The search term.
+        /// The search term; empty asks for what is trending.
         query: String,
-        /// Which page.
-        page: u32,
     },
     /// Read a guild's members, which its member list shows.
     Members {
@@ -191,12 +207,15 @@ impl FluxerCommand {
             | Self::Unreact { room, .. }
             | Self::Typing { room }
             | Self::MarkRead { room, .. }
+            | Self::Pins(room)
             | Self::Open(room) => Some(room.account()),
             // A sign-in settles on the account its origin names, and a room
             // list or a history on the account the window asked about.
             Self::SignIn { .. }
             | Self::Answer { .. }
             | Self::Rooms
+            | Self::SignOut
+            | Self::Code { .. }
             | Self::History { .. }
             | Self::Threads { .. }
             | Self::CreateThread { .. }
@@ -279,13 +298,30 @@ impl FluxerCommand {
                 guild: room.guild().map(|guild| Id::new(guild.as_str())),
             },
             Self::Close => WorkerCommand::Close,
+            Self::Pins(room) => WorkerCommand::Pins {
+                room: Id::new(room.channel().as_str()),
+            },
             // These are carried out by the actor itself, which owns the
             // discovery fetch, the credential store and the listing.
-            Self::Search { guild, query, page } => WorkerCommand::Search {
-                guild: Id::new(guild),
-                query: query.clone(),
-                page: *page,
-            },
+            Self::Search {
+                place,
+                query,
+                sort,
+                page,
+            } => {
+                let room = place.parse::<RoomId>().ok()?;
+                WorkerCommand::Search(yapfast_fluxer::service::account::SearchAsked {
+                    guild: room.guild().map(|guild| Id::new(guild.as_str())),
+                    channel: Id::new(room.channel().as_str()),
+                    query: query.clone(),
+                    order: match sort {
+                        crate::chat::SearchSort::Newest => SearchOrder::Newest,
+                        crate::chat::SearchSort::Oldest => SearchOrder::Oldest,
+                        crate::chat::SearchSort::Relevant => SearchOrder::Relevant,
+                    },
+                    page: *page,
+                })
+            }
             Self::Threads { guild } => WorkerCommand::Threads {
                 guild: Id::new(guild),
             },
@@ -305,17 +341,26 @@ impl FluxerCommand {
             Self::Expressions { guild } => WorkerCommand::Expressions {
                 guild: Id::new(guild),
             },
-            Self::Discover { page } => WorkerCommand::Discover { page: *page },
+            Self::Discover {
+                query,
+                category,
+                offset,
+            } => WorkerCommand::Discover {
+                query: query.clone(),
+                category: *category,
+                offset: *offset,
+            },
             Self::JoinGuild { guild } => WorkerCommand::JoinGuild {
                 guild: Id::new(guild),
             },
-            Self::Gifs { query, page } => WorkerCommand::Gifs {
+            Self::Gifs { query } => WorkerCommand::Gifs {
                 query: query.clone(),
-                page: *page,
             },
             Self::SignIn { .. }
             | Self::Answer { .. }
             | Self::Rooms
+            | Self::SignOut
+            | Self::Code { .. }
             | Self::Members { .. }
             | Self::Picture { .. }
             | Self::History { .. } => {
@@ -336,6 +381,33 @@ pub type GuildRooms = Vec<(String, String, Vec<(String, String)>)>;
 /// where a Fluxer room's become its account's own. A command whose room is not
 /// a Fluxer room, or whose room id cannot be read, does nothing: it belongs to
 /// another network, and that network is given it instead.
+/// How long one "typing" lasts before it's said again: Fluxer shows it for
+/// about ten seconds.
+#[cfg(feature = "fluxer")]
+const TYPING_AGAIN: std::time::Duration = std::time::Duration::from_secs(8);
+
+/// Whether typing in a room is said now, noting when it was.
+#[cfg(feature = "fluxer")]
+fn typing_due(
+    typed: &mut Option<(String, std::time::Instant)>,
+    room: &str,
+    typing: bool,
+    now: std::time::Instant,
+) -> bool {
+    if !typing {
+        *typed = None;
+        return false;
+    }
+    if typed
+        .as_ref()
+        .is_some_and(|(was, at)| was == room && now.duration_since(*at) < TYPING_AGAIN)
+    {
+        return false;
+    }
+    *typed = Some((room.to_owned(), now));
+    true
+}
+
 #[cfg(feature = "fluxer")]
 pub fn carry(chat: &mut Chat, command: &crate::chat::Command) {
     use crate::chat::Command;
@@ -395,7 +467,7 @@ pub fn carry(chat: &mut Chat, command: &crate::chat::Command) {
         // Fluxer's typing endpoint has no "stopped": it lapses on its own a few
         // seconds after the last one, so only starting is sent.
         Command::Typing { typing, .. } => {
-            if !*typing {
+            if !typing_due(&mut chat.typed, room, *typing, std::time::Instant::now()) {
                 return;
             }
             FluxerCommand::Typing { room: read }
@@ -424,6 +496,17 @@ pub enum FluxerEvent {
         channel: String,
         /// The message.
         message: Arc<Message>,
+    },
+    /// A message this account sent or edited, as the instance answered it.
+    Sent {
+        /// The account that sent it.
+        account: AccountId,
+        /// The room's channel.
+        channel: String,
+        /// The message.
+        message: Arc<Message>,
+        /// It was an edit, not a new message.
+        edit: bool,
     },
     /// A message was deleted.
     Deleted {
@@ -456,10 +539,10 @@ pub enum FluxerEvent {
     Searched {
         /// The account.
         account: AccountId,
-        /// The term that was searched for, which the view echoes.
-        query: String,
-        /// The messages.
-        messages: Vec<Arc<Message>>,
+        /// What was asked for.
+        asked: yapfast_fluxer::service::account::SearchAsked,
+        /// The page, or why there is none.
+        result: Result<yapfast_fluxer::service::account::SearchPage, String>,
     },
     /// A guild's active threads.
     Threads {
@@ -484,31 +567,43 @@ pub enum FluxerEvent {
         /// The stickers.
         stickers: Vec<Expression>,
     },
-    /// What an instance lists for anybody to join.
+    /// A page of what an instance lists for anybody to join.
     Listing {
         /// The account.
         account: AccountId,
-        /// The listed guilds.
-        guilds: Vec<(String, String, Option<String>)>,
+        /// What was looked for.
+        query: String,
+        /// In which category.
+        category: Option<u32>,
+        /// From where.
+        offset: u32,
+        /// The page, or why there is none.
+        result: Result<yapfast_fluxer::service::account::ListedPage, String>,
     },
-    /// A listed guild this account just joined.
+    /// A listed guild this account joined, or why it couldn't.
     Joined {
         /// The account.
         account: AccountId,
-        /// The guild, and its name.
-        guild: (String, String),
+        /// The guild.
+        guild: String,
+        /// Why it couldn't, if it couldn't.
+        failed: Option<String>,
     },
     /// A GIF search's answer.
     Gifs {
         /// The account.
         account: AccountId,
-        /// The GIFs.
-        gifs: Vec<Gif>,
+        /// What was looked for.
+        query: String,
+        /// The GIFs, or why there are none.
+        result: Result<Vec<Gif>, String>,
     },
     /// One room's history, oldest first.
     History {
         /// The account.
         account: AccountId,
+        /// The message the page goes before; `None` for the newest page.
+        before: Option<String>,
         /// The room's channel.
         channel: String,
         /// The messages, each as it was parsed.
@@ -542,6 +637,53 @@ pub enum FluxerEvent {
         account: AccountId,
         /// How long, in milliseconds.
         for_ms: u64,
+    },
+    /// The instance ended an account's session for good, a refused token
+    /// most often: it needs signing in again.
+    Ended {
+        /// The account.
+        account: AccountId,
+        /// What the instance said.
+        reason: String,
+    },
+    /// A room's pinned messages, or why they couldn't be read.
+    Pins {
+        /// The account.
+        account: AccountId,
+        /// The room's channel.
+        channel: String,
+        /// The messages.
+        result: Result<Vec<Arc<Message>>, String>,
+    },
+    /// Someone added a reaction to a message, or took one back.
+    Reacted {
+        /// The account.
+        account: AccountId,
+        /// The channel.
+        channel: String,
+        /// The message.
+        item: String,
+        /// The emoji, as a reaction's key.
+        emoji: String,
+        /// Who reacted.
+        user: String,
+        /// Whether it was added.
+        added: bool,
+    },
+    /// This account's own reaction didn't go through.
+    ReactFailed {
+        /// The account.
+        account: AccountId,
+        /// The channel.
+        channel: String,
+        /// The message.
+        item: String,
+        /// The emoji, as a reaction's key.
+        emoji: String,
+        /// Whether it was being added.
+        added: bool,
+        /// Why.
+        reason: String,
     },
     /// An account stopped, and why.
     Stopped {
@@ -580,6 +722,8 @@ pub enum FluxerEvent {
         origin: String,
         /// The name to show beside it.
         name: String,
+        /// Its own user id there.
+        user: String,
     },
     /// The sign-in cannot go on, with what to show.
     Refused {
@@ -697,11 +841,10 @@ impl MfaKind {
 struct Running {
     origin: String,
     name: String,
+    /// The account's own user id on its instance.
+    user: String,
     commands: mpsc::Sender<WorkerCommand>,
     stop: watch::Sender<bool>,
-    /// Where voice asks this account for a call's grant, which only its own
-    /// session can fetch.
-    grants: mpsc::Sender<crate::fluxer_voice::GrantRequest>,
 }
 
 /// Every Fluxer account this build has signed in.
@@ -716,6 +859,17 @@ pub struct Chat {
     /// The transport every account and every sign-in reaches its instance by,
     /// made once so its connection pool is shared.
     transport: Option<Arc<Http>>,
+    /// Yapfast's data folder, which the listing is kept in.
+    root: std::path::PathBuf,
+    /// The accounts voice may call through, shared with it, so one signed in
+    /// or out later is one it knows of.
+    voice: crate::fluxer_voice::Accounts,
+    /// Sign-ins to an instance on the person's own network, which they
+    /// allowed: the account is kept as one.
+    local: std::collections::HashSet<AccountId>,
+    /// The room this person last said they were typing in, and when: it is
+    /// said again only after a while, not on every key.
+    typed: Option<(String, std::time::Instant)>,
 }
 
 impl Default for Chat {
@@ -727,6 +881,10 @@ impl Default for Chat {
             events,
             reports,
             transport: None,
+            root: std::path::PathBuf::new(),
+            voice: crate::fluxer_voice::Accounts::new(),
+            local: std::collections::HashSet::new(),
+            typed: None,
         }
     }
 }
@@ -752,9 +910,18 @@ impl std::fmt::Display for StartError {
 impl std::error::Error for StartError {}
 
 impl Chat {
-    /// Starts every account this device keeps, or none when it keeps none.
-    pub fn start() -> Result<Option<Self>, StartError> {
-        let listing = crate::fluxer_store::Listing::read()
+    /// A chat with no account yet, keeping its listing in `root`.
+    #[must_use]
+    pub fn in_folder(root: &std::path::Path) -> Self {
+        Self {
+            root: root.to_owned(),
+            ..Self::default()
+        }
+    }
+
+    /// Starts every account kept in `root`, or none when it keeps none.
+    pub fn start(root: &std::path::Path) -> Result<Option<Self>, StartError> {
+        let listing = crate::fluxer_store::Listing::read(root)
             .map_err(|error| StartError::Store(error.to_string()))?;
         if listing.accounts.is_empty() {
             return Ok(None);
@@ -763,9 +930,9 @@ impl Chat {
             Http::new(HttpBounds::default())
                 .map_err(|error| StartError::Transport(error.to_string()))?,
         );
-        let mut chat = Self::default();
+        let mut chat = Self::in_folder(root);
         for kept in listing.accounts {
-            let token = match crate::fluxer_store::Tokens::load(&kept) {
+            let token = match crate::fluxer_store::Tokens::load(root, &kept) {
                 Ok(token) => token,
                 Err(error) => {
                     tracing::warn!(%error, account = %kept.account, "a Fluxer account's token could not be read");
@@ -793,7 +960,10 @@ impl Chat {
         token: Secret,
         transport: Arc<Http>,
     ) -> Result<(), StartError> {
-        let policy = AddressPolicy::default();
+        // A local instance was allowed when it was signed in to.
+        let policy = AddressPolicy {
+            allow_local: kept.local || AddressPolicy::default().allow_local,
+        };
         let origin = Origin::parse(&kept.origin, policy)
             .map_err(|error| StartError::Store(error.to_string()))?;
         let discovered = yapfast_fluxer::instance::discover(
@@ -804,7 +974,16 @@ impl Chat {
             &yapfast_fluxer::instance::Bounds::default(),
         )
         .map_err(|error| StartError::Transport(error.to_string()))?;
+        self.start_account(kept, token, discovered)
+    }
 
+    /// Starts an account on what its instance said of itself.
+    fn start_account(
+        &mut self,
+        kept: crate::fluxer_store::Kept,
+        token: Secret,
+        discovered: yapfast_fluxer::instance::Discovered,
+    ) -> Result<(), StartError> {
         let key = FluxerAccountKey::new(
             kept.account
                 .to_string()
@@ -842,7 +1021,7 @@ impl Chat {
         );
         let url = connect_url(&discovered.endpoints)
             .map_err(|error| StartError::Transport(error.to_string()))?;
-        let (commands, command_rx) = mpsc::channel(32);
+        let (commands, command_rx) = mpsc::channel(256);
         let (stop, stop_rx) = watch::channel(false);
         // Voice asks this account for a call's grant through its own task, so
         // the grant names this account's session and no other's.
@@ -871,6 +1050,16 @@ impl Chat {
                         return;
                     }
                 };
+                // The account's own client: a pooled connection belongs to
+                // the runtime that opened it, and this runtime ends with the
+                // account.
+                let transport = match Http::new(HttpBounds::default()) {
+                    Ok(made) => Arc::new(made),
+                    Err(error) => {
+                        tracing::warn!(%error, %account, "a Fluxer account's client could not be made");
+                        return;
+                    }
+                };
                 runtime.block_on(run_account(
                     Run {
                         worker,
@@ -886,14 +1075,22 @@ impl Chat {
                 ));
             })
             .map_err(|error| StartError::Transport(error.to_string()))?;
+        self.voice.put(
+            account,
+            crate::fluxer_voice::Participant {
+                account,
+                host: kept.origin.clone(),
+                grants,
+            },
+        );
         self.accounts.insert(
             account,
             Running {
+                user: kept.user.as_str().to_owned(),
                 origin: kept.origin,
                 name: kept.name,
                 commands,
                 stop,
-                grants,
             },
         );
         Ok(())
@@ -932,7 +1129,59 @@ impl Chat {
                 };
             }
         };
-        match sign_in.spend(password, identity, captcha, mfa, transport.as_ref()) {
+        let step = sign_in.spend(password, identity, captcha, mfa, transport.as_ref());
+        self.settle_sign_in(account, sign_in, step, origin, transport)
+    }
+
+    /// Sends a second factor's code for a sign-in waiting for one.
+    pub fn code(&mut self, account: AccountId, code: Secret) -> FluxerEvent {
+        let Some(mut sign_in) = self.sign_ins.remove(&account) else {
+            return FluxerEvent::Refused {
+                origin: None,
+                reason: "that sign-in has already finished".to_owned(),
+            };
+        };
+        let origin = sign_in.origin().to_string();
+        let transport = match self.shared_transport() {
+            Ok(transport) => Arc::clone(transport),
+            Err(error) => {
+                return FluxerEvent::Refused {
+                    origin: Some(origin),
+                    reason: error.to_string(),
+                };
+            }
+        };
+        let step = sign_in.spend_code(code, transport.as_ref());
+        self.settle_sign_in(account, sign_in, step, origin, transport)
+    }
+
+    /// What a sign-in's answer comes to: a kept account, another factor to
+    /// ask for, or a refusal. A sign-in still waiting for a code is kept, so
+    /// a refused code can be typed again.
+    fn settle_sign_in(
+        &mut self,
+        account: AccountId,
+        mut sign_in: yapfast_fluxer::service::SignIn,
+        step: Result<yapfast_fluxer::service::SignInStep, yapfast_fluxer::error::Error>,
+        origin: String,
+        transport: Arc<Http>,
+    ) -> FluxerEvent {
+        if !matches!(step, Ok(yapfast_fluxer::service::SignInStep::SignedIn(_)))
+            && sign_in.wants_code()
+            && !matches!(step, Ok(yapfast_fluxer::service::SignInStep::Mfa(_)))
+        {
+            let reason = match step {
+                Ok(yapfast_fluxer::service::SignInStep::Failed(reason)) => reason,
+                Err(error) => error.to_string(),
+                Ok(_) => "the instance didn't take that code".to_owned(),
+            };
+            self.sign_ins.insert(account, sign_in);
+            return FluxerEvent::Refused {
+                origin: Some(origin),
+                reason,
+            };
+        }
+        match step {
             Ok(yapfast_fluxer::service::SignInStep::SignedIn(mut signed_in)) => {
                 // The name the list shows is the account's own, which only a
                 // call of its own can learn; a failure here leaves the account
@@ -940,7 +1189,7 @@ impl Chat {
                 if let Err(error) = sign_in.name_itself(transport.as_ref(), &mut signed_in) {
                     tracing::warn!(%error, "a Fluxer account's own name could not be read");
                 }
-                self.finish_sign_in(&sign_in, account, *signed_in, transport)
+                self.finish_sign_in(&sign_in, account, *signed_in)
             }
             Ok(yapfast_fluxer::service::SignInStep::Mfa(challenge)) => {
                 let kind = match challenge {
@@ -981,7 +1230,6 @@ impl Chat {
         sign_in: &yapfast_fluxer::service::SignIn,
         account: AccountId,
         signed_in: yapfast_fluxer::service::SignedIn,
-        transport: Arc<Http>,
     ) -> FluxerEvent {
         let origin = signed_in.origin.clone();
         let name = signed_in.name.clone();
@@ -989,7 +1237,10 @@ impl Chat {
         // than found again in the map: it was taken out of there before the
         // password was spent, so looking it up here would only ever say it had
         // already finished.
-        let key = match sign_in.key(account.into(), &signed_in.user) {
+        // One instance may hold several of a person's accounts: each is its
+        // own, and signing in to one again finds the one already kept.
+        let stored = self.account_for(&origin, &signed_in.user);
+        let key = match sign_in.key(stored.into(), &signed_in.user) {
             Ok(key) => key,
             Err(error) => {
                 return FluxerEvent::Refused {
@@ -1008,37 +1259,62 @@ impl Chat {
                 .unwrap_or_else(|_| crate::fluxer::UserId::parse("0").expect("a user id")),
             origin: origin.clone(),
             name: name.clone(),
+            local: self.local.remove(&account),
         };
-        if let Err(error) =
-            crate::fluxer_store::Tokens::save(&kept, signed_in.session.token.expose())
-        {
-            self.sign_ins.remove(&account);
+        self.sign_ins.remove(&account);
+        // The account starts on what the sign-in already discovered, and is
+        // kept only once it has: one that can't start leaves nothing behind.
+        let token = signed_in.session.token.clone();
+        let started = self.start_account(
+            kept.clone(),
+            signed_in.session.token,
+            sign_in.discovered().clone(),
+        );
+        if let Err(error) = started {
             return FluxerEvent::Refused {
                 origin: Some(origin),
                 reason: error.to_string(),
             };
         }
-        let listed = crate::fluxer_store::Listing::read().and_then(|mut listing| {
+        if let Err(error) = crate::fluxer_store::Tokens::save(&self.root, &kept, token.expose()) {
+            self.halt(kept.account);
+            return FluxerEvent::Refused {
+                origin: Some(origin),
+                reason: error.to_string(),
+            };
+        }
+        let listed = crate::fluxer_store::Listing::read(&self.root).and_then(|mut listing| {
             listing.put(kept.clone());
-            listing.write()
+            listing.write(&self.root)
         });
         if let Err(error) = listed {
             // The session is good and its token is kept; a listing that could
             // not be written only means the next start asks again.
             tracing::warn!(%error, "a Fluxer account could not be listed");
         }
-        self.sign_ins.remove(&account);
-        if let Err(error) = self.add(kept, signed_in.session.token, transport) {
-            return FluxerEvent::Refused {
-                origin: Some(origin),
-                reason: error.to_string(),
-            };
-        }
         FluxerEvent::SignedIn {
-            account,
+            account: stored,
             origin,
             name,
+            user: signed_in.user,
         }
+    }
+
+    /// The account `user` on `origin` is kept as: the one already kept for
+    /// them, or a new one named by both.
+    fn account_for(&self, origin: &str, user: &str) -> AccountId {
+        let kept = crate::fluxer_store::Listing::read(&self.root)
+            .ok()
+            .and_then(|listing| {
+                listing
+                    .accounts
+                    .into_iter()
+                    .find(|kept| kept.origin == origin && kept.user.as_str() == user)
+            });
+        kept.map_or_else(
+            || AccountId::of(&format!("{origin}#{user}")),
+            |kept| kept.account,
+        )
     }
 
     /// The transport every account reaches its instance by, made on first use.
@@ -1070,6 +1346,16 @@ impl Chat {
         accounts
     }
 
+    /// Each running account's own user id on its instance, which tells its
+    /// messages from other people's.
+    #[must_use]
+    pub fn users(&self) -> Vec<(AccountId, String)> {
+        self.accounts
+            .iter()
+            .map(|(account, running)| (*account, running.user.clone()))
+            .collect()
+    }
+
     /// The accounts voice may join a call through, by the id their rooms carry.
     ///
     /// Each running account has a grant channel: a request asks that account's
@@ -1077,18 +1363,7 @@ impl Chat {
     /// the room's account and never by another on the same instance.
     #[must_use]
     pub fn voice(&self) -> crate::fluxer_voice::Accounts {
-        let accounts = crate::fluxer_voice::Accounts::new();
-        for (account, running) in &self.accounts {
-            accounts.put(
-                *account,
-                crate::fluxer_voice::Participant {
-                    account: *account,
-                    host: running.origin.clone(),
-                    grants: running.grants.clone(),
-                },
-            );
-        }
-        accounts
+        self.voice.clone()
     }
 
     /// How many accounts are running.
@@ -1106,28 +1381,46 @@ impl Chat {
     /// Stops one account, and forgets it: no other account is touched.
     ///
     /// The account's token goes with it, so the next start does not bring it
-    /// back, and the listing on disk no longer names it. If the listing cannot
-    /// be written the account still stops: leaving a live connection because a
-    /// file is read-only would be worse than a listing that has to be tidied.
+    /// back, and the listing on disk no longer names it. An account that has
+    /// already stopped, as one whose token was refused has, is forgotten all
+    /// the same. If the listing cannot be written the account still stops:
+    /// leaving a live connection because a file is read-only would be worse
+    /// than a listing that has to be tidied. Whether it was running is
+    /// returned.
+    /// Stops an account's task without signing it out.
+    fn halt(&mut self, account: AccountId) {
+        self.voice.remove(account);
+        if let Some(running) = self.accounts.remove(&account) {
+            let _ = running.stop.send(true);
+        }
+    }
+
     pub fn remove(&mut self, account: AccountId) -> Result<bool, StartError> {
-        let Some(running) = self.accounts.remove(&account) else {
-            return Ok(false);
-        };
-        let _ = running.stop.send(true);
-        let mut listing = crate::fluxer_store::Listing::read()
+        let running = self.accounts.remove(&account);
+        self.voice.remove(account);
+        // The session is ended on the instance too, so its token is no use to
+        // anyone; the task stops once it has. A task too busy to take it now is
+        // stopped, and the token lapses on the instance's own clock.
+        if let Some(running) = &running
+            && running.commands.try_send(WorkerCommand::Logout).is_err()
+        {
+            let _ = running.stop.send(true);
+        }
+        let mut listing = crate::fluxer_store::Listing::read(&self.root)
             .map_err(|error| StartError::Store(error.to_string()))?;
         if let Some(kept) = listing.get(account)
-            && let Err(error) = crate::fluxer_store::Tokens::forget(kept)
+            && let Err(error) = crate::fluxer_store::Tokens::forget(&self.root, kept)
         {
             // A token that is already gone is what was asked for; one the store
             // refuses is worth saying, but has not stopped the account.
             tracing::warn!(%error, %account, "a Fluxer account's token could not be deleted");
         }
-        listing.remove(account);
-        listing
-            .write()
-            .map_err(|error| StartError::Store(error.to_string()))?;
-        Ok(true)
+        if listing.remove(account) {
+            listing
+                .write(&self.root)
+                .map_err(|error| StartError::Store(error.to_string()))?;
+        }
+        Ok(running.is_some())
     }
 
     /// Takes a sign-in's first step: the instance describes itself, and what it
@@ -1184,6 +1477,11 @@ impl Chat {
                     yapfast_fluxer::instance::Captcha::Unsupported => CaptchaKind::Unsupported,
                 };
                 self.sign_ins.insert(account, sign_in);
+                if allow_local {
+                    self.local.insert(account);
+                } else {
+                    self.local.remove(&account);
+                }
                 FluxerEvent::Discovered {
                     origin: normalised,
                     name,
@@ -1229,6 +1527,18 @@ impl Chat {
                 self.report(event);
             }
             FluxerCommand::Rooms => self.report_rooms(account),
+            FluxerCommand::Code { code } => {
+                let event = self.code(account, code.clone());
+                self.report(event);
+            }
+            FluxerCommand::SignOut => {
+                if let Err(error) = self.remove(account) {
+                    self.report(FluxerEvent::Failed {
+                        account: None,
+                        reason: error.to_string(),
+                    });
+                }
+            }
             FluxerCommand::Members { id } => {
                 if let Some(running) = self.accounts.get(&account) {
                     let _ = running
@@ -1250,10 +1560,22 @@ impl Chat {
                 let Some(translated) = command.to_worker() else {
                     return;
                 };
-                if let Some(running) = self.accounts.get(&account) {
-                    let _ = running.commands.try_send(translated);
-                }
+                self.send_to(account, translated);
             }
+        }
+    }
+
+    /// Hands a command to an account's task, saying so when it can't take
+    /// more rather than dropping it unseen.
+    fn send_to(&self, account: AccountId, command: WorkerCommand) {
+        let Some(running) = self.accounts.get(&account) else {
+            return;
+        };
+        if let Err(mpsc::error::TrySendError::Full(_)) = running.commands.try_send(command) {
+            self.report(FluxerEvent::Failed {
+                account: Some(account),
+                reason: "the account is busy; try again".to_owned(),
+            });
         }
     }
 
@@ -1268,29 +1590,32 @@ impl Chat {
     /// an account that has not connected yet answers with what it has, which is
     /// nothing, and the list fills when `READY` arrives.
     fn report_rooms(&self, account: AccountId) {
-        let Some(running) = self.accounts.get(&account) else {
+        if !self.accounts.contains_key(&account) {
             self.report(FluxerEvent::Failed {
                 account: Some(account),
                 reason: "that Fluxer account is not signed in".to_owned(),
             });
             return;
-        };
-        let _ = running.commands.try_send(WorkerCommand::Rooms);
+        }
+        self.send_to(account, WorkerCommand::Rooms);
     }
 
     /// Asks one account for one room's history.
     fn report_history(&self, account: AccountId, room: &str, before: Option<&str>) {
-        let Some(running) = self.accounts.get(&account) else {
+        if !self.accounts.contains_key(&account) {
             self.report(FluxerEvent::Failed {
                 account: Some(account),
                 reason: "that Fluxer account is not signed in".to_owned(),
             });
             return;
-        };
-        let _ = running.commands.try_send(WorkerCommand::History {
-            room: Id::new(room),
-            before: before.map(Id::new),
-        });
+        }
+        self.send_to(
+            account,
+            WorkerCommand::History {
+                room: Id::new(room),
+                before: before.map(Id::new),
+            },
+        );
     }
 
     /// Waits for the next thing any account says, which is what the actor
@@ -1350,7 +1675,7 @@ async fn run_account(
                     })
                     .await;
                 attempt += 1;
-                let wait_for = yapfast_fluxer::gateway::backoff(attempt, 0.5, &bounds);
+                let wait_for = yapfast_fluxer::gateway::backoff(attempt, jitter(), &bounds);
                 if yapfast_fluxer::http::rate_limit::wait(wait_for, Some(&stop)).await {
                     break;
                 }
@@ -1375,12 +1700,23 @@ async fn run_account(
         let mut writer = Socket {
             socket: Some(writing),
         };
-        let mut heartbeat = tokio::time::interval(std::time::Duration::from_secs(30));
         // A binding rather than a temporary, so the read future may borrow it
         // for as long as it is pending.
         let read_bounds = Bounds::default();
+        // Why the line ended, when the instance said it is over for good.
+        let mut stopped = None;
         loop {
+            // Heartbeats follow the interval Hello gave; until then there is
+            // nothing to beat for, and a minute is only a bound.
+            let beat = worker.next_heartbeat().map_or_else(
+                || tokio::time::Instant::now() + std::time::Duration::from_secs(60),
+                tokio::time::Instant::from_std,
+            );
             tokio::select! {
+                // Commands first: a sign-out's logout is queued before the
+                // account's handles are dropped, and is carried out before
+                // the dropped stop is seen.
+                biased;
                 command = commands.recv() => match command {
                     None => {
                         let _ = reports.send(FluxerEvent::Stopped {
@@ -1390,9 +1726,13 @@ async fn run_account(
                         return;
                     }
                     Some(command) => {
+                        let logout = matches!(command, WorkerCommand::Logout);
                         let event = worker.carry_out(&command, transport.as_ref(), &mut writer);
                         if let Some(event) = translate(account, event) {
                             let _ = reports.send(event).await;
+                        }
+                        if logout {
+                            return;
                         }
                     }
                 },
@@ -1414,15 +1754,24 @@ async fn run_account(
                         return;
                     }
                 }
-                _ = heartbeat.tick() => {
-                    let _ = worker.heartbeat(&mut writer, std::time::Instant::now());
+                () = tokio::time::sleep_until(beat) => {
+                    let now = std::time::Instant::now();
+                    // The last beat went unanswered: the line is dead,
+                    // whatever the socket says.
+                    if worker.heartbeat_missed(now) {
+                        worker.lost();
+                        break;
+                    }
+                    let _ = worker.heartbeat(&mut writer, now);
                 }
                 frame = reading.read(&read_bounds) => {
                     match frame {
-                        // The line closed: what the session does next decides
-                        // whether this is a resume or a fresh identify.
-                        Ok(None) => {
-                            worker.lost();
+                        // The line closed: its code decides whether this is a
+                        // resume, a fresh identify, or the end.
+                        Ok(Read::Closed(code)) => {
+                            if let Transition::Stop(reason) = worker.closed(code) {
+                                stopped = Some(reason);
+                            }
                             break;
                         }
                         Err(error) => {
@@ -1438,13 +1787,23 @@ async fn run_account(
                             worker.lost();
                             break;
                         }
-                        Ok(Some(frame)) => {
-                            match worker.take(&frame, std::time::Instant::now()) {
+                        Ok(Read::Frame(frame)) => {
+                            match worker.take(&frame, &mut writer, std::time::Instant::now()) {
                                 // The session said the line is over, so it has
                                 // already been told and the reconnect below opens
-                                // the next one.
-                                Ok(WorkerEvent::Ended(_)) => break,
+                                // the next one, unless it is over for good.
+                                Ok(WorkerEvent::Ended(transition)) => {
+                                    if let Transition::Stop(reason) = transition {
+                                        stopped = Some(reason);
+                                    }
+                                    break;
+                                }
                                 Ok(event) => {
+                                    // A session that came up starts the backoff
+                                    // again from the shortest wait.
+                                    if matches!(event, WorkerEvent::Ready) {
+                                        attempt = 0;
+                                    }
                                     if let Some(event) = translate(account, event) {
                                         let _ = reports.send(event).await;
                                     }
@@ -1467,8 +1826,12 @@ async fn run_account(
                 },
             }
         }
+        if let Some(reason) = stopped {
+            let _ = reports.send(FluxerEvent::Ended { account, reason }).await;
+            return;
+        }
         attempt += 1;
-        let wait_for = yapfast_fluxer::gateway::backoff(attempt, 0.5, &bounds);
+        let wait_for = yapfast_fluxer::gateway::backoff(attempt, jitter(), &bounds);
         let _ = reports
             .send(FluxerEvent::BackingOff {
                 account,
@@ -1485,6 +1848,15 @@ async fn run_account(
             reason: "the account was stopped".to_owned(),
         })
         .await;
+}
+
+/// A jitter in `0..1` for a reconnect's wait, so accounts that dropped
+/// together do not come back together.
+fn jitter() -> f64 {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.subsec_nanos());
+    f64::from(nanos % 1000) / 1000.0
 }
 
 /// The Gateway's socket, as the worker steps it.
@@ -1518,10 +1890,55 @@ impl yapfast_fluxer::gateway::Socket for Socket {
 fn translate(account: AccountId, event: WorkerEvent) -> Option<FluxerEvent> {
     Some(match event {
         WorkerEvent::Ready => FluxerEvent::Ready(account),
-        WorkerEvent::Message(message) | WorkerEvent::Sent(message) => FluxerEvent::Message {
+        WorkerEvent::Message(message) => FluxerEvent::Message {
             account,
             channel: message.channel_id.as_str().to_owned(),
             message: Arc::new(message),
+        },
+        WorkerEvent::Sent(message) => FluxerEvent::Sent {
+            account,
+            channel: message.channel_id.as_str().to_owned(),
+            message: Arc::new(message),
+            edit: false,
+        },
+        WorkerEvent::Edited(message) => FluxerEvent::Sent {
+            account,
+            channel: message.channel_id.as_str().to_owned(),
+            message: Arc::new(message),
+            edit: true,
+        },
+        WorkerEvent::Reacted {
+            room,
+            item,
+            emoji,
+            user,
+            added,
+        } => FluxerEvent::Reacted {
+            account,
+            channel: room.as_str().to_owned(),
+            item: item.as_str().to_owned(),
+            emoji,
+            user: user.as_str().to_owned(),
+            added,
+        },
+        WorkerEvent::ReactFailed {
+            room,
+            item,
+            emoji,
+            added,
+            reason,
+        } => FluxerEvent::ReactFailed {
+            account,
+            channel: room.as_str().to_owned(),
+            item: item.as_str().to_owned(),
+            emoji,
+            added,
+            reason,
+        },
+        WorkerEvent::Pins { room, result } => FluxerEvent::Pins {
+            account,
+            channel: room.as_str().to_owned(),
+            result: result.map(|messages| messages.into_iter().map(Arc::new).collect()),
         },
         WorkerEvent::Deleted { room, item } => FluxerEvent::Deleted {
             account,
@@ -1586,20 +2003,20 @@ fn translate(account: AccountId, event: WorkerEvent) -> Option<FluxerEvent> {
         }
         WorkerEvent::History {
             room,
+            before,
             messages,
             media,
         } => FluxerEvent::History {
             media,
             account,
+            before: before.map(|id| id.as_str().to_owned()),
             channel: room.as_str().to_owned(),
             messages: messages.into_iter().map(Arc::new).collect(),
         },
-        WorkerEvent::Searched(messages) => FluxerEvent::Searched {
+        WorkerEvent::Searched { asked, result } => FluxerEvent::Searched {
             account,
-            // The term is the window's, which it already knows; a search that
-            // answers with nothing still has to say whose it was.
-            query: String::new(),
-            messages: messages.into_iter().map(Arc::new).collect(),
+            asked,
+            result,
         },
         WorkerEvent::Threads(threads) => FluxerEvent::Threads {
             account,
@@ -1614,20 +2031,27 @@ fn translate(account: AccountId, event: WorkerEvent) -> Option<FluxerEvent> {
             emoji: emoji.into_iter().map(expression).collect(),
             stickers: stickers.into_iter().map(expression).collect(),
         },
-        WorkerEvent::Discovered(guilds) => FluxerEvent::Listing {
+        WorkerEvent::Discovered {
+            query,
+            category,
+            offset,
+            result,
+        } => FluxerEvent::Listing {
             account,
-            guilds: guilds
-                .into_iter()
-                .map(|guild| (guild.id.as_str().to_owned(), guild.name, guild.icon.clone()))
-                .collect(),
+            query,
+            category,
+            offset,
+            result,
         },
-        WorkerEvent::Joined(guild) => FluxerEvent::Joined {
+        WorkerEvent::Joined { guild, failed } => FluxerEvent::Joined {
             account,
-            guild: (guild.id.as_str().to_owned(), guild.name),
+            guild: guild.as_str().to_owned(),
+            failed,
         },
-        WorkerEvent::Gifs(gifs) => FluxerEvent::Gifs {
+        WorkerEvent::Gifs { query, result } => FluxerEvent::Gifs {
             account,
-            gifs: gifs.into_iter().map(gif).collect(),
+            query,
+            result: result.map(|gifs| gifs.into_iter().map(gif).collect()),
         },
         WorkerEvent::Ended(_) | WorkerEvent::Nothing => return None,
     })
@@ -1679,6 +2103,35 @@ mod tests {
             guild: crate::fluxer::UserId::parse("1").expect("a snowflake"),
             channel: crate::fluxer::UserId::parse("2").expect("a snowflake"),
         }
+    }
+
+    #[test]
+    fn typing_is_said_once_a_while_not_on_every_key() {
+        let start = std::time::Instant::now();
+        let mut typed = None;
+        assert!(typing_due(&mut typed, "a", true, start));
+        assert!(!typing_due(
+            &mut typed,
+            "a",
+            true,
+            start + std::time::Duration::from_secs(1)
+        ));
+        // Another room is said at once.
+        assert!(typing_due(
+            &mut typed,
+            "b",
+            true,
+            start + std::time::Duration::from_secs(2)
+        ));
+        assert!(typing_due(&mut typed, "b", true, start + TYPING_AGAIN * 2));
+        // An emptied draft lets the next key say it again.
+        assert!(!typing_due(
+            &mut typed,
+            "b",
+            false,
+            start + TYPING_AGAIN * 2
+        ));
+        assert!(typing_due(&mut typed, "b", true, start + TYPING_AGAIN * 2));
     }
 
     #[test]
