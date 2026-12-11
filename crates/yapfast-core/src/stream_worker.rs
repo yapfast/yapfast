@@ -1518,6 +1518,7 @@ impl Capture {
 
 /// Copies a camera's picture into `picture`, of the same size.
 fn copy_planes(frame: &crate::picture::I420<'_>, picture: &mut I420Buffer) {
+    debug_assert!(!frame.is_nv12(), "copy_planes requires planar I420");
     let (width, height) = (frame.width as usize, frame.height as usize);
     let (chroma_width, chroma_height) = (width.div_ceil(2), height.div_ceil(2));
     let (y_stride, u_stride, v_stride) = picture.strides();
