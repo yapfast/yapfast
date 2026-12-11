@@ -3,7 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
-    paths-ignore: &ignore
+    paths-ignore:
       - "**.md"
       - "docs/**"
       - "**.png"
@@ -14,15 +14,14 @@ on:
       - "**.mp4"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore: *ignore
   workflow_dispatch:
 
 # Least privilege: jobs only need to read the repo.
 permissions:
   contents: read
 
-# One run per PR/branch; a new push cancels the stale run.
-# Runs on main are never cancelled, so every merge gets a full result.
+# A new PR run cancels the stale run. On main, the active run can finish
+# and the most recent pending run waits for it.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -31,6 +30,124 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0 # incremental builds only bloat the CI cache
 jobs:
+  platform-check:
+    name: check (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      # Linux x86_64 is covered by the Clippy and test jobs below.
+      matrix:
+        include:
+          - runner: ubuntu-26.04-arm
+            target: aarch64-unknown-linux-gnu
+          - runner: windows-2025-vs2026
+            target: x86_64-pc-windows-msvc
+            llvm-sha256: b2be33385ddc86e83511417a060de927ae8b09d1f3017cc3cdce5c73cd5029d7
+          - runner: windows-11-vs2026-arm
+            target: aarch64-pc-windows-msvc
+            llvm-sha256: cb523582d9fe00862c5584ce5f7715f963037c11bba95181fa98425f48e06863
+          - runner: macos-26-intel
+            target: x86_64-apple-darwin
+          - runner: macos-26
+            target: aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: cargo-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: platform-cargo-${{ matrix.target }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: platform-cargo-${{ matrix.target }}-
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        if: runner.os == 'Linux'
+        with:
+          github_access_token: ${{ github.token }}
+      - name: Check Linux
+        if: runner.os == 'Linux'
+        run: nix develop path:./nix --command cargo check --locked --profile fast --target ${{ matrix.target }}
+      - name: Check macOS
+        if: runner.os == 'macOS'
+        env:
+          RUST_TARGET: ${{ matrix.target }}
+          MACOSX_DEPLOYMENT_TARGET: '15.0'
+        run: |
+          brew install cmake nasm protobuf
+          LIBCLANG_PATH="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
+          SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+          export LIBCLANG_PATH SDKROOT
+          rustc -vV | grep -Fx "host: $RUST_TARGET"
+          cargo check --locked --profile fast --target "$RUST_TARGET"
+      - name: Install Windows LLVM
+        if: runner.os == 'Windows'
+        env:
+          # Match llvmPackages_23 in the pinned nixpkgs revision.
+          LLVM_VERSION: '23.1.5'
+          LLVM_SHA256: ${{ matrix.llvm-sha256 }}
+          RUST_TARGET: ${{ matrix.target }}
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'llvm.tar.zst'
+          $tarball = Join-Path $env:RUNNER_TEMP 'llvm.tar'
+          $llvm = Join-Path $env:RUNNER_TEMP 'llvm'
+          $url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$env:LLVM_VERSION/clang%2Bllvm-$env:LLVM_VERSION-$env:RUST_TARGET.tar.zst"
+          curl.exe --fail --location --silent --show-error --retry 3 --output $archive $url
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash -Algorithm SHA256 $archive).Hash -ne $env:LLVM_SHA256) {
+            throw "LLVM archive checksum mismatch for $env:RUST_TARGET"
+          }
+          # The runner's bsdtar cannot decode this release's long Zstandard window.
+          zstd.exe --decompress --long=31 -o $tarball $archive
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Path $llvm | Out-Null
+          tar.exe -xf $tarball -C $llvm --strip-components=1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item -LiteralPath $archive, $tarball
+          "LIBCLANG_PATH=$(Join-Path $llvm 'bin')" >> $env:GITHUB_ENV
+      - name: Check Windows
+        if: runner.os == 'Windows'
+        env:
+          RUST_TARGET: ${{ matrix.target }}
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $arch = $env:RUNNER_ARCH.ToLowerInvariant()
+          $component = if ($arch -eq 'arm64') {
+            'Microsoft.VisualStudio.Component.VC.Tools.ARM64'
+          } else {
+            'Microsoft.VisualStudio.Component.VC.Tools.x86.x64'
+          }
+          $vs = & $vswhere -latest -products '*' -requires $component -property installationPath
+          if (!$vs) { throw "Visual Studio C++ tools for $arch were not found" }
+          Import-Module (Join-Path $vs 'Common7/Tools/Microsoft.VisualStudio.DevShell.dll')
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments "-arch=$arch -host_arch=$arch"
+          $env:Path = "$env:LIBCLANG_PATH;$env:Path"
+          if ($arch -eq 'x64' -and !(Get-Command nasm -ErrorAction SilentlyContinue)) {
+            choco install nasm --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          clang-cl --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $compiler = rustc -vV
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($compiler -notcontains "host: $env:RUST_TARGET") {
+            throw "Expected a native Rust toolchain for $env:RUST_TARGET"
+          }
+          cargo check --locked --profile fast --target $env:RUST_TARGET
+      - uses: actions/cache/save@v6
+        if: github.ref == 'refs/heads/main' && steps.cargo-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+
   formatting:
     name: formatting
     runs-on: ubuntu-26.04
@@ -79,29 +196,14 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          github_access_token: ${{ github.token }}
       - name: packaging font notices test
         if: ${{ matrix.name == 'tests' }}
-        run: python3 -B testing/test_font_notices.py
-      - name: install native build dependencies
-        env:
-          JOB_NAME: ${{ matrix.name }}
-        run: |
-          extra_packages=()
-          if [[ "$JOB_NAME" == tests ]]; then
-            # Fake Discord probes and converts video fixtures.
-            extra_packages+=(ffmpeg)
-          fi
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            nasm protobuf-compiler libasound2-dev libpulse-dev \
-            libfontconfig1-dev libfreetype6-dev libglib2.0-dev libxkbcommon-dev \
-            libxkbcommon-x11-dev libssl-dev libwayland-dev libgl1-mesa-dev \
-            libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxcb1-dev \
-            libpipewire-0.3-dev libdrm-dev libgbm-dev libxfixes-dev \
-            libxdamage-dev libxcomposite-dev libxext-dev "${extra_packages[@]}"
-      # kache caches every crate's compile, ours included, so a PR rebuilds
-      # only the crates it changes. Its files live in one directory, saved
-      # with actions/cache below.
+        run: nix develop path:./nix --command python3 -B testing/test_font_notices.py
+      # kache reuses matching compiler outputs for workspace crates and their
+      # dependencies. actions/cache persists the kache store between runs.
       - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029 # v1
         with:
           version: 2.4.0
@@ -119,27 +221,18 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-          key: kache-${{ matrix.name }}-${{ hashFiles('rust-toolchain.toml') }}-${{ github.run_id }}
-          restore-keys: kache-${{ matrix.name }}-${{ hashFiles('rust-toolchain.toml') }}-
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
-        if: ${{ matrix.name == 'tests' }}
-        with:
-          tool: cargo-nextest@0.9.152
+          key: kache-${{ matrix.name }}-${{ hashFiles('rust-toolchain.toml', 'nix/flake.lock') }}-${{ github.run_id }}
+          restore-keys: kache-${{ matrix.name }}-${{ hashFiles('rust-toolchain.toml', 'nix/flake.lock') }}-
       - name: cargo ${{ matrix.name }}
-        run: ${{ matrix.run }}
-      # The tests job then runs the Discord tests against the fake Discord
-      # (testing/fake_discord.ts), on top of the build above.
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        if: ${{ matrix.name == 'tests' }}
-        with:
-          bun-version: 1.4.5
+        run: nix develop path:./nix --command ${{ matrix.run }}
+      # Reuse the workspace test build for fake Discord.
       - name: fake Discord tests
         if: ${{ matrix.name == 'tests' }}
-        run: scripts/test-fake-discord
+        run: nix develop path:./nix --command scripts/test-fake-discord
         env:
           NEXTEST_PROFILE: ci
-      # Only main writes the cache; PRs just read it. Each run saves a new
-      # entry and GitHub drops the oldest past the repo's 10 GB.
+      # Only main writes the cache. Each run saves a separate entry that
+      # counts toward the repository's GitHub Actions cache quota.
       - name: trim the kache store to max-size and stop writing to it
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
         run: |

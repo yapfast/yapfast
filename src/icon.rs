@@ -9,6 +9,7 @@ use image::{ImageFormat, ImageReader, RgbaImage, imageops};
 use yapfast_core::theme::{self, Theme};
 use yapfast_iced::{IconChoice, IconTarget};
 
+#[cfg(any(target_os = "linux", windows))]
 pub use crate::APP_ID;
 
 /// A picture as straight (not premultiplied) RGBA, four bytes a pixel.

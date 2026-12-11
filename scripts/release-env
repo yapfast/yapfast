@@ -32,6 +32,9 @@ export CARGO_ENCODED_RUSTFLAGS
 # these rustflags, and add the C flags to what it sets.
 yapfast_target_flags=${yapfast_release_target//-/_}
 if [[ "$yapfast_release_target" == *-windows-msvc ]]; then
+  if [[ "$yapfast_release_target" == aarch64-pc-windows-msvc && -n ${YAPFAST_XWIN_CLANG_BIN:-} ]]; then
+    export PATH="$YAPFAST_XWIN_CLANG_BIN:$PATH"
+  fi
   yapfast_xwin_env=$(cargo xwin env --target "$yapfast_release_target") || return
   eval "$yapfast_xwin_env"
   # thorvg-sys tells bindgen's libclang `--target=x86_64-none-elf` on every
@@ -41,7 +44,22 @@ if [[ "$yapfast_release_target" == *-windows-msvc ]]; then
   export "$yapfast_bindgen=${!yapfast_bindgen:-} --target=$yapfast_release_target"
 fi
 yapfast_cflags="CFLAGS_$yapfast_target_flags" yapfast_cxxflags="CXXFLAGS_$yapfast_target_flags"
-export "$yapfast_cflags=${!yapfast_cflags:-} ${yapfast_c[*]}"
+if [[ "$yapfast_release_target" == aarch64-pc-windows-msvc ]]; then
+  # ring uses clang on this target. Forward system includes and path maps to
+  # the frontend in a form that both clang and clang-cl accept.
+  yapfast_arm_cflags=${!yapfast_cflags:-}
+  yapfast_arm_cflags=${yapfast_arm_cflags//\/imsvc /-Xclang -isystem -Xclang }
+  # Keep Clang's NEON vector types ahead of MSVC's intrinsic headers.
+  yapfast_clang_resources=$(clang -print-resource-dir) || return
+  yapfast_arm_cflags="-Xclang -isystem -Xclang $yapfast_clang_resources/include $yapfast_arm_cflags"
+  for map in "${yapfast_maps[@]}"; do
+    yapfast_arm_cflags+=" -Xclang -fmacro-prefix-map=$map -Xclang -fdebug-prefix-map=$map"
+  done
+  export "$yapfast_cflags=$yapfast_arm_cflags"
+  unset yapfast_arm_cflags yapfast_clang_resources
+else
+  export "$yapfast_cflags=${!yapfast_cflags:-} ${yapfast_c[*]}"
+fi
 export "$yapfast_cxxflags=${!yapfast_cxxflags:-} ${yapfast_c[*]}"
 unset yapfast_release_target yapfast_root yapfast_maps yapfast_rust yapfast_c map \
   yapfast_target_flags yapfast_cflags yapfast_cxxflags yapfast_bindgen yapfast_xwin_env

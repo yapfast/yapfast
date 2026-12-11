@@ -195,17 +195,25 @@ quality, default to the cheaper setting and put the heavier one behind a switch.
 
 ## Pull requests
 
-Pull requests to `main` run CI directly on Ubuntu, without Nix, using the Rust
-toolchain in `rust-toolchain.toml`. Strict Clippy and `cargo nextest` run in
-parallel, each with its own cache. The tests job checks the packaging font
-notices first and runs `scripts/test-fake-discord` after the workspace tests.
-The formatting job runs prek, including rustfmt, on every file. The dependency
-job runs `cargo audit --deny warnings`, which skips the advisories listed with
-their reasons in `.cargo/audit.toml`, and `cargo machete`.
+Pull request CI runs strict Clippy and `cargo nextest` in the Nix dev shell
+on Ubuntu x86_64 in parallel, each with its own cache. The tests job checks
+the packaging font notices first and runs `scripts/test-fake-discord` after
+the workspace tests. Linux ARM64 runs `cargo check --locked --profile fast`
+in the same Nix dev shell on a native runner. Windows and macOS run
+`cargo check --locked --profile fast` on native x86_64 and ARM64 runners.
+Windows CI uses the LLVM version pinned in Nix with the runner's Visual
+Studio and Windows SDK. macOS CI uses Xcode's SDK and Clang.
 
-CI also runs on pushes to `main` and can be started manually; documentation-only
-and listed media-only changes do not trigger automatic runs. Documentation links
-are checked locally by `scripts/check-doc-links`, not by the current workflow.
+The formatting job runs the hooks in `prek.toml`, including rustfmt, across
+the checkout with the configured exclusions. Separate dependency checks
+run `cargo audit --deny warnings` and `cargo machete`. The audit uses the
+exceptions documented in `.cargo/audit.toml`.
+
+Every pull request runs CI, including documentation-only changes. CI can
+also be started manually or by a push to `main`. The path filter applies
+only to pushes to `main` and skips the run when all changed files match the
+ignored Markdown, documentation, or media paths. Check documentation links
+locally with `scripts/check-doc-links`.
 Run the Matrix checks above locally when your change needs them.
 
 - Describe the problem and the resulting behavior. Link each GitHub issue the
