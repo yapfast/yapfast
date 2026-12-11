@@ -44,3 +44,13 @@ Changes, marked `Yapfast port` in the source:
    0.3 and 0.37, so they share read-fonts with Swash; `shape_fallback` passes
    the cached plan and the features to `Shaper::shape` through
    `ShapeOptions`, which replaced `shape_with_plan`.
+7. `src/swash.rs`: each glyph is scaled from the font's default axes, with
+   only its weight set. Swash's `ScaleContext` keeps one buffer of variation
+   coordinates for every font, and `ScalerBuilder::variations` only resizes
+   it, so an axis the glyph's font has and the key doesn't set kept the
+   previous font's value. DM Sans's first axis is `opsz`, which a weight-first
+   variable font (Noto CJK, JetBrains Mono) left non-zero: DM Sans glyphs
+   drawn after one came out at a larger optical size, a pixel off, and the
+   atlas kept them under their key for the rest of the session. The outline
+   path also sets the weight now, as the image path did. The test in
+   `src/swash.rs` covers it.
