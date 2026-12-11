@@ -150,6 +150,7 @@ fn favourite_gifs_show_from_disk_and_stars_wait_for_discords() {
             preview: None,
             preview_failed: false,
             placement: crate::chat::Placement::Message,
+            from_embed: false,
             gif: Some(gif.clone()),
             spoiler: false,
             video: false,
@@ -1203,6 +1204,7 @@ fn only_as_many_frequent_emoji_as_discord_keeps_stay() {
     assert_eq!(frequent[0], "emoji000");
 }
 
+#[cfg(feature = "discord")]
 #[test]
 fn the_accounts_favourite_and_used_stickers_come_with_its_settings() {
     let mut app = discord_server();

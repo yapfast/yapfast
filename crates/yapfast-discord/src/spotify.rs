@@ -956,9 +956,9 @@ mod tests {
     }
 
     /// Takes the next connection to a fake dealer, and the address it asked for.
-    #[expect(
+    #[allow(
         clippy::result_large_err,
-        reason = "the size of tungstenite's callback"
+        reason = "tungstenite fixes the callback error type, and Clippy may flag its size"
     )]
     async fn dealer_connects(listener: &TcpListener) -> (WebSocketStream<TcpStream>, String) {
         let (stream, _) = timeout(WAIT, listener.accept()).await.unwrap().unwrap();

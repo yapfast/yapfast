@@ -49,5 +49,5 @@ capturer for frames without the pointer and wraps it in libwebrtc's
 `DesktopAndCursorComposer`, which draws the pointer once, where Windows says
 it is. Window captures are as upstream.
 
-Otherwise the Rust API, media code, dependency versions and libwebrtc archive
-stay pinned.
+`Cargo.toml` drops `log`, which nothing used. Otherwise the Rust API, media
+code, dependency versions and libwebrtc archive stay pinned.

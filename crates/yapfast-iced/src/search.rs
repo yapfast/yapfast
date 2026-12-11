@@ -45,7 +45,7 @@ const BOX_HEIGHT: f32 = 32.0;
 const HEAD: f32 = 48.0;
 pub const FIELD: &str = "header-search";
 /// The results' list, which a new page or order scrolls to the top.
-const RESULTS: &str = "search-results";
+pub const RESULTS: &str = "search-results";
 
 /// The results' list scrolled to its top.
 pub fn to_top() -> Task<Message> {
@@ -258,8 +258,9 @@ pub fn header_search<'a>(
     cx: Ctx<'a>,
 ) -> Element<'a, Message> {
     let theme = cx.look.theme;
-    // The text set from outside the box: Ctrl+F, Clear, a filter added.
-    if searching.draft.text() != searching.text {
+    // The text set from outside the box: Ctrl+F, Clear, a filter added;
+    // not an input method's preedit, which isn't typed yet.
+    if !searching.draft.composing() && searching.draft.text() != searching.text {
         searching
             .draft
             .replace(&searching.text, searching.text.len());

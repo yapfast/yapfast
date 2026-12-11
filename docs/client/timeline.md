@@ -23,8 +23,11 @@ headings, older ones loading as a scroll nears the end, Enter in its
 search finding threads by name, Create starting one, and a thread clicked
 opening in its place (with Shift beside the channel). Select Friends
 picks friends to add to a DM, saying how many more the group can take,
-Create Group DM or Add to Group adding them. A thread open in its place
-has the header's More, its menu as the sidebar's.
+Create Group DM or Add to Group adding them. A Discord group DM's icon
+and name in the header are one button, as Discord's are, which opens
+Edit Group, a dialog (see [dialogs](dialogs.md)) rather than a popover.
+A thread open in its place has the header's More, its menu as the
+sidebar's.
 
 The search box (`search.rs`, `header_search`) is Discord's 244 by 32 px, in the
 dark theme's measured inks; it names where it looks, widens
@@ -93,6 +96,19 @@ renders, so nothing wakes for it. A notice shows its icon in place of the avatar
 and its words in Discord's wording. An app's answer still to come says
 "{app} is thinking…", and "The application did not respond" once it's 15
 minutes old.
+
+Accessibility's Compact display (`message/compact.rs`, as Discord's
+`.compact` CSS) puts every message on its own line, grouped or not: the
+clock alone at 0.6875 of the text size, the avatar at the text size if
+Messages' Show user avatars is on, the name and its tags, then the text,
+whose first line runs on after the name (the shared text widget's lead,
+em spaces before its first line that its links, selection and copying
+skip) and whose wrapped lines, pictures, embeds and reactions keep to a
+column 5rem in. A first part that isn't a line of words (code, a quote)
+starts under the name. A reply's quote sits over the line from where the
+name starts, its spine reaching down over the time. Groups have no gap
+until Space between message groups gives one (`timeline::row_spacing`,
+which also sets Default's). A theme with its own message layout keeps it.
 
 The author's avatar and name open their card, and a right click on either
 opens their menu, not the message's; the name is underlined under the
@@ -213,7 +229,10 @@ slash command, where one may write, is written in the composer
   its picker or the question whether to delete it, wherever the pointer
   goes (`hover_bar::kept`), and so does the row's look under the pointer:
   its tint, a follow-up's time beside it and a bubble's or mention's
-  lit tint (`hover_bar::lit`).
+  lit tint (`hover_bar::lit`). While a drag selects text the bar steps
+  aside, unless what it opened keeps it, so the line under it, a grouped
+  message's only one, shows its selection; it comes back when the button
+  is let go. A bubble's bar, beside it, stays.
 - A message's reaction chips (`message/reaction_chips.rs`) are 30 px
   tall and wrap onto as
   many lines as its width asks; after the last one, Discord's add
@@ -229,6 +248,9 @@ slash command, where one may write, is written in the composer
   four reactions used most, Add reaction, View Reactions, Edit, Reply,
   Forward, Copy text, Copy selection, End Poll Now (asked about in the poll's card), Pin or
   Unpin, Mark Unread, Copy Message Link, Delete and Copy Message ID.
+  A double left click selects a word and a triple left click selects a
+  line of text. Dragging with the left button selects across messages,
+  and the selection highlight shows over inline code.
   A right click on a link in its text adds Copy Link and Open Link, with
   the web address the link goes to, which a masked link's words don't say;
   a mention or one of Yapfast's own links adds none.
@@ -238,6 +260,11 @@ slash command, where one may write, is written in the composer
   anyone's, comes off from its row.
   Forward opens Discord's dialog (`forward.rs`): up to five conversations
   the core finds, an optional message, the slowmode warning, Send.
+  Delete Message opens a confirmation with the author's avatar, name and
+  time above the rendered message text and link previews. Long previews
+  scroll between the question and the action buttons. Close and Cancel
+  dismiss it. Holding Shift while clicking Delete Message skips confirmation.
+  Holding Delete and left-clicking a message you can delete also skips it.
 - The keyboard steps through messages (`timeline/keys.rs`): Alt+Up from the
   composer lands on the newest, lit with its hover bar and a 3 px
   marigold edge down its left (`Lanes::keyed`); the arrows, Page

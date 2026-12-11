@@ -127,6 +127,7 @@ unsafe extern "C" {
         keyframe: c_int,
         is_key: *mut c_int,
     ) -> c_long;
+    fn yapfast_hwenc_error(code: c_int, report: *mut std::ffi::c_char, size: usize);
     fn yapfast_hwenc_drain(encoder: *mut Raw, out: *mut c_uchar, capacity: usize) -> c_long;
     fn yapfast_hwenc_set_bitrate(encoder: *mut Raw, kbps: c_uint) -> c_int;
     fn yapfast_hwenc_free(encoder: *mut Raw);
@@ -187,6 +188,11 @@ impl Encoder {
     /// An encoder for `width` by `height` frames, which must be even. With
     /// a hardware preset, H264 goes to the GPU's encoder where there is one, and to
     /// x264 otherwise. H265 and AV1 have only the GPU's.
+    ///
+    /// A GPU encoder is closed before the next opens. NVIDIA's driver, 595.104
+    /// at least, keeps a thread that reads the process's first encoder every
+    /// ten seconds, and goes on reading it once it's closed while a later one
+    /// is open: the process then dies of a segmentation fault.
     pub fn new(
         codec: Codec,
         width: u32,
@@ -231,7 +237,8 @@ impl Encoder {
         &self.engine
     }
 
-    fn hardware(&self) -> bool {
+    /// Whether the GPU encodes.
+    pub(crate) fn hardware(&self) -> bool {
         !matches!(self.engine.as_str(), "libvpx" | "x264")
     }
 
@@ -394,6 +401,16 @@ impl Encoder {
             )
         };
         match written {
+            #[cfg(hwenc)]
+            ..0 if self.hardware() => {
+                let mut report = [0; 256];
+                // SAFETY: the buffer is writable, and the native encoder's
+                // error belongs to the encode call above on this thread.
+                unsafe { yapfast_hwenc_error(written as c_int, report.as_mut_ptr(), report.len()) };
+                // SAFETY: the native formatter always NUL-terminates this buffer.
+                let detail = unsafe { std::ffi::CStr::from_ptr(report.as_ptr()) }.to_string_lossy();
+                bail!("{:?} encoding failed ({written}): {detail}", self.codec);
+            }
             ..0 => bail!("{:?} encoding failed ({written})", self.codec),
             0 => Ok(None),
             _ => Ok(Some((written as usize, is_key != 0))),

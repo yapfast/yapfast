@@ -2,14 +2,24 @@
 
 use super::*;
 
-/// How long a missing packet is waited for, how often it's asked for again,
-/// and how many times, before the frames after it go to the assembler
-/// without it. Discord's servers are a few tens of milliseconds away.
-pub(super) const GIVE_UP: std::time::Duration = std::time::Duration::from_millis(300);
-pub(super) const ASK_AGAIN: std::time::Duration = std::time::Duration::from_millis(80);
-pub(super) const ASKS: u32 = 3;
-/// Packets held at most while one is missing, about a second at 9 Mbit/s.
-pub(super) const HELD: usize = 1000;
+/// How often a missing packet is asked for again, and how many times, as
+/// libwebrtc's `NackRequester` asks, which Discord's native clients run: a
+/// round trip after the last ask, at its default of 100 ms where the round
+/// trip isn't known, as a viewer's isn't, and up to ten times
+/// (`kMaxNackRetries`). Ten asks over a second miss a packet only when all
+/// ten or their answers are lost, about one in 27,000 on a path that loses
+/// one packet in five each way.
+pub(super) const ASK_AGAIN: std::time::Duration = std::time::Duration::from_millis(100);
+pub(super) const ASKS: u32 = 10;
+/// How long a missing packet holds the frames after it before they go to
+/// the assembler without it: its last ask, and a round trip for the
+/// answer. Giving up sooner drops every frame until the next keyframe,
+/// which on a lossy path is lost in its turn.
+pub const GIVE_UP: std::time::Duration =
+    std::time::Duration::from_millis(ASK_AGAIN.as_millis() as u64 * (ASKS as u64 + 1));
+/// Packets held at most while one is missing: libwebrtc's packet buffer at
+/// its largest, about two seconds at 9 Mbit/s, more than `GIVE_UP` holds.
+pub(super) const HELD: usize = 2048;
 /// Missing packets waited for at most, and asked for at once: a sender
 /// skipping far ahead again and again would otherwise run up thousands, and
 /// a request too large to send.
@@ -18,9 +28,9 @@ pub(super) const MAX_ASKED: usize = 256;
 
 /// The sequence numbers below the highest whose arrival is remembered: a
 /// packet that came out of order is counted received once, however late it was,
-/// and a duplicate isn't counted twice. About a quarter of a second at the rate
-/// a stream sends, and longer than a gap is waited for.
-pub(super) const ARRIVED: u64 = 256;
+/// and a duplicate isn't counted twice. As many as are held, so a packet that
+/// came back after the longest wait for it still counts.
+pub(super) const ARRIVED: u64 = HELD as u64;
 pub(super) const ARRIVED_WORDS: usize = (ARRIVED / 64) as usize;
 
 /// Which packets near the highest sequence number have arrived, for the count a

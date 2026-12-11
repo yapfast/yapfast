@@ -110,6 +110,7 @@ fn live_events_echoes_and_failed_sends() {
         message: "7".into(),
         key: "👍".into(),
         emoji: "👍".into(),
+        animated: false,
         me: true,
         added: true,
     }));
@@ -141,6 +142,7 @@ fn live_events_echoes_and_failed_sends() {
             options: Default::default(),
             files: vec![],
             failed: false,
+            upload_percent: 0,
         });
     }
     assert!(!open.cancel("n:100"), "still sending");
@@ -270,6 +272,7 @@ fn closed_channels_keep_metadata_without_pinning_previews() {
             video_url: None,
             audio: false,
             shown: Shown::Message,
+            from_embed: false,
             link_url: None,
             animated: false,
             spoiler: false,
@@ -321,6 +324,7 @@ fn changes_render_again_only_the_messages_they_change() {
             video_url: None,
             audio: false,
             shown: Shown::Message,
+            from_embed: false,
             link_url: None,
             animated: false,
             spoiler: false,
@@ -348,6 +352,7 @@ fn changes_render_again_only_the_messages_they_change() {
         message: "5".into(),
         key: "👍".into(),
         emoji: "👍".into(),
+        animated: false,
         me: false,
         added: true,
     });
@@ -367,6 +372,50 @@ fn changes_render_again_only_the_messages_they_change() {
     assert_eq!(kept(&open), [3, 5, 7], "publishing checks for new names");
     open.shelve();
     assert!(open.rendered.is_empty(), "closed, it keeps fewer previews");
+}
+
+#[test]
+fn animated_custom_emoji_reactions_keep_animated_url_without_appearing_in_text() {
+    let mut open = OpenChannel::new("discord:10:11").unwrap();
+    let msg = Message {
+        content: "plain text".into(),
+        reactions: vec![yapfast_discord::message::Reaction {
+            key: ":party:".into(),
+            emoji: "party:7".into(),
+            animated: true,
+            count: 1,
+            me: false,
+        }],
+        ..message("5", None)
+    };
+    let emojis = super::render::custom_emoji(&msg);
+    assert_eq!(emojis.len(), 1);
+    assert!(emojis[0].animated);
+    assert!(
+        emojis[0].picture.contains("/emojis/7.gif"),
+        "{}",
+        emojis[0].picture
+    );
+
+    // Live reactions also preserve the animated flag.
+    open.loaded(Load::Latest, shown(vec![message("6", None)]));
+    assert!(open.live(&Live::Reaction {
+        channel: "11".into(),
+        message: "6".into(),
+        key: ":dance:".into(),
+        emoji: "dance:9".into(),
+        animated: true,
+        me: false,
+        added: true,
+    }));
+    let live_emojis = super::render::custom_emoji(&open.shown.messages[&6]);
+    assert_eq!(live_emojis.len(), 1);
+    assert!(live_emojis[0].animated);
+    assert!(
+        live_emojis[0].picture.contains("/emojis/9.gif"),
+        "{}",
+        live_emojis[0].picture
+    );
 }
 
 #[test]
@@ -1490,10 +1539,20 @@ async fn a_file_marked_as_a_spoiler_arrives_as_one() {
         &done,
         &mut finished,
         &mut received,
-        spoiler(Delivery::Sending),
+        spoiler(Delivery::Uploading(0)),
     )
     .await;
     assert!(sending.spoiler);
+    let uploaded = until(
+        &discord,
+        &mut channels,
+        &done,
+        &mut finished,
+        &mut received,
+        spoiler(Delivery::Uploading(100)),
+    )
+    .await;
+    assert!(uploaded.spoiler);
     let sent = until(
         &discord,
         &mut channels,
@@ -1617,6 +1676,7 @@ fn changing_the_view_drops_old_previews_and_ignores_late_downloads() {
                     video_url: None,
                     audio: false,
                     shown: Shown::Message,
+                    from_embed: false,
                     link_url: None,
                     animated: false,
                     spoiler: false,
@@ -1687,6 +1747,7 @@ async fn previews_follow_the_view_and_share_cache_across_channels() {
             video_url: None,
             audio: false,
             shown: Shown::Message,
+            from_embed: false,
             link_url: None,
             animated: false,
             spoiler: false,
@@ -2207,6 +2268,7 @@ async fn forwards_with_the_message_added_and_refuses_what_cant_go() {
         .unwrap();
     let mut forward = |item: String, target: &str, note: Option<String>| {
         let command = Command::Forward {
+            request: 1,
             room: room.clone(),
             item,
             target: target.into(),
@@ -2476,4 +2538,34 @@ fn earlier_pages_past_what_is_kept_make_a_window() {
         (total - KEPT_MESSAGES as u64 + 1..=total).collect::<Vec<_>>(),
         "the newest it keeps, the window's and those behind it together"
     );
+}
+#[test]
+fn typing_expires_at_the_earliest_current_deadline_across_rooms() {
+    let (events, mut received) = tokio::sync::mpsc::unbounded_channel();
+    let mut channels = Channels::default();
+    let first = Instant::now() + TYPING;
+    let later = first + TYPING;
+
+    channels.started_typing("one", "alice", "Alice", first, &events);
+    assert_eq!(channels.typing_deadline, Some(first));
+
+    channels.started_typing("one", "alice", "Alice", later, &events);
+    channels.started_typing("two", "bob", "Bob", first, &events);
+    assert_eq!(channels.typing_deadline, Some(first));
+    while received.try_recv().is_ok() {}
+
+    channels.expire_typing(first, &events);
+    assert!(matches!(
+        received.try_recv(),
+        Ok(Event::Typing { room, names }) if room == "two" && names.is_empty()
+    ));
+    assert!(received.try_recv().is_err());
+    assert_eq!(channels.typing_deadline, Some(later));
+
+    channels.expire_typing(later, &events);
+    assert!(matches!(
+        received.try_recv(),
+        Ok(Event::Typing { room, names }) if room == "one" && names.is_empty()
+    ));
+    assert_eq!(channels.typing_deadline, None);
 }

@@ -19,7 +19,12 @@ member list, the DMs, and the lists still to come build on it.
   kept in `layout.json`, and its arrow opens the whole feed. Under it a
   note and placeholder rows show while the list loads. The rows fade into
   the roster when it arrives. The note also reports a failure or an empty
-  roster. In the list layout, visible arrivals and departures fade as the
+  roster. A Discord server channel's list is sized to everyone in it, a
+  line for each row of Discord's list (`AppState::member_rows`), with a
+  placeholder row (a face's circle and a name's bar; a circle in a grid or
+  the collapsed strip) for each row Discord hasn't sent; 50 ms after it
+  stops scrolling it tells the core the rows in view, and Discord sends
+  their ranges (see `docs/discord/messages.md`). In the list layout, visible arrivals and departures fade as the
   roster changes (Discord's list has no such fade). Someone who left
   keeps their row's place while it fades out, and the rows under it move
   up once it's gone, so no row slides under a fading one. Online and Do
@@ -195,9 +200,11 @@ member list, the DMs, and the lists still to come build on it.
   only while the list shows and has that room (narrower, none are made,
   timed or fetched for; the Add Friend page has none); a card's head
   opens its person's menu, a voice channel's row the channel. Its column
-  is a shade darker than the conversation, each card 16 px round with a
-  lighter head, the person's status dot on their avatar, no rules between
-  rows, rows at least 83 px tall and a game's icon 24 px.
+  lies on the conversation's ground, as the member list does, and takes a
+  theme's art or glass for the members surface rather than hiding it, each
+  card 16 px round with a lighter head, the person's status dot on their
+  avatar, no rules between rows, rows at least 83 px tall and a game's
+  icon 24 px.
 - Requests: friend requests and message requests, a person's on one row
   with Accept and Ignore (or Cancel for those sent) and their latest
   message, which opens the conversation, with its time today on the clock

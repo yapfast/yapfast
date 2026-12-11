@@ -224,7 +224,7 @@ pub fn timeline_row<'a>(ctx: crate::ctx::Ctx<'a>, index: usize) -> Element<'a, M
         return Space::new().into();
     };
     let theme = ctx.look.theme;
-    let spacing = theme.spacing();
+    let spacing = super::row_spacing(theme, &ctx.layout.prefs, crate::message::compact(ctx));
     let message_gap = super::rows::row_gap(spacing);
     let aside = index >= ASIDE;
     let edge = if aside {
@@ -355,6 +355,7 @@ pub fn timeline_row<'a>(ctx: crate::ctx::Ctx<'a>, index: usize) -> Element<'a, M
     // A bubble carries its own bar beside it (see `message::message_content`).
     if pointed
         && !bubbled(ctx, message)
+        && !crate::message::hover_bar::steps_aside(ctx, &message.item)
         && let Some(actions) = crate::message::hover_bar::hover_bar(ctx, index)
     {
         let body = if head { 0.0 } else { top_space(look, spacing) };
@@ -384,7 +385,11 @@ pub fn timeline_row<'a>(ctx: crate::ctx::Ctx<'a>, index: usize) -> Element<'a, M
         let (lane, _) = ctx.lane_place(index);
         let origin = iced::Vector::new(lane.left, lane.top);
         Message::Timeline(Event::RowMenu(item.clone(), at + origin))
-    });
+    })
+    .intercept_left(
+        (ctx.delete_held && message.can_delete && !message.deleted)
+            .then(|| Message::QuickDelete(look.item.clone())),
+    );
     let content = if carded {
         content.into()
     } else {

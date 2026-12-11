@@ -1,0 +1,45 @@
+[advisories]
+ignore = [
+    # RustCrypto elliptic-curve 0.13 requires crypto-bigint 0.5. Revisit
+    # when the P-256, P-384 and K-256 dependency graph moves to a fixed line.
+    "RUSTSEC-2026-0387",
+    # The OpenMLS stack still uses Dalek 4 through ed25519-dalek and
+    # x25519-dalek 2. The affected nightly AVX-512 backend is not enabled.
+    "RUSTSEC-2026-0620",
+    # OpenMLS Rust Crypto 0.5 requires HPKE 0.6, which pins the affected
+    # libcrux lines. Revisit with the OpenMLS/HPKE upgrade.
+    "RUSTSEC-2026-0207", # libcrux-sha3
+    "RUSTSEC-2026-0208", # libcrux-sha3
+    "RUSTSEC-2026-0209", # libcrux-aesgcm
+    "RUSTSEC-2026-0210", # libcrux-aesgcm is unmaintained
+    "RUSTSEC-2026-0211", # libcrux-aesgcm
+    "RUSTSEC-2026-0212", # libcrux-secrets
+    "RUSTSEC-2026-0124", # libcrux-chacha20poly1305
+    "RUSTSEC-2026-0330", # libcrux-kem
+    "RUSTSEC-2026-0331", # libcrux-kem
+    # The pinned Matrix SDK uses rusqlite 0.40, which requires libsqlite3-sys
+    # 0.38. Revisit when Matrix SDK adopts a fixed SQLite binding.
+    "RUSTSEC-2026-0459",
+    # zip is used by the build helper to extract the WebRTC archive.
+    # Releases with zip 9 select a different native WebRTC revision.
+    "RUSTSEC-2026-0367",
+    "RUSTSEC-2026-0368",
+    "RUSTSEC-2026-0369",
+    "RUSTSEC-2026-0429",
+    "RUSTSEC-2026-0545",
+    "RUSTSEC-2026-0548",
+    # Unmaintained transitive dependencies. Revisit as their parent crates
+    # migrate to supported alternatives.
+    "RUSTSEC-2026-0319", # anymap2 via Matrix SDK
+    "RUSTSEC-2024-0388", # derivative via wasm_evt_listener
+    "RUSTSEC-2024-0384", # instant via parking_lot 0.11
+    "RUSTSEC-2024-0436", # paste via metal
+    "RUSTSEC-2026-0441", # pin-utils via fluvio-wasm-timer
+    "RUSTSEC-2026-0173", # proc-macro-error2 via hax-lib-macros
+    "RUSTSEC-2026-0370", # zvariant via zbus 5
+    "RUSTSEC-2026-0371", # zbus_names via zbus 5
+    "RUSTSEC-2026-0372", # zvariant_derive via zvariant
+    # Replacing the direct uses alone would leave these in the lockfile.
+    "RUSTSEC-2026-0543", # chrono via LiveKit, Matrix SDK UI and others
+    "RUSTSEC-2026-0192", # ttf-parser via fontdb and owned_ttf_parser
+]

@@ -2,7 +2,8 @@
 //! field that grows with its text until its height limit, then scrolls to
 //! keep the caret in view. Enter sends and Shift+Enter breaks the line; with
 //! suggestions over it, Up and Down move through them, Tab or Enter takes
-//! one and Escape closes them. Mouse and keyboard selection (a click with
+//! one and Escape (or Shift+Page Down) closes them. Page Up and Down pass
+//! through to the window. Mouse and keyboard selection (a click with
 //! Shift held extends it), Ctrl+A, C, X and V, and undo (Ctrl+Z,
 //! Ctrl+Shift+Z or Ctrl+Y) by typing runs. Text selected with the pointer
 //! becomes the primary selection, which a middle click pastes at the
@@ -178,9 +179,15 @@ fn position(text: &str, at: usize) -> Position {
 }
 
 impl Draft {
-    /// The text, without any preedit.
+    /// The text, with an input method's preedit in it while it composes.
     pub fn text(&self) -> String {
         whole(&self.0.borrow().editor)
+    }
+
+    /// Whether an input method is composing: its preedit is in the text,
+    /// not typed yet.
+    pub fn composing(&self) -> bool {
+        self.0.borrow().preedit.is_some()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -214,10 +221,11 @@ impl Draft {
     }
 
     /// Replaces the text, as picking a mention or an emoji does, with the
-    /// caret at `caret`: one undo step.
+    /// caret at `caret`: one undo step. A preedit goes with the old text.
     pub fn replace(&self, text: &str, caret: usize) {
         let mut inner = self.0.borrow_mut();
         inner.remember(Kind::Other);
+        inner.preedit = None;
         inner.editor = Editor::with_text(text);
         let at = position(text, caret);
         inner.editor.move_to(Cursor {
@@ -599,8 +607,11 @@ impl<'a, M: Clone> Field<'a, M> {
 #[derive(Default)]
 struct State {
     focus: Option<Focus>,
-    /// Whether the app was last told the field has the keys.
-    told: bool,
+    /// Whether the app was last told the field has the keys; none for a
+    /// field just built. One built again (moved in the window's tree, as a
+    /// header's box is when the header changes) may have had them, and
+    /// the app still takes it as having them: it's told on its first event.
+    told: Option<bool>,
     last_click: Option<mouse::Click>,
     dragging: bool,
     drag_scroll_at: Option<Instant>,
@@ -1066,9 +1077,10 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Field<'_, M> {
         }
         // Focus moves by the app's tasks as well as by presses: the next
         // event after it tells the app.
-        if state.focus.is_some() != state.told {
-            state.told = state.focus.is_some();
-            shell.publish((self.on)(Event::Focus(state.told)));
+        let focused = state.focus.is_some();
+        if state.told != Some(focused) {
+            state.told = Some(focused);
+            shell.publish((self.on)(Event::Focus(focused)));
         }
         if !self.enabled {
             return;
@@ -1426,6 +1438,13 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Field<'_, M> {
                         }
                     }
                     (Some(key::Named::Escape), _) => return publish(shell, Event::Escape),
+                    // Discord's Shift+Page Down is its Escape.
+                    (Some(key::Named::PageDown), _) if *modifiers == keyboard::Modifiers::SHIFT => {
+                        return publish(shell, Event::Escape);
+                    }
+                    // Page Up and Down scroll the list beside, as Discord's
+                    // fields let them: they go on to the window.
+                    (Some(key::Named::PageUp | key::Named::PageDown), _) => return,
                     (Some(key::Named::Tab), _) if self.tabs => {
                         return publish(shell, Event::Tab(modifiers.shift()));
                     }
@@ -1798,8 +1817,6 @@ fn motion(key: key::Named) -> Option<Motion> {
         key::Named::ArrowDown => Motion::Down,
         key::Named::Home => Motion::Home,
         key::Named::End => Motion::End,
-        key::Named::PageUp => Motion::PageUp,
-        key::Named::PageDown => Motion::PageDown,
         _ => return None,
     })
 }

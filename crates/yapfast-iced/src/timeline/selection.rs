@@ -25,7 +25,7 @@ pub struct Sel {
 
 /// A piece's report: a press starts a selection, a drag moves its end.
 pub fn select(app: &mut crate::app::App, select: Select) {
-    let (Select::Start(mark, item) | Select::To(mark, item)) = &select;
+    let (Select::Start(mark, _, item) | Select::To(mark, item)) = &select;
     // A selection stays in the timeline it started in.
     let aside = mark.row >= crate::timeline::ASIDE;
     if let (Select::To(..), Some((from, _))) = (&select, &app.timeline.selection)
@@ -45,8 +45,13 @@ pub fn select(app: &mut crate::app::App, select: Select) {
         index: mark.index,
     };
     match select {
-        Select::Start(..) => {
-            app.timeline.selection = Some((at.clone(), at));
+        Select::Start(_, end, _) => {
+            let to = Sel {
+                line: end.line,
+                index: end.index,
+                ..at.clone()
+            };
+            app.timeline.selection = Some((at, to));
             app.timeline.selecting = true;
         }
         Select::To(..) => {
@@ -287,6 +292,7 @@ mod tests {
                 preview: None,
                 preview_failed: false,
                 placement: yapfast_core::chat::Placement::Message,
+                from_embed: false,
                 gif: None,
                 spoiler: false,
                 video: false,

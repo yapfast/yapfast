@@ -1,13 +1,10 @@
 //! What a message shows large or plays: the picture viewer, and a voice
 //! message's playing.
 
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 
 use iced::keyboard::{self, key};
-use yapfast_core::{
-    application::Viewer,
-    chat::{Attachment, ChatMessage, Picture, Pixels, Placement},
-};
+use yapfast_core::chat::{Attachment, ChatMessage, Picture, Pixels, Placement};
 
 use super::{change, preview, shows};
 
@@ -31,6 +28,7 @@ fn viewing(app: &mut crate::app::App) {
                 preview: Some(picture),
                 preview_failed: false,
                 placement: Placement::Message,
+                from_embed: false,
                 gif: None,
                 spoiler: false,
                 video: false,
@@ -40,12 +38,10 @@ fn viewing(app: &mut crate::app::App) {
             }],
             ..Default::default()
         })]);
-        state.viewer = Some(Viewer {
-            item: "i0".into(),
-            index: 0,
-            pictures: HashMap::new(),
-        });
     });
+    let _ = app.update(crate::app::Message::Image(
+        crate::image_viewer::Event::Open("i0".into(), 0),
+    ));
 }
 
 #[test]
@@ -172,6 +168,19 @@ fn the_viewer_closes_when_its_message_goes_and_gives_the_keys_back() {
 }
 
 #[test]
+fn the_viewer_closes_when_the_image_is_removed_from_a_message() {
+    let (mut app, _folder) = preview();
+    viewing(&mut app);
+    change(&mut app, |state| {
+        Arc::make_mut(&mut Arc::make_mut(&mut state.messages)[0])
+            .attachments
+            .clear();
+    });
+    assert!(app.client.state().viewer.is_none());
+    assert!(app.viewer.size.is_none());
+}
+
+#[test]
 fn a_picture_opened_after_the_layout_shrinks_fits_the_new_room() {
     use crate::{app::Message, image_viewer::Event};
     let (mut app, _folder) = preview();
@@ -226,6 +235,7 @@ fn picture_at(name: &str, side: u32, placement: Placement, spoiler: bool) -> Att
         preview: None,
         preview_failed: false,
         placement,
+        from_embed: false,
         gif: None,
         spoiler,
         video: false,
@@ -982,4 +992,66 @@ fn spoilers_cover_again_when_the_channel_opens_again() {
             .contains(&crate::message::fold_key("i0")),
         "a long message shown whole stays so"
     );
+}
+
+#[test]
+fn an_invite_link_shows_its_servers_card_which_joins() {
+    use crate::app::Message;
+    use std::collections::HashMap;
+    use yapfast_core::{application::InlineInvite, chat::InvitePreview};
+    let (mut app, _folder) = preview();
+    let server = InvitePreview {
+        code: "abc".into(),
+        server: "discord:guild:99".into(),
+        name: "Aliens".into(),
+        icon: None,
+        room: "discord:99:999".into(),
+        channel: "general".into(),
+        channel_type: 0,
+        voice: false,
+        members: Some(4644),
+        online: Some(1200),
+    };
+    change(&mut app, |state| {
+        state.inline_invites = HashMap::from([
+            ("abc".to_owned(), InlineInvite::Valid(server)),
+            ("friend".to_owned(), InlineInvite::NotAServer),
+        ]);
+    });
+    only(
+        &mut app,
+        ChatMessage {
+            body: "Come to https://discord.gg/abc, or add me: discord.gg/friend".into(),
+            formatted: true,
+            sender: yapfast_core::discord::sender_id("7"),
+            ..Default::default()
+        },
+    );
+    for words in [
+        "YOU'VE BEEN INVITED TO JOIN A SERVER",
+        "Aliens",
+        "1,200 Online",
+        "4,644 Members",
+    ] {
+        assert!(shows(&app, words), "{words}");
+    }
+    assert!(
+        !shows(&app, "Invalid Invite"),
+        "a friend's invite has no card"
+    );
+    let join = clicked(
+        &app,
+        bounds_of(&app, "Join").center(),
+        iced::mouse::Button::Left,
+    );
+    assert!(join.iter().any(|message| matches!(
+        message,
+        Message::Timeline(crate::timeline::Event::AcceptInvite(code)) if code == "abc"
+    )));
+    change(&mut app, |state| {
+        state
+            .inline_invites
+            .insert("abc".into(), InlineInvite::Invalid);
+    });
+    assert!(shows(&app, "Invalid Invite") && shows(&app, "Ask for a new invite"));
 }

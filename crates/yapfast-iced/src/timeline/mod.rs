@@ -39,6 +39,7 @@ pub use rows::{
     Edge, EmbedText, Intro, Laid, Marks, RowLook, body_of, continues, row_height, row_looks,
     same_text,
 };
+pub(crate) use rows::{embed_text, message_body};
 
 /// The timeline's scrollable, for the app's scroll tasks.
 pub const TIMELINE: &str = "timeline";
@@ -70,6 +71,26 @@ pub fn avatar(theme: &crate::theme::Theme) -> f32 {
 pub fn gutter(theme: &crate::theme::Theme) -> f32 {
     let spacing = theme.spacing();
     avatar(theme) + 2.0 * spacing.chat_padding.unwrap_or((GUTTER - AVATAR) / 2.0)
+}
+
+/// The rows' spacing: the theme's, with the space above a group that
+/// Space Between Message Groups chose, or Compact's own (Discord's 0 px)
+/// while unset. A theme's cards keep their own gaps. Discord's 16 px is
+/// the timeline's [`GROUP_GAP`], so each mark is that much apart from it.
+pub fn row_spacing(
+    theme: &crate::theme::Theme,
+    prefs: &crate::layout::Prefs,
+    compact: bool,
+) -> crate::theme::Spacing {
+    let mut spacing = theme.spacing();
+    if spacing.cards_gap.is_some() {
+        return spacing;
+    }
+    let chosen = prefs.group_spacing().or(compact.then_some(0));
+    if let Some(px) = chosen {
+        spacing.message_group_gap = Some(f32::from(px) + GROUP_GAP - 16.0);
+    }
+    spacing
 }
 /// The divider's line and what's on it, and the space under the last row,
 /// over the typing strip, as Discord's.
@@ -159,6 +180,8 @@ pub struct Timeline {
     /// (anchored to the bottom) keeps as rows come, its height and width,
     /// and whether it's at the end.
     pub from_end: f32,
+    /// The moves asked of the list that it hasn't run ([`scroll::Moves`]).
+    pub moves: scroll::Moves,
     pub height: f32,
     pub width: f32,
     pub at_end: bool,
@@ -234,6 +257,7 @@ impl Timeline {
             marks_for: (None, None),
             edge_changed: false,
             from_end: 0.0,
+            moves: Default::default(),
             height,
             width,
             at_end: true,
@@ -350,6 +374,8 @@ pub enum Event {
     Viewport(iced::Size),
     /// The timeline's rows built took other heights than they were given.
     Measured(Vec<(u64, f32)>),
+    /// The list ran a move asked of it, and is this far from its end.
+    Moved(f32),
     /// The history's Earlier messages button; the jump bars; a jump's
     /// tint fading.
     Earlier,
@@ -398,6 +424,10 @@ pub enum Event {
         room: String,
         item: String,
     },
+    /// Suppress all embeds on a Discord message for everyone in the channel.
+    SuppressEmbeds(Arc<str>),
+    /// Click Join / Joined on an inline Discord invite card in a message.
+    AcceptInvite(String),
 }
 
 /// What each of the timeline's events does.
@@ -421,6 +451,10 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             Task::none()
         }
         Event::Measured(heights) => scroll::measured(app, heights),
+        Event::Moved(from_end) => {
+            scroll::moved(app, from_end);
+            app.report()
+        }
         Event::Earlier => {
             app.client.dispatch(Action::Earlier);
             app.sync()
@@ -541,6 +575,20 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             app.client.dispatch(Action::JumpInRoom { room, item });
             app.sync()
         }
+        // Discord's client asks first, unless Shift is held.
+        Event::SuppressEmbeds(item) if app.modifiers.shift() => {
+            app.client
+                .dispatch(Action::SuppressEmbeds(item.to_string()));
+            app.sync()
+        }
+        Event::SuppressEmbeds(item) => {
+            app.suppressing = Some(item);
+            Task::none()
+        }
+        Event::AcceptInvite(code) => {
+            app.client.dispatch(Action::AcceptInlineInvite(code));
+            app.sync()
+        }
     }
 }
 
@@ -645,7 +693,11 @@ impl<'a> crate::ctx::Ctx<'a> {
             None if row == 0 => self.lanes.timeline.edge.height(),
             None => 0.0,
         };
-        let spacing = self.look.theme.spacing();
+        let spacing = row_spacing(
+            self.look.theme,
+            &self.layout.prefs,
+            crate::message::compact(self),
+        );
         lane.top
             + top
             + edge

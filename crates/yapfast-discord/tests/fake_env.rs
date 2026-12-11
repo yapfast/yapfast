@@ -13,14 +13,17 @@ use yapfast_discord::{
     client,
     member_list::Presence,
     rtp::Codec,
-    service::{Discord, Live, Snapshot, Status},
+    service::{Discord, Live, Status},
     stream,
     stream_connection::StreamReceiver,
     token,
     voice::{Call, Listener},
 };
 
-const WAIT: Duration = Duration::from_secs(10);
+#[path = "support/events.rs"]
+mod support;
+
+use support::{WAIT, live_where, snapshot_where};
 /// The example's own files, as the fake serves them.
 const EXAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testing/envs/example");
 
@@ -50,39 +53,6 @@ fn control(server: &str, method: &str, path: &str) -> (u16, String) {
         .split_once("\r\n\r\n")
         .map(|(_, body)| body.to_owned());
     (status, body.unwrap_or_default())
-}
-
-async fn snapshot_where(discord: &Discord, check: impl Fn(&Snapshot) -> bool) -> Arc<Snapshot> {
-    let mut snapshots = discord.snapshots();
-    timeout(WAIT, async {
-        loop {
-            let snapshot = snapshots.borrow_and_update().clone();
-            if let Status::Offline(reason) = &snapshot.status {
-                panic!("offline: {reason}");
-            }
-            if check(&snapshot) {
-                return snapshot;
-            }
-            snapshots.changed().await.unwrap();
-        }
-    })
-    .await
-    .expect("timed out waiting for a snapshot")
-}
-
-async fn live_where<T>(
-    live: &mut tokio::sync::broadcast::Receiver<Live>,
-    pick: impl Fn(Live) -> Option<T>,
-) -> T {
-    timeout(WAIT, async {
-        loop {
-            if let Some(found) = pick(live.recv().await.unwrap()) {
-                return found;
-            }
-        }
-    })
-    .await
-    .expect("timed out waiting for a live event")
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -240,7 +210,9 @@ async fn shows_the_example_environment() {
     let mut live = discord.live();
     discord.view(&guild, Some(&general));
     let members = live_where(&mut live, |event| match event {
-        Live::Members { channel, members } if channel == general => Some(members),
+        Live::Members {
+            channel, members, ..
+        } if channel == general => Some(members),
         _ => None,
     })
     .await;

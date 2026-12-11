@@ -53,6 +53,8 @@ pub enum Layer {
     Reactions,
     AddFriend,
     Leaving,
+    /// The question before removing a message's embeds.
+    Suppress,
     Menu,
     CallPopup,
     ClipFull,
@@ -75,7 +77,7 @@ pub enum Layer {
 }
 
 /// Every layer, in the order they take keys and Escape.
-const LAYERS: [Layer; 44] = [
+const LAYERS: [Layer; 45] = [
     Layer::Inbox,
     Layer::Mfa,
     Layer::ManageAccounts,
@@ -103,6 +105,7 @@ const LAYERS: [Layer; 44] = [
     Layer::Reactions,
     Layer::AddFriend,
     Layer::Leaving,
+    Layer::Suppress,
     Layer::Menu,
     Layer::CallPopup,
     Layer::ClipFull,
@@ -191,6 +194,7 @@ impl Layer {
                 | Layer::Reactions
                 | Layer::AddFriend
                 | Layer::Leaving
+                | Layer::Suppress
                 | Layer::ServerCard
                 | Layer::ExpressionCard
                 | Layer::TagCard
@@ -207,7 +211,7 @@ impl Layer {
     /// Whether it takes every key no field took while it's open; the
     /// others take only Escape, the rest of the keys going on to the
     /// timeline and the composer.
-    fn takes_keys(self) -> bool {
+    pub(crate) fn takes_keys(self) -> bool {
         !matches!(
             self,
             Layer::Inbox
@@ -299,6 +303,7 @@ impl App {
             Layer::Reactions => state.reactions.is_some(),
             Layer::AddFriend => state.add_friend.is_some(),
             Layer::Leaving => self.leaving.is_some(),
+            Layer::Suppress => self.suppressing.is_some(),
             Layer::Menu => self.win.menu.is_some(),
             Layer::CallPopup => self.call.popup.is_some() || self.call.share_listing.is_some(),
             Layer::ClipFull => self.playback.clip_full,
@@ -461,8 +466,10 @@ impl App {
         self.layers().any(Layer::field_keeps_escape)
     }
 
-    /// Keys no field took: the first open layer that takes every key has
-    /// them; else a voice message's volume open has its own, then the
+    /// Keys no field took: Page Up and Down for the list opened last
+    /// (`paging`), Shift+Page Down as Escape; the first open layer that
+    /// takes every key has them; else a voice message's volume open has
+    /// its own, then the
     /// keyboard's steps through messages, Ctrl+C for the
     /// timeline's selection, Escape for the first thing it closes, and
     /// typing and Ctrl+V for the composer.
@@ -472,6 +479,18 @@ impl App {
         modifiers: keyboard::Modifiers,
         typed: Option<yapfast_iced_kit::field::Typed>,
     ) -> Task<Message> {
+        // Discord's Escape bind is Shift+Page Down's too.
+        let (key, modifiers) = match &key {
+            keyboard::Key::Named(key::Named::PageDown)
+                if modifiers == keyboard::Modifiers::SHIFT =>
+            {
+                (
+                    keyboard::Key::Named(key::Named::Escape),
+                    keyboard::Modifiers::empty(),
+                )
+            }
+            _ => (key, modifiers),
+        };
         let named = match &key {
             keyboard::Key::Named(named) => Some(*named),
             _ => None,
@@ -491,6 +510,9 @@ impl App {
         // The inbox's Unreads tab's list keys, while it shows; its other
         // keys go on to the composer as before.
         if let Some(task) = crate::window_bar::inbox_key(self, &key, modifiers) {
+            return task;
+        }
+        if let Some(task) = crate::paging::key(self, &key, modifiers) {
             return task;
         }
         let taker = self.layers().find(|layer| layer.takes_keys());
@@ -525,7 +547,7 @@ impl App {
 
     /// A key for a layer that takes them all: those with keys of their own
     /// have their handler, the rest close on Escape, and the switch-voice
-    /// prompt and the leave dialog say yes on Enter.
+    /// prompt, the leave dialog and the remove-embeds question say yes on Enter.
     fn layer_key(
         &mut self,
         layer: Layer,
@@ -561,6 +583,7 @@ impl App {
                 crate::call::update(self, crate::call::Event::Switch(true))
             }
             (Layer::Leaving, Some(key::Named::Enter)) => crate::dialogs::leave(self, true),
+            (Layer::Suppress, Some(key::Named::Enter)) => crate::dialogs::suppress(self, true),
             // Settings → Themes from the keyboard.
             (
                 Layer::Settings,
@@ -588,7 +611,7 @@ impl App {
         let first = self.layers().find(|layer| layer.closes_on_escape());
         match first {
             Some(layer) => self.shut(layer),
-            None => Task::none(),
+            None => crate::paging::settle(self),
         }
     }
 
@@ -642,6 +665,7 @@ impl App {
                 crate::search_filters::update(self, crate::search_filters::FiltersEvent::Close)
             }
             Layer::Leaving => crate::dialogs::leave(self, false),
+            Layer::Suppress => crate::dialogs::suppress(self, false),
             Layer::Boosts => crate::sidebar::update(self, crate::sidebar::Event::Boosts(false)),
             Layer::Menu => {
                 self.win.menu = None;

@@ -171,6 +171,7 @@ impl<M: Clone> Hooks<M> for Holds {
 /// pointer.
 pub struct RightPress<'a, M> {
     on: Option<Box<dyn Fn(Point) -> M + 'a>>,
+    left: Option<M>,
     spot: Option<&'a std::cell::Cell<Point>>,
     /// Sent with each press noted, for an app that acts on where it was.
     told: Option<M>,
@@ -185,6 +186,7 @@ impl<'a, M: Clone> RightPress<'a, M> {
             child,
             Self {
                 on: Some(Box::new(on)),
+                left: None,
                 spot: None,
                 told: None,
             },
@@ -202,6 +204,7 @@ impl<'a, M: Clone> RightPress<'a, M> {
             child,
             Self {
                 on: None,
+                left: None,
                 spot: Some(spot),
                 told: None,
             },
@@ -210,6 +213,12 @@ impl<'a, M: Clone> RightPress<'a, M> {
 }
 
 impl<M: Clone> Wrap<'_, RightPress<'_, M>, M> {
+    /// Handles a left press before the child, while a click shortcut is held.
+    pub fn intercept_left(mut self, message: Option<M>) -> Self {
+        self.hooks.left = message;
+        self
+    }
+
     /// Sends `message` with each press noted, ahead of what the press
     /// itself sends: a press costs no message without it.
     pub fn telling(mut self, message: Option<M>) -> Self {
@@ -237,6 +246,15 @@ impl<M: Clone> Hooks<M> for RightPress<'_, M> {
             if let Some(told) = &self.told {
                 shell.publish(told.clone());
             }
+        }
+        if let Some(message) = &self.left
+            && let iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) = event
+            && let Some(position) = at.cursor.position_over(at.bounds)
+            && at.viewport.contains(position)
+        {
+            shell.publish(message.clone());
+            shell.capture_event();
+            return;
         }
         child.update(shell);
         if let Some(on) = &self.on

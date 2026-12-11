@@ -37,6 +37,7 @@ pub struct Account {
     pub avatar: Option<String>,
     pub presence: Option<Presence>,
     pub status: Status,
+    status_unicode_emoji: Option<&'static str>,
     /// In a call, and muted or deafened there; out of one, how calls are
     /// joined.
     pub in_call: bool,
@@ -126,11 +127,8 @@ pub fn account(state: &AppState) -> Account {
             .map_or(id, |(local, _)| local)
     });
     let live = state.online && !state.preview;
-    let custom = state
-        .custom_status
-        .as_ref()
-        .filter(|_| live)
-        .map(custom_words);
+    let custom_status = state.custom_status.as_ref().filter(|_| live);
+    let custom = custom_status.map(custom_words);
     // The game shown as playing: alone it names the game, before a custom
     // status it adds a bullet.
     let playing = state
@@ -166,18 +164,19 @@ pub fn account(state: &AppState) -> Account {
     } else if !state.discord_online {
         Some(Presence::Offline)
     } else {
-        Some(match state.discord_presence.as_deref() {
-            Some("idle") => Presence::Idle,
-            Some("dnd") => Presence::DoNotDisturb,
-            Some("invisible") => Presence::Offline,
-            _ => Presence::Online,
-        })
+        Some(state.discord_presence.unwrap_or_default().indicator())
     };
     Account {
         name: name.to_owned(),
         username: state.account_username.clone().unwrap_or_default(),
         avatar: state.account_avatar.clone(),
         presence,
+        status_unicode_emoji: custom_status
+            .filter(|status| status.emoji_id.is_none())
+            .filter(|_| shared.as_ref().is_none_or(|activity| activity.bullet))
+            .and_then(|status| status.emoji.as_deref())
+            .and_then(emojis::get)
+            .map(emojis::Emoji::as_str),
         status: match &shared {
             Some(shared) => Status {
                 words,
@@ -313,7 +312,18 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
             .wrapping(text::Wrapping::None)
             .into()
     } else {
-        ctx.status_line(&account.status, StatusInk::under_name(ctx.look.theme, 1.0))
+        let ink = StatusInk::under_name(ctx.look.theme, 1.0);
+        let painted = account.status_unicode_emoji.and_then(|emoji| {
+            let picture = ctx.emoji_picture(emoji, ink.emoji_side() as u32)?;
+            // The status starts with the selected emoji, then a space if it has text.
+            let words = account
+                .status
+                .words
+                .split_once(' ')
+                .map_or("", |(_, words)| words);
+            Some((picture, words))
+        });
+        ctx.status_line_with_emoji(&account.status, ink, painted)
     };
     let lit = theme.wash(0.08);
     let open = account
@@ -322,9 +332,7 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     let names = mouse_area(
         container(
             column![
-                // As Slint's dock: 15 px bold in the window's own face (a
-                // theme's body), not the theme's names; cut with "…" where
-                // the card is narrow, as Discord's.
+                // Account names use the theme's body face in the dock.
                 crate::elide::elide(account.name.as_str())
                     .size(15.0)
                     .font(if theme.packaged() {

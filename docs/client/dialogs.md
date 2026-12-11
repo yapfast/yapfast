@@ -6,6 +6,9 @@ each, and what each lists or makes is the core's. The frame stays 24 px
 inside the window each way, and a dialog built of parts (`Look::framed`)
 scrolls them when the window is shorter than they are.
 
+The account card draws the selected status emoji from Twemoji at the
+window's pixel density, beside the status text or activity icon.
+
 - The account's popover (`status.rs`), from the account card's picture
   or name: the account
   as Discord's own card shows it (the core's `account_profile`, asked for
@@ -82,6 +85,15 @@ Escape closes it.
   core says while it saves and why it couldn't.
 - Leave a server or group, in red: a group's offers to leave without
   notifying its other members; Enter leaves.
+- Edit Group, from a Discord group DM's menu, its icon and name in the
+  header, or Edit Group in a notice of its name or icon: Discord's dialog,
+  its 120 px icon with a pencil, which picks a new one, Remove Icon under
+  it while there is one, and the name's field, empty with the members'
+  names suggested for a group without a name of its own. Save waits for a
+  change and sends only what changed; the core says while it reads the
+  picture or saves and why it couldn't, and closes it once saved.
+  Closing it (Cancel, Escape or a click outside) with changes unsaved asks
+  first, over it, as Discord's does: Discard, or Keep Editing.
 - Privacy settings, from a server's menu or header: the server's name and
   Discord's four switches (Direct Messages, Message requests, Share my
   activity, Activity joining), each saved as it flips; Message requests is

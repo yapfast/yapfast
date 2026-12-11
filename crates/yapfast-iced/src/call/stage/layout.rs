@@ -52,6 +52,8 @@ pub enum Slot {
 pub struct Stage<'a> {
     pub participants: &'a [Participant],
     pub sharing: bool,
+    pub hide_own_camera: bool,
+    pub hide_non_video: bool,
     /// The tiles popped out into windows of their own, which the stage
     /// and the corner leave out, as Discord's client does.
     pub out: &'a [Focus],
@@ -66,6 +68,8 @@ impl<'a> Stage<'a> {
                 &[]
             },
             sharing: voice.sharing.is_some(),
+            hide_own_camera: false,
+            hide_non_video: false,
             out: &[],
         }
     }
@@ -91,7 +95,10 @@ impl<'a> Stage<'a> {
         person.streaming
             && !person.local
             && person.video.is_none()
-            && !self.out.contains(&Focus::Stream(person.id.clone()))
+            && !self
+                .out
+                .iter()
+                .any(|tile| matches!(tile, Focus::Stream(id) if id == &person.id))
     }
 
     fn index(&self, id: &str) -> Option<usize> {
@@ -104,7 +111,21 @@ impl<'a> Stage<'a> {
             .then_some(Slot::OwnScreen)
             .into_iter()
             .chain(self.streams().map(Slot::Stream))
-            .chain((0..self.participants.len()).map(Slot::Person))
+            .chain(
+                self.participants
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, person)| {
+                        self.person_visible(person).then_some(Slot::Person(index))
+                    }),
+            )
+    }
+
+    fn person_visible(&self, person: &Participant) -> bool {
+        if person.video.is_some() {
+            return !(person.local && self.hide_own_camera);
+        }
+        !self.hide_non_video || self.stream_in_tile(person)
     }
 
     /// What pops out of the tile `slot`, its menu's Pop Out: the screen
@@ -128,7 +149,7 @@ impl<'a> Stage<'a> {
     /// The tiles the stage shows, the popped out ones left out.
     pub fn slots(&self) -> Vec<Slot> {
         self.every()
-            .filter(|&slot| !self.out.contains(&self.popped_as(slot)))
+            .filter(|&slot| self.out.is_empty() || !self.out.contains(&self.popped_as(slot)))
             .collect()
     }
 
@@ -196,7 +217,9 @@ impl<'a> Stage<'a> {
         let shared = self.sharing && !self.out.contains(&Focus::OwnScreen);
         let camera = |person: usize| {
             let person = &self.participants[person];
-            person.video.is_some() && !self.out.contains(&Focus::Person(person.id.clone()))
+            self.person_visible(person)
+                && person.video.is_some()
+                && !self.out.contains(&Focus::Person(person.id.clone()))
         };
         match focus {
             Some(Focus::OwnScreen) if shared => return Pip::Shared,
@@ -554,6 +577,8 @@ mod tests {
         let stage = Stage {
             participants: &people,
             sharing: true,
+            hide_own_camera: false,
+            hide_non_video: false,
             out: &[],
         };
         assert_eq!(stage.streams().collect::<Vec<_>>(), [2]);
@@ -585,6 +610,32 @@ mod tests {
     }
 
     #[test]
+    fn hiding_cameras_and_avatars_keeps_stream_slots_and_focus_aligned() {
+        let people = [
+            person("me", true, false, true),
+            person("ana", false, true, false),
+            person("bo", false, false, false),
+            person("cy", false, false, true),
+        ];
+        let stage = Stage {
+            participants: &people,
+            sharing: true,
+            hide_own_camera: true,
+            hide_non_video: true,
+            out: &[],
+        };
+
+        assert_eq!(
+            stage.slots(),
+            [Slot::OwnScreen, Slot::Person(1), Slot::Person(3)]
+        );
+        assert_eq!(stage.slot(&Focus::Person("me".into())), None);
+        assert_eq!(stage.slot(&Focus::Stream("ana".into())), Some(1));
+        assert_eq!(stage.focus_at(1), Some(Focus::Stream("ana".into())));
+        assert_eq!(stage.focus_at(2), Some(Focus::Person("cy".into())));
+    }
+
+    #[test]
     fn the_corner_shows_what_is_large_or_else_a_stream_or_a_camera() {
         let people = [
             person("me", true, false, true),
@@ -594,6 +645,8 @@ mod tests {
         let stage = Stage {
             participants: &people,
             sharing: false,
+            hide_own_camera: false,
+            hide_non_video: false,
             out: &[],
         };
         let cy = Focus::Person("cy".into());
@@ -629,6 +682,8 @@ mod tests {
         let stage = Stage {
             participants: &people,
             sharing: true,
+            hide_own_camera: false,
+            hide_non_video: false,
             out: &[],
         };
         // Bo's stream, Cy's camera and the screen shared, each popped out.

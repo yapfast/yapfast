@@ -11,6 +11,25 @@ use yapfast_core::chat::ChatMessage;
 use super::{change, interact, preview, shows};
 use crate::thread::COMPOSER;
 
+#[test]
+fn creating_from_the_threads_popover_uses_its_channel() {
+    use crate::app::Message;
+    use crate::header_popovers::Event;
+    use yapfast_core::application::Action;
+    use yapfast_core::yapfast_discord::ready::permission;
+
+    let (mut app, _folder) = super::server::discord_server(
+        permission::CREATE_PUBLIC_THREADS | permission::READ_MESSAGE_HISTORY,
+        |_, _| {},
+    );
+    app.client.dispatch(Action::Open("discord:10:11".into()));
+    app.client.dispatch(Action::ShowThreads(true));
+    assert!(app.client.state().thread_list().is_some());
+    let _ = app.update(Message::Popover(Event::CreateThread));
+    assert!(app.client.state().new_thread().is_some());
+    assert!(app.client.state().thread_list().is_none());
+}
+
 /// The preview with a thread of its open channel, "Plans", beside it,
 /// holding one message.
 fn thread_beside() -> (crate::app::App, tempfile::TempDir) {
@@ -55,6 +74,27 @@ fn a_thread_beside_shows_its_messages_and_writes_in_its_own_room() {
         app.composer.draft.is_empty(),
         "the channel's draft stays its own"
     );
+}
+
+#[test]
+fn escape_with_everything_read_closes_the_thread_beside() {
+    let (mut app, _folder) = thread_beside();
+    assert!(app.aside.is_some());
+    let _ = app.update(crate::app::Message::Key(
+        keyboard::Key::Named(key::Named::Escape),
+        keyboard::Modifiers::empty(),
+    ));
+    assert!(app.client.state().aside.is_none(), "as Discord's sidebar");
+}
+
+#[test]
+fn page_keys_scroll_the_thread_beside_not_the_channel() {
+    let (mut app, _folder) = thread_beside();
+    let _ = app.update(crate::app::Message::Key(
+        keyboard::Key::Named(key::Named::PageUp),
+        keyboard::Modifiers::empty(),
+    ));
+    assert_eq!(app.timeline.from_end, 0.0, "the channel stays");
 }
 
 #[test]
@@ -384,6 +424,7 @@ fn a_pictures_menu_in_the_thread_beside_opens_with_its_messages_rows() {
             preview: None,
             preview_failed: false,
             placement: yapfast_core::chat::Placement::Message,
+            from_embed: false,
             spoiler: false,
             video: false,
             audio: false,

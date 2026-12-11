@@ -477,7 +477,10 @@ async fn acts_from_a_members_menu() {
     let listed =
         |live: Live,
          check: &dyn Fn(Option<&yapfast_discord::member_list::ListedMember>) -> bool| {
-            let Live::Members { channel, members } = live else {
+            let Live::Members {
+                channel, members, ..
+            } = live
+            else {
                 return None;
             };
             (channel == general && check(members.iter().find(|member| member.user_id == dave)))

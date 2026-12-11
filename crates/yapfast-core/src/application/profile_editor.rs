@@ -3,7 +3,9 @@
 //! name, pronouns, avatar, bio and a banner colour anyone may set and a
 //! banner that takes Nitro; and the profile in one server, from a server's
 //! "Edit server profile", with a nickname and pronouns anyone may set and
-//! an avatar, banner and bio that take Nitro. See "Editing one's profile"
+//! an avatar, banner and bio that take Nitro. A server's, and the main
+//! one from Settings' Profiles, are edited in that page; the card's Edit
+//! Profile edits the main one over the window. See "Editing one's profile"
 //! in docs/discord/people.md.
 
 use super::*;
@@ -69,6 +71,10 @@ pub struct NotAColour;
 /// The editor of this account's profile.
 #[derive(Clone, Debug, Default)]
 pub struct ProfileEditor {
+    /// It's edited in Settings' Profiles, which stays open after a save,
+    /// rather than on the card over the window, which a save with nothing
+    /// to save closes.
+    pub page: bool,
     /// The server's id and name, or none for the main profile.
     pub server: Option<String>,
     pub server_name: String,
@@ -367,13 +373,14 @@ fn colour_text(accent: Option<u32>) -> String {
 
 impl Application {
     /// Opens the editor of this account's main profile, as Edit Profile
-    /// does, and asks Discord for it.
-    pub(super) fn edit_profile(&mut self) -> Vec<Effect> {
+    /// does, and asks Discord for it; `page` has Settings' Profiles show it.
+    pub(super) fn edit_profile(&mut self, page: bool) -> Vec<Effect> {
         if self.state.discord_user.is_none() {
             return vec![];
         }
         self.state.profile_editor_changed();
         self.state.profile_editor = Some(ProfileEditor {
+            page,
             premium: self.premium_type(),
             ..Default::default()
         });
@@ -384,8 +391,8 @@ impl Application {
     }
 
     /// Opens the editor of this account's profile in a Discord server, by
-    /// its server id or one of its channels' room ids, and asks Discord for
-    /// the profile.
+    /// its server id or one of its channels' room ids, in Settings'
+    /// Profiles, and asks Discord for the profile.
     pub(super) fn edit_server_profile(&mut self, place: String) -> Vec<Effect> {
         let guild = discord::parse_server(&place)
             .or_else(|| discord::parse_room(&place).map(|(guild, _)| guild));
@@ -407,6 +414,7 @@ impl Application {
             .unwrap_or_default();
         self.state.profile_editor_changed();
         self.state.profile_editor = Some(ProfileEditor {
+            page: true,
             may_rename: self.may(&server, Permission::ChangeNickname)
                 || self.may(&server, Permission::ManageNicknames),
             premium: self.premium_type(),
@@ -701,9 +709,12 @@ impl Application {
             return vec![];
         }
         let Some(change) = editor.change() else {
-            // Nothing to save closes it, as nothing changed.
-            self.state.profile_editor_changed();
-            self.state.profile_editor = None;
+            // Nothing to save closes the card's, as nothing changed; the
+            // page stays.
+            if !editor.page {
+                self.state.profile_editor_changed();
+                self.state.profile_editor = None;
+            }
             return vec![];
         };
         editor.saving = true;

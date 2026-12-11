@@ -61,7 +61,13 @@
 // &left that they left (op 13). POST /_control/voice-drop closes her call's voice
 // connections with 4015, as a voice server restarting does, for them to
 // resume with op 7. Add ?failures=N to reject the first N call reconnect
-// handshakes while the voice server restarts. POST /_control/voice-discovery?off makes the voice
+// handshakes while the voice server restarts, or ?silent to have the server
+// stop answering them, heartbeats included, instead. POST
+// /_control/stream-drop drops Alice's own stream connections without a close
+// frame (?code=N closes with N; ?silent stops answering instead; ?viewer
+// drops those of the streams she watches), for her to resume them, and with
+// ?refuse refuses the resumes with 4006, for her to identify again; GET
+// counts the resumes and identifies since. POST /_control/voice-discovery?off makes the voice
 // server ignore UDP address discovery, so that joining fails as a blocked
 // network makes it, and without ?off answer again. Each call connection gets an RTCP receiver report about
 // its audio every 50 packets, as Discord's voice server sends; POST
@@ -180,7 +186,10 @@
 // a moment later in a MESSAGE_UPDATE as Discord's does, a YouTube link and a
 // GIF link, and a bot post a card with fields; their pictures come from
 // /external/, standing in for Discord's media proxy. They go to #general, or
-// with ?channel=ID to that channel or thread.
+// with ?channel=ID to that channel or thread. PATCH /channels/{id}/messages/{id}
+// also accepts `flags` (for Alice's own messages, or others' in a server channel
+// when Alice has MANAGE_MESSAGES), clearing embeds when SUPPRESS_EMBEDS (4) is
+// set without setting `edited_timestamp`.
 // A server voice channel's session starts as its first person joins and ends
 // as its last leaves, which VOICE_CHANNEL_START_TIME_UPDATE says; the Lounge's
 // started 47 minutes before the fake did. Op 43 answers CHANNEL_INFO with the
@@ -280,6 +289,14 @@
 // /guilds/{id}/member-verification returns the rules form and PUT
 // /guilds/{id}/requests/@me records the submission and clears `pending` via
 // GUILD_MEMBER_UPDATE; GET /_control/member-verifications lists them.
+// Settings' Connected Apps: GET /users/@me/connections lists Alice's linked
+// GitHub and Steam accounts, PATCH /users/@me/connections/{type}/{id}
+// changes `visibility` or `show_activity` and DELETE unlinks one, each
+// dispatching USER_CONNECTIONS_UPDATE; GET /connections/{type}/authorize
+// answers where to sign in. GET /oauth2/tokens lists the apps she authorized
+// and DELETE /oauth2/tokens/{id} takes one back. GET
+// /_control/connection-changes lists each change, oldest first: its method,
+// the path and the body.
 // Authorizing Alien App from its link previews and authorizes the same
 // way: GET /oauth2/authorize shows it, POST /oauth2/authorize makes it and
 // answers the `location` to go to next, and GET
@@ -1427,6 +1444,8 @@ type Message = {
   starter?: string;
   /** A notice that a thread was made: the thread. */
   notice?: string;
+  /** Explicit mentioned users (e.g. RECIPIENT_ADD / RECIPIENT_REMOVE notices). */
+  mentions?: User[];
   /** A forward: the message it carries a copy of, which its own content,
    * files and embeds are empty for. */
   forward?: string;
@@ -1452,7 +1471,7 @@ const messages = new Map<string, Message[]>([
 ]);
 
 // DMs and group DMs by channel id, with everyone in them besides Alice.
-type Private = { type: 1 | 3; recipients: User[]; name?: string; request?: boolean; spam?: boolean };
+type Private = { type: 1 | 3; recipients: User[]; name?: string; icon?: string | null; owner?: string; request?: boolean; spam?: boolean };
 const privates = new Map<string, Private>();
 const byId = new Map<string, Message>();
 let lastId = 0n;
@@ -1487,10 +1506,12 @@ function post(
 }
 
 function wireMessage(message: Message, origin: string, nested = false): Record<string, unknown> {
-  const mentions = [...message.content.matchAll(/<@!?(\d+)>/g)]
-    .map((match) => userById.get(match[1]!))
-    .filter((user) => user !== undefined)
-    .map(wireUser);
+  const mentions = message.mentions
+    ? message.mentions.map(wireUser)
+    : [...message.content.matchAll(/<@!?(\d+)>/g)]
+        .map((match) => userById.get(match[1]!))
+        .filter((user) => user !== undefined)
+        .map(wireUser);
   // As Discord, only roles and @everyone that the author may mention count;
   // here, Bob and the bots may mention anything.
   const mayMention = message.author.id === users.bob.id || !!message.author.bot || !!world;
@@ -1542,7 +1563,11 @@ function wireMessage(message: Message, origin: string, nested = false): Record<s
   }
   if (message.reactions.length) {
     wire.reactions = message.reactions.map((reaction) => ({
-      emoji: { id: reaction.id, name: reaction.name },
+      emoji: {
+        id: reaction.id,
+        name: reaction.name,
+        ...(isAnimatedEmoji(reaction.id) ? { animated: true } : {}),
+      },
       count: reaction.users.size,
       count_details: { burst: 0, normal: reaction.users.size },
       burst_colors: [],
@@ -1684,7 +1709,7 @@ function wirePrivate(id: string, channel: Private, users: "ids" | "objects") {
     type: channel.type,
     last_message_id: messages.get(id)!.at(-1)?.id ?? null,
     flags: 0,
-    ...(channel.type === 3 ? { name: channel.name ?? null, icon: null, owner_id: channel.recipients[0]!.id } : {}),
+    ...(channel.type === 3 ? { name: channel.name ?? null, icon: channel.icon ?? null, owner_id: channel.owner ?? channel.recipients[0]?.id ?? ALICE } : {}),
     ...(channel.request
       ? { is_message_request: true, is_message_request_timestamp: iso(timeOf(messages.get(id)![0]!.id)), is_spam: !!channel.spam }
       : {}),
@@ -2129,6 +2154,19 @@ const polls: unknown[] = [];
 const reactorRemovals: string[] = [];
 /** Each search of a channel's threads, as GET /_control/thread-searches lists them. */
 const threadSearches: string[] = [];
+/** Alice's linked accounts, as Settings' Connected Apps lists them: no
+ * Spotify, which would set Yapfast following its player. */
+const connections: any[] = [
+  { id: "alice-gh", type: "github", name: "alice", verified: true, visibility: 0, show_activity: false, friend_sync: false, revoked: false, two_way_link: false, metadata_visibility: 0, integrations: [] },
+  { id: "76561198000000001", type: "steam", name: "alice_plays", verified: true, visibility: 1, show_activity: true, friend_sync: false, revoked: false, two_way_link: false, metadata_visibility: 0, integrations: [] },
+];
+/** The apps Alice authorized: Bloxlink, on 22 November 2026. */
+const oauthTokens: any[] = [
+  { id: String((1795305600000n - 1420070400000n) << 22n), scopes: ["identify", "guilds"], application: { id: "1400000000000000300", name: "Bloxlink", description: "Roblox verification.", icon: null, privacy_policy_url: "https://blox.link/privacy", flags: 0 } },
+];
+/** Changes to Alice's connections and authorized apps, as GET /_control/connection-changes lists them. */
+const connectionChanges: unknown[] = [];
+
 /** Onboarding responses submitted by Alice, as GET /_control/onboarding-responses lists them. */
 const onboardingResponses: unknown[] = [];
 /** Membership verification forms submitted by Alice, as GET /_control/member-verifications lists them. */
@@ -2297,12 +2335,20 @@ type SocketData = {
   ssrc?: number;
   /** A viewer's stream, which starts once it asks for video with op 15. */
   waiting?: { key: Buffer; ssrc: number };
+  /** A voice connection the server went silent on: it answers nothing,
+   *  heartbeats included, while its media goes on. */
+  silent?: boolean;
+  /** A stream connection the server dropped, whose media goes on for its
+   *  resume. */
+  dropped?: boolean;
   /** A call connection's transport key, once it selected the protocol. */
   callKey?: Buffer;
   /** The cameras on in this call, by who films, as op 12 announced them. */
   cameras?: Set<string>;
   /** The member list this session subscribed to last in each server, by its id. */
   listings?: Map<string, string>;
+  /** The ranges of rows of that list it asked for, in each server. */
+  ranges?: Map<string, [number, number][]>;
   /** Its server's active threads were synced, as a subscription with
    *  `threads` does once. */
   threadsSynced?: boolean;
@@ -2645,6 +2691,10 @@ const expressions = {
   made: 0,
   pictures: new Map<string, { type: string; data: Uint8Array }>(),
 };
+
+function isAnimatedEmoji(id: string | null): boolean {
+  return id !== null && expressions.emojis.some((emoji) => emoji.id === id && emoji.animated);
+}
 
 // Discord's default sticker packs, as GET /sticker-packs lists them: PNG, GIF
 // and Lottie stickers, all served from the CDN like the server's own.
@@ -3000,12 +3050,46 @@ if (args.folders && !env) {
   settings = Buffer.concat([Buffer.from(settings, "base64"), protoBytes(14, folders)]).toString("base64");
 }
 
-function ready(ws: Socket) {
+function ready(ws: Socket, clientState?: {
+  guild_versions?: Record<string, number>;
+  highest_last_message_id?: string;
+  read_state_version?: number;
+  user_guild_settings_version?: number;
+}) {
   const { user: _, ...alice } = member(users.alice);
   const own = (guild: string) => {
     const { user: _, ...mine } = memberIn(guild, users.alice);
     return mine;
   };
+  const fullGuilds = world ? world.guilds.map(envGuild) : [...(leftServer ? [] : [guild()]), ...fillers];
+  const guildVersions = clientState?.guild_versions ?? {};
+  const highest = BigInt(clientState?.highest_last_message_id ?? "0");
+  const guilds = fullGuilds.map((g: any) => {
+    if (typeof g.version === "number" && guildVersions[g.id] === g.version) {
+      return {
+        id: g.id,
+        version: g.version,
+        data_mode: "partial",
+        partial_updates: {},
+        // As Discord: the channels with messages newer than the client knew.
+        channel_updates: (g.channels ?? [])
+          .filter((channel: any) => channel.last_message_id != null && BigInt(channel.last_message_id) > highest)
+          .map((channel: any) => ({ id: channel.id, last_message_id: channel.last_message_id })),
+        threads: g.threads ?? [],
+        stage_instances: g.stage_instances ?? [],
+        guild_scheduled_events: g.guild_scheduled_events ?? [],
+        activity_instances: g.activity_instances ?? [],
+        member_count: g.member_count,
+        joined_at: g.joined_at,
+        large: g.large ?? false,
+        lazy: g.lazy ?? true,
+        premium_subscription_count: g.premium_subscription_count ?? 0,
+      };
+    }
+    return g;
+  });
+  const partialReadState = clientState?.read_state_version === 1;
+  const partialGuildSettings = clientState?.user_guild_settings_version === 1;
   return {
     v: 9,
     geo_ordered_rtc_regions: voiceRegions.map((region) => region.id),
@@ -3024,27 +3108,31 @@ function ready(ws: Socket) {
     users: (world ? [...userById.values()] : [...Object.values(users), ...Object.values(strangers), ...fillerPeople])
       .filter((user) => user.id !== ALICE)
       .map(wireUser),
-    guilds: world ? world.guilds.map(envGuild) : [...(leftServer ? [] : [guild()]), ...fillers],
+    guilds,
     merged_members: world
       ? world.guilds.map((guild) => [own(guild.id)])
       : [...(leftServer ? [] : [[alice]]), ...fillers.map((filler) => [{ ...alice, roles: [filler.roles[1]!.id, filler.roles[4]!.id] }])],
     read_state: {
-      entries: [...readStates].map(([id, read]) => ({
-        id,
-        last_message_id: read.last,
-        mention_count: read.mentions,
-        last_pin_timestamp: "1970-01-01T00:00:00+00:00",
-        flags: 0,
-      })),
-      partial: false,
+      entries: partialReadState
+        ? []
+        : [...readStates].map(([id, read]) => ({
+            id,
+            last_message_id: read.last,
+            mention_count: read.mentions,
+            last_pin_timestamp: "1970-01-01T00:00:00+00:00",
+            flags: 0,
+          })),
+      partial: partialReadState,
       version: 1,
     },
     user_guild_settings: {
-      entries: [
-        ...(world ? world.guilds.map((guild) => wireGuildSettings(guild.id)) : [wireGuildSettings(GUILD)]),
-        wireGuildSettings("@me"),
-      ],
-      partial: false,
+      entries: partialGuildSettings
+        ? []
+        : [
+            ...(world ? world.guilds.map((guild) => wireGuildSettings(guild.id)) : [wireGuildSettings(GUILD)]),
+            wireGuildSettings("@me"),
+          ],
+      partial: partialGuildSettings,
       version: 1,
     },
     private_channels: [...privates].map(([id, channel]) => wirePrivate(id, channel, "ids")),
@@ -3300,30 +3388,26 @@ function memberList(id = "everyone") {
   const present = [...Object.values(users), ...listed].filter((user) => !removed.has(user.id));
   const mods = present.filter((user) => memberRoles.get(user.id)?.includes(MODS));
   const others = present.filter((user) => !mods.includes(user));
-  const groups = [
-    { id: MODS, count: mods.length },
-    { id: "online", count: others.filter((user) => !offline(user)).length },
-    { id: "offline", count: others.filter(offline).length },
-  ];
   const row = (user: User) => ({
     member: {
       ...member(user),
       presence: { user: { id: user.id }, client_status: {}, ...presences[user.id] },
     },
   });
-  const items = [
-    ...(mods.length > 0 ? [{ group: groups[0] }] : []),
-    ...mods.map(row),
-    { group: groups[1] },
-    ...others.filter((user) => !offline(user)).map(row),
-    { group: groups[2] },
-    ...others.filter(offline).map(row),
-  ];
+  // Discord lists only groups with someone in them, each a heading row and
+  // then its members' rows.
+  const grouped = [
+    { id: MODS, people: mods },
+    { id: "online", people: others.filter((user) => !offline(user)) },
+    { id: "offline", people: others.filter(offline) },
+  ].filter((group) => group.people.length > 0);
+  const groups = grouped.map((group) => ({ id: group.id, count: group.people.length }));
+  const items = grouped.flatMap((group, at) => [{ group: groups[at]! }, ...group.people.map(row)]);
   return {
     guild_id: GUILD,
     id,
     member_count: present.length,
-    online_count: groups[0]!.count + groups[1]!.count,
+    online_count: present.filter((user) => !offline(user)).length,
     groups,
     ops: [{ op: "SYNC", range: [0, 99], items }],
   };
@@ -3479,9 +3563,9 @@ function gatewayMessage(ws: Socket, text: string) {
       if (refreshingTo && !ws.data.bea) {
         apiToken = refreshingTo;
         refreshingTo = null;
-        send(ws, 0, { ...ready(ws), auth_token: apiToken }, "READY");
+        send(ws, 0, { ...ready(ws, d.client_state), auth_token: apiToken }, "READY");
       } else {
-        send(ws, 0, ready(ws), "READY");
+        send(ws, 0, ready(ws, d.client_state), "READY");
       }
       send(ws, 0, readySupplemental(), "READY_SUPPLEMENTAL");
       // Calls going on, as Yapfast's capabilities ask.
@@ -3671,8 +3755,9 @@ function gatewayMessage(ws: Socket, text: string) {
     }
     case 37: {
       // Guild subscriptions: messages are sent anyway; a channel's member
-      // list is sent when asked for. The list subscribed to before stops,
-      // which Discord says with INVALIDATE.
+      // list is sent when asked for, the ranges of rows asked for. The list
+      // subscribed to before stops, and so do ranges no longer asked for,
+      // which Discord says with INVALIDATE; new ranges come with SYNC.
       for (const [guildId, subscription] of Object.entries<any>(d.subscriptions ?? {})) {
         // Subscribing with `threads` syncs the server's active threads Alice
         // may see, with her thread members and each one's newest message.
@@ -3698,12 +3783,29 @@ function gatewayMessage(ws: Socket, text: string) {
         listRequests++;
         const id = listId(channel);
         const listing = (ws.data.listings ??= new Map()).get(guildId);
+        const asked = (ws.data.ranges ??= new Map());
+        const ranges: [number, number][] = subscription.channels[channel] ?? [[0, 99]];
+        let before = asked.get(guildId) ?? [];
         if (listing !== undefined && listing !== id) {
-          const invalidate = { op: "INVALIDATE", range: [0, 99] };
-          send(ws, 0, { guild_id: guildId, id: listing, ops: [invalidate] }, "GUILD_MEMBER_LIST_UPDATE");
+          const ops = before.map((range) => ({ op: "INVALIDATE", range }));
+          send(ws, 0, { guild_id: guildId, id: listing, ops }, "GUILD_MEMBER_LIST_UPDATE");
+          before = [];
         }
         ws.data.listings.set(guildId, id);
-        send(ws, 0, envServer ? envMemberList(envServer, id) : memberList(id), "GUILD_MEMBER_LIST_UPDATE");
+        asked.set(guildId, ranges);
+        const has = (list: [number, number][], [start, end]: [number, number]) =>
+          list.some(([from, to]) => from === start && to === end);
+        const list = envServer ? envMemberList(envServer, id) : memberList(id);
+        const items = list.ops[0]!.items;
+        const gone = before.filter((range) => !has(ranges, range));
+        // The same ranges again sync them all once more.
+        const added = ranges.filter((range) => !has(before, range));
+        const synced = gone.length === 0 && added.length === 0 ? ranges : added;
+        const ops = [
+          ...gone.map((range) => ({ op: "INVALIDATE", range })),
+          ...synced.map(([start, end]) => ({ op: "SYNC", range: [start, end], items: items.slice(start, end + 1) })),
+        ];
+        send(ws, 0, { ...list, ops }, "GUILD_MEMBER_LIST_UPDATE");
       }
       break;
     }
@@ -3979,6 +4081,10 @@ const discovery = { drop: 0, dropped: 0, answered: 0 };
 const callAudio = new Map<number, CallAudio>();
 /** Each call connection's SSRC by its voice session, for resuming. */
 const callSessions = new Map<string, number>();
+/** Each stream connection's SSRC by its stream token, for resuming; and
+ *  POST /_control/stream-drop's resumes and refusals. */
+const streamSessions = new Map<string, number>();
+const streamRecovery = { refuse: false, resumes: 0, identifies: 0 };
 /** Each closed call connection's key, by SSRC, for its resume. */
 const resumedKeys = new Map<number, Buffer>();
 /** Bob's voice in calls: Opus packets from testing/fixtures/voice-tone.ogg. */
@@ -4321,6 +4427,7 @@ const h265Recording = annexB(readFileSync(new URL("stream-h265.h265", fixtures))
 /** And in AV1, for viewers that decode that. */
 const av1Recording = obus(readFileSync(new URL("stream-av1.obu", fixtures)));
 let streamCodec: "vp8" | "h264" | "h265" | "av1" = "vp8";
+let dropStreamCodecUpdate = false;
 
 /** A viewer of Bob's stream and what it was sent. */
 type Watcher = {
@@ -5065,6 +5172,7 @@ function voiceMessage(ws: Socket, text: string) {
   }
   const d = payload.d ?? {};
   const reply = (op: number, data: unknown) => ws.send(JSON.stringify({ op, d: data }));
+  if (ws.data.silent) return;
   if (payload.op === 7) {
     voiceRecovery.resumes++;
     if (voiceRecovery.holdResume) return;
@@ -5096,8 +5204,11 @@ function voiceMessage(ws: Socket, text: string) {
       if (d.token === MOVED_VOICE_TOKEN) {
         for (const old of voiceSockets) if (old.data.voiceToken === VOICE_TOKEN) old.close(4014, "Disconnected.");
       }
-      if (String(d.token).startsWith("stream-token-")) ws.data.stream = String(d.token).slice("stream-token-".length);
-      else callSessions.set(String(d.session_id), ws.data.ssrc);
+      if (String(d.token).startsWith("stream-token-")) {
+        ws.data.stream = String(d.token).slice("stream-token-".length);
+        streamSessions.set(String(d.token), ws.data.ssrc);
+        streamRecovery.identifies++;
+      } else callSessions.set(String(d.session_id), ws.data.ssrc);
       reply(2, {
         ssrc: ws.data.ssrc,
         ip: args.host,
@@ -5149,7 +5260,7 @@ function voiceMessage(ws: Socket, text: string) {
         // The streamer's SSRCs, as Discord announces another client's video.
         const bob = 5000;
         reply(12, {
-          user_id: streamOf(ws.data.stream!).user, audio_ssrc: bob, video_ssrc: bob + 1, rtx_ssrc: bob + 2,
+          user_id: streamOf(ws.data.stream!).user, audio_ssrc: bob, video_ssrc: bob + 1,
           streams: [{ type: "video", rid: "100", ssrc: bob + 1, rtx_ssrc: bob + 2, active: true, quality: 100 }],
         });
         watchers.set(ws.data.ssrc, {
@@ -5182,6 +5293,25 @@ function voiceMessage(ws: Socket, text: string) {
       break;
     }
     case 7: { // Resume: the session carries on, with its SSRC and key.
+      if (String(d.token).startsWith("stream-token-")) {
+        // A stream's too, with what the fake received of it so far, or
+        // the viewer's video going on.
+        const ssrc = streamSessions.get(String(d.token));
+        const record = ssrc ? received.get(ssrc + 1) : undefined;
+        const watcher = ssrc ? watchers.get(ssrc) : undefined;
+        streamRecovery.resumes++;
+        if (!ssrc || !(record || watcher) || streamRecovery.refuse) {
+          if (watcher) clearInterval(watcher.timer);
+          ws.close(4006, "Session is no longer valid.");
+          return;
+        }
+        ws.data.ssrc = ssrc;
+        ws.data.voiceToken = String(d.token);
+        ws.data.stream = record?.stream ?? watcher!.stream;
+        if (record) record.socket = ws;
+        reply(9, null);
+        break;
+      }
       const ssrc = callSessions.get(String(d.session_id));
       const old = ssrc ? [...voiceSockets].find((other) => other !== ws && other.data.ssrc === ssrc) : undefined;
       const call = ssrc ? callAudio.get(ssrc) : undefined;
@@ -5202,7 +5332,7 @@ function voiceMessage(ws: Socket, text: string) {
       const record = ws.data.stream && ws.data.ssrc ? received.get(ws.data.ssrc + 1) : undefined;
       if (record) {
         record.offers = videoOffers(d.codecs);
-        chooseStreamCodec(record);
+        if (!dropStreamCodecUpdate) chooseStreamCodec(record);
       }
       break;
     }
@@ -6857,20 +6987,29 @@ async function api(req: Request, path: string, origin: string): Promise<Response
     if (method === "DELETE" && (message.type === 3 || message.type === 21)) {
       return json({ message: "Cannot execute action on a system message", code: 50021 }, 400);
     }
-    const others = method === "DELETE" && !privates.has(message.channel) && aliceMay(13);
-    if (message.author.id !== ALICE && !others) {
-      return method === "PATCH"
-        ? json({ message: "Cannot edit a message authored by another user", code: 50005 }, 403)
-        : json({ message: "Missing Permissions", code: 50013 }, 403);
-    }
     if (method === "PATCH") {
       const body: any = await req.json();
-      message.content = body.content ?? message.content;
-      message.edited = Date.now();
+      const flagsOnly = body.content === undefined && typeof body.flags === "number";
+      const maySuppress = flagsOnly && !privates.has(message.channel) && aliceMay(13);
+      if (message.author.id !== ALICE && !maySuppress) {
+        return json({ message: "Cannot edit a message authored by another user", code: 50005 }, 403);
+      }
+      if (body.content !== undefined) {
+        message.content = body.content;
+        message.edited = Date.now();
+      }
+      if (typeof body.flags === "number") {
+        message.flags = body.flags;
+        if ((body.flags & 4) !== 0) message.embeds = undefined;
+      }
       dispatch("MESSAGE_UPDATE", dispatched(message, origin));
       return json(wireMessage(message, origin));
     }
     if (method === "DELETE") {
+      const others = !privates.has(message.channel) && aliceMay(13);
+      if (message.author.id !== ALICE && !others) {
+        return json({ message: "Missing Permissions", code: 50013 }, 403);
+      }
       const list = messages.get(message.channel)!;
       list.splice(list.indexOf(message), 1);
       byId.delete(message.id);
@@ -6934,7 +7073,7 @@ async function api(req: Request, path: string, origin: string): Promise<Response
       channel_id: message.channel,
       message_id: message.id,
       ...guildOf(message.channel),
-      emoji: { id, name },
+      emoji: { id, name, ...(isAnimatedEmoji(id) ? { animated: true } : {}) },
       burst: false,
       type: 0,
       ...(add && !privates.has(message.channel) ? { member: memberIn(guildOf(message.channel).guild_id, users.alice) } : {}),
@@ -7047,6 +7186,27 @@ async function api(req: Request, path: string, origin: string): Promise<Response
     if (!channel.recipients.includes(user)) {
       channel.recipients.push(user);
       dispatch("CHANNEL_RECIPIENT_ADD", { channel_id: m[1]!, user: wireUser(user) });
+      dispatch(
+        "MESSAGE_CREATE",
+        dispatched(post(m[1]!, users.alice, "", Date.now(), { type: 1, mentions: [user] }), origin),
+      );
+    }
+    return new Response(null, { status: 204 });
+  }
+
+  // Removing someone from a group DM (owner only).
+  if (method === "DELETE" && (m = path.match(/^\/channels\/(\d+)\/recipients\/(\d+)$/))) {
+    const channel = privates.get(m[1]!);
+    const user = userById.get(m[2]!);
+    if (channel?.type !== 3) return notFound("Unknown Channel", 10003);
+    if ((channel.owner ?? channel.recipients[0]?.id) !== ALICE) {
+      return json({ message: "Missing Permissions", code: 50013 }, 403);
+    }
+    if (!user) return notFound("Unknown User", 10013);
+    const index = channel.recipients.indexOf(user);
+    if (index >= 0) {
+      channel.recipients.splice(index, 1);
+      dispatch("CHANNEL_RECIPIENT_REMOVE", { channel_id: m[1]!, user: wireUser(user) });
     }
     return new Response(null, { status: 204 });
   }
@@ -7626,6 +7786,52 @@ async function api(req: Request, path: string, origin: string): Promise<Response
     dispatch("CHANNEL_UPDATE", channel());
     return empty();
   }
+  // Renaming a group DM, changing/removing its icon, or transferring ownership.
+  if (method === "PATCH" && (m = path.match(/^\/channels\/(\d+)$/)) && privates.get(m[1]!)?.type === 3) {
+    const id = m[1]!;
+    const channel = privates.get(id)!;
+    const body: any = await req.json().catch(() => ({}));
+    if ("name" in body && body.name !== null && (typeof body.name !== "string" || body.name.length > 100)) {
+      return json({ message: "Invalid Form Body", code: 50035 }, 400);
+    }
+    let nameChanged: string | undefined;
+    if ("name" in body) {
+      const next = body.name ? String(body.name).trim() : "";
+      const prev = channel.name ?? "";
+      if (next !== prev) {
+        channel.name = next || undefined;
+        nameChanged = next;
+      }
+    }
+    let iconChanged = false;
+    if ("icon" in body) {
+      const kept = body.icon === null ? { hash: null } : keepPicture(body.icon);
+      if ("error" in kept) return json({ message: kept.error, code: 50035 }, 400);
+      if ((channel.icon ?? null) !== kept.hash) {
+        channel.icon = kept.hash;
+        iconChanged = true;
+      }
+    }
+    if ("owner" in body) {
+      if ((channel.owner ?? channel.recipients[0]?.id) !== ALICE) {
+        return json({ message: "Missing Permissions", code: 50013 }, 403);
+      }
+      const next = String(body.owner);
+      if (!channel.recipients.some((user) => user.id === next)) {
+        return json({ message: "Invalid Form Body", code: 50035 }, 400);
+      }
+      channel.owner = next;
+    }
+    const wire = wirePrivate(id, channel, "objects");
+    dispatch("CHANNEL_UPDATE", wire);
+    if (nameChanged !== undefined) {
+      dispatch("MESSAGE_CREATE", dispatched(post(id, users.alice, nameChanged, Date.now(), { type: 4 }), origin));
+    }
+    if (iconChanged) {
+      dispatch("MESSAGE_CREATE", dispatched(post(id, users.alice, "", Date.now(), { type: 5 }), origin));
+    }
+    return json(wire);
+  }
   if ((m = path.match(/^\/channels\/(\d+)$/)) && guildChannels().some((channel) => channel.id === m![1])) {
     const id = m[1]!;
     const channel = () => guildChannels().find((known) => known.id === id)!;
@@ -7740,6 +7946,21 @@ async function api(req: Request, path: string, origin: string): Promise<Response
   if (method === "PATCH" && path === "/users/@me") {
     const body: any = await req.json().catch(() => ({}));
     const alice: any = users.alice;
+    // A new username takes her password, and Discord refuses the whole
+    // request, changing nothing, when either is wrong.
+    if ("username" in body) {
+      const next = String(body.username ?? "");
+      const password = String(body.password ?? "");
+      if (!password || password === "wrong") {
+        return json({ message: "Invalid Form Body", code: 50035, errors: { password: { _errors: [{ code: "INVALID_PASSWORD", message: "Password does not match." }] } } }, 400);
+      }
+      if (next.length < 2 || next.length > 32 || !/^[a-z0-9_.]+$/.test(next) || next.includes("..")) {
+        return json({ message: "Invalid Form Body", code: 50035, errors: { username: { _errors: [{ code: "USERNAME_INVALID", message: "Username is invalid." }] } } }, 400);
+      }
+      if (next === "taken" || Object.values(users).some((u) => u.id !== ALICE && u.username === next)) {
+        return json({ message: "Invalid Form Body", code: 50035, errors: { username: { _errors: [{ code: "USERNAME_ALREADY_TAKEN", message: "Username is unavailable." }] } } }, 400);
+      }
+    }
     if (typeof body.global_name === "string" && body.global_name.length > 32) return tooLong("global_name", 32);
     if ("avatar" in body && body.avatar !== null) {
       if (String(body.avatar).startsWith("data:image/gif") && !nitro) return premiumRequired("avatar");
@@ -7750,6 +7971,7 @@ async function api(req: Request, path: string, origin: string): Promise<Response
       alice.avatar = null;
     }
     if ("global_name" in body) alice.global_name = body.global_name || null;
+    if ("username" in body) alice.username = String(body.username);
     const wire = { ...wireUser(users.alice), premium_type: nitro ? 2 : 0 };
     dispatch("USER_UPDATE", wire);
     return json(wire);
@@ -8250,6 +8472,35 @@ async function api(req: Request, path: string, origin: string): Promise<Response
     interactionsSent.push({ ...body, ...(files.size ? { files: [...files].map(([index, file]) => ({ index, name: (file as globalThis.File).name, size: file.size })) } : {}) });
     const id = nextId(Date.now());
     setTimeout(() => answerInteraction(body, id, origin, files), 0);
+    return empty();
+  }
+
+  // Settings' Connected Apps.
+  if (method === "GET" && path === "/users/@me/connections") return json(connections);
+  if ((m = path.match(/^\/users\/@me\/connections\/([a-z-]+)\/([^/]+)$/)) && (method === "PATCH" || method === "DELETE")) {
+    const at = connections.findIndex((linked) => linked.type === m![1] && linked.id === decodeURIComponent(m![2]));
+    if (at < 0) return notFound("Unknown Connection", 10017);
+    const body: any = method === "PATCH" ? await req.json().catch(() => ({})) : null;
+    connectionChanges.push({ method, path, body });
+    if (method === "DELETE") {
+      connections.splice(at, 1);
+    } else {
+      // Discord's client sends a boolean; the list answers a number.
+      if (typeof body.visibility === "boolean") connections[at].visibility = body.visibility ? 1 : 0;
+      if (typeof body.show_activity === "boolean") connections[at].show_activity = body.show_activity;
+    }
+    dispatch("USER_CONNECTIONS_UPDATE", {});
+    return method === "DELETE" ? empty() : json(connections[at]);
+  }
+  if (method === "GET" && (m = path.match(/^\/connections\/([a-z-]+)\/authorize$/))) {
+    return json({ url: `https://auth.example/${m[1]}?state=fake-state` });
+  }
+  if (method === "GET" && path === "/oauth2/tokens") return json(oauthTokens);
+  if (method === "DELETE" && (m = path.match(/^\/oauth2\/tokens\/(\d+)$/))) {
+    const at = oauthTokens.findIndex((token) => token.id === m![1]);
+    if (at < 0) return notFound("Unknown Token", 10012);
+    connectionChanges.push({ method, path, body: null });
+    oauthTokens.splice(at, 1);
     return empty();
   }
 
@@ -8784,7 +9035,8 @@ const GENERIC_CONTROLS = new Set([
   "media-requests", "history", "forwards", "gif-selects", "nitro", "profile", "profile-reset", "server-profile", "health", "presence", "logouts",
   "voice-identifies", "voice-primes", "voice-changes", "call-audio", "call-video", "voice-link", "voice-drop", "voice-move", "voice-kick",
   "stream-move", "sessions", "other-session", "cookies", "list-requests", "audit-log", "slow", "gateway-reconnect", "qr-scan",
-  "qr-confirm", "qr-captcha", "qr-cancel", "qr-expire", "voice-audio", "video", "stream-codec", "reactor-pages",
+  "qr-confirm", "qr-captcha", "qr-cancel", "qr-expire", "voice-audio", "video", "stream-codec",
+  "drop-stream-codec-update", "reactor-pages",
   "reactor-removals", "thread-searches", "thread-creates", "thread-members", "typed", "acks", "invites",
   "invite-joins", "invite-captcha", "invite-form", "event-interest", "gift-redeems", "oauth-authorizations", "mfa", "soundboard-sends", "custom-call-sounds",
 ]);
@@ -9563,7 +9815,7 @@ const server = Bun.serve<SocketData>({
       return new Response(`address discovery ${discoveryOff ? "ignored" : "answered"}\n`);
     }
     if (req.method === "POST" && path === "/_control/voice-drop") {
-      const calls = [...voiceSockets].filter((ws) => !ws.data.stream && ws.data.callKey);
+      const calls = [...voiceSockets].filter((ws) => !ws.data.stream && ws.data.callKey && !ws.data.silent);
       voiceRecovery.failures = Number(url.searchParams.get("failures") ?? 0);
       voiceRecovery.holdResume = url.searchParams.has("hold-resume");
       voiceRecovery.rateLimit = url.searchParams.has("rate-limit-reconnect");
@@ -9571,8 +9823,35 @@ const server = Bun.serve<SocketData>({
       voiceRecovery.limited = 0;
       const code = Number(url.searchParams.get("code") ?? 4015);
       const reason = code === 4015 ? "Voice server crashed." : "Call terminated.";
-      for (const ws of calls) ws.close(code, reason);
+      for (const ws of calls) {
+        if (url.searchParams.has("silent")) ws.data.silent = true;
+        else ws.close(code, reason);
+      }
       return new Response(`dropped ${calls.length} call connection(s)\n`, { status: calls.length ? 200 : 409 });
+    }
+    if (req.method === "POST" && path === "/_control/stream-drop") {
+      // The server Alice streams to drops her stream's connection without a
+      // word, as one restarting or draining does, or with ?code=N; with
+      // ?silent it stops answering instead. ?viewer does it to the streams
+      // she watches. With ?refuse it then refuses her resumes, for her to
+      // identify again. The media goes on meanwhile, as Discord's does.
+      const viewer = url.searchParams.has("viewer");
+      const streaming = [...voiceSockets].filter((ws) =>
+        ws.data.stream && !ws.data.silent && ws.data.stream.endsWith(`:${ALICE}`) !== viewer);
+      streamRecovery.refuse = url.searchParams.has("refuse");
+      streamRecovery.resumes = 0;
+      streamRecovery.identifies = 0;
+      const code = url.searchParams.get("code");
+      for (const ws of streaming) {
+        ws.data.dropped = true;
+        if (url.searchParams.has("silent")) ws.data.silent = true;
+        else if (code) ws.close(Number(code), "Stream server crashed.");
+        else ws.terminate();
+      }
+      return new Response(`dropped ${streaming.length} stream connection(s)\n`, { status: streaming.length ? 200 : 409 });
+    }
+    if (req.method === "GET" && path === "/_control/stream-drop") {
+      return Response.json({ resumes: streamRecovery.resumes, identifies: streamRecovery.identifies });
     }
     if (req.method === "GET" && path === "/_control/voice-drop") {
       return Response.json({ resumes: voiceRecovery.resumes, limited: voiceRecovery.limited });
@@ -9814,6 +10093,10 @@ const server = Bun.serve<SocketData>({
         previews,
       });
     }
+    if (req.method === "POST" && path === "/_control/drop-stream-codec-update") {
+      dropStreamCodecUpdate = true;
+      return new Response("stream codec updates will go unanswered\n");
+    }
     if (req.method === "POST" && path === "/_control/stream-codec") {
       const codec = (await req.text()).trim();
       if (codec !== "vp8" && codec !== "h264" && codec !== "h265" && codec !== "av1") return new Response("vp8, h264, h265 or av1\n", { status: 400 });
@@ -9976,6 +10259,9 @@ const server = Bun.serve<SocketData>({
     }
     if (req.method === "GET" && path === "/_control/thread-searches") {
       return Response.json(threadSearches);
+    }
+    if (req.method === "GET" && path === "/_control/connection-changes") {
+      return Response.json(connectionChanges);
     }
     if (req.method === "GET" && path === "/_control/onboarding-responses") {
       return Response.json(onboardingResponses);
@@ -10399,7 +10685,9 @@ const server = Bun.serve<SocketData>({
         remoteLogins.delete(ws);
         return;
       }
-      if (ws.data.voice && ws.data.ssrc) clearInterval(watchers.get(ws.data.ssrc)?.timer);
+      // A dropped viewer's video goes on for its resume, which takes its SSRC.
+      const resumed = [...voiceSockets].some((other) => other !== ws && other.data.ssrc === ws.data.ssrc);
+      if (ws.data.voice && ws.data.ssrc && !ws.data.dropped && !resumed) clearInterval(watchers.get(ws.data.ssrc)?.timer);
       if (ws.data.voice && ws.data.ssrc) for (const name of ws.data.cameras ?? []) stopCamera(ws, filmers[name]!.ssrc + 1);
       if (ws.data.voice && ws.data.ssrc && ws.data.callKey) resumedKeys.set(ws.data.ssrc, ws.data.callKey);
       voiceSockets.delete(ws);

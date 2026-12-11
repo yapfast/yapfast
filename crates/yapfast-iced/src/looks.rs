@@ -17,7 +17,7 @@ use iced::{
 };
 use yapfast_core::{
     application::AppState,
-    chat::{ChatMember, NameStyle, Presence, Role},
+    chat::{ChatMember, MemberRows, NameStyle, Presence, Role},
 };
 
 /// How long a member list stays as built while its people change: the first
@@ -25,8 +25,9 @@ use yapfast_core::{
 /// end.
 pub const ROSTER_PAUSE: std::time::Duration = std::time::Duration::from_millis(500);
 
-/// One line of the member list: a group's heading or a member. Headings are
-/// lines of their own.
+/// One line of the member list: a group's heading, a member, or a row of a
+/// Discord server's list that Discord hasn't sent. Headings are lines of
+/// their own.
 #[derive(Clone, Debug, PartialEq)]
 pub enum MemberLine {
     /// `Online — 12`, and the address of the group's role icon.
@@ -36,6 +37,9 @@ pub enum MemberLine {
     },
     /// Shared, so a member who didn't change keeps the look made before.
     Member(Arc<MemberLook>),
+    /// A member's row not sent yet, which Discord's client fills with a
+    /// placeholder until its range comes.
+    Placeholder,
 }
 
 /// A member's row in the member list.
@@ -168,14 +172,16 @@ impl LooksMadeWith {
     }
 }
 
-/// The member list's lines for `members`, with each group's heading.
-/// `owner` is the server owner's id (`Client::server_owner`). Each look of
-/// `before` (the members and lines shown, made with the same
-/// [`LooksMadeWith`]) whose member is as it was is kept: under presence
-/// churn most of a list stays.
+/// The member list's lines for `members`, with each group's heading; with
+/// `rows`, a line for each row of a Discord server's list, sized to its full
+/// count, a placeholder for each Discord hasn't sent. `owner` is the server
+/// owner's id (`Client::server_owner`). Each look of `before` (the members
+/// and lines shown, made with the same [`LooksMadeWith`]) whose member is as
+/// it was is kept: under presence churn most of a list stays.
 pub fn member_lines(
     state: &AppState,
     members: &[ChatMember],
+    rows: Option<&MemberRows>,
     owner: Option<&str>,
     dark: bool,
     before: Option<(&[ChatMember], &[MemberLine])>,
@@ -191,7 +197,7 @@ pub fn member_lines(
                 .iter()
                 .filter_map(|line| match line {
                     MemberLine::Member(look) => Some(look),
-                    MemberLine::Heading { .. } => None,
+                    MemberLine::Heading { .. } | MemberLine::Placeholder => None,
                 })
                 .collect(),
         ),
@@ -232,40 +238,16 @@ pub fn member_lines(
     // never the list's presence): Discord's member list doesn't send back
     // what this session set (the Spotify it follows, the game it found).
     let live = state.online && !state.preview;
-    let mut lines = Vec::with_capacity(members.len() + 4);
-    for (index, member) in members.iter().enumerate() {
-        let heading = if let Some(group) = &member.group {
-            (index == 0 || members[index - 1].group.as_ref() != Some(group)).then(|| group.clone())
-        } else if index == 0 || members[index - 1].role != member.role {
-            let count = members
-                .iter()
-                .filter(|other| other.role == member.role)
-                .count();
-            let role = match member.role {
-                Role::Admin => "ADMINS",
-                Role::Moderator => "MODERATORS",
-                Role::Member => "MEMBERS",
-            };
-            Some(format!("{role} — {count}"))
-        } else {
-            None
-        };
-        if let Some(text) = heading {
-            lines.push(MemberLine::Heading {
-                text,
-                icon: member.group_icon.clone(),
-            });
-        }
+    let make = |index: usize, member: &ChatMember| {
         // Made again each time: what it shares isn't in the member.
         let own = (live && state.discord_user.as_deref() == Some(member.id.as_str()))
             .then_some(&state.discord_activities[..]);
         if own.is_none()
             && let Some(look) = kept(index, member)
         {
-            lines.push(MemberLine::Member(look));
-            continue;
+            return MemberLine::Member(look);
         }
-        lines.push(MemberLine::Member(Arc::new(MemberLook {
+        MemberLine::Member(Arc::new(MemberLook {
             id: member.id.clone(),
             name: member.name.clone(),
             avatar: member.avatar.clone(),
@@ -306,7 +288,52 @@ pub fn member_lines(
                 own.unwrap_or(&member.activities),
                 member.activity.as_deref(),
             ),
-        })));
+        }))
+    };
+    if let Some(rows) = rows.filter(|rows| rows.members.len() == members.len()) {
+        let mut lines = Vec::with_capacity(rows.total);
+        let mut headings = rows.headings.iter().peekable();
+        let mut placed = rows.members.iter().enumerate().peekable();
+        for row in 0..rows.total {
+            while placed.next_if(|(_, at)| **at < row).is_some() {}
+            if let Some((_, text, icon)) = headings.next_if(|(at, ..)| *at == row) {
+                lines.push(MemberLine::Heading {
+                    text: text.clone(),
+                    icon: icon.clone(),
+                });
+            } else if let Some((index, _)) = placed.next_if(|(_, at)| **at == row) {
+                lines.push(make(index, &members[index]));
+            } else {
+                lines.push(MemberLine::Placeholder);
+            }
+        }
+        return lines;
+    }
+    let mut lines = Vec::with_capacity(members.len() + 4);
+    for (index, member) in members.iter().enumerate() {
+        let heading = if let Some(group) = &member.group {
+            (index == 0 || members[index - 1].group.as_ref() != Some(group)).then(|| group.clone())
+        } else if index == 0 || members[index - 1].role != member.role {
+            let count = members
+                .iter()
+                .filter(|other| other.role == member.role)
+                .count();
+            let role = match member.role {
+                Role::Admin => "ADMINS",
+                Role::Moderator => "MODERATORS",
+                Role::Member => "MEMBERS",
+            };
+            Some(format!("{role} — {count}"))
+        } else {
+            None
+        };
+        if let Some(text) = heading {
+            lines.push(MemberLine::Heading {
+                text,
+                icon: member.group_icon.clone(),
+            });
+        }
+        lines.push(make(index, member));
     }
     lines
 }
@@ -796,11 +823,11 @@ mod tests {
         ann.color = Some(0xff0000);
         ann.color_end = Some((0x00ff00, None));
         let end = |state: &AppState| {
-            member_lines(state, std::slice::from_ref(&ann), None, true, None)
+            member_lines(state, std::slice::from_ref(&ann), None, None, true, None)
                 .into_iter()
                 .find_map(|line| match line {
                     MemberLine::Member(look) => Some(look.color_end),
-                    MemberLine::Heading { .. } => None,
+                    MemberLine::Heading { .. } | MemberLine::Placeholder => None,
                 })
                 .expect("their row")
         };
@@ -840,7 +867,7 @@ mod tests {
             .iter()
             .filter_map(|line| match line {
                 MemberLine::Heading { text, .. } => Some(text.as_str()),
-                MemberLine::Member(_) => None,
+                MemberLine::Member(_) | MemberLine::Placeholder => None,
             })
             .collect()
     }
@@ -853,14 +880,14 @@ mod tests {
             member("bob", Role::Member, None),
             member("cat", Role::Member, None),
         ];
-        let lines = member_lines(&state, &by_role, Some("ann"), true, None);
+        let lines = member_lines(&state, &by_role, None, Some("ann"), true, None);
         assert_eq!(headings(&lines), ["ADMINS — 1", "MEMBERS — 2"]);
         assert_eq!(lines.len(), 5, "two headings and three rows");
         let owner: Vec<bool> = lines
             .iter()
             .filter_map(|line| match line {
                 MemberLine::Member(look) => Some(look.owner),
-                MemberLine::Heading { .. } => None,
+                MemberLine::Heading { .. } | MemberLine::Placeholder => None,
             })
             .collect();
         assert_eq!(owner, [true, false, false], "the owner's crown on theirs");
@@ -870,7 +897,7 @@ mod tests {
             member("bob", Role::Member, Some("Online — 2")),
             member("cat", Role::Member, Some("Offline — 1")),
         ];
-        let lines = member_lines(&state, &grouped, None, true, None);
+        let lines = member_lines(&state, &grouped, None, None, true, None);
         assert_eq!(headings(&lines), ["Online — 2", "Offline — 1"]);
     }
 
@@ -881,7 +908,7 @@ mod tests {
                 .iter()
                 .filter_map(|line| match line {
                     MemberLine::Member(look) => Some((look.id.as_str(), look.status.icon)),
-                    MemberLine::Heading { .. } => None,
+                    MemberLine::Heading { .. } | MemberLine::Placeholder => None,
                 })
                 .collect()
         }
@@ -895,7 +922,7 @@ mod tests {
             member("me", Role::Member, None),
             member("bob", Role::Member, None),
         ];
-        let lines = member_lines(&state, &members, None, true, None);
+        let lines = member_lines(&state, &members, None, None, true, None);
         // Listening's icon on one's own row, nothing on another's.
         assert_eq!(icons(&lines), [("me", 2), ("bob", 0)]);
         // The song stopped: the row made with it isn't kept.
@@ -903,6 +930,7 @@ mod tests {
         let lines = member_lines(
             &state,
             &members,
+            None,
             None,
             true,
             Some((&members[..], &lines[..])),
@@ -919,12 +947,12 @@ mod tests {
         let mut over = member("bob", Role::Member, None);
         over.timed_out_until = Some(now - 60_000);
         over.boosting_since = Some(1_700_000_000_000);
-        let lines = member_lines(&state, &[timed, over], None, true, None);
+        let lines = member_lines(&state, &[timed, over], None, None, true, None);
         let looks: Vec<_> = lines
             .iter()
             .filter_map(|line| match line {
                 MemberLine::Member(look) => Some(look),
-                MemberLine::Heading { .. } => None,
+                MemberLine::Heading { .. } | MemberLine::Placeholder => None,
             })
             .collect();
         assert!(
@@ -949,7 +977,7 @@ mod tests {
             member("bob", Role::Member, None),
             member("cat", Role::Member, None),
         ];
-        let lines = member_lines(&state, &before, None, true, None);
+        let lines = member_lines(&state, &before, None, None, true, None);
         // Bob went idle, Dan came before Cat.
         let mut idle = member("bob", Role::Member, None);
         idle.presence = Some(Presence::Idle);
@@ -959,7 +987,7 @@ mod tests {
             member("dan", Role::Member, None),
             member("cat", Role::Member, None),
         ];
-        let new = member_lines(&state, &after, None, true, Some((&before, &lines)));
+        let new = member_lines(&state, &after, None, None, true, Some((&before, &lines)));
         let look = |lines: &[MemberLine], id: &str| match lines
             .iter()
             .find(|line| matches!(line, MemberLine::Member(look) if look.id == id))
@@ -983,7 +1011,7 @@ mod tests {
         assert_eq!(headings(&new), ["MEMBERS — 4"]);
         assert_eq!(
             new,
-            member_lines(&state, &after, None, true, None),
+            member_lines(&state, &after, None, None, true, None),
             "as made anew"
         );
     }

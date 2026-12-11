@@ -142,8 +142,114 @@ fn the_friends_list_shows_those_around_or_all_and_its_search_narrows_it() {
     assert!(shows(&app, "No friend's name matches that."));
     // Back to those around, the search cleared.
     let _ = app.update(Message::Friends(friends::Event::Filter(String::new())));
-    let _ = app.update(Message::Friends(friends::Event::All(false)));
+    let _ = app.update(Message::Friends(friends::Event::Tab(friends::Tab::Online)));
     assert!(shows(&app, "Online \u{2014} 2"));
+}
+
+#[test]
+fn friends_blocked_tab_lists_filters_and_unblocks_accounts() {
+    use yapfast_core::chat::{Blocked, Command, DiscordCommand, RelationshipChange};
+
+    let (mut app, _folder) = preview();
+    change(&mut app, |state| {
+        state.preview = false;
+        state.account = Some("1".into());
+        state.discord_user = Some("1".into());
+        state.friends.clear();
+        state.discord_blocked = vec![
+            Blocked {
+                id: "20".into(),
+                name: "Mallory".into(),
+                username: Some("mallory_m".into()),
+                avatar: None,
+            },
+            Blocked {
+                id: "21".into(),
+                name: "Trent".into(),
+                username: None,
+                avatar: None,
+            },
+        ];
+    });
+    dm_screen(&mut app, DmScreen::Friends);
+    interact(&mut app, |ui| {
+        ui.click("Blocked").expect("the Blocked tab");
+    });
+    assert!(shows(&app, "Blocked \u{2014} 2"));
+    assert!(shows(&app, "Mallory") && shows(&app, "mallory_m"));
+    assert!(shows(&app, "Trent"));
+
+    let _ = app.update(Message::Friends(friends::Event::Filter("mallory_m".into())));
+    assert!(shows(&app, "Blocked \u{2014} 1"));
+    assert!(shows(&app, "Mallory") && !shows(&app, "Trent"));
+
+    app.client.sent.clear();
+    interact(&mut app, |ui| {
+        ui.click("Unblock").expect("Unblock button");
+    });
+    assert!(app.client.sent.iter().any(|command| matches!(
+        command,
+        Command::Discord(DiscordCommand::Relationship {
+            user,
+            change: RelationshipChange::Unblock,
+            ..
+        }) if user == "20"
+    )));
+
+    let _ = app.update(Message::Friends(friends::Event::Filter("nobody".into())));
+    assert!(shows(&app, "No blocked account matches that."));
+}
+
+#[test]
+fn settings_discord_lists_ignored_accounts_and_stops_ignoring() {
+    use yapfast_core::chat::{Blocked, Command, DiscordCommand, RelationshipChange};
+
+    let (mut app, _folder) = preview();
+    change(&mut app, |state| {
+        state.preview = false;
+        state.account = Some("1".into());
+        state.discord_linked = true;
+        state.discord_user = Some("1".into());
+        state.discord_ignored_list = (1..=12)
+            .map(|i| Blocked {
+                id: i.to_string(),
+                name: format!("Ignored {i:02}"),
+                username: Some(format!("ign_{i}")),
+                avatar: None,
+            })
+            .collect();
+    });
+    app.shell.frame.height = 2400.0;
+    crate::window_bar::fit_window(&mut app);
+    let _ = app.update(crate::app::settings(crate::settings::Event::Open(
+        crate::settings::Section::Discord,
+    )));
+    assert!(shows(&app, "Ignored accounts"));
+    assert!(shows(&app, "12 accounts"));
+    assert!(shows(&app, "Ignored 05"));
+    assert!(!shows(&app, "Ignored 06"));
+    // As Discord's client counts it: the next five, then the two left.
+    assert!(shows(&app, "See 5 more"));
+
+    interact(&mut app, |ui| {
+        ui.click("See 5 more").expect("See 5 more");
+    });
+    assert!(shows(&app, "Ignored 10"));
+    assert!(!shows(&app, "Ignored 11"));
+    assert!(shows(&app, "See 2 more"));
+
+    app.client.sent.clear();
+    interact(&mut app, |ui| {
+        ui.click("Unignore").expect("Unignore");
+    });
+    assert!(app.client.sent.iter().any(|command| matches!(
+        command,
+        Command::Discord(DiscordCommand::Relationship {
+            user,
+            change: RelationshipChange::Unignore,
+            ..
+        }) if user == "1"
+    )));
 }
 
 #[test]
@@ -851,6 +957,7 @@ fn roster_motion_keeps_visible_departures_until_the_fade_finishes() {
     let name = |line: &MemberLine| match line {
         MemberLine::Member(look) => look.name.clone(),
         MemberLine::Heading { text, .. } => text.clone(),
+        MemberLine::Placeholder => String::new(),
     };
     let riley = app
         .roster
@@ -1136,6 +1243,64 @@ fn riley_in_party(app: &mut App) {
     dm_screen(app, DmScreen::Friends);
 }
 
+/// The colour Active Now draws low in its empty column, under its one card.
+fn active_now_ground(app: &App) -> [u8; 3] {
+    let size = iced::Size::new(420.0, 600.0);
+    let mut ui = Simulator::with_size(
+        iced::Settings::default(),
+        size,
+        crate::active_now::view(app.ctx()),
+    );
+    let (width, _, pixels) = super::drawn(&mut ui);
+    // Drawn at twice the size: well clear of the card and the edge line.
+    let at = ((1000 * width + 400) * 4) as usize;
+    [pixels[at], pixels[at + 1], pixels[at + 2]]
+}
+
+fn rgb_bytes(colour: iced::Color) -> [u8; 3] {
+    let byte = |part: f32| (part * 255.0).round() as u8;
+    [byte(colour.r), byte(colour.g), byte(colour.b)]
+}
+
+/// Active Now lies on the chat's ground, as the member list does, not on
+/// the account panel's darker one.
+#[test]
+fn active_now_lies_on_the_chat_ground_like_the_member_list() {
+    let (mut app, _folder) = preview();
+    assert!(app.choose_theme("yap"));
+    riley_in_party(&mut app);
+    assert_ne!(app.theme.chat, app.theme.panel);
+    assert_eq!(active_now_ground(&app), rgb_bytes(app.theme.chat));
+    // Bonfire keeps Discord's measured shade.
+    assert!(app.choose_theme("bonfire"));
+    assert_eq!(
+        active_now_ground(&app),
+        rgb_bytes(crate::style::hex(0x1a1a1e))
+    );
+}
+
+/// A theme's art for the members surface shows in Active Now, as it does
+/// in the member list, rather than a solid ground hiding it.
+#[test]
+fn a_themes_members_art_shows_in_active_now() {
+    let mut png = Vec::new();
+    image::RgbaImage::from_pixel(8, 8, image::Rgba([16, 56, 24, 255]))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .expect("a picture");
+    let (mut app, _folder) = super::themed(
+        serde_json::json!({
+            "art": { "surfaces": { "members": { "image": "moss.png", "fit": "cover" } } }
+        }),
+        &[("moss.png", &png)],
+    );
+    riley_in_party(&mut app);
+    assert!(app.themes.decorates(
+        &app.theme.id,
+        yapfast_core::themes::package::art::ArtSurface::Members
+    ));
+    assert_eq!(active_now_ground(&app), [16, 56, 24]);
+}
+
 #[test]
 fn a_friends_voice_channel_clicked_on_the_friends_screen_goes_to_it() {
     let (mut app, _folder) = preview();
@@ -1165,7 +1330,7 @@ fn a_voice_row_of_an_active_now_card_goes_to_its_channel() {
 #[test]
 fn a_message_requests_time_today_follows_the_12_hour_clock() {
     let (mut app, _folder) = preview();
-    app.layout.prefs.twelve_hour_clock = true;
+    app.layout.prefs.twelve_hour_clock = Some(true);
     let now = yapfast_core::clock::now_ms();
     change(&mut app, |state| {
         state.friend_requests = vec![FriendRequest {
@@ -1370,6 +1535,85 @@ fn select_and_copy(app: &mut App, line: iced::Rectangle) -> (Vec<String>, iced::
 }
 
 #[test]
+fn repeated_left_clicks_select_a_word_or_line_in_the_timeline() {
+    use iced::mouse::{Button, Event as Mouse};
+
+    for (clicks, expected) in [(2, "Yep"), (3, RILEYS)] {
+        let (mut app, _folder) = preview();
+        let body = text_bounds(&app, RILEYS);
+        interact(&mut app, |ui| {
+            ui.point_at(Point::new(body.x + 6.0, body.center_y()));
+            ui.simulate((0..clicks).flat_map(|_| {
+                [
+                    iced::Event::Mouse(Mouse::ButtonPressed(Button::Left)),
+                    iced::Event::Mouse(Mouse::ButtonReleased(Button::Left)),
+                ]
+            }));
+        });
+        interact(&mut app, |ui| {
+            ui.simulate([iced::Event::Mouse(Mouse::ButtonReleased(Button::Left))]);
+        });
+        assert_eq!(
+            crate::timeline::selection::copied_selection(&app).as_deref(),
+            Some(expected)
+        );
+    }
+}
+
+/// In the Compact display a message's first line runs on after the name:
+/// a double click on its first word, just past the name, selects that
+/// word, the blanks before it being no part of the text.
+#[test]
+fn a_double_click_in_a_compact_line_selects_the_word_under_it() {
+    use iced::mouse::{Button, Event as Mouse};
+
+    let (mut app, _folder) = preview();
+    let _ = app.update(crate::app::settings(crate::settings::Event::Open(
+        crate::settings::Section::Accessibility,
+    )));
+    let _ = app.update(crate::settings::pref_message(
+        crate::settings::Pref::CompactDisplay(true),
+    ));
+    let _ = app.update(crate::app::settings(crate::settings::Event::Close));
+    let body = text_bounds(&app, RILEYS);
+    // The name on the text's line, which the text starts after.
+    let mut name = None;
+    {
+        let mut ui = Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+        let _ = ui.find(|candidate: iced_test::selector::Candidate<'_>| {
+            if let iced_test::selector::Candidate::Text {
+                content,
+                visible_bounds: Some(bounds),
+                ..
+            } = candidate
+                && content == "Riley"
+                && (bounds.center_y() - body.y - 11.0).abs() < 8.0
+            {
+                name = Some(bounds);
+            }
+            None::<()>
+        });
+    }
+    let name = name.expect("Riley's name on the line");
+    interact(&mut app, |ui| {
+        ui.point_at(Point::new(name.x + name.width + 4.0 + 8.0, body.y + 11.0));
+        ui.simulate((0..2).flat_map(|_| {
+            [
+                iced::Event::Mouse(Mouse::ButtonPressed(Button::Left)),
+                iced::Event::Mouse(Mouse::ButtonReleased(Button::Left)),
+            ]
+        }));
+    });
+    interact(&mut app, |ui| {
+        ui.simulate([iced::Event::Mouse(Mouse::ButtonReleased(Button::Left))]);
+    });
+    assert_eq!(
+        crate::timeline::selection::copied_selection(&app).as_deref(),
+        Some("Yep")
+    );
+}
+
+#[test]
 fn a_cards_username_selects_and_ctrl_c_copies_it_not_the_timelines_selection() {
     let (mut app, _folder) = preview();
     // Riley's message selected in the timeline first: a press on it, then
@@ -1472,6 +1716,87 @@ fn crowd(app: &mut App, count: usize) {
     app.show_roster(false);
 }
 
+#[test]
+fn a_discord_list_is_sized_to_its_full_count_and_tells_its_rows_in_view() {
+    use crate::looks::MemberLine;
+    use yapfast_core::chat::{Command, DiscordCommand, MemberRows};
+
+    let (mut app, _folder) = preview();
+    let room = discord::room_id("10", "20");
+    // A server of 1,000 online, Discord's first range of them sent.
+    change(&mut app, |state| {
+        let mut channel = (*state.rooms[0]).clone();
+        channel.id.clone_from(&room);
+        state.rooms.push(Arc::new(channel));
+        state.selected = Some(room.clone());
+        let Some(Ok(members)) = &state.members else {
+            panic!("the preview lists members");
+        };
+        let first = members[0].clone();
+        let members: Vec<_> = (0..99)
+            .map(|at| {
+                let mut member = first.clone();
+                member.id = format!("crowd-{at}");
+                member.name = format!("Member {at}");
+                member.group = Some("Online — 1000".into());
+                member
+            })
+            .collect();
+        state.members = Some(Ok(Arc::new(members)));
+        state.member_rows = Some(Arc::new(MemberRows {
+            total: 1001,
+            headings: vec![(0, "Online — 1000".into(), None)],
+            members: (1..100).collect(),
+        }));
+    });
+    app.show_roster(false);
+    assert_eq!(app.roster.lines.len(), 1001, "a line for every row");
+    assert!(matches!(app.roster.lines[99], MemberLine::Member(_)));
+    assert!(matches!(app.roster.lines[100], MemberLine::Placeholder));
+    let told = |app: &App| {
+        app.client
+            .sent
+            .iter()
+            .rev()
+            .find_map(|command| match command {
+                Command::Discord(DiscordCommand::MemberRows {
+                    room: on,
+                    first,
+                    last,
+                }) if *on == room => Some((*first, *last)),
+                _ => None,
+            })
+    };
+    assert_eq!(
+        told(&app).map(|(first, _)| first),
+        Some(0),
+        "shown, its top is told"
+    );
+
+    // Scrolled to the end, the rows there are told once scrolling stops,
+    // as Discord's client tells them.
+    app.client.sent.clear();
+    let (width, height) = (app.shell.frame.width, app.shell.frame.height);
+    interact(&mut app, |ui| {
+        ui.point_at(Point::new(width - 100.0, height / 2.0));
+        ui.simulate(crate::widgets::swipe(-100_000.0));
+    });
+    assert!(
+        app.roster.scroll.offset > 40_000.0,
+        "the list scrolls past what came"
+    );
+    assert_eq!(told(&app), None, "not while it scrolls");
+    let due = app.roster.rows_due;
+    let _ = app.update(Message::Members(crate::members::Event::RowsDue(due)));
+    let (first, last) = told(&app).expect("the rows in view");
+    assert_eq!(last, 1000);
+    assert!(first > 900 && first < last);
+    // A report that came before another tells nothing.
+    app.client.sent.clear();
+    let _ = app.update(Message::Members(crate::members::Event::RowsDue(due - 1)));
+    assert_eq!(told(&app), None);
+}
+
 /// The names of the member lines whose pictures are asked for.
 fn names_shown(app: &App) -> Vec<String> {
     crate::members::lines_shown(app)
@@ -1543,6 +1868,103 @@ fn keep_members(app: &mut App, count: usize) {
         }
     });
     app.show_roster(false);
+}
+
+/// The member texts the window builds.
+fn members_built(app: &App) -> Vec<String> {
+    let mut ui = Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+    let mut built = Vec::new();
+    let _ = ui.find(|candidate: iced_test::selector::Candidate<'_>| {
+        if let iced_test::selector::Candidate::Text { content, .. } = candidate
+            && content.starts_with("Member ")
+        {
+            built.push(content.to_owned());
+        }
+        None::<()>
+    });
+    built
+}
+
+#[test]
+fn a_member_list_left_far_down_shows_a_shorter_one_whole() {
+    let (mut app, _folder) = super::preview();
+    // Far down a big server's list, then a conversation with few members
+    // (a group DM): the list that fits never reports where it is.
+    crowd(&mut app, 150);
+    app.roster.scroll = crate::sync::Scroll {
+        offset: 4000.0,
+        height: 600.0,
+    };
+    assert!(!members_built(&app).iter().any(|name| name == "Member 0"));
+    keep_members(&mut app, 4);
+    let kept: Vec<String> = app
+        .roster
+        .lines
+        .iter()
+        .filter_map(|line| match line {
+            crate::looks::MemberLine::Member(look) => Some(look.name.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(!kept.is_empty());
+    let shown = names_shown(&app);
+    for name in &kept {
+        assert!(shown.contains(name), "{name} shows ({shown:?})");
+    }
+    crowd(&mut app, 1);
+    app.roster.scroll = crate::sync::Scroll {
+        offset: 4000.0,
+        height: 600.0,
+    };
+    assert!(
+        members_built(&app).iter().any(|name| name == "Member 0"),
+        "the short list's rows are built"
+    );
+}
+
+#[test]
+fn a_member_grid_left_far_down_shows_a_shorter_one_whole() {
+    let (mut app, _folder) = super::themed(
+        serde_json::json!({
+            "layout": { "members_style": "grid", "grid": { "columns": 3, "size": 50 } }
+        }),
+        &[],
+    );
+    crowd(&mut app, 150);
+    app.roster.scroll = crate::sync::Scroll {
+        offset: 4000.0,
+        height: 600.0,
+    };
+    keep_members(&mut app, 3);
+    crowd(&mut app, 1);
+    assert!(names_shown(&app).iter().any(|name| name == "Member 0"));
+    assert!(members_built(&app).iter().any(|name| name == "Member 0"));
+}
+
+#[test]
+fn a_member_card_opens_beside_their_row_in_a_shorter_list_left_far_down() {
+    let (mut app, _folder) = super::preview();
+    crowd(&mut app, 150);
+    app.roster.scroll = crate::sync::Scroll {
+        offset: 4000.0,
+        height: 600.0,
+    };
+    keep_members(&mut app, 4);
+    let id = app
+        .roster
+        .lines
+        .iter()
+        .find_map(|line| match line {
+            crate::looks::MemberLine::Member(look) => Some(look.id.clone()),
+            _ => None,
+        })
+        .expect("a member");
+    let _ = crate::members::open_member(&mut app, &id);
+    let left_down = app.profiles.card.as_ref().expect("the card").at;
+    // The list that fits sits at its top, whatever offset it last reported.
+    app.roster.scroll.offset = 0.0;
+    let _ = crate::members::open_member(&mut app, &id);
+    assert_eq!(app.profiles.card.as_ref().expect("the card").at, left_down);
 }
 
 #[test]

@@ -81,6 +81,27 @@ fn coloured_pixels(pixels: &[u8], width: u32, area: iced::Rectangle, colour: ice
 }
 
 #[test]
+fn selection_is_visible_over_an_inline_code_background() {
+    use crate::piece::{Part, Piece};
+    use iced::{Color, Font, widget::span};
+
+    let highlight = Color::from_rgb8(176, 0, 0);
+    let code = span("inline code")
+        .font(Font::MONOSPACE)
+        .background(Color::BLACK);
+    let piece = Piece::new(vec![code], 0, 0, Message::Link, Message::Select).selection(
+        Part::Range((0, 2), (0, 8)),
+        false,
+        highlight,
+    );
+    let frame = iced::Size::new(200.0, 40.0);
+    let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), frame, piece);
+    let (width, _, pixels) = drawn(&mut ui);
+    let area = iced::Rectangle::new(iced::Point::ORIGIN, frame);
+    assert!(coloured_pixels(&pixels, width, area, highlight) > 80);
+}
+
+#[test]
 fn a_resolved_bubble_gel_is_drawn_around_virtual_timeline_content() {
     let (app, _folder) = themed_messages(serde_json::json!({
         "messages": "bubbles",
@@ -335,18 +356,93 @@ fn a_messages_menu_replies_to_it() {
 #[test]
 fn deleting_ones_own_message_asks_first() {
     let (mut app, _folder) = preview();
-    let text = "Nice, let's get a game going.";
+    let text = "npm install";
+    change(&mut app, |state| {
+        let message = Arc::make_mut(&mut state.messages)
+            .iter_mut()
+            .find(|message| message.body == "Nice, let's get a game going.")
+            .expect("the preview message");
+        let message = Arc::make_mut(message);
+        message.body = format!("`{text}`");
+        message.formatted = true;
+    });
     interact(&mut app, |ui| right_click(ui, text));
     interact(&mut app, |ui| {
         ui.click("Delete message").expect("Delete message");
     });
     assert!(app.client.state().confirm_delete.is_some());
     assert!(shows(&app, "Are you sure you want to delete this message?"));
+    assert!(shows(&app, text), "the dialog renders the Markdown preview");
     interact(&mut app, |ui| {
         ui.click("Delete").expect("the dialog's Delete");
     });
     assert!(app.client.state().confirm_delete.is_none());
     assert!(!shows(&app, text), "the message went");
+}
+
+#[test]
+fn a_long_delete_preview_keeps_its_buttons_in_view() {
+    let (mut app, _folder) = preview();
+    let url = "https://github.com/yapfast/yapfast/pull/3";
+    let item = app
+        .client
+        .state()
+        .messages
+        .iter()
+        .find(|message| message.body == "Nice, let's get a game going.")
+        .expect("the preview message")
+        .item
+        .clone();
+    change(&mut app, |state| {
+        let message = Arc::make_mut(&mut state.messages)
+            .iter_mut()
+            .find(|message| message.item == item)
+            .expect("the preview message");
+        let message = Arc::make_mut(message);
+        message.body = format!(
+            "builds:\n<{url}>\n--------\n{}# end of preview",
+            "line\n".repeat(80)
+        );
+        message.formatted = true;
+    });
+    app.client
+        .dispatch(yapfast_core::application::Action::RequestDelete(item));
+    let _ = app.sync();
+
+    assert!(shows(&app, "Are you sure you want to delete this message?"));
+    assert!(!shows(&app, "end of preview"));
+    interact(&mut app, |ui| {
+        ui.click("Cancel").expect("Cancel stays in view");
+    });
+    assert!(app.client.state().confirm_delete.is_none());
+}
+
+#[test]
+fn holding_delete_and_clicking_a_message_skips_confirmation() {
+    let (mut app, _folder) = preview();
+    let own = "Nice, let's get a game going.";
+    let other = "Yep. I should be free after dinner.";
+
+    let _ = app.update(Message::DeleteKey(true));
+    interact(&mut app, |ui| {
+        ui.click(other).expect("someone else's message");
+    });
+    assert!(shows(&app, other));
+
+    let _ = app.update(Message::DeleteKey(false));
+    interact(&mut app, |ui| {
+        ui.click(own)
+            .expect("a message clicked after releasing Delete");
+    });
+    assert!(shows(&app, own));
+
+    let _ = app.update(Message::DeleteKey(true));
+    interact(&mut app, |ui| {
+        ui.click(own)
+            .expect("a message clicked while holding Delete");
+    });
+    assert!(app.client.state().confirm_delete.is_none());
+    assert!(!shows(&app, own));
 }
 
 #[test]
@@ -651,6 +747,7 @@ fn a_link_preview_and_a_file_show_in_their_cards() {
             preview: None,
             preview_failed: false,
             placement: yapfast_core::chat::Placement::Message,
+            from_embed: false,
             spoiler: false,
             video: false,
             audio: false,
@@ -672,6 +769,100 @@ fn a_link_preview_and_a_file_show_in_their_cards() {
     ] {
         assert!(shows(&app, text), "{text:?} shows");
     }
+}
+
+/// A message of one's own with a link and its card, whose embeds may be
+/// removed: its item.
+fn a_suppressible_card(app: &mut crate::app::App) -> String {
+    app.client
+        .dispatch(yapfast_core::application::Action::SetDraft(
+            "https://youtu.be/PasFAWtRWCs?t=720".into(),
+        ));
+    app.client.dispatch(yapfast_core::application::Action::Send);
+    let _ = app.sync();
+    let item = app
+        .client
+        .state()
+        .messages
+        .last()
+        .expect("sent message")
+        .item
+        .clone();
+    change(app, |state| {
+        let mut messages = (*state.messages).clone();
+        let message = Arc::make_mut(messages.last_mut().expect("sent message"));
+        message.can_suppress_embeds = true;
+        message.embeds = vec![yapfast_core::chat::Embed {
+            provider: "YouTube".into(),
+            title: "Deadpool & Wolverine".into(),
+            url: "https://youtu.be/PasFAWtRWCs?t=720".into(),
+            ..Default::default()
+        }];
+        state.messages = Arc::new(messages);
+    });
+    item
+}
+
+fn embeds_removed(app: &crate::app::App, item: &str) -> bool {
+    app.client
+        .state()
+        .messages
+        .iter()
+        .find(|message| message.item == item)
+        .is_some_and(|message| message.embeds.is_empty() && message.flags & (1 << 2) != 0)
+}
+
+#[test]
+fn suppressing_embeds_removes_the_card_and_leaves_the_raw_link() {
+    let (mut app, _folder) = preview();
+    let item = a_suppressible_card(&mut app);
+    assert!(shows(&app, "Deadpool & Wolverine"));
+    assert!(shows(&app, "https://youtu.be/PasFAWtRWCs?t=720"));
+    // The `×` asks first, as Discord's client does; Cancel keeps the card.
+    let ask = || {
+        crate::app::Message::Timeline(crate::timeline::Event::SuppressEmbeds(Arc::from(
+            item.as_str(),
+        )))
+    };
+    let _ = app.update(ask());
+    assert!(shows(
+        &app,
+        "This will remove all embeds on this message for everyone."
+    ));
+    let _ = app.update(crate::app::Message::Dialog(
+        crate::dialogs::Event::Suppress(false),
+    ));
+    assert!(app.suppressing.is_none() && !embeds_removed(&app, &item));
+    assert!(shows(&app, "Deadpool & Wolverine"));
+    let _ = app.update(ask());
+    let _ = app.update(crate::app::Message::Dialog(
+        crate::dialogs::Event::Suppress(true),
+    ));
+    assert!(app.suppressing.is_none() && embeds_removed(&app, &item));
+    let updated = app
+        .client
+        .state()
+        .messages
+        .iter()
+        .find(|message| message.item == item)
+        .expect("message remains");
+    assert!(updated.embeds.is_empty());
+    assert!(!updated.can_suppress_embeds);
+    assert_eq!(updated.flags & (1 << 2), 1 << 2);
+    assert!(!shows(&app, "Deadpool & Wolverine"));
+    assert!(shows(&app, "https://youtu.be/PasFAWtRWCs?t=720"));
+}
+
+#[test]
+fn holding_shift_removes_embeds_without_asking() {
+    let (mut app, _folder) = preview();
+    let item = a_suppressible_card(&mut app);
+    app.modifiers = iced::keyboard::Modifiers::SHIFT;
+    let _ = app.update(crate::app::Message::Timeline(
+        crate::timeline::Event::SuppressEmbeds(Arc::from(item.as_str())),
+    ));
+    assert!(app.suppressing.is_none());
+    assert!(embeds_removed(&app, &item));
 }
 
 #[test]
@@ -703,6 +894,142 @@ fn new_messages_leave_the_earlier_ones_being_read_where_they_are() {
     assert!(
         !shows(&app, "Message number 85"),
         "the newest is out of view"
+    );
+}
+
+#[test]
+fn a_report_made_before_a_move_ran_does_not_take_the_view_back() {
+    let (mut app, _folder) = preview();
+    long_history(&mut app, 80);
+    scroll_up(&mut app, 900.0);
+    let read = at_top(&app);
+    let (bounds, was) = (app.timeline.place.get(), app.timeline.from_end);
+    // Three messages come: the view is asked to move up from the end by
+    // their height, and the list hasn't run that move yet.
+    let new = numbered(&app, 80, 83);
+    change(&mut app, |state| {
+        let mut messages = (*state.messages).clone();
+        messages.extend(new);
+        state.messages = Arc::new(messages);
+    });
+    let asked = app.timeline.from_end;
+    assert!(asked > was, "the view is to move up by the new rows");
+    // The list's report from before it ran the move says where it was.
+    let _ = app.timeline_reported(was, bounds);
+    assert_eq!(
+        app.timeline.from_end, asked,
+        "it is not where the view goes"
+    );
+    assert_eq!(at_top(&app), read, "the view is still on what is read");
+    // Three more come: the move asked is the new rows' height, not that
+    // and the distance the stale report had taken the view back by.
+    let new = numbered(&app, 83, 86);
+    change(&mut app, |state| {
+        let mut messages = (*state.messages).clone();
+        messages.extend(new);
+        state.messages = Arc::new(messages);
+    });
+    assert!(
+        (app.timeline.from_end - (asked + (asked - was))).abs() < 1.0,
+        "three rows more are three rows' height more: {} from {asked} and {was}",
+        app.timeline.from_end
+    );
+    assert_eq!(at_top(&app), read, "and the view stays on it");
+    // The list ran both moves: its answers say where it is, and with no
+    // move left its own reports are the truth again.
+    let end = app.timeline.from_end;
+    crate::timeline::scroll::moved(&mut app, asked);
+    assert_eq!(app.timeline.from_end, end, "one move is still to come");
+    crate::timeline::scroll::moved(&mut app, end);
+    assert_eq!(app.timeline.from_end, end);
+    let _ = app.timeline_reported(end + 200.0, bounds);
+    assert_eq!(app.timeline.from_end, end + 200.0, "a wheel's move counts");
+    assert!(!app.timeline.at_end);
+}
+
+/// The newest message gets an animated attachment; returns its picture.
+fn animate_the_newest(app: &mut crate::app::App) -> Arc<yapfast_core::chat::Picture> {
+    use yapfast_core::chat::{Attachment, Placement};
+    let party = super::animated_emoji();
+    let shown = party.clone();
+    change(app, |state| {
+        let mut messages = (*state.messages).clone();
+        let newest = messages.len() - 1;
+        Arc::make_mut(&mut messages[newest]).attachments = vec![Attachment {
+            name: "moves.gif".into(),
+            size: None,
+            image: true,
+            dimensions: Some((64, 64)),
+            preview: Some(shown),
+            preview_failed: false,
+            placement: Placement::Message,
+            from_embed: false,
+            gif: None,
+            spoiler: false,
+            video: false,
+            audio: false,
+            url: None,
+            description: None,
+        }];
+        state.messages = Arc::new(messages);
+    });
+    app.layout.prefs.animate = crate::layout::Animate::Always;
+    party
+}
+
+/// The frame `picture`'s player is at after the window is drawn, if it has one.
+fn frame_of(app: &crate::app::App, picture: &Arc<yapfast_core::chat::Picture>) -> Option<usize> {
+    super::redraw(app);
+    let at = Arc::as_ptr(picture) as usize;
+    let key = app
+        .win
+        .pictures
+        .players
+        .keys()
+        .into_iter()
+        .find(|key| key.0 == at)?;
+    app.win.pictures.players.index(&key)
+}
+
+#[test]
+fn a_gif_being_read_keeps_playing_while_messages_come_and_a_stale_report_is_heard() {
+    let (mut app, _folder) = preview();
+    long_history(&mut app, 80);
+    // A little up from the end: reading, with the newest message still
+    // in the rows built.
+    scroll_up(&mut app, 60.0);
+    assert!(!app.timeline.at_end, "reading");
+    let party = animate_the_newest(&mut app);
+    let mut before = None;
+    for _ in 0..200 {
+        before = frame_of(&app, &party).filter(|&frame| frame >= 2);
+        if before.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let before = before.expect("the picture plays");
+    let (bounds, was) = (app.timeline.place.get(), app.timeline.from_end);
+    // Far more messages come than a view holds, so that where the view is
+    // taken to be matters; the list's report from before the move that
+    // keeps the view on what's read ran is heard in between.
+    let new = numbered(&app, 80, 160);
+    change(&mut app, |state| {
+        let mut messages = (*state.messages).clone();
+        messages.extend(new);
+        state.messages = Arc::new(messages);
+    });
+    let _ = app.timeline_reported(was, bounds);
+    // The row it plays in is among the rows built, as it was.
+    let (first, last) = app.timeline.in_view(crate::sync::MARGIN);
+    assert!(
+        (first..last).contains(&79),
+        "the view is taken to be on rows {first} to {last}, not where it is read"
+    );
+    let after = frame_of(&app, &party).expect("its row is still built, and it plays on");
+    assert!(
+        after >= before,
+        "it went on from frame {before}, not from the start: frame {after}"
     );
 }
 
@@ -1027,6 +1354,24 @@ fn a_right_click_on_a_link_adds_its_address_to_the_messages_menu() {
     let _ = app.update(Message::Menu(crate::menus::Event::Close));
     // A link that shows other words: where it goes, not what it says.
     says(&mut app, "[example.com](https://elsewhere.example/page)");
+    {
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+        let bounds = ui
+            .find("example.com")
+            .expect("the link")
+            .visible_bounds()
+            .expect("in view");
+        let under = iced::Rectangle::new(
+            iced::Point::new(bounds.x, bounds.y + bounds.height * 0.7),
+            iced::Size::new(90.0, bounds.height * 0.3 + 2.0),
+        );
+        assert!(super::hover_draws(
+            &mut ui,
+            iced::Point::new(bounds.x + 20.0, bounds.center_y()),
+            under,
+        ));
+    }
     // The text fills the row: the link is at its start.
     interact(&mut app, |ui| {
         let piece = ui.find("example.com").expect("the message");
@@ -2255,4 +2600,92 @@ fn a_nitro_avatar_plays_while_any_message_of_its_group_is_pointed_at() {
         false,
     )));
     assert!(!wanted(&app) && !plays(&app), "still again once it's left");
+}
+
+/// A grouped message's hover bar floats over its own line: it steps aside
+/// while a drag selects, so that line can be selected and seen, and comes
+/// back when the button is let go. It stays while its menu is open.
+#[test]
+fn the_hover_bar_goes_while_a_drag_selects() {
+    let (mut app, _folder) = preview();
+    let index = app.timeline.messages.len() - 1;
+    let item: std::sync::Arc<str> = app.timeline.messages[index].item.as_str().into();
+    let aside = |app: &crate::app::App| crate::message::hover_bar::steps_aside(app.ctx(), &item);
+    assert!(!aside(&app), "the bar shows");
+    let mark = crate::piece::Mark {
+        row: index,
+        part: crate::piece::FIRST_PART,
+        line: 0,
+        index: 0,
+    };
+    let start = || Message::Select(crate::piece::Select::Start(mark, mark, item.clone()));
+    let _ = app.update(start());
+    assert!(app.timeline.selecting);
+    assert!(aside(&app), "gone while the drag selects");
+    let _ = app.update(Message::SelectEnd);
+    assert!(!aside(&app), "back once it's let go");
+    // Its menu open, the bar stays through a drag.
+    let _ = crate::menus::open_menu(&mut app, index, iced::Point::new(20.0, 60.0));
+    let _ = app.update(start());
+    assert!(app.timeline.selecting);
+    assert!(!aside(&app), "kept by its menu");
+}
+
+/// Discord's Compact display: the text column 5rem in, under no author
+/// line, so rows are shorter; Default brings the cozy rows back. A theme
+/// that lays messages out its own way keeps its layout.
+#[test]
+fn compact_display_lays_rows_out_from_its_text_column() {
+    let (mut app, _folder) = preview();
+    let lane = iced::Size::new(700.0, 600.0);
+    let _ = app.update(Message::Timeline(crate::timeline::Event::Viewport(lane)));
+    let row = (0..app.timeline.messages.len())
+        .find(|row| app.timeline.messages[*row].notice.is_none())
+        .expect("a message");
+    let cozy_room = crate::message::content_width_of(app.ctx(), row);
+    let cozy_height: f32 = app.timeline.heights.iter().sum();
+    assert!(!crate::message::compact(app.ctx()));
+    display(&mut app, true);
+    let ctx = app.ctx();
+    assert!(crate::message::compact(ctx));
+    let (place, _) = ctx.lane_place(row);
+    let left = crate::message::compact_left(ctx.look.theme, &app.timeline.messages[row])
+        .expect("a message's text column");
+    assert_eq!(
+        left,
+        16.0 + crate::message::COMPACT_INDENT,
+        "Discord's 5rem"
+    );
+    assert_eq!(
+        crate::message::content_width_of(ctx, row),
+        place.width - left - crate::timeline::END_PAD
+    );
+    assert!(crate::message::content_width_of(ctx, row) < cozy_room);
+    let compact_height: f32 = app.timeline.heights.iter().sum();
+    assert!(
+        compact_height < cozy_height,
+        "no author lines or group gaps ({compact_height} against {cozy_height})"
+    );
+    display(&mut app, false);
+    assert!(!crate::message::compact(app.ctx()));
+    assert_eq!(crate::message::content_width_of(app.ctx(), row), cozy_room);
+
+    let (mut app, _folder) = themed_messages(serde_json::json!({ "messages": "irc" }));
+    display(&mut app, true);
+    assert!(app.layout.prefs.message_display_compact);
+    assert!(
+        !crate::message::compact(app.ctx()),
+        "the log keeps its layout"
+    );
+}
+
+/// Chooses Accessibility's Chat Message Display, Compact or Default, and
+/// closes Settings.
+fn display(app: &mut crate::app::App, compact: bool) {
+    use crate::settings::{Event, Section};
+    let _ = app.update(crate::app::settings(Event::Open(Section::Accessibility)));
+    let _ = app.update(crate::settings::pref_message(
+        crate::settings::Pref::CompactDisplay(compact),
+    ));
+    let _ = app.update(crate::app::settings(Event::Close));
 }

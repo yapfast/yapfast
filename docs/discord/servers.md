@@ -202,9 +202,10 @@ client also offers a server without the permission when it has a vanity
 URL, and sends that instead; Yapfast doesn't keep servers' vanity codes, so it
 leaves those out.
 
-## Joining by invite
+## Joining by invite and creating a server
 
-The "+" at the foot of the server rail opens Join a Server, which takes an
+The "+" at the foot of the server rail opens Join a Server (with a **Create a
+Server** button to switch to server creation), which takes an
 invite link or a bare code, a server's vanity code too, as Discord's dialog
 does: `discord.gg/{code}`, or `/invite/{code}` on discord.com, discordapp.com,
 canary and ptb, with any query left off; otherwise the last part after a `/`
@@ -213,12 +214,21 @@ without the field, even when the link's text says something else, instead
 of the browser. Either looks the invite up first and shows its server,
 icon, and how many members it has and how many are online, or the channel
 when it has fewer than five members and none online, as Discord's invite
-card does; nothing joins until the Join in Browser click.
+card does; nothing joins until the Join in Browser click. Editing the
+code in the manual join form clears the preview until the new code has
+been looked up, so a response for the discarded code cannot confirm the
+new invite.
 
 - `GET /invites/{code}?with_counts=true&with_expiration=true&with_permissions=true`,
   as Discord's client resolves an invite, with `&inputValue=` and what was
   typed into the dialog when it was. An invite that isn't to a server's
   channel, such as a friend invite, is refused.
+- **Create a Server** lets the user enter a server name (2–100 characters) and
+  optionally upload an icon (cropped to a 512×512 square off the UI thread with
+  live preview), then sends `POST /guilds` with Discord's default template
+  (`2TffvPucqHkN`), as Discord's "Create My Own" does. The name starts as
+  "{name}'s server" after the Discord account's name, as Discord's client
+  suggests, and the new server opens once its `GUILD_CREATE` lists it.
 
 An invite to a server the account is in opens the server instead of
 joining, at once for a link; the dialog says so and its button opens it.
@@ -442,18 +452,25 @@ isn't a Community server (`COMMUNITY` among its `features`) has neither the
 choice nor the filter, as in Discord's client.
 
 With Show All Channels off, the server's own `flags` in the user guild
-settings hold `OPT_IN_CHANNELS_ON`, `1 << 14`, and the list shows a text
-channel only if its override, or its category's, holds `OPT_IN_ENABLED`,
-`1 << 12`; its threads go with it. One left out still shows while it, or a
-thread of it, is open or mentions the account, and a pinned channel shows
-in the pinned section all the same. A channel left out marks the server on
-the rail only with its mentions, not its unread messages. Voice channels
-all show. Discord's
-client differs in where it puts some of these: a channel left out that's
-open or mentions the account shows in a "Suggested" section at the top,
-which also suggests new channels, and the voice channels not followed show
-in a section of their own after the categories. Yapfast keeps each in its
-category.
+settings hold `OPT_IN_CHANNELS_ON`, `1 << 14`, and a text or voice channel
+shows in its category only if its override, or its category's, holds
+`OPT_IN_ENABLED`, `1 << 12`; its threads go with it. One left out still
+shows while it, or a thread of it, is open or mentions the account, and a
+pinned channel shows in the pinned section all the same. A channel left
+out marks the server on the rail only with its mentions, not its unread
+messages. A category whose channels are all left out loses its heading.
+
+The voice channels left out list after the categories instead, as in
+Discord's client (the voice section of its guild channels store, folded
+by `ChannelListVoiceCategoryStore`): every one the account may see, under
+its category's name, then a Hide Voice Channels button. The section starts
+folded, showing under "Active Now" only the channels with people in them,
+and its button says Show All. Discord's client keeps the fold per server
+on the device; Yapfast keeps it with the folded categories. Discord's
+client puts a channel left out that's open or mentions the account in a
+"Suggested" section at the top, which also suggests new channels; Yapfast
+keeps it in its category, a voice channel only while the voice section is
+folded and nobody is in it.
 
 A channel's menu then offers Remove from channel list or Add to channel
 list, after pinning, by its own flag, or Unfollow channel category when its
@@ -473,7 +490,8 @@ onboarding's default channels, which Yapfast doesn't fetch.
 `ChatRoom::unlisted` marks a channel left out, and each thread of it, worked
 out with the pinned channels when the server's snapshot changes, rather than a
 list of their ids on the server. The channel list drops them as it drops muted
-channels in a server that hides them (`AppState::scoped_rooms`).
+channels in a server that hides them (`AppState::scoped_rooms`), and lists the
+voice ones `AppState::unfollowed_voice` gives in the voice section.
 
 ### Browse Channels
 
@@ -493,7 +511,8 @@ Ticking or clearing writes what a channel's menu writes, but it also
 turns Show All Channels off, as Discord's client does, in one `PATCH
 /users/@me/guilds/{guild}/settings` with the server's `flags` and the
 channel's. With Show All Channels on and nothing followed every box shows
-ticked, and clearing one follows every other channel the account sees.
+ticked. Clearing a channel follows every other channel the account sees.
+Clearing a category follows the visible channels outside that category.
 Discord's client lets a page of changes wait and sends them when it
 closes; Yapfast sends each at once and ticks the box when Discord confirms
 it. Its "Channels & Roles" tab of onboarding questions, the Create button
@@ -557,7 +576,9 @@ and Windows, so Yapfast asks the X server, or Windows, while files hover. Its
 button shows it in place of the channel, and closing it, or opening another
 channel, brings the member list back. A thread the account isn't in is read
 with `GET /channels/{id}` and listed while it shows, so it reads and marks read
-like any other; writing in it joins it, as Discord does.
+like any other; writing in it joins it, as Discord does. The side panel
+acknowledges the thread only while its newest message shows in the focused
+window, as Discord's client acknowledges a channel only at its bottom.
 
 A thread's menu offers Join thread, or Leave thread for one the account is in,
 after Mark as read, as Discord's client does (its `thread-context` menu). So
@@ -621,8 +642,8 @@ objects the list found, from which a thread opens without another `GET
 ### Starting a thread
 
 A thread starts as in Discord's client, from three places: Create Thread in
-a message's menu, the list of threads' Create button (and its empty
-list's Create Thread), and Create Thread in the composer's + menu, which
+a message's menu, the list of threads' Create button (which uses the
+channel named by the list, and its empty list's Create Thread), and Create Thread in the composer's + menu, which
 then also holds Upload a File. Each opens Discord's "New Thread" form beside
 the channel, in place of its member list (`application/threads.rs`,
 `new_thread_view` in `crates/yapfast-iced/src/thread.rs`): Thread Name, up
@@ -776,3 +797,16 @@ updates only those lists while preserving every other field in `privacy`, and
 writes field 8 back whole with `PATCH /users/@me/settings-proto/1`, as
 Discord's client sends a settings group whole; Discord broadcasts
 `USER_SETTINGS_PROTO_UPDATE` back.
+
+## Server Discovery
+
+The Discover tile at the foot of the server rail opens Discord's public server
+directory (`DmScreen::Discover`, `application/join.rs`, `discover.rs`). It
+fetches discoverable communities from `GET /discoverable-guilds` and searches
+with `GET /discoverable-guilds/search`, paging through results with `offset`
+and `limit`. As Discord's client does, the directory takes the category as
+`categories` and answers with `total`; search takes it as `category_id` and
+answers with `total_count`. Load more and the category buttons keep to the
+query last searched, not what the field holds since. Clicking a card either opens
+the server if the account is already a member or opens its public invite/server
+page in the system browser. State is dropped on sign-out.

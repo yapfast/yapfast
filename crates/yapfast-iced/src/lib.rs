@@ -38,6 +38,8 @@ mod banners;
 mod bot_select;
 mod browse_channels;
 mod browser;
+mod crash_dialog;
+pub use crash_dialog::show_crash_dialog;
 mod call;
 use yapfast_iced_kit::canvas;
 mod channel_settings;
@@ -53,8 +55,10 @@ mod custom_sounds;
 use yapfast_iced_kit::custom_font;
 mod desktop;
 mod slot;
+mod system_clock;
 use yapfast_iced_kit::dialog;
 mod dialogs;
+mod discover;
 mod edit;
 // build.rs packs Twemoji with it; here its test runs.
 #[cfg(test)]
@@ -97,6 +101,7 @@ mod person_menu;
 mod picker;
 mod pictures;
 use yapfast_iced_kit::piece;
+mod paging;
 mod place_menus;
 mod playback;
 mod polls;

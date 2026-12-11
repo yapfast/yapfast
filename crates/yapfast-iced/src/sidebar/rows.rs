@@ -116,9 +116,31 @@ pub enum SideRow {
         collapsed: bool,
     },
     Room(Box<Room>),
+    /// The line over the voice channels a Discord server's list leaves out
+    /// with Show All Channels off, which Discord's client lists after the
+    /// categories: "ACTIVE NOW" under it while that section is folded
+    /// (`active`), or a gap when a channel comes first (`gap`).
+    VoiceStart {
+        active: bool,
+        gap: bool,
+    },
+    /// A category's name over its channels in that section, by its room id.
+    VoiceCategory {
+        name: String,
+        id: String,
+    },
+    /// The section's button: Show All while it's folded, else Hide Voice
+    /// Channels.
+    VoiceToggle {
+        open: bool,
+    },
     /// What the list says when it has no rows.
     Empty(&'static str),
 }
+
+/// What the server's set of folded categories holds while its voice
+/// section shows all its channels: Discord's client folds it by default.
+pub const VOICE_SHOWN: &str = "@voice-shown";
 
 impl SideRow {
     pub fn key(&self) -> String {
@@ -130,6 +152,9 @@ impl SideRow {
             SideRow::PinnedEnd => "pinned-end".into(),
             SideRow::Heading { fold, .. } => format!("heading:{fold}"),
             SideRow::Room(room) => room.id.clone(),
+            SideRow::VoiceStart { .. } => "voice-start".into(),
+            SideRow::VoiceCategory { id, .. } => format!("voice-category:{id}"),
+            SideRow::VoiceToggle { .. } => "voice-toggle".into(),
             SideRow::Empty(_) => "empty".into(),
         }
     }
@@ -138,7 +163,10 @@ impl SideRow {
     pub fn height(&self, theme: &crate::theme::Theme, gap: f32) -> f32 {
         // As Slint, a heading sits 2 px over its first row whatever the
         // list's gap.
-        let gap = if matches!(self, SideRow::Heading { .. }) {
+        let gap = if matches!(
+            self,
+            SideRow::Heading { .. } | SideRow::VoiceStart { .. } | SideRow::VoiceCategory { .. }
+        ) {
             GAP
         } else {
             gap
@@ -158,6 +186,16 @@ impl SideRow {
                         GAP + room.people.len() as f32 * PERSON + 4.0
                     }
             }
+            // As Discord's client: the line's 9 px, its 40 px label and
+            // 16 px gap; a category's name as tall as a heading; the
+            // button's 44 px.
+            SideRow::VoiceStart { active, gap } => {
+                9.0 + if *active { 40.0 } else { 0.0 } + if *gap { 16.0 } else { 0.0 }
+            }
+            SideRow::VoiceCategory { .. } => {
+                theme.spacing().channel_heading_height.unwrap_or(HEADING)
+            }
+            SideRow::VoiceToggle { .. } => 44.0,
             SideRow::Empty(_) => 40.0,
         }
     }
@@ -365,6 +403,30 @@ pub fn sidebar_in(
             open: state.browse.is_some(),
         });
     }
+    // A Discord server's voice channels this account doesn't follow list
+    // after the categories, as in Discord's client: all of them while that
+    // section is open, else only those with people in them. One it leaves
+    // out that's open or mentions this account stays in its category,
+    // where Discord's client suggests it at the top.
+    let voice_open = !query.is_empty()
+        || server.is_some_and(|server| {
+            collapsed
+                .get(&server.id)
+                .is_some_and(|shown| shown.contains(VOICE_SHOWN))
+        });
+    let unfollowed: Vec<&ChatRoom> = state
+        .unfollowed_voice(navigation)
+        .filter(|room| room.name.to_lowercase().contains(&query))
+        .collect();
+    let voice_section: Vec<&ChatRoom> = unfollowed
+        .iter()
+        .copied()
+        .filter(|room| voice_open || !room.people.is_empty())
+        .collect();
+    if !voice_section.is_empty() {
+        let moved: HashSet<&str> = voice_section.iter().map(|room| room.id.as_str()).collect();
+        listed.retain(|room| !moved.contains(room.id.as_str()));
+    }
     // A Discord server's pinned channels come first, each with its
     // threads, under a heading of their own, and leave their categories.
     let pinned = server.map_or(&[][..], |server| server.pinned.as_slice());
@@ -482,10 +544,47 @@ pub fn sidebar_in(
                 .map(empty_heading),
         );
     }
-    if !rows
-        .iter()
-        .any(|row| matches!(row, SideRow::Room(_) | SideRow::Heading { .. }))
-    {
+    if !unfollowed.is_empty() {
+        // Open, each channel under its category's name; folded, "ACTIVE
+        // NOW" over the busy ones alone.
+        fn heading(room: &ChatRoom, open: bool) -> Option<&str> {
+            room.category_id
+                .as_deref()
+                .filter(|_| open && !room.category.is_empty())
+        }
+        if let Some(first) = voice_section.first() {
+            rows.push(SideRow::VoiceStart {
+                active: !voice_open,
+                gap: voice_open && heading(first, voice_open).is_none(),
+            });
+        }
+        let mut under = None;
+        for room in voice_section {
+            let this = heading(room, voice_open);
+            if let Some(id) = this
+                && this != under
+            {
+                rows.push(SideRow::VoiceCategory {
+                    name: room.category.clone(),
+                    id: id.to_owned(),
+                });
+            }
+            under = this;
+            rows.push(SideRow::Room(Box::new(room_row(
+                state, room, dark, &posts, &spots,
+            ))));
+        }
+        // A search shows them all, with no button to fold them.
+        if query.is_empty() {
+            rows.push(SideRow::VoiceToggle { open: voice_open });
+        }
+    }
+    if !rows.iter().any(|row| {
+        matches!(
+            row,
+            SideRow::Room(_) | SideRow::Heading { .. } | SideRow::VoiceToggle { .. }
+        )
+    }) {
         let empty = if state.rooms_in(navigation).next().is_some() {
             "No matching conversations."
         } else if direct {

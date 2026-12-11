@@ -160,6 +160,24 @@ fn a_colon_word_suggests_emoji_and_enter_takes_the_first() {
 }
 
 #[test]
+fn standalone_regional_indicators_can_be_inserted_from_suggestions() {
+    let (mut app, _folder) = preview();
+    interact(&mut app, |ui| {
+        ui.click(Id::new(COMPOSER)).expect("the composer");
+        ui.typewrite(":regional_indicator_f");
+    });
+    let first = &app.composer.suggest.emoji[0];
+    assert_eq!(first.name, ":regional_indicator_f:");
+    assert_eq!(first.key, "🇫");
+    interact(&mut app, |ui| {
+        ui.click(Id::new(COMPOSER)).expect("the composer");
+        ui.tap_key(keyboard::Key::Named(key::Named::End));
+        ui.tap_key(keyboard::Key::Named(key::Named::Enter));
+    });
+    assert_eq!(app.composer.draft.text(), "🇫 ");
+}
+
+#[test]
 fn up_on_the_first_suggestion_goes_round_to_the_last() {
     let (mut app, _folder) = preview();
     interact(&mut app, |ui| {
@@ -191,24 +209,26 @@ fn up_on_the_first_suggestion_goes_round_to_the_last() {
 }
 
 #[test]
-fn the_emoji_pickers_search_puts_its_first_match_in_the_composer() {
-    let (mut app, _folder) = preview();
-    let _ = app.update(Message::OpenPicker(Target::Composer, Tab::Emoji));
-    assert!(app.win.picker.is_open());
-    interact(&mut app, |ui| {
-        ui.click(Id::new(FIELD)).expect("the picker's search");
-        ui.typewrite("grinning face");
-    });
-    interact(&mut app, |ui| {
-        ui.click(Id::new(FIELD)).expect("the picker's search");
-        ui.tap_key(keyboard::Key::Named(key::Named::Enter));
-    });
-    assert!(app.win.picker.get().is_none(), "picking closes the picker");
-    assert!(
-        app.composer.draft.text().contains('😀'),
-        "{:?}",
-        app.composer.draft.text()
-    );
+fn the_emoji_pickers_search_inserts_the_first_match_including_regional_indicators() {
+    for (query, glyph) in [("grinning face", '😀'), ("regional_indicator_f", '🇫')] {
+        let (mut app, _folder) = preview();
+        let _ = app.update(Message::OpenPicker(Target::Composer, Tab::Emoji));
+        assert!(app.win.picker.is_open());
+        interact(&mut app, |ui| {
+            ui.click(Id::new(FIELD)).expect("the picker's search");
+            ui.typewrite(query);
+        });
+        interact(&mut app, |ui| {
+            ui.click(Id::new(FIELD)).expect("the picker's search");
+            ui.tap_key(keyboard::Key::Named(key::Named::Enter));
+        });
+        assert!(app.win.picker.get().is_none(), "picking closes the picker");
+        assert!(
+            app.composer.draft.text().contains(glyph),
+            "{query} produced {:?}",
+            app.composer.draft.text()
+        );
+    }
 }
 
 #[test]
@@ -612,7 +632,7 @@ fn the_command_list_scrolls_past_its_eight_rows() {
 fn the_timed_out_line_follows_the_twelve_hour_clock() {
     use std::sync::Arc;
     let (mut app, _folder) = with_commands(0);
-    app.layout.prefs.twelve_hour_clock = true;
+    app.layout.prefs.twelve_hour_clock = Some(true);
     let at = chrono::Local::now()
         .date_naive()
         .and_hms_opt(14, 30, 0)
@@ -633,20 +653,68 @@ fn the_timed_out_line_follows_the_twelve_hour_clock() {
     ));
 }
 
-/// With Matrix, the line under the composer says whether the room is
-/// end-to-end encrypted, and why an unencrypted one can't be written in.
+/// Discord refused the saved login: the strip says so, not that Yapfast
+/// reconnects, and "Link again" opens Manage Accounts on Add Account. A
+/// connection stopped for another reason says why, with no button.
+#[test]
+fn a_refused_login_says_to_link_again() {
+    use yapfast_core::{application::DiscordStopped, chat::Event};
+    let (mut app, _folder) = with_commands(0);
+    let refused = "Discord refused the saved login. Link your Discord account again.";
+    super::change(&mut app, |state| {
+        state.discord_online = false;
+        state.discord_stopped = Some(DiscordStopped {
+            reason: "Restart Yapfast to try again.".into(),
+            relink: false,
+        });
+    });
+    assert!(shows(&app, "Restart Yapfast to try again."));
+    assert!(!shows(&app, "Link again"));
+    super::change(&mut app, |state| {
+        state.discord_stopped = Some(DiscordStopped {
+            reason: refused.into(),
+            relink: true,
+        });
+    });
+    assert!(shows(&app, refused));
+    assert!(!shows(
+        &app,
+        "Discord is disconnected. Yapfast is reconnecting."
+    ));
+    app.client.apply(Event::DiscordAccounts {
+        accounts: vec![yapfast_core::chat::DiscordAccount {
+            id: "1".into(),
+            username: "alex_main".into(),
+            name: "alex_main".into(),
+            avatar: None,
+        }],
+        active: "1".into(),
+    });
+    let _ = app.sync();
+    interact(&mut app, |ui| {
+        ui.click("Link again").expect("Link again");
+    });
+    assert!(app.client.state().manage_accounts.is_some());
+    assert!(shows(&app, "Add Account"), "on the linking steps");
+}
+
+/// With Matrix, the strip over the composer says nothing of encryption
+/// where this account can write, only why an unencrypted Matrix room
+/// can't be written in; and the Matrix device's verification never locks
+/// a Discord channel.
 #[cfg(feature = "matrix")]
 #[test]
-fn a_matrix_rooms_composer_says_whether_it_is_encrypted() {
+fn a_matrix_build_says_only_why_a_room_cant_be_written_in() {
     use std::sync::Arc;
     use yapfast_core::network::Network;
     let (mut app, _folder) = preview();
-    let matrix = |app: &mut crate::app::App, encrypted: bool| {
+    let open = |app: &mut crate::app::App, network: Network, encrypted: bool, trusted: bool| {
         super::change(app, |state| {
-            // Signed in, out of the preview, on a verified device.
+            // Signed in and out of the preview.
             state.preview = false;
             state.account = Some("@me:example.org".into());
-            state.trusted = true;
+            state.discord_online = true;
+            state.trusted = trusted;
             let selected = state.selected.clone();
             let room = state
                 .rooms
@@ -654,17 +722,33 @@ fn a_matrix_rooms_composer_says_whether_it_is_encrypted() {
                 .find(|room| Some(&room.id) == selected.as_ref())
                 .expect("a room open");
             let room = Arc::make_mut(room);
-            room.network = Network::Matrix;
+            room.network = network;
             room.encrypted = encrypted;
+            room.read_only = false;
+            room.locked = false;
         });
     };
-    matrix(&mut app, true);
-    assert!(shows(
+    let locked = "Sending is locked until this device is verified.";
+    let unencrypted = "Unencrypted room. Reading only in this build.";
+    open(&mut app, Network::Matrix, true, true);
+    assert!(!shows(
         &app,
         "End-to-end encrypted. Enter to send, Shift+Enter for a new line."
     ));
-    matrix(&mut app, false);
-    assert!(shows(&app, "Unencrypted room. Reading only in this build."));
+    assert!(!shows(&app, unencrypted));
+    open(&mut app, Network::Matrix, false, true);
+    assert!(shows(&app, unencrypted));
+    open(&mut app, Network::Matrix, true, false);
+    assert!(shows(&app, locked));
+    open(&mut app, Network::Discord, false, false);
+    assert!(
+        !shows(&app, locked),
+        "a Discord channel isn't Matrix's to lock"
+    );
+    assert!(!shows(
+        &app,
+        "Discord · not end-to-end encrypted. Enter to send, Shift+Enter for a new line."
+    ));
 }
 
 #[test]

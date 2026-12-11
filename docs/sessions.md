@@ -46,7 +46,7 @@ never silently create a replacement device or reset its identity.
 The OS credential store holds the access token and a randomly generated SDK
 store password. Linux uses Secret Service; Windows uses Credential Manager.
 When Secret Service is unavailable at first sign-in, Linux uses private files
-and prints that storage notice. Directory permissions are 0700 and credential
+and logs that storage notice. Directory permissions are 0700 and credential
 files are 0600. The root and newly prepared store directories reject broad
 permissions. Final-path symbolic links are rejected for the root, metadata,
 credential files and newly prepared store directories. A saved keyring session
@@ -59,8 +59,13 @@ events. This does not hide filesystem names, SQLite structure or all public
 metadata. The fallback password is protected by file permissions, so someone
 with access as the same Linux user can also read it.
 
-Discord's token lives in the same credential store, with no file fallback,
-and so does the key of what Yapfast keeps to show while it connects: the
+Discord's token lives in the same credential store, and so does the key of
+what Yapfast keeps to show while it connects. On a Linux desktop without
+Secret Service, linking says so and offers to keep both in
+`discord-logins.json` in the data folder instead, a file with mode 0600; the
+file being there is the choice, so it stays in use after a keyring is
+installed, until the file is deleted. The key then sits beside the files it
+encrypts, so they are only as private as that file. What Yapfast keeps is the
 account, recent messages, profiles, favourite GIFs and the previews of
 attachments and links, each file encrypted with XChaCha20-Poly1305
 (`crates/yapfast-discord/src/cache/sealed.rs`). The names of the messages'

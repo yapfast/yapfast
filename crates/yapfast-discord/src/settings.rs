@@ -294,19 +294,18 @@ pub(crate) fn write_server_order(folders: &[&[u64]]) -> String {
             ..Folder::default()
         })
         .collect();
-    write_server_list(&entries)
+    write_server_list(&entries).unwrap()
 }
 
 /// Base64 settings holding only a server list. An entry with an empty `id`
 /// is a server outside any folder.
-pub(crate) fn write_server_list(entries: &[Folder]) -> String {
+pub(crate) fn write_server_list(entries: &[Folder]) -> Result<String, std::num::ParseIntError> {
     let mut message = Vec::new();
     for entry in entries {
-        let packed: Vec<u8> = entry
-            .servers
-            .iter()
-            .flat_map(|id| id.parse::<u64>().unwrap().to_le_bytes())
-            .collect();
+        let mut packed = Vec::with_capacity(entry.servers.len() * size_of::<u64>());
+        for id in &entry.servers {
+            packed.extend_from_slice(&id.parse::<u64>()?.to_le_bytes());
+        }
         let mut folder = Vec::new();
         put_bytes(&mut folder, FOLDER_GUILDS, &packed);
         if let Ok(id) = entry.id.parse::<u64>() {
@@ -330,7 +329,7 @@ pub(crate) fn write_server_list(entries: &[Folder]) -> String {
     }
     let mut settings = Vec::new();
     put_bytes(&mut settings, GUILD_FOLDERS, &message);
-    base64::engine::general_purpose::STANDARD.encode(settings)
+    Ok(base64::engine::general_purpose::STANDARD.encode(settings))
 }
 
 /// Builds a patch that moves a server. With `before` set, insert beside the
@@ -344,6 +343,11 @@ pub(crate) fn file_server<'a>(
     folder: bool,
     before: Option<bool>,
 ) -> Option<String> {
+    let write = |entries: &[Folder]| {
+        write_server_list(entries)
+            .inspect_err(|error| tracing::warn!(%error, "could not encode the server list"))
+            .ok()
+    };
     if source_folder == folder && server == target {
         return None;
     }
@@ -391,7 +395,7 @@ pub(crate) fn file_server<'a>(
         }
         let entry = entries.remove(source);
         entries.insert(index, entry);
-        return Some(write_server_list(&entries));
+        return write(&entries);
     }
     let source = entries
         .iter()
@@ -413,7 +417,7 @@ pub(crate) fn file_server<'a>(
             );
         }
         entries.retain(|entry| !entry.servers.is_empty());
-        return Some(write_server_list(&entries));
+        return write(&entries);
     }
     if source == destination {
         return None;
@@ -432,7 +436,7 @@ pub(crate) fn file_server<'a>(
     if entries[source].servers.is_empty() {
         entries.remove(source);
     }
-    Some(write_server_list(&entries))
+    write(&entries)
 }
 
 /// The values of a repeated `fixed64` field: packed, or one by one.
@@ -878,6 +882,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn rejects_invalid_server_ids_when_writing_settings() {
+        let entry = Folder {
+            servers: vec!["42".into(), "not-a-server-id".into()],
+            ..Folder::default()
+        };
+        assert!(write_server_list(&[entry]).is_err());
+    }
+
+    #[test]
     fn reads_the_server_list_with_its_folders() {
         let folder = |id: &str, name: Option<&str>, color, servers: &[&str]| Folder {
             id: id.into(),
@@ -889,7 +902,8 @@ mod tests {
             folder("", None, None, &["30"]),
             folder("7", Some("Games"), Some(0x5865f2), &["10", "40"]),
             folder("8", Some(" "), None, &["20"]),
-        ]);
+        ])
+        .unwrap();
         let list = server_list(&written).unwrap();
         assert_eq!(list.order, ["30", "10", "40", "20"]);
         assert_eq!(
@@ -924,7 +938,7 @@ mod tests {
             color: Some(0x112233),
             servers: vec!["1".into()],
         };
-        let current = write_server_list(std::slice::from_ref(&named));
+        let current = write_server_list(std::slice::from_ref(&named)).unwrap();
         let joined = ["2", "3", "4", "1"];
         let created = file(&current, joined, "2", "3", false, None).unwrap();
         let list = server_list(&created).unwrap();
