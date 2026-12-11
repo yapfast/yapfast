@@ -448,6 +448,40 @@ fn a_picture_of_the_message_under_the_pointer_has_save() {
     );
 }
 
+/// A picture with see-through parts shows what is behind it, rather than a
+/// tile's ground: only one still on its way has a ground.
+#[test]
+fn a_transparent_picture_shows_what_is_behind_it() {
+    let (app, _folder) = preview();
+    let picture = Arc::new(Picture {
+        width: 40,
+        height: 30,
+        rgba: Pixels::new(40, 30, vec![0; 40 * 30 * 4]),
+        ..Default::default()
+    });
+    let behind = iced::Color::from_rgb8(1, 2, 3);
+    let element = iced::widget::container(
+        app.ctx()
+            .shot(crate::media::Shot::new(Some(&picture), iced::Size::new(40.0, 30.0))),
+    )
+    .width(40)
+    .height(30)
+    .style(move |_| crate::style::rounded(behind, 0.0));
+    let mut ui = iced_test::Simulator::with_size(
+        iced::Settings::default(),
+        iced::Size::new(40.0, 30.0),
+        element,
+    );
+    let (width, _, pixels) = super::drawn(&mut ui);
+    // The picture's middle, in the simulator's twice-the-window pixels.
+    let at = ((15 * 2 * width as usize) + 20 * 2) * 4;
+    let drawn = &pixels[at..at + 3];
+    assert!(
+        drawn.iter().zip([1, 2, 3]).all(|(actual, wanted)| *actual == wanted),
+        "expected what's behind it, got {drawn:?}"
+    );
+}
+
 #[test]
 fn a_messages_gif_has_a_star_that_makes_it_a_favourite() {
     let (mut app, _folder) = preview();
