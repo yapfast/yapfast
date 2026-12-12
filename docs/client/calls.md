@@ -120,11 +120,13 @@ The call's views and what they do are in `call/`.
   pointer and starred as a favourite.
 - Someone's voice menu (`menus.rs` with the person's choices) has their
   user and stream volumes above its rows, which keep the core's order
-  (the person menu's sorts them), and checkboxes for muting them
-  for this account, muting their soundboard, and on Discord the server's
-  mute and deafen; one's own has mute and deafen. Move to opens the voice
-  channels they may be moved to (this account moves by joining). Volumes
-  play while dragged and are kept when let go, as are those muted.
+  (the person menu's sorts them). While watching a stream, right-click
+  its tile or pop-out and check Mute Stream to silence just that stream.
+  Yapfast remembers this per person and keeps the stream volume for when
+  you unmute. Voice and soundboard have separate mute checkboxes. Discord
+  also offers server mute and deafen. One's own menu has mute and deafen.
+  Move to lists the available voice channels (this account moves by
+  joining). Volumes change as you drag and are saved when you let go.
 - The dock (`call/dock.rs`) at the sidebar's foot: the connection's state
   and the call's time, the channel line (underlined under the pointer)
   that shows the call, noise suppression's toggle, which turns back on the

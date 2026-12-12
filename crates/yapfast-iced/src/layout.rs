@@ -762,9 +762,9 @@ pub struct Voice {
     /// People's own volumes and their streams', by Discord or Matrix id.
     pub volumes: std::collections::BTreeMap<String, f32>,
     pub stream_volumes: std::collections::BTreeMap<String, f32>,
-    /// Those muted for this account alone, and those whose soundboard
-    /// sounds it doesn't hear.
+    /// Whose voice, stream audio or soundboard this account has muted.
     pub muted_people: BTreeSet<String>,
+    pub muted_streams: BTreeSet<String>,
     pub soundboard_muted_people: BTreeSet<String>,
     /// Encoding a shared screen on the GPU; on unless turned off.
     pub gpu_encoding: Option<bool>,
@@ -829,7 +829,10 @@ impl Voice {
             volume::set(volume::Kind::Stream, person, *gain);
         }
         for person in &self.muted_people {
-            volume::mute(person, true);
+            volume::mute(volume::Kind::Voice, person, true);
+        }
+        for person in &self.muted_streams {
+            volume::mute(volume::Kind::Stream, person, true);
         }
         for person in &self.soundboard_muted_people {
             volume::mute_soundboard(person, true);

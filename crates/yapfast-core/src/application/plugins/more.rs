@@ -455,12 +455,13 @@ impl Application {
             }
             MoreCall::PersonVolume { person, stream } => {
                 let person = bare(&person);
-                let gain = crate::volume::get(kind(stream), &person);
+                let kind = kind(stream);
+                let gain = crate::volume::get(kind, &person);
                 (
                     Vec::new(),
                     HostReturn::Ok(serde_json::json!({
                         "percent": crate::volume::to_slider(gain).round() as u16,
-                        "muted": !stream && crate::volume::muted(&person),
+                        "muted": crate::volume::muted(kind, &person),
                     })),
                 )
             }

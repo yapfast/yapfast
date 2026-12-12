@@ -6,7 +6,10 @@ use iced::{
     widget::{column, operation, text},
 };
 use yapfast_core::{
-    application::MenuChoice, chat::MemberChange, voice::Command, volume::MAX_PERCENT,
+    application::MenuChoice,
+    chat::MemberChange,
+    voice::Command,
+    volume::{self, Kind, MAX_PERCENT},
 };
 
 use crate::call::Event;
@@ -33,7 +36,6 @@ pub struct Volumes {
 /// the default is the default, as Discord snaps it; the drag's last is
 /// kept.
 pub(in crate::call) fn person_volume(app: &mut App, stream: bool, value: u32, done: bool) {
-    use yapfast_core::volume::{self, Kind};
     let Some(volumes) = app.win.menu.as_mut().and_then(|menu| menu.volumes.as_mut()) else {
         return;
     };
@@ -43,7 +45,7 @@ pub(in crate::call) fn person_volume(app: &mut App, stream: bool, value: u32, do
     } else {
         volumes.voice = value;
     }
-    let person = volumes.person.clone();
+    let person = &volumes.person;
     let kind = if stream { Kind::Stream } else { Kind::Voice };
     let default = kind.default_gain();
     let gain = if (value as f32 - volume::to_slider(default)).abs() < 1.0 {
@@ -51,7 +53,7 @@ pub(in crate::call) fn person_volume(app: &mut App, stream: bool, value: u32, do
     } else {
         volume::from_slider(value as f32)
     };
-    volume::set(kind, &person, gain);
+    volume::set(kind, person, gain);
     if done {
         let voice = &mut app.layout.voice;
         let (kept, key) = if stream {
@@ -60,9 +62,9 @@ pub(in crate::call) fn person_volume(app: &mut App, stream: bool, value: u32, do
             (&mut voice.volumes, "volumes")
         };
         if gain == default {
-            kept.remove(&person);
+            kept.remove(person);
         } else {
-            kept.insert(person, gain);
+            kept.insert(person.clone(), gain);
         }
         crate::layout::store(app.client.root(), key, &*kept);
     }
@@ -87,7 +89,7 @@ pub(in crate::call) fn open_voice_menu(
         .iter()
         .find(|person| person.person == user || person.id == user);
     let listed = app.client.app.voice_person(&room, &user);
-    let person = in_call.map_or(user.clone(), |person| person.person.clone());
+    let person = in_call.map_or(user, |person| person.person.clone());
     let local = in_call.is_some_and(|person| person.local);
     let name = in_call
         .map(|person| person.user.clone())
@@ -98,21 +100,26 @@ pub(in crate::call) fn open_voice_menu(
     });
     let server_muted = listed.is_some_and(|person| person.server_muted);
     let server_deafened = listed.is_some_and(|person| person.server_deafened);
-    let slider = |kind| {
-        yapfast_core::volume::to_slider(yapfast_core::volume::get(kind, &person)).round() as u32
-    };
+    let slider = |kind| volume::to_slider(volume::get(kind, &person)).round() as u32;
     let volumes = (!local).then(|| Volumes {
         person: person.clone(),
         name,
         live,
-        voice: slider(yapfast_core::volume::Kind::Voice),
-        stream: slider(yapfast_core::volume::Kind::Stream),
+        voice: slider(Kind::Voice),
+        stream: slider(Kind::Stream),
     });
     let core = &app.client.app;
     // In the core's order, unlike the person menu's.
-    let choices = core.voice_person_choices(&room, &person);
+    let mut choices = core.voice_person_choices(&room, &person);
     let developer = app.layout.developer_mode;
     let voice = &state.voice;
+    if in_call.is_some_and(|p| !p.local && voice.watching.iter().any(|w| w.user == p.id)) {
+        // Beside Mute in a server, directly below the sliders in a DM.
+        let at = choices
+            .iter()
+            .position(|&choice| choice == MenuChoice::LocalMute);
+        choices.insert(at.map_or(0, |i| i + 1), MenuChoice::StreamMute);
+    }
     let mut group = None;
     let mut rows: Vec<MenuRow> = choices
         .into_iter()
@@ -121,8 +128,9 @@ pub(in crate::call) fn open_voice_menu(
             let starts = crate::place_menus::group_of(choice);
             let separated = group.replace(starts).is_some_and(|last| last != starts);
             let ticked = match choice {
-                MenuChoice::LocalMute => Some(yapfast_core::volume::muted(&person)),
-                MenuChoice::SoundboardMute => Some(yapfast_core::volume::soundboard_muted(&person)),
+                MenuChoice::LocalMute => Some(volume::muted(Kind::Voice, &person)),
+                MenuChoice::StreamMute => Some(volume::muted(Kind::Stream, &person)),
+                MenuChoice::SoundboardMute => Some(volume::soundboard_muted(&person)),
                 MenuChoice::SelfMute => Some(voice.muted),
                 MenuChoice::SelfDeafen => Some(voice.deafened),
                 MenuChoice::ServerMute => Some(server_muted),
@@ -195,7 +203,15 @@ pub fn choose_voice(
     ticked: Option<bool>,
 ) -> Task<Message> {
     use yapfast_core::application::Action;
-    let root = app.client.root().to_owned();
+    let keep = |key: &str, people: &mut std::collections::BTreeSet<String>, user: String, muted| {
+        if muted {
+            people.insert(user);
+        } else {
+            people.remove(&user);
+        }
+        crate::layout::store(app.client.root(), key, &*people);
+    };
+    let voice = &mut app.layout.voice;
     let member = |change| Action::ChangeMember {
         place: room.clone(),
         user: user.clone(),
@@ -203,25 +219,23 @@ pub fn choose_voice(
     };
     let action = match (choice, ticked) {
         (MenuChoice::LocalMute, Some(muted)) => {
-            yapfast_core::volume::mute(&user, muted);
-            let people = &mut app.layout.voice.muted_people;
-            if muted {
-                people.insert(user.clone());
-            } else {
-                people.remove(&user);
-            }
-            crate::layout::store(&root, "muted_people", &*people);
+            volume::mute(Kind::Voice, &user, muted);
+            keep("muted_people", &mut voice.muted_people, user, muted);
+            None
+        }
+        (MenuChoice::StreamMute, Some(muted)) => {
+            volume::mute(Kind::Stream, &user, muted);
+            keep("muted_streams", &mut voice.muted_streams, user, muted);
             None
         }
         (MenuChoice::SoundboardMute, Some(muted)) => {
-            yapfast_core::volume::mute_soundboard(&user, muted);
-            let people = &mut app.layout.voice.soundboard_muted_people;
-            if muted {
-                people.insert(user.clone());
-            } else {
-                people.remove(&user);
-            }
-            crate::layout::store(&root, "soundboard_muted_people", &*people);
+            volume::mute_soundboard(&user, muted);
+            keep(
+                "soundboard_muted_people",
+                &mut voice.soundboard_muted_people,
+                user,
+                muted,
+            );
             None
         }
         (MenuChoice::SelfMute, Some(muted)) => Some(Action::Voice(Command::Mute(muted))),

@@ -882,6 +882,73 @@ fn someones_tile_right_clicked_sets_their_volume_and_keeps_it() {
 }
 
 #[test]
+fn a_watched_streams_menu_mutes_its_audio_and_remembers_it() {
+    use crate::{call::stage::Focus, controls::Check};
+    use yapfast_core::volume::{self, Kind};
+
+    let (mut app, folder, room) = in_call();
+    super::change(&mut app, |state| {
+        let mut guest = state.voice.participants[0].clone();
+        guest.id = "preview-guest".into();
+        guest.person = "stream-guest".into();
+        guest.user = "Guest".into();
+        guest.local = false;
+        guest.streaming = true;
+        state.voice.participants.push(guest);
+    });
+    let open = |app: &mut App| {
+        let _ = crate::call::update(
+            app,
+            Event::TileMenu(
+                room.clone(),
+                "preview-guest".into(),
+                Focus::Stream("preview-guest".into()),
+                Point::new(400.0, 300.0),
+            ),
+        );
+    };
+    open(&mut app);
+    assert!(shows(&app, "Stream volume"));
+    assert!(!shows(&app, "Mute Stream"), "not watching yet");
+    app.win.menu = None;
+    super::change(&mut app, |state| {
+        state.voice.watching.push(voice::Watching {
+            user: "preview-guest".into(),
+            name: "Guest".into(),
+            opening: false,
+            frames: None,
+            viewers: vec![],
+        });
+    });
+    let click = |app: &mut App| {
+        interact(app, |ui| {
+            ui.click("Mute Stream").expect("stream mute");
+        });
+    };
+    let saved = || {
+        crate::layout::Layout::read(folder.path())
+            .voice
+            .muted_streams
+    };
+    open(&mut app);
+    click(&mut app);
+    assert!(volume::muted(Kind::Stream, "stream-guest"));
+    assert!(!volume::muted(Kind::Voice, "stream-guest"));
+    assert!(saved().contains("stream-guest"));
+    open(&mut app);
+    let menu = app.win.menu.as_ref().unwrap();
+    let row = menu
+        .rows
+        .iter()
+        .find(|row| row.label == "Mute Stream")
+        .unwrap();
+    assert_eq!(row.check, Check::Box(true));
+    click(&mut app);
+    assert!(!volume::muted(Kind::Stream, "stream-guest"));
+    assert!(saved().is_empty());
+}
+
+#[test]
 fn the_signal_opens_the_connections_details_with_their_tabs() {
     use crate::call::{LinkEvent, LinkTab};
     let (mut app, _folder, _) = in_call();
