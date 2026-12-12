@@ -20,6 +20,7 @@ use yapfast_plugin_api::capability::{Capability, Permissions};
 use yapfast_plugin_api::event::{EventEnvelope, EventKind, SubscriptionFilter};
 use yapfast_plugin_api::graph::{self, GraphNode};
 use yapfast_plugin_api::hook::HookKind;
+use yapfast_plugin_api::manifest::Activation;
 use yapfast_plugin_api::message::{LogRecord, PluginStatus};
 use yapfast_plugin_api::{PluginId, PluginManifest, limits};
 
@@ -108,6 +109,38 @@ impl Entry {
     /// Whether this plugin can be woken at all.
     pub fn runs(&self) -> bool {
         self.enabled && self.module.is_some()
+    }
+
+    fn decorates(&self) -> bool {
+        self.manifest
+            .activation
+            .as_ref()
+            .is_some_and(Activation::decorates)
+    }
+
+    fn identifies(&self) -> bool {
+        self.manifest.permissions.allows(Capability::PeopleRead)
+            && self
+                .manifest
+                .activation
+                .as_ref()
+                .is_some_and(Activation::identities)
+    }
+
+    fn colours_code(&self) -> bool {
+        self.manifest.permissions.allows(Capability::MessagesRead)
+            && self
+                .manifest
+                .activation
+                .as_ref()
+                .is_some_and(Activation::colours_code)
+    }
+
+    fn decorates_members(&self) -> bool {
+        self.manifest
+            .activation
+            .as_ref()
+            .is_some_and(Activation::decorates_members)
     }
 }
 
@@ -312,16 +345,7 @@ impl Registry {
     /// it also listens to would answer itself, and a loop of those has nothing
     /// to stop it.
     pub fn subscribers_to(&self, topic: &str, from: &PluginId) -> Vec<PluginId> {
-        self.order
-            .iter()
-            .filter(|id| **id != *from)
-            .filter(|id| {
-                self.entries
-                    .get(*id)
-                    .is_some_and(|entry| entry.runs() && entry.topics.contains(topic))
-            })
-            .cloned()
-            .collect()
+        self.matching(|entry| &entry.manifest.id != from && entry.topics.contains(topic))
     }
 
     /// Whether a plugin has a module and is on, which is what a call needs of
@@ -474,6 +498,21 @@ impl Registry {
         entry.log.push_back(record);
     }
 
+    /// Enabled plugins with a verified module, in dependency order.
+    fn running(&self) -> impl Iterator<Item = &Entry> {
+        self.order
+            .iter()
+            .filter_map(|id| self.entries.get(id))
+            .filter(|entry| entry.runs())
+    }
+
+    fn matching(&self, matches: impl Fn(&Entry) -> bool) -> Vec<PluginId> {
+        self.running()
+            .filter(|entry| matches(entry))
+            .map(|entry| entry.manifest.id.clone())
+            .collect()
+    }
+
     /// The plugins an event goes to, in activation order.
     ///
     /// This is where an event is decided: the kind has to be one the plugin
@@ -483,22 +522,19 @@ impl Registry {
     /// room, or that reads no messages, costs the others nothing.
     pub fn subscribers(&self, event: &EventEnvelope) -> Vec<PluginId> {
         let needed = crate::permissions::event_capability(event.kind);
-        self.order
-            .iter()
-            .filter(|id| {
-                self.entries.get(*id).is_some_and(|entry| {
-                    entry.runs()
-                        && entry.subscriptions.wants(event.kind)
-                        && needed
-                            .is_none_or(|capability| entry.manifest.permissions.allows(capability))
-                        && entry.subscriptions.allows(event)
-                        && event.room.as_deref().is_none_or(|room| {
-                            self.scopes.allows(id, &crate::scopes::Place::of_room(room))
-                        })
-                })
-            })
-            .cloned()
-            .collect()
+        let place = event
+            .room
+            .as_deref()
+            .filter(|_| self.scopes.any())
+            .map(crate::scopes::Place::of_room);
+        self.matching(|entry| {
+            entry.subscriptions.wants(event.kind)
+                && needed.is_none_or(|capability| entry.manifest.permissions.allows(capability))
+                && entry.subscriptions.allows(event)
+                && place
+                    .as_ref()
+                    .is_none_or(|place| self.scopes.allows(&entry.manifest.id, place))
+        })
     }
 
     /// The plugins a hook runs through, in activation order.
@@ -508,15 +544,7 @@ impl Registry {
     /// and the person saw it in the review dialog.
     pub fn chain(&self, hook: HookKind) -> Vec<PluginId> {
         let capability = hook.capability();
-        self.order
-            .iter()
-            .filter(|id| {
-                self.entries.get(*id).is_some_and(|entry| {
-                    entry.runs() && entry.manifest.permissions.allows(capability)
-                })
-            })
-            .cloned()
-            .collect()
+        self.matching(|entry| entry.manifest.permissions.allows(capability))
     }
 
     /// [`Self::chain`] for something that happens in `room`: without the
@@ -544,21 +572,7 @@ impl Registry {
     /// The plugins that draw under messages, in the order the chain would run
     /// them: dependencies first, then by id.
     pub fn decorators(&self) -> Vec<PluginId> {
-        self.order
-            .iter()
-            .filter(|id| {
-                self.entries.get(*id).is_some_and(|entry| {
-                    entry.module.is_some()
-                        && entry.enabled
-                        && entry
-                            .manifest
-                            .activation
-                            .as_ref()
-                            .is_some_and(|activation| activation.decorates())
-                })
-            })
-            .cloned()
-            .collect()
+        self.matching(Entry::decorates)
     }
 
     /// The plugins that say how people look, in the order the chain would run
@@ -569,89 +583,37 @@ impl Registry {
     /// that declares the trigger without the capability is never asked, which is
     /// the same rule a hook's own capability follows.
     pub fn identities(&self) -> Vec<PluginId> {
-        self.order
-            .iter()
-            .filter(|id| {
-                self.entries.get(*id).is_some_and(|entry| {
-                    entry.module.is_some()
-                        && entry.enabled
-                        && entry.manifest.permissions.allows(Capability::PeopleRead)
-                        && entry
-                            .manifest
-                            .activation
-                            .as_ref()
-                            .is_some_and(|activation| activation.identities())
-                })
-            })
-            .cloned()
-            .collect()
+        self.matching(Entry::identifies)
     }
 
     /// The plugins that colour code blocks, in the order the chain would run
     /// them. A block's text is message content, so the trigger needs
     /// `messages.read` as well.
     pub fn code_colourers(&self) -> Vec<PluginId> {
-        self.order
-            .iter()
-            .filter(|id| {
-                self.entries.get(*id).is_some_and(|entry| {
-                    entry.module.is_some()
-                        && entry.enabled
-                        && entry.manifest.permissions.allows(Capability::MessagesRead)
-                        && entry
-                            .manifest
-                            .activation
-                            .as_ref()
-                            .is_some_and(|activation| activation.colours_code())
-                })
-            })
-            .cloned()
-            .collect()
+        self.matching(Entry::colours_code)
     }
 
     /// The plugins that badge people in the member list, in the order the chain
     /// would run them.
     pub fn member_decorators(&self) -> Vec<PluginId> {
-        self.order
-            .iter()
-            .filter(|id| self.member_decorates(id))
-            .cloned()
-            .collect()
+        self.matching(Entry::decorates_members)
     }
 
     /// How many plugins badge people in the member list, which the list compares
     /// against what it has already been told about a person.
     pub fn member_decorator_count(&self) -> usize {
-        self.order
-            .iter()
-            .filter(|id| self.member_decorates(id))
+        self.running()
+            .filter(|entry| entry.decorates_members())
             .count()
     }
 
-    /// Whether one plugin badges people in the member list.
-    fn member_decorates(&self, id: &PluginId) -> bool {
-        self.entries.get(id).is_some_and(|entry| {
-            entry.module.is_some()
-                && entry.enabled
-                && entry
-                    .manifest
-                    .activation
-                    .as_ref()
-                    .is_some_and(|activation| activation.decorates_members())
-        })
-    }
-
-    /// Every plugin's state, for the page that lists them.
     /// Every command the enabled plugins with a module declare, in the order
     /// the plugins run.
     ///
     /// A plugin without a module can't answer one, so its commands aren't
     /// offered: the composer would send a `/` into nothing.
     pub fn commands(&self) -> Vec<(PluginId, yapfast_plugin_api::manifest::CommandDecl)> {
-        self.order
-            .iter()
-            .filter_map(|plugin| self.entries.get(plugin))
-            .filter(|entry| entry.enabled && entry.module.is_some())
+        self.running()
             .flat_map(|entry| {
                 entry
                     .manifest
@@ -701,36 +663,14 @@ impl Registry {
             // parent serialize every message for nothing.
             summary.wanted |=
                 entry.subscriptions.mask() & permitted_mask(&entry.manifest.permissions);
-            summary.decorates_members |= entry.module.is_some()
-                && entry
-                    .manifest
-                    .activation
-                    .as_ref()
-                    .is_some_and(|activation| activation.decorates_members());
+            summary.decorates_members |= entry.decorates_members();
             summary.intercepts |= entry
                 .manifest
                 .permissions
                 .allows(Capability::MessagesIntercept);
-            summary.decorates |= entry.module.is_some()
-                && entry
-                    .manifest
-                    .activation
-                    .as_ref()
-                    .is_some_and(|activation| activation.decorates());
-            summary.identifies |= entry.module.is_some()
-                && entry.manifest.permissions.allows(Capability::PeopleRead)
-                && entry
-                    .manifest
-                    .activation
-                    .as_ref()
-                    .is_some_and(|activation| activation.identities());
-            summary.colours_code |= entry.module.is_some()
-                && entry.manifest.permissions.allows(Capability::MessagesRead)
-                && entry
-                    .manifest
-                    .activation
-                    .as_ref()
-                    .is_some_and(|activation| activation.colours_code());
+            summary.decorates |= entry.decorates();
+            summary.identifies |= entry.identifies();
+            summary.colours_code |= entry.colours_code();
             // `messages.retain` is the whole declaration: a plugin that asks to
             // keep deleted messages keeps them by asking.
             summary.retains |= entry
@@ -830,7 +770,6 @@ mod tests {
         assert!(one.subscriptions.wants(EventKind::MessageCreate));
         assert!(one.subscriptions.wants(EventKind::Typing));
         assert!(!one.subscriptions.wants(EventKind::Presence));
-        assert!(one.subscriptions.wants(EventKind::MessageCreate));
     }
 
     #[test]
