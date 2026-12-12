@@ -1,7 +1,7 @@
 //! What opens from the call's controls, above the control: the device menus
 //! (with the microphone's level and noise suppression), the share menu
 //! (with a setting's choices beside it), the soundboard; and someone's
-//! voice menu, their volumes over their rows.
+//! voice menu with its volume controls.
 
 use std::borrow::Cow;
 
@@ -25,7 +25,6 @@ pub mod share;
 pub mod soundboard;
 use device::DEVICE_WIDTH;
 pub use device::device_rows;
-pub use person::Volumes;
 #[cfg(test)]
 pub use share::Listing;
 use share::{SHARE_NARROW, SHARE_WIDE, list_sources};

@@ -39,7 +39,6 @@ use yapfast_core::{
 #[cfg(test)]
 pub use details::LinkEvent;
 pub use details::Tab as LinkTab;
-pub use popups::Volumes;
 pub use popups::device_rows;
 #[cfg(test)]
 pub use popups::{Listing, ShareEvent};
@@ -197,12 +196,11 @@ pub enum Event {
     Favorite(String, bool),
     /// Someone's voice or stream volume in their menu, and whether it's the
     /// drag's last.
-    Volume(bool, u32, bool),
+    Volume(yapfast_core::volume::Kind, u32, bool),
     /// Someone in a call right clicked, by the call's room and their id,
     /// where in the window.
     Person(String, String, Point),
-    /// A stage tile right clicked: its person's voice menu, with the
-    /// tile's Pop Out.
+    /// A right click on a stage tile opens its participant or stream menu.
     TileMenu(String, String, Focus, Point),
     /// A tile popped out into a window of its own, from its menu.
     PopOut(Focus),
@@ -407,8 +405,8 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::Play(sound) => Action::Voice(Command::Soundboard(sound)),
         Event::Preview(sound) => Action::Voice(Command::PreviewSound(sound)),
         Event::Favorite(sound, on) => Action::Voice(Command::FavoriteSound(sound, on)),
-        Event::Volume(stream, value, done) => {
-            crate::call::popups::person::person_volume(app, stream, value, done);
+        Event::Volume(kind, value, done) => {
+            crate::call::popups::person::person_volume(app, kind, value, done);
             return Task::none();
         }
         Event::Person(room, user, at) => {

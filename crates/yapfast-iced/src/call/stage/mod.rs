@@ -1071,7 +1071,7 @@ fn stage_tile(
         on_press = Message::Nothing;
         tile = tile.on_double(Message::Call(Event::Full(!full)));
     }
-    // Its menu, the person's voice menu with the tile's Pop Out.
+    // The tile determines which menu opens and what Pop Out shows.
     if let (Some(user), Some(room)) = (right, voice.room.clone()) {
         let popped = stage.tile_of(slot);
         tile = tile.on_right(move |at| {
