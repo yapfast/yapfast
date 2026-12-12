@@ -309,7 +309,7 @@ impl<'a> Page<'a> {
                 line = line.push(icons);
             }
             body.push(line.into());
-            let powerful = powerful_lines(&tile.capabilities);
+            let powerful = page::powerful_lines(&tile.capabilities);
             if !powerful.is_empty() {
                 asking.push((tile.name.clone(), powerful));
             }
@@ -654,14 +654,14 @@ fn permission_rows<'a>(
 ) -> Vec<Element<'a, Message>> {
     let theme = look.theme;
     let mut rows: Vec<Element<'a, Message>> = Vec::new();
-    for kind in reaches_of(capabilities, network) {
-        let ink = if kind.danger {
+    for kind in page::permission_groups(capabilities, network) {
+        let ink = if kind.danger() {
             theme.danger
         } else {
             theme.secondary
         };
         let mut words = column![
-            text(kind.reach.title())
+            text(reach_title(kind.reach))
                 .size(13)
                 .font(BOLD)
                 .color(theme.text)
@@ -671,8 +671,8 @@ fn permission_rows<'a>(
         // A line in the danger tone is red and heavier, as it is on the
         // plugin's page: the camera, the screen, the microphone, the
         // powerful tier.
-        for line in &kind.lines {
-            let danger = kind.danger_lines.contains(line);
+        for (line, tone) in &kind.lines {
+            let danger = *tone == Tone::Danger;
             words = words.push(
                 text(line.clone())
                     .size(13)
@@ -692,35 +692,9 @@ fn permission_rows<'a>(
             row![
                 with_tip(
                     theme,
-                    container(look.glyph(kind.reach.icon(), 18, ink)),
-                    kind.reach.title(),
-                    &kind.lines,
-                ),
-                words,
-            ]
-            .spacing(12)
-            .into(),
-        );
-    }
-    let other: Vec<String> = capabilities
-        .iter()
-        .filter(|name| Reach::of(name).is_none())
-        .map(|name| page::capability(name).0)
-        .collect();
-    if !other.is_empty() {
-        let mut words = column![text("Also").size(13).font(BOLD).color(theme.text)]
-            .spacing(1)
-            .width(Length::Fill);
-        for line in other {
-            words = words.push(text(line).size(13).color(theme.secondary));
-        }
-        rows.push(
-            row![
-                with_tip(
-                    theme,
-                    container(look.glyph(crate::pictures::Icon::Shield, 18, theme.secondary)),
-                    "Also",
-                    &[],
+                    container(look.glyph(reach_icon(kind.reach), 18, ink)),
+                    reach_title(kind.reach),
+                    kind.lines.into_iter().map(|(text, _)| text),
                 ),
                 words,
             ]

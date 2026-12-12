@@ -26,7 +26,7 @@ use iced::{
 #[cfg(feature = "plugins")]
 use yapfast_core::plugins::page::{
     self, Advanced, Catalog, FetchError, Find, Helper, Installed, Listing, Origin, Permission,
-    Progress, Request, Step, Tone,
+    Progress, Reach, Request, Step, Tone,
 };
 #[cfg(feature = "plugins")]
 use yapfast_core::plugins::settings::{
@@ -762,21 +762,6 @@ pub(in crate::settings) fn plugin_dialog(event: &PluginEvent) -> Option<Task<Mes
         }
         _ => None,
     }
-}
-
-/// The powerful capabilities among a plugin's, by their names.
-#[cfg(feature = "plugins")]
-fn powerful_of(capabilities: &[String]) -> Vec<yapfast_plugin_api::capability::Capability> {
-    capabilities
-        .iter()
-        .filter_map(|name| {
-            serde_json::from_value::<yapfast_plugin_api::capability::Capability>(
-                serde_json::Value::String(name.clone()),
-            )
-            .ok()
-        })
-        .filter(|capability| capability.asks_first())
-        .collect()
 }
 
 impl Settings {
@@ -4461,10 +4446,7 @@ fn installed_row<'a>(
     .spacing(2);
     // A plugin with a powerful permission is marked wherever it is listed, in
     // the danger tone, for as long as it is installed.
-    if powerful_of(&plugin.capabilities)
-        .iter()
-        .any(|capability| capability.is_powerful())
-    {
+    if page::has_powerful(&plugin.capabilities) {
         facts = facts.push(text("POWERFUL").size(11).font(BOLD).color(theme.danger));
     }
     // What it costs now, while it runs or ran this session: the heavy ones
@@ -4927,147 +4909,43 @@ fn byline(listing: &Listing) -> String {
     line
 }
 
-/// What a plugin can do, in the few kinds a row has an icon for.
 #[cfg(feature = "plugins")]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Reach {
-    Reads,
-    Sends,
-    Network,
-    Sound,
-    Camera,
-    Files,
-}
-
-#[cfg(feature = "plugins")]
-impl Reach {
-    const ALL: [Reach; 6] = [
-        Reach::Reads,
-        Reach::Sends,
-        Reach::Network,
-        Reach::Sound,
-        Reach::Camera,
-        Reach::Files,
-    ];
-
-    /// The kind a capability is, if it is one of these.
-    fn of(capability: &str) -> Option<Reach> {
-        Some(match capability {
-            "messages.read" | "messages.search" | "messages.retain" | "drafts.read"
-            | "media.read" => Reach::Reads,
-            "messages.send"
-            | "messages.send.background"
-            | "messages.send.agent"
-            | "messages.attach"
-            | "messages.intercept"
-            | "uploads.intercept" => Reach::Sends,
-            "network" | "net.any" | "net.socket" | "net.listen" | "images.web" | "oauth.login" => {
-                Reach::Network
-            }
-            "voice.camera" | "voice.screen" => Reach::Camera,
-            "audio.play" | "audio.speak" | "microphone" | "voice.control" | "sounds.replace"
-            | "voice.soundboard" => Reach::Sound,
-            "files.save" | "files.open" | "fs.folder" | "fs.full" => Reach::Files,
-            other if other.starts_with("network.local:") => Reach::Network,
-            _ => return None,
-        })
-    }
-
-    fn icon(self) -> crate::pictures::Icon {
-        use crate::pictures::Icon;
-        match self {
-            Reach::Reads => Icon::Eye,
-            Reach::Sends => Icon::Send,
-            Reach::Network => Icon::Globe,
-            Reach::Sound => Icon::Volume,
-            Reach::Camera => Icon::Video,
-            Reach::Files => Icon::File,
-        }
-    }
-
-    fn title(self) -> &'static str {
-        match self {
-            Reach::Reads => "Messages",
-            Reach::Sends => "Sending",
-            Reach::Network => "Network",
-            Reach::Sound => "Sound and voice",
-            Reach::Camera => "Camera and screen",
-            Reach::Files => "Files",
-        }
+fn reach_icon(reach: Reach) -> crate::pictures::Icon {
+    use crate::pictures::Icon;
+    match reach {
+        Reach::Reads => Icon::Eye,
+        Reach::Sends => Icon::Send,
+        Reach::Network => Icon::Globe,
+        Reach::Sound => Icon::Volume,
+        Reach::Camera => Icon::Video,
+        Reach::Files => Icon::File,
+        Reach::Other => Icon::Shield,
     }
 }
 
-/// One kind of what a plugin can do: its words, one line each as the review
-/// says them, and whether any is in the danger tone.
 #[cfg(feature = "plugins")]
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Reaches {
-    reach: Reach,
-    lines: Vec<String>,
-    /// The lines in the danger tone, which the review draws in red.
-    danger_lines: Vec<String>,
-    danger: bool,
-}
-
-/// The kinds a plugin's permissions fall in, in a fixed order, with the
-/// review's own sentence for each permission (`page::capability`) and a line
-/// for each host it connects to.
-#[cfg(feature = "plugins")]
-fn reaches_of(capabilities: &[String], network: &[String]) -> Vec<Reaches> {
-    let mut found = Vec::new();
-    for reach in Reach::ALL {
-        let mut lines: Vec<String> = Vec::new();
-        let mut danger_lines: Vec<String> = Vec::new();
-        for name in capabilities {
-            if Reach::of(name) != Some(reach) {
-                continue;
-            }
-            let (words, tone) = page::capability(name);
-            if tone == Tone::Danger && !danger_lines.contains(&words) {
-                danger_lines.push(words.clone());
-            }
-            if !lines.contains(&words) {
-                lines.push(words);
-            }
-        }
-        let danger = !danger_lines.is_empty();
-        if reach == Reach::Network {
-            lines.extend(network.iter().map(|host| format!("Connects to {host}")));
-        }
-        if !lines.is_empty() {
-            found.push(Reaches {
-                reach,
-                lines,
-                danger_lines,
-                danger,
-            });
-        }
+fn reach_title(reach: Reach) -> &'static str {
+    match reach {
+        Reach::Reads => "Messages",
+        Reach::Sends => "Sending",
+        Reach::Network => "Network",
+        Reach::Sound => "Sound and voice",
+        Reach::Camera => "Camera and screen",
+        Reach::Files => "Files",
+        Reach::Other => "Also",
     }
-    found
 }
-
-/// The review's sentence for each powerful permission, which are marked in
-/// red with a box to tick at install: here, a warning chip's tooltip.
-#[cfg(feature = "plugins")]
-fn powerful_lines(capabilities: &[String]) -> Vec<String> {
-    powerful_of(capabilities)
-        .into_iter()
-        .filter(|capability| capability.is_powerful())
-        .map(|capability| page::capability(capability.as_str()).0)
-        .collect()
-}
-
 /// `content` with a tooltip of `lines` under it, in the window's tooltip look.
 #[cfg(feature = "plugins")]
 fn with_tip<'a>(
     theme: &Theme,
     content: impl Into<Element<'a, Message>>,
     title: &'a str,
-    lines: &[String],
+    lines: impl IntoIterator<Item = String>,
 ) -> Element<'a, Message> {
     let mut words = column![text(title).size(13).font(BOLD).color(theme.text)].spacing(2);
     for line in lines {
-        words = words.push(text(line.clone()).size(13).color(theme.text));
+        words = words.push(text(line).size(13).color(theme.text));
     }
     let tip = container(words)
         .padding([8, 10])
@@ -5145,21 +5023,24 @@ impl Tile {
         let theme = look.theme;
         let mut strip = row![].spacing(6).align_y(Alignment::Center);
         let mut any = false;
-        for kind in reaches_of(&self.capabilities, &self.network) {
-            let ink = if kind.danger {
+        for kind in page::permission_groups(&self.capabilities, &self.network) {
+            if kind.reach == Reach::Other {
+                continue;
+            }
+            let ink = if kind.danger() {
                 theme.danger
             } else {
                 theme.muted
             };
             strip = strip.push(with_tip(
                 theme,
-                container(look.glyph(kind.reach.icon(), 16, ink)),
-                kind.reach.title(),
-                &kind.lines,
+                container(look.glyph(reach_icon(kind.reach), 16, ink)),
+                reach_title(kind.reach),
+                kind.lines.into_iter().map(|(text, _)| text),
             ));
             any = true;
         }
-        let powerful = powerful_lines(&self.capabilities);
+        let powerful = page::powerful_lines(&self.capabilities);
         if !powerful.is_empty() {
             let chip = row![
                 look.glyph(crate::pictures::Icon::TriangleAlert, 12, theme.danger),
@@ -5171,7 +5052,7 @@ impl Tile {
                 theme,
                 chip,
                 "Asks for a powerful permission",
-                &powerful,
+                powerful,
             ));
             any = true;
         }
@@ -6015,76 +5896,6 @@ mod tests {
         assert!(finds(newer.card(app.look(), 200.0), "Update to 1.1.0"));
         assert!(finds(tile(true, None).row(app.look()), "Installed"));
         assert!(finds(tile(false, None).row(app.look()), "Install"));
-    }
-
-    /// The camera and the screen are a kind of their own, in the danger tone
-    /// line by line; `network` is the network's.
-    #[test]
-    fn the_camera_and_the_screen_are_a_red_kind_of_their_own() {
-        let caps = |names: &[&str]| -> Vec<String> {
-            names.iter().map(|name| (*name).to_owned()).collect()
-        };
-        let kinds = reaches_of(
-            &caps(&["voice.control", "voice.camera", "voice.screen", "network"]),
-            &[],
-        );
-        let said: Vec<Reach> = kinds.iter().map(|kind| kind.reach).collect();
-        assert_eq!(said, [Reach::Network, Reach::Sound, Reach::Camera]);
-        let camera = &kinds[2];
-        assert!(camera.danger);
-        assert_eq!(camera.lines, camera.danger_lines, "every line in red");
-        assert_eq!(camera.lines.len(), 2);
-        assert!(!kinds[1].danger, "the microphone and speakers' line isn't");
-    }
-
-    /// A row's icons are the kinds of what a plugin can do, each with the
-    /// review's own sentences, and a plugin with a powerful permission has a
-    /// chip that says so.
-    #[test]
-    fn a_plugins_permissions_fall_in_a_few_kinds_with_the_reviews_words() {
-        let caps = |names: &[&str]| -> Vec<String> {
-            names.iter().map(|name| (*name).to_owned()).collect()
-        };
-        assert!(reaches_of(&caps(&["storage", "servers.read"]), &[]).is_empty());
-        let kinds = reaches_of(
-            &caps(&[
-                "messages.read",
-                "messages.send",
-                "files.save",
-                "audio.play",
-                "net.any",
-            ]),
-            &["api.example.com".to_owned()],
-        );
-        let said: Vec<Reach> = kinds.iter().map(|kind| kind.reach).collect();
-        assert_eq!(
-            said,
-            [
-                Reach::Reads,
-                Reach::Sends,
-                Reach::Network,
-                Reach::Sound,
-                Reach::Files
-            ]
-        );
-        assert_eq!(kinds[0].lines, ["Reads your messages"]);
-        assert_eq!(
-            kinds[2].lines,
-            [
-                "Can send your data to any website".to_owned(),
-                "Connects to api.example.com".to_owned()
-            ]
-        );
-        assert!(
-            kinds[2].danger && !kinds[0].danger,
-            "net.any is in the danger tone"
-        );
-        // Only the powerful tier gets the chip, and with the review's sentence.
-        assert!(powerful_lines(&caps(&["messages.read", "profile.write"])).is_empty());
-        assert_eq!(
-            powerful_lines(&caps(&["messages.read", "fs.full"])),
-            ["Reads every file in your home folder or disk"]
-        );
     }
 
     /// The row and the card show a plugin's kinds, as a tooltip each, and the

@@ -20,7 +20,7 @@ use iced::{
 use yapfast_core::plugins::bring::{self, Family, Found, Their};
 use yapfast_core::plugins::page::{self, BringItem, BringRun, Catalog, Listing, Request};
 
-use super::{PluginEvent, Tab, list_card, list_row, plugin_message, powerful_of, section};
+use super::{PluginEvent, Tab, list_card, list_row, plugin_message, section};
 use crate::app::Message;
 use crate::controls::{self, Kind as ActionKind};
 use crate::ctx::Cx;
@@ -955,7 +955,7 @@ impl<'a> Page<'a> {
             ]
             .spacing(2)
             .width(Length::Fill);
-            if !powerful_of(&listing.capabilities).is_empty() {
+            if page::has_powerful(&listing.capabilities) {
                 words = words.push(
                     text("Asks for a powerful permission")
                         .size(12)
@@ -1187,7 +1187,7 @@ impl<'a> Page<'a> {
             .count();
         let powerful: Vec<&str> = chosen_ports
             .iter()
-            .filter(|listing| !powerful_of(&listing.capabilities).is_empty())
+            .filter(|listing| page::has_powerful(&listing.capabilities))
             .map(|listing| listing.name.as_str())
             .collect();
         if !powerful.is_empty() {

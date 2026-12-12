@@ -11,6 +11,7 @@ use std::fmt::Write as _;
 use std::{path::PathBuf, sync::Arc};
 
 use super::settings::{Edit, Form};
+use yapfast_plugin_api::capability::Capability;
 
 /// The default memory cap of one plugin instance, in 64 KiB WebAssembly
 /// pages: 16 MiB.
@@ -807,6 +808,112 @@ impl Source for Unavailable {
     fn request(&mut self, _: Request) {}
 }
 
+/// What a plugin can do, in the few kinds a row has an icon for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Reach {
+    Reads,
+    Sends,
+    Network,
+    Sound,
+    Camera,
+    Files,
+    Other,
+}
+
+impl Reach {
+    /// The kind a capability is, if it is one of these.
+    fn of(capability: &str) -> Reach {
+        match capability {
+            "messages.read" | "messages.search" | "messages.retain" | "drafts.read"
+            | "media.read" => Reach::Reads,
+            "messages.send"
+            | "messages.send.background"
+            | "messages.send.agent"
+            | "messages.attach"
+            | "messages.intercept"
+            | "uploads.intercept" => Reach::Sends,
+            "network" | "net.any" | "net.socket" | "net.listen" | "images.web" | "oauth.login" => {
+                Reach::Network
+            }
+            "voice.camera" | "voice.screen" => Reach::Camera,
+            "audio.play" | "audio.speak" | "microphone" | "voice.control" | "sounds.replace"
+            | "voice.soundboard" => Reach::Sound,
+            "files.save" | "files.open" | "fs.folder" | "fs.full" => Reach::Files,
+            other if other.starts_with("network.local:") => Reach::Network,
+            _ => Reach::Other,
+        }
+    }
+}
+
+fn named_capability(name: &str) -> Option<Capability> {
+    use serde::Deserialize;
+    Capability::deserialize(serde::de::value::StrDeserializer::<serde::de::value::Error>::new(name))
+        .ok()
+}
+
+fn powerful(capabilities: &[String]) -> impl Iterator<Item = &String> {
+    capabilities
+        .iter()
+        .filter(|name| named_capability(name).is_some_and(Capability::is_powerful))
+}
+
+/// First-use questions like profile changes do not require the powerful tier.
+pub fn has_powerful(capabilities: &[String]) -> bool {
+    powerful(capabilities).next().is_some()
+}
+
+/// A listing has only capability names. The full manifest review can also
+/// describe file scope, write access and message limits.
+pub fn powerful_lines(capabilities: &[String]) -> Vec<String> {
+    powerful(capabilities)
+        .map(|name| capability(name).0)
+        .collect()
+}
+
+pub struct PermissionGroup {
+    pub reach: Reach,
+    pub lines: Vec<(String, Tone)>,
+}
+
+impl PermissionGroup {
+    pub fn danger(&self) -> bool {
+        self.lines.iter().any(|(_, tone)| *tone == Tone::Danger)
+    }
+}
+
+/// Keep each sentence and its warning level together across the listing and review.
+pub fn permission_groups(capabilities: &[String], hosts: &[String]) -> Vec<PermissionGroup> {
+    let mut groups: Vec<PermissionGroup> = Vec::new();
+    let mut add = |reach, line| {
+        let index = groups
+            .binary_search_by_key(&reach, |group| group.reach)
+            .unwrap_or_else(|index| {
+                groups.insert(
+                    index,
+                    PermissionGroup {
+                        reach,
+                        lines: Vec::new(),
+                    },
+                );
+                index
+            });
+        let lines = &mut groups[index].lines;
+        if !lines.contains(&line) {
+            lines.push(line);
+        }
+    };
+    for name in capabilities {
+        add(Reach::of(name), capability(name));
+    }
+    for host in hosts {
+        add(
+            Reach::Network,
+            (format!("Connects to {host}"), Tone::Normal),
+        );
+    }
+    groups
+}
+
 /// How a line of what a plugin can do is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
@@ -1141,10 +1248,7 @@ fn capability_lines(capabilities: &[String]) -> Vec<Line> {
         if lines.iter().any(|line| line.text == text) {
             continue;
         }
-        let revocable = serde_json::from_value::<yapfast_plugin_api::capability::Capability>(
-            serde_json::Value::String(name.clone()),
-        )
-        .is_ok_and(yapfast_plugin_api::capability::Capability::asks_first);
+        let revocable = named_capability(name).is_some_and(Capability::asks_first);
         lines.push(Line {
             text,
             tone,
@@ -1856,6 +1960,97 @@ impl Source for Fixture {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn listing_and_import_warnings_cover_every_powerful_capability() {
+        for cap in Capability::ALL {
+            let names = [cap.as_str().to_owned()];
+            assert_eq!(has_powerful(&names), cap.is_powerful(), "{cap}");
+            assert_eq!(
+                !powerful_lines(&names).is_empty(),
+                cap.is_powerful(),
+                "{cap}"
+            );
+        }
+    }
+
+    /// The camera and the screen are a kind of their own, in the danger tone
+    /// line by line; `network` is the network's.
+    #[test]
+    fn the_camera_and_the_screen_are_a_red_kind_of_their_own() {
+        let caps = |names: &[&str]| -> Vec<String> {
+            names.iter().map(|name| (*name).to_owned()).collect()
+        };
+        let kinds = permission_groups(
+            &caps(&["voice.control", "voice.camera", "voice.screen", "network"]),
+            &[],
+        );
+        let said: Vec<Reach> = kinds.iter().map(|kind| kind.reach).collect();
+        assert_eq!(said, [Reach::Network, Reach::Sound, Reach::Camera]);
+        let camera = &kinds[2];
+        assert!(camera.danger());
+        assert!(camera.lines.iter().all(|(_, tone)| *tone == Tone::Danger));
+        assert_eq!(camera.lines.len(), 2);
+        assert!(
+            !kinds[1].danger(),
+            "the microphone and speakers' line isn't"
+        );
+    }
+
+    /// A row's icons are the kinds of what a plugin can do, each with the
+    /// review's own sentences, and a plugin with a powerful permission has a
+    /// chip that says so.
+    #[test]
+    fn a_plugins_permissions_fall_in_a_few_kinds_with_the_reviews_words() {
+        let caps = |names: &[&str]| -> Vec<String> {
+            names.iter().map(|name| (*name).to_owned()).collect()
+        };
+        assert_eq!(
+            permission_groups(&caps(&["storage", "servers.read"]), &[])[0].reach,
+            Reach::Other
+        );
+        let kinds = permission_groups(
+            &caps(&[
+                "messages.read",
+                "messages.send",
+                "files.save",
+                "audio.play",
+                "net.any",
+            ]),
+            &["api.example.com".to_owned()],
+        );
+        let said: Vec<Reach> = kinds.iter().map(|kind| kind.reach).collect();
+        assert_eq!(
+            said,
+            [
+                Reach::Reads,
+                Reach::Sends,
+                Reach::Network,
+                Reach::Sound,
+                Reach::Files
+            ]
+        );
+        assert_eq!(
+            kinds[0].lines,
+            [("Reads your messages".to_owned(), Tone::Strong)]
+        );
+        assert_eq!(
+            kinds[2].lines,
+            [
+                ("Can send your data to any website".to_owned(), Tone::Danger),
+                ("Connects to api.example.com".to_owned(), Tone::Normal)
+            ]
+        );
+        assert!(
+            kinds[2].danger() && !kinds[0].danger(),
+            "net.any is in the danger tone"
+        );
+        // Only the powerful tier gets the chip, and with the review's sentence.
+        assert!(powerful_lines(&caps(&["messages.read", "profile.write"])).is_empty());
+        assert_eq!(
+            powerful_lines(&caps(&["messages.read", "fs.full"])),
+            ["Reads every file in your home folder or disk"]
+        );
+    }
 
     fn texts(lines: &[Line]) -> Vec<&str> {
         lines.iter().map(|line| line.text.as_str()).collect()
