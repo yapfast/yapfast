@@ -181,8 +181,7 @@ impl App {
         if tree {
             crate::sidebar::tree::follow_place(self);
         }
-        let state = self.client.state();
-        let rail = rail(state, &crate::rail::open_folders(self));
+        let rail = rail(self, &crate::rail::open_folders(self));
         if self.rail.items != rail {
             self.rail.items = rail;
         }
@@ -1152,12 +1151,7 @@ impl App {
                     want(Some(&member.avatar));
                 }
             }
-            if let crate::rail::Kind::Folder {
-                open: false,
-                preview,
-                ..
-            } = &item.kind
-            {
+            if let crate::rail::Kind::Folder { preview, .. } = &item.kind {
                 for (_, icon) in preview {
                     want(icon.as_deref());
                 }

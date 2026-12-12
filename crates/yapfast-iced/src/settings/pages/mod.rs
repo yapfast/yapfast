@@ -96,6 +96,7 @@ pub enum Pref {
     DmSearchSwitcher(bool),
     BoostGems(bool),
     BoostGoal(bool),
+    PlainFolderIcons(bool),
     ShareTyping(bool),
     ReplyPing(bool),
     StripTracking(bool),
@@ -359,6 +360,11 @@ impl Settings {
             Pref::BoostGoal(on) => {
                 prefs.boost_goal = Some(on);
                 cx.keep("boost_goal", on);
+                cx.request(Request::Changed(Shown::Sidebar));
+            }
+            Pref::PlainFolderIcons(on) => {
+                prefs.plain_folder_icons = on;
+                cx.keep("plain_folder_icons", on);
                 cx.request(Request::Changed(Shown::Sidebar));
             }
             Pref::ShareTyping(on) => {
@@ -694,7 +700,7 @@ impl<'a> Page<'a> {
     }
 
     /// A setting's row with a switch that flips a preference.
-    fn flip(self, key: Key, on: bool, make: fn(bool) -> Pref) -> Element<'a, Message> {
+    pub(super) fn flip(self, key: Key, on: bool, make: fn(bool) -> Pref) -> Element<'a, Message> {
         self.switch(key, on, Some(pref(make(!on))))
             .view(self.cx.look)
     }

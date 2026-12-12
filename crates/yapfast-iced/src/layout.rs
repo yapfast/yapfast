@@ -373,6 +373,7 @@ pub struct Prefs {
     /// The open server's boost goal over its channels; shown unless
     /// turned off.
     pub boost_goal: Option<bool>,
+    pub plain_folder_icons: bool,
     pub reply_ping: Option<bool>,
     pub strip_tracking: Option<bool>,
     pub share_typing: Option<bool>,

@@ -1237,10 +1237,7 @@ fn carry_out(app: &mut App, row: &MenuRow, ticked: Option<bool>, stays: bool) ->
                 app.layout.open_folders.clear();
                 crate::layout::store(app.client.root(), "open_folders", &app.layout.open_folders);
             }
-            app.rail.items = crate::rail::rail(
-                app.client.state(),
-                &crate::sidebar::tree::folders_shown(app),
-            );
+            app.rail.items = crate::rail::rail(app, &crate::sidebar::tree::folders_shown(app));
             Task::batch([focus, app.ask()])
         }
         MenuAct::MentionsFilter => {

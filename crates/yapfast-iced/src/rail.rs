@@ -241,8 +241,7 @@ pub enum Kind {
     Dm,
     /// The line between the unread DMs and the servers.
     Divider,
-    /// A folder, open or closed (with its first four servers' initials and
-    /// icons), in its colour.
+    /// An empty preview draws the folder glyph in its colour.
     Folder {
         open: bool,
         tint: u32,
@@ -408,7 +407,8 @@ pub fn home(state: &AppState) -> Home {
 /// The rail's rows, from the core's state: the unread DMs (in the core's
 /// order, latest first), a line, then each server, and each folder with its
 /// servers after it while it's open.
-pub fn rail(state: &AppState, open_folders: &BTreeSet<String>) -> Vec<RailItem> {
+pub fn rail(app: &App, open_folders: &BTreeSet<String>) -> Vec<RailItem> {
+    let state = app.client.state();
     let rooms: HashMap<&str, &Arc<ChatRoom>> = state
         .rooms
         .iter()
@@ -516,7 +516,7 @@ pub fn rail(state: &AppState, open_folders: &BTreeSet<String>) -> Vec<RailItem> 
         }
         marks
     };
-    let selected = |server: &ChatServer| state.navigation == Navigation::Server(server.id.clone());
+    let selected = |server: &ChatServer| matches!(&state.navigation, Navigation::Server(id) if *id == server.id);
     let mut servers = state.servers.iter().peekable();
     while let Some(server) = servers.next() {
         let Some(folder) = &server.folder else {
@@ -560,11 +560,15 @@ pub fn rail(state: &AppState, open_folders: &BTreeSet<String>) -> Vec<RailItem> 
             kind: Kind::Folder {
                 open,
                 tint,
-                preview: inside
-                    .iter()
-                    .take(4)
-                    .map(|server| (server_initials(&server.name), server.icon.clone()))
-                    .collect(),
+                preview: if open || app.layout.prefs.plain_folder_icons {
+                    Vec::new()
+                } else {
+                    inside
+                        .iter()
+                        .take(4)
+                        .map(|server| (server_initials(&server.name), server.icon.clone()))
+                        .collect()
+                },
             },
             selected: inside.iter().any(|server| selected(server)),
             unread,
@@ -876,11 +880,7 @@ pub fn drag_face<'a>(rail: &'a Rail, cx: crate::ctx::Ctx<'a>) -> Option<Element<
     // Half seen through, as the drag image Discord's client shows, so the
     // line or outline under the pointer stays in sight.
     let face = match &item.kind {
-        Kind::Folder {
-            open,
-            tint,
-            preview,
-        } => view.folder_face(*open, *tint, preview, true, DRAGGED),
+        Kind::Folder { tint, preview, .. } => view.folder_face(*tint, preview, true, DRAGGED),
         _ => view.server_face_at(item, true, DRAGGED),
     };
     Some(controls::placed(
@@ -1012,7 +1012,7 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                 }
                 crate::layout::store(app.client.root(), "open_folders", &app.layout.open_folders);
             }
-            app.rail.items = rail(app.client.state(), &open_folders(app));
+            app.rail.items = rail(app, &open_folders(app));
             #[cfg(feature = "plugins")]
             {
                 app.plugin_column.items = crate::plugin_column::items(app);
@@ -2360,13 +2360,11 @@ impl<'a> View<'a> {
             .into()
     }
 
-    /// A closed folder's face: its colour, with its first four servers'
-    /// icons in a square; open, the folder's own icon in its colour.
+    /// The folder's own icon or a grid of up to four servers.
     fn folder_face(
         self,
-        open: bool,
         tint: u32,
-        preview: &[(String, Option<String>)],
+        preview: &'a [(String, Option<String>)],
         pointed: bool,
         opacity: f32,
     ) -> Element<'a, Message> {
@@ -2374,7 +2372,7 @@ impl<'a> View<'a> {
         let theme = self.cx.look.theme;
         let (width, height) = self.folder_size();
         let radius = self.tile_radius();
-        if open {
+        if preview.is_empty() {
             return self
                 .cx
                 .look
@@ -2406,7 +2404,7 @@ impl<'a> View<'a> {
                     .opacity(opacity)
                     .into(),
                 None => container(
-                    text(initial.clone())
+                    text(initial.as_str())
                         .size(8)
                         .font(BOLD)
                         .color(crate::style::faded(self.cx.look.theme.text, opacity)),
@@ -2512,12 +2510,8 @@ impl<'a> View<'a> {
                 (folder_width, folder_height),
                 folder_event(item.id.clone()),
             ),
-            Kind::Folder {
-                open,
-                tint,
-                preview,
-            } => (
-                self.folder_face(*open, *tint, preview, pointed, 1.0),
+            Kind::Folder { tint, preview, .. } => (
+                self.folder_face(*tint, preview, pointed, 1.0),
                 (folder_width, folder_height),
                 folder_event(item.id.clone()),
             ),
