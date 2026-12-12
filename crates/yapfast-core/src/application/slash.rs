@@ -911,7 +911,11 @@ impl Application {
             || !in_server
             || query.is_empty()
             || mention_id(query).is_some()
-            || self.state.option_suggestions().len() >= OPTION_SUGGESTIONS
+            || mention::enough_member_prefixes(
+                &self.state.mention_candidates(),
+                query,
+                OPTION_SUGGESTIONS,
+            )
             || !self.searched.insert(query.to_lowercase())
         {
             return vec![];
