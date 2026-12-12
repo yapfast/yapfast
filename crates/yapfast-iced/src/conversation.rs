@@ -224,14 +224,25 @@ pub fn conversation(app: &App) -> Element<'_, Message> {
     let outline = app.theme.outline_chat;
     let line = bar(outline, Length::Fill, 1);
     if let Some(screen) = crate::friends::dm_screen(app) {
-        let page = match screen {
-            yapfast_core::application::DmScreen::Friends => {
-                crate::friends::friends_screen(app.ctx())
-            }
-            yapfast_core::application::DmScreen::Requests => {
-                crate::friends::requests::requests_screen(app.ctx())
-            }
-            yapfast_core::application::DmScreen::Discover => crate::discover::view(app.ctx()),
+        let (header, page) = match screen {
+            yapfast_core::application::DmScreen::Friends => (
+                crate::friends::friends_header(app.ctx(), screen),
+                crate::friends::friends_screen(app.ctx()),
+            ),
+            yapfast_core::application::DmScreen::Requests => (
+                crate::friends::friends_header(app.ctx(), screen),
+                crate::friends::requests::requests_screen(app.ctx()),
+            ),
+            yapfast_core::application::DmScreen::Nitro
+            | yapfast_core::application::DmScreen::Shop
+            | yapfast_core::application::DmScreen::Quests => (
+                crate::sidebar::destinations::header(app.ctx(), screen),
+                crate::sidebar::destinations::page(app.ctx(), screen),
+            ),
+            yapfast_core::application::DmScreen::Discover => (
+                crate::friends::friends_header(app.ctx(), screen),
+                crate::discover::view(app.ctx()),
+            ),
         };
         // What plugins say (their notices and toasts) over the friends
         // list too, as over a conversation, and a plugin's tab strip.
@@ -240,7 +251,7 @@ pub fn conversation(app: &App) -> Element<'_, Message> {
             screen_view = screen_view.push(tabs);
         }
         screen_view = screen_view
-            .push(crate::friends::friends_header(app.ctx(), screen))
+            .push(header)
             .push(line)
             .push(column(friends_strips(app.ctx())))
             .push(page);

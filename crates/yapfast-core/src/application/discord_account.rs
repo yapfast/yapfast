@@ -62,7 +62,9 @@ impl Application {
             self.state.record_visit(previous, &HistoryPlace::Dm(screen));
         }
         self.state.dm_screen = Some(screen);
-        if open { vec![] } else { self.deselect() }
+        let mut effects = if open { vec![] } else { self.deselect() };
+        effects.extend(self.load_screen(screen));
+        effects
     }
 
     pub(super) fn add_friend(&mut self, username: String) -> Vec<Effect> {
@@ -1124,6 +1126,17 @@ impl Application {
         }
         self.state.discord_linked = false;
         self.state.discord_online = false;
+        self.state.storefront_generation = self.state.storefront_generation.wrapping_add(1);
+        self.state.quests = Default::default();
+        self.state.shop = Default::default();
+        if self
+            .state
+            .video
+            .as_ref()
+            .is_some_and(|video| video.room == chat::QUEST_VIDEO_ROOM)
+        {
+            self.state.video = None;
+        }
         self.state.username_saving = false;
         self.state.username_error = None;
         self.state.call_regions = None;

@@ -242,7 +242,7 @@ pub fn friends_pictures(app: &App) -> Vec<String> {
                 }
             }
         }
-        None => {}
+        Some(DmScreen::Nitro | DmScreen::Shop | DmScreen::Quests) | None => {}
     }
     urls
 }
@@ -281,6 +281,9 @@ pub fn friends_header<'a>(ctx: crate::ctx::Ctx<'a>, screen: DmScreen) -> Element
     let (icon, name) = match screen {
         DmScreen::Friends => (Icon::Users, "Friends"),
         DmScreen::Requests => (Icon::Inbox, "Requests"),
+        DmScreen::Nitro => (Icon::Gem, "Nitro"),
+        DmScreen::Shop => (Icon::Shop, "Shop"),
+        DmScreen::Quests => (Icon::Trophy, "Quests"),
         DmScreen::Discover => (Icon::Community, "Discover"),
     };
     let mut head = row![

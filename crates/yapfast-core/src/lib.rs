@@ -87,6 +87,7 @@ pub mod soundboard;
 pub mod sounds;
 pub mod spoiler;
 pub mod startup;
+pub mod storefront;
 #[cfg(feature = "discord")]
 pub mod stream_audio;
 #[cfg(feature = "discord")]

@@ -898,6 +898,98 @@ impl Api {
             .await
     }
 
+    /// The quests this account may take, as Quest Home lists them:
+    /// `{quests: [...], excluded_quests: [...], quest_enrollment_blocked_until}`.
+    pub async fn quests(&self) -> Result<Value> {
+        self.json(self.request(Method::GET, "/quests/@me")).await
+    }
+
+    /// The quests this account claimed the rewards of: `{quests: [...]}`.
+    pub async fn claimed_quests(&self) -> Result<Value> {
+        self.json(self.request(Method::GET, "/quests/@me/claimed"))
+            .await
+    }
+
+    /// Accepts a quest, from Quest Home as Discord's client sends it; the
+    /// account's status for it.
+    pub async fn enroll_quest(&self, id: &str) -> Result<Value> {
+        let path = format!("/quests/{}/enroll", encode(id));
+        let body = json!({
+            "location": crate::quests::QUEST_HOME_DESKTOP,
+            "is_targeted": false,
+        });
+        self.json(with_json(self.request(Method::POST, &path), &body))
+            .await
+            .map_err(quest_gone)
+    }
+
+    /// Reports how many seconds of a quest's video the account has watched,
+    /// as the video player of Quest Home does every few seconds; the
+    /// account's status for the quest, with its progress and, once the
+    /// video was watched long enough, when it was completed. Discord counts
+    /// no more than the time that passed since the quest was accepted.
+    pub async fn quest_video_progress(&self, id: &str, seconds: u64) -> Result<Value> {
+        let path = format!("/quests/{}/video-progress", encode(id));
+        let body = json!({"timestamp": seconds});
+        self.json(with_json(self.request(Method::POST, &path), &body))
+            .await
+            .map_err(quest_gone)
+    }
+
+    /// Tells Discord the account still plays the game of the quest `id`,
+    /// which is `application`, as its client does about every minute; the
+    /// account's status for the quest.
+    pub async fn quest_heartbeat(&self, id: &str, application: &str) -> Result<Value> {
+        let path = format!("/quests/{}/heartbeat", encode(id));
+        let body = json!({"application_id": application, "terminal": false});
+        self.json(with_json(self.request(Method::POST, &path), &body))
+            .await
+            .map_err(quest_gone)
+    }
+
+    /// Claims the reward of a finished quest, as Quest Home does: `{claimed_at,
+    /// entitlements, errors}`. Discord may ask for a [`Captcha`] first, whose
+    /// solution goes with the next try.
+    pub async fn claim_quest(&self, id: &str, solved: Option<(&Captcha, &str)>) -> Result<Value> {
+        let path = format!("/quests/{}/claim-reward", encode(id));
+        let body = json!({
+            "location": crate::quests::QUEST_HOME_DESKTOP,
+            // Cross platform: the reward isn't tied to a console.
+            "platform": 0,
+            "is_targeted": false,
+        });
+        let mut request = with_json(self.request(Method::POST, &path), &body);
+        if let Some((captcha, solution)) = solved {
+            for (name, value) in captcha.headers(solution) {
+                request = request.header(name, value);
+            }
+        }
+        self.json(request).await.map_err(quest_gone)
+    }
+
+    /// The Shop's collectible categories with their products, bundles
+    /// among them: a list of categories.
+    pub async fn collectibles_categories(&self) -> Result<Value> {
+        self.json(self.request(Method::GET, "/collectibles-categories?include_bundles=true"))
+            .await
+    }
+
+    /// Buys a Shop product with Orbs, as the checkout does when the account
+    /// pays with them: the entitlements it now has. Nothing is charged in
+    /// money, and Discord refuses when the Orbs fall short.
+    pub async fn buy_with_orbs(&self, sku: &str) -> Result<Value> {
+        let path = format!("/virtual-currency/skus/{}/redeem", encode(sku));
+        let body = json!({"checkout_session_id": crate::client::uuid(0)});
+        self.json(with_json(self.request(Method::POST, &path), &body))
+            .await
+    }
+
+    /// How many Orbs this account holds: `{balance}`.
+    pub async fn orbs_balance(&self) -> Result<Value> {
+        self.json(self.request(Method::GET, "/users/@me/virtual-currency/balance"))
+            .await
+    }
+
     /// What someone did lately, as the client fetches it for their profile's
     /// Activity tab: `{entries: [{content_type, extra, ...}]}`.
     pub async fn outbox(&self, user: &str) -> Result<Value> {
@@ -2895,6 +2987,8 @@ impl Api {
 
     /// Sends a request for a file as [`Self::get_file`] does.
     async fn send_file(&self, request: RequestBuilder) -> Result<Response> {
+        // Keep the payload's byte offsets and advertised length for downloads.
+        let request = request.header(header::ACCEPT_ENCODING, "identity");
         let response = tokio::time::timeout(self.stall, request.send())
             .await
             .map_err(|_| Stalled)?
@@ -3235,6 +3329,18 @@ fn form_errors(body: &Value) -> Option<String> {
     let mut found = Vec::new();
     walk(&body["errors"], "", &mut found);
     (!found.is_empty()).then(|| found.join(" "))
+}
+
+/// What a refusal of a request about a quest means when Discord doesn't
+/// know the quest: it ended, or was taken back. Discord's generic words for
+/// that talk of messages and channels.
+fn quest_gone(error: anyhow::Error) -> anyhow::Error {
+    match error.downcast_ref::<Refused>() {
+        Some(refused) if refused.gone() => {
+            anyhow!("This quest has ended or isn't available any more.")
+        }
+        _ => error,
+    }
 }
 
 /// Discord's error codes that Yapfast words itself.
