@@ -90,6 +90,11 @@ fn account_calls_require_their_declared_capabilities() {
             "spotify.control",
         ),
         (
+            call::method::MESSAGES_SEND,
+            serde_json::json!({"room":"room-1", "body":"hi", "files":["a.png"]}),
+            "messages.attach",
+        ),
+        (
             call::method::MESSAGES_ATTACH,
             serde_json::json!({ "room": "room-1", "body": "look",
                 "attachments": [{ "name": "logo.png", "asset": "logo" }] }),

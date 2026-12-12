@@ -95,22 +95,6 @@ fn a_powerful_call_needs_its_capability_the_switch_and_a_first_yes() {
 }
 
 #[test]
-fn attaching_a_file_needs_messages_attach_and_a_folder() {
-    let directory = tempfile::tempdir().expect("a directory");
-    let plugin = powerful_plugin(directory.path(), &["messages.send"], "");
-    let (wake, _notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    shared.gesture(&plugin);
-    let answer = call_host(
-        &shared,
-        &plugin,
-        call::method::MESSAGES_SEND,
-        serde_json::json!({ "room": "room-1", "body": "hi", "files": ["a.png"] }),
-    );
-    assert!(denied(&answer).contains("messages.attach"));
-}
-
-#[test]
 fn a_folder_keeps_the_plugin_inside_it_through_the_bridge() {
     let directory = tempfile::tempdir().expect("a directory");
     let plugin = powerful_plugin(

@@ -74,55 +74,8 @@ fn timers_are_capped_and_short_ones_are_lengthened() {
     assert!(matches!(refused, HostReturn::Denied { .. }));
 }
 
-/// The answer to an activation clears the request that asked for it. It
-/// did not, so every plugin that loaded was faulted thirty seconds later
-/// with "the helper didn't answer its activation request" — a plugin that
-/// had been running the whole time.
 #[test]
-fn an_activation_answer_clears_its_request() {
-    let (_directory, plugin, shared, _notices) = setup(HOOK_MANIFEST);
-    let (mut session, written, _inbound) = session_stub();
-
-    runtime().block_on(session.on_command(
-        &shared,
-        Request::Activate {
-            plugins: vec![plugin.clone()],
-        },
-    ));
-    let activate = next_frame(&written);
-    assert!(matches!(
-        message(&activate),
-        ToHelper::Activate { load: Some(_), .. }
-    ));
-    assert_eq!(
-        session.pending.len(),
-        1,
-        "the activation is being waited on"
-    );
-
-    let answer = Frame::new(
-        FrameKind::Reply,
-        activate.id,
-        serde_json::to_vec(&FromHelper::Activated {
-            plugin: plugin.clone(),
-            state: None,
-            memory_pages: 256,
-        })
-        .expect("it serializes"),
-    );
-    assert!(session.on_frame(&shared, answer).is_none());
-    assert!(
-        session.pending.is_empty(),
-        "answered, so its deadline can't fault a plugin that loaded"
-    );
-    assert!(session.active.contains(&plugin));
-}
-
-/// A command's answer clears the command's request too: without it every
-/// `/command` faulted its plugin two seconds after answering, so the person
-/// saw `pong` and then a plugin that had "kept crashing".
-#[test]
-fn a_command_answer_clears_its_request() {
+fn activation_and_command_replies_each_clear_their_own_deadline() {
     let (_directory, plugin, shared, _notices) = setup(HOOK_MANIFEST);
     let (mut session, written, _inbound) = session_stub();
 
@@ -140,38 +93,42 @@ fn a_command_answer_clears_its_request() {
     ));
     let activate = next_frame(&written);
     let command = next_frame(&written);
+    assert!(matches!(
+        message(&activate),
+        ToHelper::Activate { load: Some(_), .. }
+    ));
     assert!(matches!(message(&command), ToHelper::Command { .. }));
-    assert_eq!(session.pending.len(), 2, "the activation and the command");
+    assert_eq!(session.pending.len(), 2);
 
-    for (frame, report) in [
-        (
-            activate,
-            FromHelper::Activated {
-                plugin: plugin.clone(),
-                state: None,
-                memory_pages: 256,
+    let reply = |id, report: FromHelper| {
+        Frame::new(FrameKind::Reply, id, serde_json::to_vec(&report).unwrap())
+    };
+    let activated = reply(
+        activate.id,
+        FromHelper::Activated {
+            plugin: plugin.clone(),
+            state: None,
+            memory_pages: 256,
+        },
+    );
+    assert!(session.on_frame(&shared, activated).is_none());
+    assert!(session.active.contains(&plugin));
+    assert_eq!(session.pending.len(), 1);
+    assert!(session.pending.contains_key(&command.id));
+
+    let done = reply(
+        command.id,
+        FromHelper::CommandDone {
+            plugin,
+            outcome: CommandOutcome::Notice {
+                text: "pong".into(),
             },
-        ),
-        (
-            command,
-            FromHelper::CommandDone {
-                plugin,
-                outcome: CommandOutcome::Notice {
-                    text: "pong".to_owned(),
-                },
-            },
-        ),
-    ] {
-        let answer = Frame::new(
-            FrameKind::Reply,
-            frame.id,
-            serde_json::to_vec(&report).expect("it serializes"),
-        );
-        assert!(session.on_frame(&shared, answer).is_none());
-    }
+        },
+    );
+    assert!(session.on_frame(&shared, done).is_none());
     assert!(
         session.pending.is_empty(),
-        "answered, so neither deadline faults a plugin that worked"
+        "a completed request must not time out"
     );
 }
 

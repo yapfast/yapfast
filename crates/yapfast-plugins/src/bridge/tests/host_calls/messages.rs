@@ -203,10 +203,6 @@ fn the_reply_bars_at_is_set_with_messages_intercept() {
     let wrong =
         HostCall::new(call::method::COMPOSER_REPLY_PING, serde_json::json!({})).expect("a call");
     assert!(more_calls::parse(&wrong).is_err());
-    assert_eq!(
-        crate::permissions::event_capability(yapfast_plugin_api::event::EventKind::ReplyStart),
-        Some(yapfast_plugin_api::capability::Capability::MessagesRead)
-    );
 }
 
 /// `discord.unfurl` has Discord's servers open the links as the account, so

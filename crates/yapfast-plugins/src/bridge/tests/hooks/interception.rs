@@ -27,102 +27,52 @@ fn typing(room: &str) -> HookSubject {
     })
 }
 
-/// A manifest for a plugin that may withhold typing, and one that may
-/// rename an upload: each needs the capability its hook names.
 const TYPING_MANIFEST: &str = r#"{"api":1,"id":"com.example.typing","name":"Typing","version":"1.0.0",
         "wasm":"plugin.wasm",
         "permissions":{"capabilities":["typing.intercept"]}}"#;
 
 #[test]
-fn a_typing_indicator_is_held_for_a_chain_and_goes_when_it_answers() {
-    let (_directory, plugin, shared, notices) = setup(TYPING_MANIFEST);
-    let (mut session, written, _inbound) = session_stub();
-
-    let held = hold(
-        &mut session,
-        &shared,
-        7,
-        HookKind::TypingPreSend,
-        typing("room-1"),
-        "room-1",
-    )
-    .expect("a chain holds the indicator");
-    let activate = next_frame(&written);
-    assert!(matches!(
-        message(&activate),
-        ToHelper::Activate { plugin: started, .. } if started == plugin
-    ));
-    let hook = next_frame(&written);
-    let ToHelper::Hook { chain, request, .. } = message(&hook) else {
-        panic!("the second frame is the chain");
-    };
-    assert_eq!(chain, vec![plugin]);
-    assert_eq!(request.hook, HookKind::TypingPreSend);
-    assert_eq!(
-        request.subject,
-        HookSubject::Typing(TypingPending {
-            room: "room-1".to_owned()
-        }),
-        "an indicator has a room and nothing to change"
-    );
-
-    assert!(
-        session
-            .on_frame(&shared, hook_done(hook.id, HookOutcome::Unchanged, None))
-            .is_none()
-    );
-    assert_eq!(
-        notices
-            .recv_timeout(Duration::from_secs(2))
-            .expect("a notice"),
-        Notice::Typing {
-            id: held,
-            room: "room-1".to_owned()
+fn typing_waits_for_the_chain_and_only_goes_out_if_allowed() {
+    for outcome in [
+        HookOutcome::Unchanged,
+        HookOutcome::Block {
+            reason: "typing is off".into(),
         },
-        "the application sends the indicator the chain let go"
-    );
-}
-
-#[test]
-fn a_plugin_that_may_hide_typing_withholds_the_indicator() {
-    let (_directory, plugin, shared, notices) = setup(TYPING_MANIFEST);
-    let (mut session, written, _inbound) = session_stub();
-
-    hold(
-        &mut session,
-        &shared,
-        8,
-        HookKind::TypingPreSend,
-        typing("room-1"),
-        "room-1",
-    )
-    .expect("a chain holds it");
-    let activate = next_frame(&written);
-    assert!(matches!(message(&activate), ToHelper::Activate { .. }));
-    let hook = next_frame(&written);
-    assert!(matches!(message(&hook), ToHelper::Hook { .. }));
-
-    // `typing.intercept` is the grant: the plugin is in this chain because
-    // the person said it may hide the indicator, so its refusal is honoured
-    // without `on_failure: "block"`, which is about messages.
-    assert!(
-        session
-            .on_frame(
-                &shared,
-                hook_done(
-                    hook.id,
-                    HookOutcome::Block {
-                        reason: "typing is off".to_owned(),
-                    },
-                    Some(plugin),
-                ),
-            )
-            .is_none()
-    );
-    assert!(
-        notices.recv_timeout(Duration::from_millis(50)).is_err(),
-        "a withheld indicator is not sent, and the person isn't told"
-    );
+    ] {
+        let (_directory, plugin, shared, notices) = setup(TYPING_MANIFEST);
+        let (mut session, written, _inbound) = session_stub();
+        let held = hold(
+            &mut session,
+            &shared,
+            7,
+            HookKind::TypingPreSend,
+            typing("room-1"),
+            "room-1",
+        )
+        .expect("an intercepted indicator");
+        assert!(
+            matches!(message(&next_frame(&written)), ToHelper::Activate { plugin: started, .. } if started == plugin)
+        );
+        let hook = next_frame(&written);
+        let ToHelper::Hook { chain, request, .. } = message(&hook) else {
+            panic!("expected the typing hook");
+        };
+        assert_eq!(chain, std::slice::from_ref(&plugin));
+        assert_eq!(request.hook, HookKind::TypingPreSend);
+        assert_eq!(request.subject, typing("room-1"));
+        assert!(notices.try_recv().is_err(), "wait for the chain");
+        // The typing permission itself allows withholding an indicator.
+        let blocked = matches!(outcome, HookOutcome::Block { .. });
+        let answer = hook_done(hook.id, outcome, blocked.then_some(plugin));
+        assert!(session.on_frame(&shared, answer).is_none());
+        assert_eq!(
+            notices.try_recv().ok(),
+            (!blocked).then(|| Notice::Typing {
+                id: held,
+                room: "room-1".into()
+            })
+        );
+    }
 }
 
 #[test]
@@ -186,17 +136,9 @@ fn a_file_is_held_for_the_upload_chain_and_comes_back_renamed() {
 
 #[test]
 fn every_hook_reaches_a_chain() {
-    // `activity_pre_publish` too, since the session asks the application's
-    // filter before it publishes (`presence_filter.rs`).
-    let missing: Vec<HookKind> = HookKind::ALL
-        .into_iter()
-        .filter(|hook| !HookKind::DISPATCHED.contains(hook))
-        .collect();
-    assert_eq!(
-        missing,
-        Vec::<HookKind>::new(),
-        "every hook reaches a chain"
-    );
+    for hook in HookKind::ALL {
+        assert!(HookKind::DISPATCHED.contains(&hook), "{hook:?}");
+    }
 }
 
 #[test]
@@ -238,7 +180,7 @@ fn nothing_holds_what_no_plugin_intercepts() {
         .is_none()
     );
     assert!(
-        written.recv_timeout(Duration::from_millis(50)).is_err(),
+        written.try_recv().is_err(),
         "nothing is asked of a helper when nothing intercepts"
     );
 }

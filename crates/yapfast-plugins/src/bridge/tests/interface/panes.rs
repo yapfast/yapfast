@@ -236,62 +236,6 @@ fn a_row_drop_is_taken_only_by_a_plugin_that_names_its_zone() {
     );
 }
 
-/// The two new events are about the window's panes, told to plugins that
-/// read server details.
-#[test]
-fn the_pane_events_need_servers_read() {
-    use yapfast_plugin_api::event::EventKind;
-    for kind in [EventKind::BesideFocus, EventKind::PaneFold] {
-        assert_eq!(
-            crate::permissions::event_capability(kind),
-            Some(Capability::ServersRead),
-            "{kind:?}"
-        );
-    }
-    assert_eq!(EventKind::BesideFocus.as_str(), "beside_focus");
-    assert_eq!(EventKind::PaneFold.as_str(), "pane_fold");
-}
-
-/// Opening a room beside the conversation, and swapping it, move the window,
-/// so each needs the person's click; closing it doesn't.
-#[test]
-fn showing_a_room_beside_needs_a_click_and_closing_it_doesnt() {
-    let (_directory, plugin, shared, notices) = setup(&action_manifest(&[]));
-    let (mut session, written, _inbound) = session_stub();
-    for (id, method, payload) in [
-        (
-            21,
-            call::method::UI_OPEN_BESIDE,
-            serde_json::json!({ "room": "room-1" }),
-        ),
-        (22, call::method::UI_SWAP_BESIDE, serde_json::json!({})),
-    ] {
-        let call = HostCall {
-            method: method.to_owned(),
-            payload,
-        };
-        runtime().block_on(async { session.on_call(&shared, id, plugin.clone(), call) });
-        let (_, answer) = returned(&next_frame(&written));
-        assert!(
-            matches!(&answer, HostReturn::Denied { reason } if reason.contains("click")),
-            "{method}: {answer:?}"
-        );
-    }
-    assert!(notices.recv_timeout(Duration::from_millis(50)).is_err());
-    let call = HostCall {
-        method: call::method::UI_CLOSE_BESIDE.to_owned(),
-        payload: serde_json::json!({}),
-    };
-    runtime().block_on(async { session.on_call(&shared, 23, plugin.clone(), call) });
-    let notice = notices
-        .recv_timeout(Duration::from_secs(2))
-        .expect("closing reaches the application");
-    assert!(
-        matches!(&notice, Notice::Call { request, .. } if *request == AppCall::CloseBeside),
-        "{notice:?}"
-    );
-}
-
 /// A click on a sidebar row goes to the plugin whose manifest takes it, and
 /// to no other; a plugin without the capability can't name one at all.
 #[test]

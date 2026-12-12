@@ -55,124 +55,57 @@ fn answer_about(
 }
 
 #[test]
-fn a_fetch_waits_for_consent_then_replies_under_the_original_call_id() {
-    let (directory, plugin, shared, notices) = setup(CONSENT_MANIFEST);
-    let (mut session, written, _inbound) = session_stub();
-    let grants = install_gate(&shared, directory.path(), &plugin);
-
-    let runtime = runtime();
-    runtime.block_on(async {
-        session.on_call(
-            &shared,
-            7,
-            plugin.clone(),
-            fetch_call("https://api.example.com/x"),
+fn one_consent_decision_answers_each_waiting_fetch_under_its_own_id() {
+    let host = "api.example.com";
+    for (allow, ids) in [(true, &[7][..]), (false, &[7][..]), (true, &[8, 9][..])] {
+        let (directory, plugin, shared, notices) = setup(CONSENT_MANIFEST);
+        let (mut session, written, _inbound) = session_stub();
+        let grants = install_gate(&shared, directory.path(), &plugin);
+        let rt = runtime();
+        rt.block_on(async {
+            for &id in ids {
+                session.on_call(
+                    &shared,
+                    id,
+                    plugin.clone(),
+                    fetch_call(&format!("https://{host}/{id}")),
+                );
+            }
+        });
+        wait_held(&shared, &plugin, host, ids.len());
+        assert_eq!(
+            notices.try_iter().collect::<Vec<_>>(),
+            [Notice::Consent {
+                plugin: plugin.clone(),
+                host: host.into()
+            }]
         );
-    });
-    wait_held(&shared, &plugin, "api.example.com", 1);
-    let Notice::Consent {
-        plugin: asked,
-        host,
-    } = notices
-        .recv_timeout(Duration::from_secs(2))
-        .expect("the person is asked about the host")
-    else {
-        panic!("an undeclared host is a question, not anything else");
-    };
-    assert_eq!(asked, plugin);
-    assert_eq!(host, "api.example.com");
-    assert!(written.try_recv().is_err(), "the request is still held");
-
-    assert_eq!(
-        answer_about(&grants, &shared, &plugin, "api.example.com", true),
-        1
-    );
-    let reply = next_frame(&written);
-    assert_eq!(reply.kind, FrameKind::Reply);
-    assert_eq!(reply.id, 7, "the answer goes back under the call's own id");
-    let (call, answer) = returned(&reply);
-    assert_eq!(call, 7);
-    let HostReturn::Ok(value) = answer else {
-        panic!("an allowed request is answered with its response");
-    };
-    assert_eq!(value["status"], 200);
-    assert_eq!(value["url"], "https://api.example.com/x");
-}
-
-#[test]
-fn a_denial_hands_the_guest_the_reason() {
-    let (directory, plugin, shared, _notices) = setup(CONSENT_MANIFEST);
-    let (mut session, written, _inbound) = session_stub();
-    let grants = install_gate(&shared, directory.path(), &plugin);
-    let runtime = runtime();
-    runtime.block_on(async {
-        session.on_call(
-            &shared,
-            7,
-            plugin.clone(),
-            fetch_call("https://api.example.com/x"),
+        assert!(written.try_recv().is_err(), "the requests are still held");
+        assert_eq!(
+            answer_about(&grants, &shared, &plugin, host, allow),
+            ids.len()
         );
-    });
-    wait_held(&shared, &plugin, "api.example.com", 1);
-
-    assert_eq!(
-        answer_about(&grants, &shared, &plugin, "api.example.com", false),
-        1
-    );
-    let (_, answer) = returned(&next_frame(&written));
-    let HostReturn::Denied { reason } = answer else {
-        panic!("a denial is a refusal with a reason");
-    };
-    assert_eq!(
-        reason,
-        format!("you refused api.example.com for {plugin}"),
-        "the guest is told what the person said"
-    );
-}
-
-#[test]
-fn a_second_request_for_the_same_host_joins_the_dialog_and_one_answer_frees_both() {
-    let (directory, plugin, shared, notices) = setup(CONSENT_MANIFEST);
-    let (mut session, written, _inbound) = session_stub();
-    let grants = install_gate(&shared, directory.path(), &plugin);
-    let runtime = runtime();
-    runtime.block_on(async {
-        for id in [8, 9] {
-            session.on_call(
-                &shared,
-                id,
-                plugin.clone(),
-                fetch_call("https://api.example.com/x"),
-            );
+        let mut answered = Vec::new();
+        for _ in ids {
+            let reply = next_frame(&written);
+            assert_eq!(reply.kind, FrameKind::Reply);
+            let (call, answer) = returned(&reply);
+            assert_eq!(reply.id, call);
+            answered.push(call);
+            match answer {
+                HostReturn::Ok(value) if allow => {
+                    assert_eq!(value["status"], 200);
+                    assert_eq!(value["url"], format!("https://{host}/{call}"));
+                }
+                HostReturn::Denied { reason } if !allow => {
+                    assert_eq!(reason, format!("you refused {host} for {plugin}"));
+                }
+                other => panic!("allow={allow}, call={call}: {other:?}"),
+            }
         }
-    });
-    wait_held(&shared, &plugin, "api.example.com", 2);
-    // One question, not two: whichever asked second found a dialog up.
-    let Notice::Consent { host, .. } = notices
-        .recv_timeout(Duration::from_secs(2))
-        .expect("the person is asked once")
-    else {
-        panic!("an undeclared host is a question");
-    };
-    assert_eq!(host, "api.example.com");
-    assert!(
-        notices.recv_timeout(Duration::from_millis(200)).is_err(),
-        "a request that joins a dialog asks nothing new"
-    );
-
-    assert_eq!(
-        answer_about(&grants, &shared, &plugin, "api.example.com", true),
-        2
-    );
-    let mut answered = Vec::new();
-    for _ in 0..2 {
-        let reply = next_frame(&written);
-        let (call, answer) = returned(&reply);
-        assert!(matches!(answer, HostReturn::Ok(_)), "{answer:?}");
-        answered.push(call);
+        answered.sort_unstable();
+        assert_eq!(answered, ids);
     }
-    answered.sort_unstable();
-    assert_eq!(answered, vec![8, 9]);
 }
 
 #[test]

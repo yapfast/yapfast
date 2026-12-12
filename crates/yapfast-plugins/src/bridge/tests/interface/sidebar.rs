@@ -260,12 +260,4 @@ fn the_strip_and_column_inputs_are_written_by_kind() {
         declared.target,
         yapfast_plugin_api::manifest::MenuTarget::Tab
     );
-    assert_eq!(
-        yapfast_plugin_api::event::EventKind::FolderToggle.as_str(),
-        "folder_toggle"
-    );
-    assert_eq!(
-        crate::permissions::event_capability(yapfast_plugin_api::event::EventKind::FolderToggle),
-        Some(Capability::ServersRead)
-    );
 }

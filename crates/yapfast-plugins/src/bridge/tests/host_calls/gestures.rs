@@ -102,27 +102,35 @@ fn six_sends_in_ten_seconds_are_one_too_many() {
     assert!(reason.contains("5 messages"), "{reason}");
 }
 
-/// §9.1's rule for navigation: it needs no capability, and it does need a
-/// person's own hand behind it.
 #[test]
-fn a_navigation_action_without_a_gesture_is_refused() {
+fn moving_between_rooms_requires_a_click_but_closing_the_side_pane_does_not() {
     let (_directory, plugin, shared, notices) = setup(&action_manifest(&[]));
-    let (mut session, written, _inbound) = session_stub();
-    let call = HostCall::new(
-        call::method::DISCORD_OPEN_ROOM,
-        RoomGet {
-            room: "room-1".to_owned(),
-        },
-    )
-    .expect("a call payload");
-    runtime().block_on(async { session.on_call(&shared, 11, plugin, call) });
-    let (id, answer) = returned(&next_frame(&written));
-    assert_eq!(id, 11);
-    let HostReturn::Denied { reason } = answer else {
-        panic!("opening a room with nobody there is refused: {answer:?}");
-    };
-    assert!(reason.contains("click"), "{reason}");
-    assert!(notices.try_recv().is_err(), "the window doesn't move");
+    for (method, payload) in [
+        (
+            call::method::DISCORD_OPEN_ROOM,
+            serde_json::json!({"room":"room-1"}),
+        ),
+        (
+            call::method::UI_OPEN_BESIDE,
+            serde_json::json!({"room":"room-1"}),
+        ),
+        (call::method::UI_SWAP_BESIDE, serde_json::json!({})),
+    ] {
+        let answer = call_host(&shared, &plugin, method, payload);
+        assert!(
+            matches!(&answer, HostReturn::Denied {reason} if reason.contains("click")),
+            "{method}: {answer:?}"
+        );
+        assert!(notices.try_recv().is_err(), "{method} reached the window");
+    }
+    let answer = call_host(
+        &shared,
+        &plugin,
+        call::method::UI_CLOSE_BESIDE,
+        serde_json::json!({}),
+    );
+    assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
+    assert_eq!(told(&notices).0, [AppCall::CloseBeside]);
 }
 
 /// `clipboard.write` follows the send's gesture rule, and takes at most

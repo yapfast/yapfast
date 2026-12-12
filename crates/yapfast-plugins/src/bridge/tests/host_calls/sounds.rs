@@ -143,21 +143,6 @@ fn a_sound_is_loaded_once_and_played_by_name() {
     }
 }
 
-/// Loading is playing's: a plugin without `audio.play` loads nothing.
-#[test]
-fn loading_a_sound_needs_audio_play() {
-    let (_directory, plugin, shared, notices) = setup(&action_manifest(&[]));
-    let (answer, handed) = call_once(
-        &shared,
-        &notices,
-        &plugin,
-        call::method::AUDIO_LOAD,
-        serde_json::json!({ "sound_base64": call::base64::encode(&wav_of(64)) }),
-    );
-    assert!(handed.is_none(), "{handed:?}");
-    assert!(matches!(answer, HostReturn::Denied { .. }), "{answer:?}");
-}
-
 #[test]
 fn a_plugin_replaces_a_sound_while_it_runs_and_takes_it_back() {
     let (_directory, plugin, shared, notices) = setup(&action_manifest(&["sounds.replace"]));
@@ -245,20 +230,33 @@ fn a_plugin_replaces_a_sound_while_it_runs_and_takes_it_back() {
 }
 
 #[test]
-fn replacing_a_sound_needs_sounds_replace() {
-    let (_directory, plugin, shared, notices) = setup(&action_manifest(&["audio.play"]));
+fn loading_and_replacing_sounds_check_separate_permissions() {
+    let (_directory, plugin, shared, notices) = setup(&action_manifest(&[]));
+    let answer = call_host(
+        &shared,
+        &plugin,
+        call::method::AUDIO_LOAD,
+        serde_json::json!({"sound_base64": call::base64::encode(&wav_of(64))}),
+    );
+    refused_for(&answer, "audio.play");
+    let builtin = call_host(
+        &shared,
+        &plugin,
+        call::method::AUDIO_PLAY_BUILTIN,
+        serde_json::json!({"sound":"stream_ended"}),
+    );
+    refused_for(&builtin, "audio.play");
+    assert!(notices.try_recv().is_err());
+
+    let (_directory, plugin, shared, _notices) = setup(&action_manifest(&["audio.play"]));
     for method in [call::method::SOUNDS_REPLACE, call::method::SOUNDS_CLEAR] {
-        let (answer, _) = call_once(
+        let answer = call_host(
             &shared,
-            &notices,
             &plugin,
             method,
-            serde_json::json!({ "event": "message" }),
+            serde_json::json!({"event":"message"}),
         );
-        assert!(
-            matches!(&answer, HostReturn::Denied { reason } if reason.contains("sounds.replace")),
-            "{method}: {answer:?}"
-        );
+        refused_for(&answer, "sounds.replace");
     }
     assert!(shared.sound_for("message").is_none());
 }
@@ -285,17 +283,6 @@ fn a_builtin_sound_is_named_as_the_app_or_discord_names_it() {
         panic!("a sound the app doesn't have is refused");
     };
     assert!(message.contains("stream_started"), "{message}");
-
-    // Through a session: the application plays it, and it needs `audio.play`.
-    let (_directory, quiet, shared, notices) = setup(&action_manifest(&[]));
-    let (answer, _) = call_once(
-        &shared,
-        &notices,
-        &quiet,
-        call::method::AUDIO_PLAY_BUILTIN,
-        serde_json::json!({ "sound": "stream_ended" }),
-    );
-    assert!(matches!(answer, HostReturn::Denied { .. }), "{answer:?}");
 }
 
 #[test]
@@ -381,7 +368,6 @@ fn leaving_a_call_goes_on_whatever_voice_pre_leave_answers() {
         HookKind::VoicePreLeave.capability(),
         Capability::VoiceSoundboard
     );
-    assert!(HookKind::DISPATCHED.contains(&HookKind::VoicePreLeave));
 }
 
 #[test]
@@ -428,13 +414,4 @@ fn a_soundboard_sounds_file_is_the_one_discord_address_a_plugin_reaches() {
         ),
         HostReturn::Ok(_)
     ));
-}
-
-#[test]
-fn playing_into_a_call_is_said_in_red() {
-    let (line, tone) = crate::page::capability("voice.soundboard");
-    assert!(line.contains("everyone in the call hears"), "{line}");
-    assert_eq!(tone, crate::page::Tone::Danger);
-    let (line, _) = crate::page::capability("sounds.replace");
-    assert!(line.contains("how loud"), "{line}");
 }

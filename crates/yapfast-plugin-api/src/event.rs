@@ -629,6 +629,9 @@ mod tests {
             let json = serde_json::to_string(&kind).unwrap();
             assert_eq!(json, format!("\"{}\"", kind.as_str()));
         }
+        assert_eq!(EventKind::BesideFocus.as_str(), "beside_focus");
+        assert_eq!(EventKind::PaneFold.as_str(), "pane_fold");
+        assert_eq!(EventKind::FolderToggle.as_str(), "folder_toggle");
     }
 
     #[test]

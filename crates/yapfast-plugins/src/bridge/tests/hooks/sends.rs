@@ -71,34 +71,42 @@ fn a_held_send_loads_the_chain_and_goes_out_with_its_answer() {
 }
 
 #[test]
-fn a_blocking_plugin_can_stop_a_send_and_explain_why() {
-    let (_directory, plugin, shared, notices) = setup(BLOCKING_HOOK_MANIFEST);
-    let (mut session, written, _inbound) = session_stub();
-
-    runtime().block_on(session.on_command(&shared, pre_send(&plugin, 9, "hi")));
-    let activate = next_frame(&written);
-    assert!(matches!(
-        message(&activate),
-        ToHelper::Activate { load: Some(_), .. }
-    ));
-    let hook = next_frame(&written);
-    let block = hook_done(
-        hook.id,
-        HookOutcome::Block {
-            reason: "that word isn't allowed here".to_owned(),
-        },
-        Some(plugin),
-    );
-    assert!(session.on_frame(&shared, block).is_none());
-    assert_eq!(
-        notices
-            .recv_timeout(Duration::from_secs(2))
-            .expect("a notice"),
-        Notice::SendBlocked {
-            id: 9,
-            reason: "that word isn't allowed here".to_owned(),
-        }
-    );
+fn only_plugins_with_a_blocking_policy_can_stop_a_send() {
+    let reason = "that word isn't allowed here";
+    for (manifest, expected) in [
+        (
+            BLOCKING_HOOK_MANIFEST,
+            Notice::SendBlocked {
+                id: 9,
+                reason: reason.into(),
+            },
+        ),
+        (
+            HOOK_MANIFEST,
+            Notice::SendReady {
+                id: 9,
+                draft: draft("hi"),
+            },
+        ),
+    ] {
+        let (_directory, plugin, shared, notices) = setup(manifest);
+        let (mut session, written, _inbound) = session_stub();
+        runtime().block_on(session.on_command(&shared, pre_send(&plugin, 9, "hi")));
+        assert!(matches!(
+            message(&next_frame(&written)),
+            ToHelper::Activate { load: Some(_), .. }
+        ));
+        let hook = next_frame(&written);
+        let block = hook_done(
+            hook.id,
+            HookOutcome::Block {
+                reason: reason.into(),
+            },
+            Some(plugin),
+        );
+        assert!(session.on_frame(&shared, block).is_none());
+        assert_eq!(notices.try_recv().unwrap(), expected, "{manifest}");
+    }
 }
 
 /// A plugin whose manifest says a message doesn't go without it, and that
@@ -137,39 +145,6 @@ fn a_blocking_plugin_that_fails_holds_the_message_back() {
     };
     assert_eq!(id, 10);
     assert!(reason.contains("Block"), "{reason}");
-}
-
-/// A plugin that answers `block` without `on_failure: "block"` in its
-/// manifest can't stop the send: the message goes as the person wrote it.
-/// The capability puts a plugin in the chain; only the manifest says its
-/// failure may hold a message back.
-#[test]
-fn a_block_from_a_plugin_that_did_not_ask_to_block_fails_open() {
-    let (_directory, plugin, shared, notices) = setup(HOOK_MANIFEST);
-    let (mut session, written, _inbound) = session_stub();
-
-    runtime().block_on(session.on_command(&shared, pre_send(&plugin, 21, "hi")));
-    let _activate = next_frame(&written);
-    let hook = next_frame(&written);
-
-    let block = hook_done(
-        hook.id,
-        HookOutcome::Block {
-            reason: "no".to_owned(),
-        },
-        Some(plugin),
-    );
-    assert!(session.on_frame(&shared, block).is_none());
-    assert_eq!(
-        notices
-            .recv_timeout(Duration::from_secs(2))
-            .expect("a notice"),
-        Notice::SendReady {
-            id: 21,
-            draft: draft("hi"),
-        },
-        "a block nobody declared is the fail-open answer"
-    );
 }
 
 #[test]

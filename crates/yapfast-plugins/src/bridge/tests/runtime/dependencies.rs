@@ -73,63 +73,36 @@ fn a_call_reaches_its_callee_and_comes_back_under_the_caller_s_number() {
 }
 
 #[test]
-fn a_call_to_a_plugin_the_caller_does_not_declare_is_refused() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
+fn plugin_calls_require_a_declared_and_enabled_dependency() {
+    let directory = tempfile::tempdir().unwrap();
     let ids = install_all(directory.path(), &[BASE_MANIFEST, TOP_MANIFEST]);
-    let (base, top) = (ids[0].clone(), ids[1].clone());
+    let (base, top) = (&ids[0], &ids[1]);
     let (wake, _notices) = notice_channel();
     let shared = shared(directory.path(), wake);
     let (mut session, written, _inbound) = session_stub();
-
-    // The other way round: base declares nothing, so it may not call top.
-    session.on_call(&shared, 3, base.clone(), call_request(&top, "answer"));
-    let reply = next_frame(&written);
-    let ToHelper::Return {
-        plugin,
-        call: 3,
-        answer,
-    } = message(&reply)
-    else {
-        panic!("a refused call is answered");
+    let mut refusal = |caller: &PluginId, callee: &PluginId, id| {
+        session.on_call(&shared, id, caller.clone(), call_request(callee, "answer"));
+        let ToHelper::Return {
+            plugin,
+            call,
+            answer: HostReturn::Denied { reason },
+        } = message(&next_frame(&written))
+        else {
+            panic!("expected a denial for {caller} calling {callee}");
+        };
+        assert_eq!(&plugin, caller);
+        assert_eq!(call, id);
+        reason
     };
-    assert_eq!(plugin, base);
-    let HostReturn::Denied { reason } = answer else {
-        panic!("a call along no declared edge is refused");
-    };
-    assert!(reason.contains("com.example.top"), "{reason}");
-    assert!(reason.contains("dependency"), "{reason}");
-}
-
-#[test]
-fn a_call_to_a_plugin_that_is_off_is_refused_and_names_it() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let ids = install_all(directory.path(), &[BASE_MANIFEST, TOP_MANIFEST]);
-    let (base, top) = (ids[0].clone(), ids[1].clone());
-    {
-        // The person turned the dependency off.
-        let store = Store::open(directory.path()).expect("a store");
-        store.set_enabled(&base, false).expect("it is installed");
-    }
-    let (wake, _notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    *shared.registry_mut() = Registry::load(&shared.store());
-    let (mut session, written, _inbound) = session_stub();
-
-    session.on_call(&shared, 9, top.clone(), call_request(&base, "answer"));
-    let reply = next_frame(&written);
-    let ToHelper::Return {
-        plugin,
-        call: 9,
-        answer,
-    } = message(&reply)
-    else {
-        panic!("a call to an off plugin is answered");
-    };
-    assert_eq!(plugin, top);
+    let undeclared = refusal(base, top, 3);
     assert!(
-        matches!(&answer, HostReturn::Denied { reason } if reason.contains("not enabled")),
-        "{answer:?}"
+        undeclared.contains(top.as_str()) && undeclared.contains("dependency"),
+        "{undeclared}"
     );
+    shared.store().set_enabled(base, false).unwrap();
+    *shared.registry_mut() = Registry::load(&shared.store());
+    let disabled = refusal(top, base, 9);
+    assert!(disabled.contains("not enabled"), "{disabled}");
 }
 
 #[test]
@@ -221,7 +194,8 @@ fn a_publish_reaches_the_subscribers_and_stops_when_one_leaves() {
     );
     // A publish is coalesced, so it arrives with the window the events wait
     // in: the subscriber is called once, with the topic in its batch.
-    std::thread::sleep(Duration::from_millis(COALESCE_MS + 50));
+    assert!(written.try_recv().is_err());
+    session.batches.get_mut(&base).expect("a queued topic").due = Instant::now();
     session.on_tick(&shared);
     let activate = next_frame(&written);
     assert!(matches!(message(&activate), ToHelper::Activate { .. }));

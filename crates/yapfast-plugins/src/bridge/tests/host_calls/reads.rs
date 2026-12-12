@@ -167,76 +167,33 @@ fn a_read_is_answered_from_what_the_application_published() {
 }
 
 #[test]
-fn a_kept_picture_comes_back_to_the_plugin_that_may_read_it() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
+fn media_reads_require_permission_and_only_return_cached_pictures() {
+    let directory = tempfile::tempdir().unwrap();
     let ids = install_all(directory.path(), &[READER_MANIFEST, HOOK_MANIFEST]);
-    let (plugin, readerless) = (ids[0].clone(), ids[1].clone());
     let (wake, _notices) = notice_channel();
     let shared = shared(directory.path(), wake);
-    *shared.pictures.lock().expect("the store lock") = Some(Arc::new(HeldPicture));
+    *shared.pictures.lock().unwrap() = Some(Arc::new(HeldPicture));
     let (mut session, written, _inbound) = session_stub();
-
-    let kept = ask(
-        &mut session,
-        &written,
-        &shared,
-        &plugin,
-        HostCall::new(
-            call::method::MEDIA_GET,
-            MediaGet {
-                url: "https://cdn.example.test/a.png".to_owned(),
-            },
+    let mut read = |plugin: &PluginId, name: &str| {
+        let request = MediaGet {
+            url: format!("https://cdn.example.test/{name}.png"),
+        };
+        ask(
+            &mut session,
+            &written,
+            &shared,
+            plugin,
+            HostCall::new(call::method::MEDIA_GET, request).unwrap(),
         )
-        .expect("a call"),
-    );
-    let HostReturn::Ok(value) = kept else {
-        panic!("a kept picture is an answer: {kept:?}");
+    };
+    let HostReturn::Ok(value) = read(&ids[0], "a") else {
+        panic!("a cached picture should be returned");
     };
     assert_eq!(value["bytes"], 5);
     assert_eq!(value["bytes_base64"], "aGVsbG8=");
-
-    // The same call without `media.read` is denied by the name of what it
-    // needs, and the store is never asked.
-    let denied = ask(
-        &mut session,
-        &written,
-        &shared,
-        &readerless,
-        HostCall::new(
-            call::method::MEDIA_GET,
-            MediaGet {
-                url: "https://cdn.example.test/a.png".to_owned(),
-            },
-        )
-        .expect("a call"),
-    );
-    let HostReturn::Denied { reason } = denied else {
-        panic!("a picture without its capability is denied: {denied:?}");
-    };
-    assert!(reason.contains("media.read"), "{reason}");
-}
-
-#[test]
-fn a_picture_nobody_keeps_says_so_rather_than_being_fetched() {
-    let (_directory, plugin, shared, _notices) = setup(READER_MANIFEST);
-    *shared.pictures.lock().expect("the store lock") = Some(Arc::new(HeldPicture));
-    let (mut session, written, _inbound) = session_stub();
-
-    let missing = ask(
-        &mut session,
-        &written,
-        &shared,
-        &plugin,
-        HostCall::new(
-            call::method::MEDIA_GET,
-            MediaGet {
-                url: "https://cdn.example.test/b.png".to_owned(),
-            },
-        )
-        .expect("a call"),
-    );
-    let HostReturn::Error { message } = missing else {
-        panic!("a picture nobody keeps says why: {missing:?}");
+    refused_for(&read(&ids[1], "a"), "media.read");
+    let HostReturn::Error { message } = read(&ids[0], "b") else {
+        panic!("a cache miss must not fetch the picture");
     };
     assert!(message.contains("never asks the network"), "{message}");
 }
@@ -245,12 +202,9 @@ fn a_picture_nobody_keeps_says_so_rather_than_being_fetched() {
 fn a_read_without_its_capability_is_denied_by_the_name_of_what_it_needs() {
     use serde_json::json;
 
-    let directory = tempfile::tempdir().expect("a temporary directory");
     let manifest = r#"{"api":1,"id":"com.example.plain","name":"Plain","version":"1.0.0",
             "wasm":"plugin.wasm"}"#;
-    let plugin = installed(directory.path(), manifest);
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
+    let (_directory, plugin, shared, notices) = setup(manifest);
     let (mut session, written, _inbound) = session_stub();
 
     // Local reads and reads that would go out to Discord must both be denied.
@@ -287,78 +241,37 @@ fn a_read_without_its_capability_is_denied_by_the_name_of_what_it_needs() {
     );
 }
 
-/// A message or history of a Discord conversation the window doesn't hold is
-/// asked of Discord rather than refused.
 #[test]
-fn history_of_another_conversation_is_asked_of_discord() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(
-        directory.path(),
-        r#"{"api":1,"id":"com.example.logger","name":"Logger","version":"1.0.0",
-            "wasm":"plugin.wasm","permissions":{"capabilities":["messages.read"]}}"#,
-    );
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let answer = call_host(
-        &shared,
-        &plugin,
-        call::method::MESSAGES_HISTORY,
-        serde_json::json!({ "room": "discord:1:9", "before": "d:55", "limit": 20 }),
-    );
-    assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
-    let handed = notices
-        .try_iter()
-        .find_map(|notice| match notice {
-            Notice::Call { request, .. } => Some(request),
-            _ => None,
-        })
-        .expect("handed to the application");
-    assert_eq!(
-        handed,
-        AppCall::Messages {
-            room: "discord:1:9".into(),
-            message: None,
-            before: Some("d:55".into()),
-            after: None,
-            limit: Some(20),
-        }
-    );
-}
-
-/// `messages.history` with `after` pages forward from a message, which
-/// Discord answers; `after` with `before` is refused, as is `after` in a
-/// conversation that isn't Discord's.
-#[test]
-fn history_after_a_message_is_asked_of_discord() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(
-        directory.path(),
-        r#"{"api":1,"id":"com.example.jump","name":"Jump","version":"1.0.0",
-            "wasm":"plugin.wasm","permissions":{"capabilities":["messages.read"]}}"#,
-    );
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let answer = call_host(
-        &shared,
-        &plugin,
-        call::method::MESSAGES_HISTORY,
-        serde_json::json!({ "room": "discord:1:9", "after": "0", "limit": 1 }),
-    );
-    assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
-    let handed = notices.try_iter().find_map(|notice| match notice {
-        Notice::Call { request, .. } => Some(request),
-        _ => None,
-    });
-    assert_eq!(
-        handed,
-        Some(AppCall::Messages {
-            room: "discord:1:9".into(),
-            message: None,
-            before: None,
-            after: Some("0".into()),
-            limit: Some(1),
-        })
-    );
+fn history_forwards_one_discord_cursor_and_rejects_invalid_combinations() {
+    let (_directory, plugin, shared, notices) = setup(&action_manifest(&["messages.read"]));
+    let room = "discord:1:9";
+    for (payload, before, after, limit) in [
+        (
+            serde_json::json!({"room":room,"before":"d:55","limit":20}),
+            Some("d:55"),
+            None,
+            20,
+        ),
+        (
+            serde_json::json!({"room":room,"after":"0","limit":1}),
+            None,
+            Some("0"),
+            1,
+        ),
+    ] {
+        let answer = call_host(&shared, &plugin, call::method::MESSAGES_HISTORY, payload);
+        assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
+        assert_eq!(
+            told(&notices).0,
+            [AppCall::Messages {
+                room: room.into(),
+                message: None,
+                before: before.map(str::to_owned),
+                after: after.map(str::to_owned),
+                limit: Some(limit),
+            }]
+        );
+    }
     for payload in [
         serde_json::json!({ "room": "discord:1:9", "after": "0", "before": "d:5" }),
         serde_json::json!({ "room": "!room:matrix.org", "after": "0" }),
@@ -366,4 +279,5 @@ fn history_after_a_message_is_asked_of_discord() {
         let answer = call_host(&shared, &plugin, call::method::MESSAGES_HISTORY, payload);
         assert!(matches!(answer, HostReturn::Error { .. }), "{answer:?}");
     }
+    assert!(told(&notices).0.is_empty());
 }

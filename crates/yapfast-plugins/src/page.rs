@@ -2079,6 +2079,10 @@ mod tests {
             Tone::Strong,
             "what you click reaches it"
         );
+        let (line, tone) = capability("voice.soundboard");
+        assert_eq!(tone, Tone::Danger);
+        assert!(line.contains("everyone in the call hears"), "{line}");
+        assert!(capability("sounds.replace").0.contains("how loud"));
     }
 
     #[test]

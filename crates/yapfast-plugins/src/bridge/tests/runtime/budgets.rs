@@ -3,10 +3,12 @@ use super::*;
 /// The Advanced limits: applied at once, shown on the page, and still there
 /// when the bridge is opened again.
 #[test]
-fn changing_the_limits_writes_them_down_and_shows_them_again() {
+fn limits_persist_without_starting_the_helper() {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let (wake, _notices) = notice_channel();
+    installed(directory.path(), HOOK_MANIFEST);
     let mut opened = bridge(directory.path(), wake);
+    assert!(opened.enabled());
     assert_eq!(opened.limits(), limits::Limits::default());
     let grants = Grants::load(directory.path().join("grants.json")).expect("a grants file");
     let view = opened.page(&grants, &|at| at.to_string());
@@ -22,6 +24,10 @@ fn changing_the_limits_writes_them_down_and_shows_them_again() {
             idle_minutes: 15,
         })
         .expect("the choice is written down");
+    // A settings change alone must not start an enabled plugin.
+    assert!(opened.shared().helper_pid().is_none());
+    assert!(opened.supervisor.is_none());
+    assert_eq!(opened.helper(), HelperState::Stopped);
     let stored: serde_json::Value = serde_json::from_slice(
         &std::fs::read(directory.path().join("plugins").join("budget.json"))
             .expect("the choice is in budget.json"),
@@ -47,31 +53,6 @@ fn changing_the_limits_writes_them_down_and_shows_them_again() {
     let view = reopened.page(&grants, &|at| at.to_string());
     assert_eq!(view.advanced.memory_budget, 512);
     assert_eq!(view.advanced.idle_minutes, 15);
-}
-
-/// A picker moved with plugins enabled but nothing running starts no helper:
-/// choosing limits is not work, and a helper that starts later is told the
-/// pair after its `Ready`.
-#[test]
-fn changing_the_limits_starts_no_helper() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    installed(directory.path(), HOOK_MANIFEST);
-    let (wake, _notices) = notice_channel();
-    let mut bridge = bridge(directory.path(), wake);
-    assert!(bridge.enabled(), "the plugin is on");
-    bridge
-        .set_limits(limits::Limits {
-            memory_mib: 128,
-            idle_minutes: 1,
-        })
-        .expect("the choice is written down");
-    assert!(
-        bridge.shared().helper_pid().is_none(),
-        "no helper process was started"
-    );
-    assert!(bridge.supervisor.is_none(), "and no supervisor either");
-    assert_eq!(bridge.helper(), HelperState::Stopped);
-    bridge.shutdown();
 }
 
 /// A change that was sent while the old helper was still up can become the
@@ -170,7 +151,7 @@ fn a_helper_gets_the_limits_after_its_hello_and_before_any_work() {
         .expect("the session is listening");
     let work = next_frame(&written);
     assert!(
-        matches!(message(&work), ToHelper::Activate { .. }),
+        matches!(message(&work), ToHelper::Activate { load: Some(_), .. }),
         "the first work frame comes after the limits: {:?}",
         message(&work)
     );

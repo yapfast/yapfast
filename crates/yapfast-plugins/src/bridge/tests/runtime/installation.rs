@@ -38,36 +38,7 @@ fn a_fifth_fetch_does_not_cancel_an_earlier_result() {
 }
 
 #[test]
-fn a_plugin_loaded_from_a_folder_is_installed_and_on() {
-    let directory = tempfile::tempdir().expect("a data directory");
-    let folder = plugin_folder(
-        r#"{"api":1,"id":"dev.local.base","name":"Base","version":"0.1.0","wasm":"plugin.wasm"}"#,
-        b"\0asm and then some",
-    );
-    let (wake, _notices) = notice_channel();
-    let mut bridge = bridge(directory.path(), wake);
-
-    let plugin = bridge
-        .load_folder(folder.path())
-        .expect("a folder becomes a plugin");
-    assert_eq!(plugin.as_str(), "dev.local.base");
-    let statuses = bridge.statuses();
-    assert_eq!(
-        statuses
-            .iter()
-            .find(|(id, _)| *id == plugin)
-            .map(|(_, status)| status.clone()),
-        Some(PluginStatus::Enabled),
-        "the person asked for it to run"
-    );
-    // Reading the same folder again is an update of that plugin, not a
-    // second one.
-    bridge.load_folder(folder.path()).expect("a reload");
-    assert_eq!(bridge.listed().len(), 1);
-}
-
-#[test]
-fn a_folder_plugin_is_reloaded_when_its_module_changes() {
+fn a_folder_installs_once_and_reloads_when_its_module_changes() {
     let directory = tempfile::tempdir().expect("a data directory");
     let folder = plugin_folder(
         r#"{"api":1,"id":"dev.local.base","name":"Base","version":"0.1.0","wasm":"plugin.wasm"}"#,
@@ -76,6 +47,15 @@ fn a_folder_plugin_is_reloaded_when_its_module_changes() {
     let (wake, _notices) = notice_channel();
     let mut bridge = bridge(directory.path(), wake);
     let plugin = bridge.load_folder(folder.path()).expect("a plugin");
+    assert_eq!(plugin.as_str(), "dev.local.base");
+    assert!(
+        bridge
+            .statuses()
+            .iter()
+            .any(|(id, status)| id == &plugin && *status == PluginStatus::Enabled)
+    );
+    assert_eq!(bridge.load_folder(folder.path()).expect("a reload"), plugin);
+    assert_eq!(bridge.listed().len(), 1);
     drop(bridge);
 
     // The session the developer's run would have: the plugin is up, and its
@@ -86,7 +66,7 @@ fn a_folder_plugin_is_reloaded_when_its_module_changes() {
     session.active.insert(plugin.clone());
     session.watch(plugin.clone(), folder.path().to_owned());
     assert!(
-        written.recv_timeout(Duration::from_millis(50)).is_err(),
+        written.try_recv().is_err(),
         "watching a folder writes nothing"
     );
 
