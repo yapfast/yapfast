@@ -460,10 +460,10 @@ fn a_transparent_picture_shows_what_is_behind_it() {
         ..Default::default()
     });
     let behind = iced::Color::from_rgb8(1, 2, 3);
-    let element = iced::widget::container(
-        app.ctx()
-            .shot(crate::media::Shot::new(Some(&picture), iced::Size::new(40.0, 30.0))),
-    )
+    let element = iced::widget::container(app.ctx().shot(crate::media::Shot::new(
+        Some(&picture),
+        iced::Size::new(40.0, 30.0),
+    )))
     .width(40)
     .height(30)
     .style(move |_| crate::style::rounded(behind, 0.0));
@@ -477,7 +477,10 @@ fn a_transparent_picture_shows_what_is_behind_it() {
     let at = ((15 * 2 * width as usize) + 20 * 2) * 4;
     let drawn = &pixels[at..at + 3];
     assert!(
-        drawn.iter().zip([1, 2, 3]).all(|(actual, wanted)| *actual == wanted),
+        drawn
+            .iter()
+            .zip([1, 2, 3])
+            .all(|(actual, wanted)| *actual == wanted),
         "expected what's behind it, got {drawn:?}"
     );
 }
