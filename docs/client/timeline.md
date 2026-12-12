@@ -252,6 +252,9 @@ slash command, where one may write, is written in the composer
   A double left click selects a word and a triple left click selects a
   line of text. Dragging with the left button selects across messages,
   and the selection highlight shows over inline code.
+  Copy selection and Ctrl+C put highlighted text on the system clipboard.
+  On Wayland, copying highlighted text or a whole message tries data
+  control first and falls back to the window's clipboard on error.
   A right click on a link in its text adds Copy Link and Open Link, with
   the web address the link goes to, which a masked link's words don't say;
   a mention or one of Yapfast's own links adds none.
