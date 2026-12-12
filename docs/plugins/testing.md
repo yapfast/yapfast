@@ -45,13 +45,17 @@ and a card. `e2e.rs` runs it through the real helper
 `showcase/plugin.wasm.sha256`, holds the module with its text, manifest and
 assets, checked by the same script as the fixtures.
 
-The parent's side of the newer abilities is tested in
-`crates/yapfast-plugins/src/bridge/tests/part_12.rs`: each one refused without
-its capability, `files.save` refused without a click, for a name that is a path
-and for bytes past a frame, assets listed, read, played and made into an emoji
-by name and never by path, and the render hook's line and marks dropped without
-`messages.read` or when they don't check out, and kept for the row once
-answered. `bridge/decorate_cache.rs` tests the cache itself: one question per
+The bridge tests in `crates/yapfast-plugins/src/bridge/tests/` are grouped by
+behavior. Run a category with `cargo test --profile fast -p yapfast-plugins
+bridge::tests::hooks` or narrow the filter to a module such as
+`bridge::tests::hooks::sends`.
+
+For the showcase, `host_calls/assets.rs` checks permissions, file save limits
+and access to packaged assets by name. `interface/inline_decorations.rs` checks
+that a plugin activated by `decorate` can add its own annotation. Styling words
+in the original message also requires `messages.read`.
+
+`bridge/decorate_cache.rs` tests the cache itself: one question per
 plugin version, text and message, a settings change forgetting a plugin's
 answers, and the cap.
 
