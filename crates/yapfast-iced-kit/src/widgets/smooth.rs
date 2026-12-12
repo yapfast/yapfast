@@ -76,6 +76,7 @@ pub fn scroll_view<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> ScrollView<
             anchored: false,
             bar: Some(Scroller::default()),
             on_vertical_viewport: None,
+            position: None,
         },
     }
 }
@@ -134,6 +135,24 @@ impl<'a, M> ScrollView<'a, M> {
         self
     }
 
+    /// Restore an offset when the list's revision changes, and include that
+    /// revision in its viewport reports.
+    pub fn positioned_vertical_viewport(
+        mut self,
+        id: &'static str,
+        revision: u64,
+        offset: f32,
+        report: fn(u64, f32, f32) -> M,
+    ) -> Self {
+        self.smooth.position = Some(Position {
+            id,
+            revision,
+            offset,
+            report,
+        });
+        self.id(id)
+    }
+
     /// Scrolls across, not down.
     pub fn across(mut self) -> Self {
         self.smooth.across = true;
@@ -168,6 +187,14 @@ struct Smooth<M> {
     /// Its bar's inks; `None` for a list without one.
     bar: Option<Scroller>,
     on_vertical_viewport: Option<fn(f32, f32) -> M>,
+    position: Option<Position<M>>,
+}
+
+struct Position<M> {
+    id: &'static str,
+    revision: u64,
+    offset: f32,
+    report: fn(u64, f32, f32) -> M,
 }
 
 #[derive(Default)]
@@ -176,6 +203,7 @@ pub struct SmoothState {
     shift: bool,
     bar: bar::BarState,
     vertical_viewport: Option<(f32, f32)>,
+    position_revision: Option<u64>,
 }
 
 /// How far a wheel event moves the view, down and right positive, in the
@@ -193,6 +221,21 @@ fn view_delta(delta: mouse::ScrollDelta, shift: bool) -> Vector {
 }
 
 impl<M> Smooth<M> {
+    fn restore_position(&self, state: &mut SmoothState, operate: impl FnOnce(&mut dyn Operation)) {
+        if let Some(position) = &self.position
+            && state.position_revision != Some(position.revision)
+        {
+            operate(&mut RestorePosition {
+                id: Id::new(position.id),
+                offset: position.offset,
+            });
+            state.position_revision = Some(position.revision);
+            state.flick.stop();
+            state.bar = bar::BarState::default();
+            state.vertical_viewport = None;
+        }
+    }
+
     /// Runs `step` with the scrollable's room and moves it as far as
     /// `step` says.
     fn drive(&self, child: &mut Inner<'_, '_, M>, step: &mut (dyn FnMut(Rooms) -> Vector + Send)) {
@@ -425,6 +468,7 @@ impl<M> Hooks<M> for Smooth<M> {
         shell: &mut Shell<'_, M>,
         child: &mut Inner<'_, '_, M>,
     ) {
+        self.restore_position(state, |op| child.operate(op));
         if self.bar_event(state, event, at, shell, child) {
             return;
         }
@@ -448,14 +492,23 @@ impl<M> Hooks<M> for Smooth<M> {
                         shell.request_redraw();
                     }
                 }
-                if self.bar.is_some() || self.on_vertical_viewport.is_some() {
+                if self.bar.is_some()
+                    || self.on_vertical_viewport.is_some()
+                    || self.position.is_some()
+                {
                     // Where the frame about to be drawn has the list.
                     let rooms = self.rooms(child);
                     state.bar.rooms = rooms;
-                    if let Some(report) = self.on_vertical_viewport {
-                        let viewport = (rooms.y.offset, at.bounds.height);
-                        if state.vertical_viewport != Some(viewport) {
-                            state.vertical_viewport = Some(viewport);
+                    let viewport = (rooms.y.offset, at.bounds.height);
+                    if state.vertical_viewport != Some(viewport) {
+                        state.vertical_viewport = Some(viewport);
+                        if let Some(position) = &self.position {
+                            shell.publish((position.report)(
+                                position.revision,
+                                viewport.0,
+                                viewport.1,
+                            ));
+                        } else if let Some(report) = self.on_vertical_viewport {
                             shell.publish(report(viewport.0, viewport.1));
                         }
                     }
@@ -536,6 +589,7 @@ impl<M> Hooks<M> for Smooth<M> {
         operation: &mut dyn Operation,
         child: &mut dyn FnMut(&mut dyn Operation),
     ) {
+        self.restore_position(state, &mut *child);
         let mut put = false;
         child(&mut Watched {
             inner: operation,
@@ -544,6 +598,31 @@ impl<M> Hooks<M> for Smooth<M> {
         });
         if put {
             state.flick.stop();
+        }
+    }
+}
+
+struct RestorePosition {
+    id: Id,
+    offset: f32,
+}
+
+impl Operation for RestorePosition {
+    fn traverse(&mut self, _: &mut dyn FnMut(&mut dyn Operation)) {}
+
+    fn scrollable(
+        &mut self,
+        id: Option<&Id>,
+        bounds: Rectangle,
+        content: Rectangle,
+        _: Vector,
+        state: &mut dyn operation::Scrollable,
+    ) {
+        if id == Some(&self.id) {
+            state.scroll_to(AbsoluteOffset {
+                x: None,
+                y: Some(self.offset.min((content.height - bounds.height).max(0.0))),
+            });
         }
     }
 }

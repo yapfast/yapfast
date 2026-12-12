@@ -93,6 +93,8 @@ The sidebar builds rows near the visible area using the scroll position
 reported on redraw. When the list shrinks, it limits that position to the
 new scroll range before choosing which rows to build. A list that fits
 starts directly below its header and reports a scroll position of zero.
+DM Home, Favorites and each server remember their own scroll position while
+the app is open. The combined server tree has one position of its own.
 
 The sidebar (`sidebar/`: its rows' model in `rows.rs`, the top, channels,
 voice and DM rows each a file) shows, on the DM

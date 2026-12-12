@@ -456,10 +456,75 @@ fn the_dm_search_keeps_the_dms_whose_names_hold_it() {
 }
 
 #[test]
+fn server_channels_and_dms_restore_their_own_scroll_positions() {
+    use crate::rail;
+    use iced::{Event, window};
+
+    let (mut app, _folder) = preview();
+    change(&mut app, |state| {
+        let channel = state
+            .rooms
+            .iter()
+            .find(|room| room.id == "general")
+            .unwrap()
+            .clone();
+        let dm = state
+            .rooms
+            .iter()
+            .find(|room| room.id == "sam")
+            .unwrap()
+            .clone();
+        let server = Arc::make_mut(&mut state.servers[0]);
+        for index in 0..40 {
+            let id = format!("channel-{index}");
+            server.channels.push(id.clone());
+            state.rooms.push(Arc::new(yapfast_core::chat::ChatRoom {
+                name: id.clone(),
+                id,
+                ..(*channel).clone()
+            }));
+            let id = format!("dm-{index}");
+            state.rooms.push(Arc::new(yapfast_core::chat::ChatRoom {
+                name: id.clone(),
+                id,
+                ..(*dm).clone()
+            }));
+        }
+    });
+
+    let redraw = || Event::Window(window::Event::RedrawRequested(std::time::Instant::now()));
+    let scroll = |app: &mut App, by: f32| {
+        interact(app, |ui| {
+            ui.point_at(iced::Point::new(160.0, 220.0));
+            ui.simulate(crate::widgets::swipe(-by));
+        });
+        app.sidebar.scroll.offset
+    };
+    let server_offset = scroll(&mut app, 240.0);
+    assert!(server_offset > 0.0);
+
+    let _ = app.update(Message::Rail(rail::Event::Home));
+    assert_eq!(app.sidebar.scroll.offset, 0.0);
+    let dm_offset = scroll(&mut app, 80.0);
+    assert!(dm_offset > 0.0 && dm_offset < server_offset);
+
+    for (event, offset) in [
+        (rail::Event::Server("coop".into()), 0.0),
+        (rail::Event::Server("friends".into()), server_offset),
+        (rail::Event::Home, dm_offset),
+    ] {
+        let _ = app.update(Message::Rail(event));
+        interact(&mut app, |ui| {
+            ui.simulate([redraw()]);
+        });
+        assert_eq!(app.sidebar.scroll.offset, offset);
+    }
+}
+
+#[test]
 fn a_short_dm_list_recovers_after_a_scrolled_sidebar() {
     let (mut app, _folder) = preview();
-    // The sidebar can carry the scroll report from a long server list
-    // into the first frame of a shorter DM list.
+    // A long server list's position must stay with that server.
     app.sidebar.scroll.offset = 2000.0;
     let _ = app.update(Message::Rail(crate::rail::Event::Home));
     assert!(

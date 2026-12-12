@@ -178,6 +178,8 @@ impl App {
     /// again, keeping each that comes out the same.
     fn make_lists(&mut self) {
         let tree = crate::sidebar::tree::on(self);
+        self.sidebar
+            .follow_scroll(&self.client.state().navigation, tree);
         if tree {
             crate::sidebar::tree::follow_place(self);
         }
