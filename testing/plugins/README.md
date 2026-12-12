@@ -44,11 +44,9 @@ wat2wasm filter.wat -o filter.wasm       # or any other text assembler
 scripts/check-plugin-fixtures --update   # record the pair you just made
 ```
 
-Commit the text, the module and the record together. `scripts/check` runs
-`scripts/check-plugin-fixtures` as its `fixtures` step, and
-`.github/workflows/tests.yml` runs `scripts/check`, so nothing here depends on
-somebody remembering: a fixture edited without its module fails the check in a
-second, before the first compile.
+Commit the text, the module and the record together. Both `scripts/check`
+and [CI](../../.github/workflows/ci.yml) run `scripts/check-plugin-fixtures`
+before compiling. This also catches a change to an image that a fixture uses.
 
 The record is a `sha256sum` file, so it can be read and checked without the
 script: `cd testing/plugins && sha256sum -c fixtures.sha256`. It is a record of
