@@ -36,6 +36,37 @@ pub fn window_font_smoothing() -> FontSmoothing {
     WINDOW_FONT_SMOOTHING.get().copied().unwrap_or_default()
 }
 
+/// A scaler for `cache_key`'s glyphs of `font`, at the key's size and weight,
+/// every other axis at its default.
+fn scaler<'a>(
+    context: &'a mut ScaleContext,
+    font: &'a crate::Font,
+    cache_key: CacheKey,
+) -> swash::scale::Scaler<'a> {
+    // Yapfast port: the context keeps one buffer of variation coordinates for
+    // every font it scales, and `variations` only resizes it, so an axis this
+    // font has but the key doesn't set kept the last font's value. DM Sans's
+    // first axis is `opsz`, and a weight a Noto variable font put there drew
+    // DM Sans at a larger optical size: narrower, hinted to another pixel row.
+    let mut builder = context
+        .builder(font.as_swash())
+        .size(f32::from_bits(cache_key.font_size_bits))
+        .hint(!cache_key.flags.contains(CacheKeyFlags::DISABLE_HINTING))
+        .normalized_coords(core::iter::empty::<swash::NormalizedCoord>());
+    if let Some(variation) = font
+        .as_swash()
+        .variations()
+        .find_by_tag(swash::Tag::from_be_bytes(*b"wght"))
+    {
+        builder = builder.variations(core::iter::once(swash::Setting {
+            tag: swash::Tag::from_be_bytes(*b"wght"),
+            value: f32::from(cache_key.font_weight.0)
+                .clamp(variation.min_value(), variation.max_value()),
+        }));
+    }
+    builder.build()
+}
+
 fn swash_image(
     font_system: &mut FontSystem,
     context: &mut ScaleContext,
@@ -47,24 +78,7 @@ fn swash_image(
         return None;
     };
 
-    let variable_width = font
-        .as_swash()
-        .variations()
-        .find_by_tag(swash::Tag::from_be_bytes(*b"wght"));
-
-    // Build the scaler
-    let mut scaler = context
-        .builder(font.as_swash())
-        .size(f32::from_bits(cache_key.font_size_bits))
-        .hint(!cache_key.flags.contains(CacheKeyFlags::DISABLE_HINTING));
-    if let Some(variation) = variable_width {
-        scaler = scaler.variations(std::iter::once(swash::Setting {
-            tag: swash::Tag::from_be_bytes(*b"wght"),
-            value: f32::from(cache_key.font_weight.0)
-                .clamp(variation.min_value(), variation.max_value()),
-        }));
-    }
-    let mut scaler = scaler.build();
+    let mut scaler = scaler(context, &font, cache_key);
 
     // Compute the fractional offset-- you'll likely want to quantize this
     // in a real renderer
@@ -142,12 +156,7 @@ fn swash_outline_commands(
         return None;
     };
 
-    // Build the scaler
-    let mut scaler = context
-        .builder(font.as_swash())
-        .size(f32::from_bits(cache_key.font_size_bits))
-        .hint(!cache_key.flags.contains(CacheKeyFlags::DISABLE_HINTING))
-        .build();
+    let mut scaler = scaler(context, &font, cache_key);
 
     // Scale the outline
     let mut outline = scaler
@@ -297,5 +306,59 @@ impl SwashCache {
                 }
             }
         }
+    }
+}
+
+#[cfg(all(test, feature = "std"))]
+mod tests {
+    use super::*;
+
+    /// Yapfast port: a glyph rasterized after another variable font's comes
+    /// out as it does in a fresh context.
+    #[test]
+    fn a_glyph_keeps_none_of_the_last_fonts_axes() {
+        let mut db = fontdb::Database::new();
+        db.load_font_data(
+            include_bytes!("../../../assets/fonts/dm-sans/DMSans[opsz,wght].ttf").to_vec(),
+        );
+        let id = db.faces().next().expect("DM Sans loads").id;
+        let mut fonts = FontSystem::new_with_locale_and_db("en-US".into(), db);
+        let font = fonts.get_font(id, fontdb::Weight::NORMAL).expect("DM Sans");
+        let glyph = font.as_swash().charmap().map('n');
+        let (key, _, _) = CacheKey::new(
+            id,
+            glyph,
+            14.0,
+            (0.0, 0.0),
+            fontdb::Weight::NORMAL,
+            CacheKeyFlags::empty(),
+        );
+        let fresh = swash_image(
+            &mut fonts,
+            &mut ScaleContext::new(),
+            key,
+            FontSmoothing::Grayscale,
+        )
+        .expect("an image");
+
+        // A context whose last font left DM Sans's first axis, `opsz`, at
+        // its maximum, as a weight-first variable font's weight does.
+        let mut context = ScaleContext::new();
+        context
+            .builder(font.as_swash())
+            .normalized_coords([1i16 << 14])
+            .build();
+        let after = swash_image(&mut fonts, &mut context, key, FontSmoothing::Grayscale)
+            .expect("an image");
+
+        assert_eq!(
+            (after.placement.left, after.placement.top),
+            (fresh.placement.left, fresh.placement.top)
+        );
+        assert_eq!(
+            (after.placement.width, after.placement.height),
+            (fresh.placement.width, fresh.placement.height)
+        );
+        assert!(after.data == fresh.data, "the glyph's pixels changed");
     }
 }
