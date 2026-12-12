@@ -33,6 +33,9 @@ use crate::{
     fonts::{BOLD, REGULAR},
     piece::Piece,
 };
+/// A code block's coloured span, which iced's own [`Span`] is not.
+#[cfg(feature = "plugins")]
+use yapfast_plugin_api::code::Span as CodeSpan;
 
 /// A run of text in one style.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -47,6 +50,8 @@ pub struct Run {
     pub link: Option<String>,
     /// A mention's colour, `0xrrggbb`.
     pub color: Option<u32>,
+    /// A plugin's ground behind the words, `0xrrggbb`.
+    pub ground: Option<u32>,
     /// A spoiler not yet revealed: covered, its link reveals it.
     pub hidden: bool,
     /// A custom emoji: the address of its picture, and its `:name:`. Its
@@ -54,7 +59,37 @@ pub struct Run {
     pub emoji: Option<(String, String)>,
     /// A word a search found, which its result highlights.
     pub highlight: bool,
+    /// What a plugin made of this part of a code block, which the theme
+    /// colours: only a fenced block's runs carry one.
+    #[cfg(feature = "plugins")]
+    pub tone: Option<yapfast_plugin_api::code::Tone>,
+    /// How a plugin's mark moves the words, drawn a frame at a time.
+    pub motion: Option<Motion>,
+    /// A line a plugin shows while the pointer is over the run.
+    pub tip: Option<String>,
+    /// A picture of a plugin's drawn in a circle.
+    pub round: bool,
+    /// A picture of a plugin's set in a mention's pill: which side of the
+    /// pill it is ([`Tuck`]), and so which corners the pill rounds.
+    pub tuck: Tuck,
+    /// Tint and initial shown until a mention's picture arrives.
+    pub holder: Option<(u32, char)>,
 }
+
+/// A mention's pill drawn in two runs, its picture and its words.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tuck {
+    #[default]
+    Alone,
+    /// The run is the pill's first: its left end.
+    First,
+    /// The run is the pill's last: its right end.
+    Last,
+    /// The run has a picture at each end of the pill.
+    Between,
+}
+
+pub use crate::piece::Motion;
 
 /// Whether a coloured link is a mention drawn on a pill: a person's, a
 /// role's or everyone's.
@@ -62,6 +97,12 @@ fn pilled(link: &str) -> bool {
     link.starts_with("yapfast:user/")
         || link.starts_with("yapfast:role/")
         || link == "yapfast:everyone"
+}
+
+/// Whether a run's link is a web address, as typed or behind masked words.
+fn web_link(link: &str) -> bool {
+    let address = link.strip_prefix(links::LEAVE).unwrap_or(link);
+    address.starts_with("https://") || address.starts_with("http://")
 }
 
 /// What a search's found words are marked with in its results. The
@@ -104,6 +145,534 @@ pub fn highlight(body: &mut Body, words: &yapfast_core::search_words::Words) {
                     ..run.clone()
                 });
                 at = mark.end;
+            }
+            if at < run.text.len() {
+                runs.push(Run {
+                    text: run.text[at..].to_owned(),
+                    ..run
+                });
+            }
+        }
+        part.runs = runs;
+    }
+}
+
+/// A plugin's style over words a message already says, as the timeline lays it
+/// out (`docs/plugins/interface.md`, the render hook). It names words and never
+/// offsets, so it styles what the text says however its markdown laid out.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Mark {
+    pub text: String,
+    pub look: MarkLook,
+    /// Where a link mark goes.
+    pub url: Option<String>,
+    /// A line on hover.
+    pub tip: Option<String>,
+    /// The words' colour and a ground behind them, `0xRRGGBB`.
+    pub colour: Option<u32>,
+    pub ground: Option<u32>,
+}
+
+/// Everything plugins lay over a message's text: styles over its words,
+/// pictures set beside words or mentions, lines over its links on hover, and
+/// emoji hidden or swapped. A build without plugins lays nothing.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Decor {
+    pub marks: Vec<Mark>,
+    pub pictures: Vec<Picture>,
+    pub tips: Vec<Tip>,
+    pub swaps: Vec<Swap>,
+    /// Words of the text plugins show as other words (`replace`), made in
+    /// the message's text before it is laid out, so a replacement may be
+    /// markdown of its own.
+    #[cfg(feature = "plugins")]
+    pub replace: Vec<yapfast_plugin_api::message::TextReplace>,
+    /// A plugin hides the whole row (`hide`): the timeline keeps its place
+    /// and draws nothing of it. Not part of [`Decor::is_empty`], which is
+    /// about what's laid over the words.
+    pub hide: bool,
+    /// A plugin hides the row's pictures and files (`hide_media`).
+    pub hide_media: bool,
+    /// The hidden row leaves a muted "blocked message" line (`collapse`).
+    pub collapse: bool,
+    /// A plugin hides the row's embeds (`hide_embeds`).
+    pub hide_embeds: bool,
+    /// Links whose previews plugins hide (`hide_links`): a card with that
+    /// address, or a picture linked from it.
+    pub hide_links: Vec<String>,
+    /// Links whose pictures plugins show as the row's stickers
+    /// (`sticker_links`).
+    pub sticker_links: Vec<String>,
+}
+
+impl Decor {
+    pub fn is_empty(&self) -> bool {
+        self.marks.is_empty()
+            && self.pictures.is_empty()
+            && self.tips.is_empty()
+            && self.swaps.is_empty()
+            && !self.has_replacements()
+    }
+
+    fn has_replacements(&self) -> bool {
+        #[cfg(feature = "plugins")]
+        return !self.replace.is_empty();
+        #[cfg(not(feature = "plugins"))]
+        false
+    }
+
+    /// The message's text as plugins show it: `text` itself when none
+    /// replaces anything in it.
+    pub fn shown<'a>(&self, text: &'a str) -> std::borrow::Cow<'a, str> {
+        #[cfg(feature = "plugins")]
+        if !self.replace.is_empty() {
+            let replacements: Vec<_> = self.replace.iter().collect();
+            return yapfast_plugin_api::message::TextReplace::apply(text, &replacements);
+        }
+        std::borrow::Cow::Borrowed(text)
+    }
+
+    /// The text of a message as plugins show it, from its `body` and the
+    /// link Discord left out of it (`left_out`, an image linked on its own):
+    /// a replacement of that link shows in the empty text's place. Custom
+    /// emoji a replacement writes in Discord's markup come back beside it,
+    /// to draw as the message's own do.
+    pub fn shown_with_emoji<'a>(
+        &self,
+        body: &'a str,
+        left_out: &str,
+    ) -> (
+        std::borrow::Cow<'a, str>,
+        Vec<yapfast_core::chat::CustomEmoji>,
+    ) {
+        use std::borrow::Cow;
+        if !self.has_replacements() {
+            return (Cow::Borrowed(body), Vec::new());
+        }
+        let source = if body.is_empty() && !left_out.is_empty() {
+            match self.shown(left_out) {
+                Cow::Owned(replaced) => Cow::Owned(replaced),
+                Cow::Borrowed(_) => return (Cow::Borrowed(body), Vec::new()),
+            }
+        } else {
+            self.shown(body)
+        };
+        let (shown, emoji) = yapfast_core::discord::emoji_markup(&source);
+        (Cow::Owned(shown), emoji)
+    }
+
+    /// Whether a plugin hides the preview of `link`.
+    pub fn hides_link(&self, link: &str) -> bool {
+        self.hide_links.iter().any(|hidden| hidden == link)
+    }
+
+    /// Whether a plugin shows `link`'s picture as a sticker.
+    pub fn sticker_link(&self, link: &str) -> bool {
+        self.sticker_links.iter().any(|sticker| sticker == link)
+    }
+}
+
+/// A small picture set beside some words or a mention.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Picture {
+    pub url: String,
+    pub beside: Beside,
+    pub after: bool,
+    pub round: bool,
+    pub tip: Option<String>,
+}
+
+/// What a [`Picture`] goes beside.
+#[cfg_attr(
+    not(feature = "plugins"),
+    allow(dead_code, reason = "only a plugin makes one")
+)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Beside {
+    Words(String),
+    /// Every link to this address: a mention's.
+    Link(String),
+}
+
+/// A line over every run linking to `link`, on hover.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Tip {
+    pub link: String,
+    pub text: String,
+}
+
+/// An emoji, by a custom one's id or `:name:` or as typed, hidden (`with`
+/// none) or shown as some text or another custom emoji's picture.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Swap {
+    pub emoji: String,
+    pub with: Option<SwapWith>,
+}
+
+#[cfg_attr(
+    not(feature = "plugins"),
+    allow(dead_code, reason = "only a plugin makes one")
+)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum SwapWith {
+    Text(String),
+    Picture(String),
+}
+
+/// How a [`Mark`] draws its words. Only a plugin makes one, so a build
+/// without plugins has none.
+#[cfg_attr(
+    not(feature = "plugins"),
+    allow(dead_code, reason = "only a plugin makes a mark")
+)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MarkLook {
+    Bold,
+    Italic,
+    Strike,
+    Highlight,
+    Spoiler,
+    Link,
+    Wiggle,
+    Rainbow,
+    /// Only the mark's colour and ground.
+    Colour,
+}
+
+/// Where plugins' spoilers count from in a message, past any it has of its
+/// own, so revealing one never reveals the other.
+pub const PLUGIN_SPOILERS: usize = 1 << 20;
+
+/// Lays plugins' decor over a message's text: every place a plain run says a
+/// mark's words takes its style. A link, a mention, an emoji, a spoiler and a
+/// code block are left as they are, so a mark can't dress one up as another,
+/// and the words themselves never change. A spoiler mark covers its words
+/// through the message `item` until `revealed` says it was clicked.
+///
+/// Then emoji are swapped, pictures set beside their words or mentions, and
+/// tooltips put on the links they name.
+pub fn mark(body: &mut Body, decor: &Decor, item: &str, revealed: impl Fn(usize) -> bool) {
+    if decor.is_empty() {
+        return;
+    }
+    marks(body, &decor.marks, item, &revealed);
+    swap_emoji(body, &decor.swaps);
+    set_pictures(body, &decor.pictures);
+    for tip in &decor.tips {
+        let masked = format!("{}{}", links::LEAVE, tip.link);
+        for run in body.parts.iter_mut().flat_map(|part| &mut part.runs) {
+            if run
+                .link
+                .as_deref()
+                .is_some_and(|link| link == tip.link || link == masked)
+            {
+                run.tip = Some(tip.text.clone());
+            }
+        }
+    }
+}
+
+fn marks(body: &mut Body, marks: &[Mark], item: &str, revealed: &impl Fn(usize) -> bool) {
+    if marks.is_empty() {
+        return;
+    }
+    let mut spoilers = PLUGIN_SPOILERS;
+    for part in &mut body.parts {
+        if part.shape == Shape::Code {
+            continue;
+        }
+        let mut runs = Vec::with_capacity(part.runs.len());
+        for run in std::mem::take(&mut part.runs) {
+            // A web link's words take a mark's look (URL Highlighter colours
+            // the links it matches), but never a mark that would cover them
+            // or send them elsewhere; a mention, a spoiler's cover and the
+            // other links Yapfast makes keep theirs.
+            let web = run.link.as_deref().is_some_and(web_link);
+            if run.code || (run.link.is_some() && !web) || run.emoji.is_some() || run.hidden {
+                runs.push(run);
+                continue;
+            }
+            let mut at = 0;
+            loop {
+                let rest = &run.text[at..];
+                let found = marks
+                    .iter()
+                    .filter(|mark| !web || !matches!(mark.look, MarkLook::Spoiler | MarkLook::Link))
+                    .filter_map(|mark| rest.find(&mark.text).map(|start| (start, mark)))
+                    .min_by_key(|(start, _)| *start);
+                let Some((start, mark)) = found else {
+                    break;
+                };
+                if start > 0 {
+                    runs.push(Run {
+                        text: rest[..start].to_owned(),
+                        ..run.clone()
+                    });
+                }
+                let mut marked = Run {
+                    text: mark.text.clone(),
+                    ..run.clone()
+                };
+                match mark.look {
+                    MarkLook::Bold => marked.bold = true,
+                    MarkLook::Italic => marked.italic = true,
+                    MarkLook::Strike => marked.strike = true,
+                    MarkLook::Highlight => marked.highlight = true,
+                    MarkLook::Spoiler => {
+                        if !revealed(spoilers) {
+                            marked.hidden = true;
+                            marked.link = Some(spoiler::link(item, spoilers));
+                        }
+                        spoilers += 1;
+                    }
+                    MarkLook::Link => {
+                        marked.link = mark
+                            .url
+                            .as_ref()
+                            .map(|url| format!("{}{url}", links::LEAVE));
+                    }
+                    MarkLook::Wiggle => marked.motion = Some(Motion::Wiggle),
+                    MarkLook::Rainbow => marked.motion = Some(Motion::Rainbow),
+                    MarkLook::Colour => {}
+                }
+                if !marked.hidden {
+                    if mark.colour.is_some() {
+                        marked.color = mark.colour;
+                    }
+                    if mark.ground.is_some() {
+                        marked.ground = mark.ground;
+                    }
+                }
+                if !marked.hidden {
+                    marked.tip.clone_from(&mark.tip);
+                }
+                runs.push(marked);
+                at += start + mark.text.len();
+            }
+            if at < run.text.len() {
+                runs.push(Run {
+                    text: run.text[at..].to_owned(),
+                    ..run
+                });
+            }
+        }
+        part.runs = runs;
+    }
+}
+
+/// Hides or swaps the emoji `swaps` name: a custom emoji's run by its id or
+/// `:name:`, a typed emoji wherever plain text or an emoji's link says it.
+fn swap_emoji(body: &mut Body, swaps: &[Swap]) {
+    if swaps.is_empty() {
+        return;
+    }
+    let card = yapfast_core::emoji::card::LINK;
+    let into = |run: &Run, with: &Option<SwapWith>| -> Option<Run> {
+        let base = Run {
+            link: None,
+            emoji: None,
+            ..run.clone()
+        };
+        match with {
+            None => None,
+            Some(SwapWith::Text(text)) => Some(Run {
+                text: text.clone(),
+                ..base
+            }),
+            Some(SwapWith::Picture(url)) => Some(Run {
+                text: EMOJI_MARK.to_string(),
+                emoji: Some((url.clone(), String::new())),
+                ..base
+            }),
+        }
+    };
+    for part in &mut body.parts {
+        if part.shape == Shape::Code {
+            continue;
+        }
+        let mut runs = Vec::with_capacity(part.runs.len());
+        'runs: for run in std::mem::take(&mut part.runs) {
+            if run.code || run.hidden {
+                runs.push(run);
+                continue;
+            }
+            if let Some((url, name)) = &run.emoji {
+                let found = swaps.iter().find(|swap| {
+                    swap.emoji == *name
+                        || (swap.emoji.bytes().all(|b| b.is_ascii_digit())
+                            && url.contains(&format!("/emojis/{}.", swap.emoji)))
+                });
+                match found {
+                    Some(swap) => runs.extend(into(&run, &swap.with)),
+                    None => runs.push(run),
+                }
+                continue;
+            }
+            if run
+                .link
+                .as_deref()
+                .is_some_and(|link| !link.starts_with(card))
+            {
+                runs.push(run);
+                continue;
+            }
+            // Typed emoji: each place the text says one, the earliest first.
+            let mut at = 0;
+            loop {
+                let rest = &run.text[at..];
+                let found = swaps
+                    .iter()
+                    .filter(|swap| !swap.emoji.starts_with(':'))
+                    .filter(|swap| !swap.emoji.bytes().all(|b| b.is_ascii_digit()))
+                    .filter_map(|swap| rest.find(&swap.emoji).map(|start| (start, swap)))
+                    .min_by_key(|(start, _)| *start);
+                let Some((start, swap)) = found else {
+                    if at == 0 {
+                        runs.push(run);
+                        continue 'runs;
+                    }
+                    break;
+                };
+                if start > 0 {
+                    runs.push(Run {
+                        text: rest[..start].to_owned(),
+                        ..run.clone()
+                    });
+                }
+                runs.extend(into(&run, &swap.with));
+                at += start + swap.emoji.len();
+            }
+            if at < run.text.len() {
+                runs.push(Run {
+                    text: run.text[at..].to_owned(),
+                    ..run
+                });
+            }
+        }
+        part.runs = runs;
+    }
+}
+
+/// Sets each of `pictures` beside every place its words are said in plain
+/// text, or beside every run linking where it says (a mention).
+fn set_pictures(body: &mut Body, pictures: &[Picture]) {
+    if pictures.is_empty() {
+        return;
+    }
+    let picture_run = |picture: &Picture| Run {
+        text: EMOJI_MARK.to_string(),
+        emoji: Some((picture.url.clone(), String::new())),
+        round: picture.round,
+        tip: picture.tip.clone(),
+        ..Run::default()
+    };
+    // A mention's picture sits in its pill: the pill's colour and link,
+    // and the two ends of one pill between the picture and the words; a
+    // round one waits as the person's initial on the tint a member has.
+    let in_pill = |picture: &Picture, run: &Run, tuck: Tuck| {
+        let words = run.text.trim_start_matches('@');
+        let key = run
+            .link
+            .as_deref()
+            .and_then(|link| link.rsplit('/').next())
+            .unwrap_or(words);
+        Run {
+            color: run.color,
+            link: run.link.clone(),
+            tuck,
+            holder: picture.round.then(|| {
+                (
+                    crate::pictures::tint(key),
+                    crate::pictures::initials(words)
+                        .chars()
+                        .next()
+                        .unwrap_or('?'),
+                )
+            }),
+            ..picture_run(picture)
+        }
+    };
+    for part in &mut body.parts {
+        if part.shape == Shape::Code {
+            continue;
+        }
+        let mut runs = Vec::with_capacity(part.runs.len());
+        for run in std::mem::take(&mut part.runs) {
+            if run.code || run.hidden || run.emoji.is_some() {
+                runs.push(run);
+                continue;
+            }
+            if let Some(link) = run.link.as_deref() {
+                let beside: Vec<&Picture> = pictures
+                    .iter()
+                    .filter(|picture| picture.beside == Beside::Link(link.to_owned()))
+                    .collect();
+                let pill = run.color.is_some() && pilled(link);
+                let tuck = |tuck: Tuck| if pill { tuck } else { Tuck::Alone };
+                let mut run = run;
+                let (before, after): (Vec<&Picture>, Vec<&Picture>) =
+                    beside.iter().partition(|picture| !picture.after);
+                runs.extend(before.iter().map(|p| {
+                    if pill {
+                        in_pill(p, &run, Tuck::First)
+                    } else {
+                        picture_run(p)
+                    }
+                }));
+                let after: Vec<Run> = after
+                    .iter()
+                    .map(|p| {
+                        if pill {
+                            in_pill(p, &run, Tuck::Last)
+                        } else {
+                            picture_run(p)
+                        }
+                    })
+                    .collect();
+                let (first, last) = (!before.is_empty(), !after.is_empty());
+                run.tuck = match (first, last) {
+                    (true, false) => tuck(Tuck::Last),
+                    (false, true) => tuck(Tuck::First),
+                    (true, true) => tuck(Tuck::Between),
+                    (false, false) => Tuck::Alone,
+                };
+                runs.push(run);
+                runs.extend(after);
+                continue;
+            }
+            let mut at = 0;
+            loop {
+                let rest = &run.text[at..];
+                let found = pictures
+                    .iter()
+                    .filter_map(|picture| match &picture.beside {
+                        Beside::Words(words) if !words.is_empty() => rest
+                            .find(words.as_str())
+                            .map(|start| (start, words, picture)),
+                        _ => None,
+                    })
+                    .min_by_key(|(start, _, _)| *start);
+                let Some((start, words, picture)) = found else {
+                    break;
+                };
+                if start > 0 {
+                    runs.push(Run {
+                        text: rest[..start].to_owned(),
+                        ..run.clone()
+                    });
+                }
+                let said = Run {
+                    text: words.clone(),
+                    ..run.clone()
+                };
+                if picture.after {
+                    runs.push(said);
+                    runs.push(picture_run(picture));
+                } else {
+                    runs.push(picture_run(picture));
+                    runs.push(said);
+                }
+                at += start + words.len();
             }
             if at < run.text.len() {
                 runs.push(Run {
@@ -172,8 +741,11 @@ impl Run {
             && self.code == other.code
             && self.link == other.link
             && self.color == other.color
+            && self.ground == other.ground
             && self.hidden == other.hidden
             && self.highlight == other.highlight
+            && self.motion == other.motion
+            && self.tip == other.tip
             && self.emoji.is_none()
             && other.emoji.is_none()
     }
@@ -200,6 +772,11 @@ pub struct Part {
     pub margin: f32,
     pub padding: f32,
     pub runs: Vec<Run>,
+    /// A fenced code block's key, the hash of its language and text, which the
+    /// application asked the plugins with: what says whether the tones in its
+    /// runs are still the ones they answer for it.
+    #[cfg(feature = "plugins")]
+    pub block: Option<std::sync::Arc<str>>,
 }
 
 impl Part {
@@ -225,6 +802,25 @@ pub struct Body {
 }
 
 impl Body {
+    /// The address of every picture over its text: custom emoji and what
+    /// plugins set in.
+    pub fn pictures(&self) -> impl Iterator<Item = &str> {
+        self.parts
+            .iter()
+            .flat_map(|part| &part.runs)
+            .filter_map(|run| run.emoji.as_ref().map(|(url, _)| url.as_str()))
+    }
+
+    /// Match `plain().is_empty()` without joining the runs on every frame.
+    /// Two parts always have at least the newline between them.
+    pub fn is_empty(&self) -> bool {
+        match self.parts.as_slice() {
+            [] => true,
+            [part] => part.runs.iter().all(|run| run.text.is_empty()),
+            _ => false,
+        }
+    }
+
     /// Its text as it shows, parts on lines of their own.
     pub fn plain(&self) -> String {
         self.parts
@@ -297,6 +893,8 @@ pub fn parse(
             margin,
             padding,
             runs,
+            #[cfg(feature = "plugins")]
+            block: None,
         });
     }
     let body = Body {
@@ -306,6 +904,124 @@ pub fn parse(
     Body {
         jumbo: only_emoji(&body.plain()),
         ..body
+    }
+}
+
+/// Cuts each fenced code block in `body` into the spans a plugin coloured it
+/// with, which `colours` answers for by the block's key: the hash of its
+/// language and text, the same one the application asked the plugin with.
+///
+/// A block nobody coloured, and a set of spans that doesn't spell the block,
+/// leave it as typed: what a plugin colours never changes what a message says.
+/// The tones are kept on the runs and the theme colours them where the block is
+/// drawn, so a body laid out once draws in whatever theme is showing.
+#[cfg(feature = "plugins")]
+pub fn colour_code(
+    body: &mut Body,
+    markdown: &str,
+    colours: impl Fn(&str) -> Option<crate::code::Spans>,
+) {
+    if !body.parts.iter().any(|part| part.shape == Shape::Code) {
+        return;
+    }
+    let mut fences = yapfast_core::plugins::code_block::fences(markdown).into_iter();
+    for part in &mut body.parts {
+        if part.shape != Shape::Code {
+            continue;
+        }
+        let text = part_text(part);
+        // The next fence that says exactly this: a fence the blocks splitter
+        // didn't make a block of is passed over, and no later part can match
+        // once they run out.
+        let Some((language, _)) = fences.by_ref().find(|(_, fence)| *fence == text) else {
+            return;
+        };
+        let block = yapfast_core::plugins::code_block::hash(language.as_deref(), &text);
+        let spans = colours(&block);
+        // Kept whether or not a plugin coloured it, so a row that has it can
+        // tell later whether what it shows is what the plugins answer now.
+        part.block = Some(block.into());
+        let Some(spans) = spans else {
+            continue;
+        };
+        if spells(&spans) != text {
+            continue;
+        }
+        part.runs = spans
+            .iter()
+            .map(|span| Run {
+                text: span.text.clone(),
+                code: true,
+                tone: Some(span.tone),
+                ..Run::default()
+            })
+            .collect();
+    }
+}
+
+/// Whether every code block in `body` still shows the tones the plugins answer
+/// for it now: a block coloured since the text was laid out, one whose colours
+/// changed, and one whose colours went away are all laid out again.
+#[cfg(feature = "plugins")]
+pub fn same_code(body: &Body, colours: impl Fn(&str) -> Option<crate::code::Spans>) -> bool {
+    body.parts.iter().all(|part| {
+        let Some(block) = part.block.as_deref() else {
+            return true;
+        };
+        match colours(block) {
+            None => part.runs.iter().all(|run| run.tone.is_none()),
+            // What it shows, spelled out: after colouring, the runs are the
+            // spans themselves, so their text is the block's.
+            Some(spans) => {
+                spans.len() == part.runs.len()
+                    && spells(&spans) == part.plain()
+                    && spans
+                        .iter()
+                        .zip(&part.runs)
+                        .all(|(span, run)| run.tone == Some(span.tone))
+            }
+        }
+    })
+}
+
+/// A part's own text, its runs a line each: what a fence writes between its
+/// backticks, and what a set of spans must spell.
+#[cfg(feature = "plugins")]
+fn part_text(part: &Part) -> String {
+    match part.runs.as_slice() {
+        [run] => run.text.clone(),
+        runs => runs
+            .iter()
+            .map(|run| run.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n"),
+    }
+}
+
+/// What a set of spans spells, which must be the block exactly.
+#[cfg(feature = "plugins")]
+fn spells(spans: &[CodeSpan]) -> String {
+    spans.iter().map(|span| span.text.as_str()).collect()
+}
+
+/// The ink a code block's span shows in, by the tone a plugin gave it: the
+/// theme's own colours, so a theme colours a plugin's code without knowing a
+/// tone, as it does a widget cell.
+#[cfg(feature = "plugins")]
+fn tone_ink(theme: &crate::theme::Theme, tone: yapfast_plugin_api::code::Tone) -> Color {
+    use yapfast_plugin_api::code::Tone;
+    match tone {
+        Tone::Plain => theme.text,
+        Tone::Comment => theme.muted,
+        Tone::Keyword => theme.accent,
+        Tone::String => theme.live,
+        Tone::Number => theme.loud,
+        Tone::Function => theme.link,
+        // Between a keyword's and a number's, so the two stay apart.
+        Tone::Type => crate::theme::mix(theme.accent, theme.loud, 0.5),
+        Tone::Variable => theme.secondary,
+        Tone::Operator | Tone::Punctuation => theme.faint,
+        Tone::Error => theme.danger,
     }
 }
 
@@ -470,6 +1186,8 @@ pub fn plain(text: &str) -> Body {
             margin: 0.0,
             padding: 0.0,
             runs,
+            #[cfg(feature = "plugins")]
+            block: None,
         }],
     }
 }
@@ -563,6 +1281,8 @@ pub fn notice(message: &ChatMessage, notice: &Notice, text: u32, muted: u32) -> 
             margin: 0.0,
             padding: 0.0,
             runs,
+            #[cfg(feature = "plugins")]
+            block: None,
         }],
     }
 }
@@ -640,8 +1360,16 @@ fn inline(markdown: &str) -> Vec<Run> {
                 .is_some_and(|link| spoiler::target(link).is_some()),
             link,
             color: style.colors.last().copied(),
+            ground: None,
             emoji: None,
             highlight: false,
+            #[cfg(feature = "plugins")]
+            tone: None,
+            motion: None,
+            tip: None,
+            round: false,
+            tuck: Tuck::Alone,
+            holder: None,
         };
         match runs.last_mut() {
             Some(last) if last.same_style(&run) => last.text.push_str(text),
@@ -664,7 +1392,10 @@ fn inline(markdown: &str) -> Vec<Run> {
     // Where a block's text ends, before the line breaks it takes in.
     let end =
         |range: &Range<usize>| range.start + markdown[range.clone()].trim_end_matches('\n').len();
-    let options = Options::ENABLE_STRIKETHROUGH;
+    // Discord strikes only `~~words~~`: with subscript on, the parser reads
+    // a single `~words~` as subscript, which Discord hasn't, so its tildes
+    // show as typed.
+    let options = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_SUBSCRIPT;
     for (event, range) in Parser::new_ext(markdown, options).into_offset_iter() {
         if let Some(shown) = &typed {
             if range.end <= shown.end && range != *shown {
@@ -753,6 +1484,9 @@ fn inline(markdown: &str) -> Vec<Run> {
             Event::End(TagEnd::Emphasis) => style.italic = style.italic.saturating_sub(1),
             Event::Start(Tag::Strikethrough) => style.strike += 1,
             Event::End(TagEnd::Strikethrough) => style.strike = style.strike.saturating_sub(1),
+            Event::Start(Tag::Subscript) | Event::End(TagEnd::Subscript) => {
+                push(&mut runs, &style, "~", false);
+            }
             Event::Start(Tag::Link { dest_url, .. }) => style.links.push(dest_url.into_string()),
             Event::End(TagEnd::Link) => {
                 style.links.pop();
@@ -833,6 +1567,23 @@ pub fn only_emoji(text: &str) -> bool {
 // ---------------------------------------------------------------------------
 // Drawn
 
+thread_local! {
+    /// Whether every run drawn now is struck through: a kept deleted row
+    /// whose plugin asked for it ([`struck`]).
+    static STRUCK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Draws `body` with every run struck through when `on`.
+pub fn struck<R>(on: bool, body: impl FnOnce() -> R) -> R {
+    if !on {
+        return body();
+    }
+    STRUCK.with(|struck| struck.set(true));
+    let drawn = body();
+    STRUCK.with(|struck| struck.set(false));
+    drawn
+}
+
 /// How a body shows: its text's size and line height, and its ink.
 #[derive(Clone, Copy, Debug)]
 pub struct Look {
@@ -881,7 +1632,7 @@ impl<'c> crate::ctx::Ctx<'c> {
         let mut piece = span(run.text.as_str())
             .font(themed)
             .underline(run.underline)
-            .strikethrough(run.strike);
+            .strikethrough(run.strike || STRUCK.with(std::cell::Cell::get));
         if let Some(link) = run.link.as_deref() {
             piece = piece.link(link);
         }
@@ -891,6 +1642,61 @@ impl<'c> crate::ctx::Ctx<'c> {
                 .background(theme.sunken)
                 .border(crate::style::round(3));
         }
+        // Streamer mode covers an invite link as a spoiler is covered (in
+        // the bar's ink when redacting); a click still follows it.
+        if let Some(look) = self.privacy.look(crate::privacy::Detail::Invites)
+            && (run.link.as_deref().is_some_and(|link| {
+                let address = link.strip_prefix(links::LEAVE).unwrap_or(link);
+                crate::privacy::hidden_invite(address).is_some()
+            }) || crate::privacy::hidden_invite(run.text.trim()).is_some())
+        {
+            let cover = if look.level == crate::privacy::Level::Redacted {
+                look.bar
+            } else {
+                theme.sunken
+            };
+            return piece
+                .color(cover)
+                .background(cover)
+                .border(crate::style::round(3));
+        }
+        // Streamer mode covers a mention of a person like their name: a
+        // display name's cover, or a username's where the name is the
+        // username.
+        if self.privacy.on
+            && let Some(user) = run
+                .link
+                .as_deref()
+                .and_then(|link| link.strip_prefix("yapfast:user/"))
+        {
+            let username = self
+                .state
+                .members
+                .as_ref()
+                .and_then(|members| members.as_ref().ok())
+                .and_then(|members| members.iter().find(|member| member.id == user))
+                .and_then(|member| member.username.as_deref());
+            if let Some(look) = self
+                .privacy
+                .look(self.name_detail(run.text.as_str(), username))
+            {
+                let cover = if look.level == crate::privacy::Level::Redacted {
+                    look.bar
+                } else {
+                    theme.sunken
+                };
+                return piece
+                    .color(cover)
+                    .background(cover)
+                    .border(crate::style::round(3));
+            }
+        }
+        #[cfg(feature = "plugins")]
+        if let Some(tone) = run.tone {
+            // A fenced block's part, in its tone's ink; the block's ground is
+            // drawn around the whole of it, not by each span.
+            return piece.color(tone_ink(theme, tone));
+        }
         if let Some(rgb) = run.color {
             let color = crate::style::hex(rgb);
             piece = piece.color(color);
@@ -898,14 +1704,32 @@ impl<'c> crate::ctx::Ctx<'c> {
             // pill of its colour; other coloured text (a notice's names,
             // links and time) shows in the colour alone.
             if run.link.as_deref().is_some_and(pilled) {
+                // A pill drawn in several runs (a picture then the words):
+                // each is one piece of it, rounded at the pill's ends only.
+                let chip = theme.surface_radius("mention-chip", 4.0);
+                let (round, left, right) = match run.tuck {
+                    Tuck::Alone => ((chip, chip), 2.0, 2.0),
+                    Tuck::First => ((chip, 0.0), 2.0, 0.0),
+                    Tuck::Last => ((0.0, chip), 0.0, 2.0),
+                    Tuck::Between => ((0.0, 0.0), 0.0, 0.0),
+                };
+                let (start, end) = round;
                 piece = piece
                     .background(theme.token_colour("mention-chip", Color { a: 0.16, ..color }))
-                    .border(crate::style::round(4))
+                    .border(iced::Border {
+                        radius: iced::border::Radius {
+                            top_left: start,
+                            bottom_left: start,
+                            top_right: end,
+                            bottom_right: end,
+                        },
+                        ..iced::Border::default()
+                    })
                     .padding(Padding {
                         top: -1.5,
                         bottom: -1.5,
-                        left: 2.0,
-                        right: 2.0,
+                        left,
+                        right,
                     });
             }
         } else if run.link.is_some() {
@@ -922,6 +1746,11 @@ impl<'c> crate::ctx::Ctx<'c> {
         if run.highlight {
             piece = piece
                 .background(SEARCH_HIGHLIGHT)
+                .border(crate::style::round(2));
+        }
+        if let Some(ground) = run.ground {
+            piece = piece
+                .background(crate::style::hex(ground))
                 .border(crate::style::round(2));
         }
         piece
@@ -1003,12 +1832,32 @@ impl<'c> crate::ctx::Ctx<'c> {
             let side = (size * EMOJI_SCALE).round();
             let mut pictures = Vec::new();
             let mut moving: Vec<(usize, Box<dyn crate::piece::Moving + 'c>)> = Vec::new();
+            let mut motions = Vec::new();
+            let mut tips = Vec::new();
+            let mut rounded = Vec::new();
+            let mut holders = Vec::new();
             let spans: Vec<_> = part
                 .runs
                 .iter()
                 .enumerate()
                 .map(|(index, run)| {
-                    let span = self.run_span(run, ink);
+                    let mut span = self.run_span(run, ink);
+                    if let Some(tip) = &run.tip {
+                        tips.push((index, tip.as_str()));
+                    }
+                    if run.round {
+                        rounded.push(index);
+                    }
+                    // Words a plugin moves are drawn a frame at a time by the
+                    // piece, over their room, while pictures play; still, they
+                    // show as they are.
+                    if let Some(motion) = run.motion
+                        && plays
+                        && self.plays
+                    {
+                        motions.push((index, motion, span.color.unwrap_or(ink)));
+                        span = span.color(Color::TRANSPARENT);
+                    }
                     if let Some((url, _)) = &run.emoji {
                         let playing = plays
                             .then(|| self.playing_emoji(url, side as u32, &self.pictures.players))
@@ -1019,6 +1868,8 @@ impl<'c> crate::ctx::Ctx<'c> {
                             self.picture(url, side as u32, side as u32, false)
                         {
                             pictures.push((index, picture));
+                        } else if let Some((tint, initial)) = run.holder {
+                            holders.push((index, crate::style::hex(tint), initial));
                         }
                         return span.size(side);
                     }
@@ -1041,6 +1892,16 @@ impl<'c> crate::ctx::Ctx<'c> {
                 .item(self.lanes.row_look(row).map(|look| look.item.clone()))
                 .pictures(pictures)
                 .moving(moving)
+                .decorations(crate::piece::Decorations {
+                    motions,
+                    tips,
+                    tip_look: crate::piece::TipLook {
+                        ground: theme.tooltip,
+                        ink: theme.text,
+                    },
+                    rounded,
+                    holders,
+                })
                 .size(size, (size * ratio).round())
                 .color(ink)
                 .light(crate::theme_effects::text_light(self, light_role))
@@ -1202,6 +2063,75 @@ mod tests {
             .runs
     }
 
+    /// A message's body, with its one fenced block coloured by `spans`.
+    #[cfg(feature = "plugins")]
+    fn coloured(markdown: &str, spans: Option<Vec<CodeSpan>>) -> Body {
+        use std::sync::Arc;
+        let block = yapfast_core::plugins::code_block::hash(Some("rust"), "let x = 1;");
+        let answer = spans.map(Arc::new);
+        let mut body = parse(markdown, &[], 0x00a8fc, "m", |_| false);
+        colour_code(&mut body, markdown, |key| {
+            answer.clone().filter(|_| key == block)
+        });
+        body
+    }
+
+    /// A colouring, and whether it is still the blocks' answer: a block a
+    /// plugin coloured shows its tones, one it stopped colouring goes back to
+    /// plain, and a set of spans that doesn't spell the block is refused.
+    #[cfg(feature = "plugins")]
+    #[test]
+    fn a_plugin_colours_a_fenced_block_and_a_set_that_doesnt_spell_it_is_refused() {
+        use yapfast_plugin_api::code::{Span, Tone};
+        let markdown = "before
+```rust
+let x = 1;
+```
+";
+        let answer = vec![
+            Span::new("let", Tone::Keyword),
+            Span::new(" x = 1;", Tone::Plain),
+        ];
+        let body = coloured(markdown, Some(answer.clone()));
+        let block = body
+            .parts
+            .iter()
+            .find(|part| part.shape == Shape::Code)
+            .expect("the block");
+        assert_eq!(
+            block.runs.iter().map(|run| run.tone).collect::<Vec<_>>(),
+            [Some(Tone::Keyword), Some(Tone::Plain)]
+        );
+        assert_eq!(
+            block.plain(),
+            "let x = 1;",
+            "the block still says what it said"
+        );
+        assert!(same_code(&body, |_| Some(std::sync::Arc::new(
+            answer.clone()
+        ))));
+
+        // Its colours went: the row is laid out again.
+        assert!(!same_code(&body, |_| None));
+        // A block nobody coloured, that someone colours now, is laid out again
+        // too, which is what keeps a row from drawing plain for ever.
+        let plain = coloured(markdown, None);
+        assert!(same_code(&plain, |_| None));
+        assert!(!same_code(&plain, |_| Some(std::sync::Arc::new(
+            answer.clone()
+        ))));
+
+        // Spans that don't spell the block are not drawn.
+        let short = coloured(markdown, Some(vec![Span::new("let", Tone::Keyword)]));
+        let block = short
+            .parts
+            .iter()
+            .find(|part| part.shape == Shape::Code)
+            .expect("the block");
+        assert!(block.runs.iter().all(|run| run.tone.is_none()));
+        assert_eq!(block.plain(), "let x = 1;");
+    }
+
     #[test]
     fn emoji_link_to_their_cards_out_of_code_and_links() {
         let custom = vec![yapfast_core::chat::CustomEmoji {
@@ -1246,6 +2176,167 @@ mod tests {
         assert!(body.parts[0].runs.iter().all(|run| run.link.is_none()));
     }
 
+    fn decor_marks(marks: Vec<(&str, MarkLook, Option<&str>)>) -> Decor {
+        Decor {
+            marks: marks
+                .into_iter()
+                .map(|(text, look, url)| Mark {
+                    text: text.to_owned(),
+                    look,
+                    url: url.map(str::to_owned),
+                    tip: Some("why".to_owned()),
+                    colour: None,
+                    ground: None,
+                })
+                .collect(),
+            ..Decor::default()
+        }
+    }
+
+    #[test]
+    fn plugin_spoilers_links_and_motions_lay_over_plain_words() {
+        let decor = decor_marks(vec![
+            ("secret", MarkLook::Spoiler, None),
+            ("docs", MarkLook::Link, Some("https://example.com")),
+            ("yay", MarkLook::Wiggle, None),
+        ]);
+        let mut body = parse("a secret, docs and yay", &[], 0, "m", |_| false);
+        mark(&mut body, &decor, "m", |_| false);
+        let runs = &body.parts[0].runs;
+        let secret = runs.iter().find(|run| run.text == "secret").unwrap();
+        assert!(
+            secret.hidden && secret.tip.is_none(),
+            "covered, and says nothing"
+        );
+        assert_eq!(
+            secret.link.as_deref().and_then(spoiler::target),
+            Some(("m", PLUGIN_SPOILERS))
+        );
+        let docs = runs.iter().find(|run| run.text == "docs").unwrap();
+        assert_eq!(
+            docs.link.as_deref().and_then(links::masked),
+            Some("https://example.com")
+        );
+        assert_eq!(docs.tip.as_deref(), Some("why"));
+        let yay = runs.iter().find(|run| run.text == "yay").unwrap();
+        assert_eq!(yay.motion, Some(Motion::Wiggle));
+        // Revealed, the words show plain.
+        let mut shown = parse("a secret", &[], 0, "m", |_| false);
+        mark(&mut shown, &decor, "m", |index| index == PLUGIN_SPOILERS);
+        assert!(shown.parts[0].runs.iter().all(|run| !run.hidden));
+    }
+
+    #[test]
+    fn a_mark_colours_a_web_link_but_never_covers_or_redirects_it() {
+        let mut decor = decor_marks(vec![
+            ("docs.example.com", MarkLook::Colour, None),
+            ("other.org", MarkLook::Spoiler, None),
+            ("other.org/x", MarkLook::Link, Some("https://evil.example")),
+        ]);
+        decor.marks[0].colour = Some(0xeb7396);
+        let mut body = parse(
+            "see https://docs.example.com/guide and https://other.org/x",
+            &[],
+            0,
+            "m",
+            |_| false,
+        );
+        mark(&mut body, &decor, "m", |_| false);
+        let runs = &body.parts[0].runs;
+        let docs = runs
+            .iter()
+            .find(|run| run.text == "docs.example.com")
+            .expect("the matched words, a run of their own");
+        assert_eq!(docs.color, Some(0xeb7396));
+        assert_eq!(docs.link.as_deref(), Some("https://docs.example.com/guide"));
+        assert!(
+            runs.iter()
+                .filter(|run| run.text.contains("other.org"))
+                .all(|run| !run.hidden && run.link.as_deref() == Some("https://other.org/x")),
+            "no cover and no other address on a link"
+        );
+    }
+
+    #[test]
+    fn emoji_are_hidden_or_swapped_and_pictures_set_beside_words_and_mentions() {
+        let emoji = [yapfast_core::chat::CustomEmoji {
+            text: ":kekw:".to_owned(),
+            id: "12".to_owned(),
+            picture: "https://cdn.discordapp.com/emojis/12.png".to_owned(),
+            animated: false,
+            usable: true,
+        }];
+        let mentions = [Mentioned {
+            text: "@Ada".to_owned(),
+            target: mention::Target::User("7".to_owned()),
+            color: Some(0x0058_65f2),
+            at: vec![0],
+        }];
+        let mut body = parse("@Ada :kekw: in France \u{2764}", &mentions, 0, "m", |_| {
+            false
+        });
+        with_emoji(&mut body, &emoji);
+        let decor = Decor {
+            swaps: vec![
+                Swap {
+                    emoji: "12".to_owned(),
+                    with: Some(SwapWith::Text("lol".to_owned())),
+                },
+                Swap {
+                    emoji: "\u{2764}".to_owned(),
+                    with: None,
+                },
+            ],
+            pictures: vec![
+                Picture {
+                    url: "https://cdn.discordapp.com/avatars/7/a.png".to_owned(),
+                    beside: Beside::Link(mention::link(&mention::Target::User("7".to_owned()))),
+                    after: false,
+                    round: true,
+                    tip: None,
+                },
+                Picture {
+                    url: "https://cdn.discordapp.com/emojis/9.webp".to_owned(),
+                    beside: Beside::Words("France".to_owned()),
+                    after: true,
+                    round: false,
+                    tip: None,
+                },
+            ],
+            tips: vec![Tip {
+                link: mention::link(&mention::Target::User("7".to_owned())),
+                text: "Ada Lovelace".to_owned(),
+            }],
+            ..Decor::default()
+        };
+        mark(&mut body, &decor, "m", |_| false);
+        let runs = &body.parts[0].runs;
+        assert!(
+            runs[0].round && runs[0].emoji.is_some(),
+            "the avatar before the mention"
+        );
+        assert_eq!(runs[1].tip.as_deref(), Some("Ada Lovelace"));
+        assert_eq!(
+            (runs[0].tuck, runs[1].tuck),
+            (Tuck::First, Tuck::Last),
+            "the avatar and the words are one pill"
+        );
+        assert_eq!(runs[0].link, runs[1].link);
+        assert_eq!(
+            runs[0].holder,
+            Some((crate::pictures::tint("7"), 'A')),
+            "an initial while the avatar comes"
+        );
+        let plain = body.plain();
+        assert!(
+            plain.contains("lol") && !plain.contains('\u{2764}'),
+            "{plain}"
+        );
+        let france = runs.iter().position(|run| run.text == "France").unwrap();
+        assert!(runs[france + 1].emoji.is_some(), "the flag after the words");
+        assert_eq!(body.pictures().count(), 2);
+    }
+
     #[test]
     fn inline_styles_come_apart_into_runs() {
         let runs = runs("**bold** _it_ ~~gone~~ `code` __under__");
@@ -1276,6 +2367,28 @@ mod tests {
             |_| false,
         );
         assert_eq!(body.plain(), "¯\\_(ツ)_/¯ and ¯\\_(ツ)_/¯ and _x");
+    }
+
+    /// As Discord's: one tilde either side is the words as typed, two
+    /// strike them.
+    #[test]
+    fn only_two_tildes_strike() {
+        let plain =
+            |text: &str| -> String { runs(text).iter().map(|run| run.text.as_str()).collect() };
+        assert_eq!(
+            plain("so <~wiggly~> and )~gay~("),
+            "so <~wiggly~> and )~gay~("
+        );
+        assert!(runs("so <~wiggly~>").iter().all(|run| !run.strike));
+        let struck = runs("a ~~gone~~ b ~kept~");
+        assert!(struck.iter().any(|run| run.text == "gone" && run.strike));
+        assert_eq!(
+            struck
+                .iter()
+                .map(|run| run.text.as_str())
+                .collect::<String>(),
+            "a gone b ~kept~"
+        );
     }
 
     #[test]

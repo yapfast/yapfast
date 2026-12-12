@@ -1,0 +1,6 @@
+# The committed modules here, each with the files it was compiled from, so that a
+# stale one fails. Written by scripts/check-plugin-fixtures --update; see the
+# README beside this file, and `sha256sum -c` reads it as it stands.
+ce806f750433b7b7728a94098495f2839682d7337ca6dc2100926758d75b5827  plugin.wasm
+7e3d4317a27404867eac2660d9ef60bcdfbc3fb2c45fa2f693defb79d0926d54  plugin.wat
+bac7c651d3c00cb67aaccc69ba72486d42f800fcb4a290a51f371859634f9a90  yapfast-plugin.json

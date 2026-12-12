@@ -229,12 +229,11 @@ or Intel's driver.
 
 `scripts/check` enters the development shell itself when Nix is installed, and
 uses the tools already installed otherwise. `scripts/check --fast`
-builds with the `fast` profile, as local work does. It runs, in order:
-formatting; `scripts/check-doc-links`, which fails on a Markdown link to a
-missing file or heading; Clippy with warnings denied and the tests for the
-whole workspace; a build; and the smoke test, which runs
-`target/<profile>/yapfast` from that build. These build the default features,
-the release's: the window with Discord (see [Networks](#networks)).
+builds with the `fast` profile, as local work does. It checks formatting,
+documentation links and plugin fixtures, runs Clippy with warnings denied,
+and tests the workspace. It then builds the default workspace binaries and
+runs `target/fast/yapfast --smoke-test`. The default desktop build includes
+Discord and plugins (see [Networks](#networks)).
 
 Clippy checks more than its defaults: the root `Cargo.toml`'s
 `[workspace.lints]` adds lints against clones, copies and collections the
@@ -243,6 +242,13 @@ reason on every `#[allow]` and a `// SAFETY:` comment on every `unsafe`
 block. Each crate takes them with `[lints] workspace = true`. An allow that
 only one build needs, such as dead code outside Windows or a `&mut` only
 Discord uses, goes in `#[cfg_attr(<that build>, allow(...))]`.
+
+The workspace tests exercise the plugin API, bridge and helper. The final
+plugin checks run Clippy and compile the tests for `yapfast-core` with
+`--no-default-features --features plugins`. This catches dependencies on
+features enabled by other workspace members. The [CI jobs](../CONTRIBUTING.md#pull-requests)
+split those checks across two runners. See [the measurement method](measurements/README.md#the-plugin-helper)
+for the separate plugin benchmarks.
 
 `scripts/check --matrix` adds the builds with Matrix, after those and one at
 a time, as two compiles at once can run a machine out of memory: Clippy and
