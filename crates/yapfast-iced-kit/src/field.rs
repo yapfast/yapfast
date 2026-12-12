@@ -74,7 +74,7 @@ pub enum Event {
     Menu(Point),
     /// Up in an empty composer: edit the last message.
     UpFromEmpty,
-    /// Alt+Up: into the messages, to step through them.
+    /// Ctrl+Up: into the messages, to step through them.
     UpToMessages,
     /// Ctrl+V in a field that takes files (`Field::pastes`): the app looks
     /// at the clipboard first, and pastes text itself.
@@ -1424,6 +1424,11 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Field<'_, M> {
                     keyboard::Key::Named(named) => Some(*named),
                     _ => None,
                 };
+                if *modifiers == keyboard::Modifiers::ALT
+                    && matches!(named, Some(key::Named::ArrowUp | key::Named::ArrowDown))
+                {
+                    return;
+                }
                 let publish = |shell: &mut Shell<'_, M>, event| {
                     shell.publish((self.on)(event));
                     shell.capture_event();
@@ -1469,7 +1474,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Field<'_, M> {
                         return publish(shell, Event::BackFromEmpty);
                     }
                     (Some(key::Named::ArrowUp), _)
-                        if *modifiers == keyboard::Modifiers::ALT && !self.single =>
+                        if *modifiers == keyboard::Modifiers::CTRL && !self.single =>
                     {
                         return publish(shell, Event::UpToMessages);
                     }

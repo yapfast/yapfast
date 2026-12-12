@@ -11,10 +11,10 @@ Ctrl+/ opens Settings → Keybinds, which also lists the built-in shortcuts
 The window embeds [the default keymap](../assets/keybinds/default.json)
 for its shortcut matches and for the list on that page. Widget-specific
 shortcuts are handled by their widgets and appear in the same list.
-The list keeps the groups, order and words of Discord's own list (its
-`TOGGLE_HOTKEYS`) for the shortcuts the app has. Ctrl+/ and Ctrl+' also
-match with Shift, as Discord binds them, for layouts that need Shift to type
-the character.
+The list groups shortcuts by where they work and names the action Yapfast
+performs. Alternative chords appear on their own lines. Ctrl+/ and Ctrl+'
+also match with Shift, as Discord binds them, for layouts that need Shift
+to type the character.
 They work while the window is focused, require the exact modifiers, ignore
 key repeat, and rest while recording a keybind. Custom watched keybinds take
 priority when they use the same keys, so a toggle runs only once. Chat
@@ -31,6 +31,7 @@ still work there, just like the account buttons.
 | Upload a file | Ctrl+Shift+U |
 | Copy channel link | Ctrl+Shift+L |
 | Previous / next server (including DM home) | Ctrl+Alt+Up / Down |
+| Previous / next conversation in the sidebar | Alt+Up / Down |
 | Create or join a server | Ctrl+Shift+N |
 | Go to current call | Ctrl+Alt+Shift+V |
 | Answer incoming call | Ctrl+Enter |
@@ -44,9 +45,9 @@ physical letter key with a non-Latin layout.
 The list also includes the existing quick switcher (Ctrl+K), search
 (Ctrl+F and Ctrl+Shift+F), history (Alt+Left/Right), GIF picker
 (Ctrl+G in the composer), typing to focus the composer, and message
-navigation. Alt+Up in the composer still enters the messages; P pins or
-unpins the focused message when permitted. Channel navigation, keyboard
-drag and drop, and speech shortcuts are not provided by these bindings.
+navigation. Ctrl+Up in the composer enters the messages. P pins or unpins
+the focused message when permitted. Alt+Up and Alt+Down follow the visible
+sidebar order, skip voice channels, and stop at the ends of the list.
 
 ## In settings
 

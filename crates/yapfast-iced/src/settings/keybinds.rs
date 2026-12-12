@@ -502,18 +502,10 @@ pub(super) fn shortcuts_found(query: &str) -> Vec<FoundShortcut> {
 /// A shortcut's keys as keycaps, an alternative chord on a line of its
 /// own.
 pub(super) fn chords<'a>(theme: &Theme, keys: &str) -> Element<'a, Message> {
-    let mut chords = column![keycaps(theme, keys.split(" / ").next().unwrap_or(keys))]
+    column(keys.split(" or ").map(|chord| keycaps(theme, chord)))
         .spacing(5)
-        .align_x(Alignment::End);
-    if let Some((first, second)) = keys.split_once(" / ") {
-        // "Ctrl + Alt + Up / Down" shows the modifiers on both lines.
-        let alternative = first.rsplit_once(" + ").map_or_else(
-            || second.to_owned(),
-            |(prefix, _)| format!("{prefix} + {second}"),
-        );
-        chords = chords.push(keycaps(theme, &alternative));
-    }
-    chords.into()
+        .align_x(Alignment::End)
+        .into()
 }
 
 fn keycaps<'a>(theme: &Theme, chord: &str) -> Element<'a, Message> {

@@ -286,11 +286,11 @@ fn forward_in_a_messages_menu_opens_the_dialog_which_ticks_and_closes() {
 }
 
 #[test]
-fn alt_up_steps_into_the_messages_and_r_replies_to_the_one_stepped_on() {
+fn ctrl_up_steps_into_the_messages_and_r_replies_to_the_one_stepped_on() {
     let (mut app, _folder) = preview();
     interact(&mut app, |ui| {
         ui.click(Id::new(COMPOSER)).expect("the composer");
-        chord(ui, key::Named::ArrowUp, keyboard::Modifiers::ALT);
+        chord(ui, key::Named::ArrowUp, keyboard::Modifiers::CTRL);
     });
     let newest = app.timeline.messages.last().expect("messages").item.clone();
     assert_eq!(
@@ -386,7 +386,7 @@ fn ctrl_v_with_nothing_focused_pastes_in_the_composer() {
     // with a message focused goes to the composer.
     interact(&mut app, |ui| {
         ui.click(Id::new(COMPOSER)).expect("the composer");
-        chord(ui, key::Named::ArrowUp, keyboard::Modifiers::ALT);
+        chord(ui, key::Named::ArrowUp, keyboard::Modifiers::CTRL);
     });
     assert!(app.keyed.is_some());
     assert!(paste(&mut app) > 0);
@@ -398,7 +398,7 @@ fn stepping_through_the_messages_only_letters_and_digits_leave_them() {
     let (mut app, _folder) = preview();
     interact(&mut app, |ui| {
         ui.click(Id::new(COMPOSER)).expect("the composer");
-        chord(ui, key::Named::ArrowUp, keyboard::Modifiers::ALT);
+        chord(ui, key::Named::ArrowUp, keyboard::Modifiers::CTRL);
     });
     assert!(app.keyed.is_some());
     window_key(&mut app, keyboard::Key::Character("?".into()));

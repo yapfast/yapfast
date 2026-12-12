@@ -360,6 +360,29 @@ fn scrolled(offset: f32, height: f32) -> Message {
     Message::Side(Event::Scrolled(Scroll { offset, height }))
 }
 
+/// Step through the open sidebar's conversations without joining voice.
+pub(crate) fn step_channel(app: &mut App, forward: bool) -> Task<Message> {
+    let rows = &app.sidebar.rows;
+    let selected = app.client.state().selected.as_deref();
+    let current = rows
+        .iter()
+        .position(|row| matches!(row, SideRow::Room(room) if Some(room.id.as_str()) == selected));
+    let candidate = |row: &SideRow| matches!(row, SideRow::Room(room) if !room.voice && Some(room.id.as_str()) != selected);
+    let next = if forward {
+        rows[current.map_or(0, |index| index + 1)..]
+            .iter()
+            .find(|row| candidate(row))
+    } else {
+        rows[..current.unwrap_or(rows.len())]
+            .iter()
+            .rfind(|row| candidate(row))
+    };
+    match next {
+        Some(SideRow::Room(room)) => update(app, Event::Select(room.id.clone())),
+        _ => Task::none(),
+    }
+}
+
 /// What's done in the sidebar.
 pub fn update(app: &mut App, event: Event) -> Task<Message> {
     match event {
