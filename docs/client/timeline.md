@@ -63,9 +63,10 @@ start, or Discord's welcome at a server channel's start. Until a
 conversation's first messages come, rows the shape of messages hold its
 place in the main timeline and the thread beside it. The skeleton fades
 out as the history appears. A short history is held down over the composer
-using the row heights from the current layout. A view within the 8 px padding below the
-last message follows the bottom as messages arrive; scrolling above that
-keeps the earlier messages in place. While the "New" divider is
+using the row heights from the current layout. A view within the 8 px
+padding below the last message follows the bottom as messages arrive.
+The timeline reports leaving that padding immediately, so a new message
+or a read marker update can't pull the view back down. While the "New" divider is
 out of view a bar jumps to it, saying how many messages are new; a window
 of older messages has the bar back to the present, and its last row ends
 with "Newer messages" (loading, or failed with a retry); a reply's line

@@ -120,8 +120,9 @@ fn timeline_content<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     let list = iced::widget::sensor(list)
         .on_show(|size| Message::Timeline(Event::Viewport(size)))
         .on_resize(|size| Message::Timeline(Event::Viewport(size)));
-    // Its scroll reports build the view again only when they matter.
-    let list = Settle::new(list, |message| match message {
+    // As soon as the view leaves the padding, a message arriving must
+    // no longer take it back to the bottom.
+    let list = Settle::with_anchor_padding(list, TAIL, |message| match message {
         Message::Timeline(Event::Scrolled(viewport)) => Some(viewport),
         _ => None,
     });
