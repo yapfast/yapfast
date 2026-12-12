@@ -768,6 +768,31 @@ fn an_answer_nothing_was_held_for_does_not_settle_a_pending_call() {
     harness.finish();
 }
 
+#[test]
+fn deactivation_releases_the_old_instances_waits() {
+    let harness = Harness::new(config(1));
+    let a = plugin("a");
+    harness.load(&a, 256);
+    harness.live(&a, 1);
+    harness.report(&a, Wait::Call(7));
+    harness.send(Message::Deactivate {
+        id: 2,
+        plugin: a.clone(),
+    });
+    harness.wait_for_reply(2);
+    assert_eq!(harness.scheduler.waiting(&a), 0);
+    harness.live(&a, 3);
+    harness.report(&a, Wait::Call(8));
+    harness.send(Message::Return {
+        plugin: a.clone(),
+        call: 7,
+        answer: HostReturn::Unsupported,
+    });
+    harness.wait_log("answer:com.example.a:7");
+    assert_eq!(harness.scheduler.waiting(&a), 1);
+    harness.finish();
+}
+
 /// Answers that arrive while the plugin is busy go to the guest together, in
 /// one `yf_event`, rather than one guest call each.
 #[test]

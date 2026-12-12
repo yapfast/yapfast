@@ -68,7 +68,14 @@ impl Session {
                 }
             })
             .context("could not start the thread writing to the plugin helper")?;
+        static NEXT_BASE: AtomicU64 = AtomicU64::new(0);
+        let call_base = NEXT_BASE
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |base| {
+                base.checked_add(Self::CALL_RANGE)
+            })
+            .map_err(|_| anyhow::anyhow!("exhausted helper session IDs"))?;
         Ok(Session {
+            call_base,
             child,
             job,
             writer,

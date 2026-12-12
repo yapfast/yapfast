@@ -153,8 +153,8 @@ impl Bridge {
         }
     }
 
-    /// Answers a call the application carried out, under the number the guest
-    /// asked with, so the runtime hands it to the call that is waiting.
+    /// Return the ticket from `Notice::Call` unchanged. Only its helper can
+    /// translate it back to the guest's call number.
     pub fn answer_call(&mut self, plugin: &PluginId, call: u64, answer: HostReturn) {
         self.send(Request::CallAnswer {
             plugin: plugin.clone(),

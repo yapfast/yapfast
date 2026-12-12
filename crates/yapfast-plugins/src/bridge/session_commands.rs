@@ -98,7 +98,12 @@ impl Session {
                 call,
                 answer,
             } => {
-                self.reply(&plugin, call, answer);
+                if let Some(id) = call
+                    .checked_sub(self.call_base)
+                    .filter(|id| *id < Self::CALL_RANGE)
+                {
+                    self.reply(&plugin, id, answer);
+                }
                 None
             }
             Request::Swap {

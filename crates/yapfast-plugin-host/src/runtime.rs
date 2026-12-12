@@ -369,19 +369,36 @@ impl Backend for ExtismBackend {
     }
 
     fn answer(&self, plugin: &PluginId, results: &[CallResult]) -> Result<(), Fault> {
-        // An answer can outlive the instance that asked for it: eviction, a
-        // fault and a deadline all drop one while a request is in flight. The
-        // answer still travels, and the guest that replaces it sees a result
-        // id it has nothing waiting on and ignores it.
-        let bytes = encode(&Batch {
-            events: &[],
-            results,
-            topics: &[],
-        })?;
-        // A batch's answer isn't part of the ABI, and a guest that writes one
-        // anyway mustn't be faulted for it: the events were delivered, which is
-        // what this call was for. Read as a value, so anything parses.
-        self.ask::<serde_json::Value>(plugin, "yf_event", &bytes)
+        // A reply must never instantiate a guest. Keep the same slot locked
+        // from the ownership check through delivery, including during reload.
+        let slot = self.slot(plugin).ok_or_else(|| not_loaded(plugin))?;
+        let mut loaded = slot
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(instance) = &loaded.instance else {
+            return Ok(());
+        };
+        let current = |result: &CallResult| result.call >= instance.first_call;
+        let bytes = if results.iter().all(current) {
+            encode(&Batch {
+                events: &[],
+                results,
+                topics: &[],
+            })?
+        } else {
+            // A coalesced batch can span activations. Borrow only surviving replies.
+            let results: Vec<_> = results.iter().filter(|result| current(result)).collect();
+            if results.is_empty() {
+                return Ok(());
+            }
+            encode(&Batch {
+                events: &[],
+                results,
+                topics: &[],
+            })?
+        };
+        loaded
+            .call::<serde_json::Value>("yf_event", &bytes)
             .map(|_| ())
     }
 
@@ -580,6 +597,7 @@ impl Loaded {
         }
         // Whatever instantiating makes is this plugin's memory.
         let _named = memory::attribute(&self.memory);
+        let first_call = host::first_unissued_call();
         let plugin = Plugin::new_from_compiled(&self.compiled).map_err(|error| Fault {
             kind: FaultKind::BadModule,
             reason: format!("`{}` didn't instantiate: {error:#}", self.spec.plugin),
@@ -591,7 +609,11 @@ impl Loaded {
         if let Ok(mut live) = live.lock() {
             live.insert(self.spec.plugin.clone(), cancel.clone());
         }
-        self.instance = Some(Instance { plugin, cancel });
+        self.instance = Some(Instance {
+            plugin,
+            cancel,
+            first_call,
+        });
         let payload = ActivatePayload {
             api: API_VERSION,
             plugin: self.spec.plugin.clone(),
@@ -701,6 +723,8 @@ impl Loaded {
 
 /// One guest instance.
 struct Instance {
+    /// Replies for lower numbers belong to a discarded instance.
+    first_call: u64,
     plugin: Plugin,
     /// The deadline's trigger, which the watchdog reaches through the backend's
     /// live map even while this call holds the backend.
@@ -715,9 +739,9 @@ struct Instance {
 /// field names are the ABI's, and a test holds this to `EventBatch`'s encoding
 /// so they can't drift.
 #[derive(Serialize)]
-struct Batch<'a> {
+struct Batch<'a, R> {
     events: &'a [EventEnvelope],
-    results: &'a [CallResult],
+    results: R,
     /// What other plugins published, which arrives in the same call because a
     /// subscriber handles both in one function.
     #[serde(skip_serializing_if = "<[TopicEvent]>::is_empty")]
@@ -1070,6 +1094,69 @@ mod tests {
     #[test]
     fn a_quote_or_backslash_in_a_path_cannot_break_the_config() {
         assert_eq!(toml_string(r#"C:\a"b"#), r#""C:\\a\"b""#);
+    }
+
+    #[test]
+    fn a_late_result_cannot_resume_a_replacement_or_settle_its_call() {
+        let directory = tempfile::tempdir().unwrap();
+        let (outbox, inbox) = mpsc::channel();
+        let backend = ExtismBackend::new(directory.path(), outbox).unwrap();
+        let id = PluginId::parse("com.example.reload").unwrap();
+        let load = |name: &str| {
+            let wasm = directory.path().join(name);
+            std::fs::write(
+                &wasm,
+                include_bytes!("../../../testing/plugins/slow_host.wasm"),
+            )
+            .unwrap();
+            backend
+                .load(LoadSpec {
+                    plugin: id.clone(),
+                    wasm,
+                    memory_pages: 64,
+                    wasi: false,
+                    state: None,
+                    hooks: false,
+                })
+                .unwrap();
+            backend.activate(&id).unwrap();
+        };
+        // This fixture makes one call on every event, including a result batch.
+        let ask = || {
+            backend
+                .event(&id, &Events::new(&[envelope()], &[]))
+                .unwrap();
+            let FromHelper::Call { call, .. } = inbox.try_recv().unwrap() else {
+                panic!("expected a call")
+            };
+            call
+        };
+        let answer = |call| CallResult {
+            call,
+            answer: HostReturn::Unsupported,
+        };
+        load("first.wasm");
+        let old = ask();
+        backend.deactivate(&id).unwrap();
+        load("second.wasm");
+        let current = ask();
+        backend.answer(&id, &[answer(old)]).unwrap();
+        assert!(
+            inbox.try_recv().is_err(),
+            "the old answer ran the new instance"
+        );
+        assert_ne!(old, current);
+        for _ in 0..2 {
+            backend.answer(&id, &[answer(current)]).unwrap();
+            assert!(matches!(inbox.try_recv(), Ok(FromHelper::Call { .. })));
+        }
+        backend.evict(&id);
+        backend.activate(&id).unwrap();
+        backend.answer(&id, &[answer(current)]).unwrap();
+        assert!(
+            inbox.try_recv().is_err(),
+            "eviction retired the subscription"
+        );
     }
 
     #[test]

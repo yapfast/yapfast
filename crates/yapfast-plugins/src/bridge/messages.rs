@@ -103,6 +103,7 @@ pub enum Notice {
     /// interface thread.
     Call {
         plugin: PluginId,
+        /// Opaque reply ticket, scoped to this helper session.
         call: u64,
         request: AppCall,
     },

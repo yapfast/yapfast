@@ -42,17 +42,17 @@ use yapfast_plugin_api::message::{FromHelper, LogLevel, LogRecord};
 
 use crate::backend::{Wait, Waits, answers};
 
-/// What a host function needs to reach the parent, and whose requests these
-/// are.
-///
-/// One per plugin, shared by every instance it makes over the helper's life:
-/// keeping the counter there rather than in an instance means an id is never
-/// used twice for different questions, which is what lets a guest match an
-/// answer to the call it made before its instance was discarded.
+// Shared across loads so replies can never match a new instance's waiter.
+static NEXT_CALL: AtomicU64 = AtomicU64::new(1);
+
+pub(super) fn first_unissued_call() -> u64 {
+    NEXT_CALL.load(Ordering::Relaxed)
+}
+
+/// The host functions and timers of one loaded module.
 pub struct Channel {
     plugin: PluginId,
     outbox: mpsc::Sender<FromHelper>,
-    next_call: AtomicU64,
     /// Where a wait is reported, once the scheduler has asked to hear of them. A
     /// channel with none — a runtime built without a scheduler — costs only the
     /// accounting: nothing is evicted there.
@@ -84,7 +84,6 @@ impl Channel {
         Channel {
             plugin,
             outbox,
-            next_call: AtomicU64::new(0),
             waits,
             timers: Mutex::new(Vec::new()),
             recent: Mutex::new((Instant::now(), 0)),
@@ -108,17 +107,8 @@ impl Channel {
         Ok(())
     }
 
-    /// The id for the next request, counting from one; zero reads like "no
-    /// call" in a log and in a plugin's own bookkeeping.
-    ///
-    /// This number is the tag the guest is answered `pending` with, and the
-    /// parent's answer has to come back as `ToHelper::Return::call` for the two
-    /// halves of a pending call to meet again. The frame that carries
-    /// `FromHelper::Call` to the parent therefore has to go out with this
-    /// number as its own id: it is the only id both sides can agree on before
-    /// the answer exists.
     fn next_call(&self) -> u64 {
-        self.next_call.fetch_add(1, Ordering::Relaxed) + 1
+        NEXT_CALL.fetch_add(1, Ordering::Relaxed)
     }
 
     pub fn send(&self, message: FromHelper) -> Result<(), Error> {
@@ -629,8 +619,8 @@ mod tests {
             outbox,
             None,
         );
-        assert_eq!(channel.next_call(), 1);
-        assert_eq!(channel.next_call(), 2);
+        let first = channel.next_call();
+        assert!(first > 0 && channel.next_call() > first);
     }
 
     #[test]

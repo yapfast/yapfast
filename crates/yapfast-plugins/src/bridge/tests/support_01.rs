@@ -45,6 +45,7 @@ pub(super) fn session_stub() -> (
             inbound,
             reader: None,
             next_id: 0,
+            call_base: 0,
             pending: BTreeMap::new(),
             loaded: BTreeSet::new(),
             active: BTreeSet::new(),

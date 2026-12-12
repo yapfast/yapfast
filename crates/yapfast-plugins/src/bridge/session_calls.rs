@@ -1,6 +1,10 @@
 use super::*;
 
 impl Session {
+    // Give each helper a distinct range of application tickets. Only
+    // calls leaving this session need it. The guest keeps its original ID.
+    pub(super) const CALL_RANGE: u64 = 1 << 40;
+
     /// Decode calls handled by the application. An unrecognized method or a
     /// cached media request stays in the bridge. Invalid payloads fail here.
     fn app_call(
@@ -691,9 +695,19 @@ impl Session {
         }
         match self.app_call(shared, &plugin, &request) {
             Ok(Some(request)) => {
+                if call >= Self::CALL_RANGE {
+                    self.reply(
+                        &plugin,
+                        call,
+                        HostReturn::Error {
+                            message: "too many calls in this helper session".into(),
+                        },
+                    );
+                    return;
+                }
                 shared.announce(Notice::Call {
                     plugin,
-                    call,
+                    call: self.call_base + call,
                     request,
                 });
                 return;

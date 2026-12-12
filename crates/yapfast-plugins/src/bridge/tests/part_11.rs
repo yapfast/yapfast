@@ -128,3 +128,41 @@ fn a_clipboard_write_needs_a_click_and_at_most_1_mib() {
         "nothing is copied, not even a part"
     );
 }
+
+#[test]
+fn a_restarted_helper_only_receives_its_own_answers() {
+    let directory = tempfile::tempdir().unwrap();
+    let plugin = installed(directory.path(), &action_manifest(&[]), b"stub");
+    let (wake, notices) = notice_channel();
+    let shared = shared(directory.path(), wake);
+    shared.gesture(&plugin);
+    let (_directory, mut session, written, _inbound) = session_stub();
+    session.call_base = Session::CALL_RANGE;
+    let request = HostCall::new(
+        call::method::DISCORD_OPEN_ROOM,
+        RoomGet {
+            room: "room-1".into(),
+        },
+    )
+    .unwrap();
+    runtime().block_on(async { session.on_call(&shared, 7, plugin.clone(), request) });
+    let Notice::Call { call: current, .. } = notices.recv_timeout(Duration::from_secs(2)).unwrap()
+    else {
+        panic!("expected application call")
+    };
+    assert_ne!(current, 7);
+    for call in [7, current] {
+        runtime().block_on(session.on_command(
+            &shared,
+            Request::CallAnswer {
+                plugin: plugin.clone(),
+                call,
+                answer: HostReturn::Unsupported,
+            },
+        ));
+        if call == 7 {
+            assert!(written.try_recv().is_err());
+        }
+    }
+    assert_eq!(returned(&next_frame(&written)).0, 7);
+}

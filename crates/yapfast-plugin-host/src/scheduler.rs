@@ -971,6 +971,7 @@ impl<B: Backend + 'static> Shared<B> {
             let mut state = lock(&self.state);
             let entry = &mut state.slots[slot];
             entry.live = false;
+            entry.waiting.clear();
             entry.pending = false;
             entry.loaded = None;
             // Timers belong to the parent and an eviction leaves them alone,
@@ -2261,7 +2262,12 @@ impl<B: Backend + 'static> Shared<B> {
     }
 
     fn set_live(&self, slot: usize, live: bool) {
-        lock(&self.state).slots[slot].live = live;
+        let mut state = lock(&self.state);
+        let entry = &mut state.slots[slot];
+        entry.live = live;
+        if !live {
+            entry.waiting.clear();
+        }
     }
 
     fn cap_pages(&self, slot: usize) -> u32 {
@@ -2297,7 +2303,7 @@ impl<B: Backend + 'static> Shared<B> {
     fn drop_instance(&self, slot: usize) {
         let plugin = self.id(slot);
         self.backend.evict(&plugin);
-        lock(&self.state).slots[slot].live = false;
+        self.set_live(slot, false);
         // Its memory went with it.
         self.usage_moved(slot);
     }

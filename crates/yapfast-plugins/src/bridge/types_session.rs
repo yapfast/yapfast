@@ -116,6 +116,8 @@ pub(super) struct Session {
     /// Pairs a request with its answer, counting up so a late answer can never be
     /// mistaken for a new request's.
     pub(super) next_id: u64,
+    /// Application replies can outlive the helper process that asked for them.
+    pub(super) call_base: u64,
     pub(super) pending: BTreeMap<u64, Pending>,
     /// The plugins whose module this process has been given.
     pub(super) loaded: BTreeSet<PluginId>,

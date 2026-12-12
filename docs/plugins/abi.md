@@ -1251,8 +1251,10 @@ person.
    arrived while the plugin was busy come in the same call, in the order the
    parent sent them, so a guest reads every entry of `results`, not the first.
 
-That is why an event function has to handle the replies of the calls that
-answer later.
+A call number belongs to the instance that made the call. A subscription
+can receive multiple answers under that number while the instance lives.
+Deactivation, eviction or a helper restart retires its outstanding calls.
+A late reply cannot start an instance or reach a replacement.
 
 An `http.fetch` answer whose body is larger than one frame carries, in place of
 `body_base64`, a `body_id` with `bytes`, its size: the body is kept on disk,
