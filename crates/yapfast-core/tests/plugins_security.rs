@@ -1,38 +1,14 @@
-//! The §14 security rules that are about a process and its state rather than
-//! about the network gate: a run started with `--no-plugins` starts nothing, a
-//! plugin turned off takes away every part of the interface it changed, and a
-//! symbolic link in a fetched repository is refused instead of followed.
-//!
-//! They are their own file rather than additions to `plugins_gate.rs` because
-//! that file is the gate's decisions, made without a store, a process or an
-//! application in the way: two of these need the application's own state, and one
-//! needs the real `yapfast-plugins` and `git`. Keeping them here leaves the
-//! gate's tests runnable with neither.
-//!
-//! ```sh
-//! nix develop path:./nix --command cargo build --profile fast -p yapfast-plugin-host
-//! nix develop path:./nix --command cargo test --profile fast -p yapfast-core \
-//!   --features plugins --test plugins_security
-//! ```
-//!
-//! `YAPFAST_PLUGINS` names a helper built another way; without it, the helper
-//! the build made in this test binary's own profile directory is used.
+//! Check safe mode, UI cleanup on disable, and rejection of symbolic links
+//! using the real application state. Network checks live in `plugins_gate.rs`.
 
 #![cfg(feature = "plugins")]
 
-use std::path::{Path, PathBuf};
-// The rules below that only Unix can express, and the tools only they use: a link
-// checked into a repository is mode 120000 there, while Git on Windows writes one
-// as a plain file unless it was cloned with symlinks. Gating what only they use
-// keeps a Windows check from warning about a tool nothing there asks for.
 #[cfg(unix)]
-use std::process::Command;
-// Ungated, because the control in `a_run_started_with_no_plugins_starts_nothing`
-// takes this lock on every platform; only the guard's type is Unix's, since only
-// the unix-only `helper()` names it.
-#[cfg(unix)]
-use std::sync::MutexGuard;
-use std::sync::{Mutex, PoisonError};
+#[path = "plugin_support/git.rs"]
+mod git;
+mod plugin_support;
+use plugin_support::{fixture, helper};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use yapfast_core::application::Application;
@@ -58,14 +34,6 @@ const TWO: &str = "dev.local.two";
 /// module loaded into it, as `plugins_runtime.rs` allows for the same start.
 const START: Duration = Duration::from_secs(30);
 
-/// The process's own state, one test at a time: `YAPFAST_PLUGINS`, which the
-/// helper is started from, and the flag [`cli::parse_no_plugins`] records.
-///
-/// `setenv` while another thread reads the environment is the data race the
-/// standard library marks it as, and the flag is one process-wide answer, so
-/// both are taken under this.
-static ENVIRONMENT: Mutex<()> = Mutex::new(());
-
 /// `--no-plugins` reads nothing and starts nothing: the flag is taken out of the
 /// arguments before anything is opened, and the application that would own a
 /// helper's process is left without one.
@@ -79,7 +47,7 @@ static ENVIRONMENT: Mutex<()> = Mutex::new(());
 /// proved against a run that did start one.
 #[test]
 fn a_run_started_with_no_plugins_starts_nothing() {
-    let _environment = ENVIRONMENT.lock().unwrap_or_else(PoisonError::into_inner);
+    let _environment = helper();
     let directory = tempfile::tempdir().expect("a data directory");
     // A plugin that runs at startup: the one kind that would ask for a helper
     // without a person touching anything.
@@ -117,9 +85,6 @@ fn a_run_started_with_no_plugins_starts_nothing() {
     // about what the flag took away.
     assert!(!cli::parse_no_plugins(&mut Vec::<String>::new()));
     assert!(cli::plugins_allowed());
-    // The guard above is already held, so this is the way in rather than
-    // `helper()`, which would take it a second time.
-    point_at_helper();
     let (events, _listener) = tokio::sync::mpsc::unbounded_channel();
     let mut app = Application::default();
     app.open_plugins(directory.path(), "0.3.0", events);
@@ -318,7 +283,7 @@ fn a_symbolic_link_in_a_repository_is_refused() {
     write_plugin(&linked, "dev.local.linked", "sub/plugin.wasm");
     std::os::unix::fs::symlink("../../../outside", linked.join("sub"))
         .expect("a symbolic link where a folder should be");
-    commit(source.path());
+    git::commit(source.path());
 
     for (path, named) in [("plugins/echo", "plugin.wasm"), ("plugins/linked", "`sub`")] {
         let url = format!("file://{}#path={path}", source.path().display());
@@ -434,62 +399,6 @@ fn write_plugin(folder: &Path, id: &str, wasm: &str) {
     std::fs::write(folder.join("yapfast-plugin.json"), manifest).expect("its manifest");
 }
 
-/// Initialises a repository in `directory` with everything in it committed, so a
-/// `file://` fetch reads a commit rather than a working tree, as it does for a
-/// person installing from a URL.
-#[cfg(unix)]
-fn commit(directory: &Path) {
-    for arguments in [
-        vec!["init", "--quiet", "--initial-branch", "main"],
-        vec!["add", "-A"],
-        vec![
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=test@example.org",
-            "commit",
-            "--no-gpg-sign",
-            "--quiet",
-            "-m",
-            "A plugin with a link in it",
-        ],
-    ] {
-        let status = Command::new("git")
-            .args(&arguments)
-            .current_dir(directory)
-            .status()
-            .expect("git is in the dev shell");
-        assert!(status.success(), "git {arguments:?}");
-    }
-}
-
-fn fixture(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../testing/plugins")
-        .join(name)
-}
-
-/// Points the process at the helper, for a test that already holds the guard and
-/// so must not take it again.
-fn point_at_helper() {
-    let path = locate();
-    // The helper reads this itself; the parent only has to pass the variable on.
-    // SAFETY: the guard is what every test in this binary takes before it touches
-    // the environment, and every test writes the same path, so no test reads an
-    // environment another is changing.
-    unsafe { std::env::set_var("YAPFAST_PLUGINS", &path) };
-}
-
-/// Points the process at the helper the links test runs, and answers the guard
-/// that keeps the environment to this test until it ends: keep it, or another test
-/// may set the variable while this one's fetch is starting.
-#[cfg(unix)]
-fn helper() -> MutexGuard<'static, ()> {
-    let environment = ENVIRONMENT.lock().unwrap_or_else(PoisonError::into_inner);
-    point_at_helper();
-    environment
-}
-
 /// Waits until the plugin system has the helper an enabled startup plugin asked
 /// for, and fails when it has none to start.
 ///
@@ -512,76 +421,4 @@ fn wait_running(state: &plugins::PluginState) {
             _ => std::thread::sleep(Duration::from_millis(20)),
         }
     }
-}
-
-/// Where the helper is: what `YAPFAST_PLUGINS` names, or the one this build made
-/// in the test binary's own profile directory.
-///
-/// The profile is the test's own: `cargo test --profile fast` runs it from
-/// `target/fast/deps/`, so the helper a build of the workspace makes is in
-/// `target/fast/`, whatever `CARGO_TARGET_DIR` or `--target` puts in front of
-/// it. A missing helper fails the test rather than skipping it.
-fn locate() -> PathBuf {
-    if let Some(named) = std::env::var_os("YAPFAST_PLUGINS") {
-        let named = PathBuf::from(named);
-        assert!(
-            named.is_file(),
-            "YAPFAST_PLUGINS names {}, which isn't a file",
-            named.display()
-        );
-        return named;
-    }
-    let name = if cfg!(windows) {
-        "yapfast-plugins.exe"
-    } else {
-        "yapfast-plugins"
-    };
-    let directory = profile();
-    let beside = directory.join(name);
-    assert!(beside.is_file(), "{}", missing(&directory));
-    beside
-}
-
-/// The directory this test binary was built into, which is its profile's.
-fn profile() -> PathBuf {
-    let exe = std::env::current_exe().expect("a test binary has a path");
-    let name = if cfg!(windows) {
-        "yapfast-plugins.exe"
-    } else {
-        "yapfast-plugins"
-    };
-    // Unit tests are in `target/<profile>/deps`; integration tests are in
-    // `target/<profile>/build/<crate>/out`. Find the profile by what it holds,
-    // rather than assuming how many directories separate the binary from it.
-    for directory in exe.ancestors().skip(1) {
-        if directory.join(name).is_file() {
-            return directory.to_path_buf();
-        }
-    }
-    exe.parent()
-        .and_then(Path::parent)
-        .expect("a target directory above the test binary's deps")
-        .to_path_buf()
-}
-
-/// What to say when the helper isn't where it should be: the command that builds
-/// it, with the profile this test needs.
-fn missing(directory: &Path) -> String {
-    let named = directory
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    // Cargo calls the debug profile `debug` on disk and `dev` on the command
-    // line; every other profile has the one name.
-    let profile = match named.as_str() {
-        "debug" => "dev",
-        other => other,
-    };
-    format!(
-        "there's no yapfast-plugins helper in {}, and YAPFAST_PLUGINS names none. It is the real \
-         helper this test fetches through, so build it in the dev shell and run the test again:\n\
-         \x20 nix develop path:./nix --command cargo build --profile {profile} -p yapfast-plugin-host\n\
-         or set YAPFAST_PLUGINS to one you built another way. A test that ran nothing doesn't pass.",
-        directory.display()
-    )
 }

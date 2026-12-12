@@ -1,26 +1,12 @@
-//! The parent and the helper together: a plugin installed in a store receives
-//! an event, and turning it off ends the helper.
-//!
-//! This is the runtime's exit criterion, and the only test that runs the
-//! real `yapfast-plugins` binary: the bridge's own tests drive a fake session,
-//! and the helper's end-to-end tests drive the helper alone. It needs the
-//! binary, and a missing one fails the test with the command that builds it:
-//! a test that skipped would pass having looked at nothing, which is the one
-//! thing this file exists to rule out.
-//!
-//! ```sh
-//! nix develop path:./nix --command cargo build --profile fast -p yapfast-plugin-host
-//! nix develop path:./nix --command cargo test --profile fast -p yapfast-core \
-//!   --features plugins --test plugins_runtime
-//! ```
-//!
-//! `YAPFAST_PLUGINS` names a helper built another way; without it, the helper
-//! the build made in this test binary's own profile directory is used.
+//! Exercise the real plugin helper through the parent, from activating an
+//! installed module and sending it events to disabling it and stopping the process.
 
 #![cfg(feature = "plugins")]
 
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+mod plugin_support;
+use plugin_support::{fixture, helper};
+use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use yapfast_core::plugins::bridge::HelperState;
@@ -346,7 +332,7 @@ fn measure_plugin_parent() {
 
 /// Installs one fixture module as a plugin of its own.
 fn install_named(store: &mut Store, id: &str, fixture: &str) {
-    let path = fixture_path(fixture);
+    let path = plugin_support::fixture(fixture);
     let wasm = std::fs::read(&path).expect("the fixture");
     let manifest = format!(
         r#"{{
@@ -620,7 +606,7 @@ fn is_active(status: &yapfast_plugin_api::message::PluginStatus) -> bool {
 /// Installs one fixture as a plugin that intercepts outgoing messages, which is
 /// what puts it in a `message.pre_send` chain, and turns it on.
 fn install_interceptor(store: &mut Store, id: &str, fixture: &str) -> PluginId {
-    let path = fixture_path(fixture);
+    let path = plugin_support::fixture(fixture);
     let module = std::fs::read(&path).unwrap_or_else(|error| panic!("{path:?}: {error}"));
     let id = PluginId::parse(id).expect("a plugin id");
     let manifest = format!(
@@ -864,106 +850,4 @@ fn envelope(body: &str) -> EventEnvelope {
             "message": { "id": "3", "content": body, "room": "1", "author": "2" },
         }),
     }
-}
-
-/// One test at a time, for the process's environment: every test here sets
-/// `YAPFAST_PLUGINS`, and `setenv` while another thread reads the environment is
-/// the data race the standard library marks it as. The path is the same for
-/// every test, so the wait is the start of a helper and nothing more.
-static ENVIRONMENT: Mutex<()> = Mutex::new(());
-
-/// Points the process at the helper these tests run, and answers the guard that
-/// keeps the environment to this test until it ends: keep it, or another test
-/// may set the variable while this one's helper is being started.
-fn helper() -> MutexGuard<'static, ()> {
-    let environment = ENVIRONMENT.lock().unwrap_or_else(PoisonError::into_inner);
-    let path = locate();
-    // The helper reads this itself; the parent only has to pass the variable on.
-    // SAFETY: the guard above is what every test in this binary takes before it
-    // touches the environment, and every test writes the same path, so no test
-    // reads an environment another is changing.
-    unsafe { std::env::set_var("YAPFAST_PLUGINS", &path) };
-    environment
-}
-
-/// Where the helper is: what `YAPFAST_PLUGINS` names, or the one this build made
-/// in the test binary's own profile directory.
-///
-/// The profile is the test's own: `cargo test --profile fast` runs it from
-/// `target/fast/deps/`, so the helper a build of the workspace makes is in
-/// `target/fast/`, whatever `CARGO_TARGET_DIR` or `--target` puts in front of
-/// it. A missing helper fails the test rather than skipping it.
-fn locate() -> PathBuf {
-    if let Some(named) = std::env::var_os("YAPFAST_PLUGINS") {
-        let named = PathBuf::from(named);
-        assert!(
-            named.is_file(),
-            "YAPFAST_PLUGINS names {}, which isn't a file",
-            named.display()
-        );
-        return named;
-    }
-    let name = if cfg!(windows) {
-        "yapfast-plugins.exe"
-    } else {
-        "yapfast-plugins"
-    };
-    let directory = profile();
-    let beside = directory.join(name);
-    assert!(beside.is_file(), "{}", missing(&directory));
-    beside
-}
-
-/// The directory this test binary was built into, which is its profile's.
-fn profile() -> PathBuf {
-    let exe = std::env::current_exe().expect("a test binary has a path");
-    let name = if cfg!(windows) {
-        "yapfast-plugins.exe"
-    } else {
-        "yapfast-plugins"
-    };
-    // Unit tests are in `target/<profile>/deps`; integration tests are in
-    // `target/<profile>/build/<crate>/out`. Find the profile by what it holds,
-    // rather than assuming how many directories separate the binary from it.
-    for directory in exe.ancestors().skip(1) {
-        if directory.join(name).is_file() {
-            return directory.to_path_buf();
-        }
-    }
-    exe.parent()
-        .and_then(Path::parent)
-        .expect("a target directory above the test binary's deps")
-        .to_path_buf()
-}
-
-/// What to say when the helper isn't where it should be: the command that builds
-/// it, with the profile this test needs.
-fn missing(directory: &Path) -> String {
-    let named = directory
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    // Cargo calls the debug profile `debug` on disk and `dev` on the command
-    // line; every other profile has the one name.
-    let profile = match named.as_str() {
-        "debug" => "dev",
-        other => other,
-    };
-    format!(
-        "there's no yapfast-plugins helper in {}, and YAPFAST_PLUGINS names none. It is the real \
-         helper this test runs, so build it in the dev shell and run the test again:\n\
-         \x20 nix develop path:./nix --command cargo build --profile {profile} -p yapfast-plugin-host\n\
-         or set YAPFAST_PLUGINS to one you built another way. A test that ran nothing doesn't pass.",
-        directory.display()
-    )
-}
-
-fn fixture_path(name: &str) -> PathBuf {
-    fixture(name)
-}
-
-fn fixture(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../testing/plugins")
-        .join(name)
 }

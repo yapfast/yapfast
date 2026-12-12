@@ -17,7 +17,9 @@
 
 #![cfg(feature = "plugins")]
 
-use std::path::{Path, PathBuf};
+mod plugin_support;
+use plugin_support::helper;
+use std::path::Path;
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -42,8 +44,7 @@ fn perf_parent() {
         install_three(&mut store);
         return;
     }
-    // SAFETY: this binary's only test, so nothing else reads the environment.
-    unsafe { std::env::set_var("YAPFAST_PLUGINS", locate()) };
+    let _environment = helper();
     println!(
         "load average: {}",
         std::fs::read_to_string("/proc/loadavg")
@@ -366,7 +367,7 @@ fn install(
     permissions: &str,
     activation: Option<&str>,
 ) -> PluginId {
-    let module = std::fs::read(fixtures().join(fixture)).expect("the fixture");
+    let module = std::fs::read(plugin_support::fixture(fixture)).expect("the fixture");
     let id = PluginId::parse(id).expect("a plugin id");
     let activation = activation
         .map(|activation| format!(r#""activation": {activation},"#))
@@ -441,22 +442,4 @@ fn envelope(at: u64) -> EventEnvelope {
             },
         }),
     }
-}
-
-fn fixtures() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testing/plugins")
-}
-
-/// What `YAPFAST_PLUGINS` names, or the helper beside this test's profile.
-fn locate() -> PathBuf {
-    if let Some(named) = std::env::var_os("YAPFAST_PLUGINS") {
-        return PathBuf::from(named);
-    }
-    let exe = std::env::current_exe().expect("a path");
-    let name = format!("yapfast-plugins{}", std::env::consts::EXE_SUFFIX);
-    exe.ancestors()
-        .skip(1)
-        .map(|directory| directory.join(&name))
-        .find(|helper| helper.is_file())
-        .expect("build yapfast-plugin-host in the same profile first")
 }
