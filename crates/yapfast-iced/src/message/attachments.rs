@@ -112,7 +112,11 @@ fn cells<'a>(
             });
         let shot = match natural {
             Some(natural) => {
+                // The tile's ground fills it until the picture comes; once it
+                // has, the message's own ground shows around it, so a
+                // see-through picture keeps what's behind it.
                 let ground = ctx.look.theme.raised;
+                let coming = attachment.preview.is_none();
                 container(
                     ctx.shot(
                         Shot::new(attachment.preview.as_ref(), natural)
@@ -124,7 +128,13 @@ fn cells<'a>(
                 .height(cell.height)
                 .align_x(Alignment::Center)
                 .align_y(Alignment::Center)
-                .style(move |_| crate::style::rounded(ground, CELL_RADIUS))
+                .style(move |_| {
+                    if coming {
+                        rounded(ground, CELL_RADIUS)
+                    } else {
+                        rounded(Color::TRANSPARENT, CELL_RADIUS)
+                    }
+                })
                 .into()
             }
             None => ctx.shot(
