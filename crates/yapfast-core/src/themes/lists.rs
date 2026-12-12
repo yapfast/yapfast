@@ -1705,7 +1705,7 @@ pub(super) fn check_with(
     layers: [&serde_json::Map<String, Value>; 2],
     notes: &mut Vec<String>,
 ) -> Result<(), Error> {
-    use super::chrome::{RailMode, TreeList};
+    use super::chrome::TreeList;
     let layout = &resolved.layout;
     let workspaces = layers
         .iter()
@@ -1724,7 +1724,7 @@ pub(super) fn check_with(
         ));
     }
     if layout.rail_tiles.is_some() {
-        if resolved.chrome.rail == Some(RailMode::Text) {
+        if resolved.chrome.rail_text() {
             return Err(Error(
                 "\"layout.rail_tiles\" and a text rail (\"chrome.rail\") both draw the rail: pick one".into(),
             ));
