@@ -6009,7 +6009,8 @@ fn decode_kept_picture(
 /// own assets: [`decode_picture`] leaves SVGs out, as anyone can upload a file.
 pub fn decode_svg(data: &[u8], width: u32, height: u32) -> Option<Picture> {
     use resvg::{tiny_skia, usvg};
-    let tree = usvg::Tree::from_data(data, &usvg::Options::default()).ok()?;
+    let tree =
+        usvg::Tree::from_data(data, &usvg::Options::default(), &usvg::Resolvers::default()).ok()?;
     let size = tree.size();
     let scale = (width as f32 / size.width()).min(height as f32 / size.height());
     let (w, h) = (
