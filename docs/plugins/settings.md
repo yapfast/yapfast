@@ -120,12 +120,15 @@ stays as the list scrolls, says *N selected* with:
   nothing new, as Update all does) and **Uninstall**, which asks first, with or
   without their data.
 
-When importing from another client, each new install goes through the same
-checks as **Install all**. Both use the catalog open when the selection was
-confirmed. Closing or replacing it invalidates that review. The plugin
+The import checklist groups plugins without a category under **Other**.
+Imports use the same checks as **Install all**, including for plugins
+already installed. Both use the catalog open when the selection
+was confirmed. Closing or replacing it invalidates that review. The plugin
 is skipped if its ID, pinned commit or module hash differs, or if it requests
-an unlisted capability or host. Plugins that can block messages on failure
-require individual review.
+an unlisted capability or host. An installed copy must also track the listed
+repository and folder. If any check fails, the import leaves its settings and
+switch untouched. Plugins that can block messages on failure require
+individual review.
 
 Escape closes the dialog on top, then pick mode. Closing Settings closes the
 plugin page, as another section does, so the marketplace's registry is read

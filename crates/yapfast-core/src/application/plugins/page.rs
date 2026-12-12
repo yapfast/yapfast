@@ -145,19 +145,7 @@ impl PageState {
             .unwrap_or_default()
     }
 
-    fn verified_review(
-        &self,
-        ask: &Ask,
-        fetched: &installing::Fetched,
-    ) -> Result<page::Review, String> {
-        let id = ask.id();
-        if fetched.id.as_str() != id {
-            return Err(format!("Expected {id}, received {}", fetched.id));
-        }
-        // A URL install updates from its own source, even if a listing shares its id.
-        if matches!(ask, Ask::Update { listed: false, .. }) {
-            return Ok(fetched.review());
-        }
+    fn reviewed_entry(&self, ask: &Ask) -> Result<(&Registry, &marketplace::Entry), String> {
         let registry = self
             .registry
             .as_ref()
@@ -174,26 +162,63 @@ impl PageState {
             return Err("the marketplace changed, review the selection again".into());
         }
         let entry = registry
-            .entry(id)
-            .ok_or("the marketplace no longer lists it")?;
+            .entry(ask.id())
+            .ok_or("the marketplace doesn't list it")?;
+        Ok((registry, entry))
+    }
+
+    fn check_selection<'a>(
+        &self,
+        ask: &Ask,
+        entry: &marketplace::Entry,
+        blocks: bool,
+        capabilities: &[String],
+        mut network: impl Iterator<Item = &'a String>,
+    ) -> Result<(), String> {
+        if blocks
+            || capabilities
+                .iter()
+                .any(|cap| !entry.capabilities.contains(cap))
+            || network.any(|host| !entry.network.contains(host))
+        {
+            return Err(format!(
+                "{} asks for more than the marketplace lists for it, so it was skipped",
+                entry.name
+            ));
+        }
+        if matches!(ask, Ask::Bring { .. })
+            && !self.bring.powerful
+            && page::has_powerful(capabilities)
+        {
+            return Err("it asks for a powerful permission, and the box saying you understand wasn't ticked".into());
+        }
+        Ok(())
+    }
+
+    fn verified_review(
+        &self,
+        ask: &Ask,
+        fetched: &installing::Fetched,
+    ) -> Result<page::Review, String> {
+        let id = ask.id();
+        if fetched.id.as_str() != id {
+            return Err(format!("Expected {id}, received {}", fetched.id));
+        }
+        // A URL install updates from its own source, even if a listing shares its id.
+        if matches!(ask, Ask::Update { listed: false, .. }) {
+            return Ok(fetched.review());
+        }
+        let (registry, entry) = self.reviewed_entry(ask)?;
         registry.verify(entry, fetched)?;
         let mut review = fetched.review();
-        if selection.is_some() {
-            if review.blocks
-                || review
-                    .capabilities
-                    .iter()
-                    .any(|cap| !entry.capabilities.contains(cap))
-                || review
-                    .network
-                    .iter()
-                    .any(|host| !entry.network.contains(host))
-            {
-                return Err(format!(
-                    "{} asks for more than the marketplace lists for it, so it was skipped",
-                    review.name
-                ));
-            }
+        if matches!(ask, Ask::Bulk { .. } | Ask::Bring { .. }) {
+            self.check_selection(
+                ask,
+                entry,
+                review.blocks,
+                &review.capabilities,
+                review.network.iter(),
+            )?;
         } else {
             review.reviewed = true;
             review.icon = entry.icon.as_ref().map(|_| marketplace::icon_url(id));
@@ -512,36 +537,54 @@ impl Application {
                 total: bring.total,
                 name: item.name.clone(),
             };
-            let installed = self
-                .plugins_page()
-                .installed
-                .iter()
-                .any(|installed| installed.id == item.id);
-            if installed {
-                effects.extend(self.plugins_bring_finish(item, true));
+            let ask = Ask::Bring {
+                id: item.id.clone(),
+            };
+            let entry = match self.plugin_page.reviewed_entry(&ask) {
+                Ok((_, entry)) => entry,
+                Err(why) => {
+                    self.plugins_bring_failed(item, why);
+                    continue;
+                }
+            };
+            if let Some(installed) = self.plugins_page().plugin(&item.id) {
+                let matches = entry.tracks(installed)
+                    && installed.commit.eq_ignore_ascii_case(&entry.rev)
+                    && PluginId::parse(&item.id).is_ok_and(|id| {
+                        self.state
+                            .plugins
+                            .as_ref()
+                            .is_some_and(|plugins| plugins.matches_module(&id, &entry.sha256))
+                    });
+                if !matches {
+                    self.plugins_bring_failed(
+                        item,
+                        "The installed copy differs from the marketplace listing. Review it separately before turning it on.".into(),
+                    );
+                } else if let Err(why) = self.plugin_page.check_selection(
+                    &ask,
+                    entry,
+                    installed.blocks,
+                    &installed.capabilities,
+                    installed
+                        .grants
+                        .iter()
+                        .filter(|grant| grant.declared)
+                        .map(|grant| &grant.host),
+                ) {
+                    self.plugins_bring_failed(item, why);
+                } else {
+                    effects.extend(self.plugins_bring_finish(item, true));
+                }
                 continue;
             }
-            let entry = self
-                .plugin_page
-                .registry
-                .as_deref()
-                .and_then(|registry| registry.entry(&item.id));
-            let Some(entry) = entry else {
-                self.plugins_bring_failed(item, "the marketplace doesn't list it".into());
-                continue;
-            };
             if self.state.plugins.is_none() {
                 let why = self.plugins_unavailable("it can't be installed");
                 self.plugins_bring_failed(item, why);
                 continue;
             }
             let url = entry.url();
-            self.plugin_page.asks.insert(
-                url.clone(),
-                Ask::Bring {
-                    id: item.id.clone(),
-                },
-            );
+            self.plugin_page.asks.insert(url.clone(), ask);
             self.plugin_page.bring.current = Some(item);
             if let Some(plugins) = self.state.plugins.as_mut() {
                 plugins.fetch(url);
@@ -581,13 +624,7 @@ impl Application {
         };
         let mut effects = Vec::new();
         let outcome = result.and_then(|fetched| {
-            let review = self.plugin_page.verified_review(ask, &fetched)?;
-            if !review.powerful.is_empty() && !self.plugin_page.bring.powerful {
-                return Err(format!(
-                    "it asks for a powerful permission ({}), and the box saying you understand wasn't ticked",
-                    review.powerful.join("; ")
-                ));
-            }
+            self.plugin_page.verified_review(ask, &fetched)?;
             let plugins = self
                 .state
                 .plugins
@@ -1709,11 +1746,7 @@ mod tests {
     fn a_setting_changed_on_the_page_is_checked_and_stored() {
         use crate::plugins::settings::{Edit, Input, Value as SettingValue};
 
-        let directory = tempfile::tempdir().expect("a data directory");
-        install_with_settings(directory.path());
-        let mut app = Application::default();
-        let (events, _received) = tokio::sync::mpsc::unbounded_channel();
-        app.open_plugins(directory.path(), "0.0.0", events);
+        let (mut app, _held) = with_settings_plugin();
 
         let effects = app.plugins_page_request(Request::Setting {
             plugin: "local.settings".into(),
@@ -1796,10 +1829,7 @@ mod tests {
 
     /// A plugin whose manifest declares two settings, installed but off: the
     /// form is the manifest's, so it exists without anything running.
-    fn install_with_settings(directory: &std::path::Path) {
-        use crate::plugins::store::{Package, Store};
-        use yapfast_plugin_api::PluginId;
-
+    fn settings_plugin() -> installing::Fetched {
         let manifest = r#"{
             "api": 1, "id": "local.settings", "name": "Settings", "version": "0.1.0",
             "wasm": "plugin.wasm", "limits": { "memory_pages": 64 },
@@ -1811,25 +1841,30 @@ mod tests {
                   "min": 1, "max": 20, "default": 3 }
             ]
         }"#;
-        let module = std::fs::read(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../testing/plugins/bad_answer.wasm"),
-        )
-        .expect("a module");
-        let mut store = Store::open(directory).expect("a store");
-        store
-            .install(&Package {
-                id: PluginId::parse("local.settings").expect("a plugin id"),
-                source: String::new(),
-                path: String::new(),
-                reference: String::new(),
-                rev: "0".repeat(40),
-                manifest: manifest.to_owned(),
-                module,
-                icon: None,
-                assets: Vec::new(),
-            })
-            .expect("it installs");
+        let mut fetched = fetched_plugin("local.settings", "Settings", &[]);
+        fetched.manifest = manifest.to_owned();
+        fetched.source = "https://codeberg.org/ada/sample".into();
+        fetched.reference.clear();
+        fetched.path.clear();
+        fetched
+    }
+
+    fn with_settings_plugin() -> (
+        Application,
+        (
+            tempfile::TempDir,
+            tokio::sync::mpsc::UnboundedReceiver<crate::chat::Event>,
+        ),
+    ) {
+        let fetched = settings_plugin();
+        let (mut app, held) = marketplace_with(&[(&fetched, "Settings", &[])]);
+        app.state
+            .plugins
+            .as_mut()
+            .unwrap()
+            .install(&fetched.into_package())
+            .unwrap();
+        (app, held)
     }
 
     fn bring_item(id: &str, settings: serde_json::Value) -> page::BringItem {
@@ -1859,11 +1894,7 @@ mod tests {
     /// nearest end, and what can't be used said with why.
     #[test]
     fn bringing_an_installed_plugin_turns_it_on_with_their_settings() {
-        let directory = tempfile::tempdir().expect("a data directory");
-        install_with_settings(directory.path());
-        let mut app = Application::default();
-        let (events, _received) = tokio::sync::mpsc::unbounded_channel();
-        app.open_plugins(directory.path(), "0.0.0", events);
+        let (mut app, _held) = with_settings_plugin();
 
         app.plugins_page_request(Request::Bring {
             items: vec![bring_item(
@@ -1914,11 +1945,7 @@ mod tests {
     /// carry on.
     #[test]
     fn bringing_a_plugin_the_marketplace_doesnt_list_says_why() {
-        let directory = tempfile::tempdir().expect("a data directory");
-        install_with_settings(directory.path());
-        let mut app = Application::default();
-        let (events, _received) = tokio::sync::mpsc::unbounded_channel();
-        app.open_plugins(directory.path(), "0.0.0", events);
+        let (mut app, _held) = with_settings_plugin();
         app.plugins_page_request(Request::Bring {
             items: vec![
                 bring_item("io.example.missing", serde_json::json!({})),
@@ -1936,6 +1963,68 @@ mod tests {
                 .contains("doesn't list")
         );
         assert_eq!(done[1].result, Ok(()));
+    }
+
+    #[test]
+    fn importing_skips_an_installed_copy_outside_the_review() {
+        let id = "local.settings";
+        for case in [
+            "fork",
+            "branch",
+            "path",
+            "revision",
+            "module",
+            "permissions",
+            "powerful",
+            "closed",
+        ] {
+            let mut fetched = settings_plugin();
+            let listed: &[&str] = if case == "powerful" {
+                &["fs.full"]
+            } else {
+                &[]
+            };
+            let (mut app, _held) = marketplace_with(&[(&fetched, "Settings", listed)]);
+            match case {
+                "fork" => fetched.source = "https://codeberg.org/other/sample".into(),
+                "branch" => fetched.reference = "test".into(),
+                "path" => fetched.path = "other".into(),
+                "revision" => fetched.rev = "b".repeat(40),
+                "module" => {
+                    fetched.module =
+                        Some(include_bytes!("../../../../../testing/plugins/echo.wasm").to_vec());
+                }
+                "permissions" | "powerful" => {
+                    fetched.manifest = fetched
+                        .manifest
+                        .replace(r#""capabilities": []"#, r#""capabilities": ["fs.full"]"#);
+                }
+                "closed" => app.plugin_page.registry = None,
+                _ => unreachable!(),
+            }
+            app.state
+                .plugins
+                .as_mut()
+                .unwrap()
+                .install(&fetched.into_package())
+                .unwrap();
+            let before = app
+                .plugins_page()
+                .plugin(id)
+                .unwrap()
+                .settings
+                .values
+                .clone();
+            app.plugins_page_request(Request::Bring {
+                items: vec![bring_item(id, serde_json::json!({"mode": "hide"}))],
+                powerful: case != "powerful",
+            });
+            assert!(brought(&app)[0].result.is_err(), "{case}");
+            let page = app.plugins_page();
+            let installed = page.plugin(id).unwrap();
+            assert!(!installed.enabled, "{case}");
+            assert_eq!(installed.settings.values, before, "{case}");
+        }
     }
 
     #[test]

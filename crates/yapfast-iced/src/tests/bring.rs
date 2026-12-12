@@ -3,11 +3,11 @@
 //! the summary. The client is a fake Vencord in a folder of the test's own;
 //! no test reads a real client's folder.
 
-use std::path::Path;
 use std::sync::Arc;
 
-use yapfast_core::plugins::bring::{self, Env, Family, Original, Os};
-use yapfast_core::plugins::page::{self, Catalog, Listing, Request};
+use yapfast_core::plugins::bring::{self, Env, Os};
+use yapfast_core::plugins::page::{self, Catalog};
+use yapfast_core::plugins::{marketplace, store};
 
 use super::{interact, local, present, preview, shows};
 use crate::app::App;
@@ -15,26 +15,45 @@ use crate::settings::{BringEvent, Event, PluginEvent, PluginTab, Section};
 
 const PLUGIN: &str = "local.window-test";
 
-/// A plugin in a folder of its own, with one setting.
-fn folder_plugin() -> tempfile::TempDir {
-    let source = tempfile::tempdir_in(local()).expect("plugin source");
-    std::fs::copy(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testing/plugins/echo.wasm"),
-        source.path().join("plugin.wasm"),
+/// The package and catalog entry share the same source, pin and module.
+fn listed_plugin() -> (store::Package, marketplace::Catalog) {
+    let source = "https://codeberg.org/ada/sample";
+    let module = include_bytes!("../../../../testing/plugins/echo.wasm").to_vec();
+    let rev = "a".repeat(40);
+    let entry = serde_json::json!({
+        "api": 1, "id": PLUGIN, "name": "Window Test", "version": "0.1.0",
+        "repo": source, "source": source, "path": "", "rev": rev, "license": "MIT",
+        "sha256": store::sha256(&module),
+        "ported_from": [{"mod": "Vencord", "name": "WindowTest"}],
+        "import": {"settings": {"Vencord": {"greet": "greeting"}}}
+    });
+    let catalog = marketplace::Catalog::read(
+        "https://codeberg.org/yapfast/plugin-registry",
+        &rev,
+        &serde_json::json!({"api": 1, "plugins": [PLUGIN], "delisted": []}).to_string(),
+        &[(format!("plugins/{PLUGIN}.json"), entry.to_string())],
+        &[],
     )
-    .expect("a module");
-    std::fs::write(
-        source.path().join("yapfast-plugin.json"),
-        r#"{
-            "api": 1, "id": "local.window-test", "name": "Window Test",
+    .expect("a catalog");
+    let package = store::Package {
+        id: yapfast_plugin_api::PluginId::parse(PLUGIN).unwrap(),
+        source: source.into(),
+        path: String::new(),
+        reference: String::new(),
+        rev,
+        manifest: serde_json::json!({
+            "api": 1, "id": PLUGIN, "name": "Window Test",
             "version": "0.1.0", "wasm": "plugin.wasm",
             "settings": [
                 { "key": "greeting", "type": "string", "label": "Greeting", "default": "hi" }
             ]
-        }"#,
-    )
-    .expect("a manifest");
-    source
+        })
+        .to_string(),
+        module,
+        icon: None,
+        assets: Vec::new(),
+    };
+    (package, catalog)
 }
 
 /// A home with Vencord in it, written as Vencord writes its settings.
@@ -59,29 +78,6 @@ fn fake_home() -> tempfile::TempDir {
     home
 }
 
-fn listings() -> Vec<Listing> {
-    let spec = bring::Spec::parse(&serde_json::json!({
-        "settings": { "Vencord": { "greet": "greeting" } }
-    }))
-    .expect("a map");
-    vec![Listing {
-        kind: page::Kind::Plugin,
-        id: PLUGIN.into(),
-        name: "Window Test".into(),
-        description: "A plugin for the tests.".into(),
-        author: "Ada".into(),
-        version: "0.1.0".into(),
-        category: "Chat".into(),
-        reviewed: true,
-        ported_from: vec![Original {
-            family: Some(Family::Vencord),
-            name: "WindowTest".into(),
-        }],
-        import: Some(Arc::new(spec)),
-        ..Listing::default()
-    }]
-}
-
 fn plugin(app: &mut App, event: PluginEvent) {
     let handle = app.client.runtime().handle();
     let _entered = handle.enter();
@@ -92,33 +88,29 @@ fn bring_event(app: &mut App, event: BringEvent) {
     plugin(app, PluginEvent::Bring(event));
 }
 
-/// The app with the folder plugin installed, Settings → Plugins open and the
-/// marketplace's listings held, as a read of the registry leaves them.
-fn on_plugins() -> (App, tempfile::TempDir, tempfile::TempDir) {
+/// Open the marketplace with its listed plugin installed and switched off.
+fn on_plugins() -> (App, tempfile::TempDir) {
     let (mut app, data) = preview();
-    let source = folder_plugin();
+    let (package, catalog) = listed_plugin();
     {
         let handle = app.client.runtime().handle();
         let _entered = handle.enter();
-        app.client
-            .plugin_request(Request::LoadFolder(source.path().to_owned()));
-        // Loaded is on: off, as a plugin installed and not used yet.
-        app.client.plugin_request(Request::SetEnabled {
-            plugin: PLUGIN.into(),
-            enabled: false,
+        app.client.open_plugins();
+        super::change(&mut app, |state| {
+            state.plugins.as_mut().unwrap().install(&package).unwrap();
         });
     }
-    let _ = app.sync();
     app.shell.frame.height = 2400.0;
     crate::window_bar::fit_window(&mut app);
     let _ = app.update(crate::app::settings(Event::Open(Section::Plugins)));
-    app.client.app.plugin_page.catalog = Catalog::Ready(Arc::from(listings()));
-    (app, data, source)
+    app.client.app.plugin_page.catalog = Catalog::Ready(Arc::clone(&catalog.listings));
+    app.client.app.plugin_page.registry = Some(Arc::new(catalog));
+    (app, data)
 }
 
 #[test]
 fn the_hint_offers_it_and_nothing_is_read_until_asked() {
-    let (mut app, _data, _source) = on_plugins();
+    let (mut app, _data) = on_plugins();
     assert!(shows(
         &app,
         "Coming from Vencord, Equicord or BetterDiscord?"
@@ -145,7 +137,7 @@ fn the_hint_offers_it_and_nothing_is_read_until_asked() {
 
 #[test]
 fn the_hints_x_closes_it_for_good() {
-    let (mut app, _data, _source) = on_plugins();
+    let (mut app, _data) = on_plugins();
     assert!(shows(
         &app,
         "Coming from Vencord, Equicord or BetterDiscord?"
@@ -160,7 +152,7 @@ fn the_hints_x_closes_it_for_good() {
 
 #[test]
 fn a_client_is_brought_over_from_its_checklist() {
-    let (mut app, _data, _source) = on_plugins();
+    let (mut app, _data) = on_plugins();
     let home = fake_home();
     plugin(&mut app, PluginEvent::Tab(PluginTab::FromClient));
     // What Look for clients reads, from the fake home.
@@ -179,6 +171,10 @@ fn a_client_is_brought_over_from_its_checklist() {
     });
 
     assert!(shows(&app, "From Vencord"));
+    assert!(
+        shows(&app, "OTHER · 1 of 1"),
+        "a listing without a category"
+    );
     assert!(shows(&app, "Window Test"), "the port of theirs");
     assert!(shows(&app, "1 setting"), "with the one that lines up");
     assert!(shows(
@@ -233,7 +229,7 @@ fn a_client_is_brought_over_from_its_checklist() {
 
 #[test]
 fn ticks_start_as_they_were_there_and_flip() {
-    let (mut app, _data, _source) = on_plugins();
+    let (mut app, _data) = on_plugins();
     let home = fake_home();
     plugin(&mut app, PluginEvent::Tab(PluginTab::FromClient));
     let found = bring::look(&Env {
@@ -252,7 +248,7 @@ fn ticks_start_as_they_were_there_and_flip() {
 
 #[test]
 fn advanced_hides_all_of_it() {
-    let (mut app, _data, _source) = on_plugins();
+    let (mut app, _data) = on_plugins();
     assert!(present(&app, "From another client"));
     bring_event(&mut app, BringEvent::SetHidden(true));
     assert!(!present(&app, "From another client"));
@@ -269,7 +265,7 @@ fn advanced_hides_all_of_it() {
 
 #[test]
 fn a_chosen_folder_that_holds_no_client_says_so() {
-    let (mut app, _data, _source) = on_plugins();
+    let (mut app, _data) = on_plugins();
     plugin(&mut app, PluginEvent::Tab(PluginTab::FromClient));
     let empty = tempfile::tempdir_in(local()).expect("a folder");
     bring_event(&mut app, BringEvent::Folder(empty.path().to_owned()));

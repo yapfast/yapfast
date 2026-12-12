@@ -1055,7 +1055,7 @@ impl<'a> Page<'a> {
         for category in categories(listings) {
             let group: Vec<&&Row<'_>> = ports_on
                 .iter()
-                .filter(|row| matches!(row.is, Is::Port(listing) if listing.category == category))
+                .filter(|row| matches!(row.is, Is::Port(listing) if group_name(listing).eq_ignore_ascii_case(category)))
                 .collect();
             if group.is_empty() {
                 continue;
@@ -1506,16 +1506,21 @@ fn fold_head<'a>(
     .into()
 }
 
-/// The categories the plugin listings name, in the order they first appear,
-/// for the groups of the importer's list. A listing that names none shows
-/// under no group of its own.
+// Every selected plugin needs a visible row, even without a category.
+fn group_name(listing: &Listing) -> &str {
+    match listing.category.trim() {
+        "" => "Other",
+        name => name,
+    }
+}
+
+/// The groups in the order they first appear in the marketplace.
 fn categories(listings: &[Listing]) -> Vec<&str> {
     let mut names: Vec<&str> = Vec::new();
     for name in listings
         .iter()
         .filter(|listing| listing.kind == page::Kind::Plugin)
-        .map(|listing| listing.category.trim())
-        .filter(|name| !name.is_empty())
+        .map(group_name)
     {
         if !names.iter().any(|seen| seen.eq_ignore_ascii_case(name)) {
             names.push(name);

@@ -1204,6 +1204,10 @@ impl PluginState {
         self.bridge.catalog(url);
     }
 
+    pub fn matches_module(&self, plugin: &PluginId, sha256: &str) -> bool {
+        self.bridge.matches_module(plugin, sha256)
+    }
+
     /// Writes a fetched plugin into the store, once the person accepted its
     /// review, and tells the page what the store holds now.
     pub fn install(&mut self, package: &crate::plugins::store::Package) -> anyhow::Result<()> {

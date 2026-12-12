@@ -120,6 +120,15 @@ impl Bridge {
         self.keep_fetch(task);
     }
 
+    /// Only a module verified against the store can match a marketplace pin.
+    pub fn matches_module(&self, plugin: &PluginId, sha256: &str) -> bool {
+        self.shared
+            .registry()
+            .entry(plugin)
+            .and_then(|entry| entry.module.as_ref())
+            .is_some_and(|module| module.sha.eq_ignore_ascii_case(sha256))
+    }
+
     /// Writes a fetched plugin into the store, and reads the store again.
     ///
     /// The helper stays up when it is up: its instances are swapped in order,
