@@ -4,15 +4,8 @@ use super::*;
 /// buttons and no id still takes its clicks.
 #[test]
 fn a_notifications_buttons_are_checked_and_reach_the_application() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(
-        directory.path(),
-        &action_manifest(&["notifications"]),
-        b"not a real module",
-    );
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (_directory, plugin, shared, notices) = setup(&action_manifest(&["notifications"]));
+    let (mut session, written, _inbound) = session_stub();
     let send = |buttons: serde_json::Value| HostCall {
         method: call::method::NOTIFY_SEND.to_owned(),
         payload: serde_json::json!({ "text": "Break time", "buttons": buttons }),
@@ -58,11 +51,10 @@ fn notifications_are_held_to_ten_in_ten_seconds() {
         directory.path(),
         r#"{"api":1,"id":"com.example.alerts","name":"Alerts","version":"1.0.0",
             "wasm":"plugin.wasm","permissions":{"capabilities":["notifications"]}}"#,
-        b"not a real module",
     );
     let (wake, notices) = notice_channel();
     let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (mut session, written, _inbound) = session_stub();
     let notify = || HostCall {
         method: call::method::NOTIFY_SEND.to_owned(),
         payload: serde_json::json!({ "text": "ping" }),
@@ -70,7 +62,8 @@ fn notifications_are_held_to_ten_in_ten_seconds() {
     for _ in 0..NOTIFY_LIMIT {
         runtime().block_on(async { session.on_call(&shared, 1, plugin.clone(), notify()) });
     }
-    let forwarded = std::iter::from_fn(|| notices.try_recv().ok())
+    let forwarded = notices
+        .try_iter()
         .filter(|notice| matches!(notice, Notice::Call { .. }))
         .count();
     assert_eq!(
@@ -127,7 +120,7 @@ fn a_notification_answer_adds_the_plugins_buttons() {
         buttons: vec![button("split|d:1/2", "Open in split view")],
         ..pending.clone()
     };
-    let shown = answer_more_hook(
+    let shown = answer_hook(
         GATE,
         HookKind::NotificationPreShow,
         HookSubject::Notification(pending.clone()),
@@ -148,7 +141,7 @@ fn a_notification_answer_adds_the_plugins_buttons() {
         buttons: (0..4).map(|n| button(&format!("b{n}"), "Go")).collect(),
         ..pending.clone()
     };
-    let shown = answer_more_hook(
+    let shown = answer_hook(
         GATE,
         HookKind::NotificationPreShow,
         HookSubject::Notification(pending.clone()),
@@ -186,7 +179,7 @@ fn a_notification_is_rewritten_shown_or_kept_back() {
         show: true,
         ..pending.clone()
     };
-    let shown = answer_more_hook(
+    let shown = answer_hook(
         GATE,
         HookKind::NotificationPreShow,
         HookSubject::Notification(pending.clone()),
@@ -199,7 +192,7 @@ fn a_notification_is_rewritten_shown_or_kept_back() {
             shown: Shown::Changed(Box::new(rewritten)),
         }))
     );
-    let kept = answer_more_hook(
+    let kept = answer_hook(
         GATE,
         HookKind::NotificationPreShow,
         HookSubject::Notification(pending.clone()),
@@ -214,7 +207,7 @@ fn a_notification_is_rewritten_shown_or_kept_back() {
             ..
         }))
     ));
-    let as_is = answer_more_hook(
+    let as_is = answer_hook(
         GATE,
         HookKind::NotificationPreShow,
         HookSubject::Notification(pending),
@@ -247,7 +240,7 @@ fn another_plugins_toast_waits_on_the_plugin_that_gates_toasts() {
         .expect("two plugins");
     let (wake, notices) = notice_channel();
     let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (mut session, written, _inbound) = session_stub();
     let toast = |text: &str| {
         HostCall::new(
             call::method::UI_TOAST,
@@ -263,7 +256,8 @@ fn another_plugins_toast_waits_on_the_plugin_that_gates_toasts() {
     // Every toast drawn since the last look: whose, and its title and words.
     let drawn = |session: &mut Session| -> Vec<(String, String, String)> {
         session.paint(&shared, Instant::now());
-        std::iter::from_fn(|| notices.try_recv().ok())
+        notices
+            .try_iter()
             .filter_map(|notice| match notice {
                 Notice::Slot(slots::Output::SetSlot {
                     plugin,
@@ -433,7 +427,7 @@ fn a_plugins_notification_is_rewritten_dropped_or_shown_as_posted() {
         text: "go".into(),
         ..pending.clone()
     };
-    let shown = answer_more_hook(
+    let shown = answer_hook(
         GATE,
         HookKind::ToastPreShow,
         HookSubject::Toast(pending.clone()),
@@ -446,7 +440,7 @@ fn a_plugins_notification_is_rewritten_dropped_or_shown_as_posted() {
             shown: ToastShown::Changed(Box::new(rewritten)),
         }))
     );
-    let kept = answer_more_hook(
+    let kept = answer_hook(
         GATE,
         HookKind::ToastPreShow,
         HookSubject::Toast(pending.clone()),
@@ -461,7 +455,7 @@ fn a_plugins_notification_is_rewritten_dropped_or_shown_as_posted() {
             ..
         }))
     ));
-    let as_is = answer_more_hook(
+    let as_is = answer_hook(
         GATE,
         HookKind::ToastPreShow,
         HookSubject::Toast(pending),

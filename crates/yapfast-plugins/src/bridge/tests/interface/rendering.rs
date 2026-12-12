@@ -2,11 +2,8 @@ use super::*;
 
 #[test]
 fn a_slot_is_drawn_once_a_frame_and_a_slot_that_isnt_there_is_refused() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), PAINTER_MANIFEST, b"not a real module");
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, _written, _inbound) = session_stub();
+    let (_directory, plugin, shared, notices) = setup(PAINTER_MANIFEST);
+    let mut session = session_stub().0;
     let now = Instant::now();
 
     // A slot this build doesn't have, and the message slot, are refused with
@@ -69,11 +66,8 @@ fn a_slot_is_drawn_once_a_frame_and_a_slot_that_isnt_there_is_refused() {
 
 #[test]
 fn a_line_is_drawn_in_the_banner_or_the_toast_and_an_empty_one_is_an_error() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), PAINTER_MANIFEST, b"not a real module");
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, _written, _inbound) = session_stub();
+    let (_directory, plugin, shared, notices) = setup(PAINTER_MANIFEST);
+    let mut session = session_stub().0;
 
     let empty = HostCall::new(
         call::method::UI_NOTICE,
@@ -159,7 +153,8 @@ fn a_line_is_drawn_in_the_banner_or_the_toast_and_an_empty_one_is_an_error() {
         "a notice takes none of a toast's fields"
     );
     session.paint(&shared, Instant::now());
-    let drawn: Vec<(Slot, crate::ui::Tree)> = std::iter::from_fn(|| notices.try_recv().ok())
+    let drawn: Vec<(Slot, crate::ui::Tree)> = notices
+        .try_iter()
         .filter_map(|notice| match notice {
             Notice::Slot(slots::Output::SetSlot { slot, tree, .. }) => Some((slot, tree)),
             _ => None,
@@ -200,11 +195,8 @@ fn a_tree_is_drawn_as_a_part_its_manifest_names() {
         "version":"1.0.0","wasm":"plugin.wasm",
         "permissions":{"capabilities":["ui.modify"]},
         "parts":[{"name":"digest","slot":"banner"},{"name":"ask","slot":"dialog"}]}"#;
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), NAMING, b"not a real module");
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, _written, _inbound) = session_stub();
+    let (_directory, plugin, shared, notices) = setup(NAMING);
+    let mut session = session_stub().0;
 
     let named = |slot: &str, part: Option<&str>| {
         HostCall::new(
@@ -248,7 +240,8 @@ fn a_tree_is_drawn_as_a_part_its_manifest_names() {
         answered(SlotDrawn::yes())
     );
     session.paint(&shared, Instant::now());
-    let parts: Vec<(Slot, Option<String>)> = std::iter::from_fn(|| notices.try_recv().ok())
+    let parts: Vec<(Slot, Option<String>)> = notices
+        .try_iter()
         .filter_map(|notice| match notice {
             Notice::Slot(slots::Output::SetSlot { slot, tree, .. }) => Some((slot, tree.part)),
             _ => None,
@@ -301,7 +294,6 @@ fn an_overlay_is_drawn_from_the_packages_pictures() {
         r#"{"api":1,"id":"com.example.cat","name":"Cat","version":"1.0.0",
             "wasm":"plugin.wasm","assets":{"cat":"cat.png"},
             "permissions":{"capabilities":["overlay"]}}"#,
-        b"not a real module",
     );
     let elsewhere = tempfile::tempdir().expect("a temporary directory");
     let quiet = installed(
@@ -309,14 +301,13 @@ fn an_overlay_is_drawn_from_the_packages_pictures() {
         r#"{"api":1,"id":"com.example.quiet","name":"Quiet","version":"1.0.0",
             "wasm":"plugin.wasm","assets":{"cat":"cat.png"},
             "permissions":{"capabilities":[]}}"#,
-        b"not a real module",
     );
     let (wake, notices) = notice_channel();
     let shared = shared(directory.path(), wake);
     let (quiet_wake, _quiet_notices) = notice_channel();
     let quiet_shared = super::shared(elsewhere.path(), quiet_wake);
     let ask_in = |shared: &Arc<Shared>, plugin: &PluginId, payload: serde_json::Value| {
-        let (_session_directory, mut session, written, _inbound) = session_stub();
+        let (mut session, written, _inbound) = session_stub();
         let call = HostCall {
             method: call::method::OVERLAY_SET.to_owned(),
             payload,
@@ -374,7 +365,6 @@ fn what_a_stopped_plugin_still_had_in_flight_is_not_drawn() {
         r#"{"api":1,"id":"com.example.cat","name":"Cat","version":"1.0.0",
             "wasm":"plugin.wasm","assets":{"cat":"cat.png"},
             "permissions":{"capabilities":["overlay"]}}"#,
-        b"not a real module",
     );
     let (wake, notices) = notice_channel();
     let shared = shared(directory.path(), wake);
@@ -470,11 +460,10 @@ fn a_fault_takes_away_what_the_plugin_drew() {
         directory.path(),
         r#"{"api":1,"id":"com.example.cat","name":"Cat","version":"1.0.0",
             "wasm":"plugin.wasm","permissions":{"capabilities":["overlay"]}}"#,
-        b"not a real module",
     );
     let (wake, notices) = notice_channel();
     let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, _written, _inbound) = session_stub();
+    let mut session = session_stub().0;
     session.on_fault(
         &shared,
         plugin.clone(),

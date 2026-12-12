@@ -3,7 +3,7 @@ use super::*;
 
 /// A manifest that may reach the network and names no host, so every
 /// request it makes is a question for the person.
-pub(super) const CONSENT_MANIFEST: &str = r#"{"api":1,"id":"com.example.fetcher","name":"Fetcher",
+const CONSENT_MANIFEST: &str = r#"{"api":1,"id":"com.example.fetcher","name":"Fetcher",
         "version":"1.0.0","wasm":"plugin.wasm",
         "permissions":{"capabilities":["network"],"network":[]}}"#;
 
@@ -35,7 +35,7 @@ fn wait_held(shared: &Shared, plugin: &PluginId, host: &str, count: usize) {
 
 /// Answers a question the way the application does: the answer is kept by
 /// the grants first, and only then are the requests waiting on it let go.
-pub(super) fn answer_about(
+fn answer_about(
     grants: &Grants,
     shared: &Shared,
     plugin: &PluginId,
@@ -55,13 +55,10 @@ pub(super) fn answer_about(
 }
 
 #[test]
-fn a_fetch_for_a_host_nobody_allowed_is_held_rather_than_refused() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), CONSENT_MANIFEST, b"not a real module");
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
-    install_gate(&shared, directory.path(), &plugin);
+fn a_fetch_waits_for_consent_then_replies_under_the_original_call_id() {
+    let (directory, plugin, shared, notices) = setup(CONSENT_MANIFEST);
+    let (mut session, written, _inbound) = session_stub();
+    let grants = install_gate(&shared, directory.path(), &plugin);
 
     let runtime = runtime();
     runtime.block_on(async {
@@ -84,32 +81,7 @@ fn a_fetch_for_a_host_nobody_allowed_is_held_rather_than_refused() {
     };
     assert_eq!(asked, plugin);
     assert_eq!(host, "api.example.com");
-    // The guest was given `pending` by the helper, and nothing is answered
-    // while the question stands: a late answer is what it expects.
-    assert!(
-        written.recv_timeout(Duration::from_millis(150)).is_err(),
-        "a request waiting on a dialog is not refused"
-    );
-}
-
-#[test]
-fn an_allow_completes_the_held_request_and_the_answer_reaches_the_guest() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), CONSENT_MANIFEST, b"not a real module");
-    let (wake, _notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
-    let grants = install_gate(&shared, directory.path(), &plugin);
-    let runtime = runtime();
-    runtime.block_on(async {
-        session.on_call(
-            &shared,
-            7,
-            plugin.clone(),
-            fetch_call("https://api.example.com/x"),
-        );
-    });
-    wait_held(&shared, &plugin, "api.example.com", 1);
+    assert!(written.try_recv().is_err(), "the request is still held");
 
     assert_eq!(
         answer_about(&grants, &shared, &plugin, "api.example.com", true),
@@ -129,11 +101,8 @@ fn an_allow_completes_the_held_request_and_the_answer_reaches_the_guest() {
 
 #[test]
 fn a_denial_hands_the_guest_the_reason() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), CONSENT_MANIFEST, b"not a real module");
-    let (wake, _notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (directory, plugin, shared, _notices) = setup(CONSENT_MANIFEST);
+    let (mut session, written, _inbound) = session_stub();
     let grants = install_gate(&shared, directory.path(), &plugin);
     let runtime = runtime();
     runtime.block_on(async {
@@ -163,11 +132,8 @@ fn a_denial_hands_the_guest_the_reason() {
 
 #[test]
 fn a_second_request_for_the_same_host_joins_the_dialog_and_one_answer_frees_both() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), CONSENT_MANIFEST, b"not a real module");
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (directory, plugin, shared, notices) = setup(CONSENT_MANIFEST);
+    let (mut session, written, _inbound) = session_stub();
     let grants = install_gate(&shared, directory.path(), &plugin);
     let runtime = runtime();
     runtime.block_on(async {
@@ -211,11 +177,8 @@ fn a_second_request_for_the_same_host_joins_the_dialog_and_one_answer_frees_both
 
 #[test]
 fn a_request_for_another_host_while_a_dialog_is_up_is_refused_with_a_reason() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), CONSENT_MANIFEST, b"not a real module");
-    let (wake, _notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (directory, plugin, shared, _notices) = setup(CONSENT_MANIFEST);
+    let (mut session, written, _inbound) = session_stub();
     install_gate(&shared, directory.path(), &plugin);
     let runtime = runtime();
     runtime.block_on(async {
@@ -258,11 +221,11 @@ fn a_request_for_another_host_while_a_dialog_is_up_is_refused_with_a_reason() {
 #[test]
 fn turning_a_plugin_off_lets_go_the_requests_it_had_waiting() {
     let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), CONSENT_MANIFEST, b"not a real module");
+    let plugin = installed(directory.path(), CONSENT_MANIFEST);
     let (wake, _notices) = notice_channel();
     let mut bridge = bridge(directory.path(), wake);
     let shared = Arc::clone(&bridge.shared);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (mut session, written, _inbound) = session_stub();
     install_gate(&shared, directory.path(), &plugin);
     let runtime = runtime();
     runtime.block_on(async {
@@ -291,10 +254,7 @@ fn turning_a_plugin_off_lets_go_the_requests_it_had_waiting() {
 /// oldest goes first; a recording and a file the person picked don't count.
 #[test]
 fn unread_fetched_bodies_are_capped_oldest_first() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), PAINTER_MANIFEST, b"not a real module");
-    let (wake, _notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
+    let (directory, plugin, shared, _notices) = setup(PAINTER_MANIFEST);
     let body = |name: &str| {
         let path = directory.path().join(name);
         std::fs::write(&path, b"a large answer").expect("a body");

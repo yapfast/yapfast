@@ -27,7 +27,6 @@ fn a_ranking_reorders_and_filters_what_it_was_shown_and_nothing_else() {
         RANK_MANIFEST,
         HookKind::SwitcherRank,
         HookSubject::Switcher(asked.clone()),
-        Some(asked.clone()),
         HookOutcome::Changed(HookSubject::Switcher(places("ge", &["c", "a"]))),
     );
     match ranked {
@@ -40,8 +39,7 @@ fn a_ranking_reorders_and_filters_what_it_was_shown_and_nothing_else() {
     let added = answer_hook(
         RANK_MANIFEST,
         HookKind::SwitcherRank,
-        HookSubject::Switcher(asked.clone()),
-        Some(asked),
+        HookSubject::Switcher(asked),
         HookOutcome::Changed(HookSubject::Switcher(places("ge", &["a", "z"]))),
     );
     assert!(added.is_none(), "a place it made up: {added:?}");
@@ -51,11 +49,8 @@ fn a_ranking_reorders_and_filters_what_it_was_shown_and_nothing_else() {
 fn the_title_takes_a_few_plain_words_with_window_title_and_none_without() {
     let manifest = r#"{"api":1,"id":"com.example.title","name":"Title","version":"1.0.0",
         "wasm":"plugin.wasm","permissions":{"capabilities":["window.title"]}}"#;
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), manifest, b"not a real module");
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, _written, _inbound) = session_stub();
+    let (_directory, plugin, shared, notices) = setup(manifest);
+    let mut session = session_stub().0;
     let title = |suffix: &str| HostCall {
         method: call::method::WINDOW_SET_TITLE.to_owned(),
         payload: serde_json::json!({ "suffix": suffix }),
@@ -85,7 +80,6 @@ fn the_title_takes_a_few_plain_words_with_window_title_and_none_without() {
         directory.path(),
         r#"{"api":1,"id":"com.example.quiet","name":"Quiet","version":"1.0.0",
             "wasm":"plugin.wasm","permissions":{"capabilities":["storage"]}}"#,
-        b"not a real module",
     );
     let (wake, _notices) = notice_channel();
     let shared = super::shared(directory.path(), wake);

@@ -1,13 +1,12 @@
-use super::voice::voice_call;
 use super::*;
 
 /// A plugin that may read pictures, and nothing else.
-pub(super) const READER_MANIFEST: &str = r#"{"api":1,"id":"com.example.reader","name":"Reader",
+const READER_MANIFEST: &str = r#"{"api":1,"id":"com.example.reader","name":"Reader",
         "version":"1.0.0","wasm":"plugin.wasm",
         "permissions":{"capabilities":["media.read"]}}"#;
 
 /// A picture store with one picture in it, which is what `media.get` reads.
-pub(super) struct HeldPicture;
+struct HeldPicture;
 
 impl crate::media::Pictures for HeldPicture {
     fn bytes(&self, url: &str) -> Option<Vec<u8>> {
@@ -18,11 +17,11 @@ impl crate::media::Pictures for HeldPicture {
 #[test]
 fn a_read_is_answered_from_what_the_application_published() {
     let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), READ_MANIFEST, b"not a real module");
+    let plugin = installed(directory.path(), READ_MANIFEST);
     let (wake, _notices) = notice_channel();
     let world = Arc::new(StubWorld::new());
     let shared = shared_with_world(directory.path(), wake, Arc::clone(&world));
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (mut session, written, _inbound) = session_stub();
     world.publish_account(
         Some("person-1"),
         Some("Ann"),
@@ -175,7 +174,7 @@ fn a_kept_picture_comes_back_to_the_plugin_that_may_read_it() {
     let (wake, _notices) = notice_channel();
     let shared = shared(directory.path(), wake);
     *shared.pictures.lock().expect("the store lock") = Some(Arc::new(HeldPicture));
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (mut session, written, _inbound) = session_stub();
 
     let kept = ask(
         &mut session,
@@ -219,12 +218,9 @@ fn a_kept_picture_comes_back_to_the_plugin_that_may_read_it() {
 
 #[test]
 fn a_picture_nobody_keeps_says_so_rather_than_being_fetched() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), READER_MANIFEST, b"not a real module");
-    let (wake, _notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
+    let (_directory, plugin, shared, _notices) = setup(READER_MANIFEST);
     *shared.pictures.lock().expect("the store lock") = Some(Arc::new(HeldPicture));
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (mut session, written, _inbound) = session_stub();
 
     let missing = ask(
         &mut session,
@@ -252,10 +248,10 @@ fn a_read_without_its_capability_is_denied_by_the_name_of_what_it_needs() {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let manifest = r#"{"api":1,"id":"com.example.plain","name":"Plain","version":"1.0.0",
             "wasm":"plugin.wasm"}"#;
-    let plugin = installed(directory.path(), manifest, b"not a real module");
+    let plugin = installed(directory.path(), manifest);
     let (wake, notices) = notice_channel();
     let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (mut session, written, _inbound) = session_stub();
 
     // Local reads and reads that would go out to Discord must both be denied.
     for (method, payload, capability) in [
@@ -300,11 +296,10 @@ fn history_of_another_conversation_is_asked_of_discord() {
         directory.path(),
         r#"{"api":1,"id":"com.example.logger","name":"Logger","version":"1.0.0",
             "wasm":"plugin.wasm","permissions":{"capabilities":["messages.read"]}}"#,
-        b"not a real module",
     );
     let (wake, notices) = notice_channel();
     let shared = shared(directory.path(), wake);
-    let answer = voice_call(
+    let answer = call_host(
         &shared,
         &plugin,
         call::method::MESSAGES_HISTORY,
@@ -330,27 +325,6 @@ fn history_of_another_conversation_is_asked_of_discord() {
     );
 }
 
-/// Runs one call through a session's whole path, as voice's `ask` does.
-fn ask_through(
-    shared: &Arc<Shared>,
-    plugin: &PluginId,
-    method: &str,
-    payload: serde_json::Value,
-) -> HostReturn {
-    let (_session_directory, mut session, written, _inbound) = session_stub();
-    let call = HostCall {
-        method: method.to_owned(),
-        payload,
-    };
-    runtime().block_on(async { session.on_call(shared, 9, plugin.clone(), call) });
-    match written.recv_timeout(Duration::from_millis(100)) {
-        Ok(frame) => returned(&frame).1,
-        Err(_) => HostReturn::Pending {
-            tag: "waiting".into(),
-        },
-    }
-}
-
 /// `messages.history` with `after` pages forward from a message, which
 /// Discord answers; `after` with `before` is refused, as is `after` in a
 /// conversation that isn't Discord's.
@@ -361,11 +335,10 @@ fn history_after_a_message_is_asked_of_discord() {
         directory.path(),
         r#"{"api":1,"id":"com.example.jump","name":"Jump","version":"1.0.0",
             "wasm":"plugin.wasm","permissions":{"capabilities":["messages.read"]}}"#,
-        b"not a real module",
     );
     let (wake, notices) = notice_channel();
     let shared = shared(directory.path(), wake);
-    let answer = ask_through(
+    let answer = call_host(
         &shared,
         &plugin,
         call::method::MESSAGES_HISTORY,
@@ -390,7 +363,7 @@ fn history_after_a_message_is_asked_of_discord() {
         serde_json::json!({ "room": "discord:1:9", "after": "0", "before": "d:5" }),
         serde_json::json!({ "room": "!room:matrix.org", "after": "0" }),
     ] {
-        let answer = ask_through(&shared, &plugin, call::method::MESSAGES_HISTORY, payload);
+        let answer = call_host(&shared, &plugin, call::method::MESSAGES_HISTORY, payload);
         assert!(matches!(answer, HostReturn::Error { .. }), "{answer:?}");
     }
 }

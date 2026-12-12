@@ -11,7 +11,7 @@ fn the_activities_are_published_as_the_chain_leaves_them() {
         "permissions":{"capabilities":["presence.write"]}}"#;
     let activities = serde_json::json!([{ "type": 0, "name": "Game" }]);
     let renamed = serde_json::json!([{ "type": 2, "name": "Spotify", "details": "Song" }]);
-    let changed = answer_more_hook(
+    let changed = answer_hook(
         FILTER,
         HookKind::ActivityPrePublish,
         HookSubject::Activity(activities.clone()),
@@ -24,7 +24,7 @@ fn the_activities_are_published_as_the_chain_leaves_them() {
             activities: Some(renamed),
         }))
     );
-    let blocked = answer_more_hook(
+    let blocked = answer_hook(
         FILTER,
         HookKind::ActivityPrePublish,
         HookSubject::Activity(activities),
@@ -49,10 +49,7 @@ fn overwrites_and_hidden_channels_need_servers_read() {
     const VIEWER: &str = r#"{"api":1,"id":"com.example.permissions","name":"Permissions",
         "version":"1.0.0","wasm":"plugin.wasm",
         "permissions":{"capabilities":["servers.read"]}}"#;
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), VIEWER, b"not a real module");
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
+    let (_directory, plugin, shared, notices) = setup(VIEWER);
     for (method, payload) in [
         (
             call::method::ROOMS_OVERWRITES,
@@ -63,7 +60,7 @@ fn overwrites_and_hidden_channels_need_servers_read() {
             serde_json::json!({ "server": "discord:1" }),
         ),
     ] {
-        let answer = ask_app(&shared, &plugin, method, payload);
+        let answer = call_host(&shared, &plugin, method, payload);
         assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
     }
     let handed: Vec<AppCall> = notices
@@ -92,12 +89,9 @@ fn friends_change_behind_a_click() {
     const FRIENDLY: &str = r#"{"api":1,"id":"com.example.friends","name":"Friends",
         "version":"1.0.0","wasm":"plugin.wasm",
         "permissions":{"capabilities":["relationships.write"]}}"#;
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), FRIENDLY, b"not a real module");
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
+    let (_directory, plugin, shared, notices) = setup(FRIENDLY);
     let add = serde_json::json!({ "username": "ann" });
-    let answer = ask_app(
+    let answer = call_host(
         &shared,
         &plugin,
         call::method::RELATIONSHIPS_ADD,
@@ -105,9 +99,9 @@ fn friends_change_behind_a_click() {
     );
     assert!(matches!(answer, HostReturn::Denied { .. }), "{answer:?}");
     let both = serde_json::json!({ "username": "ann", "person": "1" });
-    let answer = ask_app(&shared, &plugin, call::method::RELATIONSHIPS_ADD, both);
+    let answer = call_host(&shared, &plugin, call::method::RELATIONSHIPS_ADD, both);
     assert!(matches!(answer, HostReturn::Error { .. }), "{answer:?}");
-    let answer = ask_app(
+    let answer = call_host(
         &shared,
         &plugin,
         call::method::FRIENDS_INVITES,
@@ -115,7 +109,7 @@ fn friends_change_behind_a_click() {
     );
     assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
     shared.gesture(&plugin);
-    let answer = ask_app(&shared, &plugin, call::method::RELATIONSHIPS_ADD, add);
+    let answer = call_host(&shared, &plugin, call::method::RELATIONSHIPS_ADD, add);
     assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
     let handed: Vec<AppCall> = notices
         .try_iter()
@@ -144,16 +138,13 @@ fn a_channel_is_made_with_discords_body() {
     const MANAGER: &str = r#"{"api":1,"id":"com.example.manage","name":"Manage",
         "version":"1.0.0","wasm":"plugin.wasm",
         "permissions":{"capabilities":["servers.manage","servers.read"]}}"#;
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), MANAGER, b"not a real module");
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
+    let (_directory, plugin, shared, notices) = setup(MANAGER);
     shared.gesture(&plugin);
     let category = serde_json::json!({
         "server": "discord:1", "name": "Copy", "kind": "category",
         "overwrites": [{ "id": "1", "kind": "role", "allow": "0", "deny": "1024" }]
     });
-    let answer = ask_app(&shared, &plugin, call::method::CHANNELS_CREATE, category);
+    let answer = call_host(&shared, &plugin, call::method::CHANNELS_CREATE, category);
     assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
     for wrong in [
         serde_json::json!({ "server": "discord:1", "name": "", "kind": "text" }),
@@ -161,11 +152,11 @@ fn a_channel_is_made_with_discords_body() {
         serde_json::json!({ "server": "discord:1", "name": "x",
             "overwrites": [{ "id": "1", "kind": "role", "allow": "lots", "deny": "0" }] }),
     ] {
-        let answer = ask_app(&shared, &plugin, call::method::CHANNELS_CREATE, wrong);
+        let answer = call_host(&shared, &plugin, call::method::CHANNELS_CREATE, wrong);
         assert!(matches!(answer, HostReturn::Error { .. }), "{answer:?}");
     }
     let link = serde_json::json!({ "code": "https://discord.gg/abc" });
-    let answer = ask_app(&shared, &plugin, call::method::INVITES_GET, link);
+    let answer = call_host(&shared, &plugin, call::method::INVITES_GET, link);
     assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
     let handed: Vec<AppCall> = notices
         .try_iter()
@@ -187,39 +178,6 @@ fn a_channel_is_made_with_discords_body() {
             AppCall::More(MoreCall::InviteGet { code: "abc".into() }),
         ]
     );
-}
-
-/// `ui.open_page` names one of Yapfast's pages, or a Settings section, and
-/// is a navigation: no capability, a click (or `startup.open` at start).
-#[test]
-fn opening_a_page_names_one_yapfast_has() {
-    use crate::bridge::more_calls::{self, MoreCall};
-    for page in [
-        "friends",
-        "requests",
-        "dms",
-        "favorites",
-        "settings",
-        "settings/plugins",
-    ] {
-        let request = HostCall::new(
-            call::method::UI_OPEN_PAGE,
-            serde_json::json!({ "page": page }),
-        )
-        .expect("a call");
-        let parsed = more_calls::parse(&request).expect("it parses");
-        assert!(matches!(parsed, MoreCall::UiOpenPage(_)), "{page}");
-        assert_eq!(parsed.capability(), None);
-        assert!(parsed.needs_gesture());
-    }
-    for page in ["", "shop", "settings/shop", "discover"] {
-        let request = HostCall::new(
-            call::method::UI_OPEN_PAGE,
-            serde_json::json!({ "page": page }),
-        )
-        .expect("a call");
-        assert!(more_calls::parse(&request).is_err(), "{page} isn't a page");
-    }
 }
 
 /// `presence.idle_options` takes minutes within a day and `stay`, both

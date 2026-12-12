@@ -32,21 +32,14 @@ fn a_bridge_with_nothing_installed_costs_nothing() {
         PreSend::Send(sent) => assert_eq!(sent, draft),
         PreSend::Held { .. } => panic!("nothing intercepts sends"),
     }
+    bridge.start();
+    assert!(bridge.off().is_none(), "no plugin asked for the helper");
     bridge.shutdown();
 }
 
 #[test]
-fn a_missing_helper_is_reported_rather_than_retried() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let mut bridge = bridge(directory.path(), Arc::new(|_| {}));
-    // Nothing is enabled, so nothing is started and nothing is claimed.
-    bridge.start();
-    assert!(bridge.off().is_none(), "no plugin asked for the helper");
-}
-
-#[test]
 fn timers_are_capped_and_short_ones_are_lengthened() {
-    let (_directory, mut session, _written, _inbound) = session_stub();
+    let mut session = session_stub().0;
     let plugin = id("com.example.timer");
     let answer = session.set_timer(
         &plugin,
@@ -87,11 +80,8 @@ fn timers_are_capped_and_short_ones_are_lengthened() {
 /// had been running the whole time.
 #[test]
 fn an_activation_answer_clears_its_request() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), HOOK_MANIFEST, b"not a real module");
-    let (wake, _notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (_directory, plugin, shared, _notices) = setup(HOOK_MANIFEST);
+    let (mut session, written, _inbound) = session_stub();
 
     runtime().block_on(session.on_command(
         &shared,
@@ -133,11 +123,8 @@ fn an_activation_answer_clears_its_request() {
 /// saw `pong` and then a plugin that had "kept crashing".
 #[test]
 fn a_command_answer_clears_its_request() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), HOOK_MANIFEST, b"not a real module");
-    let (wake, _notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (_directory, plugin, shared, _notices) = setup(HOOK_MANIFEST);
+    let (mut session, written, _inbound) = session_stub();
 
     let invocation = CommandInvocation {
         name: "ping".to_owned(),
@@ -190,12 +177,9 @@ fn a_command_answer_clears_its_request() {
 
 #[test]
 fn a_restarted_helper_only_receives_its_own_answers() {
-    let directory = tempfile::tempdir().unwrap();
-    let plugin = installed(directory.path(), &action_manifest(&[]), b"stub");
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
+    let (_directory, plugin, shared, notices) = setup(&action_manifest(&[]));
     shared.gesture(&plugin);
-    let (_directory, mut session, written, _inbound) = session_stub();
+    let (mut session, written, _inbound) = session_stub();
     session.call_base = Session::CALL_RANGE;
     let request = HostCall::new(
         call::method::DISCORD_OPEN_ROOM,

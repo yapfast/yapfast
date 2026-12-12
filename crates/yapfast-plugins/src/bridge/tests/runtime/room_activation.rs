@@ -63,10 +63,10 @@ fn menu_input(plugin: &PluginId) -> Request {
 #[test]
 fn a_plugin_started_with_a_room_open_is_told_the_room_first() {
     let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), ROOM_KEEPER, b"not a real module");
+    let plugin = installed(directory.path(), ROOM_KEEPER);
     let (wake, _notices) = notice_channel();
     let shared = shared_with_world(directory.path(), wake, world_with_a_room());
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (mut session, written, _inbound) = session_stub();
 
     runtime().block_on(session.on_command(&shared, menu_input(&plugin)));
     assert!(matches!(
@@ -96,10 +96,10 @@ fn a_plugin_started_with_a_room_open_is_told_the_room_first() {
 #[test]
 fn the_start_tells_only_who_may_hear_and_never_twice() {
     let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), ROOM_BLIND, b"not a real module");
+    let plugin = installed(directory.path(), ROOM_BLIND);
     let (wake, _notices) = notice_channel();
     let shared = shared_with_world(directory.path(), wake, world_with_a_room());
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (mut session, written, _inbound) = session_stub();
     runtime().block_on(session.on_command(&shared, menu_input(&plugin)));
     assert!(matches!(
         message(&next_frame(&written)),
@@ -111,10 +111,10 @@ fn the_start_tells_only_who_may_hear_and_never_twice() {
     );
 
     let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), ROOM_KEEPER, b"not a real module");
+    let plugin = installed(directory.path(), ROOM_KEEPER);
     let (wake, _notices) = notice_channel();
     let shared = shared_with_world(directory.path(), wake, world_with_a_room());
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (mut session, written, _inbound) = session_stub();
     let mut moved = event(EventKind::RoomSelected, "");
     moved.room = Some("discord:1:3".to_owned());
     runtime().block_on(session.on_command(
@@ -143,10 +143,10 @@ fn the_start_tells_only_who_may_hear_and_never_twice() {
 #[test]
 fn a_call_takes_the_shapes_an_older_plugin_kept() {
     let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), READ_MANIFEST, b"not a real module");
+    let plugin = installed(directory.path(), READ_MANIFEST);
     let (wake, _notices) = notice_channel();
     let shared = shared_with_world(directory.path(), wake, world_with_a_room());
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (mut session, written, _inbound) = session_stub();
     for shape in ["1111", "discord:1111", "<@1111>", "<@!1111>"] {
         let answer = ask(
             &mut session,
@@ -174,15 +174,8 @@ fn a_plugin_opens_its_room_once_as_yapfast_starts() {
         method: call::method::DISCORD_OPEN_ROOM.to_owned(),
         payload: serde_json::json!({ "room": format!("room-{id}") }),
     };
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(
-        directory.path(),
-        &action_manifest(&["startup.open"]),
-        b"not a real module",
-    );
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (_directory, plugin, shared, notices) = setup(&action_manifest(&["startup.open"]));
+    let (mut session, written, _inbound) = session_stub();
     runtime().block_on(async { session.on_call(&shared, 31, plugin.clone(), open(1)) });
     assert!(
         notices.recv_timeout(Duration::from_secs(2)).is_ok(),

@@ -21,7 +21,7 @@ pub(super) fn hold(
     Some(id)
 }
 
-pub(super) fn typing(room: &str) -> HookSubject {
+fn typing(room: &str) -> HookSubject {
     HookSubject::Typing(TypingPending {
         room: room.to_owned(),
     })
@@ -29,17 +29,14 @@ pub(super) fn typing(room: &str) -> HookSubject {
 
 /// A manifest for a plugin that may withhold typing, and one that may
 /// rename an upload: each needs the capability its hook names.
-pub(super) const TYPING_MANIFEST: &str = r#"{"api":1,"id":"com.example.typing","name":"Typing","version":"1.0.0",
+const TYPING_MANIFEST: &str = r#"{"api":1,"id":"com.example.typing","name":"Typing","version":"1.0.0",
         "wasm":"plugin.wasm",
         "permissions":{"capabilities":["typing.intercept"]}}"#;
 
 #[test]
 fn a_typing_indicator_is_held_for_a_chain_and_goes_when_it_answers() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), TYPING_MANIFEST, b"not a real module");
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (_directory, plugin, shared, notices) = setup(TYPING_MANIFEST);
+    let (mut session, written, _inbound) = session_stub();
 
     let held = hold(
         &mut session,
@@ -88,11 +85,8 @@ fn a_typing_indicator_is_held_for_a_chain_and_goes_when_it_answers() {
 
 #[test]
 fn a_plugin_that_may_hide_typing_withholds_the_indicator() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), TYPING_MANIFEST, b"not a real module");
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (_directory, plugin, shared, notices) = setup(TYPING_MANIFEST);
+    let (mut session, written, _inbound) = session_stub();
 
     hold(
         &mut session,
@@ -133,11 +127,8 @@ fn a_plugin_that_may_hide_typing_withholds_the_indicator() {
 
 #[test]
 fn a_file_is_held_for_the_upload_chain_and_comes_back_renamed() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), UPLOAD_MANIFEST, b"not a real module");
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (_directory, plugin, shared, notices) = setup(UPLOAD_MANIFEST);
+    let (mut session, written, _inbound) = session_stub();
 
     let pending = AttachmentPending {
         room: "room-1".to_owned(),
@@ -212,10 +203,10 @@ fn every_hook_reaches_a_chain() {
 fn nothing_holds_what_no_plugin_intercepts() {
     let directory = tempfile::tempdir().expect("a temporary directory");
     // This one intercepts sends, and neither typing nor uploads.
-    installed(directory.path(), HOOK_MANIFEST, b"not a real module");
+    installed(directory.path(), HOOK_MANIFEST);
     let (wake, _notices) = notice_channel();
     let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (mut session, written, _inbound) = session_stub();
 
     assert!(
         hold(

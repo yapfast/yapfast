@@ -7,7 +7,7 @@ fn decorated_with(capabilities: &[&str], annotation: serde_json::Value) -> Optio
     let plugin = installed_with_assets(directory.path(), capabilities);
     let (wake, notices) = notice_channel();
     let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (mut session, written, _inbound) = session_stub();
     let row = yapfast_plugin_api::message::DecorateRequest {
         room: "room-1".to_owned(),
         message: "message-1".to_owned(),
@@ -53,7 +53,7 @@ fn decorated_with(capabilities: &[&str], annotation: serde_json::Value) -> Optio
             .expect("it serializes"),
         ),
     );
-    let drawn = match notices.recv_timeout(Duration::from_millis(200)) {
+    let drawn = match notices.try_recv() {
         Ok(Notice::Slot(output)) => Some(output),
         Ok(other) => panic!("a decoration is a slot notice: {other:?}"),
         Err(_) => None,
@@ -75,9 +75,12 @@ fn a_line_needs_decorate_alone_and_the_marks_need_messages_read() {
     let Some(slots::Output::Decorate { inline, .. }) = decorated_with(&[], line.clone()) else {
         panic!("the line draws without `messages.read`");
     };
-    assert_eq!(
-        inline.annotation.map(|line| line.text).as_deref(),
-        Some("hello, translated")
+    let annotation = inline.annotation.expect("the annotation drawn");
+    assert_eq!(annotation.text, "hello, translated");
+    assert_eq!(annotation.tone, "muted");
+    assert!(
+        decorated_with(&[], serde_json::json!({ "text": "" })).is_none(),
+        "an empty annotation draws nothing"
     );
     assert!(
         inline.marks.is_empty()
@@ -121,21 +124,8 @@ const DECORATOR: &str = r#"{"api":1,"id":"com.example.chips","name":"Chips","ver
 /// Hands the bridge a decorator's answer with `reactions`, and returns what
 /// the interface was told to draw, if anything.
 fn chips_drawn(reactions: serde_json::Value) -> Option<slots::Output> {
-    drawn(None, None, Some(reactions))
-}
-
-/// What the interface is handed for a decoration answered by a plugin that
-/// declared nothing but `decorate`.
-fn drawn(
-    annotation: Option<serde_json::Value>,
-    marks: Option<serde_json::Value>,
-    reactions: Option<serde_json::Value>,
-) -> Option<slots::Output> {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), DECORATOR, b"not a real module");
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (_directory, plugin, shared, notices) = setup(DECORATOR);
+    let (mut session, written, _inbound) = session_stub();
     let ask = decorate_ask(&mut session, &shared, &written, &plugin);
     session.on_frame(
         &shared,
@@ -152,53 +142,25 @@ fn drawn(
                 blur_label: String::new(),
                 collapse: false,
                 hide_embeds: false,
-                annotation,
-                marks,
+                annotation: None,
+                marks: None,
                 author: None,
                 pictures: None,
                 tooltips: None,
                 emoji: None,
                 replace: None,
-                reactions,
+                reactions: Some(reactions),
                 hide_links: None,
                 sticker_links: None,
             })
             .expect("it serializes"),
         ),
     );
-    match notices.recv_timeout(Duration::from_millis(200)) {
+    match notices.try_recv() {
         Ok(Notice::Slot(output)) => Some(output),
         Ok(other) => panic!("a decoration is a slot notice: {other:?}"),
         Err(_) => None,
     }
-}
-
-/// A decoration's `annotation` is a line of the plugin's own under the text
-/// and takes `decorate` alone (BetterBlockedUsers says "and 2 more blocked
-/// messages" having read none of them); `marks` style the text's words and
-/// still need `messages.read`.
-#[test]
-fn an_annotation_needs_no_messages_read_and_marks_do() {
-    let output = drawn(
-        Some(serde_json::json!({ "text": "and 2 more blocked messages" })),
-        Some(serde_json::json!([{ "from": 0, "to": 3, "style": "bold" }])),
-        None,
-    )
-    .expect("a decoration");
-    let slots::Output::Decorate { inline, .. } = output else {
-        panic!("a decoration, not {output:?}");
-    };
-    let annotation = inline.annotation.expect("the annotation drawn");
-    assert_eq!(annotation.text, "and 2 more blocked messages");
-    assert_eq!(annotation.tone, "muted", "the tone it takes unsaid");
-    assert!(
-        inline.marks.is_empty(),
-        "marks without `messages.read` are dropped"
-    );
-    assert!(
-        drawn(Some(serde_json::json!({ "text": "" })), None, None).is_none(),
-        "an empty annotation is refused and draws nothing"
-    );
 }
 
 /// A decoration's `reactions` reaches the interface checked, with no

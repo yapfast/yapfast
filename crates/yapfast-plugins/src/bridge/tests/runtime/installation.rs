@@ -4,7 +4,7 @@ use super::*;
 
 /// A folder a plugin's author has open: its manifest, and a module the
 /// manifest names. `module` is the file's bytes, so a test can change it.
-pub(super) fn plugin_folder(manifest: &str, module: &[u8]) -> tempfile::TempDir {
+fn plugin_folder(manifest: &str, module: &[u8]) -> tempfile::TempDir {
     let folder = tempfile::tempdir().expect("a folder");
     std::fs::write(folder.path().join("yapfast-plugin.json"), manifest).expect("a manifest");
     std::fs::write(folder.path().join("plugin.wasm"), module).expect("a module");
@@ -82,7 +82,7 @@ fn a_folder_plugin_is_reloaded_when_its_module_changes() {
     // folder is watched.
     let (wake, _notices) = notice_channel();
     let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (mut session, written, _inbound) = session_stub();
     session.active.insert(plugin.clone());
     session.watch(plugin.clone(), folder.path().to_owned());
     assert!(

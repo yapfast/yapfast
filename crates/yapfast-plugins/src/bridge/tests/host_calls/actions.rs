@@ -1,14 +1,8 @@
 use super::*;
 
-/// One curated action of PLAN §17.2 or an audio call: the method, its
-/// payload, the capability it needs, and what the application is asked to
-/// do.
-#[allow(
-    clippy::type_complexity,
-    reason = "the table pairs test inputs with their expected calls"
-)]
-pub(super) fn curated_actions()
--> Vec<(&'static str, serde_json::Value, Option<Capability>, AppCall)> {
+type Action = (&'static str, serde_json::Value, Option<Capability>, AppCall);
+
+fn curated_actions() -> Vec<Action> {
     let picture = call::base64::encode(&[0x89, b'P', b'N', b'G']);
     vec![
         (
@@ -225,46 +219,19 @@ pub(super) fn curated_actions()
     ]
 }
 
-/// Asks one action of a session around a plugin declaring `capabilities`,
-/// with a gesture behind it, and answers what came back.
-#[allow(
-    clippy::type_complexity,
-    reason = "the table pairs test inputs with their expected calls"
-)]
 pub(super) fn ask_action(
     method: &str,
     payload: serde_json::Value,
     capabilities: &[&str],
 ) -> (HostReturn, std::sync::mpsc::Receiver<Notice>) {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(
-        directory.path(),
-        &action_manifest(capabilities),
-        b"not a real module",
-    );
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
+    let (_directory, plugin, shared, notices) = setup(&action_manifest(capabilities));
     // A person clicked a moment ago, so only the capability can refuse
     // what the call asks for.
     shared.gesture(&plugin);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
-    let call = HostCall {
-        method: method.to_owned(),
-        payload,
-    };
-    runtime().block_on(async { session.on_call(&shared, 9, plugin, call) });
-    let answer = match written.recv_timeout(Duration::from_millis(50)) {
-        Ok(frame) => returned(&frame).1,
-        // Nothing was written: the application is answering it.
-        Err(_) => HostReturn::Pending {
-            tag: "the application".into(),
-        },
-    };
+    let answer = call_host(&shared, &plugin, method, payload);
     (answer, notices)
 }
 
-/// M9's exit for the curated actions: each needs the capability §9.1 gives
-/// it, and with it the application is asked to do it.
 #[test]
 fn every_curated_action_needs_its_capability_and_then_reaches_the_application() {
     for (method, payload, capability, expected) in curated_actions() {
@@ -278,7 +245,7 @@ fn every_curated_action_needs_its_capability_and_then_reaches_the_application() 
                 "{method} names the capability it needs: {reason}"
             );
             assert!(
-                notices.recv_timeout(Duration::from_millis(50)).is_err(),
+                notices.try_recv().is_err(),
                 "{method} reaches no one without `{capability}`"
             );
         }

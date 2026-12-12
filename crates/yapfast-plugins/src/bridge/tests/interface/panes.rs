@@ -1,5 +1,5 @@
 use super::*;
-use crate::bridge::more_calls::{self, MoreCall};
+use crate::bridge::more_calls::MoreCall;
 use yapfast_plugin_api::message::InputEvent;
 
 /// A plugin that draws in the beside pane's head.
@@ -15,11 +15,8 @@ fn the_beside_header_takes_icon_buttons_with_the_swap_arrows() {
     assert!(Slot::AsideHeader.buttons_only());
     assert_eq!(Slot::AsideHeader.buttons_each(), 3);
     assert!(crate::ui::ICONS.contains(&"arrows-left-right"));
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), SPLITTER, b"not a real module");
-    let (wake, _notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, _written, _inbound) = session_stub();
+    let (_directory, plugin, shared, _notices) = setup(SPLITTER);
+    let mut session = session_stub().0;
     let answer = session.answer(
         &shared,
         &plugin,
@@ -37,25 +34,11 @@ fn the_beside_header_takes_icon_buttons_with_the_swap_arrows() {
     assert_eq!(answer, answered(SlotDrawn::yes()));
 }
 
-fn more(method: &str, payload: serde_json::Value) -> Result<MoreCall, HostReturn> {
-    let request = HostCall::new(method, payload).expect("a call");
-    more_calls::parse(&request)
-}
-
-fn refused(result: Result<MoreCall, HostReturn>, about: &str) {
-    match result {
-        Err(HostReturn::Error { message }) => {
-            assert!(message.contains(about), "{message} should say {about}");
-        }
-        other => panic!("accepted: {other:?}"),
-    }
-}
-
 /// `ui.focus_beside` moves typing between the two composers: no capability,
 /// a click or keybind first, and only `beside`, `main` or `other`.
 #[test]
 fn focus_beside_takes_a_side_behind_a_click() {
-    let parsed = more(
+    let parsed = parse_call(
         call::method::UI_FOCUS_BESIDE,
         serde_json::json!({ "to": "other" }),
     )
@@ -63,8 +46,8 @@ fn focus_beside_takes_a_side_behind_a_click() {
     assert!(matches!(&parsed, MoreCall::UiFocusBeside(asked) if asked.to == "other"));
     assert_eq!(parsed.capability(), None);
     assert!(parsed.needs_gesture(), "a click or keybind first");
-    refused(
-        more(
+    invalid_call(
+        parse_call(
             call::method::UI_FOCUS_BESIDE,
             serde_json::json!({ "to": "left" }),
         ),
@@ -76,7 +59,7 @@ fn focus_beside_takes_a_side_behind_a_click() {
 /// `channels.decorate`, needing no click (it follows messages arriving).
 #[test]
 fn mark_beside_needs_channels_decorate() {
-    let parsed = more(
+    let parsed = parse_call(
         call::method::UI_MARK_BESIDE,
         serde_json::json!({ "dot": true }),
     )
@@ -91,7 +74,7 @@ fn mark_beside_needs_channels_decorate() {
 /// against the ranges the window draws.
 #[test]
 fn fold_panes_needs_ui_modify_and_its_ranges() {
-    let parsed = more(
+    let parsed = parse_call(
         call::method::UI_FOLD_PANES,
         serde_json::json!({
             "sidebar": { "width": 34, "open_ms": 120, "close_ms": 300,
@@ -107,22 +90,22 @@ fn fold_panes_needs_ui_modify_and_its_ranges() {
     assert!(asked.members.is_some());
     assert_eq!(parsed.capability(), Some(Capability::UiModify));
     assert!(!parsed.needs_gesture());
-    refused(
-        more(
+    invalid_call(
+        parse_call(
             call::method::UI_FOLD_PANES,
             serde_json::json!({ "sidebar": { "width": 300 } }),
         ),
         "24 to 96",
     );
-    refused(
-        more(
+    invalid_call(
+        parse_call(
             call::method::UI_FOLD_PANES,
             serde_json::json!({ "members": { "close_ms": 5000 } }),
         ),
         "close_ms",
     );
     assert!(
-        more(
+        parse_call(
             call::method::UI_FOLD_PANES,
             serde_json::json!({ "rail": {} })
         )
@@ -135,15 +118,15 @@ fn fold_panes_needs_ui_modify_and_its_ranges() {
 /// keybind, on `sidebar` or `members`.
 #[test]
 fn pin_pane_needs_ui_modify_and_a_click() {
-    let parsed = more(
+    let parsed = parse_call(
         call::method::UI_PIN_PANE,
         serde_json::json!({ "pane": "sidebar", "pinned": true }),
     )
     .expect("it parses");
     assert_eq!(parsed.capability(), Some(Capability::UiModify));
     assert!(parsed.needs_gesture());
-    refused(
-        more(
+    invalid_call(
+        parse_call(
             call::method::UI_PIN_PANE,
             serde_json::json!({ "pane": "rail", "pinned": true }),
         ),
@@ -194,7 +177,6 @@ fn a_keybind_may_work_in_the_window_alone_while_a_split_shows() {
                 {"action":"close","label":"Close","default":"Ctrl+W","scope":"window"},
                 {"action":"swap","label":"Swap sides"}],
             "permissions":{"capabilities":["keybinds"]}}"#,
-        b"not a real module",
     );
     let (wake, _notices) = notice_channel();
     let shared = shared(directory.path(), wake);
@@ -224,7 +206,6 @@ fn a_row_drop_is_taken_only_by_a_plugin_that_names_its_zone() {
         r#"{"api":1,"id":"com.example.split","name":"Split","version":"1.0.0",
             "wasm":"plugin.wasm","row_drags":["beside"],
             "permissions":{"capabilities":["channels.decorate"]}}"#,
-        b"not a real module",
     );
     let (wake, _notices) = notice_channel();
     let shared = shared(directory.path(), wake);
@@ -275,15 +256,8 @@ fn the_pane_events_need_servers_read() {
 /// so each needs the person's click; closing it doesn't.
 #[test]
 fn showing_a_room_beside_needs_a_click_and_closing_it_doesnt() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(
-        directory.path(),
-        &action_manifest(&[]),
-        b"not a real module",
-    );
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (_directory, plugin, shared, notices) = setup(&action_manifest(&[]));
+    let (mut session, written, _inbound) = session_stub();
     for (id, method, payload) in [
         (
             21,
@@ -328,7 +302,6 @@ fn a_row_click_is_taken_only_by_a_plugin_that_names_it() {
         r#"{"api":1,"id":"com.example.split","name":"Split","version":"1.0.0",
             "wasm":"plugin.wasm","row_clicks":["ctrl","middle"],
             "permissions":{"capabilities":["channels.decorate"]}}"#,
-        b"not a real module",
     );
     let (wake, _notices) = notice_channel();
     let shared = shared(directory.path(), wake);

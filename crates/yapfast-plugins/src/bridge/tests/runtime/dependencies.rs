@@ -2,17 +2,17 @@ use super::*;
 
 /// A manifest for a plugin that declares the base plugin as a dependency, so
 /// it may call it.
-pub(super) const BASE_MANIFEST: &str = r#"{"api":1,"id":"com.example.base","name":"Base","version":"1.0.0",
+const BASE_MANIFEST: &str = r#"{"api":1,"id":"com.example.base","name":"Base","version":"1.0.0",
         "wasm":"plugin.wasm",
         "permissions":{"capabilities":[]}}"#;
 
-pub(super) const TOP_MANIFEST: &str = r#"{"api":1,"id":"com.example.top","name":"Top","version":"1.0.0",
+const TOP_MANIFEST: &str = r#"{"api":1,"id":"com.example.top","name":"Top","version":"1.0.0",
         "wasm":"plugin.wasm",
         "dependencies":{"com.example.base":"^1"},
         "permissions":{"capabilities":[]}}"#;
 
 /// A `plugin.call` host call, as a guest builds one.
-pub(super) fn call_request(to: &PluginId, function: &str) -> HostCall {
+fn call_request(to: &PluginId, function: &str) -> HostCall {
     HostCall::new(
         call::method::PLUGIN_CALL,
         PluginCall {
@@ -31,7 +31,7 @@ fn a_call_reaches_its_callee_and_comes_back_under_the_caller_s_number() {
     let (base, top) = (ids[0].clone(), ids[1].clone());
     let (wake, _notices) = notice_channel();
     let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (mut session, written, _inbound) = session_stub();
 
     // The caller doesn't declare the callee as a dependency of anything
     // else, and the callee is asleep: a call wakes it first.
@@ -79,7 +79,7 @@ fn a_call_to_a_plugin_the_caller_does_not_declare_is_refused() {
     let (base, top) = (ids[0].clone(), ids[1].clone());
     let (wake, _notices) = notice_channel();
     let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (mut session, written, _inbound) = session_stub();
 
     // The other way round: base declares nothing, so it may not call top.
     session.on_call(&shared, 3, base.clone(), call_request(&top, "answer"));
@@ -113,7 +113,7 @@ fn a_call_to_a_plugin_that_is_off_is_refused_and_names_it() {
     let (wake, _notices) = notice_channel();
     let shared = shared(directory.path(), wake);
     *shared.registry_mut() = Registry::load(&shared.store());
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (mut session, written, _inbound) = session_stub();
 
     session.on_call(&shared, 9, top.clone(), call_request(&base, "answer"));
     let reply = next_frame(&written);
@@ -149,7 +149,7 @@ fn a_call_that_would_come_back_around_names_the_chain() {
     let (base, top) = (ids[0].clone(), ids[1].clone());
     let (wake, _notices) = notice_channel();
     let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (mut session, written, _inbound) = session_stub();
     // base is already waiting on a call into top, so top calling base would
     // close the loop.
     session.calls.push(InFlight {
@@ -184,7 +184,7 @@ fn a_publish_reaches_the_subscribers_and_stops_when_one_leaves() {
     let (base, top) = (ids[0].clone(), ids[1].clone());
     let (wake, _notices) = notice_channel();
     let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (mut session, written, _inbound) = session_stub();
 
     let subscribed = session.subscribe(
         &shared,
@@ -273,7 +273,7 @@ fn an_update_stops_dependents_first_and_no_dependent_runs_against_nothing() {
     let (base, top) = (ids[0].clone(), ids[1].clone());
     let (wake, _notices) = notice_channel();
     let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (mut session, written, _inbound) = session_stub();
     // Both are up, which is what an update finds.
     session.active.insert(base.clone());
     session.active.insert(top.clone());

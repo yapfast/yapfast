@@ -1,23 +1,16 @@
 use super::*;
 
-const BEEP: &[u8] = b"RIFF\0\0\0\0WAVEfmt a sound";
-
-const LOGO: &[u8] = b"\x89PNG\r\n\x1a\na picture";
-
 /// A plugin with a sound and a picture, a keybind and a replaced sound, and
 /// the capabilities named.
 fn account_plugin(directory: &Path, capabilities: &[&str]) -> PluginId {
-    let declared: Vec<String> = capabilities
-        .iter()
-        .map(|capability| format!("\"{capability}\""))
-        .collect();
+    let declared = serde_json::json!(capabilities);
     let keybinds = capabilities.contains(&"keybinds");
     let sounds = capabilities.contains(&"sounds.replace");
     let manifest = format!(
         r#"{{"api":1,"id":"com.example.account","name":"Account","version":"1.0.0",
             "wasm":"plugin.wasm","assets":{{"beep":"beep.wav","logo":"logo.png"}},
             {}{}
-            "permissions":{{"capabilities":[{}]}}}}"#,
+            "permissions":{{"capabilities":{declared}}}}}"#,
         if keybinds {
             r#""keybinds":[{"action":"next","label":"Next song"}],"#
         } else {
@@ -28,54 +21,8 @@ fn account_plugin(directory: &Path, capabilities: &[&str]) -> PluginId {
         } else {
             ""
         },
-        declared.join(",")
     );
-    let plugin = installed(directory, &manifest, b"not a real module");
-    let lock: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(directory.join("plugins").join("lock.json")).expect("a lock"),
-    )
-    .expect("a lock file");
-    let sha = lock["plugins"][plugin.as_str()]["wasm_sha256"]
-        .as_str()
-        .expect("its digest")
-        .to_owned();
-    let assets = directory
-        .join("plugins")
-        .join("store")
-        .join(sha)
-        .join("assets");
-    std::fs::create_dir_all(&assets).expect("an assets directory");
-    std::fs::write(assets.join("beep"), BEEP).expect("a sound");
-    std::fs::write(assets.join("logo"), LOGO).expect("a picture");
-    plugin
-}
-
-/// One call, answered at once or handed to the application (`Pending`).
-fn ask_with(
-    shared: &Arc<Shared>,
-    plugin: &PluginId,
-    method: &str,
-    payload: serde_json::Value,
-) -> HostReturn {
-    let (_session_directory, mut session, written, _inbound) = session_stub();
-    let call = HostCall {
-        method: method.to_owned(),
-        payload,
-    };
-    runtime().block_on(async { session.on_call(shared, 9, plugin.clone(), call) });
-    match written.recv_timeout(Duration::from_millis(50)) {
-        Ok(frame) => returned(&frame).1,
-        Err(_) => HostReturn::Pending {
-            tag: "the application".into(),
-        },
-    }
-}
-
-fn denied_for(answer: &HostReturn, capability: &str) {
-    let HostReturn::Denied { reason } = answer else {
-        panic!("should need `{capability}`: {answer:?}");
-    };
-    assert!(reason.contains(capability), "{reason}");
+    install_assets(directory, &manifest)
 }
 
 /// The call the application was handed.
@@ -90,7 +37,7 @@ fn handed(notices: &std::sync::mpsc::Receiver<Notice>) -> AppCall {
 }
 
 #[test]
-fn each_account_call_needs_the_capability_the_review_showed() {
+fn account_calls_require_their_declared_capabilities() {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let plugin = account_plugin(directory.path(), &["messages.send"]);
     let (wake, _notices) = notice_channel();
@@ -149,8 +96,8 @@ fn each_account_call_needs_the_capability_the_review_showed() {
             "messages.attach",
         ),
     ] {
-        let answer = ask_with(&shared, &plugin, method, payload);
-        denied_for(&answer, capability);
+        let answer = call_host(&shared, &plugin, method, payload);
+        refused_for(&answer, capability);
     }
 }
 
@@ -167,16 +114,16 @@ fn a_plugins_own_files_go_with_a_send_on_the_sends_own_rails() {
         ] });
 
     // Nobody clicked: the same refusal any send without a person gets.
-    let answer = ask_with(
+    let answer = call_host(
         &shared,
         &plugin,
         call::method::MESSAGES_ATTACH,
         attach.clone(),
     );
-    denied_for(&answer, "messages.send.background");
+    refused_for(&answer, "messages.send.background");
 
     shared.gesture(&plugin);
-    let answer = ask_with(&shared, &plugin, call::method::MESSAGES_ATTACH, attach);
+    let answer = call_host(&shared, &plugin, call::method::MESSAGES_ATTACH, attach);
     assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
     let AppCall::Send { made, files, .. } = handed(&notices) else {
         panic!("a send");
@@ -194,7 +141,7 @@ fn a_plugins_own_files_go_with_a_send_on_the_sends_own_rails() {
         serde_json::json!([{ "name": "x.png" }]),
         serde_json::json!([{ "name": "x.png", "asset": "missing" }]),
     ] {
-        let answer = ask_with(
+        let answer = call_host(
             &shared,
             &plugin,
             call::method::MESSAGES_SEND,
@@ -208,7 +155,7 @@ fn a_plugins_own_files_go_with_a_send_on_the_sends_own_rails() {
     let eleven: Vec<serde_json::Value> = (0..11)
         .map(|n| serde_json::json!({ "name": format!("{n}.png"), "asset": "logo" }))
         .collect();
-    let answer = ask_with(
+    let answer = call_host(
         &shared,
         &plugin,
         call::method::MESSAGES_SEND,
@@ -240,7 +187,7 @@ fn a_fetched_body_goes_with_a_send_by_its_id() {
     let huge = shared.keep_body(&plugin, huge, call::SendMessage::MAX_FILE_BYTES + 1);
 
     shared.gesture(&plugin);
-    let answer = ask_with(
+    let answer = call_host(
         &shared,
         &plugin,
         call::method::MESSAGES_ATTACH,
@@ -273,7 +220,7 @@ fn a_fetched_body_goes_with_a_send_by_its_id() {
         serde_json::json!([{ "name": "x.gif", "body": 999 }]),
         serde_json::json!([{ "name": "x.gif", "body": body, "asset": "logo" }]),
     ] {
-        let answer = ask_with(
+        let answer = call_host(
             &shared,
             &plugin,
             call::method::MESSAGES_SEND,
@@ -303,7 +250,7 @@ fn an_activity_search_sessions_drafts_and_spotify_reach_the_application() {
     let (wake, notices) = notice_channel();
     let shared = shared(directory.path(), wake);
 
-    let answer = ask_with(
+    let answer = call_host(
         &shared,
         &plugin,
         call::method::ACTIVITY_SET,
@@ -326,14 +273,14 @@ fn an_activity_search_sessions_drafts_and_spotify_reach_the_application() {
         serde_json::json!({ "name": "Art", "large_image": "https://example.com/a.png" }),
         serde_json::json!({ "name": "x".repeat(129) }),
     ] {
-        let answer = ask_with(&shared, &plugin, call::method::ACTIVITY_SET, wrong.clone());
+        let answer = call_host(&shared, &plugin, call::method::ACTIVITY_SET, wrong.clone());
         assert!(
             matches!(answer, HostReturn::Error { .. }),
             "{wrong}: {answer:?}"
         );
     }
 
-    ask_with(
+    call_host(
         &shared,
         &plugin,
         call::method::ACTIVITY_CLEAR,
@@ -343,28 +290,28 @@ fn an_activity_search_sessions_drafts_and_spotify_reach_the_application() {
         handed(&notices),
         AppCall::SetPluginActivity { activity: None }
     );
-    ask_with(
+    call_host(
         &shared,
         &plugin,
         call::method::DRAFTS_LIST,
         serde_json::Value::Null,
     );
     assert_eq!(handed(&notices), AppCall::Drafts);
-    ask_with(
+    call_host(
         &shared,
         &plugin,
         call::method::ACCOUNT_SESSIONS,
         serde_json::Value::Null,
     );
     assert_eq!(handed(&notices), AppCall::Sessions);
-    ask_with(
+    call_host(
         &shared,
         &plugin,
         call::method::RELATIONSHIPS_AFFINITIES,
         serde_json::Value::Null,
     );
     assert_eq!(handed(&notices), AppCall::Affinities(Default::default()));
-    ask_with(
+    call_host(
         &shared,
         &plugin,
         call::method::RELATIONSHIPS_AFFINITIES,
@@ -374,14 +321,14 @@ fn an_activity_search_sessions_drafts_and_spotify_reach_the_application() {
         panic!("affinities");
     };
     assert_eq!(asked.of, yapfast_plugin_api::account::AffinityOf::Servers);
-    let answer = ask_with(
+    let answer = call_host(
         &shared,
         &plugin,
         call::method::RELATIONSHIPS_AFFINITIES,
         serde_json::json!({ "of": "channels" }),
     );
     assert!(matches!(answer, HostReturn::Error { .. }), "{answer:?}");
-    ask_with(
+    call_host(
         &shared,
         &plugin,
         call::method::MESSAGES_SEARCH,
@@ -392,7 +339,7 @@ fn an_activity_search_sessions_drafts_and_spotify_reach_the_application() {
     };
     assert_eq!(search.offset, 25);
 
-    ask_with(
+    call_host(
         &shared,
         &plugin,
         call::method::SPOTIFY_SEEK,
@@ -402,7 +349,7 @@ fn an_activity_search_sessions_drafts_and_spotify_reach_the_application() {
         handed(&notices),
         AppCall::Spotify(yapfast_plugin_api::account::SpotifyAction::Seek { position_ms: 3000 })
     );
-    let answer = ask_with(
+    let answer = call_host(
         &shared,
         &plugin,
         call::method::SPOTIFY_VOLUME,
@@ -421,7 +368,7 @@ fn a_profile_write_is_asked_about_the_first_time_without_the_powerful_switch() {
     let bio = serde_json::json!({ "bio": "hello", "pronouns": "they/them" });
 
     // The first use waits for the answer, as the powerful tier's does.
-    let answer = ask_with(&shared, &plugin, call::method::PROFILE_SET, bio.clone());
+    let answer = call_host(&shared, &plugin, call::method::PROFILE_SET, bio.clone());
     assert!(
         matches!(answer, HostReturn::Pending { .. }),
         "the first use waits for the answer: {answer:?}"
@@ -443,7 +390,7 @@ fn a_profile_write_is_asked_about_the_first_time_without_the_powerful_switch() {
     shared
         .grant(&plugin, Capability::ProfileWrite, None)
         .expect("saved");
-    let answer = ask_with(&shared, &plugin, call::method::PROFILE_SET, bio);
+    let answer = call_host(&shared, &plugin, call::method::PROFILE_SET, bio);
     assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
     let AppCall::SetProfile(profile) = handed(&notices) else {
         panic!("a profile write");
@@ -451,14 +398,14 @@ fn a_profile_write_is_asked_about_the_first_time_without_the_powerful_switch() {
     assert_eq!(profile.bio.as_deref(), Some("hello"));
 
     let long = serde_json::json!({ "bio": "a".repeat(191) });
-    let answer = ask_with(&shared, &plugin, call::method::PROFILE_SET, long);
+    let answer = call_host(&shared, &plugin, call::method::PROFILE_SET, long);
     assert!(matches!(answer, HostReturn::Error { .. }), "{answer:?}");
 
     shared
         .powerful
         .revoke(&plugin, Capability::ProfileWrite)
         .expect("saved");
-    let answer = ask_with(
+    let answer = call_host(
         &shared,
         &plugin,
         call::method::PROFILE_SET,

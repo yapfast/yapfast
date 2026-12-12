@@ -2,40 +2,13 @@ use super::*;
 
 /// A plugin declaring `capabilities`, with `extra` added to its permissions.
 pub(super) fn powerful_plugin(directory: &Path, capabilities: &[&str], extra: &str) -> PluginId {
-    let declared: Vec<String> = capabilities
-        .iter()
-        .map(|capability| format!("\"{capability}\""))
-        .collect();
+    let declared = serde_json::json!(capabilities);
     let manifest = format!(
         r#"{{"api":1,"id":"com.example.powerful","name":"Powerful","version":"1.0.0",
             "wasm":"plugin.wasm",
-            "permissions":{{"capabilities":[{}]{extra}}}}}"#,
-        declared.join(",")
+            "permissions":{{"capabilities":{declared}{extra}}}}}"#,
     );
-    installed(directory, &manifest, b"not a real module")
-}
-
-/// One call through a session, and its answer: at once, or `Pending` when the
-/// application was handed it.
-pub(super) fn call_on(
-    shared: &Arc<Shared>,
-    plugin: &PluginId,
-    method: &str,
-    payload: serde_json::Value,
-) -> (HostReturn, std::sync::mpsc::Receiver<Frame>) {
-    let (_session_directory, mut session, written, _inbound) = session_stub();
-    let call = HostCall {
-        method: method.to_owned(),
-        payload,
-    };
-    runtime().block_on(async { session.on_call(shared, 9, plugin.clone(), call) });
-    let answer = match written.recv_timeout(Duration::from_millis(200)) {
-        Ok(frame) => returned(&frame).1,
-        Err(_) => HostReturn::Pending {
-            tag: "the application".into(),
-        },
-    };
-    (answer, written)
+    installed(directory, &manifest)
 }
 
 pub(super) fn denied(answer: &HostReturn) -> String {
@@ -78,7 +51,7 @@ fn a_powerful_call_needs_its_capability_the_switch_and_a_first_yes() {
         let plugin = powerful_plugin(directory.path(), &[], extra);
         let (wake, notices) = notice_channel();
         let without = shared(directory.path(), wake);
-        let (answer, _) = call_on(&without, &plugin, method, payload.clone());
+        let answer = call_host(&without, &plugin, method, payload.clone());
         let reason = denied(&answer);
         assert!(
             reason.contains("fs.folder") || reason.contains(capability),
@@ -90,17 +63,17 @@ fn a_powerful_call_needs_its_capability_the_switch_and_a_first_yes() {
         let plugin = powerful_plugin(directory.path(), &[capability], extra);
         let (wake, notices_on) = notice_channel();
         let shared = shared(directory.path(), wake);
-        let (answer, _) = call_on(&shared, &plugin, method, payload.clone());
+        let answer = call_host(&shared, &plugin, method, payload.clone());
         assert!(denied(&answer).contains("Advanced"), "{method}");
         assert!(
-            notices_on.recv_timeout(Duration::from_millis(50)).is_err(),
+            notices_on.try_recv().is_err(),
             "{method}: nothing is asked while the switch is off"
         );
 
         // On, and not answered yet: the call waits on the person, who is
         // asked once.
         shared.powerful.set_enabled(true).expect("saved");
-        let (answer, _) = call_on(&shared, &plugin, method, payload.clone());
+        let answer = call_host(&shared, &plugin, method, payload.clone());
         assert!(
             matches!(answer, HostReturn::Pending { .. }),
             "{method}: waits rather than refused: {answer:?}"
@@ -112,9 +85,9 @@ fn a_powerful_call_needs_its_capability_the_switch_and_a_first_yes() {
             matches!(&asked, Notice::Powerful { capability: asked_for, .. } if asked_for.as_str() == capability),
             "{method}: {asked:?}"
         );
-        let (_, _) = call_on(&shared, &plugin, method, payload);
+        let _ = call_host(&shared, &plugin, method, payload);
         assert!(
-            notices_on.recv_timeout(Duration::from_millis(100)).is_err(),
+            notices_on.try_recv().is_err(),
             "{method}: a second call while the question is up asks nothing more"
         );
         drop(notices);
@@ -128,7 +101,7 @@ fn attaching_a_file_needs_messages_attach_and_a_folder() {
     let (wake, _notices) = notice_channel();
     let shared = shared(directory.path(), wake);
     shared.gesture(&plugin);
-    let (answer, _) = call_on(
+    let answer = call_host(
         &shared,
         &plugin,
         call::method::MESSAGES_SEND,
@@ -156,7 +129,7 @@ fn a_folder_keeps_the_plugin_inside_it_through_the_bridge() {
         .grant(&plugin, Capability::FsFolder, Some(folder.clone()))
         .expect("saved");
 
-    let (answer, _) = call_on(
+    let answer = call_host(
         &shared,
         &plugin,
         call::method::FS_READ,
@@ -164,7 +137,7 @@ fn a_folder_keeps_the_plugin_inside_it_through_the_bridge() {
     );
     assert!(matches!(answer, HostReturn::Ok(_)), "{answer:?}");
     for escape in ["../lock.txt", "/etc/passwd", "sub/../../lock.txt"] {
-        let (answer, _) = call_on(
+        let answer = call_host(
             &shared,
             &plugin,
             call::method::FS_READ,
@@ -179,7 +152,7 @@ fn a_folder_keeps_the_plugin_inside_it_through_the_bridge() {
     {
         std::os::unix::fs::symlink(directory.path().join("lock.txt"), folder.join("out.txt"))
             .expect("a link");
-        let (answer, _) = call_on(
+        let answer = call_host(
             &shared,
             &plugin,
             call::method::FS_READ,
@@ -190,7 +163,7 @@ fn a_folder_keeps_the_plugin_inside_it_through_the_bridge() {
             "a link out: {answer:?}"
         );
     }
-    let (answer, _) = call_on(
+    let answer = call_host(
         &shared,
         &plugin,
         call::method::FS_WRITE,
@@ -203,7 +176,7 @@ fn a_folder_keeps_the_plugin_inside_it_through_the_bridge() {
 
     // A file sent with a message is one of the folder's, resolved inside it.
     shared.gesture(&plugin);
-    let (answer, _) = call_on(
+    let answer = call_host(
         &shared,
         &plugin,
         call::method::MESSAGES_SEND,
@@ -211,14 +184,15 @@ fn a_folder_keeps_the_plugin_inside_it_through_the_bridge() {
     );
     assert!(matches!(answer, HostReturn::Error { .. }), "{answer:?}");
     shared.gesture(&plugin);
-    let (answer, _) = call_on(
+    let answer = call_host(
         &shared,
         &plugin,
         call::method::MESSAGES_SEND,
         serde_json::json!({ "room": "room-1", "body": "look", "files": ["cat.png"] }),
     );
     assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
-    let sent = std::iter::from_fn(|| notices.recv_timeout(Duration::from_millis(200)).ok())
+    let sent = notices
+        .try_iter()
         .find_map(|notice| match notice {
             Notice::Call {
                 request: AppCall::Send { files, .. },
@@ -244,16 +218,15 @@ fn an_agent_sends_without_a_keystroke_only_when_allowed_and_at_its_rate() {
     let (wake, notices) = notice_channel();
     let shared = shared(directory.path(), wake);
     let send = serde_json::json!({ "room": "room-1", "body": "from the agent" });
-    let (answer, _) = call_on(&shared, &plugin, call::method::MESSAGES_SEND, send.clone());
+    let answer = call_host(&shared, &plugin, call::method::MESSAGES_SEND, send.clone());
     assert!(denied(&answer).contains("Advanced"), "the switch first");
     shared.powerful.set_enabled(true).expect("saved");
     shared
         .grant(&plugin, Capability::MessagesSendAgent, None)
         .expect("saved");
-    let (answer, _) = call_on(&shared, &plugin, call::method::MESSAGES_SEND, send.clone());
+    let answer = call_host(&shared, &plugin, call::method::MESSAGES_SEND, send.clone());
     assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
-    let seen: Vec<Notice> =
-        std::iter::from_fn(|| notices.recv_timeout(Duration::from_millis(200)).ok()).collect();
+    let seen: Vec<Notice> = notices.try_iter().collect();
     assert!(
         seen.iter()
             .any(|notice| matches!(notice, Notice::AgentSent { .. })),
@@ -269,7 +242,7 @@ fn an_agent_sends_without_a_keystroke_only_when_allowed_and_at_its_rate() {
         )),
         "and the send says it was an agent's"
     );
-    let (answer, _) = call_on(&shared, &plugin, call::method::MESSAGES_SEND, send);
+    let answer = call_host(&shared, &plugin, call::method::MESSAGES_SEND, send);
     assert!(denied(&answer).contains("1 times a minute"), "its rate");
 }
 
@@ -280,7 +253,7 @@ fn a_first_use_waits_for_the_answer_then_goes_on_or_is_refused() {
     let (wake, notices) = notice_channel();
     let shared = shared(directory.path(), wake);
     shared.powerful.set_enabled(true).expect("saved");
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (mut session, written, _inbound) = session_stub();
     let listen = || HostCall {
         method: call::method::NET_LISTEN.to_owned(),
         payload: serde_json::Value::Null,
@@ -293,7 +266,7 @@ fn a_first_use_waits_for_the_answer_then_goes_on_or_is_refused() {
         Ok(Notice::Powerful { .. })
     ));
     assert!(
-        written.recv_timeout(Duration::from_millis(100)).is_err(),
+        written.try_recv().is_err(),
         "nothing is answered while the person reads the question"
     );
     shared.powerful_asked.lock().unwrap().clear();
@@ -310,7 +283,7 @@ fn a_first_use_waits_for_the_answer_then_goes_on_or_is_refused() {
 
     // A yes runs what waited, through every gate again, and it goes on.
     runtime().block_on(async { session.on_call(&shared, 4, plugin.clone(), listen()) });
-    assert!(written.recv_timeout(Duration::from_millis(100)).is_err());
+    assert!(written.try_recv().is_err());
     shared
         .grant(&plugin, Capability::NetListen, None)
         .expect("saved");

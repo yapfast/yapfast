@@ -1,4 +1,5 @@
 use super::*;
+use crate::bridge::more_calls::{self, MoreCall};
 
 /// A manifest for a plugin that intercepts sends, keeps storage and listens
 /// to typing.
@@ -12,7 +13,7 @@ pub(super) const READ_MANIFEST: &str = r#"{"api":1,"id":"com.example.reader","na
         "version":"1.0.0","wasm":"plugin.wasm",
         "permissions":{"capabilities":["messages.read","people.read","servers.read"]}}"#;
 
-/// A plugin that draws in the interface and needs no capability for it.
+/// A plugin allowed to modify the interface.
 pub(super) const PAINTER_MANIFEST: &str = r#"{"api":1,"id":"com.example.painter","name":"Painter",
         "version":"1.0.0","wasm":"plugin.wasm",
         "permissions":{"capabilities":["ui.modify"]}}"#;
@@ -83,15 +84,11 @@ pub(super) fn decorate_ask(
 
 /// A manifest that declares `capabilities` and nothing else.
 pub(super) fn action_manifest(capabilities: &[&str]) -> String {
-    let declared: Vec<String> = capabilities
-        .iter()
-        .map(|capability| format!("\"{capability}\""))
-        .collect();
+    let declared = serde_json::json!(capabilities);
     format!(
         r#"{{"api":1,"id":"com.example.actions","name":"Actions","version":"1.0.0",
                 "wasm":"plugin.wasm",
-                "permissions":{{"capabilities":[{}]}}}}"#,
-        declared.join(",")
+                "permissions":{{"capabilities":{declared}}}}}"#,
     )
 }
 
@@ -101,14 +98,10 @@ pub(super) fn answer_hook(
     manifest: &str,
     hook: HookKind,
     subject: HookSubject,
-    switcher: Option<SwitcherPending>,
     answer: HookOutcome,
 ) -> Option<Notice> {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), manifest, b"not a real module");
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (_directory, plugin, shared, notices) = setup(manifest);
+    let (mut session, written, _inbound) = session_stub();
     let body = match &subject {
         HookSubject::Link(link) => link.url.clone(),
         _ => String::new(),
@@ -125,7 +118,10 @@ pub(super) fn answer_hook(
         hook,
         chain: vec![plugin.clone()],
         deadline: Instant::now() + Duration::from_millis(500),
-        switcher,
+        switcher: match &subject {
+            HookSubject::Switcher(places) => Some(places.clone()),
+            _ => None,
+        },
     };
     runtime().block_on(session.on_command(
         &shared,
@@ -141,91 +137,7 @@ pub(super) fn answer_hook(
             .on_frame(&shared, hook_done(frame.id, answer, Some(plugin)))
             .is_none()
     );
-    notices.recv_timeout(Duration::from_millis(300)).ok()
-}
-
-pub(super) fn ask_app(
-    shared: &Arc<Shared>,
-    plugin: &PluginId,
-    method: &str,
-    payload: serde_json::Value,
-) -> HostReturn {
-    let (_session_directory, mut session, written, _inbound) = session_stub();
-    let call = HostCall {
-        method: method.to_owned(),
-        payload,
-    };
-    runtime().block_on(async { session.on_call(shared, 9, plugin.clone(), call) });
-    match written.recv_timeout(Duration::from_millis(100)) {
-        Ok(frame) => returned(&frame).1,
-        Err(_) => HostReturn::Pending {
-            tag: "waiting".into(),
-        },
-    }
-}
-
-pub(super) fn answer_more_hook(
-    manifest: &str,
-    hook: HookKind,
-    subject: HookSubject,
-    answer: HookOutcome,
-) -> Option<Notice> {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), manifest, b"not a real module");
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
-    let held = HeldSend {
-        id: 21,
-        draft: Draft {
-            room: String::new(),
-            body: String::new(),
-            reply_to: None,
-            attachments: Vec::new(),
-            reply_ping: None,
-        },
-        hook,
-        chain: vec![plugin.clone()],
-        deadline: Instant::now() + Duration::from_millis(500),
-        switcher: None,
-    };
-    runtime().block_on(session.on_command(
-        &shared,
-        Request::Hook {
-            held,
-            request: Box::new(HookRequest { hook, subject }),
-        },
-    ));
-    let _activate = next_frame(&written);
-    let frame = next_frame(&written);
-    assert!(
-        session
-            .on_frame(&shared, hook_done(frame.id, answer, Some(plugin)))
-            .is_none()
-    );
-    notices.recv_timeout(Duration::from_millis(300)).ok()
-}
-
-/// A call as the helper hands it over, and the answer the session wrote, or
-/// `pending` when it handed the call to the application or held it.
-pub(super) fn ask_now(
-    shared: &Arc<Shared>,
-    plugin: &PluginId,
-    method: &str,
-    payload: serde_json::Value,
-) -> HostReturn {
-    let (_session_directory, mut session, written, _inbound) = session_stub();
-    let call = HostCall {
-        method: method.to_owned(),
-        payload,
-    };
-    runtime().block_on(async { session.on_call(shared, 9, plugin.clone(), call) });
-    match written.recv_timeout(Duration::from_millis(100)) {
-        Ok(frame) => returned(&frame).1,
-        Err(_) => HostReturn::Pending {
-            tag: "handed or held".into(),
-        },
-    }
+    notices.try_recv().ok()
 }
 
 /// What the session told the application since the last look: the calls it
@@ -249,33 +161,14 @@ pub(super) fn refused_for(answer: &HostReturn, needs: &str) {
     assert!(reason.contains(needs), "{reason}");
 }
 
-/// A plugin carrying a sound and a picture, declaring `capabilities`, written
-/// into the store the way an install writes it, assets beside the module.
-pub(super) fn installed_with_assets(directory: &Path, capabilities: &[&str]) -> PluginId {
-    let declared: Vec<String> = capabilities
-        .iter()
-        .map(|capability| format!("\"{capability}\""))
-        .collect();
-    let manifest = format!(
-        r#"{{"api":1,"id":"com.example.showcase","name":"Showcase","version":"1.0.0",
-            "wasm":"plugin.wasm","assets":{{"beep":"beep.wav","logo":"logo.png"}},
-            "activation":{{"on":["decorate"]}},
-            "permissions":{{"capabilities":[{}]}}}}"#,
-        declared.join(",")
-    );
-    let plugin = installed(directory, &manifest, b"not a real module");
-    let lock: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(directory.join("plugins").join("lock.json")).expect("a lock"),
-    )
-    .expect("a lock file");
-    let sha = lock["plugins"][plugin.as_str()]["wasm_sha256"]
-        .as_str()
-        .expect("its digest")
-        .to_owned();
+pub(super) const BEEP: &[u8] = b"RIFF\0\0\0\0WAVEfmt a sound";
+pub(super) const LOGO: &[u8] = b"\x89PNG\r\n\x1a\na picture";
+
+pub(super) fn install_assets(directory: &Path, manifest: &str) -> PluginId {
+    let plugin = installed(directory, manifest);
     let assets = directory
-        .join("plugins")
-        .join("store")
-        .join(sha)
+        .join("plugins/store")
+        .join(crate::store::sha256(manifest.as_bytes()))
         .join("assets");
     std::fs::create_dir_all(&assets).expect("an assets directory");
     std::fs::write(assets.join("beep"), BEEP).expect("a sound");
@@ -283,6 +176,29 @@ pub(super) fn installed_with_assets(directory: &Path, capabilities: &[&str]) -> 
     plugin
 }
 
-pub(super) const BEEP: &[u8] = b"RIFF\0\0\0\0WAVEfmt a sound";
+/// A plugin carrying a sound and a picture, declaring `capabilities`, written
+/// into the store the way an install writes it, assets beside the module.
+pub(super) fn installed_with_assets(directory: &Path, capabilities: &[&str]) -> PluginId {
+    let declared = serde_json::json!(capabilities);
+    let manifest = format!(
+        r#"{{"api":1,"id":"com.example.showcase","name":"Showcase","version":"1.0.0",
+            "wasm":"plugin.wasm","assets":{{"beep":"beep.wav","logo":"logo.png"}},
+            "activation":{{"on":["decorate"]}},
+            "permissions":{{"capabilities":{declared}}}}}"#,
+    );
+    install_assets(directory, &manifest)
+}
 
-pub(super) const LOGO: &[u8] = b"\x89PNG\r\n\x1a\na picture";
+pub(super) fn parse_call(method: &str, payload: serde_json::Value) -> Result<MoreCall, HostReturn> {
+    let request = HostCall::new(method, payload).expect("a call");
+    more_calls::parse(&request)
+}
+
+pub(super) fn invalid_call(result: Result<MoreCall, HostReturn>, about: &str) {
+    match result {
+        Err(HostReturn::Error { message }) => {
+            assert!(message.contains(about), "{message} should say {about}");
+        }
+        other => panic!("accepted: {other:?}"),
+    }
+}

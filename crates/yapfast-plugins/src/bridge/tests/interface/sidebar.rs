@@ -16,15 +16,6 @@ fn column(payload: serde_json::Value) -> Result<MoreCall, HostReturn> {
     more_calls::parse(&request)
 }
 
-fn refused(result: Result<MoreCall, HostReturn>, about: &str) {
-    match result {
-        Err(HostReturn::Error { message }) => {
-            assert!(message.contains(about), "{message} should say {about}");
-        }
-        other => panic!("accepted: {other:?}"),
-    }
-}
-
 /// `ui.set_tabs` takes tabs, bookmarks and the strip's choices, needs
 /// `ui.modify` and no click (a strip is restored at start), and is checked:
 /// unique ids, labels on one line, a known icon, one active tab, the closed
@@ -55,46 +46,46 @@ fn a_strip_parses_needs_ui_modify_and_is_checked() {
     let clear = HostCall::new(call::method::UI_CLEAR_TABS, serde_json::json!({})).unwrap();
     let cleared = more_calls::parse(&clear).expect("a clear request");
     assert_eq!(cleared.capability(), Some(Capability::UiModify));
-    refused(
+    invalid_call(
         tabs(
             serde_json::json!({ "tabs": [{ "id": "a", "label": "x" }, { "id": "a", "label": "y" }] }),
         ),
         "share the id",
     );
-    refused(
+    invalid_call(
         tabs(
             serde_json::json!({ "tabs": [{ "id": "a", "label": "x", "active": true }, { "id": "b", "label": "y", "active": true }] }),
         ),
         "one tab is active",
     );
-    refused(
+    invalid_call(
         tabs(serde_json::json!({ "tabs": [{ "id": "a", "label": "x", "icon": "not-an-icon" }] })),
         "kit's icons",
     );
-    refused(
+    invalid_call(
         tabs(serde_json::json!({ "tabs": [{ "id": "a", "label": "x" }], "position": "left" })),
         "position",
     );
-    refused(
+    invalid_call(
         tabs(serde_json::json!({ "tabs": [{ "id": "a", "label": "x" }], "numbers": "both" })),
         "numbers",
     );
-    refused(
+    invalid_call(
         tabs(serde_json::json!({ "tabs": [{ "id": "a", "label": "x" }], "width_percent": 10 })),
         "percent",
     );
-    refused(
+    invalid_call(
         tabs(serde_json::json!({ "tabs": [{ "id": "a", "label": "x\ny" }] })),
         "label",
     );
-    refused(
+    invalid_call(
         tabs(serde_json::json!({ "tabs": [{ "id": "a" }] })),
         "needs a label",
     );
     let many: Vec<serde_json::Value> = (0..=call::UiSetTabs::MOST)
         .map(|n| serde_json::json!({ "id": n.to_string(), "label": "t" }))
         .collect();
-    refused(tabs(serde_json::json!({ "tabs": many })), "at most");
+    invalid_call(tabs(serde_json::json!({ "tabs": many })), "at most");
     // A tab the plugin's label and room say nothing of is fine with an icon.
     assert!(tabs(serde_json::json!({ "tabs": [{ "id": "a", "icon": "star" }] })).is_ok());
     // Unknown fields are refused, as every payload's are.
@@ -125,19 +116,19 @@ fn a_column_parses_needs_ui_modify_and_is_checked() {
     let clear = HostCall::new(call::method::UI_CLEAR_COLUMN, serde_json::json!({})).unwrap();
     let cleared = more_calls::parse(&clear).expect("a clear request");
     assert_eq!(cleared.capability(), Some(Capability::UiModify));
-    refused(
+    invalid_call(
         column(serde_json::json!({ "items": [{ "kind": "room", "id": "x" }] })),
         "kind is one of",
     );
-    refused(
+    invalid_call(
         column(serde_json::json!({ "items": [{ "kind": "folder" }] })),
         "id is 1 to",
     );
-    refused(
+    invalid_call(
         column(serde_json::json!({ "items": [{ "kind": "item", "id": "x" }] })),
         "needs a label",
     );
-    refused(
+    invalid_call(
         column(
             serde_json::json!({ "items": [{ "kind": "item", "id": "x", "label": "y", "badge": "12345" }] }),
         ),
@@ -146,7 +137,7 @@ fn a_column_parses_needs_ui_modify_and_is_checked() {
     let many: Vec<serde_json::Value> = (0..=call::UiSetColumn::MOST)
         .map(|_| serde_json::json!({ "kind": "divider" }))
         .collect();
-    refused(column(serde_json::json!({ "items": many })), "at most");
+    invalid_call(column(serde_json::json!({ "items": many })), "at most");
 }
 
 /// `ui.open_folder` names a folder and whether it opens, needs `ui.modify`,
@@ -185,11 +176,8 @@ fn the_tabs_and_column_slots_refuse_a_tree() {
     assert_eq!(Slot::from_id("rail.column"), Some(Slot::Column));
     assert_eq!(Slot::Tabs.most_plugins(), 1);
     assert_eq!(Slot::Column.most_plugins(), 1);
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), STRIPPER, b"not a real module");
-    let (wake, _notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, _written, _inbound) = session_stub();
+    let (_directory, plugin, shared, _notices) = setup(STRIPPER);
+    let mut session = session_stub().0;
     for (slot, hint) in [("tabs", "ui.set_tabs"), ("rail.column", "ui.set_column")] {
         let answer = session.answer(
             &shared,

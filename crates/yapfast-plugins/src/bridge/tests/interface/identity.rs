@@ -2,18 +2,15 @@ use super::*;
 use crate::bridge::more_calls::{self, MoreCall};
 
 /// A plugin that says how people look, which needs `people.read`.
-pub(super) const FACES_MANIFEST: &str = r#"{"api":1,"id":"com.example.faces","name":"Faces",
+const FACES_MANIFEST: &str = r#"{"api":1,"id":"com.example.faces","name":"Faces",
         "version":"1.0.0","wasm":"plugin.wasm",
         "activation":{"on":["identity"]},
         "permissions":{"capabilities":["people.read"]}}"#;
 
 #[test]
 fn a_plugin_says_how_a_person_looks_once_for_the_pair() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), FACES_MANIFEST, b"not a real module");
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (_directory, plugin, shared, notices) = setup(FACES_MANIFEST);
+    let (mut session, written, _inbound) = session_stub();
 
     let person = yapfast_plugin_api::identity::IdentityRequest {
         person: "person-1".to_owned(),
@@ -100,7 +97,6 @@ fn a_plugin_that_may_not_read_people_is_never_asked_how_they_look() {
         r#"{"api":1,"id":"com.example.blind","name":"Blind",
                 "version":"1.0.0","wasm":"plugin.wasm",
                 "activation":{"on":["identity"]}}"#,
-        b"not a real module",
     );
     let (wake, _notices) = notice_channel();
     let shared = shared(directory.path(), wake);
@@ -136,11 +132,10 @@ fn a_plugin_asks_for_its_decorations_and_identities_to_be_asked_again() {
         directory.path(),
         r#"{"api":1,"id":"com.example.reviews","name":"Reviews","version":"1.0.0",
             "wasm":"plugin.wasm","permissions":{"capabilities":[]}}"#,
-        b"not a real module",
     );
     let (wake, notices) = notice_channel();
     let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (mut session, written, _inbound) = session_stub();
     for (method, payload) in [
         (call::method::UI_REDECORATE, serde_json::json!({})),
         (call::method::UI_REDECORATE_MEMBERS, serde_json::json!({})),

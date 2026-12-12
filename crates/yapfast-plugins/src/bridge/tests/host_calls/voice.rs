@@ -3,36 +3,13 @@ use super::*;
 const VOICE_MANIFEST: &str = r#"{"api":1,"id":"com.example.voice","name":"Voice Messages","version":"1.0.0",
     "wasm":"plugin.wasm","permissions":{"capabilities":["microphone","messages.send"]}}"#;
 
-pub(super) fn voice_call(
-    shared: &Arc<Shared>,
-    plugin: &PluginId,
-    method: &str,
-    payload: serde_json::Value,
-) -> HostReturn {
-    let (_session_directory, mut session, written, _inbound) = session_stub();
-    let call = HostCall {
-        method: method.to_owned(),
-        payload,
-    };
-    runtime().block_on(async { session.on_call(shared, 9, plugin.clone(), call) });
-    match written.recv_timeout(Duration::from_millis(100)) {
-        Ok(frame) => returned(&frame).1,
-        Err(_) => HostReturn::Pending {
-            tag: "waiting".into(),
-        },
-    }
-}
-
 /// The microphone is asked about the first time, in the dialog the powerful
 /// tier's first use opens, and a recording starts only once the person said
 /// yes; before that the call waits for the answer.
 #[test]
 fn a_recording_waits_for_the_persons_yes() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), VOICE_MANIFEST, b"not a real module");
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let answer = voice_call(
+    let (_directory, plugin, shared, notices) = setup(VOICE_MANIFEST);
+    let answer = call_host(
         &shared,
         &plugin,
         call::method::MICROPHONE_START,
@@ -55,17 +32,14 @@ fn a_recording_waits_for_the_persons_yes() {
 /// rails; one that isn't its own, or isn't Opus, doesn't.
 #[test]
 fn a_recording_is_sent_as_a_voice_message() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), VOICE_MANIFEST, b"not a real module");
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
+    let (directory, plugin, shared, notices) = setup(VOICE_MANIFEST);
     let path = directory.path().join("voice.ogg");
     std::fs::write(&path, b"OggS").expect("a recording");
     let opus = shared.keep_recording(&plugin, path.clone(), 4, Some((1500, "AAh/".into())));
     let pcm = shared.keep_recording(&plugin, path.clone(), 4, None);
     shared.gesture(&plugin);
 
-    let answer = voice_call(
+    let answer = call_host(
         &shared,
         &plugin,
         call::method::MESSAGES_VOICE,
@@ -89,7 +63,7 @@ fn a_recording_is_sent_as_a_voice_message() {
         }
     );
     for recording in [pcm, 999] {
-        let answer = voice_call(
+        let answer = call_host(
             &shared,
             &plugin,
             call::method::MESSAGES_VOICE,
@@ -98,7 +72,7 @@ fn a_recording_is_sent_as_a_voice_message() {
         assert!(matches!(answer, HostReturn::Error { .. }), "{answer:?}");
     }
     // Read back in pieces, as an answer's body is.
-    let answer = voice_call(
+    let answer = call_host(
         &shared,
         &plugin,
         call::method::MICROPHONE_READ,
@@ -123,11 +97,8 @@ const NO_CAMERAS: &str = r#"{"api":1,"id":"com.example.nocameras","name":"No cam
 /// checks them, needs `voice.control`, and `{}` takes it back.
 #[test]
 fn hidden_video_is_checked_and_needs_voice_control() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let cameras = installed(directory.path(), CAMERAS, b"not a real module");
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, _written, _inbound) = session_stub();
+    let (_directory, cameras, shared, notices) = setup(CAMERAS);
+    let mut session = session_stub().0;
     let hide = |payload: serde_json::Value| {
         HostCall::new(call::method::VOICE_HIDE_VIDEO, payload).expect("a call")
     };
@@ -141,7 +112,7 @@ fn hidden_video_is_checked_and_needs_voice_control() {
         yes
     );
     session.paint(&shared, Instant::now());
-    let asked: Vec<_> = std::iter::from_fn(|| notices.try_recv().ok()).collect();
+    let asked: Vec<_> = notices.try_iter().collect();
     assert!(
         asked
             .iter()
@@ -164,18 +135,16 @@ fn hidden_video_is_checked_and_needs_voice_control() {
         yes
     );
     session.paint(&shared, Instant::now());
-    assert!(
-        std::iter::from_fn(|| notices.try_recv().ok()).any(|notice| matches!(
-            notice,
-            Notice::Slot(slots::Output::Pref {
-                pref: crate::prefs::Pref::HideVideo(None),
-                ..
-            })
-        ))
-    );
+    assert!(notices.try_iter().any(|notice| matches!(
+        notice,
+        Notice::Slot(slots::Output::Pref {
+            pref: crate::prefs::Pref::HideVideo(None),
+            ..
+        })
+    )));
 
     let directory = tempfile::tempdir().expect("a temporary directory");
-    let plain = installed(directory.path(), NO_CAMERAS, b"not a real module");
+    let plain = installed(directory.path(), NO_CAMERAS);
     let (wake, _notices) = notice_channel();
     let elsewhere = super::shared(directory.path(), wake);
     assert!(matches!(
@@ -267,10 +236,7 @@ const CAMERA_AND_SCREEN: &str = r#"{"api":1,"id":"com.example.camera","name":"Ca
 /// said yes.
 #[test]
 fn the_camera_and_a_share_need_their_own_permissions_and_ask_first() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let old = installed(directory.path(), VOICE_ONLY, b"not a real module");
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
+    let (_directory, old, shared, notices) = setup(VOICE_ONLY);
     shared.gesture(&old);
     for (method, payload, needs) in [
         (
@@ -299,7 +265,7 @@ fn the_camera_and_a_share_need_their_own_permissions_and_ask_first() {
             "voice.camera",
         ),
     ] {
-        refused_for(&ask_now(&shared, &old, method, payload), needs);
+        refused_for(&call_host(&shared, &old, method, payload), needs);
     }
     let (handed, asked) = told(&notices);
     assert!(handed.is_empty(), "nothing reached the call: {handed:?}");
@@ -316,18 +282,18 @@ fn the_camera_and_a_share_need_their_own_permissions_and_ask_first() {
             serde_json::json!({ "room": "room-1" }),
         ),
     ] {
-        let answer = ask_now(&shared, &old, method, payload);
+        let answer = call_host(&shared, &old, method, payload);
         assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
     }
     let (handed, _) = told(&notices);
     assert_eq!(handed.len(), 3, "{handed:?}");
 
     let directory = tempfile::tempdir().expect("a temporary directory");
-    let new = installed(directory.path(), CAMERA_AND_SCREEN, b"not a real module");
+    let new = installed(directory.path(), CAMERA_AND_SCREEN);
     let (wake, notices) = notice_channel();
     let shared = super::shared(directory.path(), wake);
     let on = serde_json::json!({ "on": true });
-    let answer = ask_now(&shared, &new, call::method::VOICE_SET_CAMERA, on.clone());
+    let answer = call_host(&shared, &new, call::method::VOICE_SET_CAMERA, on.clone());
     assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
     let (handed, asked) = told(&notices);
     assert!(
@@ -338,7 +304,7 @@ fn the_camera_and_a_share_need_their_own_permissions_and_ask_first() {
         panic!("the person is asked once: {asked:?}");
     };
     assert_eq!(camera.as_str(), "voice.camera");
-    let answer = ask_now(
+    let answer = call_host(
         &shared,
         &new,
         call::method::VOICE_GO_LIVE,
@@ -361,7 +327,7 @@ fn the_camera_and_a_share_need_their_own_permissions_and_ask_first() {
         (call::method::VOICE_SET_CAMERA, on),
         (call::method::VOICE_GO_LIVE, serde_json::json!({})),
     ] {
-        let answer = ask_now(&shared, &new, method, payload);
+        let answer = call_host(&shared, &new, method, payload);
         assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
     }
     let (handed, asked) = told(&notices);
@@ -397,4 +363,26 @@ fn declining_and_ignoring_a_call_name_a_room() {
         panic!("ignore_call");
     };
     assert!(!asked.ignore);
+}
+
+#[test]
+fn reading_voice_state_needs_voice_read_but_no_gesture() {
+    for capabilities in [&[][..], &["voice.read"][..]] {
+        let (_directory, plugin, shared, _notices) = setup(&action_manifest(capabilities));
+        let answer = call_host(
+            &shared,
+            &plugin,
+            call::method::VOICE_STATE,
+            serde_json::Value::Null,
+        );
+        if capabilities.is_empty() {
+            refused_for(&answer, "voice.read");
+        } else {
+            assert_eq!(
+                answer,
+                HostReturn::Ok(serde_json::Value::Null),
+                "outside a call"
+            );
+        }
+    }
 }

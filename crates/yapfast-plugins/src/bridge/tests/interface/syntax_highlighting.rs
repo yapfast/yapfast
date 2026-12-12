@@ -1,18 +1,15 @@
 use super::*;
 
 /// A plugin that colours code blocks, which needs `messages.read`.
-pub(super) const COLOURER_MANIFEST: &str = r#"{"api":1,"id":"com.example.colourer","name":"Colour",
+const COLOURER_MANIFEST: &str = r#"{"api":1,"id":"com.example.colourer","name":"Colour",
         "version":"1.0.0","wasm":"plugin.wasm",
         "activation":{"on":["code"]},
         "permissions":{"capabilities":["messages.read"]}}"#;
 
 #[test]
 fn a_code_block_is_asked_about_by_its_hash_and_comes_back_coloured() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), COLOURER_MANIFEST, b"not a real module");
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (_directory, plugin, shared, notices) = setup(COLOURER_MANIFEST);
+    let (mut session, written, _inbound) = session_stub();
 
     let text = "let x = 1;";
     let block = crate::code_block::hash(Some("rust"), text);

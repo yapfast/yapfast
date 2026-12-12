@@ -10,12 +10,9 @@ fn embeds_are_suppressed_behind_a_click_and_links_unfurled() {
         "version":"1.0.0","wasm":"plugin.wasm",
         "permissions":{"capabilities":["messages.send","messages.read","network"],
             "network":["example.com"]}}"#;
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), EMBEDDER, b"not a real module");
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
+    let (_directory, plugin, shared, notices) = setup(EMBEDDER);
     let suppress = serde_json::json!({ "room": "discord:1:2", "message": "d:3" });
-    let answer = ask_app(
+    let answer = call_host(
         &shared,
         &plugin,
         call::method::MESSAGES_SUPPRESS_EMBEDS,
@@ -26,7 +23,7 @@ fn embeds_are_suppressed_behind_a_click_and_links_unfurled() {
         "no click: {answer:?}"
     );
     shared.gesture(&plugin);
-    let answer = ask_app(
+    let answer = call_host(
         &shared,
         &plugin,
         call::method::MESSAGES_SUPPRESS_EMBEDS,
@@ -34,13 +31,13 @@ fn embeds_are_suppressed_behind_a_click_and_links_unfurled() {
     );
     assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
     let unfurl = serde_json::json!({ "urls": ["https://example.com/a"] });
-    let answer = ask_app(&shared, &plugin, call::method::DISCORD_UNFURL, unfurl);
+    let answer = call_host(&shared, &plugin, call::method::DISCORD_UNFURL, unfurl);
     assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
     for wrong in [
         serde_json::json!({ "urls": [] }),
         serde_json::json!({ "urls": ["javascript:alert(1)"] }),
     ] {
-        let answer = ask_app(&shared, &plugin, call::method::DISCORD_UNFURL, wrong);
+        let answer = call_host(&shared, &plugin, call::method::DISCORD_UNFURL, wrong);
         assert!(matches!(answer, HostReturn::Error { .. }), "{answer:?}");
     }
     let handed: Vec<AppCall> = notices
@@ -73,11 +70,8 @@ fn spoilers_are_shown_and_a_pin_waits_for_a_click() {
     const PINNER: &str = r#"{"api":1,"id":"com.example.pinner","name":"Pinner",
         "version":"1.0.0","wasm":"plugin.wasm",
         "permissions":{"capabilities":["messages.send"]}}"#;
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), PINNER, b"not a real module");
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, _written, _inbound) = session_stub();
+    let (_directory, plugin, shared, notices) = setup(PINNER);
+    let mut session = session_stub().0;
     let reveal = HostCall::new(
         call::method::MESSAGES_REVEAL_SPOILERS,
         serde_json::json!({ "room": "discord:1:2" }),
@@ -89,10 +83,10 @@ fn spoilers_are_shown_and_a_pin_waits_for_a_click() {
     );
     session.paint(&shared, Instant::now());
     let pin = serde_json::json!({ "room": "discord:1:2", "message": "d:3", "pinned": false });
-    let answer = ask_app(&shared, &plugin, call::method::MESSAGES_PIN, pin.clone());
+    let answer = call_host(&shared, &plugin, call::method::MESSAGES_PIN, pin.clone());
     assert!(matches!(answer, HostReturn::Denied { .. }), "{answer:?}");
     shared.gesture(&plugin);
-    let answer = ask_app(&shared, &plugin, call::method::MESSAGES_PIN, pin);
+    let answer = call_host(&shared, &plugin, call::method::MESSAGES_PIN, pin);
     assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
     let notices: Vec<Notice> = notices.try_iter().collect();
     assert!(notices.iter().any(|notice| matches!(notice,
@@ -114,13 +108,10 @@ fn who_reacted_is_asked_of_discord() {
     const READER: &str = r#"{"api":1,"id":"com.example.reactions","name":"Reactions",
         "version":"1.0.0","wasm":"plugin.wasm",
         "permissions":{"capabilities":["messages.read"]}}"#;
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), READER, b"not a real module");
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
+    let (_directory, plugin, shared, notices) = setup(READER);
     let asked =
         serde_json::json!({ "room": "discord:1:2", "message": "3", "emoji": "👍", "limit": 500 });
-    let answer = ask_app(
+    let answer = call_host(
         &shared,
         &plugin,
         call::method::DISCORD_REACTION_USERS,
@@ -128,7 +119,7 @@ fn who_reacted_is_asked_of_discord() {
     );
     assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
     let empty = serde_json::json!({ "room": "discord:1:2", "message": "3", "emoji": " " });
-    let answer = ask_app(
+    let answer = call_host(
         &shared,
         &plugin,
         call::method::DISCORD_REACTION_USERS,
@@ -158,11 +149,8 @@ fn time_patterns_are_checked() {
     const TIMES: &str = r#"{"api":1,"id":"com.example.times","name":"Times",
         "version":"1.0.0","wasm":"plugin.wasm",
         "permissions":{"capabilities":["ui.modify"]}}"#;
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), TIMES, b"not a real module");
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, _written, _inbound) = session_stub();
+    let (_directory, plugin, shared, notices) = setup(TIMES);
+    let mut session = session_stub().0;
     let times = |payload: serde_json::Value| {
         HostCall::new(call::method::UI_TIME_OPTIONS, payload).expect("a call")
     };
@@ -246,7 +234,7 @@ fn an_unfurl_reaches_only_the_hosts_a_fetch_would() {
     let shared = shared(directory.path(), wake);
 
     refused_for(
-        &ask_now(
+        &call_host(
             &shared,
             &reader,
             call::method::DISCORD_UNFURL,
@@ -261,7 +249,7 @@ fn an_unfurl_reaches_only_the_hosts_a_fetch_would() {
             "https://img.cdn.example.com/x",
         ],
     ] {
-        let answer = ask_now(&shared, &listed, call::method::DISCORD_UNFURL, unfurl(fine));
+        let answer = call_host(&shared, &listed, call::method::DISCORD_UNFURL, unfurl(fine));
         assert!(
             matches!(answer, HostReturn::Pending { .. }),
             "{fine:?}: {answer:?}"
@@ -273,7 +261,7 @@ fn an_unfurl_reaches_only_the_hosts_a_fetch_would() {
         &["https://example.com@evil.example/"],
         &["https://example.com.evil.example/"],
     ] {
-        let answer = ask_now(
+        let answer = call_host(
             &shared,
             &listed,
             call::method::DISCORD_UNFURL,
@@ -287,7 +275,7 @@ fn an_unfurl_reaches_only_the_hosts_a_fetch_would() {
     // `net.any` is the powerful tier's: off until Advanced's switch, then
     // asked about the first time.
     let away = unfurl(&["https://anywhere.example/a"]);
-    let answer = ask_now(
+    let answer = call_host(
         &shared,
         &anywhere,
         call::method::DISCORD_UNFURL,
@@ -295,7 +283,7 @@ fn an_unfurl_reaches_only_the_hosts_a_fetch_would() {
     );
     assert!(matches!(answer, HostReturn::Denied { .. }), "{answer:?}");
     shared.powerful.set_enabled(true).expect("saved");
-    let answer = ask_now(
+    let answer = call_host(
         &shared,
         &anywhere,
         call::method::DISCORD_UNFURL,
@@ -309,7 +297,7 @@ fn an_unfurl_reaches_only_the_hosts_a_fetch_would() {
         ["net.any"]
     );
     shared.grant(&anywhere, asked[0], None).expect("saved");
-    let answer = ask_now(&shared, &anywhere, call::method::DISCORD_UNFURL, away);
+    let answer = call_host(&shared, &anywhere, call::method::DISCORD_UNFURL, away);
     assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
     let (handed, _) = told(&notices);
     assert_eq!(handed.len(), 1, "allowed, it goes: {handed:?}");

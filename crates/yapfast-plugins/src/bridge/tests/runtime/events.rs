@@ -2,83 +2,81 @@ use super::*;
 
 /// A plugin that watches who is around and who is talking, which is what
 /// the two coalesced taps are for.
-pub(super) const WATCHER_MANIFEST: &str = r#"{"api":1,"id":"com.example.watcher","name":"Watcher",
+const WATCHER_MANIFEST: &str = r#"{"api":1,"id":"com.example.watcher","name":"Watcher",
         "version":"1.0.0","wasm":"plugin.wasm",
         "permissions":{"capabilities":["people.read","voice.read"]},
         "activation":{"on":["event:presence","event:speaking"]}}"#;
 
 #[test]
-fn an_event_batch_frame_reads_back_as_the_contract_s_message() {
-    let plugin = id("com.example.batch");
-    let first = event(EventKind::Typing, "one");
-    let second = event(EventKind::Typing, "two");
-    let events: Vec<Arc<SharedEvent>> = [first.clone(), second.clone()]
-        .into_iter()
-        .map(|event| SharedEvent::new(event).expect("it serializes"))
-        .collect();
-    let payload = event_payload(&plugin, &events);
-    let read: ToHelper = serde_json::from_slice(&payload).expect("the payload is a message");
-    assert_eq!(
-        read,
-        ToHelper::Event {
-            plugin,
-            events: vec![first, second],
-            topics: Vec::new(),
+fn coalesced_events_arrive_in_order_in_one_frame_when_due() {
+    for (manifest, events) in [
+        (
+            HOOK_MANIFEST,
+            vec![
+                event(EventKind::Typing, "one"),
+                event(EventKind::Typing, "two"),
+            ],
+        ),
+        (
+            WATCHER_MANIFEST,
+            vec![
+                event(EventKind::Presence, "person-1"),
+                event(EventKind::Presence, "person-2"),
+                event(EventKind::Speaking, "person-1"),
+            ],
+        ),
+    ] {
+        let (_directory, plugin, shared, _notices) = setup(manifest);
+        let (mut session, written, _inbound) = session_stub();
+        let rt = runtime();
+        let start = Instant::now();
+        for envelope in &events {
+            let event = SharedEvent::new(envelope.clone()).expect("it serializes");
+            rt.block_on(session.on_command(
+                &shared,
+                Request::Event {
+                    plugin: plugin.clone(),
+                    event,
+                },
+            ));
         }
-    );
-}
-
-#[test]
-fn typed_events_arrive_as_one_batch_after_their_window() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), HOOK_MANIFEST, b"not a real module");
-    let (wake, _notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
-
-    let runtime = runtime();
-    for body in ["one", "two"] {
-        let event = SharedEvent::new(event(EventKind::Typing, body)).expect("it serializes");
-        runtime.block_on(session.on_command(
-            &shared,
-            Request::Event {
-                plugin: plugin.clone(),
-                event,
-            },
+        let batch = session.batches.get_mut(&plugin).expect("a pending batch");
+        let window = Duration::from_millis(COALESCE_MS);
+        assert!((start + window..=Instant::now() + window).contains(&batch.due));
+        assert!(
+            written.try_recv().is_err(),
+            "nothing sent before the batch is due"
+        );
+        batch.due = Instant::now() + window;
+        session.on_tick(&shared);
+        assert!(
+            written.try_recv().is_err(),
+            "an early tick must not flush the batch"
+        );
+        session.batches.get_mut(&plugin).expect("still pending").due = Instant::now();
+        session.on_tick(&shared);
+        assert!(matches!(
+            message(&next_frame(&written)),
+            ToHelper::Activate { load: Some(_), .. }
         ));
+        let batch = next_frame(&written);
+        assert_eq!(batch.kind, FrameKind::Event);
+        assert_eq!(
+            message(&batch),
+            ToHelper::Event {
+                plugin,
+                events,
+                topics: Vec::new()
+            }
+        );
+        assert!(written.try_recv().is_err(), "only one batch");
     }
-    // Nothing is sent while the window is open: a burst is one call.
-    assert!(
-        written.recv_timeout(Duration::from_millis(50)).is_err(),
-        "typing is held for its window"
-    );
-
-    std::thread::sleep(Duration::from_millis(COALESCE_MS + 50));
-    session.on_tick(&shared);
-    let activate = next_frame(&written);
-    assert!(matches!(
-        message(&activate),
-        ToHelper::Activate { load: Some(_), .. }
-    ));
-    let batch = next_frame(&written);
-    assert_eq!(batch.kind, FrameKind::Event);
-    let ToHelper::Event {
-        plugin: to, events, ..
-    } = message(&batch)
-    else {
-        panic!("a batch is one event frame");
-    };
-    assert_eq!(to, plugin);
-    assert_eq!(events.len(), 2, "one burst arrives as one call");
 }
 
 #[test]
 fn a_message_event_goes_out_at_once() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), HOOK_MANIFEST, b"not a real module");
-    let (wake, _notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (_directory, plugin, shared, _notices) = setup(HOOK_MANIFEST);
+    let (mut session, written, _inbound) = session_stub();
 
     let event = SharedEvent::new(event(EventKind::MessageCreate, "hi")).expect("it serializes");
     runtime().block_on(session.on_command(&shared, Request::Event { plugin, event }));
@@ -92,64 +90,6 @@ fn a_message_event_goes_out_at_once() {
         panic!("a message event is one event frame");
     };
     assert_eq!(events.len(), 1, "a message is not coalesced");
-}
-
-#[test]
-fn presence_and_speaking_arrive_as_one_batch_and_not_one_call_each() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), WATCHER_MANIFEST, b"not a real module");
-    let (wake, _notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
-
-    // A burst: two people came online and one of them started talking, all
-    // inside the quarter-second window the coalesced kinds wait in.
-    for (kind, body) in [
-        (EventKind::Presence, "person-1"),
-        (EventKind::Presence, "person-2"),
-        (EventKind::Speaking, "person-1"),
-    ] {
-        runtime().block_on(session.on_command(
-            &shared,
-            Request::Event {
-                plugin: plugin.clone(),
-                event: SharedEvent::new(event(kind, body)).expect("it serializes"),
-            },
-        ));
-    }
-    // Nothing is sent while the window is open: a burst is one call.
-    assert!(
-        written.recv_timeout(Duration::from_millis(50)).is_err(),
-        "presence and speaking are held for their window"
-    );
-    std::thread::sleep(Duration::from_millis(COALESCE_MS + 50));
-    session.on_tick(&shared);
-    let activate = next_frame(&written);
-    assert!(matches!(
-        message(&activate),
-        ToHelper::Activate { load: Some(_), .. }
-    ));
-    // One frame, once the window has gone by, with all three: a plugin that
-    // watched a busy call would otherwise be woken per frame it speaks.
-    let batch = next_frame(&written);
-    let ToHelper::Event {
-        events: sent,
-        topics,
-        ..
-    } = message(&batch)
-    else {
-        panic!("a coalesced burst is one event frame");
-    };
-    assert!(topics.is_empty());
-    let kinds: Vec<EventKind> = sent.iter().map(|event| event.kind).collect();
-    assert_eq!(
-        kinds,
-        vec![
-            EventKind::Presence,
-            EventKind::Presence,
-            EventKind::Speaking
-        ]
-    );
 }
 
 /// A plugin that hears keys, as Keyboard Sounds does.

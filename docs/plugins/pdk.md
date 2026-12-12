@@ -83,13 +83,11 @@ copying them across. Keep your manifest and the files you edited under
 
 ## The manifest, checked as you type
 
-[`schemas/yapfast-plugin.schema.json`](../../schemas/yapfast-plugin.schema.json)
-is a JSON Schema for `yapfast-plugin.json` and it is exactly as strict as the
-parser: a misspelled key is an error in the editor instead of a refusal at
-install. This repository points every `yapfast-plugin.json` at it in
-[`.vscode/settings.json`](../../.vscode/settings.json), so nothing has to be
-added to a manifest here; a plugin in its own repository can either copy that
-setting or put the schema's raw URL in `"$schema"`. Yapfast ignores that field.
+To catch misspelled keys as you type, configure your editor to validate
+`yapfast-plugin.json` against
+[`schemas/yapfast-plugin.schema.json`](../../schemas/yapfast-plugin.schema.json).
+You can also put the schema's raw URL in the manifest's `"$schema"` field.
+Yapfast ignores that field.
 
 The parser's own rules that are not about one field's shape — a plugin that
 depends on itself, two settings with one key, `min` above `max` — stay with

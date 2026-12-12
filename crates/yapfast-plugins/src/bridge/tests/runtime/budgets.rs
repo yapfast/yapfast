@@ -55,7 +55,7 @@ fn changing_the_limits_writes_them_down_and_shows_them_again() {
 #[test]
 fn changing_the_limits_starts_no_helper() {
     let directory = tempfile::tempdir().expect("a temporary directory");
-    installed(directory.path(), HOOK_MANIFEST, b"not a real module");
+    installed(directory.path(), HOOK_MANIFEST);
     let (wake, _notices) = notice_channel();
     let mut bridge = bridge(directory.path(), wake);
     assert!(bridge.enabled(), "the plugin is on");
@@ -126,15 +126,12 @@ fn a_limits_change_waiting_after_an_exit_starts_no_helper() {
 /// any work reaches it, and a change later is one frame with no answer.
 #[test]
 fn a_helper_gets_the_limits_after_its_hello_and_before_any_work() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), HOOK_MANIFEST, b"not a real module");
-    let (wake, _notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
+    let (_directory, plugin, shared, _notices) = setup(HOOK_MANIFEST);
     shared.set_limits(limits::Limits {
         memory_mib: 512,
         idle_minutes: 15,
     });
-    let (_session_directory, mut session, written, inbound) = session_stub();
+    let (mut session, written, inbound) = session_stub();
     let (commands, mut receiver) = tokio::sync::mpsc::unbounded_channel::<Request>();
     let run_shared = Arc::clone(&shared);
     let runtime = runtime();
@@ -204,7 +201,7 @@ fn a_helper_gets_the_limits_after_its_hello_and_before_any_work() {
 /// budget evicts, and one that raced a swap would be undoing it.
 #[test]
 fn a_limits_change_waits_for_a_swap() {
-    let (_directory, session, _written, _inbound) = session_stub();
+    let session = session_stub().0;
     let change = Request::Limits {
         memory_mib: 128,
         idle_minutes: 1,

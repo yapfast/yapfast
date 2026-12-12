@@ -3,11 +3,8 @@ use yapfast_plugin_api::message::InputEvent;
 
 #[test]
 fn a_dialog_is_one_slot_a_plugin_opens_one_at_a_time() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), PAINTER_MANIFEST, b"not a real module");
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, _written, _inbound) = session_stub();
+    let (_directory, plugin, shared, notices) = setup(PAINTER_MANIFEST);
+    let mut session = session_stub().0;
 
     for text in ["first", "second"] {
         let open = HostCall::new(
@@ -25,7 +22,8 @@ fn a_dialog_is_one_slot_a_plugin_opens_one_at_a_time() {
         );
     }
     session.paint(&shared, Instant::now());
-    let drawn: Vec<slots::Output> = std::iter::from_fn(|| notices.try_recv().ok())
+    let drawn: Vec<slots::Output> = notices
+        .try_iter()
         .filter_map(|notice| match notice {
             Notice::Slot(output) => Some(output),
             _ => None,
@@ -68,11 +66,8 @@ fn closed_dialog() -> InputEvent {
 /// next one.
 #[test]
 fn a_dialog_the_person_closed_cant_come_straight_back_without_a_click() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), PAINTER_MANIFEST, b"not a real module");
-    let (wake, _notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, _written, _inbound) = session_stub();
+    let (_directory, plugin, shared, _notices) = setup(PAINTER_MANIFEST);
+    let mut session = session_stub().0;
 
     // The first dialog opens from an event, with nobody having clicked.
     assert_eq!(
@@ -111,7 +106,7 @@ fn three_closed_dialogs_in_a_minute_need_a_click_for_every_later_one() {
     let (plugin, other) = (ids[0].clone(), ids[1].clone());
     let (wake, _notices) = notice_channel();
     let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, _written, _inbound) = session_stub();
+    let mut session = session_stub().0;
 
     for _ in 0..DIALOG_DISMISSALS {
         runtime().block_on(async { session.input(&shared, &plugin, closed_dialog()) });
@@ -169,17 +164,15 @@ fn a_locked_dialog_needs_ui_lock() {
         .expect("a call")
     };
     let drawn_lock = |manifest: &str, call: HostCall| -> Result<bool, HostReturn> {
-        let directory = tempfile::tempdir().expect("a temporary directory");
-        let plugin = installed(directory.path(), manifest, b"not a real module");
-        let (wake, notices) = notice_channel();
-        let shared = shared(directory.path(), wake);
-        let (_session_directory, mut session, _written, _inbound) = session_stub();
+        let (_directory, plugin, shared, notices) = setup(manifest);
+        let mut session = session_stub().0;
         let answer = session.answer(&shared, &plugin, call);
         if answer != answered(SlotDrawn::yes()) {
             return Err(answer);
         }
         session.paint(&shared, Instant::now());
-        Ok(std::iter::from_fn(|| notices.try_recv().ok())
+        Ok(notices
+            .try_iter()
             .find_map(|notice| match notice {
                 Notice::Slot(slots::Output::SetSlot { tree, .. }) => Some(tree.lock),
                 _ => None,

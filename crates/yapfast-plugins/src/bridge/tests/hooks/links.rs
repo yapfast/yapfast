@@ -25,7 +25,6 @@ fn an_offer_to_open_a_link_is_its_plugins_and_opens_a_listed_scheme() {
         OFFER_MANIFEST,
         HookKind::LinkOpen,
         link(None),
-        None,
         HookOutcome::Changed(link(Some(offer("spotify:track:1")))),
     );
     match shown {
@@ -47,7 +46,6 @@ fn an_offer_to_open_a_link_is_its_plugins_and_opens_a_listed_scheme() {
         OFFER_MANIFEST,
         HookKind::LinkOpen,
         link(None),
-        None,
         HookOutcome::Changed(link(Some(offer("steam://run/1")))),
     );
     assert!(refused.is_none(), "{refused:?}");
@@ -56,7 +54,6 @@ fn an_offer_to_open_a_link_is_its_plugins_and_opens_a_listed_scheme() {
         OFFER_MANIFEST,
         HookKind::LinkOpen,
         link(None),
-        None,
         HookOutcome::Changed(HookSubject::Link(LinkPending {
             url: "https://evil.example/".into(),
             offer: Some(offer("spotify:track:1")),
@@ -75,10 +72,7 @@ fn only_a_link_to_a_listed_host_reaches_a_plugin() {
         crate::bridge::supervisor_hooks::link_host("spotify:track:1"),
         None
     );
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let _plugin = installed(directory.path(), OFFER_MANIFEST, b"not a real module");
-    let (wake, _notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
+    let (_directory, _plugin, shared, _notices) = setup(OFFER_MANIFEST);
     let registry = shared.registry();
     let chain = registry.chain(HookKind::LinkOpen);
     assert_eq!(chain.len(), 1, "links.offer puts it in the chain");
@@ -124,16 +118,14 @@ const SPOTIFY_MANIFEST: &str = r#"{"api":1,"id":"com.example.spotify","name":"Sp
     "oauth":[{"provider":"spotify","client_id":"abc123","scopes":["user-read-playback-state"]}]}"#;
 
 fn oauth_call(shared: &Arc<Shared>, plugin: &PluginId, method: &str, provider: &str) -> HostReturn {
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (mut session, written, _inbound) = session_stub();
     let call = HostCall {
         method: method.to_owned(),
         payload: serde_json::json!({ "provider": provider }),
     };
     // A token is answered from a task of its own, which runs while this waits.
-    runtime().block_on(async {
-        session.on_call(shared, 9, plugin.clone(), call);
-        tokio::time::sleep(Duration::from_millis(200)).await;
-    });
+    let rt = runtime();
+    rt.block_on(async { session.on_call(shared, 9, plugin.clone(), call) });
     returned(
         &written
             .recv_timeout(Duration::from_secs(2))
@@ -146,10 +138,7 @@ fn oauth_call(shared: &Arc<Shared>, plugin: &PluginId, method: &str, provider: &
 /// manifest doesn't name, or a token before any sign-in, is said plainly.
 #[test]
 fn a_sign_in_needs_a_click_and_a_service_the_manifest_names() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), SPOTIFY_MANIFEST, b"not a real module");
-    let (wake, _notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
+    let (_directory, plugin, shared, _notices) = setup(SPOTIFY_MANIFEST);
 
     let answer = oauth_call(&shared, &plugin, call::method::OAUTH_LOGIN, "spotify");
     let HostReturn::Denied { reason } = answer else {

@@ -3,21 +3,6 @@ use super::http::install_gate;
 use super::*;
 use crate::bridge::supervisor_account::Replacement;
 
-const BEEP: &[u8] = b"RIFF\0\0\0\0WAVEfmt a sound";
-
-fn plugin_with(directory: &Path, capabilities: &[&str]) -> PluginId {
-    let declared: Vec<String> = capabilities
-        .iter()
-        .map(|capability| format!("\"{capability}\""))
-        .collect();
-    let manifest = format!(
-        r#"{{"api":1,"id":"com.example.sounds","name":"Sounds","version":"1.0.0",
-            "wasm":"plugin.wasm","permissions":{{"capabilities":[{}]}}}}"#,
-        declared.join(",")
-    );
-    installed(directory, &manifest, b"not a real module")
-}
-
 /// One call: answered at once, or handed to the application (`Pending`, and
 /// the call it was handed as).
 fn call_once(
@@ -27,29 +12,12 @@ fn call_once(
     method: &str,
     payload: serde_json::Value,
 ) -> (HostReturn, Option<AppCall>) {
-    let (_session_directory, mut session, written, _inbound) = session_stub();
-    let call = HostCall {
-        method: method.to_owned(),
-        payload,
-    };
-    runtime().block_on(async { session.on_call(shared, 9, plugin.clone(), call) });
-    match written.recv_timeout(Duration::from_millis(100)) {
-        Ok(frame) => (returned(&frame).1, None),
-        Err(_) => {
-            let handed =
-                std::iter::from_fn(|| notices.recv_timeout(Duration::from_millis(200)).ok())
-                    .find_map(|notice| match notice {
-                        Notice::Call { request, .. } => Some(request),
-                        _ => None,
-                    });
-            (
-                HostReturn::Pending {
-                    tag: "the application".into(),
-                },
-                handed,
-            )
-        }
-    }
+    let answer = call_host(shared, plugin, method, payload);
+    let handed = notices.try_iter().find_map(|notice| match notice {
+        Notice::Call { request, .. } => Some(request),
+        _ => None,
+    });
+    (answer, handed)
 }
 
 /// A WAV header and `bytes` of it in all.
@@ -61,10 +29,7 @@ fn wav_of(bytes: usize) -> Vec<u8> {
 
 #[test]
 fn a_sound_larger_than_a_call_plays_from_a_kept_body() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = plugin_with(directory.path(), &["audio.play"]);
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
+    let (directory, plugin, shared, notices) = setup(&action_manifest(&["audio.play"]));
     // Moyai's HD recording, 776,686 bytes: more than a call carries.
     let moyai = wav_of(776_686);
     let path = directory.path().join("kept-moyai");
@@ -124,10 +89,7 @@ fn a_sound_larger_than_a_call_plays_from_a_kept_body() {
 /// `audio.play` by the name it answered carries no bytes at all.
 #[test]
 fn a_sound_is_loaded_once_and_played_by_name() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = plugin_with(directory.path(), &["audio.play"]);
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
+    let (_directory, plugin, shared, notices) = setup(&action_manifest(&["audio.play"]));
     let click = wav_of(9_086);
 
     let (answer, handed) = call_once(
@@ -184,10 +146,7 @@ fn a_sound_is_loaded_once_and_played_by_name() {
 /// Loading is playing's: a plugin without `audio.play` loads nothing.
 #[test]
 fn loading_a_sound_needs_audio_play() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = plugin_with(directory.path(), &[]);
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
+    let (_directory, plugin, shared, notices) = setup(&action_manifest(&[]));
     let (answer, handed) = call_once(
         &shared,
         &notices,
@@ -201,10 +160,7 @@ fn loading_a_sound_needs_audio_play() {
 
 #[test]
 fn a_plugin_replaces_a_sound_while_it_runs_and_takes_it_back() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = plugin_with(directory.path(), &["sounds.replace"]);
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
+    let (_directory, plugin, shared, notices) = setup(&action_manifest(&["sounds.replace"]));
     let ask = |payload: serde_json::Value| {
         call_once(
             &shared,
@@ -290,10 +246,7 @@ fn a_plugin_replaces_a_sound_while_it_runs_and_takes_it_back() {
 
 #[test]
 fn replacing_a_sound_needs_sounds_replace() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = plugin_with(directory.path(), &["audio.play"]);
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
+    let (_directory, plugin, shared, notices) = setup(&action_manifest(&["audio.play"]));
     for method in [call::method::SOUNDS_REPLACE, call::method::SOUNDS_CLEAR] {
         let (answer, _) = call_once(
             &shared,
@@ -334,10 +287,7 @@ fn a_builtin_sound_is_named_as_the_app_or_discord_names_it() {
     assert!(message.contains("stream_started"), "{message}");
 
     // Through a session: the application plays it, and it needs `audio.play`.
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let quiet = plugin_with(directory.path(), &[]);
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
+    let (_directory, quiet, shared, notices) = setup(&action_manifest(&[]));
     let (answer, _) = call_once(
         &shared,
         &notices,
@@ -373,10 +323,8 @@ fn a_soundboard_sound_is_named_by_its_id_and_needs_voice_soundboard() {
     assert!(parse(serde_json::json!({ "sound": "airhorn" })).is_err());
     assert!(parse(serde_json::json!({ "sound": "1", "server": "home" })).is_err());
 
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = plugin_with(directory.path(), &["audio.play", "voice.read"]);
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
+    let (_directory, plugin, shared, notices) =
+        setup(&action_manifest(&["audio.play", "voice.read"]));
     let (answer, _) = call_once(
         &shared,
         &notices,
@@ -388,10 +336,7 @@ fn a_soundboard_sound_is_named_by_its_id_and_needs_voice_soundboard() {
         matches!(&answer, HostReturn::Denied { reason } if reason.contains("voice.soundboard")),
         "{answer:?}"
     );
-    let other = tempfile::tempdir().expect("a temporary directory");
-    let allowed = plugin_with(other.path(), &["voice.soundboard"]);
-    let (wake, notices) = notice_channel();
-    let shared = super::shared(other.path(), wake);
+    let (_directory, allowed, shared, notices) = setup(&action_manifest(&["voice.soundboard"]));
     let (answer, handed) = call_once(
         &shared,
         &notices,
@@ -425,7 +370,7 @@ fn leaving_a_call_goes_on_whatever_voice_pre_leave_answers() {
             reason: "stay".into(),
         },
     ] {
-        let told = answer_more_hook(EXIT, HookKind::VoicePreLeave, leaving(), answer.clone());
+        let told = answer_hook(EXIT, HookKind::VoicePreLeave, leaving(), answer.clone());
         assert_eq!(
             told,
             Some(Notice::More(MoreNotice::VoiceLeave { id: 21 })),
@@ -457,11 +402,8 @@ fn a_soundboard_sounds_file_is_the_one_discord_address_a_plugin_reaches() {
     }
 
     let fetch = |capabilities: &[&str], url: &str| {
-        let directory = tempfile::tempdir().expect("a temporary directory");
-        let plugin = plugin_with(directory.path(), capabilities);
-        let (wake, _notices) = notice_channel();
-        let shared = shared(directory.path(), wake);
-        let (_session_directory, mut session, written, _inbound) = session_stub();
+        let (directory, plugin, shared, _notices) = setup(&action_manifest(capabilities));
+        let (mut session, written, _inbound) = session_stub();
         install_gate(&shared, directory.path(), &plugin);
         let runtime = runtime();
         runtime.block_on(async {

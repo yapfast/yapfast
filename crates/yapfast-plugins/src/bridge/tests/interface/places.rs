@@ -11,11 +11,8 @@ fn mark(payload: serde_json::Value) -> HostCall {
 
 #[test]
 fn a_plugin_badges_the_rail_and_needs_ui_modify_to_change_it() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), MARKER, b"not a real module");
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, _written, _inbound) = session_stub();
+    let (_directory, plugin, shared, notices) = setup(MARKER);
+    let mut session = session_stub().0;
 
     let yes = HostReturn::Ok(serde_json::Value::Bool(true));
     let badge = serde_json::json!({
@@ -67,7 +64,8 @@ fn a_plugin_badges_the_rail_and_needs_ui_modify_to_change_it() {
     .expect("a call");
     assert_eq!(session.answer(&shared, &plugin, clear), yes);
     session.paint(&shared, Instant::now());
-    let outputs: Vec<slots::Output> = std::iter::from_fn(|| notices.try_recv().ok())
+    let outputs: Vec<slots::Output> = notices
+        .try_iter()
         .filter_map(|notice| match notice {
             Notice::Slot(output) => Some(output),
             _ => None,
@@ -94,11 +92,8 @@ fn with_ui_modify_a_plugin_hides_renames_and_orders() {
         "version":"1.0.0","wasm":"plugin.wasm",
         "permissions":{"capabilities":["ui.modify"]},
         "rail_items":[{"label":"Friends online","action":"online"}]}"#;
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), MODIFIER, b"not a real module");
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, _written, _inbound) = session_stub();
+    let (_directory, plugin, shared, notices) = setup(MODIFIER);
+    let mut session = session_stub().0;
     let yes = HostReturn::Ok(serde_json::Value::Bool(true));
     for payload in [
         serde_json::json!({ "place": "server", "id": "discord:2", "hidden": true }),
@@ -115,7 +110,8 @@ fn with_ui_modify_a_plugin_hides_renames_and_orders() {
         HostReturn::Error { .. }
     ));
     session.paint(&shared, Instant::now());
-    let marked = std::iter::from_fn(|| notices.try_recv().ok())
+    let marked = notices
+        .try_iter()
         .filter(|notice| matches!(notice, Notice::Slot(slots::Output::MarkPlace { .. })))
         .count();
     assert_eq!(marked, 4);
@@ -123,11 +119,8 @@ fn with_ui_modify_a_plugin_hides_renames_and_orders() {
 
 #[test]
 fn picker_options_need_ui_modify_and_suggestions_need_nothing() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plain = installed(directory.path(), MARKER, b"not a real module");
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, _written, _inbound) = session_stub();
+    let (_directory, plain, shared, notices) = setup(MARKER);
+    let mut session = session_stub().0;
     let yes = HostReturn::Ok(serde_json::Value::Bool(true));
     let options = HostCall::new(
         call::method::UI_PICKER_OPTIONS,
@@ -152,7 +145,7 @@ fn picker_options_need_ui_modify_and_suggestions_need_nothing() {
         ));
     }
     session.paint(&shared, Instant::now());
-    let suggested = std::iter::from_fn(|| notices.try_recv().ok()).any(|notice| {
+    let suggested = notices.try_iter().any(|notice| {
         matches!(notice, Notice::Slot(slots::Output::Pref {
             pref: crate::prefs::Pref::Suggestions(items), ..
         }) if items.len() == 1 && items[0].name == "shrug")
@@ -165,11 +158,8 @@ fn picker_options_are_checked_and_queued() {
     const PICKY: &str = r#"{"api":1,"id":"com.example.picky","name":"Picky",
         "version":"1.0.0","wasm":"plugin.wasm",
         "permissions":{"capabilities":["ui.modify"]}}"#;
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let picky = installed(directory.path(), PICKY, b"not a real module");
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, _written, _inbound) = session_stub();
+    let (_directory, picky, shared, notices) = setup(PICKY);
+    let mut session = session_stub().0;
     let yes = HostReturn::Ok(serde_json::Value::Bool(true));
     let options = |payload: serde_json::Value| {
         HostCall::new(call::method::UI_PICKER_OPTIONS, payload).expect("a call")
@@ -189,7 +179,7 @@ fn picker_options_are_checked_and_queued() {
         ));
     }
     session.paint(&shared, Instant::now());
-    let asked = std::iter::from_fn(|| notices.try_recv().ok()).any(|notice| {
+    let asked = notices.try_iter().any(|notice| {
         matches!(notice, Notice::Slot(slots::Output::Pref {
             pref: crate::prefs::Pref::Picker(Some(options)), ..
         }) if options.gif_insert == Some(true)
@@ -204,11 +194,8 @@ fn media_options_are_checked_and_need_ui_modify() {
     const VIEWER: &str = r#"{"api":1,"id":"com.example.viewer","name":"Viewer",
         "version":"1.0.0","wasm":"plugin.wasm",
         "permissions":{"capabilities":["ui.modify"]}}"#;
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let viewer = installed(directory.path(), VIEWER, b"not a real module");
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, _written, _inbound) = session_stub();
+    let (_directory, viewer, shared, notices) = setup(VIEWER);
+    let mut session = session_stub().0;
     let media = |payload: serde_json::Value| {
         HostCall::new(call::method::UI_MEDIA_OPTIONS, payload).expect("a call")
     };
@@ -228,7 +215,7 @@ fn media_options_are_checked_and_need_ui_modify() {
         ));
     }
     session.paint(&shared, Instant::now());
-    let asked = std::iter::from_fn(|| notices.try_recv().ok()).any(|notice| {
+    let asked = notices.try_iter().any(|notice| {
         matches!(notice, Notice::Slot(slots::Output::Pref {
             pref: crate::prefs::Pref::Media(Some(options)), ..
         }) if options.viewer_zoom == Some(true) && options.voice_speed == Some(1.5)
@@ -237,7 +224,7 @@ fn media_options_are_checked_and_need_ui_modify() {
     assert!(asked);
 
     let directory = tempfile::tempdir().expect("a temporary directory");
-    let plain = installed(directory.path(), MARKER, b"not a real module");
+    let plain = installed(directory.path(), MARKER);
     let (wake, _notices) = notice_channel();
     let elsewhere = super::shared(directory.path(), wake);
     assert!(matches!(
@@ -274,7 +261,7 @@ fn a_place_picture_from_the_web_needs_images_web_and_a_listed_host() {
         .expect("two plugins");
     let (wake, notices) = notice_channel();
     let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, _written, _inbound) = session_stub();
+    let mut session = session_stub().0;
     let yes = HostReturn::Ok(serde_json::Value::Bool(true));
 
     let cdn = "https://cdn.discordapp.com/icons/1/a.png";

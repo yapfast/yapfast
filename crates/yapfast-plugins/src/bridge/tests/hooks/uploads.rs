@@ -23,11 +23,8 @@ fn upload(
 /// a link for the composer: what FileUpload does with a host of its own.
 #[test]
 fn a_held_upload_is_read_kept_replaced_and_finished() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), UPLOAD_MANIFEST, b"not a real module");
-    let (wake, notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (directory, plugin, shared, notices) = setup(UPLOAD_MANIFEST);
+    let (mut session, written, _inbound) = session_stub();
     let picked = directory.path().join("cat.png");
     std::fs::write(&picked, b"the cat's bytes").expect("the person's file");
 
@@ -168,7 +165,6 @@ fn a_plugin_without_uploads_intercept_reads_no_upload() {
         directory.path(),
         r#"{"api":1,"id":"com.example.quiet","name":"Quiet","version":"1.0.0",
             "wasm":"plugin.wasm","permissions":{"capabilities":["storage"]}}"#,
-        b"not a real module",
     );
     let (wake, _notices) = notice_channel();
     let shared = shared(directory.path(), wake);
@@ -188,10 +184,7 @@ fn a_plugin_without_uploads_intercept_reads_no_upload() {
 /// pieces, and for nobody else.
 #[test]
 fn a_large_answer_is_read_in_pieces_by_its_plugin() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), UPLOAD_MANIFEST, b"not a real module");
-    let (wake, _notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
+    let (directory, plugin, shared, _notices) = setup(UPLOAD_MANIFEST);
     let path = directory.path().join("big.body");
     std::fs::write(&path, b"0123456789").expect("a body");
     let id = shared.keep_body(&plugin, path.clone(), 10);

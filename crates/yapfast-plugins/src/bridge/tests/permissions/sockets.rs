@@ -1,4 +1,3 @@
-use super::powerful::call_on;
 use super::powerful::denied;
 use super::powerful::powerful_plugin;
 use super::*;
@@ -15,7 +14,7 @@ fn an_endpoint_listens_on_loopback_behind_its_token_and_hands_requests_to_the_pl
         .grant(&plugin, Capability::NetListen, None)
         .expect("saved");
     let tasks = runtime();
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (mut session, written, _inbound) = session_stub();
     tasks.block_on(async {
         session.on_call(
             &shared,
@@ -79,7 +78,7 @@ fn an_endpoint_listens_on_loopback_behind_its_token_and_hands_requests_to_the_pl
         "the token isn't handed to the plugin"
     );
     let request = incoming["request"].as_u64().expect("its number");
-    let (answer, _) = call_on(
+    let answer = call_host(
         &shared,
         &plugin,
         call::method::NET_RESPOND,
@@ -102,7 +101,7 @@ fn a_socket_opens_carries_bytes_and_closes_behind_the_powerful_gates() {
     shared
         .grant(&plugin, Capability::NetSocket, None)
         .expect("saved");
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (mut session, written, _inbound) = session_stub();
     let rt = runtime();
     let port = rt.block_on(async {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -191,7 +190,7 @@ fn a_socket_without_its_capability_or_to_discord_is_refused() {
     let plugin = powerful_plugin(directory.path(), &[], "");
     let (wake, _notices) = notice_channel();
     let shared = shared(directory.path(), wake);
-    let (answer, _) = call_on(
+    let answer = call_host(
         &shared,
         &plugin,
         call::method::NET_CONNECT,
@@ -207,7 +206,7 @@ fn a_socket_without_its_capability_or_to_discord_is_refused() {
     shared
         .grant(&plugin, Capability::NetSocket, None)
         .expect("saved");
-    let (answer, _) = call_on(
+    let answer = call_host(
         &shared,
         &plugin,
         call::method::NET_CONNECT,
@@ -232,7 +231,7 @@ fn switching_off_powerful_plugins_disconnects_a_socket_without_a_listener() {
         .shared
         .grant(&plugin, Capability::NetSocket, None)
         .unwrap();
-    let (_dir, mut session, written, _inbound) = session_stub();
+    let (mut session, written, _inbound) = session_stub();
     let rt = runtime();
     let listener = rt
         .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))

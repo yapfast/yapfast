@@ -1,6 +1,4 @@
 use super::*;
-use sha2::Digest;
-use std::fmt::Write as _;
 
 pub(super) fn id(text: &str) -> PluginId {
     PluginId::parse(text).expect("a plugin id")
@@ -21,12 +19,10 @@ pub(super) fn event(kind: EventKind, body: &str) -> EventEnvelope {
 /// A session around a process that does nothing, with the frames it writes
 /// and the frames it would read held by the test.
 pub(super) fn session_stub() -> (
-    tempfile::TempDir,
     Session,
     std::sync::mpsc::Receiver<Frame>,
     tokio::sync::mpsc::UnboundedSender<Inbound>,
 ) {
-    let directory = tempfile::tempdir().expect("a temporary directory");
     let child = std::process::Command::new(if cfg!(windows) { "cmd" } else { "true" })
         .stdout(std::process::Stdio::null())
         .spawn()
@@ -34,7 +30,6 @@ pub(super) fn session_stub() -> (
     let (writer, written) = std::sync::mpsc::channel();
     let (frames, inbound) = tokio::sync::mpsc::unbounded_channel();
     (
-        directory,
         Session {
             child: child.into(),
             job: spawn::Job::none(),
@@ -97,73 +92,35 @@ pub(super) fn message(frame: &Frame) -> ToHelper {
     serde_json::from_slice(&frame.payload).expect("the frame carries a message")
 }
 
-/// A data directory with one installed plugin whose module is `wasm`.
-///
-/// The lock file's digest is the module's own, so a test starts from a store
-/// a real install would have produced.
-pub(super) fn installed(directory: &Path, manifest: &str, wasm: &[u8]) -> PluginId {
-    let sha = {
-        let mut hasher = sha2::Sha256::new();
-        hasher.update(wasm);
-        let mut out = String::new();
-        for byte in hasher.finalize() {
-            let _ = write!(out, "{byte:02x}");
-        }
-        out
-    };
-    let plugin = PluginManifest::parse(manifest).expect("a manifest").id;
-    let stored = directory.join("plugins").join("store").join(&sha);
-    std::fs::create_dir_all(&stored).expect("a store directory");
-    std::fs::write(stored.join("manifest.json"), manifest).expect("a manifest");
-    std::fs::write(stored.join("plugin.wasm"), wasm).expect("a module");
-    std::fs::create_dir_all(directory.join("plugins")).expect("a plugin directory");
-    std::fs::write(
-        directory.join("plugins").join("lock.json"),
-        format!(
-            r#"{{"version":1,"plugins":{{"{plugin}":{{"wasm_sha256":"{sha}","enabled":true}}}}}}"#
-        ),
-    )
-    .expect("a lock file");
-    plugin
-}
-
-/// A data directory with several installed plugins, in one lock file.
-///
-/// Each manifest names its own module as `plugin.wasm`, and the lock entry
-/// carries that module's digest, so the store is what a real install would
-/// have written.
+/// These sessions never execute Wasm. Use each manifest's bytes as its
+/// placeholder module so different plugins get distinct store directories.
 pub(super) fn install_all(directory: &Path, manifests: &[&str]) -> Vec<PluginId> {
+    let root = directory.join("plugins");
     let mut ids = Vec::new();
-    let mut entries = Vec::new();
-    for manifest in manifests {
-        let parsed = PluginManifest::parse(manifest).expect("a manifest");
-        // A module of its own per plugin: the store is content-addressed, so
-        // two plugins whose modules were byte-identical would share one
-        // directory and the second manifest would replace the first.
-        let module = format!("not a real module: {}", parsed.id).into_bytes();
-        let mut hasher = sha2::Sha256::new();
-        hasher.update(&module);
-        let mut sha = String::new();
-        for byte in hasher.finalize() {
-            let _ = write!(sha, "{byte:02x}");
-        }
-        let stored = directory.join("plugins").join("store").join(&sha);
+    let mut entries = serde_json::Map::new();
+    for &manifest in manifests {
+        let wasm = manifest.as_bytes();
+        let plugin = PluginManifest::parse(manifest).expect("a manifest").id;
+        let sha = crate::store::sha256(wasm);
+        let stored = root.join("store").join(&sha);
         std::fs::create_dir_all(&stored).expect("a store directory");
         std::fs::write(stored.join("manifest.json"), manifest).expect("a manifest");
-        std::fs::write(stored.join("plugin.wasm"), &module).expect("a module");
-        entries.push(format!(
-            r#""{}":{{"wasm_sha256":"{sha}","enabled":true}}"#,
-            parsed.id
-        ));
-        ids.push(parsed.id);
+        std::fs::write(stored.join("plugin.wasm"), wasm).expect("a module");
+        entries.insert(
+            plugin.to_string(),
+            serde_json::json!({"wasm_sha256": sha, "enabled": true}),
+        );
+        ids.push(plugin);
     }
-    std::fs::create_dir_all(directory.join("plugins")).expect("a plugin directory");
-    std::fs::write(
-        directory.join("plugins").join("lock.json"),
-        format!(r#"{{"version":1,"plugins":{{{}}}}}"#, entries.join(",")),
-    )
-    .expect("a lock file");
+    let lock = serde_json::json!({"version": 1, "plugins": entries});
+    std::fs::write(root.join("lock.json"), lock.to_string()).expect("a lock file");
     ids
+}
+
+pub(super) fn installed(directory: &Path, manifest: &str) -> PluginId {
+    install_all(directory, &[manifest])
+        .pop()
+        .expect("one plugin")
 }
 
 /// The plugin system's shared half around a data directory, as the bridge
@@ -173,62 +130,8 @@ pub(super) fn shared_with_world(
     wake: Arc<dyn Fn(Notice) + Send + Sync>,
     world: Arc<StubWorld>,
 ) -> Arc<Shared> {
-    let store = Store::open(directory).expect("a store");
-    let registry = Registry::load(&store);
-    // Seeded as the bridge seeds it: the pair the person chose last time.
-    let limits = Mutex::new(crate::budget::load(store.root()));
-    let powerful = Arc::new(crate::powerful::Powerful::load(store.root()));
-    Arc::new(Shared {
-        registry: RwLock::new(registry),
-        store: Mutex::new(store),
-        enabled: AtomicBool::new(false),
-        wanted: AtomicU64::new(0),
-        intercepts: AtomicBool::new(false),
-        decorates: AtomicBool::new(false),
-        decorates_members: AtomicBool::new(false),
-        identifies: AtomicBool::new(false),
-        retains: AtomicBool::new(false),
-        colours_code: AtomicBool::new(false),
-        decorated: Mutex::new(super::decorate_cache::DecorateCache::default()),
-        powerful,
-        powerful_asked: Mutex::new(BTreeMap::new()),
-        endpoints: Mutex::new(BTreeMap::new()),
-        sockets: Mutex::new(BTreeMap::new()),
-        powerful_waiting: Mutex::new(Vec::new()),
-        next_socket: AtomicU64::new(1),
-        answers: Mutex::new(BTreeMap::new()),
-        agent_sends: Mutex::new(BTreeMap::new()),
-        gestures: crate::permissions::Gestures::default(),
-        startup_opens: Mutex::new((Instant::now(), Vec::new())),
-        sent_through: crate::permissions::Gestures::default(),
-        sends: Mutex::new(BTreeMap::new()),
-        alerts: Mutex::new(BTreeMap::new()),
-        off: Mutex::new(None),
-        gate: Mutex::new(None),
-        pictures: Mutex::new(None),
-        held: Mutex::new(BTreeMap::new()),
-        helper_installed: false,
-        helper: AtomicU32::new(0),
-        sandbox: std::sync::atomic::AtomicU8::new(0),
-        sandbox_report: Mutex::new(String::new()),
-        limits,
-        world,
-        uploads: Mutex::new(crate::uploads::Uploads::new(
-            directory.join("plugins-attach").join("uploads"),
-        )),
-        toasts: Mutex::new(BTreeMap::new()),
-        next_toast: AtomicU64::new(0),
-        bodies: Mutex::new(BTreeMap::new()),
-        overlay_waiting: Mutex::new(BTreeMap::new()),
-        silenced: Mutex::new(std::collections::BTreeSet::new()),
-        overlay_pictures: Mutex::new(BTreeMap::new()),
-        runtime_sounds: Mutex::new(BTreeMap::new()),
-        next_body: AtomicU64::new(0),
-        oauth_returns: crate::oauth::Returns::default(),
-        usage: Mutex::default(),
-        rates: Mutex::default(),
-        wake,
-    })
+    let bridge = Bridge::open(directory, wake, host(), world).expect("a bridge");
+    Arc::clone(&bridge.shared)
 }
 
 /// The same, with nothing published into it, for the tests that read nothing.
@@ -335,4 +238,47 @@ pub(super) fn returned(frame: &Frame) -> (u64, HostReturn) {
         panic!("a host call is answered with a return");
     };
     (call, answer)
+}
+
+/// Run a call that replies inline or hands control to the application.
+/// Tests for deferred replies check the corresponding notice or held request.
+pub(super) fn call_host(
+    shared: &Arc<Shared>,
+    plugin: &PluginId,
+    method: &str,
+    payload: serde_json::Value,
+) -> HostReturn {
+    let (mut session, written, _inbound) = session_stub();
+    let call = HostCall {
+        method: method.to_owned(),
+        payload,
+    };
+    runtime().block_on(async { session.on_call(shared, 9, plugin.clone(), call) });
+    match written.try_recv() {
+        Ok(frame) => {
+            let (id, answer) = returned(&frame);
+            assert_eq!(id, 9);
+            answer
+        }
+        Err(std::sync::mpsc::TryRecvError::Empty) => HostReturn::Pending {
+            tag: "deferred".into(),
+        },
+        Err(err) => panic!("session disconnected: {err}"),
+    }
+}
+
+/// Keep the data directory alive while the session uses the installed plugin.
+pub(super) fn setup(
+    manifest: &str,
+) -> (
+    tempfile::TempDir,
+    PluginId,
+    Arc<Shared>,
+    std::sync::mpsc::Receiver<Notice>,
+) {
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let plugin = installed(directory.path(), manifest);
+    let (wake, notices) = notice_channel();
+    let shared = shared(directory.path(), wake);
+    (directory, plugin, shared, notices)
 }

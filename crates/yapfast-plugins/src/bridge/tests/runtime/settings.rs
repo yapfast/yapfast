@@ -5,11 +5,8 @@ use super::*;
 /// call. Nothing restarts, and a plugin that never asked hears nothing.
 #[test]
 fn a_settings_change_reaches_an_instance_that_asked_for_it() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), HOOK_MANIFEST, b"not a real module");
-    let (wake, _notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (_directory, plugin, shared, _notices) = setup(HOOK_MANIFEST);
+    let (mut session, written, _inbound) = session_stub();
 
     let ask = Frame::new(
         FrameKind::Request,
@@ -87,11 +84,8 @@ fn a_settings_change_reaches_an_instance_that_asked_for_it() {
 
 #[test]
 fn a_storage_call_is_answered_under_the_id_it_asked_with() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let plugin = installed(directory.path(), HOOK_MANIFEST, b"not a real module");
-    let (wake, _notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (_directory, plugin, shared, _notices) = setup(HOOK_MANIFEST);
+    let (mut session, written, _inbound) = session_stub();
 
     let request = HostCall::new(
         call::method::STORAGE_SET,
@@ -135,10 +129,10 @@ fn a_storage_call_is_answered_under_the_id_it_asked_with() {
 #[test]
 fn a_plugins_settings_go_to_the_helper_before_its_module() {
     let directory = tempfile::tempdir().expect("a temp dir");
-    let plugin = installed(directory.path(), HOOK_MANIFEST, b"not a real module");
+    let plugin = installed(directory.path(), HOOK_MANIFEST);
     let (wake, _notices) = notice_channel();
     let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let (mut session, written, _inbound) = session_stub();
     let event = SharedEvent::new(event(EventKind::MessageCreate, "hi")).expect("it serializes");
     runtime().block_on(session.on_command(
         &shared,
@@ -179,7 +173,7 @@ const SWITCHED: &str = r#"{"api":1,"id":"com.example.switched","name":"Switched"
 fn an_edit_within_the_save_delay_reads_the_edit_before_it() {
     use crate::settings::{Edit, Input};
     let directory = tempfile::tempdir().expect("a data directory");
-    let plugin = installed(directory.path(), SWITCHED, b"\0asm");
+    let plugin = installed(directory.path(), SWITCHED);
     let (wake, _notices) = notice_channel();
     let bridge = bridge(directory.path(), wake);
     let store = crate::settings::Store::new(directory.path().join("plugins"));
