@@ -556,7 +556,13 @@ fn choose_start(program: &Path, confine: &Confine) -> Start {
 /// finish. Its standard error goes to a temporary file whose tail is kept.
 #[cfg(windows)]
 fn selftest(program: &Path, confine: &Confine, start: Start) -> Result<SelfTestRun, String> {
-    use std::io::Read;
+    fn read_output(mut pipe: impl std::io::Read) -> String {
+        let mut bytes = Vec::new();
+        let _ = pipe.read_to_end(&mut bytes);
+        String::from_utf8(bytes)
+            .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
+    }
+
     static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let arguments = [
         OsString::from("selftest"),
@@ -588,10 +594,7 @@ fn selftest(program: &Path, confine: &Confine, start: Start) -> Result<SelfTestR
     drop(stdin);
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let mut stdout = stdout;
-        let _ = stdout.read_to_end(&mut bytes);
-        let _ = sender.send(String::from_utf8_lossy(&bytes).into_owned());
+        let _ = sender.send(read_output(stdout));
     });
     let result = match receiver.recv_timeout(std::time::Duration::from_secs(20)) {
         Ok(output) => {

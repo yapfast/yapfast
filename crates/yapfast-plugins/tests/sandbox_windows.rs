@@ -50,15 +50,14 @@ fn contained_check(program: &Path, root: &Path) -> (BTreeMap<String, String>, Ve
     // The probe's datagram comes here: a `send_to` that succeeds says nothing
     // in an AppContainer, whose network isolation drops it after the call.
     let listener = std::net::UdpSocket::bind("127.0.0.1:0").expect("a listener");
-    let arguments: Vec<OsString> = [
+    let arguments = [
         OsString::from("sandbox-check"),
         confine.store.clone().into_os_string(),
         confine.cache.clone().into_os_string(),
-        outside.clone().into_os_string(),
+        outside.into_os_string(),
         OsString::from(listener.local_addr().unwrap().to_string()),
         module.into_os_string(),
-    ]
-    .to_vec();
+    ];
     let mut helper = spawn::launch(
         program,
         &arguments,
