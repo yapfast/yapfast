@@ -1898,6 +1898,9 @@ impl<'a> Page<'a> {
                     format!("The marketplace couldn't be read: {error}"),
                 ));
             }
+            Catalog::Ready(listings) if listings.is_empty() => {
+                parts.push(form::note(theme, "No plugins are listed yet."));
+            }
             Catalog::Ready(listings) => {
                 let layout = self.cx.layout;
                 let sort = MarketSort::of(&layout.plugin_market_sort);

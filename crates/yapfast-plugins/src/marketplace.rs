@@ -5,7 +5,7 @@
 //! (`docs/plugins/marketplace.md`):
 //!
 //! ```text
-//! yapfast-plugin-registry/
+//! yapfast-plugins/
 //!   plugins/com.example.word-filter.json   an entry, one per plugin
 //!   icons/com.example.word-filter.webp     128×128, at most 24 KiB
 //!   index.json                             what the repository lists
@@ -50,7 +50,7 @@ use super::page::{Installed, Kind, Listing, Origin, Update};
 pub const ICON_SCHEME: &str = "plugin-icon://";
 
 /// The Yapfast organization's registry.
-pub const REGISTRY: &str = "https://codeberg.org/yapfast/plugin-registry";
+pub const REGISTRY: &str = "https://github.com/yapfast/plugins";
 
 /// The variable that points browsing at another registry, which is how a
 /// registry is tried before it is published and how the tests reach a
@@ -241,8 +241,6 @@ pub enum Refusal {
     Icon(String),
     /// One plugin listed twice.
     Duplicate(String),
-    /// An index that lists no plugin.
-    Empty,
     /// A `kind` that is neither `plugin` nor `theme`.
     Kind(String),
     /// A theme that asks for capabilities or hosts: it has no code to use them.
@@ -297,7 +295,6 @@ impl Refusal {
                  KiB, in the registry itself"
             ),
             Refusal::Duplicate(written) => format!("`{written}` is listed twice"),
-            Refusal::Empty => "it lists no plugin".into(),
             Refusal::Kind(written) => format!(
                 "`{written}` isn't a kind this Yapfast lists: an entry is a `plugin` or a `theme`"
             ),
@@ -510,11 +507,11 @@ pub struct Index {
     pub delisted: Vec<Delisted>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default)]
+#[derive(Deserialize)]
 struct WrittenIndex {
     api: Option<u64>,
     plugins: Vec<String>,
+    #[serde(default)]
     delisted: Vec<WrittenDelisted>,
 }
 
@@ -534,9 +531,6 @@ impl Index {
         match written.api {
             Some(api) if api == u64::from(API_VERSION) => {}
             other => return Err(Refusal::Api(other)),
-        }
-        if written.plugins.is_empty() {
-            return Err(Refusal::Empty);
         }
         let mut plugins: Vec<String> = Vec::with_capacity(written.plugins.len());
         for id in written.plugins {
@@ -904,7 +898,7 @@ mod tests {
             .map(|id| (format!("{ICONS}/{id}.webp"), icon_bytes(ICON_SIDE)))
             .collect();
         Catalog::read(
-            "https://codeberg.org/yapfast/plugin-registry",
+            REGISTRY,
             &"a".repeat(40),
             &index_text(ids),
             &entries,
@@ -1093,7 +1087,7 @@ mod tests {
             icon_bytes(ICON_SIDE),
         )];
         let catalog = Catalog::read(
-            "https://codeberg.org/yapfast/plugin-registry",
+            REGISTRY,
             &"a".repeat(40),
             &index_text(&["com.example.word-filter", "com.example.broken"]),
             &entries,
@@ -1323,7 +1317,7 @@ mod tests {
             ]
         }"#;
         let catalog = Catalog::read(
-            "https://codeberg.org/yapfast/plugin-registry",
+            REGISTRY,
             &"a".repeat(40),
             index,
             &[(
@@ -1389,8 +1383,9 @@ mod tests {
         );
         assert_eq!(
             Index::parse(r#"{ "api": 1, "plugins": [] }"#),
-            Err(Refusal::Empty)
+            Ok(Index::default())
         );
+        assert!(Index::parse(r#"{ "api": 1 }"#).is_err());
         assert_eq!(
             Index::parse(r#"{ "api": 1, "plugins": ["com.example.a", "com.example.a"] }"#),
             Err(Refusal::Duplicate("com.example.a".into()))

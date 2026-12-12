@@ -28,7 +28,7 @@ fn listed_plugin() -> (store::Package, marketplace::Catalog) {
         "import": {"settings": {"Vencord": {"greet": "greeting"}}}
     });
     let catalog = marketplace::Catalog::read(
-        "https://codeberg.org/yapfast/plugin-registry",
+        marketplace::REGISTRY,
         &rev,
         &serde_json::json!({"api": 1, "plugins": [PLUGIN], "delisted": []}).to_string(),
         &[(format!("plugins/{PLUGIN}.json"), entry.to_string())],

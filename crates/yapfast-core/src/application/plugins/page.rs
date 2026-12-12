@@ -2243,7 +2243,7 @@ mod tests {
         app.plugins_page_request(Request::Open);
         app.plugins_page_request(Request::Close);
         app.plugins_catalog_read(
-            "https://codeberg.org/yapfast/plugin-registry".into(),
+            marketplace::REGISTRY.into(),
             Ok(Box::new(registry(Some(webp_fixture())))),
         );
         assert!(app.plugin_page.registry.is_none(), "nothing is kept");
@@ -2310,7 +2310,7 @@ mod tests {
             ids.push(id);
         }
         let catalog = crate::plugins::marketplace::Catalog::read(
-            "https://codeberg.org/yapfast/plugin-registry",
+            marketplace::REGISTRY,
             &"a".repeat(40),
             &serde_json::json!({ "api": 1, "plugins": ids, "delisted": [] }).to_string(),
             &entries,
@@ -2718,7 +2718,7 @@ mod tests {
             icons.push(("icons/com.example.word-filter.webp".to_owned(), bytes));
         }
         crate::plugins::marketplace::Catalog::read(
-            "https://codeberg.org/yapfast/plugin-registry",
+            marketplace::REGISTRY,
             &"a".repeat(40),
             r#"{ "api": 1, "plugins": ["com.example.word-filter"], "delisted": [] }"#,
             &[(
@@ -2760,7 +2760,7 @@ mod tests {
             "permissions": { "capabilities": ["storage"], "network": [] }
         });
         crate::plugins::marketplace::Catalog::read(
-            "https://codeberg.org/yapfast/plugin-registry",
+            marketplace::REGISTRY,
             &"a".repeat(40),
             &serde_json::json!({ "api": 1, "plugins": [id], "delisted": [] }).to_string(),
             &[(format!("plugins/{id}.json"), written.to_string())],
@@ -2818,10 +2818,7 @@ mod tests {
         assert_eq!(app.plugin_page.after_refresh.len(), 2);
 
         let newer = registry_at(&fetched, &"b".repeat(40));
-        let _ = app.plugins_catalog_read(
-            "https://codeberg.org/yapfast/plugin-registry".into(),
-            Ok(Box::new(newer)),
-        );
+        let _ = app.plugins_catalog_read(marketplace::REGISTRY.into(), Ok(Box::new(newer)));
         assert!(!app.plugin_page.refreshing);
         assert!(app.plugin_page.after_refresh.is_empty());
         assert_eq!(
@@ -2847,10 +2844,7 @@ mod tests {
             plugin: "org.example.alpha".into(),
         });
         assert!(app.plugin_page.refreshing);
-        let _ = app.plugins_catalog_read(
-            "https://codeberg.org/yapfast/plugin-registry".into(),
-            Err("no route".into()),
-        );
+        let _ = app.plugins_catalog_read(marketplace::REGISTRY.into(), Err("no route".into()));
         assert!(
             matches!(app.plugin_page.catalog, Catalog::Ready(_)),
             "the list stays"

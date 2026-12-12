@@ -1953,7 +1953,7 @@ const LONG: &str = "Shows people's pronouns beside their names, in the message l
 /// A marketplace of `count` plugins, as if its registry was just read: the
 /// helper that reads one isn't here. The third has a long description.
 fn marketplace_of(app: &mut App, count: usize) {
-    use yapfast_core::plugins::{marketplace::Catalog, page};
+    use yapfast_core::plugins::{marketplace, page};
 
     let ids: Vec<String> = (0..count)
         .map(|at| format!("org.example.sample-{at}"))
@@ -1982,8 +1982,8 @@ fn marketplace_of(app: &mut App, count: usize) {
         })
         .collect();
     let index = serde_json::json!({ "api": 1, "plugins": ids, "delisted": [] });
-    let catalog = Catalog::read(
-        "https://codeberg.org/yapfast/plugin-registry",
+    let catalog = marketplace::Catalog::read(
+        marketplace::REGISTRY,
         &"a".repeat(40),
         &index.to_string(),
         &entries,
@@ -2011,6 +2011,8 @@ fn the_marketplace_lists_rows_or_cards_and_keeps_the_choice() {
     let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
         PluginTab::Marketplace,
     ))));
+    marketplace_of(&mut app, 0);
+    assert!(present(&app, "No plugins are listed yet."));
     marketplace_of(&mut app, 30);
     assert!(
         !app.layout.plugin_market_cards,

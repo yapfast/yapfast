@@ -5,7 +5,7 @@
 //! browsing fetches the repository and reads files.
 //!
 //! ```text
-//! yapfast-plugin-registry/
+//! yapfast-plugins/
 //!   plugins/com.example.word-filter.json   kind, repo, path, rev, sha256, category, tags
 //!   icons/com.example.word-filter.webp     128×128, ≤ 24 KiB
 //!   index.json                             built by CI
@@ -290,9 +290,6 @@ pub fn catalog(snapshot: &Snapshot, out: &Scratch) -> anyhow::Result<Catalog> {
             "`{INDEX_FILE}` is for plugin API {}, and this Yapfast speaks {API_VERSION}",
             listed.api
         );
-    }
-    if listed.plugins.is_empty() {
-        bail!("`{INDEX_FILE}` lists no plugin");
     }
     // What was taken down is checked here too: a person who has one of these
     // is told why, so an id that isn't one, or a security delisting with no

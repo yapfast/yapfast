@@ -5,13 +5,13 @@ browsing fetches the registry the way installing fetches a plugin, reads JSON an
 pictures out of it, and keeps nothing once Settings → Plugins is closed.
 
 ```
-yapfast-plugin-registry/
+yapfast-plugins/
   plugins/com.example.word-filter.json   one entry per plugin or theme
   icons/com.example.word-filter.webp     128×128, at most 24 KiB
   index.json                             what the repository lists, built by CI
 ```
 
-The registry lives at <https://codeberg.org/yapfast/plugin-registry>. A build can
+The registry lives at <https://github.com/yapfast/plugins>. A build can
 be pointed at another one with `YAPFAST_PLUGIN_REGISTRY=<url>`, which is how a
 registry is tried before it is published, and how the tests reach a repository on
 this disk (`file:///…`).
@@ -93,8 +93,9 @@ the catalog keeps the theme listings beside them, marked by
 }
 ```
 
-An id listed twice, an id that isn't a plugin id, and an index that lists nothing
-are refused. A delisted entry is one whose file was removed and whose id moved
+The `plugins` array is required and can be empty, including when the last
+plugin has been delisted. Duplicate and invalid ids are refused.
+A delisted entry is one whose file was removed and whose id moved
 to `delisted`. One with `security: true` was taken down because running it can't be
 trusted: a person who has it is told so, with a line offering removal, the next
 time they open the page. One delisted for another reason — abandoned, renamed —
