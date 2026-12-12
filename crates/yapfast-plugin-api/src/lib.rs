@@ -26,6 +26,7 @@ pub mod ids;
 pub mod keys;
 pub mod limits;
 pub mod manifest;
+pub mod marketplace;
 pub mod message;
 pub mod shapes;
 pub mod text;

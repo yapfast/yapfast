@@ -37,22 +37,14 @@ use std::sync::Arc;
 use serde::Deserialize;
 use yapfast_plugin_api::capability::HostPattern;
 use yapfast_plugin_api::manifest::Version;
+pub use yapfast_plugin_api::marketplace::{
+    ENTRIES, ICON_BYTES, ICON_SIDE, ICONS, INDEX, osi_approved, webp_size,
+};
+use yapfast_plugin_api::marketplace::{id_of, inside, is_hex};
 use yapfast_plugin_api::{API_VERSION, PluginId};
 
 use super::installing::Fetched;
 use super::page::{Installed, Kind, Listing, Origin, Update};
-
-/// The file at the repository's root that says what it lists.
-pub const INDEX: &str = "index.json";
-/// The folder the per-plugin entry files sit in, one `<id>.json` each.
-pub const ENTRIES: &str = "plugins";
-/// The folder the icons sit in, one `<id>.webp` each.
-pub const ICONS: &str = "icons";
-
-/// An icon is 128 by 128 (`docs/plugins/marketplace.md`).
-pub const ICON_SIDE: u32 = 128;
-/// An icon is at most 24 KiB (`docs/plugins/marketplace.md`).
-pub const ICON_BYTES: usize = 24 << 10;
 
 /// The scheme a listing's icon is asked for under: `plugin-icon://<id>`.
 pub const ICON_SCHEME: &str = "plugin-icon://";
@@ -317,63 +309,43 @@ impl Refusal {
 }
 
 /// The fields an entry file is read as, before they are checked.
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
+#[serde(default)]
 struct Written {
-    #[serde(default)]
     kind: Option<String>,
-    #[serde(default)]
     api: Option<u64>,
-    #[serde(default)]
     id: Option<String>,
-    #[serde(default)]
     name: Option<String>,
-    #[serde(default)]
     version: Option<String>,
-    #[serde(default)]
     description: Option<String>,
-    #[serde(default)]
     authors: Vec<String>,
-    #[serde(default)]
     repo: Option<String>,
-    #[serde(default)]
     path: Option<String>,
-    #[serde(default)]
     rev: Option<String>,
-    #[serde(default)]
     sha256: Option<String>,
-    #[serde(default)]
     category: Option<String>,
-    #[serde(default)]
     tags: Vec<String>,
-    #[serde(default)]
     source: Option<String>,
-    #[serde(default)]
     license: Option<String>,
-    #[serde(default)]
     icon: Option<String>,
-    #[serde(default)]
     changes: Option<String>,
-    #[serde(default)]
     permissions: Permissions,
-    #[serde(default)]
     ported_from: Vec<WrittenOriginal>,
-    #[serde(default)]
     import: Option<serde_json::Value>,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
+#[serde(default)]
 struct WrittenOriginal {
-    #[serde(default, rename = "mod")]
+    #[serde(rename = "mod")]
     family: String,
-    #[serde(default)]
     name: String,
 }
 
 #[derive(Default, Deserialize)]
+#[serde(default)]
 struct Permissions {
-    #[serde(default)]
     capabilities: Vec<String>,
-    #[serde(default)]
     network: Vec<String>,
 }
 
@@ -493,14 +465,6 @@ impl Entry {
     }
 }
 
-/// The id an entry's file names: `plugins/com.example.word-filter.json` is
-/// `com.example.word-filter`.
-fn id_of(file: &str) -> Option<&str> {
-    let name = file.rsplit('/').next()?;
-    let id = name.strip_suffix(".json")?;
-    (!id.is_empty()).then_some(id)
-}
-
 /// An entry's `changes` as one line of at most [`CHANGES_AT_MOST`] characters:
 /// its first line, trimmed, and cut with an ellipsis when longer.
 fn changes_line(text: Option<String>) -> String {
@@ -527,9 +491,6 @@ fn fetchable(url: &str) -> bool {
         || (url.starts_with("file://") && url.len() > "file://".len())
 }
 
-/// Whether the source link names the repository the plugin comes from, which
-/// is the code a maintainer read: `repo`, or `repo` with the folder or ref
-/// the entry pins.
 /// Whether `source`, a URL a plugin was installed from, is `repo` or a
 /// commit, reference or folder inside it.
 pub fn names(source: &str, repo: &str) -> bool {
@@ -541,76 +502,6 @@ pub fn names(source: &str, repo: &str) -> bool {
     source.starts_with(repo) && (rest.is_empty() || rest.starts_with('#') || rest.starts_with('@'))
 }
 
-/// A folder inside a repository: relative, `/`-separated, never climbing out.
-fn inside(path: &str) -> bool {
-    !path.starts_with('/')
-        && path
-            .split('/')
-            .all(|part| !part.is_empty() && part != ".." && !part.contains('\\'))
-}
-
-fn is_hex(text: &str, length: usize) -> bool {
-    text.len() == length && text.bytes().all(|byte| byte.is_ascii_hexdigit())
-}
-
-/// The licenses a listing may name: OSI-approved ids, and the `-only` and
-/// `-or-later` forms SPDX writes them in. A registry's CI refuses anything
-/// else, so a plugin under another license stays a URL install.
-const OSI: [&str; 24] = [
-    "AFL-3.0",
-    "AGPL-3.0",
-    "Apache-2.0",
-    "Artistic-2.0",
-    "BSD-2-Clause",
-    "BSD-3-Clause",
-    "BSL-1.0",
-    "CDDL-1.0",
-    "EPL-1.0",
-    "EPL-2.0",
-    "EUPL-1.2",
-    "GPL-2.0",
-    "GPL-3.0",
-    "ISC",
-    "LGPL-2.1",
-    "LGPL-3.0",
-    "MIT",
-    "MPL-2.0",
-    "MS-PL",
-    "NCSA",
-    "OFL-1.1",
-    "OSL-3.0",
-    "PostgreSQL",
-    "Zlib",
-];
-
-/// Whether a license expression names only OSI-approved licenses, as
-/// `MIT`, `GPL-3.0-or-later` or `MIT OR Apache-2.0` do.
-pub fn osi_approved(expression: &str) -> bool {
-    let mut ids = 0;
-    for part in expression.split([' ', '(', ')']) {
-        let id = part.trim();
-        if id.is_empty() || id == "OR" || id == "AND" || id == "WITH" {
-            continue;
-        }
-        ids += 1;
-        if !osi_id(id) {
-            return false;
-        }
-    }
-    ids > 0
-}
-
-fn osi_id(id: &str) -> bool {
-    // SPDX writes the GNU licenses as `GPL-3.0-or-later` and the others as
-    // they are, so what is left after the suffix is the id an OSI list has.
-    let base = id
-        .strip_suffix("-or-later")
-        .or_else(|| id.strip_suffix("-only"))
-        .or_else(|| id.strip_suffix('+'))
-        .unwrap_or(id);
-    OSI.iter().any(|known| known.eq_ignore_ascii_case(base))
-}
-
 /// What `index.json` holds: which plugin ids this registry lists, one entry
 /// file each, and which it has taken down.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -619,23 +510,19 @@ pub struct Index {
     pub delisted: Vec<Delisted>,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
+#[serde(default)]
 struct WrittenIndex {
-    #[serde(default)]
     api: Option<u64>,
-    #[serde(default)]
     plugins: Vec<String>,
-    #[serde(default)]
     delisted: Vec<WrittenDelisted>,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
+#[serde(default)]
 struct WrittenDelisted {
-    #[serde(default)]
     id: Option<String>,
-    #[serde(default)]
     reason: Option<String>,
-    #[serde(default)]
     security: bool,
 }
 
@@ -870,34 +757,6 @@ fn check_icon(path: &str, bytes: &[u8]) -> Result<(), Refusal> {
     match webp_size(bytes) {
         Some((ICON_SIDE, ICON_SIDE)) => Ok(()),
         _ => Err(Refusal::Icon(path.to_owned())),
-    }
-}
-
-/// The width and height a WebP's header gives, from its first chunk: `VP8X`
-/// for an extended file, `VP8 ` for a lossy one, `VP8L` for a lossless one.
-/// Only the header is read, so a listing's icon is measured without being
-/// decoded.
-pub fn webp_size(bytes: &[u8]) -> Option<(u32, u32)> {
-    if bytes.len() < 30 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
-        return None;
-    }
-    match &bytes[12..16] {
-        b"VP8X" => Some((
-            u32::from_le_bytes([bytes[24], bytes[25], bytes[26], 0]) + 1,
-            u32::from_le_bytes([bytes[27], bytes[28], bytes[29], 0]) + 1,
-        )),
-        // The lossy header starts after a three-byte frame tag, with 14 bits
-        // of width and of height, each followed by two bits of scaling.
-        b"VP8 " if bytes[23..26] == [0x9d, 0x01, 0x2a] => Some((
-            u32::from(u16::from_le_bytes([bytes[26], bytes[27]]) & 0x3fff),
-            u32::from(u16::from_le_bytes([bytes[28], bytes[29]]) & 0x3fff),
-        )),
-        // The lossless header packs both, one less than the size, in 14 bits.
-        b"VP8L" if bytes[20] == 0x2f => {
-            let bits = u32::from_le_bytes([bytes[21], bytes[22], bytes[23], bytes[24]]);
-            Some(((bits & 0x3fff) + 1, ((bits >> 14) & 0x3fff) + 1))
-        }
-        _ => None,
     }
 }
 
@@ -1568,7 +1427,13 @@ mod tests {
             );
         let entry = Entry::parse(&in_a_monorepo, &file).expect("a folder inside a repository");
         assert_eq!(entry.path, "plugins/word-filter");
-        assert!(entry.url().ends_with("#path=plugins/word-filter"));
+        assert_eq!(
+            entry.url(),
+            format!(
+                "https://codeberg.org/ada/word-filter@{}#path=plugins/word-filter",
+                entry.rev
+            )
+        );
 
         let climbing = entry_text("com.example.word-filter")
             .replace("\"path\": \"\"", "\"path\": \"../elsewhere\"");

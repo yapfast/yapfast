@@ -24,8 +24,8 @@
 //!   the module and compares, validates the manifest, refuses a bare `*` host,
 //!   and measures the icon. Without it, *Reviewed* would mean nothing.
 //!
-//! The schema is mirrored in `yapfast-core`'s `plugins::marketplace`, which is
-//! what the app reads a catalog with; a change here is a change there.
+//! Shared file and license rules live in `yapfast_plugin_api::marketplace`.
+//! The verifier also checks the fetched repository against the listing.
 
 use std::path::{Path, PathBuf};
 
@@ -40,19 +40,14 @@ use yapfast_plugin_api::{API_VERSION, PluginId};
 use super::git::{Cap, Snapshot};
 use super::{Fetched, MANIFEST_CAP, MANIFEST_FILE, Report, Scratch};
 
-/// The file at the registry's root that says what it lists.
-pub const INDEX_FILE: &str = "index.json";
-/// The folder the entry files sit in, one `<id>.json` each.
-pub const ENTRY_DIR: &str = "plugins";
-/// The folder the icons sit in, one `<id>.webp` each.
-pub const ICON_DIR: &str = "icons";
+use yapfast_plugin_api::marketplace::{
+    ENTRIES as ENTRY_DIR, ICON_BYTES, ICON_SIDE, ICONS as ICON_DIR, INDEX as INDEX_FILE, id_of,
+    inside, is_hex, osi_approved, webp_size,
+};
+
 /// What a theme is: this one file and what it names. A theme's entry pins its
 /// hash where a plugin's pins its module's.
 pub const THEME_FILE: &str = "theme.json";
-
-/// An icon is 128 by 128, at most 24 KiB.
-pub const ICON_SIDE: u32 = 128;
-pub const ICON_BYTES: u64 = 24 << 10;
 
 /// An index and an entry are metadata: kilobytes, like a manifest.
 const INDEX_CAP: Cap = Cap {
@@ -65,7 +60,7 @@ const ENTRY_CAP: Cap = Cap {
 };
 /// An icon is measured at the size the app draws it, and no larger.
 const ICON_CAP: Cap = Cap {
-    bytes: ICON_BYTES,
+    bytes: ICON_BYTES as u64,
     label: "a registry icon is at most 24 KiB",
 };
 
@@ -268,23 +263,6 @@ impl Entry {
             );
         }
         Ok(())
-    }
-
-    /// The address `fetch` reads for this entry: the commit it pins, and the
-    /// folder inside its repository. The app builds it; an install and a verify
-    /// pin a fetch by setting the two fields on the source instead.
-    #[allow(dead_code, reason = "part of the listing checked by the client")]
-    pub fn url(&self) -> String {
-        let mut url = String::with_capacity(self.repo.len() + self.rev.len() + 16);
-        url.push_str(&self.repo);
-        let local = self.repo.starts_with("file://");
-        url.push_str(if local { "#ref=" } else { "@" });
-        url.push_str(&self.rev);
-        if !self.path.is_empty() {
-            url.push_str(if local { "&path=" } else { "#path=" });
-            url.push_str(&self.path);
-        }
-        url
     }
 }
 
@@ -570,7 +548,7 @@ fn verify_icon(entry: &Entry, file: &Path) -> anyhow::Result<()> {
         let picture = root.join(icon);
         let bytes = std::fs::read(&picture)
             .with_context(|| format!("`{icon}` is the entry's icon and isn't in the registry"))?;
-        if bytes.len() as u64 > ICON_BYTES {
+        if bytes.len() > ICON_BYTES {
             bail!(
                 "`{icon}` is {} bytes, and a registry's icons are at most {ICON_BYTES}",
                 bytes.len()
@@ -706,14 +684,6 @@ fn read_catalog(url: &str) -> anyhow::Result<Fetched> {
     })
 }
 
-/// The id a file names: `plugins/com.example.word-filter.json` is
-/// `com.example.word-filter`.
-fn id_of(file: &str) -> Option<&str> {
-    let name = file.rsplit('/').next()?;
-    let id = name.strip_suffix(".json")?;
-    (!id.is_empty()).then_some(id)
-}
-
 /// Whether an entry's `repo` is an address a fetch may read.
 ///
 /// A listing is written by a stranger and installed by someone who never reads
@@ -735,17 +705,6 @@ fn names(source: &str, repo: &str) -> bool {
     }
 }
 
-fn inside(path: &str) -> bool {
-    !path.starts_with('/')
-        && path
-            .split('/')
-            .all(|part| !part.is_empty() && part != ".." && !part.contains('\\'))
-}
-
-fn is_hex(text: &str, length: usize) -> bool {
-    text.len() == length && text.bytes().all(|byte| byte.is_ascii_hexdigit())
-}
-
 fn hex(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len() * 2);
     for byte in bytes {
@@ -753,79 +712,6 @@ fn hex(bytes: &[u8]) -> String {
         out.push(char::from_digit(u32::from(byte & 0xf), 16).unwrap_or('0'));
     }
     out
-}
-
-/// The licenses a listing may name: OSI-approved ids, and the `-only`,
-/// `-or-later` and `+` forms SPDX writes them in.
-const OSI: [&str; 24] = [
-    "AFL-3.0",
-    "AGPL-3.0",
-    "Apache-2.0",
-    "Artistic-2.0",
-    "BSD-2-Clause",
-    "BSD-3-Clause",
-    "BSL-1.0",
-    "CDDL-1.0",
-    "EPL-1.0",
-    "EPL-2.0",
-    "EUPL-1.2",
-    "GPL-2.0",
-    "GPL-3.0",
-    "ISC",
-    "LGPL-2.1",
-    "LGPL-3.0",
-    "MIT",
-    "MPL-2.0",
-    "MS-PL",
-    "NCSA",
-    "OFL-1.1",
-    "OSL-3.0",
-    "PostgreSQL",
-    "Zlib",
-];
-
-fn osi_approved(expression: &str) -> bool {
-    let mut ids = 0;
-    for part in expression.split([' ', '(', ')']) {
-        let id = part.trim();
-        if id.is_empty() || id == "OR" || id == "AND" || id == "WITH" {
-            continue;
-        }
-        ids += 1;
-        let base = id
-            .strip_suffix("-or-later")
-            .or_else(|| id.strip_suffix("-only"))
-            .or_else(|| id.strip_suffix('+'))
-            .unwrap_or(id);
-        if !OSI.iter().any(|known| known.eq_ignore_ascii_case(base)) {
-            return false;
-        }
-    }
-    ids > 0
-}
-
-/// The width and height a WebP's first chunk gives, read without decoding the
-/// picture: `VP8X` for an extended file, `VP8 ` for a lossy one, `VP8L` for a
-/// lossless one.
-pub fn webp_size(bytes: &[u8]) -> Option<(u32, u32)> {
-    if bytes.len() < 30 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
-        return None;
-    }
-    match &bytes[12..16] {
-        b"VP8X" => Some((
-            u32::from_le_bytes([bytes[24], bytes[25], bytes[26], 0]) + 1,
-            u32::from_le_bytes([bytes[27], bytes[28], bytes[29], 0]) + 1,
-        )),
-        b"VP8 " if bytes[23..26] == [0x9d, 0x01, 0x2a] => Some((
-            u32::from(u16::from_le_bytes([bytes[26], bytes[27]]) & 0x3fff),
-            u32::from(u16::from_le_bytes([bytes[28], bytes[29]]) & 0x3fff),
-        )),
-        b"VP8L" if bytes[20] == 0x2f => {
-            let bits = u32::from_le_bytes([bytes[21], bytes[22], bytes[23], bytes[24]]);
-            Some(((bits & 0x3fff) + 1, ((bits >> 14) & 0x3fff) + 1))
-        }
-        _ => None,
-    }
 }
 
 #[cfg(test)]
@@ -917,15 +803,6 @@ mod tests {
         assert!(error.to_string().contains("file name"), "{error}");
     }
 
-    #[test]
-    fn only_osi_approved_licenses_are_listed() {
-        assert!(osi_approved("MIT"));
-        assert!(osi_approved("GPL-3.0-or-later"));
-        assert!(osi_approved("MIT OR Apache-2.0"));
-        assert!(!osi_approved(""));
-        assert!(!osi_approved("WTFPL"));
-    }
-
     /// A WebP's header gives its size, which is how an icon is measured
     /// without being decoded.
     #[test]
@@ -972,26 +849,5 @@ mod tests {
         assert!(error.to_string().contains("no code"), "{error}");
         // A kind this build doesn't know isn't read as a plugin.
         assert!(Entry::parse(&with("sound-pack"), file).is_err());
-    }
-
-    #[test]
-    fn an_entry_installs_the_commit_it_pins() {
-        let entry = Entry::parse(
-            &entry_text("com.example.word-filter")
-                .replace("\"path\": \"\"", "\"path\": \"plugins/word-filter\"")
-                .replace(
-                    "\"source\": \"https://codeberg.org/ada/word-filter\"",
-                    "\"source\": \"https://codeberg.org/ada/word-filter#path=plugins/word-filter\"",
-                ),
-            "plugins/com.example.word-filter.json",
-        )
-        .expect("a folder inside a repository");
-        assert_eq!(
-            entry.url(),
-            format!(
-                "https://codeberg.org/ada/word-filter@{}#path=plugins/word-filter",
-                "a".repeat(40)
-            )
-        );
     }
 }
