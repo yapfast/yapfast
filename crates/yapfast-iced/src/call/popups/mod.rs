@@ -4,6 +4,7 @@
 //! voice menu, their volumes over their rows.
 
 use std::borrow::Cow;
+use yapfast_core::i18n::tr;
 
 use iced::{
     Element, Point, Task,
@@ -236,19 +237,19 @@ fn dm_options(ctx: crate::ctx::Ctx<'_>) -> Option<Element<'_, Message>> {
     Some(
         column![
             toggle(
-                "Show My Own Camera",
+                tr("Show My Own Camera"),
                 !ctx.call.hide_own_camera,
                 Event::ToggleOwnCamera
             ),
             toggle(
-                "Show Non-Video Participants",
+                tr("Show Non-Video Participants"),
                 !ctx.call.hide_non_video,
                 Event::ToggleNonVideo
             ),
             crate::controls::separator(ctx.look.theme),
             popup_row(
                 ctx,
-                "Voice & Video Settings",
+                tr("Voice & Video Settings"),
                 None,
                 Some(Icon::Settings),
                 Check::None,

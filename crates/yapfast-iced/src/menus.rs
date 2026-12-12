@@ -33,6 +33,7 @@ use crate::{
     style::blend,
     widgets::{Anchor, Place, RightPress},
 };
+use yapfast_core::i18n::tr;
 
 /// How far a menu stays in from the window's edges.
 const MENU_MARGIN: f32 = 8.0;
@@ -390,7 +391,7 @@ impl Shortcut {
     pub fn label(self) -> String {
         match self {
             Self::Char(c) => c.to_uppercase().collect(),
-            Self::Delete => "Del".into(),
+            Self::Delete => tr("Del").into(),
         }
     }
 
@@ -674,21 +675,29 @@ pub fn open_menu(app: &mut App, index: usize, at: Point) -> Task<Message> {
     let reacts = message.can_react && adds_reactions(app, index);
     if reacts {
         rows.push(
-            row(MenuAct::AddReaction, "Add reaction", Icon::SmilePlus)
+            row(MenuAct::AddReaction, tr("Add reaction"), Icon::SmilePlus)
                 .shortcut(Shortcut::Char('a')),
         );
     }
     if !message.reactions.is_empty() {
-        rows.push(row(MenuAct::ViewReactions, "View Reactions", Icon::Smile));
+        rows.push(row(
+            MenuAct::ViewReactions,
+            tr("View Reactions"),
+            Icon::Smile,
+        ));
     }
     if message.can_edit && writes {
-        rows.push(row(MenuAct::Edit, "Edit message", Icon::Pencil).shortcut(Shortcut::Char('e')));
+        rows.push(
+            row(MenuAct::Edit, tr("Edit message"), Icon::Pencil).shortcut(Shortcut::Char('e')),
+        );
     }
     if message.can_reply && writes {
-        rows.push(row(MenuAct::Reply, "Reply", Icon::Reply).shortcut(Shortcut::Char('r')));
+        rows.push(row(MenuAct::Reply, tr("Reply"), Icon::Reply).shortcut(Shortcut::Char('r')));
     }
     if message.can_forward && crate::forward::allowed(app.client.state()) {
-        rows.push(row(MenuAct::Forward, "Forward", Icon::Forward).shortcut(Shortcut::Char('f')));
+        rows.push(
+            row(MenuAct::Forward, tr("Forward"), Icon::Forward).shortcut(Shortcut::Char('f')),
+        );
     }
     // A message someone wrote starts a thread, or leads to its own.
     if index < crate::timeline::ASIDE
@@ -698,32 +707,35 @@ pub fn open_menu(app: &mut App, index: usize, at: Point) -> Task<Message> {
         && message.thread.is_none()
     {
         rows.push(
-            row(MenuAct::NewThread, "Create Thread", Icon::Thread).shortcut(Shortcut::Char('t')),
+            row(MenuAct::NewThread, tr("Create Thread"), Icon::Thread)
+                .shortcut(Shortcut::Char('t')),
         );
     }
     if message.can_reply && message.thread.is_some() {
         rows.push(
-            row(MenuAct::ViewThread, "View Thread", Icon::Thread).shortcut(Shortcut::Char('t')),
+            row(MenuAct::ViewThread, tr("View Thread"), Icon::Thread).shortcut(Shortcut::Char('t')),
         );
     }
     if !message.body.is_empty() {
-        rows.push(row(MenuAct::CopyText, "Copy text", Icon::Copy).shortcut(Shortcut::Char('c')));
+        rows.push(
+            row(MenuAct::CopyText, tr("Copy text"), Icon::Copy).shortcut(Shortcut::Char('c')),
+        );
     }
     if crate::timeline::selection::copied_selection(app).is_some() {
         rows.push(row(
             MenuAct::CopySelection,
-            "Copy selection",
+            tr("Copy selection"),
             Icon::TextSelect,
         ));
     }
     if message.poll.as_ref().is_some_and(|poll| poll.can_end) {
-        rows.push(row(MenuAct::EndPoll, "End Poll Now", Icon::CircleStop));
+        rows.push(row(MenuAct::EndPoll, tr("End Poll Now"), Icon::CircleStop));
     }
     if message.can_pin && sent {
         rows.push(if message.pinned {
-            row(MenuAct::Pin, "Unpin message", Icon::PinOff).shortcut(Shortcut::Char('p'))
+            row(MenuAct::Pin, tr("Unpin message"), Icon::PinOff).shortcut(Shortcut::Char('p'))
         } else {
-            row(MenuAct::Pin, "Pin message", Icon::Pin).shortcut(Shortcut::Char('p'))
+            row(MenuAct::Pin, tr("Pin message"), Icon::Pin).shortcut(Shortcut::Char('p'))
         });
     }
     // The apps' message commands, beside it as Discord's are; not in
@@ -738,28 +750,29 @@ pub fn open_menu(app: &mut App, index: usize, at: Point) -> Task<Message> {
     // After Apps, as in Discord's menu.
     if app.client.app.marks_unread(&message.item) {
         rows.push(
-            row(MenuAct::MarkUnread, "Mark Unread", Icon::MessageCircle)
+            row(MenuAct::MarkUnread, tr("Mark Unread"), Icon::MessageCircle)
                 .shortcut(Shortcut::Char('u')),
         );
     }
     let link = state.message_link(&message.item);
     if link.is_some() {
         rows.push(
-            row(MenuAct::CopyLink, "Copy Message Link", Icon::Chain).shortcut(Shortcut::Char('l')),
+            row(MenuAct::CopyLink, tr("Copy Message Link"), Icon::Chain)
+                .shortcut(Shortcut::Char('l')),
         );
     }
     if message.can_delete && writes {
         rows.push(MenuRow {
             danger: true,
             separated: true,
-            ..row(MenuAct::Delete, "Delete message", Icon::Trash).shortcut(Shortcut::Delete)
+            ..row(MenuAct::Delete, tr("Delete message"), Icon::Trash).shortcut(Shortcut::Delete)
         });
     }
     // Last, as Discord's client puts it.
     if link.is_some() {
         rows.push(MenuRow {
             separated: true,
-            ..row(MenuAct::CopyId, "Copy Message ID", Icon::Id)
+            ..row(MenuAct::CopyId, tr("Copy Message ID"), Icon::Id)
         });
     }
     // The rows plugins add to a message's menu, under a line, after its own.
@@ -862,7 +875,7 @@ fn apps_row(app: &App) -> Option<MenuRow> {
         .collect();
     (!apps.is_empty()).then(|| MenuRow {
         submenu: apps,
-        ..MenuRow::new(MenuAct::App, "Apps", Icon::Slash)
+        ..MenuRow::new(MenuAct::App, tr("Apps"), Icon::Slash)
     })
 }
 
@@ -1337,9 +1350,9 @@ pub fn add_link_rows(app: &mut App, link: &str) {
     let rows = [
         MenuRow {
             separated: true,
-            ..row(MenuAct::CopyTextLink, "Copy Link", Icon::Chain)
+            ..row(MenuAct::CopyTextLink, tr("Copy Link"), Icon::Chain)
         },
-        row(MenuAct::OpenTextLink, "Open Link", Icon::Link),
+        row(MenuAct::OpenTextLink, tr("Open Link"), Icon::Link),
     ];
     menu.rows.splice(at..at, rows);
 }

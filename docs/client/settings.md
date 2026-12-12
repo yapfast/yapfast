@@ -188,7 +188,8 @@ place leads to the page and no further.
   peeking at channels, number keys for quick reactions and the DM list's
   box opening the quick switcher.
 - Language & Time (`pages/language_time.rs`), after Discord's page of that
-  name: English is the only language in the list. Time format offers Auto,
+  name: the list has English (US and UK) and every
+  language with translations ([i18n](../i18n.md)). Time format offers Auto,
   12-hour and 24-hour as three choices in a row, as Discord's does, with
   Auto for anyone who never
   chose (`twelve_hour_clock` unset in `layout.json`). Auto reads the

@@ -1859,6 +1859,25 @@ fn preferences_are_kept_across_a_restart() {
     assert_eq!(start(&folder, true).layout.prefs.twelve_hour_clock, None);
 }
 
+/// The language chosen in Language & Time reads at once in the page itself and
+/// is kept under the key older versions wrote.
+#[test]
+fn the_language_chosen_in_language_and_time_changes_every_text_and_is_kept() {
+    let (mut app, folder) = preview();
+    open(&mut app, Section::LanguageTime);
+    assert!(shows(&app, "App language"));
+    interact(&mut app, |ui| {
+        ui.click("English (US)").expect("the language");
+    });
+    interact(&mut app, |ui| {
+        ui.click("Deutsch").expect("German");
+    });
+    assert_eq!(app.layout.prefs.interface_language.as_deref(), Some("de"));
+    assert!(shows(&app, "App-Sprache"), "the card's title in German");
+    assert!(!shows(&app, "App language"), "none left in English");
+    assert_eq!(stored(&folder)["interface_language"], "de");
+}
+
 /// Appearance's Show activity cards says what the member list's eye left:
 /// one click after the eye hid them shows them again.
 #[test]

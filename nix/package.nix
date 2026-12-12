@@ -39,7 +39,7 @@ rustPlatform.buildRustPackage {
     root = ../.;
     fileset = lib.fileset.unions [
       ../Cargo.toml ../Cargo.lock ../build.rs ../src ../crates ../vendor ../packaging
-      ../assets/fonts ../assets/icons ../assets/keybinds ../assets/sounds ../assets/themes ../assets/twemoji
+      ../assets/fonts ../assets/icons ../assets/translations ../assets/keybinds ../assets/sounds ../assets/themes ../assets/twemoji
       # The plugins page's preview fixture.
       ../testing/plugins/word-filter/yapfast-plugin.json
       # A workspace member, which cargo reads even though the build leaves it out.

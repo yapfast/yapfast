@@ -7,6 +7,7 @@ use iced::{
     Alignment, Element, Length,
     widget::{Space, column, container, row, text},
 };
+use yapfast_core::i18n::{self, tr};
 use yapfast_core::{
     application::{Action, account_key},
     chat::{ADDABLE_SERVICES, AuthorizedApp, LinkedAccount, service_colour, service_name},
@@ -151,7 +152,7 @@ impl<'a> Page<'a> {
         let page = &self.cx.state.connected_apps;
         let mut about = column![form::note(
             theme,
-            "These are accounts from other platforms. Connecting them here can unlock new features on Discord, like the ability to share what you're currently listening to, get paid safely and securely, and more.",
+            tr("These are accounts from other platforms. Connecting them here can unlock new features on Discord, like the ability to share what you're currently listening to, get paid safely and securely, and more."),
         )]
         .spacing(form::TIGHT);
         if let Some(error) = page.error.as_deref() {
@@ -160,7 +161,7 @@ impl<'a> Page<'a> {
                     container(form::error(theme, error)).width(Length::Fill),
                     action(
                         theme,
-                        "Try again",
+                        tr("Try again"),
                         Kind::Plain,
                         Some(message(AppsEvent::Retry))
                     )
@@ -171,7 +172,7 @@ impl<'a> Page<'a> {
             );
         }
         let mut add = column![
-            text("Add a new connection")
+            text(tr("Add a new connection"))
                 .size(14)
                 .font(SEMIBOLD)
                 .color(theme.text),
@@ -181,29 +182,26 @@ impl<'a> Page<'a> {
         if let Some(kind) = page.linked_in_browser.as_deref() {
             add = add.push(form::note(
                 theme,
-                format!(
-                    "Finish linking {} in your browser, signed in to Discord there. It shows here once Discord has it.",
-                    service_name(kind)
-                ),
+                i18n::fill(tr("Finish linking {} in your browser, signed in to Discord there. It shows here once Discord has it."), &[&(service_name(kind))]),
             ));
         }
-        let mut connections = form::section("Connections")
+        let mut connections = form::section(tr("Connections"))
             .push(form::padded(about))
             .push(form::padded(add));
         if page.loading && page.accounts.is_empty() && page.apps.is_empty() {
-            connections = connections.push(form::padded(form::note(theme, "Loading...")));
+            connections = connections.push(form::padded(form::note(theme, tr("Loading..."))));
             return form::sections(connections.view(look));
         }
         if page.accounts.is_empty() {
             connections = connections.push(form::padded(
                 column![
-                    text("No Connections")
+                    text(tr("No Connections"))
                         .size(15)
                         .font(SEMIBOLD)
                         .color(theme.text),
                     form::note(
                         theme,
-                        "Connect your accounts to unlock special Discord integrations"
+                        tr("Connect your accounts to unlock special Discord integrations")
                     ),
                 ]
                 .spacing(4),
@@ -212,13 +210,13 @@ impl<'a> Page<'a> {
         for account in &page.accounts {
             connections = connections.push(self.account_card(account));
         }
-        let mut apps_card = form::section("Authorized apps").push(form::padded(
+        let mut apps_card = form::section(tr("Authorized apps")).push(form::padded(
             column![
                 form::note(
                     theme,
-                    "These include third-party services you've given permission to access your Discord account. You can review what each app can do and revoke access anytime.",
+                    tr("These include third-party services you've given permission to access your Discord account. You can review what each app can do and revoke access anytime."),
                 ),
-                form::field(theme, SEARCH, "Search installed apps", &self.s.apps.search)
+                form::field(theme, SEARCH, tr("Search installed apps"), &self.s.apps.search)
                     .on_input(|search| message(AppsEvent::Search(search))),
             ]
             .spacing(form::GAP),
@@ -233,9 +231,9 @@ impl<'a> Page<'a> {
             apps_card = apps_card.push(form::padded(form::note(
                 theme,
                 if page.apps.is_empty() {
-                    "You haven't authorized any apps."
+                    tr("You haven't authorized any apps.")
                 } else {
-                    "No apps match your search."
+                    tr("No apps match your search.")
                 },
             )));
         }
@@ -308,7 +306,7 @@ impl<'a> Page<'a> {
             .width(Length::Fill),
             self.cx
                 .look
-                .icon_button(Icon::X, "Disconnect", remove)
+                .icon_button(Icon::X, tr("Disconnect"), remove)
                 .size(28.0, 16),
         ]
         .spacing(12)
@@ -323,26 +321,24 @@ impl<'a> Page<'a> {
                 })
             });
             body = body.push(self.confirm(
-                format!("Unlink {service}"),
-                format!(
-                    "You will no longer be able to access features of the \"{service}\" connection on your Discord account. You will also be removed from servers that require it."
-                ),
-                "Unlink",
+                i18n::fill(tr("Unlink {}"), &[&service]),
+                i18n::fill(tr("You will no longer be able to access features of the \"{}\" connection on your Discord account. You will also be removed from servers that require it."), &[&service]),
+                tr("Unlink"),
                 unlink,
             ));
         }
         if account.revoked {
             body = body.push(form::error(
                 theme,
-                "Discord no longer trusts this link. Remove it and link the account again.",
+                tr("Discord no longer trusts this link. Remove it and link the account again."),
             ));
         }
         let profile = {
             let (kind, id, on) = (kind.clone(), id.clone(), !account.on_profile);
             (!busy).then(|| message(AppsEvent::OnProfile { kind, id, on }))
         };
-        body =
-            body.push(switch("Display on profile", account.on_profile, profile).view(self.cx.look));
+        body = body
+            .push(switch(tr("Display on profile"), account.on_profile, profile).view(self.cx.look));
         if account.has_activity {
             let status = (!busy).then(|| {
                 message(AppsEvent::Activity {
@@ -353,7 +349,10 @@ impl<'a> Page<'a> {
             });
             body = body.push(
                 switch(
-                    format!("Display {} as your status", service_name(&account.kind)),
+                    i18n::fill(
+                        tr("Display {} as your status"),
+                        &[&(service_name(&account.kind))],
+                    ),
                     account.show_activity,
                     status,
                 )
@@ -378,7 +377,7 @@ impl<'a> Page<'a> {
                     .font(SEMIBOLD)
                     .color(theme.text)
                     .wrapping(text::Wrapping::None),
-                text(format!("Authorized on {authorized}"))
+                text(i18n::fill(tr("Authorized on {}"), &[&authorized]))
                     .size(13)
                     .color(theme.secondary)
             ]
@@ -392,7 +391,7 @@ impl<'a> Page<'a> {
                     } else {
                         Icon::Ellipsis
                     },
-                    if expanded { "Less" } else { "More" },
+                    if expanded { tr("Less") } else { tr("More") },
                     message(AppsEvent::Expand(app.id.clone())),
                 )
                 .size(32.0, 18),
@@ -402,13 +401,13 @@ impl<'a> Page<'a> {
         let mut body = column![head].spacing(12);
         if expanded {
             if !app.description.is_empty() {
-                body = body.push(form::heading(theme, "About"));
+                body = body.push(form::heading(theme, tr("About")));
                 body = body.push(text(app.description.as_str()).size(14).color(theme.text));
             }
             let mut links = row![].spacing(8);
             for (label, url) in [
-                ("Terms of Service", app.terms_url.as_ref()),
-                ("Privacy Policy", app.privacy_url.as_ref()),
+                (tr("Terms of Service"), app.terms_url.as_ref()),
+                (tr("Privacy Policy"), app.privacy_url.as_ref()),
             ] {
                 if let Some(url) = url {
                     links = links.push(
@@ -428,13 +427,10 @@ impl<'a> Page<'a> {
             let count = app.permissions.len();
             body = body.push(form::heading(
                 theme,
-                format!(
-                    "Permissions: {count} {}",
-                    if count == 1 {
-                        "permission enabled"
-                    } else {
-                        "permissions enabled"
-                    }
+                i18n::trn(
+                    "Permissions: {n} permission enabled",
+                    "Permissions: {n} permissions enabled",
+                    count,
                 ),
             ));
             let mut permissions = column![].spacing(6);
@@ -454,9 +450,9 @@ impl<'a> Page<'a> {
                 action(
                     theme,
                     if busy {
-                        "Deauthorizing..."
+                        tr("Deauthorizing...")
                     } else {
-                        "Deauthorize"
+                        tr("Deauthorize")
                     },
                     Kind::Danger,
                     (!busy && !confirming)
@@ -466,12 +462,12 @@ impl<'a> Page<'a> {
             ]);
             if confirming {
                 body = body.push(self.confirm(
-                    "Deauthorize Application".to_owned(),
-                    format!(
-                        "This action will remove the link between your Discord account and {}",
-                        app.name
+                    tr("Deauthorize Application").to_owned(),
+                    i18n::fill(
+                        tr("This action will remove the link between your Discord account and {}"),
+                        &[&app.name],
                     ),
-                    "Deauthorize",
+                    tr("Deauthorize"),
                     (!busy).then(|| message(AppsEvent::Deauthorize(app.id.clone()))),
                 ));
             }
@@ -497,7 +493,7 @@ impl<'a> Page<'a> {
                 Space::new().width(Length::Fill),
                 action(
                     theme,
-                    "Cancel",
+                    tr("Cancel"),
                     Kind::Ghost,
                     Some(message(AppsEvent::Confirm(None)))
                 )

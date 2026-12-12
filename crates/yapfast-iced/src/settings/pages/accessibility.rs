@@ -7,6 +7,7 @@ use iced::{
     Element,
     widget::{column, row, text},
 };
+use yapfast_core::i18n::tr;
 
 use super::{ANIMATES, Pref, pref};
 use crate::settings::{Card, Drop, Key, Page};
@@ -26,7 +27,7 @@ impl<'a> Page<'a> {
         let layout = self.cx.layout;
         let size = super::message_size(&layout.prefs);
         let preview = column![
-            text("Preview").size(14).font(MEDIUM).color(theme.muted),
+            text(tr("Preview")).size(14).font(MEDIUM).color(theme.muted),
             self.sample(vec![
                 text("what happened to all the beans")
                     .size(size)
@@ -70,7 +71,7 @@ impl<'a> Page<'a> {
             .map(|(index, speed)| (index as u32, format!("{speed}%")))
             .collect();
         let scroll_speed = slider(
-            "Scroll speed",
+            tr("Scroll speed"),
             speed_index as u32,
             (SCROLL_SPEEDS.len() - 1) as u32,
             |index| pref(Pref::ScrollSpeed(index as usize)),
@@ -88,7 +89,7 @@ impl<'a> Page<'a> {
             .group_spacing()
             .unwrap_or(if compact { 0 } else { 16 });
         let group_spacing = slider(
-            "Space between message groups",
+            tr("Space between message groups"),
             u32::from(spacing),
             u32::from(GROUP_SPACINGS[GROUP_SPACINGS.len() - 1]),
             |value| {
@@ -141,13 +142,14 @@ impl<'a> Page<'a> {
             );
         let mut display = self.row(Key::ChatDisplay).end(self.end_dropdown(
             Drop::ChatDisplay,
-            &["Default", "Compact"],
+            &[tr("Default"), tr("Compact")],
             usize::from(compact),
             |index| pref(Pref::CompactDisplay(index == 1)),
         ));
         if own_layout {
-            display =
-                display.hint("Your theme lays messages out its own way, so they keep its layout.");
+            display = display.hint(tr(
+                "Your theme lays messages out its own way, so they keep its layout.",
+            ));
         }
         let density = self.card(Card::Density).push(display.view(look)).push(
             self.row(Key::GroupSpacing)
@@ -167,7 +169,7 @@ impl<'a> Page<'a> {
                 ))
                 .end(self.end_choice(
                     Drop::Animations,
-                    &["While Yapfast is focused", "Always", "Never", "On hover"],
+                    &["While Yapfast is focused", "Always", tr("Never"), tr("On hover")],
                     animate,
                     form::ROW_END,
                     true,

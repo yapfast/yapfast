@@ -1,6 +1,7 @@
 //! Window's choices for the running app's icon and its tray icon.
 
 use std::{path::Path, sync::Arc};
+use yapfast_core::i18n::tr;
 
 use iced::{
     Alignment, Border, Color, Element, Length, Rectangle, Size, Task,
@@ -226,7 +227,7 @@ impl<'a> Page<'a> {
             );
         if let Some(grid) = &icons.tray {
             card = card.push(
-                form::setting("Tray icon")
+                form::setting(tr("Tray icon"))
                     .below(self.icon_picker(
                         IconTarget::Tray,
                         prefs.tray_icon.as_ref().unwrap_or(&IconChoice::Default),
