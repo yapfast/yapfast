@@ -19,10 +19,10 @@ use crate::{
     pane_fold::{Area, Event as Fold, Pane, PaneFold},
     pictures::{Face, Icon},
     style::{faded, rounded},
-    widgets::{Pic, Rows, scroll_view},
+    widgets::{Pic, Rows},
 };
 
-use super::{END, Event, GAP, MARGIN, PERSON, Room, SideRow, View, scrolled};
+use super::{END, Event, GAP, MARGIN, PERSON, Room, SideRow, View};
 
 /// How large a DM's picture and a voice face are in the sliver.
 const FACE: f32 = 24.0;
@@ -50,7 +50,7 @@ impl<'a> View<'a> {
             .sum::<f32>()
             + END
             - gap;
-        let viewport = self.s.scroll;
+        let viewport = self.s.scroll.within(total);
         let mut rows = Rows::new(total);
         let mut top = 0.0;
         for row in &self.s.rows {
@@ -66,8 +66,9 @@ impl<'a> View<'a> {
                 rows.push(key(&row.key()), at, height, self.sliver_room(room, fold));
             }
         }
-        let list = scroll_view(rows)
-            .on_vertical_viewport(scrolled)
+        let list = self
+            .s
+            .scroll_list("sidebar-sliver", rows)
             .height(Length::Fill)
             .style(crate::style::scrollbar(theme));
         let head = container(self.sliver_head(fold))
