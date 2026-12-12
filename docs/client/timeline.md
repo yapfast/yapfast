@@ -266,7 +266,7 @@ slash command, where one may write, is written in the composer
   scroll between the question and the action buttons. Close and Cancel
   dismiss it. Holding Shift while clicking Delete Message skips confirmation.
   Holding Delete and left-clicking a message you can delete also skips it.
-- The keyboard steps through messages (`timeline/keys.rs`): Alt+Up from the
+- The keyboard steps through messages (`timeline/keys.rs`): Ctrl+Up from the
   composer lands on the newest, lit with its hover bar and a 3 px
   marigold edge down its left (`Lanes::keyed`); the arrows, Page
   Up and Down, Home and End step; Enter (or the Menu key, or Shift+F10)
