@@ -64,12 +64,12 @@ emojis = "0.9"
 serde.workspace = true
 serde_json.workspace = true
 # The code Discord's phone app scans to link an account.
-qrcode = { version = "0.14", default-features = false }
+qrcode = { version = "0.15", default-features = false }
 # Opens pages where neither xdg-open nor gio is installed.
 webbrowser = "1"
 # The file dialog files to attach are chosen in, through the desktop's
 # portal on Linux.
-rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 # Push to talk's key as Settings records it: winit's scan code for iced's
 # key code (iced's window is winit's), and its keysym name for the portal.
 # Both already in the tree through iced.
@@ -85,7 +85,7 @@ tempfile.workspace = true
 # itself. The same version and features yapfast-discord's game detection
 # builds, so nothing new is compiled.
 [target.'cfg(not(target_os = "linux"))'.dependencies]
-sysinfo = { version = "0.39.6", default-features = false, features = ["system"] }
+sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
 
 # What build.rs packs Twemoji's pictures into a font with.
 [build-dependencies]

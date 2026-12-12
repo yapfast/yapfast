@@ -90,7 +90,7 @@ tracing.workspace = true
 reqwest = { version = "0.13", default-features = false, features = ["http2", "rustls-no-provider"], optional = true }
 rustls = { workspace = true, optional = true }
 # Checks a downloaded release against the SHA256SUMS.txt it was published with.
-sha2 = { version = "0.10", optional = true }
+sha2 = { workspace = true, optional = true }
 # Checks the minisign signature on those sums, with the keys in packaging/keys.
 minisign-verify = { version = "0.3", optional = true }
 # The window's handles, which bringing it forward, following a drag over it
@@ -161,7 +161,7 @@ extism = { version = "=1.42.0", default-features = false, features = ["register-
 # Shallow git fetches for plugin installs, in the helper's `fetch` subcommand.
 # reqwest over rustls matches the TLS stack the rest of Yapfast uses.
 gix = { version = "0.91", default-features = false, features = ["blocking-http-transport-reqwest-rust-tls", "revision", "sha1"] }
-sha2 = "0.10"
+sha2 = "0.11"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 tempfile = "3"

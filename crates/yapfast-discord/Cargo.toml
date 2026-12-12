@@ -26,7 +26,7 @@ rand = "0.9"
 # client's RSA key, OAEP with SHA-256.
 getrandom = "0.4"
 rsa = "0.10"
-sha2 = "0.10"
+sha2.workspace = true
 anyhow.workspace = true
 base64 = "0.22"
 # The gateway's zlib-stream compression, as the web client asks for it.
@@ -43,7 +43,7 @@ rustls.workspace = true
 rustls-platform-verifier = "0.7"
 serde.workspace = true
 serde_json.workspace = true
-sysinfo = { version = "0.39.6", default-features = false, features = ["system"] }
+sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
 tempfile.workspace = true
 # The voice gateway's messages, DAVE's among them.
 serenity-voice-model = "0.3"
