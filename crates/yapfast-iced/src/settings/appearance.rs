@@ -12,6 +12,8 @@ use iced::{
 };
 use yapfast_core::{
     application::Action,
+    i18n,
+    i18n::{tr, tr_ctx},
     theme::{self as palette, Custom},
     themes::Performance,
 };
@@ -184,7 +186,7 @@ impl Editor {
     /// The name in the field, or "My theme" if it holds none.
     fn kept_name(&self) -> String {
         match self.name.trim() {
-            "" => "My theme".to_owned(),
+            "" => tr("My theme").to_owned(),
             name => name.to_owned(),
         }
     }
@@ -618,9 +620,9 @@ impl Settings {
         iced::Task::perform(
             async move {
                 let file = rfd::AsyncFileDialog::new()
-                    .set_title("Export theme")
+                    .set_title(tr("Export theme"))
                     .set_file_name(file_name)
-                    .add_filter("Yapfast theme", &["json"])
+                    .add_filter(tr("Yapfast theme"), &["json"])
                     .save_file()
                     .await?;
                 let result = std::fs::write(file.path(), text).map_err(|error| error.to_string());
@@ -636,10 +638,13 @@ impl Settings {
     /// Says how writing the theme file went.
     fn exported(&mut self, name: &str, result: Result<(), String>) {
         self.theme_note = Some(match result {
-            Ok(()) => (format!("Exported to {name}."), false),
+            Ok(()) => (i18n::fill(tr("Exported to {}."), &[&name]), false),
             Err(error) => {
                 tracing::warn!(%error, "could not write a theme file");
-                (format!("Couldn't save the theme file: {error}"), true)
+                (
+                    i18n::fill(tr("Couldn't save the theme file: {}"), &[&error]),
+                    true,
+                )
             }
         });
     }
@@ -650,7 +655,7 @@ impl Settings {
         let Some((_, text)) = self.theme_file() else {
             return iced::Task::none();
         };
-        self.theme_note = Some(("Copied the theme to the clipboard.".to_owned(), false));
+        self.theme_note = Some((tr("Copied the theme to the clipboard.").to_owned(), false));
         iced::clipboard::write(text)
     }
 
@@ -662,7 +667,7 @@ impl Settings {
         }
         match text {
             Some(text) if !text.trim().is_empty() => self.keep_theme_file(text.as_bytes(), cx),
-            _ => self.theme_note = Some(("The clipboard holds no text.".to_owned(), true)),
+            _ => self.theme_note = Some((tr("The clipboard holds no text.").to_owned(), true)),
         }
     }
 
@@ -672,7 +677,7 @@ impl Settings {
         let editing = self.editor.is_some() || self.creator.is_some();
         if editing {
             self.theme_note = Some((
-                "Save or cancel the theme being edited first.".to_owned(),
+                tr("Save or cancel the theme being edited first.").to_owned(),
                 true,
             ));
         }
@@ -692,7 +697,10 @@ impl Settings {
             .and_then(|file| file.take(palette::FILE_LIMIT + 1).read_to_end(&mut bytes));
         if let Err(error) = read {
             tracing::warn!(%error, "could not read a theme file");
-            self.theme_note = Some((format!("Couldn't read the file: {error}"), true));
+            self.theme_note = Some((
+                i18n::fill(tr("Couldn't read the file: {}"), &[&error]),
+                true,
+            ));
             return;
         }
         self.keep_theme_file(&bytes, cx);
@@ -723,12 +731,13 @@ impl Settings {
         choose(cx, &id);
         let skipped = match imported.skipped {
             0 => String::new(),
-            1 => " 1 colour in the file isn't a colour, so it uses the base theme's.".to_owned(),
-            skipped => format!(
-                " {skipped} colours in the file aren't colours, so it uses the base theme's."
+            skipped => i18n::trn(
+                " {n} colour in the file isn't a colour, so it uses the base theme's.",
+                " {n} colours in the file aren't colours, so it uses the base theme's.",
+                skipped,
             ),
         };
-        let note = format!("Imported {}.{skipped}", imported.name);
+        let note = i18n::fill(tr("Imported {}."), &[&imported.name]) + &skipped;
         self.theme_note = Some((note, false));
     }
 
@@ -770,8 +779,8 @@ fn import_dialog() -> iced::Task<Message> {
     iced::Task::perform(
         async {
             rfd::AsyncFileDialog::new()
-                .set_title("Import theme")
-                .add_filter("Yapfast theme", &["json"])
+                .set_title(tr("Import theme"))
+                .add_filter(tr("Yapfast theme"), &["json"])
                 .pick_file()
                 .await
                 .map(|file| file.path().to_owned())
@@ -888,8 +897,8 @@ impl<'a> Page<'a> {
         let toggle_import = crate::app::settings(SettingsEvent::Drop(Drop::ThemeImport));
         let import_menu = (self.s.open == Some(Drop::ThemeImport)).then(|| {
             let items = [
-                ("From file", Icon::Folder, Event::Import),
-                ("From clipboard", Icon::Paste, Event::Paste),
+                (tr("From file"), Icon::Folder, Event::Import),
+                (tr("From clipboard"), Icon::Paste, Event::Paste),
             ];
             let mut choices = column![].padding(4);
             for (label, icon, event) in items {
@@ -910,13 +919,18 @@ impl<'a> Page<'a> {
             container(choices).style(controls::menu_panel(theme)).into()
         });
         let import: Element<'a, Message> = Popover::new(
-            action(theme, "Import", Kind::Plain, Some(toggle_import.clone()))
-                .small()
-                .icon(
-                    self.cx
-                        .look
-                        .icon(Icon::ChevronDown, 14, crate::theme::rgb(theme.text)),
-                ),
+            action(
+                theme,
+                tr("Import"),
+                Kind::Plain,
+                Some(toggle_import.clone()),
+            )
+            .small()
+            .icon(self.cx.look.icon(
+                Icon::ChevronDown,
+                14,
+                crate::theme::rgb(theme.text),
+            )),
             import_menu,
             Side::Below,
         )
@@ -928,7 +942,7 @@ impl<'a> Page<'a> {
         let actions = row![
             action(
                 theme,
-                "Browse themes",
+                tr("Browse themes"),
                 Kind::Plain,
                 Some(crate::app::settings(SettingsEvent::Open(Section::Themes))),
             )
@@ -941,7 +955,7 @@ impl<'a> Page<'a> {
             import,
             action(
                 theme,
-                "New theme",
+                tr("New theme"),
                 Kind::Plain,
                 Some(theme_message(Event::New))
             )
@@ -956,9 +970,9 @@ impl<'a> Page<'a> {
         let filters = yapfast_iced_kit::theme_page::tabs(
             theme,
             [
-                ("All", ThemeFilter::All),
-                ("Dark", ThemeFilter::Dark),
-                ("Light", ThemeFilter::Light),
+                (tr("All"), ThemeFilter::All),
+                (tr("Dark"), ThemeFilter::Dark),
+                (tr("Light"), ThemeFilter::Light),
             ]
             .map(|(label, filter)| {
                 (
@@ -977,7 +991,7 @@ impl<'a> Page<'a> {
             let bar = form::beside(
                 filters,
                 container(
-                    text(format!("Current: {name}"))
+                    text(i18n::fill(tr("Current: {}"), &[&name]))
                         .size(13)
                         .color(theme.muted)
                         .align_x(Alignment::End),
@@ -999,8 +1013,9 @@ impl<'a> Page<'a> {
             |name| {
                 form::note(
                     theme,
-                    format!(
-                        "Showing {name}, an installed theme. Choose one above, or manage it in Themes."
+                    i18n::fill(
+                        tr("Showing {}, an installed theme. Choose one above, or manage it in Themes."),
+                        &[&name],
                     ),
                 )
             },
@@ -1016,7 +1031,7 @@ impl<'a> Page<'a> {
                 .view(look),
         );
         parts.extend(
-            form::section("Theme options")
+            form::section(tr("Theme options"))
                 .extend(theme_options)
                 .view(look),
         );
@@ -1194,7 +1209,10 @@ impl<'a> Page<'a> {
                 }
             }
             if let Some(grid) = custom {
-                groups = groups.push(form::group([form::heading(theme, "Custom themes"), grid]));
+                groups = groups.push(form::group([
+                    form::heading(theme, tr("Custom themes")),
+                    grid,
+                ]));
             }
             groups.into()
         })
@@ -1286,7 +1304,7 @@ impl<'a> Page<'a> {
             .look
             .icon_button(
                 Icon::Pencil,
-                "Edit",
+                tr("Edit"),
                 theme_message(Event::Edit(id.to_owned())),
             )
             .size(24.0, 14);
@@ -1314,7 +1332,7 @@ impl<'a> Page<'a> {
                     .map(|start| start.name.to_owned())
                     .collect();
                 parts.push(form::group([
-                    form::heading(theme, "START FROM"),
+                    form::heading(theme, tr("START FROM")),
                     form::dropdown(
                         names,
                         Some(editor.start),
@@ -1327,18 +1345,18 @@ impl<'a> Page<'a> {
             }
             parts.push(
                 switch(
-                    "Dark",
+                    tr("Dark"),
                     editor.theme.dark,
                     Some(theme_message(Event::Dark(!editor.theme.dark))),
                 )
-                .description("Drop-down lists and scroll bars draw dark to match.")
+                .description(tr("Drop-down lists and scroll bars draw dark to match."))
                 .view(self.cx.look),
             );
             parts.push(form::group([
-                form::heading(theme, "EVERY COLOUR"),
+                form::heading(theme, tr("EVERY COLOUR")),
                 form::note(
                     theme,
-                    "Each as #rgb, #rrggbb or #rrggbbaa, or picked from its swatch. The window shows a change as you make it.",
+                    tr("Each as #rgb, #rrggbb or #rrggbbaa, or picked from its swatch. The window shows a change as you make it."),
                 ),
                 picker_colour_rows(theme, editor),
             ]));
@@ -1361,8 +1379,8 @@ impl<'a> Page<'a> {
                 .small()
                 .icon(self.cx.look.icon(icon, 16, ink))
             };
-            let copy = share("Copy", || Event::Copy, Icon::Copy);
-            let export = share("Export", || Event::Export, Icon::Download);
+            let copy = share(tr("Copy"), || Event::Copy, Icon::Copy);
+            let export = share(tr("Export"), || Event::Export, Icon::Download);
             if editor.editing.is_none() {
                 return row![copy, export].spacing(8).into();
             }
@@ -1372,9 +1390,9 @@ impl<'a> Page<'a> {
                 action(
                     theme,
                     if editor.confirming {
-                        "Delete it for good"
+                        tr("Delete it for good")
                     } else {
-                        "Delete theme"
+                        tr("Delete theme")
                     },
                     Kind::Danger,
                     Some(theme_message(Event::Delete)),
@@ -1395,7 +1413,7 @@ impl<'a> Page<'a> {
 
 /// What a theme copied from another is called until it's named.
 fn copy_name(name: &str) -> String {
-    format!("{name} copy")
+    i18n::fill(tr("{} copy"), &[&name])
 }
 
 /// A theme's small window, 78 px tall: the rail with three servers, the
@@ -1500,7 +1518,7 @@ impl<'a> Page<'a> {
             self.row(Key::Submenus)
                 .end(self.end_dropdown(
                     Drop::Submenus,
-                    &["Open beside", "Fold down"],
+                    &[tr("Open beside"), tr("Fold down")],
                     usize::from(folds),
                     move |index| set(super::pages::Pref::SubmenusBeside(index == 0)),
                 ))
@@ -1536,19 +1554,23 @@ impl<'a> Page<'a> {
         let discord_bar = self.cx.layout.discord_bar.unwrap_or(true);
         let (label, off) = if system {
             (
-                "Show Discord's bar under it",
-                "Off, the desktop's title bar alone, and the Inbox and Help in the channel's header.",
+                tr("Show Discord's bar under it"),
+                tr(
+                    "Off, the desktop's title bar alone, and the Inbox and Help in the channel's header.",
+                ),
             )
         } else {
             (
-                "Show Discord's bar in it",
-                "Off, a slim bar keeps only the window's buttons, and the Inbox and Help go to the channel's header.",
+                tr("Show Discord's bar in it"),
+                tr(
+                    "Off, a slim bar keeps only the window's buttons, and the Inbox and Help go to the channel's header.",
+                ),
             )
         };
         let entry = Key::DiscordBar.entry();
         let found = self.s.found == Some(super::Found::Setting(Key::DiscordBar));
         let bar = form::setting(label)
-            .hint(entry.hint)
+            .hint(tr(entry.hint))
             .more(
                 off,
                 self.s.more == Some(Key::DiscordBar),
@@ -1591,11 +1613,11 @@ impl<'a> Page<'a> {
             |change: See| crate::app::settings(SettingsEvent::Pref(Pref::SeeThrough(change)));
         let card = self.card(Card::SeeThrough);
         let rests = if !crate::see_through::AVAILABLE {
-            Some("The window can't be see-through on Windows yet.")
+            Some(tr("The window can't be see-through on Windows yet."))
         } else if !crate::renderer::gpu() {
-            Some(
+            Some(tr(
                 "The window can be see-through only while the GPU draws it. Turn on GPU rendering in Advanced.",
-            )
+            ))
         } else {
             None
         };
@@ -1608,7 +1630,7 @@ impl<'a> Page<'a> {
         // The theme's look, or the person's own on every theme.
         rows.push(controls::choices(
             theme,
-            &["Follow the theme", "My own"],
+            &[tr("Follow the theme"), tr("My own")],
             usize::from(!see.follow_theme),
             move |index| message(See::Follow(index == 0)),
         ));
@@ -1619,18 +1641,18 @@ impl<'a> Page<'a> {
             .filter(|_| see.follow_theme);
         if let Some(window) = themed {
             let look = match window.look {
-                Look::Clear => "clear",
-                Look::Blurred => "blurred",
-                Look::Frosted => "frosted glass",
+                Look::Clear => tr("clear"),
+                Look::Blurred => tr("blurred"),
+                Look::Frosted => tr("frosted glass"),
             };
             rows.push(form::note(
                 theme,
                 if window.amount == 0 {
-                    "This theme keeps the window solid. Choose My own to set your own.".to_owned()
+                    tr("This theme keeps the window solid. Choose My own to set your own.").to_owned()
                 } else {
-                    format!(
-                        "This theme makes the window {}% see-through, {look}. Choose My own to set your own.",
-                        window.amount
+                    i18n::fill(
+                        tr("This theme makes the window {0}% see-through, {1}. Choose My own to set your own."),
+                        &[&window.amount, &look],
                     )
                 },
             ));
@@ -1639,11 +1661,11 @@ impl<'a> Page<'a> {
         if see.follow_theme {
             rows.push(form::note(
                 theme,
-                "This theme doesn't set a window look, so yours shows.",
+                tr("This theme doesn't set a window look, so yours shows."),
             ));
         }
         rows.push(
-            controls::slider("See-through", u32::from(see.amount), 100, move |at| {
+            controls::slider(tr("See-through"), u32::from(see.amount), 100, move |at| {
                 message(See::Amount(at as u8))
             })
             .shown(format!("{}%", see.amount))
@@ -1652,7 +1674,7 @@ impl<'a> Page<'a> {
         );
         rows.push(form::note(
             theme,
-            "How much of your desktop shows through the window's background. Text, menus and popouts stay solid. 0% is the solid window.",
+            tr("How much of your desktop shows through the window's background. Text, menus and popouts stay solid. 0% is the solid window."),
         ));
         if see.amount == 0 {
             return self.see_through_rows(card, rows);
@@ -1660,7 +1682,11 @@ impl<'a> Page<'a> {
         let look = Look::ALL.iter().position(|&at| at == see.look).unwrap_or(0);
         rows.push(controls::choices(
             theme,
-            &["Clear", "Blurred", "Frosted glass"],
+            &[
+                tr_ctx("window look", "Clear"),
+                tr("Blurred"),
+                tr("Frosted glass"),
+            ],
             look,
             move |index| message(See::Look(index)),
         ));
@@ -1668,11 +1694,11 @@ impl<'a> Page<'a> {
             match crate::see_through::blur_supported() {
                 Some(false) => rows.push(form::note(
                     theme,
-                    "Your system doesn't support blur behind windows, so this is tint only.",
+                    tr("Your system doesn't support blur behind windows, so this is tint only."),
                 )),
                 Some(true) | None => rows.push(form::note(
                     theme,
-                    "Your system blurs what's behind the window, as strongly as it blurs its own.",
+                    tr("Your system blurs what's behind the window, as strongly as it blurs its own."),
                 )),
             }
         }
@@ -1684,42 +1710,49 @@ impl<'a> Page<'a> {
             rows.push(form::heading(theme, "BLUR"));
             rows.push(controls::choices(
                 theme,
-                &["Acrylic (strong)", "Mica (light)", "Mica Alt"],
+                &[tr("Acrylic (strong)"), tr("Mica (light)"), tr("Mica Alt")],
                 backdrop,
                 move |index| message(See::Backdrop(index)),
             ));
         }
         if see.look == Look::Frosted {
             rows.push(
-                controls::slider("Frost", u32::from(see.tint), 100, move |at| {
+                controls::slider(tr("Frost"), u32::from(see.tint), 100, move |at| {
                     message(See::Tint(at as u8))
                 })
                 .shown(format!("{}%", see.tint))
                 .on_release(message(See::Let))
                 .view(theme),
             );
-            rows.push(form::note(theme, "The frost's light wash over the blur."));
+            rows.push(form::note(
+                theme,
+                tr("The frost's light wash over the blur."),
+            ));
             rows.push(
                 switch(
-                    "Glass edges",
+                    tr("Glass edges"),
                     see.edges,
                     Some(message(See::Edges(!see.edges))),
                 )
-                .description("A light line along the top and left, and a soft shadow inside the edges, as themes' glass has.")
+                .description(tr("A light line along the top and left, and a soft shadow inside the edges, as themes' glass has."))
                 .view(self.cx.look),
             );
             rows.push(
-                switch("Grain", see.grain, Some(message(See::Grain(!see.grain))))
-                    .description("Fine noise in the frost, as on frosted glass.")
-                    .view(self.cx.look),
+                switch(
+                    tr("Grain"),
+                    see.grain,
+                    Some(message(See::Grain(!see.grain))),
+                )
+                .description(tr("Fine noise in the frost, as on frosted glass."))
+                .view(self.cx.look),
             );
             rows.push(
                 switch(
-                    "Frost each pane",
+                    tr("Frost each pane"),
                     see.each_pane,
                     Some(message(See::EachPane(!see.each_pane))),
                 )
-                .description("The server list and channels, and the conversation, are each their own sheet of glass. Off, the whole window is one.")
+                .description(tr("The server list and channels, and the conversation, are each their own sheet of glass. Off, the whole window is one."))
                 .view(self.cx.look),
             );
         }

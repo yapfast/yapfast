@@ -5,6 +5,7 @@ use iced::{
     Alignment, Element, Length, Padding, Task,
     widget::{Space, column, container, row, text},
 };
+use yapfast_core::i18n::{self, later, tr};
 use yapfast_core::{application::Action, chat::DiscoverableServer, discord};
 
 use crate::{
@@ -21,12 +22,12 @@ use crate::{
 pub const SEARCH_FIELD: &str = "discover-search";
 
 const CATEGORIES: [(u32, &str); 6] = [
-    (0, "All"),
-    (1, "Gaming"),
-    (2, "Music"),
-    (3, "Entertainment"),
-    (5, "Science & Tech"),
-    (6, "Education"),
+    (0, later("All")),
+    (1, later("Gaming")),
+    (2, later("Music")),
+    (3, later("Entertainment")),
+    (5, later("Science & Tech")),
+    (6, later("Education")),
 ];
 
 #[derive(Clone, Debug)]
@@ -54,7 +55,7 @@ pub fn view<'a>(ctx: Ctx<'a>) -> Element<'a, Message> {
     let theme = ctx.look.theme;
     let Some(discover) = ctx.state.discover.as_ref() else {
         return container(
-            text("Loading discoverable servers...")
+            text(tr("Loading discoverable servers..."))
                 .size(14)
                 .color(theme.muted),
         )
@@ -67,7 +68,7 @@ pub fn view<'a>(ctx: Ctx<'a>) -> Element<'a, Message> {
     let search_field = controls::field(
         theme,
         SEARCH_FIELD,
-        "Explore communities",
+        tr("Explore communities"),
         &discover.query,
         false,
         true,
@@ -81,7 +82,7 @@ pub fn view<'a>(ctx: Ctx<'a>) -> Element<'a, Message> {
         container(search_field).width(Length::Fill),
         action(
             theme,
-            "Search",
+            tr("Search"),
             Kind::Primary,
             (!discover.loading).then_some(Message::Discover(Event::Search)),
         ),
@@ -94,7 +95,7 @@ pub fn view<'a>(ctx: Ctx<'a>) -> Element<'a, Message> {
         let active = discover.category == id;
         cats = cats.push(action(
             theme,
-            label,
+            tr(label),
             if active { Kind::Primary } else { Kind::Plain },
             Some(Message::Discover(Event::Category(id))),
         ));
@@ -107,7 +108,7 @@ pub fn view<'a>(ctx: Ctx<'a>) -> Element<'a, Message> {
     if discover.loading && discover.guilds.is_empty() {
         list = list.push(
             container(
-                text("Loading public servers...")
+                text(tr("Loading public servers..."))
                     .size(14)
                     .color(theme.muted),
             )
@@ -116,7 +117,7 @@ pub fn view<'a>(ctx: Ctx<'a>) -> Element<'a, Message> {
     } else if !discover.loading && discover.guilds.is_empty() && discover.error.is_none() {
         list = list.push(
             container(
-                text("No servers matched your search.")
+                text(tr("No servers matched your search."))
                     .size(14)
                     .color(theme.muted),
             )
@@ -146,9 +147,9 @@ pub fn view<'a>(ctx: Ctx<'a>) -> Element<'a, Message> {
                 container(action(
                     theme,
                     if discover.loading {
-                        "Loading..."
+                        tr("Loading...")
                     } else {
-                        "Load more servers"
+                        tr("Load more servers")
                     },
                     Kind::Plain,
                     (!discover.loading).then_some(Message::Discover(Event::More)),
@@ -235,13 +236,13 @@ fn server_card<'a>(ctx: Ctx<'a>, guild: &'a DiscoverableServer) -> Element<'a, M
 
     let stats = row![
         container(Space::new().width(8).height(8)).style(move |_| rounded(theme.live, 4)),
-        text(format!("{} Online", guild.online))
+        text(i18n::fill(tr("{} Online"), &[&guild.online]))
             .size(12)
             .font(MEDIUM)
             .color(theme.muted),
         Space::new().width(8),
         container(Space::new().width(8).height(8)).style(move |_| rounded(theme.faint, 4)),
-        text(format!("{} Members", guild.members))
+        text(i18n::fill(tr("{} Members"), &[&guild.members]))
             .size(12)
             .font(MEDIUM)
             .color(theme.muted),
@@ -255,7 +256,7 @@ fn server_card<'a>(ctx: Ctx<'a>, guild: &'a DiscoverableServer) -> Element<'a, M
             column![title_row, stats].spacing(4).width(Length::Fill),
             action(
                 theme,
-                if joined { "Open" } else { "Join" },
+                if joined { tr("Open") } else { tr("Join") },
                 if joined { Kind::Plain } else { Kind::Success },
                 Some(Message::Discover(Event::Open(guild.id.clone()))),
             ),

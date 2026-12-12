@@ -9,6 +9,7 @@ use iced::{
 use yapfast_core::{
     application::{ServerSettings, SoundInput, SoundboardPage},
     chat::ServerSound,
+    i18n::{self, tr},
 };
 
 use super::{Event as Settings, View, message, moderation::face};
@@ -49,13 +50,13 @@ pub(super) fn pictures(page: &SoundboardPage) -> Vec<String> {
 /// How many slots are left, in Discord's words: "Level 2 - 3 Slots of 36
 /// available", without the level before the first.
 fn slots_left(level: u8, free: usize, slots: usize) -> String {
-    let free = match free {
-        1 => "1 Slot".to_owned(),
-        n => format!("{n} Slots"),
-    };
+    let free = i18n::trn("{n} Slot", "{n} Slots", free);
     match level {
-        0 => format!("{free} of {slots} available"),
-        level => format!("Level {level} - {free} of {slots} available"),
+        0 => i18n::fill(tr("{0} of {1} available"), &[&free, &slots]),
+        level => i18n::fill(
+            tr("Level {0} - {1} of {2} available"),
+            &[&level, &free, &slots],
+        ),
     }
 }
 
@@ -67,13 +68,13 @@ impl<'a> View<'a> {
     ) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
         let rules = self.cx.app.expression_rules(&core.server);
-        let mut head = row![container(form::title(theme, "Soundboard")).width(Length::Fill)]
+        let mut head = row![container(form::title(theme, tr("Soundboard"))).width(Length::Fill)]
             .spacing(12)
             .align_y(Alignment::Center);
         if rules.manage || rules.create {
             head = head.push(action(
                 theme,
-                "Upload Sound",
+                tr("Upload Sound"),
                 Kind::Primary,
                 (!page.full()).then(|| sound(SoundInput::Upload)),
             ));
@@ -89,8 +90,11 @@ impl<'a> View<'a> {
         if page.sounds.is_empty() {
             parts.push(
                 column![
-                    text("No Sounds").size(16).font(SEMIBOLD).color(theme.text),
-                    text("Get the party started by uploading a sound")
+                    text(tr("No Sounds"))
+                        .size(16)
+                        .font(SEMIBOLD)
+                        .color(theme.text),
+                    text(tr("Get the party started by uploading a sound"))
                         .size(14)
                         .color(theme.muted),
                 ]
@@ -151,7 +155,7 @@ impl<'a> View<'a> {
         .spacing(8)
         .align_y(Alignment::Center);
         if !item.available {
-            title = title.push(text("Unavailable").size(12).color(theme.danger));
+            title = title.push(text(tr("Unavailable")).size(12).color(theme.danger));
         }
         let mut left = row![
             container(badge)
@@ -224,9 +228,9 @@ impl<'a> View<'a> {
         let reading = draft.reading.is_some();
         let mut body = column![
             text(if editing {
-                "Edit Sound"
+                tr("Edit Sound")
             } else {
-                "Upload a Sound"
+                tr("Upload a Sound")
             })
             .size(20)
             .font(BOLD)
@@ -238,15 +242,15 @@ impl<'a> View<'a> {
         if !editing {
             let has_file = draft.file.is_some();
             let file_note = if reading {
-                "Reading audio file..."
+                tr("Reading audio file...")
             } else if has_file {
                 draft.file_name.as_str()
             } else {
-                "Choose a file"
+                tr("Choose a file")
             };
             body = body.push(
                 column![
-                    form::heading(theme, "FILE"),
+                    form::heading(theme, tr("FILE")),
                     row![
                         container(
                             text(file_note)
@@ -262,7 +266,7 @@ impl<'a> View<'a> {
                         .clip(true),
                         action(
                             theme,
-                            "Browse",
+                            tr("Browse"),
                             Kind::Plain,
                             (!saving && !reading).then(|| message(Settings::PickSound)),
                         ),
@@ -274,13 +278,14 @@ impl<'a> View<'a> {
             );
         }
 
-        let mut name_field = form::entry(theme, "sound-name", "e.g.: Airhorn", &draft.form.name);
+        let mut name_field =
+            form::entry(theme, "sound-name", tr("e.g.: Airhorn"), &draft.form.name);
         if !saving {
             name_field = name_field
                 .on_input(|typed| sound(SoundInput::Name(typed)))
                 .on_submit(sound(SoundInput::Save));
         }
-        body = body.push(column![form::heading(theme, "SOUND NAME"), name_field].spacing(6));
+        body = body.push(column![form::heading(theme, tr("SOUND NAME")), name_field].spacing(6));
 
         let volume_pct = draft.form.volume_pct;
         let volume_slider = slider(0u8..=100, volume_pct, move |value| {
@@ -293,7 +298,7 @@ impl<'a> View<'a> {
         body = body.push(
             column![
                 row![
-                    form::heading(theme, "SOUND VOLUME"),
+                    form::heading(theme, tr("SOUND VOLUME")),
                     Space::new().width(Length::Fill),
                     text(format!("{volume_pct}%"))
                         .size(13)
@@ -307,13 +312,14 @@ impl<'a> View<'a> {
         );
 
         let emoji_value = draft.form.emoji_name.as_deref().unwrap_or("");
-        let mut emoji_field = form::entry(theme, "sound-emoji", "Optional emoji", emoji_value);
+        let mut emoji_field = form::entry(theme, "sound-emoji", tr("Optional emoji"), emoji_value);
         if !saving {
             emoji_field = emoji_field
                 .on_input(|typed| sound(SoundInput::Emoji(typed)))
                 .on_submit(sound(SoundInput::Save));
         }
-        body = body.push(column![form::heading(theme, "RELATED EMOJI"), emoji_field].spacing(6));
+        body =
+            body.push(column![form::heading(theme, tr("RELATED EMOJI")), emoji_field].spacing(6));
 
         if let Some(error) = &draft.error {
             body = body.push(form::error(theme, error.as_str()));
@@ -323,18 +329,18 @@ impl<'a> View<'a> {
             Space::new().width(Length::Fill),
             action(
                 theme,
-                "Cancel",
+                tr("Cancel"),
                 Kind::Ghost,
                 (!saving).then(|| sound(SoundInput::Cancel)),
             ),
             action(
                 theme,
                 if saving {
-                    "Saving..."
+                    tr("Saving...")
                 } else if editing {
-                    "Save"
+                    tr("Save")
                 } else {
-                    "Upload"
+                    tr("Upload")
                 },
                 Kind::Primary,
                 draft.ready().then(|| sound(SoundInput::Save)),
@@ -363,12 +369,13 @@ impl<'a> View<'a> {
         let theme = self.cx.look.theme;
         let name = page.sound(id).map_or("", |sound| sound.form.name.as_str());
         let body = column![
-            text(format!("Delete '{name}'"))
+            text(i18n::fill(tr("Delete '{}'"), &[&name]))
                 .size(20)
                 .font(BOLD)
                 .color(theme.text),
-            text(format!(
-                "Are you sure you want to delete {name}? This action cannot be undone."
+            text(i18n::fill(
+                tr("Are you sure you want to delete {}? This action cannot be undone."),
+                &[&name],
             ))
             .size(15)
             .color(theme.secondary),
@@ -376,13 +383,13 @@ impl<'a> View<'a> {
                 Space::new().width(Length::Fill),
                 action(
                     theme,
-                    "Cancel",
+                    tr("Cancel"),
                     Kind::Ghost,
                     Some(sound(SoundInput::Cancel))
                 ),
                 action(
                     theme,
-                    "Delete",
+                    tr("Delete"),
                     Kind::Danger,
                     Some(sound(SoundInput::ConfirmDelete)),
                 ),

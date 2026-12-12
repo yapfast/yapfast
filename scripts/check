@@ -51,10 +51,11 @@ run() {
 }
 
 clippy=(cargo clippy --locked "${profile[@]}" --all-targets)
-steps=(fmt doc-links fixtures clippy test build smoke)
+steps=(fmt doc-links i18n fixtures clippy test build smoke)
 
 run fmt cargo fmt --all -- --check
 run doc-links scripts/check-doc-links
+run i18n scripts/i18n check
 # No compile: it hashes the committed modules against the record of the sources
 # they were built from, so a fixture that went stale fails here in a second
 # instead of passing tests that load yesterday's module.

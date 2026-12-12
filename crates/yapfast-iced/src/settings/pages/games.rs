@@ -17,6 +17,7 @@ use crate::{
     form,
     layout::BlockedGame,
 };
+use yapfast_core::i18n::tr;
 
 /// A custom game's name, at its longest.
 pub(super) const GAME_NAME: usize = 128;
@@ -261,7 +262,7 @@ pub fn open_detected_games_menu(app: &mut App, at: iced::Point) -> iced::Task<Me
     let rows = if names.is_empty() {
         vec![MenuRow {
             disabled: true,
-            ..MenuRow::plain(MenuAct::BlockGame, "No game detected right now")
+            ..MenuRow::plain(MenuAct::BlockGame, tr("No game detected right now"))
         }]
     } else {
         names
@@ -302,13 +303,15 @@ impl<'a> Page<'a> {
                 shown,
                 linked.then(|| crate::app::settings(Event::Game(GameEvent::Show(!shown)))),
             )
-            .off((!linked).then_some("Link a Discord account first."))
+            .off((!linked).then_some(tr("Link a Discord account first.")))
             .view(look),
         );
         // The custom games, then from `never` on the programs never shown.
         let mut parts = vec![form::note(
             theme,
-            "Name a game by its executable, a file name or a full path (Browse finds one), and what to show after Playing. These come before the games Yapfast knows, but a game's Rich Presence comes first.",
+            tr(
+                "Name a game by its executable, a file name or a full path (Browse finds one), and what to show after Playing. These come before the games Yapfast knows, but a game's Rich Presence comes first.",
+            ),
         )];
         for (index, (executable, name)) in self.cx.layout.prefs.game_executables.iter().enumerate()
         {
@@ -322,14 +325,14 @@ impl<'a> Page<'a> {
                             .wrapping(text::Wrapping::None),
                         action(
                             theme,
-                            "Edit",
+                            tr("Edit"),
                             Kind::Plain,
                             Some(game_message(GameEvent::Edit(index)))
                         )
                         .small(),
                         action(
                             theme,
-                            "Remove",
+                            tr("Remove"),
                             Kind::Plain,
                             Some(game_message(GameEvent::Remove(index)))
                         )
@@ -348,13 +351,13 @@ impl<'a> Page<'a> {
                 form::field(
                     theme,
                     "settings-game-executable",
-                    "Executable name or full path",
+                    tr("Executable name or full path"),
                     &draft.executable,
                 )
                 .on_input(|text| game_message(GameEvent::Executable(text))),
                 action(
                     theme,
-                    "Browse",
+                    tr("Browse"),
                     Kind::Plain,
                     Some(game_message(GameEvent::Browse(GameField::Custom)))
                 ),
@@ -367,7 +370,7 @@ impl<'a> Page<'a> {
             form::field(
                 theme,
                 "settings-game-name",
-                "Text after Playing (up to 128 characters)",
+                tr("Text after Playing (up to 128 characters)"),
                 &draft.name,
             )
             .on_input(|text| game_message(GameEvent::Name(text)))
@@ -376,7 +379,7 @@ impl<'a> Page<'a> {
         if draft.invalid {
             parts.push(form::note(
                 theme,
-                "Enter an executable and a name of up to 128 characters, without line breaks.",
+                tr("Enter an executable and a name of up to 128 characters, without line breaks."),
             ));
         }
         let ready = !draft.executable.is_empty() && !draft.name.is_empty();
@@ -384,9 +387,9 @@ impl<'a> Page<'a> {
             action(
                 theme,
                 if draft.editing.is_some() {
-                    "Save game"
+                    tr("Save game")
                 } else {
-                    "Add game"
+                    tr("Add game")
                 },
                 Kind::Plain,
                 ready.then(|| game_message(GameEvent::Save)),
@@ -397,7 +400,7 @@ impl<'a> Page<'a> {
             buttons.push(
                 action(
                     theme,
-                    "Cancel",
+                    tr("Cancel"),
                     Kind::Plain,
                     Some(game_message(GameEvent::Cancel)),
                 )
@@ -408,7 +411,7 @@ impl<'a> Page<'a> {
         let never = parts.len();
         parts.push(form::note(
             theme,
-            "Some programs Yapfast takes for games aren't. Name one by its executable, a file name or a full path (Browse finds one), or by the name shown after Playing, and it isn't shown as the game you play.",
+            tr("Some programs Yapfast takes for games aren't. Name one by its executable, a file name or a full path (Browse finds one), or by the name shown after Playing, and it isn't shown as the game you play."),
         ));
         for (index, entry) in self.cx.layout.prefs.blocked_games.iter().enumerate() {
             // On, it's hidden; off, it's allowed to show as a game again,
@@ -437,7 +440,7 @@ impl<'a> Page<'a> {
                     ),
                     action(
                         theme,
-                        "Remove",
+                        tr("Remove"),
                         Kind::Plain,
                         Some(game_message(GameEvent::Unblock(index)))
                     )
@@ -453,13 +456,13 @@ impl<'a> Page<'a> {
                 form::field(
                     theme,
                     "settings-game-blocked",
-                    "Executable, full path or name shown after Playing",
+                    tr("Executable, full path or name shown after Playing"),
                     &draft.blocked,
                 )
                 .on_input(|text| game_message(GameEvent::Blocked(text))),
                 action(
                     theme,
-                    "Browse",
+                    tr("Browse"),
                     Kind::Plain,
                     Some(game_message(GameEvent::Browse(GameField::Blocked)))
                 ),
@@ -471,7 +474,7 @@ impl<'a> Page<'a> {
         if draft.blocked_invalid {
             parts.push(form::note(
                 theme,
-                "Enter an executable or a name, without line breaks.",
+                tr("Enter an executable or a name, without line breaks."),
             ));
         }
         // The games found among the running programs are only found while the
@@ -480,14 +483,14 @@ impl<'a> Page<'a> {
         parts.push(form::buttons(vec![
             action(
                 theme,
-                "Choose from detected games",
+                tr("Choose from detected games"),
                 Kind::Plain,
                 scanning.then(|| game_message(GameEvent::Detected)),
             )
             .into(),
             action(
                 theme,
-                "Never show",
+                tr("Never show"),
                 Kind::Plain,
                 (!draft.blocked.trim().is_empty()).then(|| game_message(GameEvent::Block)),
             )
@@ -509,8 +512,8 @@ impl<'a> Page<'a> {
             sharing
                 .view(look)
                 .into_iter()
-                .chain(listed("Custom games", parts))
-                .chain(listed("Never show as a game", hidden)),
+                .chain(listed(tr("Custom games"), parts))
+                .chain(listed(tr("Never show as a game"), hidden)),
         )
     }
 }

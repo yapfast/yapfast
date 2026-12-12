@@ -14,6 +14,7 @@ use iced::{
 };
 use yapfast_core::{
     application::{Action, Compose},
+    i18n::{self, tr},
     network::Network,
     themes::package::art::{KeySlot, MAX_KEY_TRAVEL},
 };
@@ -130,7 +131,7 @@ pub struct Look {
     /// The line on the strip over it: why it can't send, or nothing; in
     /// an end-to-end encrypted Matrix room, under a lock.
     pub hint: String,
-    /// The hint says Discord refused the saved login: "Link again" follows
+    /// The hint says Discord refused the saved login: tr("Link again") follows
     /// it.
     pub relink: bool,
     pub encrypted: bool,
@@ -489,23 +490,23 @@ fn field_event(app: &mut App, which: Writing, event: field::Event) -> Task<Messa
             if writing(app.ctx(), which).selection().is_some() {
                 rows.push(row(
                     MenuAct::Field(which, MenuEdit::Cut),
-                    "Cut",
+                    tr("Cut"),
                     Icon::Scissors,
                 ));
                 rows.push(row(
                     MenuAct::Field(which, MenuEdit::Copy),
-                    "Copy",
+                    tr("Copy"),
                     Icon::Copy,
                 ));
             }
             rows.push(row(
                 MenuAct::Field(which, MenuEdit::Paste),
-                "Paste",
+                tr("Paste"),
                 Icon::Paste,
             ));
             rows.push(row(
                 MenuAct::Field(which, MenuEdit::SelectAll),
-                "Select All",
+                tr("Select All"),
                 Icon::TextSelect,
             ));
             // What plugins add to the composer's menu.
@@ -624,7 +625,7 @@ fn plus(app: &mut App) -> Task<Message> {
             disabled: !look.attach,
             subtitle: None,
             check: crate::controls::Check::None,
-            ..MenuRow::new(MenuAct::Upload, "Upload a File", Icon::File)
+            ..MenuRow::new(MenuAct::Upload, tr("Upload a File"), Icon::File)
         });
     }
     if app.client.app.can_start_threads() {
@@ -632,7 +633,7 @@ fn plus(app: &mut App) -> Task<Message> {
             disabled: false,
             subtitle: None,
             check: crate::controls::Check::None,
-            ..MenuRow::new(MenuAct::NewThread, "Create Thread", Icon::Thread)
+            ..MenuRow::new(MenuAct::NewThread, tr("Create Thread"), Icon::Thread)
         });
     }
     if app.client.app.can_create_polls() {
@@ -640,7 +641,7 @@ fn plus(app: &mut App) -> Task<Message> {
             disabled: false,
             subtitle: None,
             check: crate::controls::Check::None,
-            ..MenuRow::new(MenuAct::NewPoll, "Create Poll", Icon::ChartBar)
+            ..MenuRow::new(MenuAct::NewPoll, tr("Create Poll"), Icon::ChartBar)
         });
     }
     // What plugins add to the attach menu.
@@ -832,9 +833,9 @@ pub(crate) fn preview_button(
         ctx,
         if shown { Icon::EyeOff } else { Icon::Eye },
         if shown {
-            "Hide preview"
+            tr("Hide preview")
         } else {
-            "Preview formatting"
+            tr("Preview formatting")
         },
         22,
         if shown { theme.text } else { theme.secondary },
@@ -865,8 +866,13 @@ pub(crate) fn preview_view(ctx: crate::ctx::Ctx<'_>, which: Writing) -> Element<
     .max_height((ctx.look.window.height * 0.25).min(200.0));
     let panel = container(
         column![
-            container(text("Preview").size(12).font(BOLD).color(theme.secondary))
-                .padding(Padding::ZERO.left(10)),
+            container(
+                text(tr("Preview"))
+                    .size(12)
+                    .font(BOLD)
+                    .color(theme.secondary)
+            )
+            .padding(Padding::ZERO.left(10)),
             content,
         ]
         .spacing(4),
@@ -952,16 +958,19 @@ pub fn composer_look(ctx: crate::ctx::Ctx<'_>) -> Look {
         .and_then(|room| room.timed_out_until)
         .filter(|_| discord)
         .map(|until| {
-            format!(
-                "You're timed out in this server until {}.",
-                crate::place_menus::until(until / 1000, ctx.layout.prefs.twelve_hour())
+            i18n::fill(
+                tr("You're timed out in this server until {}."),
+                &[&crate::place_menus::until(
+                    until / 1000,
+                    ctx.layout.prefs.twelve_hour(),
+                )],
             )
         });
     let request = room.filter(|room| room.request).map(|room| {
         if room.category == yapfast_core::discord::SPAM {
-            format!("Discord thinks {} may be spam", room.name)
+            i18n::fill(tr("Discord thinks {} may be spam"), &[&room.name])
         } else {
-            format!("{} wants to message you", room.name)
+            i18n::fill(tr("{} wants to message you"), &[&room.name])
         }
     });
     let locked = timed_out.is_none()
@@ -972,7 +981,7 @@ pub fn composer_look(ctx: crate::ctx::Ctx<'_>) -> Look {
     // verification and a room's encryption say nothing of a Discord
     // channel.
     let hint = if room.is_none() {
-        "Choose a DM or server channel to write a message."
+        tr("Choose a DM or server channel to write a message.")
     } else if state.preview || request.is_some() || locked {
         ""
     } else if let Some(timed_out) = &timed_out {
@@ -980,13 +989,13 @@ pub fn composer_look(ctx: crate::ctx::Ctx<'_>) -> Look {
     } else if let Some(stopped) = state.discord_stopped.as_ref().filter(|_| discord) {
         stopped.reason.as_str()
     } else if discord && !state.discord_online {
-        "Discord is disconnected. Yapfast is reconnecting."
+        tr("Discord is disconnected. Yapfast is reconnecting.")
     } else if discord {
         ""
     } else if !state.trusted {
-        "Sending is locked until this device is verified."
+        tr("Sending is locked until this device is verified.")
     } else if room.is_some_and(|room| !room.encrypted) {
-        "Unencrypted room. Reading only in this build."
+        tr("Unencrypted room. Reading only in this build.")
     } else {
         ""
     };
@@ -1080,7 +1089,7 @@ pub fn parts<'a>(ctx: crate::ctx::Ctx<'a>) -> (Element<'a, Message>, Element<'a,
             let theme = ctx.look.theme;
             line = line.push(
                 button(
-                    text("Link again")
+                    text(tr("Link again"))
                         .size(crate::typing::SIZE)
                         .font(MEDIUM)
                         .wrapping(text::Wrapping::None),
@@ -1314,15 +1323,15 @@ fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Messag
     // channel, and a group's or thread's own name as it is.
     let name = &header.name;
     let placeholder = if replying {
-        "Write a reply".to_owned()
+        tr("Write a reply").to_owned()
     } else if header.direct && ctx.privacy.covers(crate::privacy::Detail::DisplayNames) {
         // Streamer mode keeps who a DM is with out of the field too.
-        "Message".to_owned()
+        tr("Message").to_owned()
     } else {
         match (header.direct, header.one_to_one, header.thread) {
-            (true, true, _) => format!("Message @{name}"),
-            (false, _, false) => format!("Message #{name}"),
-            _ => format!("Message {name}"),
+            (true, true, _) => i18n::fill(tr("Message @{}"), &[&name]),
+            (false, _, false) => i18n::fill(tr("Message #{}"), &[&name]),
+            _ => i18n::fill(tr("Message {}"), &[&name]),
         }
     };
     let placeholder = if replying {
@@ -1389,9 +1398,9 @@ fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Messag
             KeySlot::Plus,
             Icon::Add,
             if look.plus {
-                "More options"
+                tr("More options")
             } else {
-                "Attach files"
+                tr("Attach files")
             },
             27,
             theme.secondary,
@@ -1415,7 +1424,7 @@ fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Messag
             ctx.look
                 .icon_button(
                     Icon::Mic,
-                    "Record voice message",
+                    tr("Record voice message"),
                     Some(Message::Write(Event::StartVoiceRecording)),
                 )
                 .size(32.0, 22)
@@ -1432,7 +1441,7 @@ fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Messag
             ctx,
             KeySlot::Gif,
             Icon::Gif,
-            "Open GIF picker",
+            tr("Open GIF picker"),
             COMPOSER_GLYPH,
             tint(Tab::Gifs),
             opens(Tab::Gifs).filter(|_| state.can_pick_gifs()),
@@ -1443,7 +1452,7 @@ fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Messag
             ctx,
             KeySlot::Sticker,
             Icon::Sticker,
-            "Open sticker picker",
+            tr("Open sticker picker"),
             COMPOSER_GLYPH,
             tint(Tab::Stickers),
             opens(Tab::Stickers).filter(|_| state.can_pick_stickers()),
@@ -1466,7 +1475,7 @@ fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Messag
             ctx,
             KeySlot::Emoji,
             Icon::Smile,
-            "Add an emoji",
+            tr("Add an emoji"),
             COMPOSER_GLYPH,
             tint(Tab::Emoji),
             opens(Tab::Emoji),
@@ -1536,7 +1545,11 @@ fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Messag
             container(status).width(Length::Fill),
             controls::action(
                 theme,
-                if rec.sending { "Sending..." } else { "Send" },
+                if rec.sending {
+                    tr("Sending...")
+                } else {
+                    tr("Send")
+                },
                 controls::Kind::Primary,
                 (!rec.sending).then_some(Message::Write(Event::SendVoiceRecording)),
             ),
@@ -1673,7 +1686,7 @@ pub fn reply_bar_for<'a>(
         theme.muted
     };
     let toggle = button(
-        text(if reply.ping { "@ On" } else { "@ Off" })
+        text(if reply.ping { tr("@ On") } else { tr("@ Off") })
             .size(13)
             .font(BOLD)
             .color(ink)
@@ -1686,15 +1699,18 @@ pub fn reply_bar_for<'a>(
     .style(lit_style(None, theme.hover, 6.0));
     let toggle = tooltip(
         container(toggle).height(28).align_y(Alignment::Center),
-        controls::tip(theme, "Mention the person you reply to"),
+        controls::tip(theme, tr("Mention the person you reply to")),
         tooltip::Position::Top,
     )
     .gap(6);
+    // The translation's text up to where the first line goes, so it reads in
+    // the language's own order.
+    let prefix = i18n::fill(tr("Replying to {0}: {1}"), &[&reply.author, &""]);
     container(
         row![
             ctx.look.glyph(Icon::Reply, 16, theme.muted),
             container(ctx.inline_emoji_line(
-                &["Replying to ", reply.author, ": "],
+                &[&prefix],
                 reply.body,
                 reply.emoji,
                 crate::markdown::Look {
@@ -1709,7 +1725,7 @@ pub fn reply_bar_for<'a>(
             .clip(true),
             toggle,
             ctx.look
-                .icon_button(Icon::X, "Cancel reply", cancel)
+                .icon_button(Icon::X, tr("Cancel reply"), cancel)
                 .size(28.0, 16),
         ]
         .spacing(8)
@@ -1729,10 +1745,12 @@ fn locked_bar<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     let theme = ctx.look.theme;
     let (ground, edge) = (theme.field, theme.outline_field);
     container(
-        text("You do not have permission to send messages in this channel.")
-            .size(16)
-            .color(theme.muted)
-            .wrapping(text::Wrapping::None),
+        text(tr(
+            "You do not have permission to send messages in this channel.",
+        ))
+        .size(16)
+        .color(theme.muted)
+        .wrapping(text::Wrapping::None),
     )
     .padding(Padding::ZERO.left(16).right(16))
     .width(Length::Fill)
@@ -1753,10 +1771,12 @@ fn request_bar<'a>(ctx: crate::ctx::Ctx<'a>, title: &str) -> Element<'a, Message
             .font(BOLD)
             .color(theme.text)
             .wrapping(text::Wrapping::None),
-        text("Accept to reply. Ignoring removes it without telling them.")
-            .size(14)
-            .color(theme.secondary)
-            .wrapping(text::Wrapping::None),
+        text(tr(
+            "Accept to reply. Ignoring removes it without telling them."
+        ))
+        .size(14)
+        .color(theme.secondary)
+        .wrapping(text::Wrapping::None),
     ]
     .spacing(2)
     .width(Length::Fill)
@@ -1766,13 +1786,13 @@ fn request_bar<'a>(ctx: crate::ctx::Ctx<'a>, title: &str) -> Element<'a, Message
             words,
             controls::action(
                 theme,
-                "Ignore",
+                tr("Ignore"),
                 controls::Kind::Plain,
                 Some(Message::Write(Event::Answer(false)))
             ),
             controls::action(
                 theme,
-                "Accept",
+                tr("Accept"),
                 controls::Kind::Primary,
                 Some(Message::Write(Event::Answer(true)))
             ),

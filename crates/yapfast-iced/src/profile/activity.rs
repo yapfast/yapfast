@@ -20,6 +20,7 @@ use crate::{
     style::rounded,
     widgets::Pic,
 };
+use yapfast_core::i18n::tr;
 
 /// The picture and the small one at its corner: 60 and 24 on a card, 100
 /// and 32 on the full profile, as Discord's `size-60` and `size-100`.
@@ -127,7 +128,7 @@ fn card_view<'a>(
         head = head.push(ctx.look.face_button(
             face,
             20.0,
-            "More",
+            tr("More"),
             Message::Profile(super::Event::ActivityMenu(own && activity.game)),
         ));
     }
@@ -259,7 +260,7 @@ fn card_view<'a>(
         card = card.push(
             action(
                 ctx.look.theme,
-                "Watch",
+                tr("Watch"),
                 Kind::Plain,
                 Some(Message::Link(url.clone(), Point::ORIGIN)),
             )
@@ -379,12 +380,12 @@ pub fn voice_card<'a>(
     let here = state.voice.room.as_deref() == Some(room);
     let (label, press) = if here {
         (
-            if popout { "Open Voice" } else { "Open" },
+            if popout { tr("Open Voice") } else { tr("Open") },
             Message::Side(crate::sidebar::Event::Open(room.to_owned())),
         )
     } else {
         (
-            if popout { "Join Voice" } else { "Join" },
+            if popout { tr("Join Voice") } else { tr("Join") },
             Message::Call(crate::call::Event::Join(room.to_owned())),
         )
     };
@@ -404,7 +405,7 @@ pub fn voice_card<'a>(
     .spacing(4)
     .width(Length::Fill);
     let mut card = column![
-        elide("In voice").size(12).font(MEDIUM).color(inks.ink),
+        elide(tr("In voice")).size(12).font(MEDIUM).color(inks.ink),
         row![faces, words].spacing(12).align_y(Alignment::Center),
     ]
     .spacing(8);

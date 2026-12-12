@@ -15,6 +15,7 @@ use iced::{
 use yapfast_core::chat::{self, Attachment, Picture, Placement};
 
 use crate::{app::Message, fonts::BOLD, style::rounded, widgets::Pic};
+use yapfast_core::i18n::tr;
 
 /// A gallery's square tiles and the gap between them, as Discord's client
 /// lays out several pictures.
@@ -381,7 +382,7 @@ impl<'a> crate::ctx::Ctx<'a> {
     pub fn spoiler_cover(self, radius: f32, words: Option<&'a str>) -> Element<'a, Message> {
         container(
             container(
-                text(words.unwrap_or("SPOILER"))
+                text(words.unwrap_or(tr("SPOILER")))
                     .size(self.look.theme.type_size("small", 13.0))
                     .font(self.look.theme.font("small", BOLD))
                     .color(Color::WHITE),

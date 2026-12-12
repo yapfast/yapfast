@@ -22,6 +22,7 @@ use crate::{
     theme::Theme,
     widgets::Rows,
 };
+use yapfast_core::i18n::tr;
 
 /// The grid's scrollable and the search field, for the app's tasks.
 pub const GRID: &str = "picker-grid";
@@ -186,9 +187,9 @@ pub fn tabs<'a>(
         allow(unused_mut, reason = "only plugins add tabs")
     )]
     let mut tabs = row![
-        own("GIFs", Tab::Gifs),
-        own("Emoji", Tab::Emoji),
-        own("Stickers", Tab::Stickers)
+        own(tr("GIFs"), Tab::Gifs),
+        own(tr("Emoji"), Tab::Emoji),
+        own(tr("Stickers"), Tab::Stickers)
     ]
     .spacing(8);
     #[cfg(feature = "plugins")]

@@ -14,6 +14,7 @@ use crate::{
     form,
     pictures::Icon,
 };
+use yapfast_core::i18n::tr;
 
 /// About's links.
 pub(super) const WEBSITE: &str = "https://yapfast.com";
@@ -57,9 +58,9 @@ impl<'a> Page<'a> {
                 action(
                     theme,
                     if settings.copied {
-                        "Copied"
+                        tr("Copied")
                     } else {
-                        "Copy version"
+                        tr("Copy version")
                     },
                     Kind::Plain,
                     Some(crate::app::settings(Event::CopyVersion)),
@@ -88,12 +89,12 @@ impl<'a> Page<'a> {
                         .check_for_updates
                         .then(|| pref(Pref::Nightlies(!prefs.update_nightlies))),
                 )
-                .off((!prefs.check_for_updates).then_some("Update checks are turned off."))
+                .off((!prefs.check_for_updates).then_some(tr("Update checks are turned off.")))
                 .view(look),
             )
             .push(
-                form::setting("Install updates automatically")
-                    .off(Some("Not available yet."))
+                form::setting(tr("Install updates automatically"))
+                    .off(Some(tr("Not available yet.")))
                     .switch(theme, false, None)
                     .view(look),
             );
@@ -108,13 +109,13 @@ impl<'a> Page<'a> {
             .icon(look.icon(icon, 18, ink))
             .into()
         };
-        let links = form::section("Links").push(form::padded(form::buttons([
-            link("Website", Icon::Logo, WEBSITE),
+        let links = form::section(tr("Links")).push(form::padded(form::buttons([
+            link(tr("Website"), Icon::Logo, WEBSITE),
             link("GitHub", Icon::GitHub, GITHUB),
             link("Discord", Icon::Discord, DISCORD),
         ])));
         let credits = text(
-            "Icons from Solar by 480 Design (CC BY 4.0), many of them adapted, and from Lucide (ISC).",
+            tr("Icons from Solar by 480 Design (CC BY 4.0), many of them adapted, and from Lucide (ISC)."),
         )
         .size(12)
         .color(theme.faint);

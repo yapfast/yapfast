@@ -17,6 +17,7 @@ use crate::{
     dialog::{CONFIRM_WIDTH, dialog},
     fonts::{BOLD, MEDIUM, SEMIBOLD},
 };
+use yapfast_core::i18n::tr;
 
 /// The dialogs' answers.
 #[derive(Clone, Debug)]
@@ -484,8 +485,8 @@ impl DeletePreview {
         let cancel = Message::Dialog(Event::CancelDelete);
         let header = container(
             column![
-                cx.look.dialog_head("Delete Message", cancel.clone()),
-                text("Are you sure you want to delete this message?")
+                cx.look.dialog_head(tr("Delete Message"), cancel.clone()),
+                text(tr("Are you sure you want to delete this message?"))
                     .size(15)
                     .color(theme.secondary),
             ]
@@ -560,25 +561,28 @@ impl DeletePreview {
         }
         // Discord's protip, word for word, "delete message" in bold.
         let tip: iced::widget::text::Rich<'_, (), Message> = iced::widget::rich_text![
-            iced::widget::span("You can hold down shift when clicking "),
-            iced::widget::span("delete message").font(BOLD),
-            iced::widget::span(" to bypass this confirmation entirely."),
+            iced::widget::span(tr("You can hold down shift when clicking ")),
+            iced::widget::span(tr("delete message")).font(BOLD),
+            iced::widget::span(tr(" to bypass this confirmation entirely.")),
         ]
         .size(14)
         .line_height(iced::Pixels(16.0))
         .color(theme.text);
         let footer = column![
             column![
-                text("Protip:").size(14).font(SEMIBOLD).color(theme.live),
+                text(tr("Protip:"))
+                    .size(14)
+                    .font(SEMIBOLD)
+                    .color(theme.live),
                 tip
             ],
             row![
-                action(theme, "Cancel", Kind::Plain, Some(cancel.clone()))
+                action(theme, tr("Cancel"), Kind::Plain, Some(cancel.clone()))
                     .wide(38.0)
                     .ring(!focus),
                 action(
                     theme,
-                    "Delete",
+                    tr("Delete"),
                     Kind::Danger,
                     Some(Message::Dialog(Event::ConfirmDelete))
                 )
@@ -607,14 +611,14 @@ pub fn leaving_view<'a>(
     let sunken = theme.sunken;
     let lead = match from {
         Some(plugin) => format!("The plugin {plugin} wants to open a link that goes to"),
-        None => "This link goes to".to_owned(),
+        None => tr("This link goes to").to_owned(),
     };
     #[cfg(feature = "plugins")]
     let offers = offers_view(link, cx);
     #[cfg(not(feature = "plugins"))]
     let offers: Option<Element<'a, Message>> = None;
     let mut body = column![
-        text("Leaving Yapfast")
+        text(tr("Leaving Yapfast"))
             .size(18)
             .font(BOLD)
             .color(theme.text),
@@ -643,13 +647,13 @@ pub fn leaving_view<'a>(
             Space::new().width(Length::Fill),
             action(
                 theme,
-                "Go back",
+                tr("Go back"),
                 Kind::Ghost,
                 Some(Message::Dialog(Event::Leave(false)))
             ),
             action(
                 theme,
-                "Visit site",
+                tr("Visit site"),
                 Kind::Primary,
                 Some(Message::Dialog(Event::Leave(true)))
             ),
@@ -744,19 +748,24 @@ pub fn suppress_view<'a>(item: Option<&'a str>, cx: Ctx<'a>) -> Option<Element<'
     let theme = cx.look.theme;
     let cancel = Message::Dialog(Event::Suppress(false));
     let body = column![
-        text("Are you sure?").size(20).font(BOLD).color(theme.text),
-        text("This will remove all embeds on this message for everyone.")
-            .size(16)
+        text(tr("Are you sure?"))
+            .size(20)
+            .font(BOLD)
             .color(theme.text),
-        text("Hold shift when clearing embeds to skip this modal.")
+        text(tr(
+            "This will remove all embeds on this message for everyone."
+        ))
+        .size(16)
+        .color(theme.text),
+        text(tr("Hold shift when clearing embeds to skip this modal."))
             .size(16)
             .color(theme.secondary),
         row![
             Space::new().width(Length::Fill),
-            action(theme, "Cancel", Kind::Ghost, Some(cancel.clone())),
+            action(theme, tr("Cancel"), Kind::Ghost, Some(cancel.clone())),
             action(
                 theme,
-                "Remove All Embeds",
+                tr("Remove All Embeds"),
                 Kind::Primary,
                 Some(Message::Dialog(Event::Suppress(true)))
             )

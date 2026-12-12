@@ -15,6 +15,7 @@ use crate::{
     form,
     pictures::Icon,
 };
+use yapfast_core::i18n::tr;
 
 impl<'a> Page<'a> {
     pub(in crate::settings) fn advanced_page(self) -> Element<'a, Message> {
@@ -88,7 +89,7 @@ impl<'a> Page<'a> {
         let buttons = form::buttons([
             action(
                 theme,
-                "Copy",
+                tr("Copy"),
                 Kind::Plain,
                 matches!(logs, Ok(logs) if !logs.is_empty())
                     .then(|| crate::app::settings(Event::CopyLogs)),
@@ -97,7 +98,7 @@ impl<'a> Page<'a> {
             .into(),
             action(
                 theme,
-                "Clear",
+                tr("Clear"),
                 Kind::Danger,
                 (!matches!(logs, Ok(logs) if logs.is_empty()))
                     .then(|| crate::app::settings(Event::ClearLogs)),
@@ -106,7 +107,7 @@ impl<'a> Page<'a> {
             .into(),
         ]);
         let body: Element<'a, Message> = match logs {
-            Ok(logs) if logs.is_empty() => form::note(theme, "The log is empty."),
+            Ok(logs) if logs.is_empty() => form::note(theme, tr("The log is empty.")),
             Ok(logs) => scrollable(column(logs.lines().map(|line| {
                 let mut fields = line.split_ascii_whitespace();
                 let level = fields
@@ -131,7 +132,7 @@ impl<'a> Page<'a> {
             .into(),
             Err(error) => form::error(theme, error.as_str()).into(),
         };
-        form::section("Log")
+        form::section(tr("Log"))
             .action(Some(buttons))
             .push(form::padded(body))
             .view(look)
@@ -215,7 +216,7 @@ impl<'a> Page<'a> {
                     let ink = crate::theme::rgb(theme.text);
                     let restart = action(
                         theme,
-                        "Restart Yapfast",
+                        tr("Restart Yapfast"),
                         Kind::Plain,
                         Some(crate::app::settings(Event::Restart)),
                     )
@@ -250,14 +251,14 @@ impl<'a> Page<'a> {
         }
         let theme = self.cx.look.theme;
         let words = if gpu {
-            "Yapfast switches to the GPU when it restarts. Restarting leaves any call."
+            tr("Yapfast switches to the GPU when it restarts. Restarting leaves any call.")
         } else {
-            "Yapfast switches to the processor when it restarts. Restarting leaves any call."
+            tr("Yapfast switches to the processor when it restarts. Restarting leaves any call.")
         };
         let ink = crate::theme::rgb(theme.text);
         let restart = action(
             theme,
-            "Restart Yapfast",
+            tr("Restart Yapfast"),
             Kind::Plain,
             Some(crate::app::settings(Event::Restart)),
         )
