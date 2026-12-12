@@ -529,7 +529,9 @@ impl Application {
                     "could not read the plugin store; starting without plugins"
                 );
                 // The page says what can't be done, and this says why.
-                self.state.notice = Some(format!("The plugin system couldn't start: {error:#}"));
+                self.state.notice = Some(crate::application::Notice::Error(format!(
+                    "The plugin system couldn't start: {error:#}"
+                )));
                 return vec![];
             }
         };
@@ -652,7 +654,10 @@ impl Application {
                 match result {
                     Ok(()) => self.state.plugin_sign_in = None,
                     // The dialog stays up for another try.
-                    Err(error) => self.state.notice = Some(format!("{error:#}")),
+                    Err(error) => {
+                        self.state.notice =
+                            Some(crate::application::Notice::Error(format!("{error:#}")))
+                    }
                 }
                 vec![AppEffect::Plugin(Effect::Page)]
             }
@@ -672,7 +677,9 @@ impl Application {
                 match result {
                     Ok(()) => self.state.plugin_sign_in = None,
                     Err(error) => {
-                        self.state.notice = Some(format!("A sign-in link was ignored: {error:#}"));
+                        self.state.notice = Some(crate::application::Notice::Error(format!(
+                            "A sign-in link was ignored: {error:#}"
+                        )));
                     }
                 }
                 vec![AppEffect::Plugin(Effect::Page)]
@@ -691,7 +698,9 @@ impl Application {
                 if let Some(plugins) = self.state.plugins.as_mut()
                     && let Err(error) = plugins.answer_powerful(&plugin, capability, allow, folder)
                 {
-                    self.state.notice = Some(format!("Couldn't keep that answer: {error:#}"));
+                    self.state.notice = Some(crate::application::Notice::Error(format!(
+                        "Couldn't keep that answer: {error:#}"
+                    )));
                 }
                 vec![AppEffect::Plugin(Effect::Page)]
             }
@@ -699,7 +708,9 @@ impl Application {
                 if let Some(plugins) = self.state.plugins.as_mut()
                     && let Err(error) = plugins.set_powerful_enabled(enabled)
                 {
-                    self.state.notice = Some(format!("Couldn't change that: {error:#}"));
+                    self.state.notice = Some(crate::application::Notice::Error(format!(
+                        "Couldn't change that: {error:#}"
+                    )));
                 }
                 vec![AppEffect::Plugin(Effect::Page)]
             }
@@ -710,7 +721,9 @@ impl Application {
                         yapfast_plugin_api::capability::Capability::MessagesSendAgent,
                     )
                 {
-                    self.state.notice = Some(format!("Couldn't stop it: {error:#}"));
+                    self.state.notice = Some(crate::application::Notice::Error(format!(
+                        "Couldn't stop it: {error:#}"
+                    )));
                 }
                 if self
                     .state
@@ -749,7 +762,8 @@ impl Application {
                     }
                     // The person is told too: the size is theirs to see.
                     Err(message) => {
-                        self.state.notice = Some(message.clone());
+                        self.state.notice =
+                            Some(crate::application::Notice::Error(message.clone()));
                         HostReturn::Error { message }
                     }
                 };
@@ -982,9 +996,9 @@ impl Application {
             Ok(false) => return Vec::new(),
             Ok(true) => {}
             Err(error) => {
-                self.state.notice = Some(format!(
+                self.state.notice = Some(crate::application::Notice::Error(format!(
                     "Where {plugin} runs changed, and couldn't be written down, so it lasts until Yapfast closes: {error:#}"
-                ));
+                )));
             }
         }
         let mut effects = vec![
@@ -1158,10 +1172,10 @@ impl Application {
             None => return vec![],
         };
         if let Err(error) = result {
-            self.state.notice = Some(format!(
+            self.state.notice = Some(crate::application::Notice::Error(format!(
                 "Couldn't {} {plugin}: {error}",
                 if enabled { "enable" } else { "disable" }
-            ));
+            )));
             return vec![];
         }
         // Turning the last plugin off takes the gateway's tap with it.
@@ -1194,7 +1208,9 @@ impl Application {
         });
         if let (Some(folder), Some(plugins)) = (folder, self.state.plugins.as_mut()) {
             if let Err(error) = plugins.load_folder(&folder) {
-                self.state.notice = Some(format!("Couldn't reload {plugin}: {error:#}"));
+                self.state.notice = Some(crate::application::Notice::Error(format!(
+                    "Couldn't reload {plugin}: {error:#}"
+                )));
             }
             return vec![AppEffect::Plugin(Effect::Page)];
         }
@@ -1219,7 +1235,9 @@ impl Application {
         let pattern = match yapfast_plugin_api::capability::HostPattern::parse(host) {
             Ok(pattern) => pattern,
             Err(error) => {
-                self.state.notice = Some(format!("Couldn't answer about {host}: {error}"));
+                self.state.notice = Some(crate::application::Notice::Error(format!(
+                    "Couldn't answer about {host}: {error}"
+                )));
                 return self.close_consent();
             }
         };
@@ -1231,7 +1249,9 @@ impl Application {
         if let Some(plugins) = self.state.plugins.as_ref()
             && let Err(error) = plugins.answer_consent(plugin, &pattern, allow, lasts)
         {
-            self.state.notice = Some(format!("Couldn't answer about {host}: {error:#}"));
+            self.state.notice = Some(crate::application::Notice::Error(format!(
+                "Couldn't answer about {host}: {error:#}"
+            )));
         }
         self.close_consent()
     }

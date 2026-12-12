@@ -317,7 +317,7 @@ impl Application {
             .unwrap_or_default();
         let body = self.outgoing_body(&edit.room, &edit.text, kept);
         if body.len() > chat::MAX_MESSAGE_BYTES {
-            self.state.notice = Some("Keep messages under 16 KB.".into());
+            self.state.notice = Some(super::Notice::Error("Keep messages under 16 KB.".into()));
             return vec![];
         }
         if self.state.preview {
@@ -537,7 +537,7 @@ impl Application {
         let text = silent_text.map_or(draft.as_str(), str::trim_start);
         let body = self.outgoing_body(&id, text, Vec::new());
         if body.len() > chat::MAX_MESSAGE_BYTES {
-            self.state.notice = Some("Keep messages under 16 KB.".into());
+            self.state.notice = Some(super::Notice::Error("Keep messages under 16 KB.".into()));
             return vec![];
         }
         if self.state.preview {
@@ -593,7 +593,9 @@ impl Application {
                 .iter()
                 .any(|room| room.id == id && room.can_attach)
         {
-            self.state.notice = Some("You don't have permission to attach files here.".into());
+            self.state.notice = Some(super::Notice::Error(
+                "You don't have permission to attach files here.".into(),
+            ));
             return vec![];
         }
         self.state.sending = Some(id.clone());
@@ -711,7 +713,7 @@ impl Application {
         }
         let staged = self.state.staged.entry(id).or_default();
         staged.extend(files);
-        self.state.notice = problem;
+        self.state.notice = problem.map(super::Notice::Error);
     }
 
     /// Leave reply mode.

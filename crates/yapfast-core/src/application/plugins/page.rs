@@ -688,9 +688,9 @@ impl Application {
         };
         let chosen = change(plugins.limits());
         if let Err(error) = plugins.set_limits(chosen) {
-            self.state.notice = Some(format!(
+            self.state.notice = Some(crate::application::Notice::Error(format!(
                 "These limits apply now, but couldn't be saved: {error:#}"
-            ));
+            )));
         }
         vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
     }
@@ -721,19 +721,25 @@ impl Application {
                 if let Some(plugins) = self.state.plugins.as_mut()
                     && let Err(error) = plugins.revoke_powerful(&id, capability)
                 {
-                    self.state.notice = Some(format!("Couldn't take {name} back: {error:#}"));
+                    self.state.notice = Some(crate::application::Notice::Error(format!(
+                        "Couldn't take {name} back: {error:#}"
+                    )));
                 }
                 return vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)];
             }
         };
         let (Ok(id), Ok(pattern)) = (PluginId::parse(plugin), HostPattern::parse(host)) else {
-            self.state.notice = Some(format!("Couldn't take {host} back from {plugin}"));
+            self.state.notice = Some(crate::application::Notice::Error(format!(
+                "Couldn't take {host} back from {plugin}"
+            )));
             return Vec::new();
         };
         if let Some(plugins) = self.state.plugins.as_ref()
             && let Err(error) = plugins.revoke_host(&id, &pattern)
         {
-            self.state.notice = Some(format!("Couldn't take {host} back: {error:#}"));
+            self.state.notice = Some(crate::application::Notice::Error(format!(
+                "Couldn't take {host} back: {error:#}"
+            )));
             return Vec::new();
         }
         // A question about the host that was just taken back has its answer:
@@ -1107,11 +1113,11 @@ impl Application {
         if left.is_empty() {
             return;
         }
-        self.state.notice = Some(format!(
+        self.state.notice = Some(crate::application::Notice::Error(format!(
             "{name} asks for more than it had, so Update all stopped there. {} more can be \
              updated from their rows.",
             left.len()
-        ));
+        )));
     }
 
     /// The marketplace was read, or it couldn't be: its listings take the
@@ -1139,7 +1145,7 @@ impl Application {
                 }
                 let installed = self.plugins_page().installed;
                 if let Some(warning) = registry.warnings(&installed).into_iter().next() {
-                    self.state.notice = Some(warning);
+                    self.state.notice = Some(crate::application::Notice::Error(warning));
                 }
                 self.plugin_page.catalog = Catalog::Ready(Arc::clone(&registry.listings));
                 self.plugin_page.registry = Some(Arc::from(registry));
@@ -1148,10 +1154,10 @@ impl Application {
             // Read again and it failed: the list keeps the copy it has, and an
             // update goes by that, as it would have without the second read.
             Err(error) if refreshed && self.plugin_page.registry.is_some() => {
-                self.state.notice = Some(format!(
+                self.state.notice = Some(crate::application::Notice::Error(format!(
                     "The marketplace couldn't be read again ({error}), so this is the copy \
                      read earlier."
-                ));
+                )));
             }
             Err(error) => {
                 self.plugin_page.catalog = Catalog::Failed(error);
@@ -1323,9 +1329,9 @@ impl Application {
             .and_then(|registry| registry.entry(plugin))
             .cloned()
         else {
-            self.state.notice = Some(format!(
+            self.state.notice = Some(crate::application::Notice::Error(format!(
                 "The marketplace doesn't list {plugin}. Reload the page to read it again."
-            ));
+            )));
             return Vec::new();
         };
         self.plugins_find(entry.url(), Some(Ask::Install { id: entry.id }));
@@ -1365,11 +1371,11 @@ impl Application {
                     return Vec::new();
                 };
                 if installed.source.is_empty() {
-                    self.state.notice = Some(format!(
+                    self.state.notice = Some(crate::application::Notice::Error(format!(
                         "{} comes from a folder, and reloads when its files change, so there is \
                          nothing to update from.",
                         installed.name
-                    ));
+                    )));
                     return Vec::new();
                 }
                 let mut url = installed.source.clone();
@@ -1586,20 +1592,24 @@ impl Application {
         let fetched = match installing::from_wasm(path) {
             Ok(fetched) => fetched,
             Err(error) => {
-                self.state.notice = Some(error);
+                self.state.notice = Some(crate::application::Notice::Error(error));
                 return Vec::new();
             }
         };
         let name = fetched.review().name;
         let Some(plugins) = self.state.plugins.as_mut() else {
-            self.state.notice = Some(self.plugins_unavailable("nothing can be installed"));
+            self.state.notice = Some(crate::application::Notice::Error(
+                self.plugins_unavailable("nothing can be installed"),
+            ));
             return Vec::new();
         };
         match plugins.install(&fetched.into_package()) {
             // The row it becomes offers the switch, so nothing has to say so.
             Ok(()) => vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)],
             Err(error) => {
-                self.state.notice = Some(format!("Couldn't install {name}: {error:#}"));
+                self.state.notice = Some(crate::application::Notice::Error(format!(
+                    "Couldn't install {name}: {error:#}"
+                )));
                 Vec::new()
             }
         }
@@ -1609,19 +1619,24 @@ impl Application {
     /// reloads it: the development loop.
     fn plugins_load_folder(&mut self, folder: &std::path::Path) -> Vec<AppEffect> {
         let Some(plugins) = self.state.plugins.as_mut() else {
-            self.state.notice = Some(self.plugins_unavailable("no folder can be loaded"));
+            self.state.notice = Some(crate::application::Notice::Error(
+                self.plugins_unavailable("no folder can be loaded"),
+            ));
             return Vec::new();
         };
         match plugins.load_folder(folder) {
             Ok(plugin) => {
-                self.state.notice = Some(format!(
+                self.state.notice = Some(crate::application::Notice::Error(format!(
                     "{plugin} is loaded from {} and reloads when it changes.",
                     folder.display()
-                ));
+                )));
                 vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
             }
             Err(error) => {
-                self.state.notice = Some(format!("Couldn't load {}: {error:#}", folder.display()));
+                self.state.notice = Some(crate::application::Notice::Error(format!(
+                    "Couldn't load {}: {error:#}",
+                    folder.display()
+                )));
                 Vec::new()
             }
         }
@@ -1632,7 +1647,9 @@ impl Application {
         let parsed = match PluginId::parse(plugin) {
             Ok(id) => id,
             Err(error) => {
-                self.state.notice = Some(format!("Couldn't remove {plugin}: {error}"));
+                self.state.notice = Some(crate::application::Notice::Error(format!(
+                    "Couldn't remove {plugin}: {error}"
+                )));
                 return Vec::new();
             }
         };
@@ -1642,7 +1659,9 @@ impl Application {
         match plugins.uninstall(&parsed, delete_data) {
             Ok(()) => vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)],
             Err(error) => {
-                self.state.notice = Some(format!("Couldn't remove {plugin}: {error}"));
+                self.state.notice = Some(crate::application::Notice::Error(format!(
+                    "Couldn't remove {plugin}: {error}"
+                )));
                 Vec::new()
             }
         }
@@ -1656,14 +1675,18 @@ impl Application {
         let parsed = match PluginId::parse(plugin) {
             Ok(id) => id,
             Err(error) => {
-                self.state.notice = Some(format!("Couldn't roll {plugin} back: {error}"));
+                self.state.notice = Some(crate::application::Notice::Error(format!(
+                    "Couldn't roll {plugin} back: {error}"
+                )));
                 return Vec::new();
             }
         };
         match plugins.roll_back(&parsed) {
             Ok(()) => vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)],
             Err(error) => {
-                self.state.notice = Some(format!("Couldn't roll {plugin} back: {error}"));
+                self.state.notice = Some(crate::application::Notice::Error(format!(
+                    "Couldn't roll {plugin} back: {error}"
+                )));
                 Vec::new()
             }
         }
