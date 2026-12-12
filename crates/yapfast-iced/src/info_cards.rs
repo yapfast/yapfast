@@ -542,6 +542,7 @@ impl<'a> View<'a> {
                 fit: Fit::Cover,
                 radius: 0.0,
                 covered: false,
+                words: None,
                 ground: true,
             }),
             None => controls::bar(raised, banner_size.width, banner_size.height).into(),
@@ -554,6 +555,7 @@ impl<'a> View<'a> {
                 fit: Fit::Cover,
                 radius: 18.0,
                 covered: false,
+                words: None,
                 ground: true,
             }),
             None => container(

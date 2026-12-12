@@ -94,6 +94,10 @@ pub struct Menu {
     /// How wide its rows need it, and each row's submenu, measured once
     /// as it first shows: the words don't change while it's open.
     pub fits: std::cell::OnceCell<Vec<f32>>,
+    /// Plugins' rows past the menu's few ([`plugin_rows_shown`]), which its
+    /// More from plugins row opens under itself.
+    #[cfg(feature = "plugins")]
+    pub more_plugins: Vec<MenuRow>,
     /// The window it shows in and that window's room, for a menu opened
     /// in a call's pop-out (`call::popout`); none in Yapfast's own.
     pub window: Option<(iced::window::Id, Size)>,
@@ -102,7 +106,11 @@ pub struct Menu {
 impl Menu {
     /// A menu of `rows` opening at the pointer at `at`.
     pub fn new(at: Point, rows: Vec<MenuRow>) -> Self {
+        #[cfg(feature = "plugins")]
+        let (rows, more_plugins) = plugin_rows_folded(plugin_rows_tidied(rows));
         Self {
+            #[cfg(feature = "plugins")]
+            more_plugins,
             at,
             rows,
             lit: None,
@@ -231,8 +239,31 @@ pub struct Context {
     pub voice: Option<(String, String)>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum MenuAct {
+    /// Takes a kept deleted row off the timeline.
+    #[cfg(feature = "plugins")]
+    HideDeleted,
+    /// A row a plugin added, telling it what was chosen.
+    #[cfg(feature = "plugins")]
+    Plugin(yapfast_core::plugins::Input),
+    /// A row from a plugin's `menu.message` or `menu.user` drawing: pressing
+    /// its button.
+    #[cfg(feature = "plugins")]
+    PluginAct(crate::plugin_slots::Scope, crate::plugin_tree::Act),
+    /// A server's or a DM's Plugins row, which folds the plugins that are on
+    /// open under itself, each with whether it runs there; its `key` is the
+    /// place (a server's id, or `dms`).
+    #[cfg(feature = "plugins")]
+    PluginsHere,
+    /// One of those plugins, by its id in `key`: its checkbox turns it on or
+    /// off in the menu's place.
+    #[cfg(feature = "plugins")]
+    PluginHere,
+    /// The row plugins' rows past a menu's few fold under: it opens them
+    /// under itself, in the same menu, and shuts them.
+    #[cfg(feature = "plugins")]
+    MorePlugins,
     AddReaction,
     ViewReactions,
     Edit,
@@ -306,6 +337,9 @@ pub enum MenuAct {
     NotifyServer(yapfast_core::chat::NotificationChange),
     /// A box of the inbox's Mentions filter, by its row's `key`.
     MentionsFilter,
+    /// A row of the menu on the account card's streamer mode pill, by its
+    /// `key` (`privacy_notice`).
+    Streamer,
     /// A call tile popped out into a window of its own, the tile by its
     /// row's `key` (`call::popout::key`).
     PopOut,
@@ -469,6 +503,9 @@ pub enum Event {
     Choose(usize),
     /// A menu taller than the window was scrolled this far down.
     Scrolled(f32),
+    /// A right click on a plugin's row: pinned to always show, or unpinned.
+    #[cfg(feature = "plugins")]
+    Pin(usize),
     /// The open submenu's row under the pointer, or chosen.
     SubLight(usize),
     SubChoose(usize),
@@ -480,7 +517,7 @@ pub enum Event {
     Close,
     /// A button of a message's hover bar: what it does, to which message,
     /// and where what it opens goes.
-    Act(MenuAct, String, Point),
+    Act(Box<MenuAct>, String, Point),
     /// One of the menu's quick reactions.
     React(String, String),
 }
@@ -548,7 +585,12 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             }
             Task::none()
         }
-        Event::Act(act, item, at) => self::act(app, act, item, at, None),
+        #[cfg(feature = "plugins")]
+        Event::Pin(index) => {
+            toggle_pin(app, index);
+            Task::none()
+        }
+        Event::Act(act, item, at) => self::act(app, *act, item, at, None),
         Event::Close => {
             app.win.menu = None;
             crate::composer::refocus(app)
@@ -575,12 +617,55 @@ pub fn adds_reactions(app: &App, index: usize) -> bool {
 }
 
 /// A right click on a message: what one may do with it.
+/// A kept deleted row's menu: its text and id to copy, and the way to take it
+/// off the timeline. Nothing for a row deleted any other way.
+#[cfg_attr(
+    feature = "plugins",
+    allow(
+        clippy::needless_return,
+        reason = "each build's half ends in its own answer"
+    )
+)]
+fn deleted_menu(
+    app: &mut App,
+    message: &yapfast_core::chat::ChatMessage,
+    at: Point,
+) -> Task<Message> {
+    #[cfg(feature = "plugins")]
+    {
+        let row = MenuRow::new;
+        let mut rows = Vec::new();
+        if !message.body.is_empty() {
+            rows.push(row(MenuAct::CopyText, "Copy text", Icon::Copy));
+        }
+        rows.push(row(MenuAct::CopyId, "Copy Message ID", Icon::Id));
+        rows.push(MenuRow {
+            separated: true,
+            ..row(
+                MenuAct::HideDeleted,
+                "Hide this deleted message",
+                Icon::EyeOff,
+            )
+        });
+        app.win.menu = Some(Menu {
+            item: Some(message.item.clone()),
+            ..Menu::new(at, rows)
+        });
+        return iced::widget::operation::focus(crate::app::NOBODY);
+    }
+    #[cfg(not(feature = "plugins"))]
+    {
+        let _ = (app, message, at);
+        Task::none()
+    }
+}
+
 pub fn open_menu(app: &mut App, index: usize, at: Point) -> Task<Message> {
     let Some(message) = crate::timeline::row_message(app, index).cloned() else {
         return Task::none();
     };
     if message.deleted {
-        return Task::none();
+        return deleted_menu(app, &message, at);
     }
     let row = MenuRow::new;
     let mut rows = Vec::new();
@@ -689,6 +774,63 @@ pub fn open_menu(app: &mut App, index: usize, at: Point) -> Task<Message> {
             separated: true,
             ..row(MenuAct::CopyId, tr("Copy Message ID"), Icon::Id)
         });
+    }
+    // The rows plugins add to a message's menu, under a line, after its own.
+    #[cfg(feature = "plugins")]
+    if !rows.is_empty()
+        && let Some(overrides) = app.plugin_ui.clone()
+    {
+        use yapfast_core::plugins::ui::{NetworkName, Subject, Target};
+        let granted = state
+            .selected
+            .as_deref()
+            .map(|place| crate::plugins_ui::granted(app, place))
+            .unwrap_or_default();
+        // The author's roles where the member list knows them, for `when.role`.
+        let author_roles =
+            yapfast_core::discord::sender_user(&message.sender).and_then(|user| state.person(user));
+        let subject = Subject {
+            network: match state.selected_room().map(|room| room.network) {
+                Some(yapfast_core::network::Network::Discord) => NetworkName::Discord,
+                _ => NetworkName::Matrix,
+            },
+            own: message.own,
+            dm: state.selected_room().is_some_and(|room| room.direct),
+            has_attachment: !message.attachments.is_empty(),
+            has_embeds: !message.embeds.is_empty(),
+            voice: state.selected_room().is_some_and(|room| room.voice),
+            is_bot: message.bot,
+            roles: author_roles
+                .as_ref()
+                .map_or(&[][..], |member| &member.roles[..]),
+            granted: &granted,
+        };
+        crate::plugins_ui::edit_rows(&overrides, Target::Message, &subject, &mut rows);
+        rows.extend(crate::plugins_ui::rows(
+            &overrides,
+            Target::Message,
+            &subject,
+            &message.item,
+        ));
+        // A voice message's rows are about its recording, its first
+        // attachment, named as a picture is (`<message>:0`).
+        if message.voice.is_some() {
+            rows.extend(crate::plugins_ui::rows(
+                &overrides,
+                Target::VoiceMessage,
+                &subject,
+                &format!("{}:0", message.item),
+            ));
+        }
+    }
+    // The rows a running plugin draws for a message's menu.
+    #[cfg(feature = "plugins")]
+    if !rows.is_empty() {
+        rows.extend(crate::plugin_slots::menu_rows(
+            state,
+            yapfast_core::plugins::slots::Slot::MenuMessage,
+            &message.item,
+        ));
     }
     if rows.is_empty() {
         return Task::none();
@@ -806,6 +948,18 @@ pub fn choose(app: &mut App, index: usize) -> Task<Message> {
     else {
         return Task::none();
     };
+    // The Plugins row folds its rows open or shut, and the menu stays.
+    #[cfg(feature = "plugins")]
+    if matches!(row.act, MenuAct::PluginsHere) {
+        fold_plugins(app, index);
+        return Task::none();
+    }
+    // So does More from plugins.
+    #[cfg(feature = "plugins")]
+    if matches!(row.act, MenuAct::MorePlugins) {
+        fold_more_plugins(app, index);
+        return Task::none();
+    }
     // Folding down, one with a submenu opens its list under it, or folds
     // it up again.
     if !row.submenu.is_empty() && folds(&app.layout) {
@@ -816,7 +970,7 @@ pub fn choose(app: &mut App, index: usize) -> Task<Message> {
     }
     // One with a submenu opens it, unless clicking it does its own thing.
     if !row.submenu.is_empty() {
-        match row.click {
+        match row.click.clone() {
             Some(click) => {
                 let row = MenuRow {
                     act: click,
@@ -985,7 +1139,7 @@ fn carry_out(app: &mut App, row: &MenuRow, ticked: Option<bool>, stays: bool) ->
     } else {
         crate::composer::refocus(app)
     };
-    match row.act {
+    match row.act.clone() {
         MenuAct::Person(choice) => match &menu.voice {
             Some((room, user)) => {
                 let task = crate::call::popups::person::choose_voice(
@@ -1023,13 +1177,36 @@ fn carry_out(app: &mut App, row: &MenuRow, ticked: Option<bool>, stays: bool) ->
             let index = row.key.parse().unwrap_or_default();
             Task::batch([
                 focus,
-                crate::image_viewer::media_act(app, row.act, item, index),
+                crate::image_viewer::media_act(app, row.act.clone(), item, index),
             ])
         }
         MenuAct::CopyTextLink => Task::batch([focus, iced::clipboard::write(row.key.clone())]),
+        MenuAct::Streamer => {
+            Task::batch([focus, Task::done(crate::privacy_notice::choose(&row.key))])
+        }
         MenuAct::BlockGame => {
             crate::settings::block_game(app, &row.key);
             focus
+        }
+        #[cfg(feature = "plugins")]
+        MenuAct::PluginsHere | MenuAct::MorePlugins => focus,
+        #[cfg(feature = "plugins")]
+        MenuAct::PluginHere => {
+            let (Ok(plugin), Some(place)) = (
+                yapfast_plugin_api::PluginId::parse(&row.key),
+                menu.place.as_deref().and_then(plugins_place),
+            ) else {
+                return focus;
+            };
+            app.client
+                .dispatch(yapfast_core::application::Action::Plugin(
+                    yapfast_core::application::plugins::Action::SetPlaceOn {
+                        plugin,
+                        place,
+                        on: ticked.unwrap_or(true),
+                    },
+                ));
+            Task::batch([focus, app.sync()])
         }
         MenuAct::SearchSort => {
             let sort = crate::search::sort_of(&row.key);
@@ -1099,6 +1276,56 @@ fn carry_out(app: &mut App, row: &MenuRow, ticked: Option<bool>, stays: bool) ->
     }
 }
 
+/// What a place's menu turns plugins on and off in: a server's id, or
+/// `dms` for any DM's.
+#[cfg(feature = "plugins")]
+pub fn plugins_place(menu_place: &str) -> Option<String> {
+    match yapfast_core::plugins::scopes::Place::of_room(menu_place) {
+        yapfast_core::plugins::scopes::Place::Unscoped => None,
+        place => place.name().map(str::to_owned),
+    }
+}
+
+/// Folds the plugins that are on open under the Plugins row at `index`, each
+/// a checkbox for whether it runs in the menu's place, or shuts them: the
+/// rows stay in the one menu, under the row that opened them.
+#[cfg(feature = "plugins")]
+fn fold_plugins(app: &mut App, index: usize) {
+    let Some(menu) = app.win.menu.as_mut() else {
+        return;
+    };
+    let Some(row) = menu.rows.get_mut(index) else {
+        return;
+    };
+    let crate::controls::Check::Fold(open) = row.check else {
+        return;
+    };
+    row.check = crate::controls::Check::Fold(!open);
+    let place = row.key.clone();
+    let after = index + 1;
+    if open {
+        let end = menu.rows[after..]
+            .iter()
+            .position(|row| !matches!(row.act, MenuAct::PluginHere))
+            .map_or(menu.rows.len(), |at| after + at);
+        menu.rows.drain(after..end);
+    } else {
+        let rows: Vec<MenuRow> = app
+            .client
+            .app
+            .plugins_in_place(&place)
+            .into_iter()
+            .map(|(plugin, name, on)| MenuRow {
+                check: crate::controls::Check::Box(on),
+                ..MenuRow::plain(MenuAct::PluginHere, name).key(plugin.to_string())
+            })
+            .collect();
+        menu.rows.splice(after..after, rows);
+    }
+    menu.lit = Some(index);
+    menu.fits = Default::default();
+}
+
 /// The web address a link in a message's text leads to: a masked link's,
 /// behind the question asked before leaving. A mention or one of Yapfast's
 /// own links has none.
@@ -1130,6 +1357,42 @@ pub fn add_link_rows(app: &mut App, link: &str) {
     menu.rows.splice(at..at, rows);
 }
 
+/// Adds the rows plugins give an emoji to the message's menu just opened, for
+/// the custom emoji in its text the pointer was on (`link` is the emoji's own
+/// link), before Delete and Copy Message ID: what Discord's message menu
+/// offers on a custom emoji (favourite, and what Vencord's plugins add).
+/// The emoji is named as a reaction's is, by its markup.
+#[cfg(feature = "plugins")]
+pub fn add_emoji_rows(app: &mut App, item: &str, link: &str) {
+    use yapfast_core::emoji::card::{self, Target};
+    let Some(Target::Custom(id)) = card::target(link) else {
+        return;
+    };
+    let Some(markup) = app.client.state().message(item).and_then(|message| {
+        let known = message.emoji.iter().find(|known| known.id == id)?;
+        let kind = if known.animated { "a" } else { "" };
+        Some(format!("<{kind}:{}:{id}>", known.text.trim_matches(':')))
+    }) else {
+        return;
+    };
+    let mut rows =
+        crate::plugins_ui::rows_here(app, yapfast_core::plugins::ui::Target::Emoji, &markup);
+    let Some(menu) = &mut app.win.menu else {
+        return;
+    };
+    if rows.is_empty() {
+        return;
+    }
+    rows[0].separated = true;
+    let at = menu
+        .rows
+        .iter()
+        .position(|row| row.separated)
+        .unwrap_or(menu.rows.len());
+    menu.rows.splice(at..at, rows);
+    menu.rows = plugin_rows_tidied(std::mem::take(&mut menu.rows));
+}
+
 /// What a menu's row, or the button of a message's hover bar, does:
 /// to the message `item`, or the place `place`, opened at `at`.
 pub fn act(
@@ -1141,6 +1404,19 @@ pub fn act(
 ) -> Task<Message> {
     let focus = crate::composer::refocus(app);
     match act {
+        // A place's menu carries these out itself (`carry_out`).
+        #[cfg(feature = "plugins")]
+        MenuAct::PluginsHere | MenuAct::PluginHere | MenuAct::MorePlugins => focus,
+        #[cfg(feature = "plugins")]
+        MenuAct::Plugin(input) => {
+            app.client.dispatch(Action::PluginInput(input));
+            Task::batch([app.sync(), focus])
+        }
+        #[cfg(feature = "plugins")]
+        MenuAct::PluginAct(scope, act) => {
+            crate::plugin_slots::act(app, scope, act);
+            Task::batch([app.sync(), focus])
+        }
         MenuAct::AddReaction => {
             crate::picker::open_picker(app, Target::React(item, at), Tab::Emoji)
         }
@@ -1152,6 +1428,14 @@ pub fn act(
         MenuAct::Edit => crate::edit::begin_edit(app, item),
         MenuAct::Reply => {
             app.client.dispatch(Action::Reply(item));
+            Task::batch([app.sync(), focus])
+        }
+        #[cfg(feature = "plugins")]
+        MenuAct::HideDeleted => {
+            app.client
+                .dispatch(yapfast_core::application::Action::Plugin(
+                    yapfast_core::application::plugins::Action::HideRetained(item),
+                ));
             Task::batch([app.sync(), focus])
         }
         MenuAct::CopyText => {
@@ -1267,6 +1551,7 @@ pub fn act(
         | MenuAct::OpenMediaLink
         | MenuAct::CopyTextLink
         | MenuAct::OpenTextLink
+        | MenuAct::Streamer
         | MenuAct::BlockGame => focus,
     }
 }
@@ -1673,15 +1958,21 @@ impl<'a> View<'a> {
                 };
                 item.check = crate::controls::Check::Folds((turned * 100.0).round() as u8);
             }
-            rows = rows.push(
-                mouse_area(self.cx.look.context_item_keyed(
-                    item,
-                    entry.shortcut.map(|shortcut| shortcut.label().into()),
-                    light,
-                    Message::Menu(Event::Choose(index)),
-                ))
-                .on_enter(Message::Menu(Event::Light(index))),
-            );
+            let shown = mouse_area(self.cx.look.context_item_keyed(
+                item,
+                entry.shortcut.map(|shortcut| shortcut.label().into()),
+                light,
+                Message::Menu(Event::Choose(index)),
+            ))
+            .on_enter(Message::Menu(Event::Light(index)));
+            // A plugin's row pins or unpins with a right click.
+            #[cfg(feature = "plugins")]
+            let shown = if row_plugin(entry).is_some() {
+                shown.on_right_press(Message::Menu(Event::Pin(index)))
+            } else {
+                shown
+            };
+            rows = rows.push(shown);
             children += 1;
             if folding && (menu.sub == Some(index) || menu.closing == Some(index)) {
                 let shown = if menu.sub == Some(index) {
@@ -2036,6 +2327,205 @@ impl<'a> View<'a> {
     }
 }
 
+/// The plugin whose row this is, for a row a plugin added.
+#[cfg(feature = "plugins")]
+pub(crate) fn row_plugin(row: &MenuRow) -> Option<&str> {
+    match &row.act {
+        MenuAct::Plugin(yapfast_core::plugins::Input::Menu { plugin, .. }) => Some(plugin),
+        MenuAct::PluginAct(scope, _) => Some(&scope.plugin),
+        _ => None,
+    }
+}
+
+/// Plugins' rows as Discord draws an app's: one line over each plugin's run
+/// of rows rather than one over every row, and one line high, the plugin
+/// named under a row only where another row of the menu has its words, so
+/// no plugin's row passes for Yapfast's own (or another plugin's). A row
+/// added twice (a plugin targeting both `user` and `user_profile`) shows
+/// once.
+#[cfg(feature = "plugins")]
+pub(crate) fn plugin_rows_tidied(mut rows: Vec<MenuRow>) -> Vec<MenuRow> {
+    if !rows.iter().any(|row| row_plugin(row).is_some()) {
+        return rows;
+    }
+    let mut seen: Vec<(MenuAct, std::borrow::Cow<'static, str>)> = Vec::new();
+    rows.retain(|row| {
+        if row_plugin(row).is_none() {
+            return true;
+        }
+        let key = (row.act.clone(), row.label.clone());
+        if seen.contains(&key) {
+            return false;
+        }
+        seen.push(key);
+        true
+    });
+    let words: Vec<String> = rows.iter().map(|row| row.label.to_lowercase()).collect();
+    for at in 0..rows.len() {
+        let Some(plugin) = row_plugin(&rows[at]).map(str::to_owned) else {
+            continue;
+        };
+        // All plugins' rows are one section after the menu's own, under one
+        // line, as an app's rows are in Discord's menus: no line between
+        // one plugin's rows and the next's.
+        if at > 0 && row_plugin(&rows[at - 1]).is_some() {
+            rows[at].separated = false;
+        }
+        let _ = plugin;
+        let shared = words
+            .iter()
+            .enumerate()
+            .any(|(other, label)| other != at && *label == words[at]);
+        if !shared {
+            rows[at].subtitle = None;
+        }
+    }
+    rows
+}
+
+/// How many plugins' rows a menu shows before the rest fold under More from
+/// plugins, unless Settings says otherwise (`plugin_menu_rows`).
+#[cfg(feature = "plugins")]
+pub const PLUGIN_ROWS: u32 = 6;
+
+#[cfg(feature = "plugins")]
+thread_local! {
+    /// What `layout.json` says of plugins' menu rows, for [`Menu::new`],
+    /// which is built without the window's state at hand: how many show
+    /// (0 for all) and the rows pinned to always show. The window runs on
+    /// one thread.
+    static MENU_PLUGINS: std::cell::RefCell<(u32, Vec<String>)> =
+        const { std::cell::RefCell::new((PLUGIN_ROWS, Vec::new())) };
+}
+
+/// Brings what menus read of the plugins' rows up to `layout`.
+#[cfg(feature = "plugins")]
+pub fn keep_plugin_rows(layout: &crate::layout::Layout) {
+    MENU_PLUGINS.with(|kept| {
+        let shown = layout.plugin_menu_rows.unwrap_or(PLUGIN_ROWS);
+        let mut kept = kept.borrow_mut();
+        if kept.0 != shown || kept.1 != layout.plugin_menu_pins {
+            *kept = (shown, layout.plugin_menu_pins.clone());
+        }
+    });
+}
+
+/// How a plugin's row is named among the pinned: its plugin and its words.
+#[cfg(feature = "plugins")]
+pub fn pin_key(row: &MenuRow) -> Option<String> {
+    Some(format!("{}\u{1f}{}", row_plugin(row)?, row.label))
+}
+
+/// Folds plugins' rows past the menu's few under one More from plugins
+/// row, at the end of their section, which opens them under itself: a
+/// hundred plugins' rows don't run a menu off the window. Rows pinned in
+/// Settings, or with a right click, always show, then the first rows in the
+/// menu's order up to the few; the rest keep their order under the fold.
+#[cfg(feature = "plugins")]
+fn plugin_rows_folded(mut rows: Vec<MenuRow>) -> (Vec<MenuRow>, Vec<MenuRow>) {
+    let (shown, pins) = MENU_PLUGINS.with(|kept| kept.borrow().clone());
+    let plugin_rows = rows.iter().filter(|row| row_plugin(row).is_some()).count();
+    if shown == 0 || plugin_rows <= shown as usize {
+        return (rows, Vec::new());
+    }
+    let pinned = |row: &MenuRow| pin_key(row).is_some_and(|key| pins.contains(&key));
+    let mut room = (shown as usize).saturating_sub(rows.iter().filter(|row| pinned(row)).count());
+    let mut more = Vec::new();
+    let mut kept = Vec::with_capacity(rows.len());
+    let mut last_plugin = None;
+    for row in rows.drain(..) {
+        if row_plugin(&row).is_none() {
+            kept.push(row);
+            continue;
+        }
+        if pinned(&row) {
+            last_plugin = Some(kept.len());
+            kept.push(row);
+        } else if room > 0 {
+            room -= 1;
+            last_plugin = Some(kept.len());
+            kept.push(row);
+        } else {
+            more.push(MenuRow {
+                separated: false,
+                ..row
+            });
+        }
+    }
+    if more.is_empty() {
+        return (kept, more);
+    }
+    let at = last_plugin.map_or(kept.len(), |at| at + 1);
+    kept.insert(
+        at,
+        MenuRow {
+            icon: Some(Icon::Plugins),
+            separated: last_plugin.is_none(),
+            check: crate::controls::Check::Fold(false),
+            ..MenuRow::plain(
+                MenuAct::MorePlugins,
+                format!("{} more from plugins", more.len()),
+            )
+        },
+    );
+    (kept, more)
+}
+
+/// Opens the plugins' rows folded under More from plugins at `index` under
+/// it, or shuts them, in the same menu.
+#[cfg(feature = "plugins")]
+fn fold_more_plugins(app: &mut App, index: usize) {
+    let Some(menu) = app.win.menu.as_mut() else {
+        return;
+    };
+    let Some(row) = menu.rows.get_mut(index) else {
+        return;
+    };
+    let crate::controls::Check::Fold(open) = row.check else {
+        return;
+    };
+    row.check = crate::controls::Check::Fold(!open);
+    let after = index + 1;
+    if open {
+        let end = (after + menu.more_plugins.len()).min(menu.rows.len());
+        menu.rows.drain(after..end);
+    } else {
+        let rows = menu.more_plugins.clone();
+        menu.rows.splice(after..after, rows);
+    }
+    menu.lit = Some(index);
+    menu.fits = Default::default();
+}
+
+/// A right click on a plugin's row pins it to show in every menu before the
+/// fold, or unpins it, kept in `layout.json` (`plugin_menu_pins`).
+#[cfg(feature = "plugins")]
+pub fn toggle_pin(app: &mut App, index: usize) {
+    let Some(key) = app
+        .win
+        .menu
+        .as_ref()
+        .and_then(|menu| menu.rows.get(index))
+        .and_then(pin_key)
+    else {
+        return;
+    };
+    let pins = &mut app.layout.plugin_menu_pins;
+    match pins.iter().position(|pinned| *pinned == key) {
+        Some(at) => {
+            pins.remove(at);
+        }
+        None => pins.push(key),
+    }
+    crate::layout::store(
+        app.client.root(),
+        "plugin_menu_pins",
+        &app.layout.plugin_menu_pins,
+    );
+    keep_plugin_rows(&app.layout);
+    app.dirty = true;
+}
+
 /// A separator's height between rows, as `controls::menu_separator`
 /// draws it: a line with 8 px either side.
 const SEPARATOR: f32 = 17.0;
@@ -2104,6 +2594,7 @@ fn fit(rows: &[MenuRow], slot: bool) -> f32 {
             };
             let end = match row.check {
                 Check::Box(_) => CHECKBOX + ROW_GAP,
+                Check::Fold(_) => crate::controls::SUBMENU_ARROW as f32 + ROW_GAP,
                 _ if !row.submenu.is_empty() => crate::controls::SUBMENU_ARROW as f32 + ROW_GAP,
                 _ => 0.0,
             };

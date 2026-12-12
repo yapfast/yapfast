@@ -56,6 +56,17 @@ pub struct Pointed {
 /// menu or the modal does while it's open.
 pub const NOBODY: &str = "nobody";
 
+/// The window's panes a plugin may hide (`ui.hide_parts`: `rail`,
+/// `sidebar`, `header`, `account.panel`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HiddenPane {
+    Rail,
+    Sidebar,
+    Header,
+    Account,
+    Members,
+}
+
 pub struct App {
     pub client: Client,
     pub window: Size,
@@ -89,6 +100,45 @@ pub struct App {
     /// What the window keeps in `layout.json`: open folders, collapsed
     /// categories.
     pub layout: crate::layout::Layout,
+    /// The changes enabled plugins make to the window, taken again
+    /// whenever one starts or stops.
+    #[cfg(feature = "plugins")]
+    pub plugin_ui: Option<std::sync::Arc<yapfast_core::plugins::ui::UiOverrides>>,
+    /// Whether the development folder's previews were shown, which happens
+    /// once ([`App::refresh_plugins`]).
+    #[cfg(feature = "plugins")]
+    plugin_previews: bool,
+    /// The folded categories last told to the core (`App::report_folds`),
+    /// none before the first.
+    pub folds_reported: Option<Vec<String>>,
+    /// The rail's open folders last told to the core
+    /// (`App::report_open_folders`), none before the first.
+    #[cfg(feature = "plugins")]
+    pub open_folders_reported: Option<Vec<String>>,
+    /// A plugin's column beside the rail and its tab strip over the
+    /// conversation: their rows, scroll and the person's hand on them.
+    #[cfg(feature = "plugins")]
+    pub plugin_column: crate::rail::Rail,
+    #[cfg(feature = "plugins")]
+    pub plugin_tabs: crate::plugin_tabs::Tabs,
+    /// What the window keeps of what plugins draw between their draws: the
+    /// text typed in their fields, their open tabs, their pictures.
+    #[cfg(feature = "plugins")]
+    pub plugin_kept: crate::plugin_slots::Kept,
+    /// The person's theme, and it with the plugins' colours over it.
+    #[cfg(feature = "plugins")]
+    pub looks: crate::plugins_ui::Looks,
+    /// The site question showing, by plugin and host, and when it first
+    /// showed, which its denial after `dialogs::CONSENT_WAIT` counts from.
+    #[cfg(feature = "plugins")]
+    pub consent_since: Option<(String, std::time::Instant)>,
+    /// What the person typed or pasted into a plugin's sign-in dialog.
+    #[cfg(feature = "plugins")]
+    pub sign_in_paste: String,
+    /// Safe mode's question was closed without an answer: it stays hidden
+    /// for this run and is asked again at the next start.
+    #[cfg(feature = "plugins")]
+    pub crash_later: bool,
     /// The thread beside's width as its edge was pressed, while it's dragged.
     pub aside_drag: Option<f32>,
     /// The minute now, as the clocks that show minutes read it, and the
@@ -143,6 +193,9 @@ pub struct App {
     /// A message whose embeds the `×` beside its card asks to remove, while
     /// the question before it shows.
     pub suppressing: Option<Arc<str>>,
+    /// The plugin that asked for that link to open, named in the question;
+    /// none for a link the person clicked.
+    pub leaving_from: Option<String>,
     /// The profiles on screen.
     pub profiles: crate::profile::Profiles,
     /// Where in the window the last press was, for a menu its button opens.
@@ -195,6 +248,8 @@ pub struct App {
     pub link_dialogs: crate::link_dialogs::LinkDialogs,
     /// Whether Discord heard nobody is using Yapfast.
     pub away: crate::away::Away,
+    /// What streamer mode found and holds (`privacy.rs`).
+    pub privacy: crate::privacy::Privacy,
     pub channel_screen: crate::slot::Slot<crate::channel_settings::Screen>,
     /// The account's popover, and the custom status's dialog's draft.
     pub status: crate::status::Status,
@@ -218,6 +273,11 @@ pub struct App {
     pub popovers: crate::header_popovers::Popovers,
     /// The room peeked at while Alt is held over the sidebar.
     pub peek: crate::peek::Peeking,
+    /// A row pressed while a plugin takes rows dragged beside
+    /// (`row_drags`).
+    pub row_drag: Option<crate::row_drag::RowDrag>,
+    /// The panes a plugin folds, as the pointer and the pins left them.
+    pub folds: crate::pane_fold::Folds,
     pub modal: crate::bot_modal::Shown,
     pub searching: crate::search::Searching,
     /// The forum's form for a post, as typed (`forum.rs`).
@@ -235,6 +295,10 @@ pub struct App {
     /// and of linking's progress, which stop when dropped.
     pub sign_in: SignIn,
     pub backend_events: Option<iced::task::Handle>,
+    /// The plugin system's notices, which outlive a session, so they have a
+    /// listener of their own (`client.rs`).
+    #[cfg(feature = "plugins")]
+    pub plugin_events: Option<iced::task::Handle>,
     pub linking: Option<iced::task::Handle>,
     pub mfa: mfa::Mfa,
     /// Manage Accounts' Add Account step.
@@ -275,10 +339,13 @@ impl App {
         if accent != self.theme.accent && !(resting && every.is_some()) {
             self.theme.accent = accent;
             self.theme = self.theme.clone().worked_out();
+            #[cfg(feature = "plugins")]
+            self.plugin_kept.forget_cards();
         }
     }
 
     pub fn new(client: Client, size: (u32, u32)) -> (Self, Task<Message>) {
+        yapfast_core::startup::window();
         // No test reaches the speakers or the microphone.
         #[cfg(test)]
         yapfast_core::silence_audio();
@@ -288,6 +355,9 @@ impl App {
         let shown = themes.shown();
         let see = layout.see_through.with_theme(themes.window(&shown.id));
         let theme = shown.see_through(see.clear());
+        // The plugin devtools record from the start when they were left on.
+        #[cfg(feature = "plugins")]
+        yapfast_core::plugins::devtools::set_on(layout.plugin_devtools);
         crate::fonts::set_default_family(view::body_family(&theme));
         let theme_icons = themes.icons(&theme.id);
         crate::themes::register_cue_handler();
@@ -337,6 +407,27 @@ impl App {
             win: Window::new(crate::pictures::Pictures::new(fitter), theme_icons),
             pointed: Pointed::default(),
             layout,
+            #[cfg(feature = "plugins")]
+            plugin_ui: None,
+            #[cfg(feature = "plugins")]
+            plugin_previews: false,
+            folds_reported: None,
+            #[cfg(feature = "plugins")]
+            open_folders_reported: None,
+            #[cfg(feature = "plugins")]
+            plugin_column: crate::rail::Rail::new(height),
+            #[cfg(feature = "plugins")]
+            plugin_tabs: Default::default(),
+            #[cfg(feature = "plugins")]
+            plugin_kept: Default::default(),
+            #[cfg(feature = "plugins")]
+            looks: crate::plugins_ui::Looks::new(theme.clone()),
+            #[cfg(feature = "plugins")]
+            consent_since: None,
+            #[cfg(feature = "plugins")]
+            sign_in_paste: String::new(),
+            #[cfg(feature = "plugins")]
+            crash_later: false,
             aside_drag: None,
             minute: yapfast_core::clock::now_ms() / 1000 / 60 * 60,
             header: Default::default(),
@@ -366,6 +457,7 @@ impl App {
             playback: Default::default(),
             leaving: None,
             suppressing: None,
+            leaving_from: None,
             profiles: Default::default(),
             pressed: Default::default(),
             link_spot: Default::default(),
@@ -387,6 +479,7 @@ impl App {
             server_dialogs: Default::default(),
             link_dialogs: Default::default(),
             away: Default::default(),
+            privacy: Default::default(),
             channel_screen: Default::default(),
             status: Default::default(),
             quick: Default::default(),
@@ -400,6 +493,8 @@ impl App {
             drafts: Default::default(),
             popovers: Default::default(),
             peek: Default::default(),
+            row_drag: None,
+            folds: Default::default(),
             modal: Default::default(),
             searching: Default::default(),
             forum_post: Default::default(),
@@ -410,6 +505,8 @@ impl App {
             shown_protected: false,
             sign_in: SignIn::default(),
             backend_events: None,
+            #[cfg(feature = "plugins")]
+            plugin_events: None,
             linking: None,
             mfa: mfa::Mfa::default(),
             accounts: Default::default(),
@@ -456,6 +553,112 @@ impl App {
         )
     }
 
+    /// Builds what the enabled plugins ask of the window again, after one was
+    /// turned on or off, installed, updated or removed (the core's
+    /// `Effect::Interface`): their changes to the interface, and their names
+    /// in the slots, which is what lets their toasts, banners, dialogs,
+    /// buttons and badges draw.
+    ///
+    /// The plugins of the development folder (`YAPFAST_PLUGINS_DIR`) come
+    /// first, then the store's enabled ones; a plugin in both is the
+    /// folder's. A plugin turned off keeps its place in the slots with nothing
+    /// drawn, so what the others drew stays theirs.
+    #[cfg(feature = "plugins")]
+    pub fn refresh_plugins(&mut self) {
+        let found = yapfast_core::plugins::load_from_environment();
+        self.plugin_kept.folders = found
+            .iter()
+            .map(|found| (found.manifest.id.clone(), found.folder.clone()))
+            .collect();
+        // What a development folder's `slots.json` shows, once, as the
+        // window's first build of them: a stand-in for what its module would
+        // draw, for trying the widgets.
+        let previews: Vec<_> = if self.plugin_previews {
+            Vec::new()
+        } else {
+            self.plugin_previews = true;
+            found
+                .iter()
+                .flat_map(yapfast_core::plugins::preview)
+                .collect()
+        };
+        let mut manifests: Vec<yapfast_core::plugins::Manifest> =
+            found.into_iter().map(|found| found.manifest).collect();
+        let store: Vec<_> = self
+            .client
+            .app
+            .plugin_interfaces()
+            .into_iter()
+            .filter(|manifest| !manifests.iter().any(|found| found.id == manifest.id))
+            .collect();
+        manifests.extend(store);
+        let names = manifests
+            .iter()
+            .map(|manifest| yapfast_core::plugins::ui::PluginName {
+                id: manifest.id.clone(),
+                name: manifest.name.clone(),
+            })
+            .collect();
+        self.client.app.add_plugin_names(names);
+        // A plugin whose changes to Yapfast's look the person turned off
+        // keeps its rows and buttons.
+        crate::plugins_ui::without_looks(&mut manifests, &self.layout.plugin_looks_off);
+        // A menu row that follows one of its plugin's settings shows only
+        // while the setting says so.
+        for manifest in manifests
+            .iter_mut()
+            .filter(|manifest| manifest.menus_follow_settings())
+        {
+            if let Some(values) = self.client.app.plugin_setting_values(&manifest.id) {
+                manifest.keep_menus_for(&values);
+            }
+        }
+        // A plugin turned off where the person is changes nothing of the
+        // window there: its colours, parts, rows and buttons come back when
+        // they're somewhere it runs.
+        if let Some(slots) = self.client.state().plugin_slots.as_deref() {
+            for manifest in manifests
+                .iter_mut()
+                .filter(|manifest| slots.is_off_here(&manifest.id))
+            {
+                manifest.ui = None;
+            }
+        }
+        let before = (
+            self.plugin_ui
+                .as_ref()
+                .and_then(|ui| ui.size(yapfast_core::plugins::ui::Size::TextSize)),
+            crate::plugins_ui::group_gap(),
+        );
+        self.plugin_ui = crate::plugins_ui::with_asked(
+            crate::plugins_ui::overrides(&manifests),
+            &self.client.app.plugin_hidden_parts(),
+            &self.client.app.plugin_colours(),
+            &self.layout.plugin_looks_off,
+        );
+        crate::plugins_ui::keep_sizes(self.plugin_ui.as_deref(), &mut self.layout);
+        // The sidebar's header is built again, with or without its banner.
+        self.lists_shown = None;
+        let stock = self.looks.stock.clone();
+        self.show_theme(stock);
+        let after = (
+            self.plugin_ui
+                .as_ref()
+                .and_then(|ui| ui.size(yapfast_core::plugins::ui::Size::TextSize)),
+            crate::plugins_ui::group_gap(),
+        );
+        // Rows measured at another text size or gap are measured again.
+        if before != after {
+            let none = Messages::default();
+            self.measure(&none, true);
+            self.dirty = true;
+        }
+        for output in previews {
+            self.client
+                .apply(yapfast_core::chat::Event::PluginSlot(output));
+        }
+    }
+
     pub fn update(&mut self, message: Message) -> Task<Message> {
         let layers_before: Vec<_> = self.layers().collect();
         // What's on top, only while the backstop's log is read.
@@ -463,8 +666,16 @@ impl App {
         self.focus_asked = false;
         crate::timeline::keys::follow_press(self);
         crate::sidebar::tree::follow_press(self);
+        // A menu built while handling this reads the plugins' rows' prefs.
+        #[cfg(feature = "plugins")]
+        crate::menus::keep_plugin_rows(&self.layout);
         let task = self.handle_message(message);
         let task = Task::batch([task, self.settle(), crate::call::fit_screen(self)]);
+        // A protected screen opened or closed: the theme shown follows.
+        #[cfg(feature = "plugins")]
+        if self.looks.dressed.is_some() {
+            crate::plugins_ui::dress(self);
+        }
         if let Some(top) = top {
             self.focus_backstop(top);
         }
@@ -554,6 +765,78 @@ impl App {
             Message::Control(command) => crate::control_file::control(self, &command),
             Message::Timeline(event) => crate::timeline::update(self, event),
             Message::DismissNotice => crate::banners::dismiss_notice(self),
+            #[cfg(feature = "plugins")]
+            Message::Plugin(input) => {
+                self.client
+                    .dispatch(yapfast_core::application::Action::PluginInput(input));
+                self.dirty = true;
+                Task::none()
+            }
+            #[cfg(feature = "plugins")]
+            Message::PluginAct(scope, act) => {
+                crate::plugin_slots::act(self, scope, act);
+                self.dirty = true;
+                Task::none()
+            }
+            #[cfg(feature = "plugins")]
+            Message::PluginTabs(event) => crate::plugin_tabs::update(self, event),
+            #[cfg(feature = "plugins")]
+            Message::PluginStopAgent(plugin) => {
+                self.client
+                    .dispatch(yapfast_core::application::Action::Plugin(
+                        yapfast_core::application::plugins::Action::StopAgent(plugin),
+                    ));
+                self.dirty = true;
+                Task::none()
+            }
+            #[cfg(feature = "plugins")]
+            Message::PluginRate(act) => crate::plugin_slots::rate_act(self, act),
+            #[cfg(feature = "plugins")]
+            Message::PluginCrash(answer) => crate::plugin_safe::act(self, answer),
+            #[cfg(feature = "plugins")]
+            Message::PluginCrashLater => crate::plugin_safe::later(self),
+            #[cfg(feature = "plugins")]
+            Message::PluginToast(act) => {
+                crate::plugin_toasts::act(self, act);
+                Task::none()
+            }
+            #[cfg(feature = "plugins")]
+            Message::PluginKey(press) => crate::plugin_keys::update(self, press),
+            #[cfg(feature = "plugins")]
+            Message::PluginStopRecording => {
+                self.client
+                    .dispatch(yapfast_core::application::Action::Plugin(
+                        yapfast_core::application::plugins::Action::StopRecording,
+                    ));
+                self.dirty = true;
+                Task::none()
+            }
+            #[cfg(feature = "plugins")]
+            Message::PluginOpened(plugin, call, opened) => {
+                self.client
+                    .dispatch(yapfast_core::application::Action::Plugin(
+                        yapfast_core::application::plugins::Action::Opened {
+                            plugin,
+                            call,
+                            opened,
+                        },
+                    ));
+                self.dirty = true;
+                Task::none()
+            }
+            #[cfg(feature = "plugins")]
+            Message::PluginSaved(plugin, call, saved) => {
+                self.client
+                    .dispatch(yapfast_core::application::Action::Plugin(
+                        yapfast_core::application::plugins::Action::Saved {
+                            plugin,
+                            call,
+                            saved,
+                        },
+                    ));
+                self.dirty = true;
+                Task::none()
+            }
             Message::Link(link, at) => crate::links::follow_link(self, &link, at),
             Message::Members(event) => crate::members::update(self, event),
             Message::Rail(event) => crate::rail::update(self, event),
@@ -584,6 +867,8 @@ impl App {
                 Task::none()
             }
             Message::Menu(event) => crate::menus::update(self, event),
+            #[cfg(feature = "plugins")]
+            Message::PluginRows(target, id) => crate::plugins_ui::open_rows_menu(self, target, &id),
             Message::PersonMenu(user, at) => crate::person_menu::open_person_menu(
                 self,
                 &user,
@@ -767,12 +1052,26 @@ impl App {
             Message::Thread(event) => crate::thread::update(self, event),
             Message::Popover(event) => crate::header_popovers::popover_event(self, event),
             Message::Peek(event) => crate::peek::update(self, event),
+            Message::RowDrag(event) => crate::row_drag::update(self, event),
+            Message::Fold(event) => crate::pane_fold::update(self, event),
             Message::Modal(event) => {
                 let mut cx = crate::ctx::cx!(self);
                 self.modal.update(event, &mut cx)
             }
             Message::Forum(event) => crate::forum::update(self, event),
             Message::BrowseChannels(event) => crate::browse_channels::update(self, event),
+            // On Settings → Plugins → Installed, Ctrl+F searches the
+            // plugins installed rather than the conversation.
+            #[cfg(feature = "plugins")]
+            Message::Search(crate::search::Event::Focus { .. })
+                if self
+                    .win
+                    .settings
+                    .get()
+                    .is_some_and(crate::settings::searches_installed) =>
+            {
+                operation::focus(crate::settings::PLUGIN_SEARCH)
+            }
             Message::Onboarding(event) => crate::onboarding::update(self, event),
             Message::Search(crate::search::Event::Focus { channel }) => {
                 crate::search::focus(self, channel)
@@ -823,6 +1122,7 @@ impl App {
                 Task::none()
             }
             Message::Call(event) => crate::call::update(self, event),
+            Message::Privacy(event) => crate::privacy::update(self, event),
             Message::Settings(event) => self.settings_event(*event),
             Message::Updates(event) => crate::updates::update(self, event),
             Message::Keybinds(count, told) => crate::keybinds::keybinds_told(self, count, told),
@@ -830,6 +1130,7 @@ impl App {
                 crate::call::push_to_talk(self, held);
                 Task::none()
             }
+            Message::WindowKey(physical, held) => crate::keybinds::window_key(self, physical, held),
             Message::ServerSettings(event) => self.server_settings_event(event),
             Message::ServerDialog(event) => {
                 let mut cx = crate::ctx::cx!(self);

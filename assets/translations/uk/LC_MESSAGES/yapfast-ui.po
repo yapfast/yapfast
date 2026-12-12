@@ -4727,7 +4727,7 @@ msgstr ""
 msgid "Menus offer Copy ID for servers, channels and people."
 msgstr ""
 
-#: crates/yapfast-iced/src/friends/mod.rs crates/yapfast-iced/src/place_menus.rs crates/yapfast-iced/src/profile/editor/card.rs crates/yapfast-iced/src/profile/full.rs crates/yapfast-iced/src/switcher.rs
+#: crates/yapfast-iced/src/composer.rs crates/yapfast-iced/src/friends/mod.rs crates/yapfast-iced/src/place_menus.rs crates/yapfast-iced/src/profile/editor/card.rs crates/yapfast-iced/src/profile/full.rs crates/yapfast-iced/src/switcher.rs
 msgid "Message"
 msgstr "Повідомлення"
 
@@ -5921,6 +5921,10 @@ msgstr "Перевірте, що ви вибрали правильний при
 #: crates/yapfast-iced/src/settings/pages/account.rs
 msgid "Please only use numbers, letters, underscores _ , or periods."
 msgstr ""
+
+#: crates/yapfast-iced/src/settings/mod.rs
+msgid "Plugins"
+msgstr "Плагіни"
 
 #: crates/yapfast-iced/src/polls.rs
 msgid "Poll closed"
@@ -7554,6 +7558,10 @@ msgstr ""
 msgid "Stream volume"
 msgstr ""
 
+#: crates/yapfast-iced/src/settings/mod.rs
+msgid "Streamer Mode"
+msgstr "Режим стрімера"
+
 #: crates/yapfast-iced/src/call/dock.rs
 msgid "Streaming to {0} · {1} watching"
 msgstr "Стрімінг до {0} · {1} перегляду"
@@ -8137,6 +8145,10 @@ msgstr "Це початок потоку {}"
 #: crates/yapfast-iced/src/timeline/view.rs
 msgid "This is the start of the {} thread. No messages here yet."
 msgstr "Це початок {} потоку."
+
+#: crates/yapfast-iced/src/thread.rs
+msgid "This is the start of {}."
+msgstr "Це початок {}."
 
 #: crates/yapfast-iced/src/dialogs.rs
 msgid "This link goes to"
