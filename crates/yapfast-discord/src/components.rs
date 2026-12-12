@@ -49,6 +49,10 @@ pub struct Card {
     pub framed: bool,
     pub color: Option<u32>,
     pub rows: Vec<Row>,
+    /// Came from a `type: "components"` link-preview embed rather than top-level
+    /// message components, so link-preview settings and suppress-embeds apply.
+    #[serde(default)]
+    pub from_embed: bool,
 }
 
 impl Card {
@@ -160,35 +164,54 @@ pub struct Parsed {
 
 pub fn parse(components: &Value) -> Parsed {
     let mut parsed = Parsed::default();
-    let mut loose = Card::default();
-    for component in components.as_array().into_iter().flatten() {
-        if component["type"].as_u64() == Some(CONTAINER) {
-            if !loose.rows.is_empty() {
-                parsed.cards.push(std::mem::take(&mut loose));
-            }
-            let spoiler = component["spoiler"].as_bool().unwrap_or(false);
-            let mut card = Card {
-                framed: true,
-                color: component["accent_color"]
-                    .as_u64()
-                    .and_then(|color| u32::try_from(color).ok()),
-                rows: Vec::new(),
-            };
-            for inner in component["components"].as_array().into_iter().flatten() {
-                parsed.row(inner, spoiler, &mut card.rows);
-            }
-            parsed.cards.push(card);
-        } else {
-            parsed.row(component, false, &mut loose.rows);
-        }
-    }
-    if !loose.rows.is_empty() {
-        parsed.cards.push(loose);
-    }
+    parsed.append(components, false);
     parsed
 }
 
 impl Parsed {
+    /// Appends `components` into this parsed set, continuing `Shown::Component`
+    /// slot numbers so top-level message components and `type: "components"`
+    /// embeds never collide. When `from_embed` is true, media loads through
+    /// Discord's media proxy (`proxy_url`) and cards/attachments are marked as
+    /// coming from an embed.
+    pub fn append(&mut self, components: &Value, from_embed: bool) {
+        let mut loose = Card {
+            from_embed,
+            ..Card::default()
+        };
+        for component in components.as_array().into_iter().flatten() {
+            if component["type"].as_u64() == Some(CONTAINER) {
+                if !loose.rows.is_empty() {
+                    self.cards.push(std::mem::replace(
+                        &mut loose,
+                        Card {
+                            from_embed,
+                            ..Card::default()
+                        },
+                    ));
+                }
+                let spoiler = component["spoiler"].as_bool().unwrap_or(false);
+                let mut card = Card {
+                    framed: true,
+                    color: component["accent_color"]
+                        .as_u64()
+                        .and_then(|color| u32::try_from(color).ok()),
+                    rows: Vec::new(),
+                    from_embed,
+                };
+                for inner in component["components"].as_array().into_iter().flatten() {
+                    self.row(inner, spoiler, from_embed, &mut card.rows);
+                }
+                self.cards.push(card);
+            } else {
+                self.row(component, false, from_embed, &mut loose.rows);
+            }
+        }
+        if !loose.rows.is_empty() {
+            self.cards.push(loose);
+        }
+    }
+
     /// The slot the next row's media takes.
     fn slot(&self) -> usize {
         self.media
@@ -202,7 +225,7 @@ impl Parsed {
     }
 
     /// Adds `component`'s row to `rows`, unless Yapfast can't show it.
-    fn row(&mut self, component: &Value, spoiler: bool, rows: &mut Vec<Row>) {
+    fn row(&mut self, component: &Value, spoiler: bool, from_embed: bool, rows: &mut Vec<Row>) {
         let row = match component["type"].as_u64().unwrap_or_default() {
             TEXT_DISPLAY => text(component).map(|text| Row::Text { text, beside: None }),
             SECTION => {
@@ -219,11 +242,13 @@ impl Parsed {
                         let slot = self.slot();
                         let spoiler = spoiler || accessory["spoiler"].as_bool().unwrap_or(false);
                         let size = (THUMBNAIL_SIZE, THUMBNAIL_SIZE);
-                        media(&accessory["media"], slot, size, spoiler).map(|mut picture| {
-                            picture.description = alt_text(&accessory["description"]);
-                            self.media.push(picture);
-                            Beside::Thumbnail(slot)
-                        })
+                        media(&accessory["media"], slot, size, spoiler, from_embed).map(
+                            |mut picture| {
+                                picture.description = alt_text(&accessory["description"]);
+                                self.media.push(picture);
+                                Beside::Thumbnail(slot)
+                            },
+                        )
                     }
                     Some(BUTTON) => button(accessory).map(Beside::Button),
                     _ => None,
@@ -245,6 +270,7 @@ impl Parsed {
                                 slot,
                                 (PREVIEW_WIDTH, PREVIEW_HEIGHT),
                                 spoiler,
+                                from_embed,
                             )?;
                             picture.description = alt_text(&item["description"]);
                             Some(picture)
@@ -255,7 +281,7 @@ impl Parsed {
             FILE => {
                 let slot = self.slot();
                 let spoiler = spoiler || component["spoiler"].as_bool().unwrap_or(false);
-                file(component, slot, spoiler).map(|file| {
+                file(component, slot, spoiler, from_embed).map(|file| {
                     self.media.push(file);
                     Row::Media(slot)
                 })
@@ -406,10 +432,19 @@ fn select(component: &Value) -> Row {
 }
 
 /// A picture or video of a gallery or thumbnail, from its unfurled media
-/// item, fitted into `size`. Discord's proxy must have it.
-fn media(item: &Value, slot: usize, size: (u64, u64), spoiler: bool) -> Option<Attachment> {
-    let url = item["url"].as_str()?;
-    item["proxy_url"].as_str()?;
+/// item, fitted into `size`. Discord's proxy must have it. For component
+/// embeds, `url` and `video_url` also use Discord's proxy so Yapfast never
+/// contacts the linked site.
+fn media(
+    item: &Value,
+    slot: usize,
+    size: (u64, u64),
+    spoiler: bool,
+    from_embed: bool,
+) -> Option<Attachment> {
+    let proxy = item["proxy_url"].as_str()?;
+    let url = item["url"].as_str().unwrap_or(proxy);
+    let target = if from_embed { proxy } else { url };
     let video = item["content_type"]
         .as_str()
         .is_some_and(|kind| kind.starts_with("video/"));
@@ -417,28 +452,32 @@ fn media(item: &Value, slot: usize, size: (u64, u64), spoiler: bool) -> Option<A
     Some(Attachment {
         name: crate::embed::file_name(url).unwrap_or("image").to_owned(),
         size: None,
-        url: url.into(),
+        url: target.into(),
         image: !video,
         dimensions: side("width").zip(side("height")),
         // A video's poster is its first frame alone.
-        preview_url: scaled_url(item, size.0, size.1, !video),
+        preview_url: scaled_url(item, size.0, size.1, !video)
+            .or_else(|| (from_embed && !video).then(|| proxy.to_owned())),
         view_url: (!video)
-            .then(|| scaled_url(item, VIEW_WIDTH, VIEW_HEIGHT, true))
+            .then(|| {
+                scaled_url(item, VIEW_WIDTH, VIEW_HEIGHT, true)
+                    .or_else(|| from_embed.then(|| proxy.to_owned()))
+            })
             .flatten(),
         still_url: None,
-        video_url: video.then(|| url.to_owned()),
+        video_url: video.then(|| target.to_owned()),
         audio: false,
         link_url: None,
         animated: !video && animated(item),
         shown: Shown::Component(slot),
-        from_embed: false,
+        from_embed,
         spoiler: spoiler || item["flags"].as_u64().unwrap_or_default() & IS_SPOILER != 0,
         description: None,
     })
 }
 
 /// A file component's attachment, which shows as a file card.
-fn file(component: &Value, slot: usize, spoiler: bool) -> Option<Attachment> {
+fn file(component: &Value, slot: usize, spoiler: bool, from_embed: bool) -> Option<Attachment> {
     let url = component["file"]["url"].as_str()?;
     let name = component["name"]
         .as_str()
@@ -458,7 +497,7 @@ fn file(component: &Value, slot: usize, spoiler: bool) -> Option<Attachment> {
         link_url: None,
         animated: false,
         shown: Shown::Component(slot),
-        from_embed: false,
+        from_embed,
         spoiler,
         description: None,
     })
@@ -640,6 +679,53 @@ mod tests {
                 .as_deref()
                 .unwrap()
                 .contains("format=webp")
+        );
+    }
+
+    #[test]
+    fn component_embeds_use_proxy_urls_and_do_not_collide_with_message_slots() {
+        let mut parsed = parse(&json!([
+            {"type": 12, "items": [{"media": picture("top.png")}]},
+        ]));
+        parsed.append(
+            &json!([
+                {"type": 17, "accent_color": 16711785, "components": [
+                    {"type": 9, "components": [{"type": 10, "content": "**udn.com**"}],
+                     "accessory": {"type": 11, "media": {
+                         "url": "https://www.oginstagram.com/offload/avatar",
+                         "proxy_url": "https://images-ext-1.discordapp.net/external/a/https/www.oginstagram.com/offload/avatar",
+                     }}},
+                    {"type": 12, "items": [{"media": {
+                        "url": "https://www.oginstagram.com/offload/1",
+                        "proxy_url": "https://images-ext-1.discordapp.net/external/b/https/www.oginstagram.com/offload/1",
+                        "width": 720, "height": 1280, "content_type": "video/mp4",
+                    }}]},
+                ]},
+            ]),
+            true,
+        );
+        assert_eq!(parsed.cards.len(), 2);
+        assert!(!parsed.cards[0].from_embed);
+        assert!(parsed.cards[1].from_embed);
+        assert_eq!(parsed.cards[1].color, Some(16711785));
+        assert_eq!(parsed.media.len(), 3);
+        assert_eq!(parsed.media[0].shown, Shown::Component(0));
+        assert!(!parsed.media[0].from_embed);
+        assert_eq!(parsed.media[1].shown, Shown::Component(1));
+        assert!(parsed.media[1].from_embed);
+        assert!(
+            parsed.media[1]
+                .url
+                .starts_with("https://images-ext-1.discordapp.net/")
+        );
+        assert!(parsed.media[1].preview_url.is_some());
+        assert_eq!(parsed.media[2].shown, Shown::Component(2));
+        assert!(parsed.media[2].from_embed);
+        assert_eq!(
+            parsed.media[2].video_url.as_deref(),
+            Some(
+                "https://images-ext-1.discordapp.net/external/b/https/www.oginstagram.com/offload/1"
+            )
         );
     }
 }

@@ -2144,6 +2144,9 @@ pub struct Card {
     /// The RGB colour of a container's accent bar.
     pub color: Option<u32>,
     pub rows: Vec<CardRow>,
+    /// Came from a `type: "components"` link-preview embed rather than top-level
+    /// message components.
+    pub from_embed: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -297,7 +297,11 @@ Yapfast is back, rather than showing an error.
   video alone, plays under the message as an attached video does, its first
   frame from the media proxy as its poster. Pictures come through Discord's
   media proxy (`images-ext-*.discordapp.net`), so Yapfast never contacts the
-  linked site, and embeds of a message marked to hide them don't show. Hovering
+  linked site, and embeds of a message marked to hide them don't show. Link
+  previews that arrive as `type: "components"` embeds (Discord Component
+  Embeds, such as oginstagram proxies) render through the same component-card
+  pipeline, with their media loaded through Discord's proxy (`proxy_url`),
+  honouring the link-previews preference, spoiler links and embed suppression. Hovering
   an embed card on a message you authored (or on anyone's in a server channel
   where you hold `MANAGE_MESSAGES`) shows a `×` beside its top-right corner,
   as Discord's client does, when the message keeps something besides its
