@@ -29,32 +29,6 @@ pub struct RecordingShown {
     pub since_ms: u64,
 }
 
-/// Whether a call is answered once Discord or Spotify has, rather than now.
-pub(super) fn answered_later(request: &AppCall) -> bool {
-    matches!(request, AppCall::More(call) if call.answered_later())
-        || matches!(
-            request,
-            AppCall::SetPluginActivity { .. }
-                | AppCall::SetProfile(_)
-                | AppCall::Search(_)
-                | AppCall::Sessions
-                | AppCall::Affinities(_)
-                | AppCall::Spotify(_)
-                | AppCall::SendVoice { .. }
-                | AppCall::Messages { .. }
-                | AppCall::Badges { .. }
-                | AppCall::MediaFetch { .. }
-                | AppCall::ServerDetails { .. }
-                | AppCall::FavouriteGifs
-                | AppCall::Servers
-                | AppCall::Profile { .. }
-                | AppCall::Relations { .. }
-                | AppCall::Invite { .. }
-                | AppCall::Arrange(_)
-                | AppCall::Moderate(_)
-        )
-}
-
 impl Application {
     /// Hands a call Discord or Spotify answers to the account's session, or
     /// answers now why it can't go.

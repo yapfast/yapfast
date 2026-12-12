@@ -336,11 +336,7 @@ pub mod method {
 
     /// Every name above, in the order they are declared.
     ///
-    /// A method is reachable only if the code in front of it knows its name, so
-    /// the helper's table of the calls it forwards is a list of these, and this
-    /// is what a test compares that table against: a method added above without
-    /// a place in the table would answer `unsupported` to every guest forever,
-    /// and nothing else would say so.
+    /// The helper forwards these names to the parent for authorization.
     pub const ALL: [&str; 193] = [
         APP_VERSION,
         APP_LOCALE,

@@ -1203,12 +1203,6 @@ fn with_items(request: crate::plugins::state::AppCall) -> crate::plugins::state:
             message: message_item(&room, &message),
             room,
         },
-        AppCall::More(mut call) => {
-            if let Some((room, message)) = call.message_mut() {
-                *message = message_item(room, message);
-            }
-            AppCall::More(call)
-        }
         other => other,
     }
 }

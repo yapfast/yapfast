@@ -42,7 +42,7 @@ impl Application {
                 self.plugins_send_answer(id, Err(reason))
             }
             // A call only the application can carry out: it is done here, and
-            // the answer goes back under the guest's own number, so the plugin's
+            // the bridge routes the answer back to the original helper. The plugin's
             // instance never waited on the interface.
             // `files.save` waits on a person: its answer comes when the dialog
             // closes, not now.
@@ -70,24 +70,12 @@ impl Application {
             News::Notice(Notice::RecordingEnded { plugin }) => {
                 self.plugins_recording_ended(&plugin)
             }
-            // Discord or Spotify answers these, later, under the same call.
-            News::Notice(Notice::Call {
-                plugin,
-                call,
-                request,
-            }) if account::answered_later(&request) => {
-                let effects = self.plugins_ask(plugin.clone(), call, request);
-                for_plugin(&plugin, effects)
-            }
             News::Notice(Notice::Call {
                 plugin,
                 call,
                 request,
             }) => {
-                let (effects, answer) = self.plugins_call(&plugin, request);
-                if let Some(plugins) = self.state.plugins.as_mut() {
-                    plugins.answer_call(&plugin, call, answer);
-                }
+                let effects = self.plugins_ask(plugin.clone(), call, request);
                 for_plugin(&plugin, effects)
             }
             News::Notice(Notice::Typing { room, .. }) => {

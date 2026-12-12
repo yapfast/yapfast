@@ -993,57 +993,6 @@ impl MoreCall {
                 | MoreCall::InvitesDisabled { .. }
         )
     }
-
-    /// The message it is about, for the timeline's form of its id.
-    pub fn message_mut(&mut self) -> Option<(&str, &mut String)> {
-        match self {
-            MoreCall::AudioPlayBuiltin(_) => None,
-            MoreCall::VoiceSoundboardPlay(_) => None,
-            MoreCall::UiPinPane(_) => None,
-            MoreCall::UiFoldPanes(_) => None,
-            MoreCall::UiMarkBeside(_) => None,
-            MoreCall::UiFocusBeside(_) => None,
-            MoreCall::UiOpenFolder(_) => None,
-            MoreCall::UiClearColumn(_) => None,
-            MoreCall::UiSetColumn(_) => None,
-            MoreCall::UiClearTabs(_) => None,
-            MoreCall::UiSetTabs(_) => None,
-            MoreCall::PresenceWake(_) => None,
-            MoreCall::PresenceIdleOptions(_) => None,
-            MoreCall::UiColors(_) => None,
-            MoreCall::UiSetColors(_) => None,
-            MoreCall::UiHideParts(_) => None,
-            MoreCall::UiOpenPage(_) => None,
-            MoreCall::VoiceIgnoreCall(_) => None,
-            MoreCall::VoiceDecline(_) => None,
-            MoreCall::PrivacyState(_) => None,
-            MoreCall::PrivacyRequest(_) => None,
-            MoreCall::UiLinkOptions(_) => None,
-            MoreCall::PeoplePlatforms(_) => None,
-            MoreCall::ComposerReplyPing(_) => None,
-            MoreCall::SuppressEmbeds { room, message, .. }
-            | MoreCall::Pin { room, message, .. }
-            | MoreCall::ReactionUsers { room, message, .. } => Some((room.as_str(), message)),
-            MoreCall::Unfurl { .. }
-            | MoreCall::SetPersonVolume { .. }
-            | MoreCall::PersonVolume { .. }
-            | MoreCall::Overwrites { .. }
-            | MoreCall::HiddenRooms { .. }
-            | MoreCall::Befriend { .. }
-            | MoreCall::Unfriend { .. }
-            | MoreCall::FriendInvites
-            | MoreCall::FriendInviteCreate
-            | MoreCall::FriendInvitesRevoke
-            | MoreCall::ChannelCreate { .. }
-            | MoreCall::ChannelDelete { .. }
-            | MoreCall::InviteCreate { .. }
-            | MoreCall::InviteGet { .. }
-            | MoreCall::InvitesDisabled { .. }
-            | MoreCall::Camera { .. }
-            | MoreCall::GoLive { .. }
-            | MoreCall::StopLive => None,
-        }
-    }
 }
 
 /// Round 14b's notices to the application.
