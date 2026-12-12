@@ -99,13 +99,41 @@ impl App {
                 self.themes.package_layout(&self.theme.id),
                 self.themes.chrome(&self.theme.id),
             ));
-            if self.theme.clear > 0.0 && !paned {
+            let rail: Element<'_, Message> = if self.theme.clear > 0.0 && !paned {
                 let ground = self.theme.rail;
                 rail.height(Length::Fill)
                     .style(move |_| crate::style::fill(ground))
                     .into()
             } else {
                 rail.into()
+            };
+            // Where its theme names a slider for it, a text rail's inner
+            // edge drags that slider, as the sidebar's edge drags it.
+            if self.themes.rail_resize(&self.theme.id).is_some() {
+                let package = self.themes.package_layout(&self.theme.id);
+                let edge = crate::widgets::Splitter::new(
+                    iced::Color::TRANSPARENT,
+                    self.theme.line,
+                    self.theme.faint,
+                    |by| Message::Rail(crate::rail::Event::Resize(by)),
+                    Message::Rail(crate::rail::Event::Resized),
+                    Message::Rail(crate::rail::Event::ResetWidth),
+                );
+                let side = if crate::conversation::navigation_right(package) {
+                    iced::Alignment::Start
+                } else {
+                    iced::Alignment::End
+                };
+                let edge = container(edge)
+                    .width(crate::rail::resolved_width(
+                        package,
+                        self.themes.chrome(&self.theme.id),
+                    ))
+                    .height(Length::Fill)
+                    .align_x(side);
+                stack![rail, edge].into()
+            } else {
+                rail
             }
         };
         let mut rail_view = Some(rail_view);
