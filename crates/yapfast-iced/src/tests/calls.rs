@@ -1476,6 +1476,78 @@ fn someones_voice_menu_keeps_the_cores_order_with_an_icon_on_each_row() {
 }
 
 #[test]
+fn disabling_someones_video_stops_their_camera_feed_and_re_enabling_resumes_it() {
+    use yapfast_core::application::MenuChoice;
+
+    let (mut app, _folder, room) = in_call();
+    let bob_id = "bob-disable-video-test";
+    yapfast_core::volume::disable_video(bob_id, false);
+    let bob_feed = yapfast_core::picture::Feed::new();
+    let bob_camera = bob_feed.clone();
+    super::change(&mut app, move |state| {
+        let mut bob = state.voice.participants[0].clone();
+        bob.id = bob_id.into();
+        bob.person = bob_id.into();
+        bob.user = "Bob".into();
+        bob.local = false;
+        bob.video = Some(bob_camera);
+        state.voice.participants.push(bob);
+    });
+    app.shell.frame = Size::new(1400.0, 760.0);
+    crate::window_bar::fit_window(&mut app);
+    crate::call::stage::place_videos(&mut app);
+    assert!(
+        bob_feed.shown_at().is_some(),
+        "visible camera is requested before disabling"
+    );
+
+    // Right-clicking Bob in the active call offers Disable Video.
+    let _ = crate::call::update(
+        &mut app,
+        Event::Person(room.clone(), bob_id.into(), Point::new(400.0, 300.0)),
+    );
+    let menu = app.win.menu.as_ref().expect("Bob's voice menu");
+    assert!(
+        menu.rows.iter().any(|row| row.label == "Disable Video"),
+        "Disable Video is offered in the voice menu"
+    );
+
+    // Ticking Disable Video stops requesting and decoding their camera immediately.
+    let _ = crate::call::popups::person::choose_voice(
+        &mut app,
+        room.clone(),
+        bob_id.into(),
+        MenuChoice::DisableVideo,
+        Some(true),
+    );
+    assert!(yapfast_core::volume::video_disabled(bob_id));
+    assert!(app.layout.voice.video_disabled_people.contains(bob_id));
+    assert!(
+        bob_feed.shown_at().is_none(),
+        "disabled camera is no longer requested from the call"
+    );
+    assert!(
+        !crate::call::stage::camera_shown(&app.client.state().voice.participants[1]),
+        "disabled camera is hidden on the stage"
+    );
+
+    // Unticking Disable Video resumes receiving their camera feed.
+    let _ = crate::call::popups::person::choose_voice(
+        &mut app,
+        room,
+        bob_id.into(),
+        MenuChoice::DisableVideo,
+        Some(false),
+    );
+    assert!(!yapfast_core::volume::video_disabled(bob_id));
+    assert!(!app.layout.voice.video_disabled_people.contains(bob_id));
+    assert!(
+        bob_feed.shown_at().is_some(),
+        "re-enabled camera is requested again"
+    );
+}
+
+#[test]
 fn hiding_members_collapses_the_strip_stops_hidden_cameras_and_toggles_back() {
     use crate::call::stage::MEMBERS_TOGGLE;
     use iced::widget::Id;

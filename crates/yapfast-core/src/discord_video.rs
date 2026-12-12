@@ -211,6 +211,9 @@ fn wants(feeds: &HashMap<u64, Feed>, others: usize) -> HashMap<u64, (u8, u32)> {
     feeds
         .iter()
         .filter_map(|(&user, feed)| {
+            if crate::volume::video_disabled(&user.to_string()) {
+                return None;
+            }
             let (width, height) = feed.shown_at()?;
             let pixels = width * height;
             let quality = quality(feeds.len(), others, feed.shown_large(), pixels);
@@ -263,10 +266,15 @@ fn decode(frames: &Receiver<VideoFrame>, feeds: &Mutex<HashMap<u64, Feed>>) {
     loop {
         match frames.recv_timeout(PRUNE) {
             Ok(frame) => {
-                let feed = lock(feeds)
-                    .get(&frame.user)
-                    .filter(|feed| feed.shown_at().is_some())
-                    .cloned();
+                let disabled = crate::volume::video_disabled(&frame.user.to_string());
+                let feed = (!disabled)
+                    .then(|| {
+                        lock(feeds)
+                            .get(&frame.user)
+                            .filter(|feed| feed.shown_at().is_some())
+                            .cloned()
+                    })
+                    .flatten();
                 let Some(feed) = feed else {
                     decoders.remove(&frame.user);
                     continue;
@@ -319,9 +327,10 @@ fn decode(frames: &Receiver<VideoFrame>, feeds: &Mutex<HashMap<u64, Feed>>) {
             pruned = Instant::now();
             let feeds = lock(feeds);
             decoders.retain(|user, (_, shown, _)| {
-                feeds
-                    .get(user)
-                    .is_some_and(|feed| feed == shown && feed.shown_at().is_some())
+                !crate::volume::video_disabled(&user.to_string())
+                    && feeds
+                        .get(user)
+                        .is_some_and(|feed| feed == shown && feed.shown_at().is_some())
             });
         }
     }
@@ -402,5 +411,23 @@ mod tests {
             (quality(1, 1, false, 600 * 338), 600 * 338),
             "the tile's pixels"
         );
+    }
+
+    #[test]
+    fn disabled_video_users_are_omitted_from_wants() {
+        let user = 987_654_321_u64;
+        let feed = Feed::new();
+        feed.show_at(Some((640, 360)));
+        let feeds = HashMap::from([(user, feed)]);
+        let id = user.to_string();
+
+        crate::volume::disable_video(&id, false);
+        assert!(wants(&feeds, 1).contains_key(&user));
+
+        crate::volume::disable_video(&id, true);
+        assert!(!wants(&feeds, 1).contains_key(&user));
+
+        crate::volume::disable_video(&id, false);
+        assert!(wants(&feeds, 1).contains_key(&user));
     }
 }
