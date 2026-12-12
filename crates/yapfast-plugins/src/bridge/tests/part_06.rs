@@ -445,3 +445,29 @@ fn a_limits_change_waits_for_a_swap() {
         "like an eviction, it goes after the swap"
     );
 }
+
+#[test]
+fn a_fifth_fetch_does_not_cancel_an_earlier_result() {
+    let directory = tempfile::tempdir().unwrap();
+    let (wake, _notices) = notice_channel();
+    let mut bridge = bridge(directory.path(), wake);
+    let (done, results) = std::sync::mpsc::channel();
+    let mut starts = Vec::new();
+    for id in 0..5 {
+        let (start, wait) = tokio::sync::oneshot::channel();
+        starts.push(start);
+        let done = done.clone();
+        let task = bridge
+            .tasks()
+            .spawn(Box::pin(async move {
+                wait.await.unwrap();
+                done.send(id).unwrap();
+            }))
+            .unwrap();
+        bridge.keep_fetch(task);
+    }
+    for (id, start) in starts.into_iter().enumerate() {
+        start.send(()).unwrap();
+        assert_eq!(results.recv_timeout(Duration::from_secs(2)).unwrap(), id);
+    }
+}

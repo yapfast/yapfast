@@ -146,8 +146,7 @@ pub struct Bridge {
     pub(super) data_dir: PathBuf,
     /// The application's runtime and log, given once when the bridge opens.
     pub(super) host: Host,
-    /// The tasks that runtime holds, capped: a task cancelled by being dropped
-    /// would report nothing, so they are kept until they end.
+    /// Keep fetches and catalog reads alive until they report their result.
     pub(super) fetches: Vec<Task>,
     pub(super) shared: Arc<Shared>,
     /// The running supervisor, or nothing when the helper isn't needed.

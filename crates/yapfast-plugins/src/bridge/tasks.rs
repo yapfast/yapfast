@@ -40,6 +40,10 @@ pub trait Spawn: Send + Sync {
 pub struct Task(JoinHandle<()>);
 
 impl Task {
+    pub(super) fn is_finished(&self) -> bool {
+        self.0.is_finished()
+    }
+
     /// Takes the runtime's handle on a task it started.
     pub fn new(handle: JoinHandle<()>) -> Self {
         Self(handle)

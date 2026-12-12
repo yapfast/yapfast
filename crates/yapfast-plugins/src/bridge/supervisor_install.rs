@@ -77,13 +77,13 @@ impl Bridge {
                 return;
             }
         };
+        self.keep_fetch(task);
+    }
+
+    /// Dropping an active task would lose the notice that clears its progress.
+    pub(super) fn keep_fetch(&mut self, task: Task) {
+        self.fetches.retain(|prior| !prior.is_finished());
         self.fetches.push(task);
-        // Four is more than one person asks for in a row, and each one ends by
-        // itself; the oldest's handle is only kept alive so the task isn't
-        // cancelled before it reports.
-        if self.fetches.len() > 4 {
-            self.fetches.remove(0);
-        }
     }
 
     /// Reads the marketplace's registry for the page, and announces it as
@@ -117,10 +117,7 @@ impl Bridge {
                 return;
             }
         };
-        self.fetches.push(task);
-        if self.fetches.len() > 4 {
-            self.fetches.remove(0);
-        }
+        self.keep_fetch(task);
     }
 
     /// Writes a fetched plugin into the store, and reads the store again.
