@@ -12,12 +12,12 @@ const STRIPPER: &str = r#"{"api":1,"id":"com.example.strip","name":"Strip","vers
 
 fn tabs(payload: serde_json::Value) -> Result<MoreCall, HostReturn> {
     let request = HostCall::new(call::method::UI_SET_TABS, payload).expect("a call");
-    more_calls::parse(call::method::UI_SET_TABS, &request)
+    more_calls::parse(&request)
 }
 
 fn column(payload: serde_json::Value) -> Result<MoreCall, HostReturn> {
     let request = HostCall::new(call::method::UI_SET_COLUMN, payload).expect("a call");
-    more_calls::parse(call::method::UI_SET_COLUMN, &request)
+    more_calls::parse(&request)
 }
 
 fn refused(result: Result<MoreCall, HostReturn>, about: &str) {
@@ -56,8 +56,9 @@ fn a_strip_parses_needs_ui_modify_and_is_checked() {
     assert_eq!(parsed.capability(), Some(Capability::UiModify));
     assert!(!parsed.needs_gesture(), "a strip comes back at start");
     assert!(!parsed.answered_later());
-    assert!(more_calls::is_method(call::method::UI_SET_TABS));
-    assert!(more_calls::is_method(call::method::UI_CLEAR_TABS));
+    let clear = HostCall::new(call::method::UI_CLEAR_TABS, serde_json::json!({})).unwrap();
+    let cleared = more_calls::parse(&clear).expect("a clear request");
+    assert_eq!(cleared.capability(), Some(Capability::UiModify));
     refused(
         tabs(
             serde_json::json!({ "tabs": [{ "id": "a", "label": "x" }, { "id": "a", "label": "y" }] }),
@@ -125,8 +126,9 @@ fn a_column_parses_needs_ui_modify_and_is_checked() {
     assert_eq!(asked.items.len(), 4);
     assert_eq!(parsed.capability(), Some(Capability::UiModify));
     assert!(!parsed.needs_gesture());
-    assert!(more_calls::is_method(call::method::UI_SET_COLUMN));
-    assert!(more_calls::is_method(call::method::UI_CLEAR_COLUMN));
+    let clear = HostCall::new(call::method::UI_CLEAR_COLUMN, serde_json::json!({})).unwrap();
+    let cleared = more_calls::parse(&clear).expect("a clear request");
+    assert_eq!(cleared.capability(), Some(Capability::UiModify));
     refused(
         column(serde_json::json!({ "items": [{ "kind": "room", "id": "x" }] })),
         "kind is one of",
@@ -160,7 +162,7 @@ fn open_folder_parses_and_needs_ui_modify() {
         serde_json::json!({ "folder": "discord-folder:7", "open": true }),
     )
     .expect("a call");
-    let parsed = more_calls::parse(call::method::UI_OPEN_FOLDER, &request).expect("it parses");
+    let parsed = more_calls::parse(&request).expect("it parses");
     assert_eq!(
         parsed,
         MoreCall::UiOpenFolder(call::UiOpenFolder {
@@ -175,7 +177,7 @@ fn open_folder_parses_and_needs_ui_modify() {
         serde_json::json!({ "folder": "", "open": false }),
     )
     .expect("a call");
-    assert!(more_calls::parse(call::method::UI_OPEN_FOLDER, &request).is_err());
+    assert!(more_calls::parse(&request).is_err());
 }
 
 /// The strip and the column are slots with ids, as every surface is, which

@@ -462,7 +462,7 @@ fn hiding_parts_and_setting_colours_need_ui_modify_and_reading_colours_does_not(
     use yapfast_plugin_api::capability::Capability;
     let parse = |method: &str, payload: serde_json::Value| {
         let request = HostCall::new(method, payload).expect("a call");
-        more_calls::parse(method, &request)
+        more_calls::parse(&request)
     };
     let hide = parse(
         call::method::UI_HIDE_PARTS,
@@ -499,13 +499,6 @@ fn hiding_parts_and_setting_colours_need_ui_modify_and_reading_colours_does_not(
     let read = parse(call::method::UI_COLORS, serde_json::json!({})).expect("it parses");
     assert!(matches!(read, MoreCall::UiColors(_)));
     assert_eq!(read.capability(), None);
-    for method in [
-        call::method::UI_HIDE_PARTS,
-        call::method::UI_SET_COLORS,
-        call::method::UI_COLORS,
-    ] {
-        assert!(more_calls::is_method(method));
-    }
 }
 
 /// A locked dialog (`ui.open_dialog` `lock`) needs `ui.lock`; with it the

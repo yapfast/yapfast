@@ -6,14 +6,13 @@ use yapfast_plugin_api::capability::Capability;
 
 fn parse(method: &str, payload: serde_json::Value) -> Result<MoreCall, HostReturn> {
     let request = HostCall::new(method, payload).expect("a call");
-    more_calls::parse(method, &request)
+    more_calls::parse(&request)
 }
 
 /// Holding streamer mode on, or taking the say back, needs `ui.modify`;
 /// keeping it off needs `privacy.override`. The reason is trimmed and cut.
 #[test]
 fn a_privacy_request_needs_override_only_to_keep_streamer_mode_off() {
-    assert!(more_calls::is_method(call::method::PRIVACY_REQUEST));
     let on = parse(
         call::method::PRIVACY_REQUEST,
         serde_json::json!({ "on": true, "reason": "  OBS is recording  " }),

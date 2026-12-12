@@ -101,12 +101,12 @@ impl Session {
     ) -> HostReturn {
         let method = call.method.as_str();
         let (socket, out) = if method == call::method::NET_CLOSE {
-            match parsed::<call::NetClose>(call, method) {
+            match parsed::<call::NetClose>(call) {
                 Ok(close) => (close.socket, crate::socket::Out::Close),
                 Err(answer) => return answer,
             }
         } else {
-            let sent: call::NetSend = match parsed(call, method) {
+            let sent: call::NetSend = match parsed(call) {
                 Ok(sent) => sent,
                 Err(answer) => return answer,
             };

@@ -113,7 +113,7 @@ fn a_share_names_its_source_and_its_sound() {
     use super::super::more_calls::{self, MoreCall};
     let go = |payload: serde_json::Value| {
         let request = HostCall::new(call::method::VOICE_GO_LIVE, payload).expect("a call");
-        more_calls::parse(call::method::VOICE_GO_LIVE, &request)
+        more_calls::parse(&request)
     };
     let parsed = go(serde_json::json!({
         "source": { "kind": "window", "name": "Firefox" }, "audio": "window"
@@ -152,7 +152,7 @@ fn the_reply_bars_at_is_set_with_messages_intercept() {
         serde_json::json!({ "room": "discord:1:2", "ping": false }),
     )
     .expect("a call");
-    let parsed = more_calls::parse(call::method::COMPOSER_REPLY_PING, &request).expect("it parses");
+    let parsed = more_calls::parse(&request).expect("it parses");
     assert!(matches!(
         &parsed,
         MoreCall::ComposerReplyPing(asked) if asked.room == "discord:1:2" && !asked.ping
@@ -164,7 +164,7 @@ fn the_reply_bars_at_is_set_with_messages_intercept() {
     assert!(!parsed.needs_gesture());
     let wrong =
         HostCall::new(call::method::COMPOSER_REPLY_PING, serde_json::json!({})).expect("a call");
-    assert!(more_calls::parse(call::method::COMPOSER_REPLY_PING, &wrong).is_err());
+    assert!(more_calls::parse(&wrong).is_err());
     assert_eq!(
         crate::permissions::event_capability(yapfast_plugin_api::event::EventKind::ReplyStart),
         Some(yapfast_plugin_api::capability::Capability::MessagesRead)

@@ -1,283 +1,221 @@
 use super::*;
 
 impl Session {
-    /// Answers a host call that needs no waiting.
-    /// Hands a call only the application can carry out to it, or answers why it
-    /// can't.
-    ///
-    /// `None` means the call was passed on: the application answers it with
-    /// [`Bridge::answer_call`]. `Some` is the refusal or the bad payload, which
-    /// is answered here and now, because neither can change by waiting.
-    pub(super) fn forward_call(
+    /// Decode calls handled by the application. An unrecognized method or a
+    /// cached media request stays in the bridge. Invalid payloads fail here.
+    fn app_call(
         &self,
         shared: &Shared,
-        call: u64,
         plugin: &PluginId,
         request: &HostCall,
-    ) -> Option<HostReturn> {
-        let method = request.method.as_str();
-        let parsed: Result<AppCall, serde_json::Error> = match method {
-            // `messages.attach` is `messages.send` with files: the same
-            // payload, the same rails below, and its own capability.
+    ) -> Result<Option<AppCall>, HostReturn> {
+        let error = |message| HostReturn::Error { message };
+        let app = match request.method.as_str() {
+            call::method::MESSAGES_GET | call::method::MESSAGES_HISTORY => {
+                let Some(read) = elsewhere(shared, request) else {
+                    return Ok(None);
+                };
+                read
+            }
             call::method::MESSAGES_SEND | call::method::MESSAGES_ATTACH => {
-                match request.parse::<SendMessage>() {
-                    Err(error) => return Some(wrong_payload(method, error)),
-                    Ok(sent) => {
-                        if sent.files.len() + sent.attachments.len() > SendMessage::MAX_FILES {
-                            return Some(HostReturn::Error {
-                                message: format!(
-                                    "a message carries at most {} files, as Discord takes them",
-                                    SendMessage::MAX_FILES
-                                ),
-                            });
-                        }
-                        let files = if sent.files.is_empty() {
-                            Vec::new()
-                        } else {
-                            match self.attached(shared, plugin, &sent.files) {
-                                Ok(files) => files,
-                                Err(answer) => return Some(answer),
-                            }
-                        };
-                        let made = if sent.attachments.is_empty() {
-                            Vec::new()
-                        } else {
-                            match made_files(shared, plugin, &sent.attachments) {
-                                Ok(made) => made,
-                                Err(answer) => return Some(answer),
-                            }
-                        };
-                        Ok(AppCall::Send {
-                            room: sent.room,
-                            body: sent.body,
-                            files,
-                            made,
-                            agent: false,
-                        })
-                    }
+                let sent: SendMessage = parsed(request)?;
+                if sent.files.len() + sent.attachments.len() > SendMessage::MAX_FILES {
+                    return Err(HostReturn::Error {
+                        message: format!(
+                            "a message carries at most {} files, as Discord takes them",
+                            SendMessage::MAX_FILES
+                        ),
+                    });
+                }
+                AppCall::Send {
+                    room: sent.room,
+                    body: sent.body,
+                    files: self.attached(shared, plugin, &sent.files)?,
+                    made: made_files(shared, plugin, &sent.attachments)?,
+                    agent: false,
                 }
             }
             call::method::ACTIVITY_SET => {
-                match request.parse::<yapfast_plugin_api::account::ActivitySet>() {
-                    Err(error) => return Some(wrong_payload(method, error)),
-                    Ok(activity) => match activity.problems() {
-                        Ok(()) => Ok(AppCall::SetPluginActivity {
-                            activity: Some(Box::new(activity)),
-                        }),
-                        Err(message) => return Some(HostReturn::Error { message }),
-                    },
+                let activity: yapfast_plugin_api::account::ActivitySet = parsed(request)?;
+                activity.problems().map_err(error)?;
+                AppCall::SetPluginActivity {
+                    activity: Some(Box::new(activity)),
                 }
             }
-            call::method::ACTIVITY_CLEAR => Ok(AppCall::SetPluginActivity { activity: None }),
+            call::method::ACTIVITY_CLEAR => AppCall::SetPluginActivity { activity: None },
             call::method::PROFILE_SET => {
-                match request.parse::<yapfast_plugin_api::account::ProfileSet>() {
-                    Err(error) => return Some(wrong_payload(method, error)),
-                    Ok(profile) => match profile.problems() {
-                        Ok(()) => Ok(AppCall::SetProfile(profile)),
-                        Err(message) => return Some(HostReturn::Error { message }),
-                    },
-                }
+                let profile: yapfast_plugin_api::account::ProfileSet = parsed(request)?;
+                profile.problems().map_err(error)?;
+                AppCall::SetProfile(profile)
             }
-            call::method::MESSAGES_SEARCH => request
-                .parse::<yapfast_plugin_api::account::SearchRequest>()
-                .map(AppCall::Search),
-            call::method::DRAFTS_LIST => Ok(AppCall::Drafts),
-            call::method::ACCOUNT_SESSIONS => Ok(AppCall::Sessions),
+            call::method::MESSAGES_SEARCH => AppCall::Search(parsed(request)?),
+            call::method::DRAFTS_LIST => AppCall::Drafts,
+            call::method::ACCOUNT_SESSIONS => AppCall::Sessions,
             call::method::MICROPHONE_START => {
-                // No payload is an Opus recording until it is stopped.
-                if request.payload.is_null() {
-                    Ok(AppCall::Record {
-                        format: Default::default(),
-                        max_seconds: None,
-                    })
-                } else {
-                    request
-                        .parse::<yapfast_plugin_api::call::MicrophoneStart>()
-                        .map(|start| AppCall::Record {
-                            format: start.format,
-                            max_seconds: start.max_seconds,
-                        })
+                let start = parsed::<Option<call::MicrophoneStart>>(request)?.unwrap_or_default();
+                AppCall::Record {
+                    format: start.format,
+                    max_seconds: start.max_seconds,
                 }
             }
-            call::method::MICROPHONE_STOP => Ok(AppCall::RecordStop),
-            call::method::VOICE_SETTINGS => Ok(AppCall::VoiceSettings),
-            call::method::VOICE_SET => match request.parse::<call::VoiceSet>() {
-                Ok(set) => match set.check() {
-                    Ok(()) => Ok(AppCall::VoiceSet(set)),
-                    Err(message) => return Some(HostReturn::Error { message }),
-                },
-                Err(error) => Err(error),
-            },
-            call::method::MICROPHONE_PLAY => match request.parse::<call::MicrophonePlay>() {
-                Err(error) => return Some(wrong_payload(method, error)),
-                Ok(play) if play.stop || play.recording.is_none() => Ok(AppCall::PlayRecording {
-                    path: None,
-                    volume: None,
-                }),
-                Ok(play) => match shared.recording(plugin, play.recording.unwrap_or_default()) {
-                    Ok((path, _, _)) => Ok(AppCall::PlayRecording {
-                        path: Some(path),
-                        volume: play.volume.map(|volume| volume.min(100)),
-                    }),
-                    Err(message) => return Some(HostReturn::Error { message }),
-                },
-            },
+            call::method::MICROPHONE_STOP => AppCall::RecordStop,
+            call::method::VOICE_SETTINGS => AppCall::VoiceSettings,
+            call::method::VOICE_SET => {
+                let set: call::VoiceSet = parsed(request)?;
+                set.check().map_err(error)?;
+                AppCall::VoiceSet(set)
+            }
+            call::method::MICROPHONE_PLAY => {
+                let play: call::MicrophonePlay = parsed(request)?;
+                match play.recording.filter(|_| !play.stop) {
+                    None => AppCall::PlayRecording {
+                        path: None,
+                        volume: None,
+                    },
+                    Some(id) => {
+                        let (path, _, _) = shared.recording(plugin, id).map_err(error)?;
+                        AppCall::PlayRecording {
+                            path: Some(path),
+                            volume: play.volume.map(|v| v.min(100)),
+                        }
+                    }
+                }
+            }
             call::method::SERVERS_DETAILS => {
-                request
-                    .parse::<call::ServerDetails>()
-                    .map(|asked| AppCall::ServerDetails {
-                        server: asked.server,
-                    })
+                let asked: call::ServerDetails = parsed(request)?;
+                AppCall::ServerDetails {
+                    server: asked.server,
+                }
             }
-            call::method::GIFS_FAVOURITES => Ok(AppCall::FavouriteGifs),
-            call::method::SERVERS_LIST => Ok(AppCall::Servers),
-            call::method::SERVERS_FOLDERS => Ok(AppCall::Folders),
-            call::method::DISCORD_MODERATE => {
-                request.parse::<call::Moderate>().map(AppCall::Moderate)
+            call::method::GIFS_FAVOURITES => AppCall::FavouriteGifs,
+            call::method::SERVERS_LIST => AppCall::Servers,
+            call::method::SERVERS_FOLDERS => AppCall::Folders,
+            call::method::DISCORD_MODERATE => AppCall::Moderate(parsed(request)?),
+            call::method::SERVERS_ARRANGE => {
+                let asked: call::ArrangeServers = parsed(request)?;
+                AppCall::Arrange(asked.entries)
             }
-            call::method::SERVERS_ARRANGE => request
-                .parse::<call::ArrangeServers>()
-                .map(|asked| AppCall::Arrange(asked.entries)),
             call::method::PEOPLE_PROFILE => {
-                request
-                    .parse::<call::PeopleBadges>()
-                    .map(|asked| AppCall::Profile {
-                        person: asked.person,
-                        server: asked.server,
-                    })
+                let asked: call::PeopleBadges = parsed(request)?;
+                AppCall::Profile {
+                    person: asked.person,
+                    server: asked.server,
+                }
             }
-            call::method::PEOPLE_FRIENDS => Ok(AppCall::Relations { blocked: false }),
-            call::method::PEOPLE_BLOCKED => Ok(AppCall::Relations { blocked: true }),
+            call::method::PEOPLE_FRIENDS => AppCall::Relations { blocked: false },
+            call::method::PEOPLE_BLOCKED => AppCall::Relations { blocked: true },
             call::method::SETTINGS_SET => {
-                request
-                    .parse::<call::SettingSet>()
-                    .map(|set| AppCall::SetSetting {
-                        key: set.key,
-                        value: set.value,
-                    })
+                let set: call::SettingSet = parsed(request)?;
+                AppCall::SetSetting {
+                    key: set.key,
+                    value: set.value,
+                }
             }
-            call::method::MESSAGES_RETAIN_STYLE => request
-                .parse::<call::RetainStyle>()
-                .map(AppCall::RetainStyle),
+            call::method::MESSAGES_RETAIN_STYLE => AppCall::RetainStyle(parsed(request)?),
             // A picture the store doesn't have yet, from Discord's CDN: the
             // application fetches it, through its own session, and answers
             // later. Anything the store holds, or any other address, is
             // answered here as before.
-            call::method::MEDIA_GET => Ok(AppCall::MediaFetch {
-                url: media_to_fetch(shared, request)?,
-            }),
+            call::method::MEDIA_GET => {
+                let Some(url) = media_to_fetch(shared, request) else {
+                    return Ok(None);
+                };
+                AppCall::MediaFetch { url }
+            }
             call::method::PEOPLE_BADGES => {
-                request
-                    .parse::<call::PeopleBadges>()
-                    .map(|asked| AppCall::Badges {
-                        person: asked.person,
-                        server: asked.server,
-                    })
+                let asked: call::PeopleBadges = parsed(request)?;
+                AppCall::Badges {
+                    person: asked.person,
+                    server: asked.server,
+                }
             }
             call::method::MESSAGES_VOICE => {
-                match request.parse::<yapfast_plugin_api::call::VoiceSend>() {
-                    Err(error) => return Some(wrong_payload(method, error)),
-                    Ok(voice) => match shared.recording(plugin, voice.recording) {
-                        Ok((path, duration_ms, waveform)) => Ok(AppCall::SendVoice {
-                            room: voice.room,
-                            path,
-                            duration_ms,
-                            waveform,
-                        }),
-                        Err(message) => return Some(HostReturn::Error { message }),
-                    },
+                let voice: call::VoiceSend = parsed(request)?;
+                let (path, duration_ms, waveform) =
+                    shared.recording(plugin, voice.recording).map_err(error)?;
+                AppCall::SendVoice {
+                    room: voice.room,
+                    path,
+                    duration_ms,
+                    waveform,
                 }
             }
             call::method::RELATIONSHIPS_AFFINITIES => {
-                // No payload is the plain list of people.
-                if request.payload.is_null() {
-                    Ok(AppCall::Affinities(Default::default()))
-                } else {
-                    request
-                        .parse::<yapfast_plugin_api::account::AffinitiesRequest>()
-                        .map(AppCall::Affinities)
-                }
+                AppCall::Affinities(parsed::<Option<_>>(request)?.unwrap_or_default())
             }
-            spotify if call::method::SPOTIFY.contains(&spotify) => {
-                match yapfast_plugin_api::account::SpotifyAction::of(spotify, &request.payload) {
-                    Ok(action) => Ok(AppCall::Spotify(action)),
-                    Err(message) => return Some(HostReturn::Error { message }),
-                }
-            }
+            spotify if call::method::SPOTIFY.contains(&spotify) => AppCall::Spotify(
+                yapfast_plugin_api::account::SpotifyAction::of(spotify, &request.payload)
+                    .map_err(error)?,
+            ),
             call::method::MESSAGES_EDIT => {
-                request.parse::<EditMessage>().map(|edit| AppCall::Edit {
+                let edit: EditMessage = parsed(request)?;
+                AppCall::Edit {
                     room: edit.room,
                     message: edit.message,
                     body: edit.body,
-                })
+                }
             }
             call::method::MESSAGES_DELETE => {
-                request
-                    .parse::<MessageRef>()
-                    .map(|deleted| AppCall::Delete {
-                        room: deleted.room,
-                        message: deleted.message,
-                    })
+                let deleted: MessageRef = parsed(request)?;
+                AppCall::Delete {
+                    room: deleted.room,
+                    message: deleted.message,
+                }
             }
             call::method::MESSAGES_REACT => {
-                request.parse::<ReactMessage>().map(|react| AppCall::React {
+                let react: ReactMessage = parsed(request)?;
+                AppCall::React {
                     room: react.room,
                     message: react.message,
                     emoji: react.emoji,
                     add: react.add,
-                })
+                }
             }
             call::method::MESSAGES_JUMP_TO => {
-                request.parse::<MessageRef>().map(|jump| AppCall::JumpTo {
+                let jump: MessageRef = parsed(request)?;
+                AppCall::JumpTo {
                     room: jump.room,
                     message: jump.message,
-                })
+                }
             }
             call::method::COMPOSER_GET_DRAFT => {
-                request
-                    .parse::<DraftRequest>()
-                    .map(|draft| AppCall::GetDraft {
-                        room: draft.room,
-                        detail: draft.detail,
-                    })
+                let draft: DraftRequest = parsed(request)?;
+                AppCall::GetDraft {
+                    room: draft.room,
+                    detail: draft.detail,
+                }
             }
             call::method::COMPOSER_SET_DRAFT => {
-                request
-                    .parse::<DraftRequest>()
-                    .map(|draft| AppCall::SetDraft {
-                        room: draft.room,
-                        body: draft.body.unwrap_or_default(),
-                    })
+                let draft: DraftRequest = parsed(request)?;
+                AppCall::SetDraft {
+                    room: draft.room,
+                    body: draft.body.unwrap_or_default(),
+                }
             }
             call::method::COMPOSER_INSERT => {
-                request.parse::<InsertText>().map(|insert| AppCall::Insert {
+                let insert: InsertText = parsed(request)?;
+                AppCall::Insert {
                     room: insert.room,
                     text: insert.text,
-                })
+                }
             }
-            call::method::NOTIFY_SEND => match request.parse::<NotifySend>() {
-                Err(error) => return Some(wrong_payload(method, error)),
-                Ok(notify) => match notify_buttons(&notify) {
-                    Err(message) => return Some(HostReturn::Error { message }),
-                    Ok(buttons) => {
-                        // A button's press must reach the plugin, as a click does.
-                        let id = notify
-                            .id
-                            .or_else(|| (!buttons.is_empty()).then(String::new));
-                        Ok(AppCall::Notify {
-                            text: notify.text,
-                            click: crate::ui::Click::asked(notify.room, id).map(Box::new),
-                            buttons,
-                        })
-                    }
-                },
-            },
-            // Refused whole rather than cut: half of what the person meant to
-            // copy, pasted somewhere, is worse than nothing copied.
-            call::method::CLIPBOARD_WRITE => match request.parse::<CopyText>() {
-                Err(error) => return Some(wrong_payload(method, error)),
-                Ok(copy) if copy.text.len() > limits::MAX_CLIPBOARD_BYTES => {
-                    return Some(HostReturn::Error {
+            call::method::NOTIFY_SEND => {
+                let notify: NotifySend = parsed(request)?;
+                let buttons = checked_buttons(&notify.buttons).map_err(error)?;
+                // A button's press must reach the plugin, as a click does.
+                let id = notify
+                    .id
+                    .or_else(|| (!buttons.is_empty()).then(String::new));
+                AppCall::Notify {
+                    text: notify.text,
+                    click: crate::ui::Click::asked(notify.room, id).map(Box::new),
+                    buttons,
+                }
+            }
+            call::method::CLIPBOARD_WRITE => {
+                let copy: CopyText = parsed(request)?;
+                if copy.text.len() > limits::MAX_CLIPBOARD_BYTES {
+                    return Err(HostReturn::Error {
                         message: format!(
                             "`clipboard.write` takes at most {} bytes of text; this was {}",
                             limits::MAX_CLIPBOARD_BYTES,
@@ -285,287 +223,265 @@ impl Session {
                         ),
                     });
                 }
-                Ok(copy) => Ok(AppCall::Copy { text: copy.text }),
-            },
-            call::method::OPEN_URL => request
-                .parse::<OpenUrl>()
-                .map(|open| AppCall::Open { url: open.url }),
-            call::method::DISCORD_SET_STATUS => request
-                .parse::<SetStatus>()
-                .map(|set| AppCall::SetStatus { status: set.status }),
+                AppCall::Copy { text: copy.text }
+            }
+            call::method::OPEN_URL => {
+                let open: OpenUrl = parsed(request)?;
+                AppCall::Open { url: open.url }
+            }
+            call::method::DISCORD_SET_STATUS => {
+                let set: SetStatus = parsed(request)?;
+                AppCall::SetStatus { status: set.status }
+            }
             call::method::DISCORD_SET_CUSTOM_STATUS => {
-                request
-                    .parse::<SetCustomStatus>()
-                    .map(|set| AppCall::SetCustomStatus {
-                        emoji: set.emoji,
-                        text: set.text,
-                        clear_after: set.clear_after,
-                    })
+                let set: SetCustomStatus = parsed(request)?;
+                AppCall::SetCustomStatus {
+                    emoji: set.emoji,
+                    text: set.text,
+                    clear_after: set.clear_after,
+                }
             }
             call::method::DISCORD_SET_ACTIVITY => {
-                request
-                    .parse::<SetActivity>()
-                    .map(|set| AppCall::SetActivity {
-                        enabled: set.enabled,
-                    })
+                let set: SetActivity = parsed(request)?;
+                AppCall::SetActivity {
+                    enabled: set.enabled,
+                }
             }
             // Nothing to read: clearing an activity has no argument.
-            call::method::DISCORD_CLEAR_ACTIVITY => Ok(AppCall::SetActivity { enabled: false }),
-            call::method::DISCORD_MARK_READ => request
-                .parse::<RoomGet>()
-                .map(|room| AppCall::MarkRead { room: room.room }),
+            call::method::DISCORD_CLEAR_ACTIVITY => AppCall::SetActivity { enabled: false },
+            call::method::DISCORD_MARK_READ => {
+                let room: RoomGet = parsed(request)?;
+                AppCall::MarkRead { room: room.room }
+            }
             call::method::DISCORD_SET_MUTE => {
-                request.parse::<SetMute>().map(|set| AppCall::SetMute {
+                let set: SetMute = parsed(request)?;
+                AppCall::SetMute {
                     room: set.room,
                     muting: set.muting,
-                })
+                }
             }
-            call::method::DISCORD_OPEN_ROOM => request
-                .parse::<RoomGet>()
-                .map(|room| AppCall::OpenRoom { room: room.room }),
+            call::method::DISCORD_OPEN_ROOM => {
+                let room: RoomGet = parsed(request)?;
+                AppCall::OpenRoom { room: room.room }
+            }
             call::method::UI_OPEN_PROFILE => {
-                request
-                    .parse::<call::OpenProfile>()
-                    .map(|asked| AppCall::OpenProfile {
-                        person: asked.person,
-                        server: asked.server,
-                    })
+                let asked: call::OpenProfile = parsed(request)?;
+                AppCall::OpenProfile {
+                    person: asked.person,
+                    server: asked.server,
+                }
             }
-            call::method::UI_OPEN_BESIDE => request
-                .parse::<call::OpenBeside>()
-                .map(|asked| AppCall::OpenBeside { room: asked.room }),
-            call::method::UI_CLOSE_BESIDE => Ok(AppCall::CloseBeside),
+            call::method::UI_OPEN_BESIDE => {
+                let asked: call::OpenBeside = parsed(request)?;
+                AppCall::OpenBeside { room: asked.room }
+            }
+            call::method::UI_CLOSE_BESIDE => AppCall::CloseBeside,
             call::method::VOICE_JOIN => {
-                request
-                    .parse::<call::VoiceJoin>()
-                    .map(|asked| AppCall::VoiceJoin {
-                        room: asked.room,
-                        video: asked.video,
-                    })
+                let asked: call::VoiceJoin = parsed(request)?;
+                AppCall::VoiceJoin {
+                    room: asked.room,
+                    video: asked.video,
+                }
             }
-            call::method::VOICE_LEAVE => Ok(AppCall::VoiceLeave),
-            call::method::DISCORD_INVITE => request
-                .parse::<call::InviteCode>()
-                .map(|asked| AppCall::Invite { code: asked.code }),
-            call::method::UI_OPEN_INVITE => request
-                .parse::<call::InviteCode>()
-                .map(|asked| AppCall::OpenInvite { code: asked.code }),
-            call::method::UI_SWAP_BESIDE => Ok(AppCall::SwapBeside),
+            call::method::VOICE_LEAVE => AppCall::VoiceLeave,
+            call::method::DISCORD_INVITE => {
+                let asked: call::InviteCode = parsed(request)?;
+                AppCall::Invite { code: asked.code }
+            }
+            call::method::UI_OPEN_INVITE => {
+                let asked: call::InviteCode = parsed(request)?;
+                AppCall::OpenInvite { code: asked.code }
+            }
+            call::method::UI_SWAP_BESIDE => AppCall::SwapBeside,
             call::method::UI_OPEN_ROLE_SETTINGS => {
-                request
-                    .parse::<call::OpenRoleSettings>()
-                    .map(|asked| AppCall::OpenRoleSettings {
-                        server: asked.server,
-                        role: asked.role,
-                    })
+                let asked: call::OpenRoleSettings = parsed(request)?;
+                AppCall::OpenRoleSettings {
+                    server: asked.server,
+                    role: asked.role,
+                }
             }
             call::method::DISCORD_START_REPLY => {
-                request
-                    .parse::<MessageRef>()
-                    .map(|asked| AppCall::StartReply {
-                        room: asked.room,
-                        message: asked.message,
-                    })
+                let asked: MessageRef = parsed(request)?;
+                AppCall::StartReply {
+                    room: asked.room,
+                    message: asked.message,
+                }
             }
             call::method::DISCORD_START_EDIT => {
-                request
-                    .parse::<MessageRef>()
-                    .map(|asked| AppCall::StartEdit {
-                        room: asked.room,
-                        message: asked.message,
-                    })
+                let asked: MessageRef = parsed(request)?;
+                AppCall::StartEdit {
+                    room: asked.room,
+                    message: asked.message,
+                }
             }
             call::method::DISCORD_REACTORS => {
-                request
-                    .parse::<MessageRef>()
-                    .map(|asked| AppCall::Reactors {
-                        room: asked.room,
-                        message: asked.message,
-                    })
+                let asked: MessageRef = parsed(request)?;
+                AppCall::Reactors {
+                    room: asked.room,
+                    message: asked.message,
+                }
             }
             call::method::DISCORD_PAUSE_INVITES => {
-                request
-                    .parse::<PauseInvites>()
-                    .map(|asked| AppCall::PauseInvites {
-                        server: asked.server,
-                        invites: asked.invites,
-                        dms: asked.dms,
-                        hours: asked.hours,
-                    })
+                let asked: PauseInvites = parsed(request)?;
+                AppCall::PauseInvites {
+                    server: asked.server,
+                    invites: asked.invites,
+                    dms: asked.dms,
+                    hours: asked.hours,
+                }
             }
             // A picture a plugin brings is base64 inside the one frame the
             // call arrived in, so a picture over the cap is refused here
             // rather than carried, decoded and remembered.
-            call::method::DISCORD_ADD_EMOJI => match request.parse::<AddEmoji>() {
-                Err(error) => return Some(wrong_payload(method, error)),
-                Ok(emoji) => match carried(
+            call::method::DISCORD_ADD_EMOJI => {
+                let emoji: AddEmoji = parsed(request)?;
+                let image = carried(
                     shared,
                     plugin,
                     &emoji.image_base64,
                     emoji.asset.as_deref(),
                     MAX_ADDED_EMOJI_BYTES,
                     Carried::Picture,
-                ) {
-                    Ok(image) => Ok(AppCall::AddEmoji {
-                        server: emoji.server,
-                        name: emoji.name,
-                        image,
-                    }),
-                    Err(message) => return Some(HostReturn::Error { message }),
-                },
-            },
-            call::method::DISCORD_ADD_STICKER => match request.parse::<AddSticker>() {
-                Err(error) => return Some(wrong_payload(method, error)),
-                Ok(sticker) => match carried(
+                )
+                .map_err(error)?;
+                AppCall::AddEmoji {
+                    server: emoji.server,
+                    name: emoji.name,
+                    image,
+                }
+            }
+            call::method::DISCORD_ADD_STICKER => {
+                let sticker: AddSticker = parsed(request)?;
+                let image = carried(
                     shared,
                     plugin,
                     &sticker.image_base64,
                     sticker.asset.as_deref(),
                     MAX_ADDED_STICKER_BYTES,
                     Carried::Picture,
-                ) {
-                    Ok(image) => Ok(AppCall::AddSticker {
-                        server: sticker.server,
-                        name: sticker.name,
-                        tags: sticker.tags,
-                        description: sticker.description,
-                        image,
-                    }),
-                    Err(message) => return Some(HostReturn::Error { message }),
-                },
-            },
-            call::method::AUDIO_PLAY => match request.parse::<PlaySound>() {
-                Err(error) => return Some(wrong_payload(method, error)),
-                // A sound `audio.load` kept: its name, and no bytes.
-                Ok(PlaySound {
-                    sound: Some(sound),
+                )
+                .map_err(error)?;
+                AppCall::AddSticker {
+                    server: sticker.server,
+                    name: sticker.name,
+                    tags: sticker.tags,
+                    description: sticker.description,
+                    image,
+                }
+            }
+            call::method::AUDIO_PLAY => {
+                let PlaySound {
+                    sound,
                     sound_base64,
                     asset,
                     body,
                     volume,
-                }) => {
+                } = parsed(request)?;
+                if let Some(sound) = sound {
                     if !sound_base64.is_empty() || asset.is_some() || body.is_some() {
-                        return Some(HostReturn::Error {
-                            message:
-                                "`audio.play` takes `sound_base64`, `asset`, `body` or `sound`, \
-                                      one of them"
-                                    .to_owned(),
-                        });
+                        return Err(error(
+                            "`audio.play` takes `sound_base64`, `asset`, `body` or `sound`, one of them".to_owned()
+                        ));
                     }
                     if !LoadedSound::is_name(&sound) {
-                        return Some(HostReturn::Error {
-                            message: format!("`{sound}` isn't a name `audio.load` gives"),
-                        });
+                        return Err(error(format!("`{sound}` isn't a name `audio.load` gives")));
                     }
-                    Ok(AppCall::PlayLoaded { sound, volume })
+                    AppCall::PlayLoaded { sound, volume }
+                } else {
+                    let sound = played_sound(shared, plugin, &sound_base64, asset.as_deref(), body)
+                        .map_err(error)?;
+                    AppCall::PlaySound { sound, volume }
                 }
-                Ok(play) => match played_sound(
-                    shared,
-                    plugin,
-                    &play.sound_base64,
-                    play.asset.as_deref(),
-                    play.body,
-                ) {
-                    Ok(sound) => Ok(AppCall::PlaySound {
-                        sound,
-                        volume: play.volume,
-                    }),
-                    Err(message) => return Some(HostReturn::Error { message }),
-                },
-            },
-            call::method::AUDIO_LOAD => match request.parse::<LoadSound>() {
-                Err(error) => return Some(wrong_payload(method, error)),
-                Ok(load) => match played_sound(
+            }
+            call::method::AUDIO_LOAD => {
+                let load: LoadSound = parsed(request)?;
+                let sound = played_sound(
                     shared,
                     plugin,
                     &load.sound_base64,
                     load.asset.as_deref(),
                     load.body,
-                ) {
-                    Ok(sound) => Ok(AppCall::LoadSound { sound }),
-                    Err(message) => return Some(HostReturn::Error { message }),
-                },
-            },
-            call::method::AUDIO_SPEAK => request.parse::<Speak>().map(|speak| AppCall::Speak {
-                text: speak.text,
-                voice: speak.voice,
-                rate: speak.rate,
-                volume: speak.volume,
-            }),
+                )
+                .map_err(error)?;
+                AppCall::LoadSound { sound }
+            }
+            call::method::AUDIO_SPEAK => {
+                let speak: Speak = parsed(request)?;
+                AppCall::Speak {
+                    text: speak.text,
+                    voice: speak.voice,
+                    rate: speak.rate,
+                    volume: speak.volume,
+                }
+            }
             // The bytes are the plugin's and the folder is the person's: the
             // name is checked to be a name and no path, the bytes to fit one
             // frame, and the application asks where they go.
-            call::method::FILES_SAVE => match request.parse::<SaveFile>() {
-                Err(error) => return Some(wrong_payload(method, error)),
-                Ok(save) => {
-                    let name = match saved_name(&save.name) {
-                        Ok(name) => name,
-                        Err(message) => return Some(HostReturn::Error { message }),
-                    };
-                    let bytes = match (save.text, save.bytes_base64) {
-                        (Some(text), None) => Ok(text.into_bytes()),
-                        (None, Some(encoded)) => brought(&encoded, limits::MAX_SAVED_FILE_BYTES),
-                        _ => Err(
+            call::method::FILES_SAVE => {
+                let save: SaveFile = parsed(request)?;
+                let name = saved_name(&save.name).map_err(error)?;
+                let bytes = match (save.text, save.bytes_base64) {
+                    (Some(text), None) => text.into_bytes(),
+                    (None, Some(encoded)) => {
+                        brought(&encoded, limits::MAX_SAVED_FILE_BYTES).map_err(error)?
+                    }
+                    _ => {
+                        return Err(error(
                             "`files.save` takes `text` or `bytes_base64`, and one of them"
                                 .to_owned(),
-                        ),
-                    };
-                    match bytes {
-                        Ok(bytes) if bytes.len() > limits::MAX_SAVED_FILE_BYTES => {
-                            return Some(HostReturn::Error {
-                                message: format!(
-                                    "`files.save` writes at most {} bytes, and this file is {}",
-                                    limits::MAX_SAVED_FILE_BYTES,
-                                    bytes.len()
-                                ),
-                            });
-                        }
-                        Ok(bytes) => Ok(AppCall::SaveFile { name, bytes }),
-                        Err(message) => return Some(HostReturn::Error { message }),
+                        ));
                     }
+                };
+                if bytes.len() > limits::MAX_SAVED_FILE_BYTES {
+                    return Err(error(format!(
+                        "`files.save` writes at most {} bytes, and this file is {}",
+                        limits::MAX_SAVED_FILE_BYTES,
+                        bytes.len()
+                    )));
                 }
-            },
-            // The person picks the file; the title and the extensions are only
-            // what the dialog shows.
+                AppCall::SaveFile { name, bytes }
+            }
             call::method::FILES_OPEN => {
-                request
-                    .parse::<yapfast_plugin_api::call::OpenFile>()
-                    .map(|mut open| {
-                        open.title = open.title.map(|title| {
-                            title.chars().filter(|c| !c.is_control()).take(80).collect()
-                        });
-                        open.extensions.truncate(16);
-                        open.extensions.retain(|extension| {
-                            (1..=12).contains(&extension.len())
-                                && extension.bytes().all(|byte| byte.is_ascii_alphanumeric())
-                        });
-                        AppCall::OpenFile(open)
-                    })
+                let mut open: call::OpenFile = parsed(request)?;
+                open.title = open
+                    .title
+                    .map(|title| title.chars().filter(|c| !c.is_control()).take(80).collect());
+                open.extensions.truncate(16);
+                open.extensions.retain(|extension| {
+                    (1..=12).contains(&extension.len())
+                        && extension.bytes().all(|byte| byte.is_ascii_alphanumeric())
+                });
+                AppCall::OpenFile(open)
             }
-            method if super::more_calls::is_method(method) => {
-                match super::more_calls::parse(method, request) {
-                    Ok(call) => Ok(AppCall::More(call)),
-                    Err(answer) => return Some(answer),
-                }
-            }
-            _ => return None,
+            _ => match more_calls::parse(request) {
+                Ok(call) => AppCall::More(call),
+                Err(HostReturn::Unsupported) => return Ok(None),
+                Err(answer) => return Err(answer),
+            },
         };
-        let mut app = match parsed {
-            Ok(app) => app,
-            Err(error) => return Some(wrong_payload(method, error)),
-        };
+        self.authorize(shared, plugin, app).map(Some)
+    }
+
+    /// Check the call against the installed plugin and the current gesture
+    /// before the application can act on its behalf.
+    fn authorize(
+        &self,
+        shared: &Shared,
+        plugin: &PluginId,
+        mut app: AppCall,
+    ) -> Result<AppCall, HostReturn> {
         let registry = shared.registry();
         let Some(entry) = registry.entry(plugin) else {
-            return Some(HostReturn::Error {
+            return Err(HostReturn::Error {
                 message: format!("{plugin} isn't installed"),
             });
         };
-        let permissions = entry.manifest.permissions.clone();
+        let permissions = &entry.manifest.permissions;
         if let Some(capability) = app_capability(&app)
-            && let Err(denial) = crate::permissions::check(&permissions, capability)
+            && let Err(denial) = crate::permissions::check(permissions, capability)
             && !app_also_allowed_by(&app).is_some_and(|other| permissions.allows(other))
         {
-            return Some(HostReturn::Denied {
+            return Err(HostReturn::Denied {
                 reason: denial.reason().to_owned(),
             });
         }
@@ -573,29 +489,21 @@ impl Session {
         // links reach what `http.fetch` would, the listed hosts, or any with
         // `net.any` once the person allowed it.
         if let AppCall::More(super::more_calls::MoreCall::Unfurl { urls }) = &app
-            && let Some(reason) = super::more_calls::unlisted_link(&permissions, urls)
+            && let Some(reason) =
+                super::more_calls::unlisted_link(permissions, urls.iter().map(String::as_str))
         {
             if !permissions.allows(Capability::NetAny) {
-                return Some(HostReturn::Denied { reason });
+                return Err(HostReturn::Denied { reason });
             }
-            if let Err(answer) =
-                self.powerful_gate(shared, plugin, &permissions, Capability::NetAny)
-            {
-                return Some(answer);
-            }
+            self.powerful_gate(shared, plugin, permissions, Capability::NetAny)?;
         }
-        // The camera turned on and a share are asked about the first time,
-        // in the dialog `profile.write` and the microphone open, whatever
-        // picks the screen.
-        if let Some(capability) = app_asks_first(&app)
-            && let Err(answer) = self.powerful_gate(shared, plugin, &permissions, capability)
-        {
-            return Some(answer);
+        if let Some(capability) = app_asks_first(&app) {
+            self.powerful_gate(shared, plugin, permissions, capability)?;
         }
         // The desktop's notifications are the one surface a plugin posts to
         // that isn't Yapfast's own: a burst is held to a rate the daemon takes.
         if matches!(app, AppCall::Notify { .. }) && !shared.may_notify(plugin) {
-            return Some(HostReturn::Denied {
+            return Err(HostReturn::Denied {
                 reason: format!(
                     "{plugin} is posting more than {NOTIFY_LIMIT} notifications in {window} \
                      seconds",
@@ -606,28 +514,11 @@ impl Session {
         // A plugin's files go with a send, under the send's own rails below.
         if let AppCall::Send { made, .. } = &app
             && !made.is_empty()
-            && let Err(denial) = crate::permissions::check(&permissions, Capability::MessagesAttach)
+            && let Err(denial) = crate::permissions::check(permissions, Capability::MessagesAttach)
         {
-            return Some(HostReturn::Denied {
+            return Err(HostReturn::Denied {
                 reason: denial.reason().to_owned(),
             });
-        }
-        // Changing what everyone sees on the account is asked about the first
-        // time, in the dialog the powerful tier's first use opens, though it
-        // doesn't wait for that tier's switch.
-        if matches!(app, AppCall::SetProfile(_))
-            && let Err(answer) =
-                self.powerful_gate(shared, plugin, &permissions, Capability::ProfileWrite)
-        {
-            return Some(answer);
-        }
-        // The microphone is asked about the first time the same way, and the
-        // red bar shows for as long as each recording runs.
-        if matches!(app, AppCall::Record { .. })
-            && let Err(answer) =
-                self.powerful_gate(shared, plugin, &permissions, Capability::Microphone)
-        {
-            return Some(answer);
         }
         // §9.1's guard rails for sending: a person's action behind it, or the
         // capability that says the plugin sends on its own, and five sends in
@@ -665,7 +556,7 @@ impl Session {
                 // in a red dialog that this plugin may, at the rate its
                 // manifest names.
                 if !permissions.allows(Capability::MessagesSendAgent) {
-                    return Some(HostReturn::Denied {
+                    return Err(HostReturn::Denied {
                         reason: format!(
                             "{plugin} wants to send without you doing anything: that needs \
                              `messages.send.background` or `messages.send.agent`, and automated \
@@ -673,13 +564,9 @@ impl Session {
                         ),
                     });
                 }
-                if let Err(answer) =
-                    self.powerful_gate(shared, plugin, &permissions, Capability::MessagesSendAgent)
-                {
-                    return Some(answer);
-                }
+                self.powerful_gate(shared, plugin, permissions, Capability::MessagesSendAgent)?;
                 if !shared.may_send_as_agent(plugin, permissions.agent_per_minute()) {
-                    return Some(HostReturn::Denied {
+                    return Err(HostReturn::Denied {
                         reason: format!(
                             "{plugin} is sending as an agent more than {} times a minute, the \
                              rate its manifest names",
@@ -690,7 +577,7 @@ impl Session {
                 agent = true;
             }
             if !shared.may_send(plugin) {
-                return Some(HostReturn::Denied {
+                return Err(HostReturn::Denied {
                     reason: format!(
                         "{plugin} is sending more than {SEND_LIMIT} messages in {window} seconds",
                         window = SEND_WINDOW.as_secs()
@@ -707,8 +594,8 @@ impl Session {
             }
         }
         // §9.1's scheme list, checked where the manifest is in hand.
-        if let Err(reason) = opened_scheme_allowed(&permissions, &app) {
-            return Some(HostReturn::Denied {
+        if let Err(reason) = opened_scheme_allowed(permissions, &app) {
+            return Err(HostReturn::Denied {
                 reason: format!("{plugin} wants to open {reason}"),
             });
         }
@@ -734,19 +621,14 @@ impl Session {
             } else {
                 "move the window or write the composer"
             };
-            return Some(HostReturn::Denied {
+            return Err(HostReturn::Denied {
                 reason: format!(
                     "{plugin} wants to {what} without you doing anything: that needs a click \
                      of yours first"
                 ),
             });
         }
-        shared.announce(Notice::Call {
-            plugin: plugin.clone(),
-            call,
-            request: app,
-        });
-        None
+        Ok(app)
     }
 
     /// Answers a guest's host call.
@@ -787,31 +669,6 @@ impl Session {
             self.fetch(shared, call, plugin, request);
             return;
         }
-        // A message or history of a conversation the window doesn't hold is
-        // asked of Discord, later; one it holds is answered below, now.
-        if let Some(app) = elsewhere(shared, &request) {
-            let permissions = shared
-                .registry()
-                .entry(&plugin)
-                .map(|entry| entry.manifest.permissions.clone())
-                .unwrap_or_default();
-            if let Err(denial) = crate::permissions::check(&permissions, Capability::MessagesRead) {
-                self.reply(
-                    &plugin,
-                    call,
-                    HostReturn::Denied {
-                        reason: denial.reason().to_owned(),
-                    },
-                );
-                return;
-            }
-            shared.announce(Notice::Call {
-                plugin,
-                call,
-                request: app,
-            });
-            return;
-        }
         if request.method == call::method::OAUTH_LOGIN
             || request.method == call::method::OAUTH_TOKEN
         {
@@ -832,20 +689,23 @@ impl Session {
             self.connect(shared, call, plugin, request);
             return;
         }
-        // A `media.get` sent on to the application (see `forward_call`).
-        let fetched =
-            request.method == call::method::MEDIA_GET && media_to_fetch(shared, &request).is_some();
-        // The calls only the application can answer go to it and are answered
-        // later through `PluginState::answer_call`, so the interface thread is
-        // never waited on and the guest is never left thinking nothing happened.
-        if let Some(answer) = self.forward_call(shared, call, &plugin, &request) {
-            if request.method == call::method::AUDIO_PLAY {
-                refused_sound(&plugin, &answer);
+        match self.app_call(shared, &plugin, &request) {
+            Ok(Some(request)) => {
+                shared.announce(Notice::Call {
+                    plugin,
+                    call,
+                    request,
+                });
+                return;
             }
-            self.reply(&plugin, call, answer);
-        }
-        if is_app_call(request.method.as_str()) || fetched {
-            return;
+            Err(answer) => {
+                if request.method == call::method::AUDIO_PLAY {
+                    refused_sound(&plugin, &answer);
+                }
+                self.reply(&plugin, call, answer);
+                return;
+            }
+            Ok(None) => {}
         }
         // Being told of a change is the one call whose answer only exists
         // later: the guest is answered `pending` now, and every change after it
@@ -983,21 +843,10 @@ impl Session {
         plugin: &PluginId,
         named: &[String],
     ) -> Result<Vec<std::path::PathBuf>, HostReturn> {
-        let permissions = shared
-            .registry()
-            .entry(plugin)
-            .map(|entry| entry.manifest.permissions.clone())
-            .unwrap_or_default();
-        crate::permissions::check(&permissions, Capability::MessagesAttach).map_err(|denial| {
-            HostReturn::Denied {
-                reason: denial.reason().to_owned(),
-            }
-        })?;
-        if named.len() > SendMessage::MAX_FILES {
-            return Err(HostReturn::Error {
-                message: format!("a message carries at most {} files", SendMessage::MAX_FILES),
-            });
+        if named.is_empty() {
+            return Ok(Vec::new());
         }
+        shared.require(plugin, Capability::MessagesAttach)?;
         let root = self.files_root(shared, plugin)?;
         named
             .iter()
@@ -1012,7 +861,8 @@ impl Session {
 /// `messages.get` or `messages.history` about a Discord conversation that
 /// isn't the one the window holds, as the call the application asks Discord.
 fn elsewhere(shared: &Shared, request: &HostCall) -> Option<AppCall> {
-    let held = |room: &str| shared.world.history(room, None, Some(1)).is_some();
+    // A zero-length page tells us if the timeline is open without copying a message.
+    let held = |room: &str| shared.world.history(room, None, Some(0)).is_some();
     let discord = |room: &str| room.starts_with("discord:");
     match request.method.as_str() {
         call::method::MESSAGES_GET => {
@@ -1064,12 +914,6 @@ fn media_to_fetch(shared: &Shared, request: &HostCall) -> Option<String> {
         .unwrap_or_else(PoisonError::into_inner)
         .clone()?;
     pictures.bytes(&asked.url).is_none().then_some(asked.url)
-}
-
-/// A notification's buttons, checked: a few, each with an id and a line of
-/// words, refused whole with the reason.
-fn notify_buttons(notify: &NotifySend) -> Result<Vec<(String, String)>, String> {
-    checked_buttons(&notify.buttons)
 }
 
 /// Buttons for a notification, from `notify.send` or a `notification_pre_show`

@@ -1,77 +1,5 @@
 use super::*;
 
-/// Whether a method is one the application answers rather than this thread.
-pub(super) fn is_app_call(method: &str) -> bool {
-    matches!(
-        method,
-        call::method::MESSAGES_SEND
-            | call::method::MESSAGES_EDIT
-            | call::method::MESSAGES_DELETE
-            | call::method::MESSAGES_REACT
-            | call::method::MESSAGES_JUMP_TO
-            | call::method::COMPOSER_GET_DRAFT
-            | call::method::COMPOSER_SET_DRAFT
-            | call::method::COMPOSER_INSERT
-            | call::method::NOTIFY_SEND
-            | call::method::CLIPBOARD_WRITE
-            | call::method::OPEN_URL
-            | call::method::DISCORD_SET_STATUS
-            | call::method::DISCORD_SET_CUSTOM_STATUS
-            | call::method::DISCORD_SET_ACTIVITY
-            | call::method::DISCORD_CLEAR_ACTIVITY
-            | call::method::DISCORD_MARK_READ
-            | call::method::DISCORD_SET_MUTE
-            | call::method::DISCORD_OPEN_ROOM
-            | call::method::UI_OPEN_PROFILE
-            | call::method::UI_OPEN_ROLE_SETTINGS
-            | call::method::UI_OPEN_BESIDE
-            | call::method::UI_CLOSE_BESIDE
-            | call::method::UI_SWAP_BESIDE
-            | call::method::DISCORD_START_REPLY
-            | call::method::DISCORD_START_EDIT
-            | call::method::DISCORD_REACTORS
-            | call::method::DISCORD_PAUSE_INVITES
-            | call::method::DISCORD_ADD_EMOJI
-            | call::method::DISCORD_ADD_STICKER
-            | call::method::DISCORD_INVITE
-            | call::method::DISCORD_MODERATE
-            | call::method::UI_OPEN_INVITE
-            | call::method::AUDIO_PLAY
-            | call::method::AUDIO_LOAD
-            | call::method::AUDIO_SPEAK
-            | call::method::FILES_SAVE
-            | call::method::FILES_OPEN
-            | call::method::MESSAGES_ATTACH
-            | call::method::ACTIVITY_SET
-            | call::method::ACTIVITY_CLEAR
-            | call::method::PROFILE_SET
-            | call::method::MESSAGES_SEARCH
-            | call::method::DRAFTS_LIST
-            | call::method::ACCOUNT_SESSIONS
-            | call::method::RELATIONSHIPS_AFFINITIES
-            | call::method::MICROPHONE_START
-            | call::method::MICROPHONE_STOP
-            | call::method::MESSAGES_VOICE
-            | call::method::PEOPLE_BADGES
-            | call::method::SERVERS_DETAILS
-            | call::method::MESSAGES_RETAIN_STYLE
-            | call::method::SETTINGS_SET
-            | call::method::SERVERS_LIST
-            | call::method::SERVERS_FOLDERS
-            | call::method::SERVERS_ARRANGE
-            | call::method::PEOPLE_FRIENDS
-            | call::method::PEOPLE_BLOCKED
-            | call::method::PEOPLE_PROFILE
-            | call::method::GIFS_FAVOURITES
-            | call::method::VOICE_SETTINGS
-            | call::method::VOICE_SET
-            | call::method::VOICE_JOIN
-            | call::method::VOICE_LEAVE
-            | call::method::MICROPHONE_PLAY
-    ) || call::method::SPOTIFY.contains(&method)
-        || super::more_calls::is_method(method)
-}
-
 /// The capability a call the application carries out needs, when it needs one.
 pub(super) fn app_capability(call: &AppCall) -> Option<Capability> {
     match call {
@@ -160,6 +88,8 @@ pub(super) fn app_also_allowed_by(call: &AppCall) -> Option<Capability> {
 pub(super) fn app_asks_first(call: &AppCall) -> Option<Capability> {
     match call {
         AppCall::More(call) => call.asks_first(),
+        AppCall::SetProfile(_) => Some(Capability::ProfileWrite),
+        AppCall::Record { .. } => Some(Capability::Microphone),
         AppCall::VoiceJoin { video: true, .. } => Some(Capability::VoiceCamera),
         _ => None,
     }

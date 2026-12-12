@@ -53,10 +53,8 @@ impl Session {
         plugin: &PluginId,
         request: &HostCall,
     ) -> Option<Capability> {
-        let permissions = shared
-            .registry()
-            .entry(plugin)
-            .map(|entry| entry.manifest.permissions.clone())?;
+        let registry = shared.registry();
+        let permissions = &registry.entry(plugin)?.manifest.permissions;
         let method = request.method.as_str();
         let capability = match method {
             call::method::FS_LIST
@@ -114,18 +112,14 @@ impl Session {
             // An unfurl of a host the manifest doesn't list goes through
             // `net.any`, as a fetch to one does.
             call::method::DISCORD_UNFURL if permissions.allows(Capability::NetAny) => {
-                let urls: Vec<String> = request
+                let urls = request
                     .payload
                     .get("urls")
                     .and_then(serde_json::Value::as_array)
-                    .map(|urls| {
-                        urls.iter()
-                            .filter_map(|url| url.as_str().map(str::to_owned))
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                // Every link on a listed host: nothing to ask about.
-                super::more_calls::unlisted_link(&permissions, &urls)?;
+                    .into_iter()
+                    .flatten()
+                    .filter_map(serde_json::Value::as_str);
+                super::more_calls::unlisted_link(permissions, urls)?;
                 Capability::NetAny
             }
             call::method::NET_LISTEN => Capability::NetListen,
@@ -299,19 +293,19 @@ impl Session {
             Err(answer) => return answer,
         };
         let answer = match method {
-            call::method::FS_LIST => match parsed::<call::FsPath>(call, method) {
+            call::method::FS_LIST => match parsed::<call::FsPath>(call) {
                 Ok(request) => root.list(&request.path).map(answered),
                 Err(answer) => return answer,
             },
-            call::method::FS_STAT => match parsed::<call::FsPath>(call, method) {
+            call::method::FS_STAT => match parsed::<call::FsPath>(call) {
                 Ok(request) => root.stat(&request.path).map(answered),
                 Err(answer) => return answer,
             },
-            call::method::FS_READ => match parsed::<call::FsRead>(call, method) {
+            call::method::FS_READ => match parsed::<call::FsRead>(call) {
                 Ok(request) => root.read(&request).map(answered),
                 Err(answer) => return answer,
             },
-            call::method::FS_WRITE => match parsed::<call::FsWrite>(call, method) {
+            call::method::FS_WRITE => match parsed::<call::FsWrite>(call) {
                 Ok(request) => {
                     let bytes = match (request.text, request.bytes_base64) {
                         (Some(text), None) => Ok(text.into_bytes()),
@@ -473,7 +467,7 @@ impl Session {
         plugin: &PluginId,
         call: &HostCall,
     ) -> HostReturn {
-        let request: call::Respond = match parsed(call, call::method::NET_RESPOND) {
+        let request: call::Respond = match parsed(call) {
             Ok(request) => request,
             Err(answer) => return answer,
         };

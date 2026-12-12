@@ -478,22 +478,22 @@ impl Session {
                 },
             },
             call::method::ROOMS_SELECTED => answered_option(shared.world.selected()),
-            call::method::ROOMS_GET => match parsed::<RoomGet>(&call, method) {
+            call::method::ROOMS_GET => match parsed::<RoomGet>(&call) {
                 Ok(request) => answered_option(shared.world.room(&request.room)),
                 Err(answer) => answer,
             },
-            call::method::ROOMS_LIST => match parsed::<RoomsList>(&call, method) {
+            call::method::ROOMS_LIST => match parsed::<RoomsList>(&call) {
                 Ok(request) => answered(shared.world.rooms(request.limit)),
                 Err(answer) => answer,
             },
-            call::method::MESSAGES_GET => match parsed::<MessageGet>(&call, method) {
+            call::method::MESSAGES_GET => match parsed::<MessageGet>(&call) {
                 Ok(request) => match shared.world.message(&request.room, &request.message) {
                     Some(message) => answered(message),
                     None => unknown_room(&request.room, "that message"),
                 },
                 Err(answer) => answer,
             },
-            call::method::MESSAGES_HISTORY => match parsed::<MessageHistory>(&call, method) {
+            call::method::MESSAGES_HISTORY => match parsed::<MessageHistory>(&call) {
                 Ok(request) if request.after.is_some() => HostReturn::Error {
                     message: if request.before.is_some() {
                         "`messages.history` takes `before` or `after`, not both".to_owned()
@@ -513,7 +513,7 @@ impl Session {
                 }
                 Err(answer) => answer,
             },
-            call::method::PEOPLE_GET => match parsed::<PeopleGet>(&call, method) {
+            call::method::PEOPLE_GET => match parsed::<PeopleGet>(&call) {
                 Ok(request) => answered_option(shared.world.person(&request.person)),
                 Err(answer) => answer,
             },
@@ -525,7 +525,7 @@ impl Session {
                         .to_owned(),
                 },
             },
-            call::method::PEOPLE_MEMBER => match parsed::<PeopleMember>(&call, method) {
+            call::method::PEOPLE_MEMBER => match parsed::<PeopleMember>(&call) {
                 Ok(request) => match shared.world.member(&request.server, &request.person) {
                     crate::bridge::world::MemberAnswer::Open(found) => answered_option(found),
                     crate::bridge::world::MemberAnswer::NotOpen => HostReturn::Error {
@@ -719,15 +719,8 @@ impl Session {
 
 /// `sounds.replace` and `sounds.clear`, with `sounds.replace`.
 fn sounds_call(shared: &Shared, plugin: &PluginId, call: &HostCall) -> HostReturn {
-    let permissions = shared
-        .registry()
-        .entry(plugin)
-        .map(|entry| entry.manifest.permissions.clone())
-        .unwrap_or_default();
-    if let Err(denial) = crate::permissions::check(&permissions, Capability::SoundsReplace) {
-        return HostReturn::Denied {
-            reason: denial.reason().to_owned(),
-        };
+    if let Err(answer) = shared.require(plugin, Capability::SoundsReplace) {
+        return answer;
     }
     let done = HostReturn::Ok(serde_json::Value::Bool(true));
     if call.method == call::method::SOUNDS_CLEAR {
@@ -753,15 +746,8 @@ fn sounds_call(shared: &Shared, plugin: &PluginId, call: &HostCall) -> HostRetur
 /// Each needs `uploads.intercept`, which is what put the plugin in the chain,
 /// and each is refused for a file that isn't this plugin's to touch.
 pub(super) fn upload_call(shared: &Shared, plugin: &PluginId, call: &HostCall) -> HostReturn {
-    let permissions = shared
-        .registry()
-        .entry(plugin)
-        .map(|entry| entry.manifest.permissions.clone())
-        .unwrap_or_default();
-    if let Err(denial) = crate::permissions::check(&permissions, Capability::UploadsIntercept) {
-        return HostReturn::Denied {
-            reason: denial.reason().to_owned(),
-        };
+    if let Err(answer) = shared.require(plugin, Capability::UploadsIntercept) {
+        return answer;
     }
     let method = call.method.as_str();
     let failed = |message: String| HostReturn::Error { message };

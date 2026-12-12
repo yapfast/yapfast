@@ -7,25 +7,19 @@ use super::*;
 #[test]
 fn every_curated_action_needs_its_capability_and_then_reaches_the_application() {
     for (method, payload, capability, expected) in curated_actions() {
-        let (answer, notices) = ask_action(method, payload.clone(), &[]);
-        match capability {
-            Some(capability) => {
-                let HostReturn::Denied { reason } = answer else {
-                    panic!("{method} should need `{capability}`: {answer:?}");
-                };
-                assert!(
-                    reason.contains(capability.as_str()),
-                    "{method} names the capability it needs: {reason}"
-                );
-                assert!(
-                    notices.recv_timeout(Duration::from_millis(50)).is_err(),
-                    "{method} reaches no one without `{capability}`"
-                );
-            }
-            None => assert!(
-                matches!(answer, HostReturn::Pending { .. }),
-                "navigation needs no capability: {method} {answer:?}"
-            ),
+        if let Some(capability) = capability {
+            let (answer, notices) = ask_action(method, payload.clone(), &[]);
+            let HostReturn::Denied { reason } = answer else {
+                panic!("{method} should need `{capability}`: {answer:?}");
+            };
+            assert!(
+                reason.contains(capability.as_str()),
+                "{method} names the capability it needs: {reason}"
+            );
+            assert!(
+                notices.recv_timeout(Duration::from_millis(50)).is_err(),
+                "{method} reaches no one without `{capability}`"
+            );
         }
 
         let declared: Vec<&str> = capability.map(|c| vec![c.as_str()]).unwrap_or_default();

@@ -323,7 +323,7 @@ fn a_builtin_sound_is_named_as_the_app_or_discord_names_it() {
             serde_json::json!({ "sound": sound, "volume": 40 }),
         )
         .expect("a call");
-        more_calls::parse(call::method::AUDIO_PLAY_BUILTIN, &request)
+        more_calls::parse(&request)
     };
     let Ok(MoreCall::AudioPlayBuiltin(asked)) = parse("stream_started") else {
         panic!("Discord's name for the stream starting is a sound here");
@@ -357,7 +357,7 @@ fn a_soundboard_sound_is_named_by_its_id_and_needs_voice_soundboard() {
     use super::super::more_calls::{self, MoreCall};
     let parse = |payload: serde_json::Value| {
         let request = HostCall::new(call::method::VOICE_SOUNDBOARD_PLAY, payload).expect("a call");
-        more_calls::parse(call::method::VOICE_SOUNDBOARD_PLAY, &request)
+        more_calls::parse(&request)
     };
     let Ok(MoreCall::VoiceSoundboardPlay(asked)) =
         parse(serde_json::json!({ "sound": "1234567890", "server": "discord:42" }))

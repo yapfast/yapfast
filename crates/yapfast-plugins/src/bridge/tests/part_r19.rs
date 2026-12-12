@@ -13,7 +13,7 @@ fn platforms_are_asked_by_bare_id_and_need_people_read() {
         serde_json::json!({ "people": ["discord:1", "2"] }),
     )
     .expect("a call");
-    let parsed = more_calls::parse(call::method::PEOPLE_PLATFORMS, &request).expect("it parses");
+    let parsed = more_calls::parse(&request).expect("it parses");
     assert_eq!(
         parsed,
         MoreCall::PeoplePlatforms(call::PeoplePlatforms {
@@ -30,7 +30,7 @@ fn platforms_are_asked_by_bare_id_and_need_people_read() {
         serde_json::json!({ "people": many }),
     )
     .expect("a call");
-    assert!(more_calls::parse(call::method::PEOPLE_PLATFORMS, &request).is_err());
+    assert!(more_calls::parse(&request).is_err());
 }
 
 /// A plugin that marks rows, and one that may also change Yapfast's lists.
@@ -212,7 +212,7 @@ fn link_options_need_ui_modify() {
         serde_json::json!({ "ask_masked": false }),
     )
     .expect("a call");
-    let parsed = more_calls::parse(call::method::UI_LINK_OPTIONS, &request).expect("it parses");
+    let parsed = more_calls::parse(&request).expect("it parses");
     assert_eq!(
         parsed,
         MoreCall::UiLinkOptions(call::UiLinkOptions {

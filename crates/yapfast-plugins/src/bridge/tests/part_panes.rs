@@ -108,7 +108,7 @@ fn a_notification_answer_adds_the_plugins_buttons() {
 
 fn more(method: &str, payload: serde_json::Value) -> Result<MoreCall, HostReturn> {
     let request = HostCall::new(method, payload).expect("a call");
-    more_calls::parse(method, &request)
+    more_calls::parse(&request)
 }
 
 fn refused(result: Result<MoreCall, HostReturn>, about: &str) {
@@ -132,7 +132,6 @@ fn focus_beside_takes_a_side_behind_a_click() {
     assert!(matches!(&parsed, MoreCall::UiFocusBeside(asked) if asked.to == "other"));
     assert_eq!(parsed.capability(), None);
     assert!(parsed.needs_gesture(), "a click or keybind first");
-    assert!(more_calls::is_method(call::method::UI_FOCUS_BESIDE));
     refused(
         more(
             call::method::UI_FOCUS_BESIDE,

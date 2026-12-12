@@ -571,7 +571,7 @@ impl HostCall {
 
     /// The payload as its typed form.
     pub fn parse<T: serde::de::DeserializeOwned>(&self) -> Result<T, serde_json::Error> {
-        serde_json::from_value(self.payload.clone())
+        T::deserialize(&self.payload)
     }
 }
 

@@ -82,72 +82,47 @@ fn a_picture_nobody_keeps_says_so_rather_than_being_fetched() {
 
 #[test]
 fn a_read_without_its_capability_is_denied_by_the_name_of_what_it_needs() {
+    use serde_json::json;
+
     let directory = tempfile::tempdir().expect("a temporary directory");
-    // The hook plugin keeps storage and messages.read, and nothing about
-    // servers or people.
-    let plugin = installed(directory.path(), HOOK_MANIFEST, b"not a real module");
+    let manifest = r#"{"api":1,"id":"com.example.plain","name":"Plain","version":"1.0.0",
+            "wasm":"plugin.wasm"}"#;
+    let plugin = installed(directory.path(), manifest, b"not a real module");
     let (wake, notices) = notice_channel();
     let shared = shared(directory.path(), wake);
     let (_session_directory, mut session, written, _inbound) = session_stub();
 
-    let rooms = ask(
-        &mut session,
-        &written,
-        &shared,
-        &plugin,
-        HostCall::new(call::method::ROOMS_LIST, serde_json::json!({})).expect("a call"),
-    );
-    let HostReturn::Denied { reason } = rooms else {
-        panic!("a read without its capability is denied: {rooms:?}");
-    };
-    assert!(reason.contains("servers.read"), "{reason}");
-
-    let people = ask(
-        &mut session,
-        &written,
-        &shared,
-        &plugin,
-        HostCall::new(
+    // Local reads and reads that would go out to Discord must both be denied.
+    for (method, payload, capability) in [
+        (call::method::STORAGE_GET, json!({"key": "seen"}), "storage"),
+        (call::method::ROOMS_LIST, json!({}), "servers.read"),
+        (
             call::method::PEOPLE_GET,
-            PeopleGet {
-                person: "person-2".to_owned(),
-            },
-        )
-        .expect("a call"),
-    );
-    let HostReturn::Denied { reason } = people else {
-        panic!("a read without its capability is denied: {people:?}");
-    };
-    assert!(reason.contains("people.read"), "{reason}");
-
-    // `messages.read` is declared, so a room nobody has open is asked of
-    // Discord rather than refused.
-    runtime().block_on(async {
-        session.on_call(
-            &shared,
-            7,
-            plugin.clone(),
-            HostCall::new(
-                call::method::MESSAGES_HISTORY,
-                MessageHistory {
-                    room: "discord:1:2".to_owned(),
-                    before: None,
-                    after: None,
-                    limit: None,
-                },
-            )
-            .expect("a call"),
-        );
-    });
+            json!({"person": "person-2"}),
+            "people.read",
+        ),
+        (
+            call::method::MESSAGES_GET,
+            json!({"room": "discord:1:2", "message": "d:5"}),
+            "messages.read",
+        ),
+        (
+            call::method::MESSAGES_HISTORY,
+            json!({"room": "discord:1:2"}),
+            "messages.read",
+        ),
+    ] {
+        let request = HostCall::new(method, payload).expect("a call");
+        let answer = ask(&mut session, &written, &shared, &plugin, request);
+        let HostReturn::Denied { reason } = answer else {
+            panic!("{method} should need {capability}: {answer:?}");
+        };
+        assert!(reason.contains(capability), "{method}: {reason}");
+    }
     assert!(
-        notices.try_iter().any(|notice| matches!(
-            notice,
-            Notice::Call {
-                request: AppCall::Messages { .. },
-                ..
-            }
-        )),
-        "handed to the application to ask Discord"
+        !notices
+            .try_iter()
+            .any(|notice| matches!(notice, Notice::Call { .. }))
     );
 }
 
@@ -196,42 +171,6 @@ fn a_storage_call_is_answered_under_the_id_it_asked_with() {
         shared.store().storage_get(&plugin, "seen"),
         Some(serde_json::json!(3))
     );
-}
-
-#[test]
-fn a_capability_the_manifest_does_not_declare_is_refused() {
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    // A plugin with no `storage` line in its manifest.
-    let manifest = r#"{"api":1,"id":"com.example.plain","name":"Plain","version":"1.0.0",
-            "wasm":"plugin.wasm"}"#;
-    let plugin = installed(directory.path(), manifest, b"not a real module");
-    let (wake, _notices) = notice_channel();
-    let shared = shared(directory.path(), wake);
-    let (_session_directory, mut session, written, _inbound) = session_stub();
-
-    let request = HostCall::new(
-        call::method::STORAGE_GET,
-        StorageGet {
-            key: "seen".to_owned(),
-        },
-    )
-    .expect("a call");
-    let frame = Frame::new(
-        FrameKind::Request,
-        0,
-        serde_json::to_vec(&FromHelper::Call {
-            plugin,
-            call: 2,
-            request,
-        })
-        .expect("it serializes"),
-    );
-    assert!(session.on_frame(&shared, frame).is_none());
-    let reply = next_frame(&written);
-    let ToHelper::Return { answer, .. } = message(&reply) else {
-        panic!("a host call is answered with a return");
-    };
-    assert!(matches!(answer, HostReturn::Denied { .. }), "{answer:?}");
 }
 
 #[test]

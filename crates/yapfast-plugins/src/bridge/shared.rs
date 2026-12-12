@@ -444,6 +444,22 @@ impl Shared {
         self.gestures.path(plugin, Instant::now()) == crate::permissions::SendPath::Gesture
     }
 
+    /// Check a capability and release the registry before touching other state.
+    pub(super) fn require(
+        &self,
+        plugin: &PluginId,
+        capability: Capability,
+    ) -> Result<(), HostReturn> {
+        let registry = self.registry();
+        let permissions = match registry.entry(plugin) {
+            Some(entry) => &entry.manifest.permissions,
+            None => &Default::default(),
+        };
+        crate::permissions::check(permissions, capability).map_err(|denial| HostReturn::Denied {
+            reason: denial.reason().to_owned(),
+        })
+    }
+
     /// The registry for reading.
     ///
     /// A poisoned lock means some thread panicked while holding it; the registry

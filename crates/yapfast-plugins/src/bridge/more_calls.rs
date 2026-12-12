@@ -1,11 +1,11 @@
-//! Round 14b's calls the application carries out, as one variant of
-//! [`AppCall`](super::messages::AppCall): [`MoreCall`]. Each knows its method,
-//! its capability, whether it needs a gesture and whether Discord answers it.
+//! Application calls grouped under [`AppCall::More`](super::messages::AppCall::More).
+//! Each defines its permission, gesture and reply requirements here.
 
+use super::helpers::parsed;
 use yapfast_plugin_api::call::{self, HostCall, HostReturn};
 use yapfast_plugin_api::capability::Capability;
 
-/// A round 14b call, its payload checked.
+/// A call with a validated payload.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MoreCall {
     /// `messages.suppress_embeds`: hide a message's embeds for everyone, or
@@ -163,55 +163,6 @@ pub enum MoreCall {
     UiPinPane(call::UiPinPane),
 }
 
-/// The methods [`MoreCall`] carries.
-const METHODS: &[&str] = &[
-    call::method::MESSAGES_SUPPRESS_EMBEDS,
-    call::method::DISCORD_UNFURL,
-    call::method::MESSAGES_PIN,
-    call::method::VOICE_SET_PERSON_VOLUME,
-    call::method::VOICE_PERSON_VOLUME,
-    call::method::DISCORD_REACTION_USERS,
-    call::method::ROOMS_OVERWRITES,
-    call::method::ROOMS_HIDDEN,
-    call::method::RELATIONSHIPS_ADD,
-    call::method::RELATIONSHIPS_REMOVE,
-    call::method::FRIENDS_INVITES,
-    call::method::FRIENDS_INVITE_CREATE,
-    call::method::FRIENDS_INVITES_REVOKE,
-    call::method::CHANNELS_CREATE,
-    call::method::CHANNELS_DELETE,
-    call::method::INVITES_CREATE,
-    call::method::INVITES_GET,
-    call::method::SERVERS_SET_INVITES_DISABLED,
-    call::method::VOICE_SET_CAMERA,
-    call::method::VOICE_GO_LIVE,
-    call::method::VOICE_STOP_LIVE,
-    call::method::COMPOSER_REPLY_PING,
-    call::method::PEOPLE_PLATFORMS,
-    call::method::UI_LINK_OPTIONS,
-    call::method::VOICE_DECLINE,
-    call::method::VOICE_IGNORE_CALL,
-    call::method::UI_OPEN_PAGE,
-    call::method::PRIVACY_REQUEST,
-    call::method::PRIVACY_STATE,
-    call::method::UI_HIDE_PARTS,
-    call::method::UI_SET_COLORS,
-    call::method::UI_COLORS,
-    call::method::PRESENCE_IDLE_OPTIONS,
-    call::method::PRESENCE_WAKE,
-    call::method::UI_SET_TABS,
-    call::method::UI_CLEAR_TABS,
-    call::method::UI_SET_COLUMN,
-    call::method::UI_CLEAR_COLUMN,
-    call::method::UI_OPEN_FOLDER,
-    call::method::VOICE_SOUNDBOARD_PLAY,
-    call::method::AUDIO_PLAY_BUILTIN,
-    call::method::UI_FOCUS_BESIDE,
-    call::method::UI_MARK_BESIDE,
-    call::method::UI_FOLD_PANES,
-    call::method::UI_PIN_PANE,
-];
-
 /// The host a link names, in lowercase, as a manifest's `network` list is
 /// matched: `http` or `https`, no user name before it, no port after it.
 /// `None` for a link whose host isn't plain (a user name, an address in
@@ -234,9 +185,9 @@ fn link_host(url: &str) -> Option<String> {
 /// host on the manifest's `network` list, as `http.fetch` reaches. Discord's
 /// servers fetch each link as the account, so a link is a request out with
 /// whatever its address carries.
-pub fn unlisted_link(
+pub(super) fn unlisted_link<'a>(
     permissions: &yapfast_plugin_api::capability::Permissions,
-    urls: &[String],
+    mut urls: impl Iterator<Item = &'a str>,
 ) -> Option<String> {
     if !permissions.allows(Capability::Network) {
         return Some(
@@ -246,7 +197,7 @@ pub fn unlisted_link(
                 .to_owned(),
         );
     }
-    urls.iter().find_map(|url| {
+    urls.find_map(|url| {
         let listed = link_host(url).is_some_and(|host| {
             permissions
                 .network
@@ -261,11 +212,6 @@ pub fn unlisted_link(
             )
         })
     })
-}
-
-/// Whether `method` is one of them.
-pub fn is_method(method: &str) -> bool {
-    METHODS.contains(&method)
 }
 
 /// One of a strip's tabs or bookmarks, checked: an id of its own, words on
@@ -436,27 +382,18 @@ fn check_column(asked: &call::UiSetColumn) -> Result<(), String> {
     Ok(())
 }
 
-fn wrong(method: &str, error: serde_json::Error) -> HostReturn {
-    HostReturn::Error {
-        message: format!("`{method}` was given a payload it can't read: {error}"),
-    }
-}
-
 /// The call, or the answer that says why it isn't one.
-pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
-    match method {
-        call::method::MESSAGES_SUPPRESS_EMBEDS => request
-            .parse::<call::SuppressEmbeds>()
-            .map(|asked| MoreCall::SuppressEmbeds {
+pub(super) fn parse(request: &HostCall) -> Result<MoreCall, HostReturn> {
+    match request.method.as_str() {
+        call::method::MESSAGES_SUPPRESS_EMBEDS => {
+            parsed::<call::SuppressEmbeds>(request).map(|asked| MoreCall::SuppressEmbeds {
                 room: asked.room,
                 message: asked.message,
                 suppress: asked.suppress,
             })
-            .map_err(|error| wrong(method, error)),
+        }
         call::method::DISCORD_UNFURL => {
-            let asked = request
-                .parse::<call::Unfurl>()
-                .map_err(|error| wrong(method, error))?;
+            let asked = parsed::<call::Unfurl>(request)?;
             if asked.urls.is_empty() || asked.urls.len() > call::Unfurl::URLS {
                 return Err(HostReturn::Error {
                     message: format!("`discord.unfurl` takes 1 to {} links", call::Unfurl::URLS),
@@ -472,9 +409,7 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
             Ok(MoreCall::Unfurl { urls: asked.urls })
         }
         call::method::VOICE_SET_PERSON_VOLUME => {
-            let asked = request
-                .parse::<call::PersonVolume>()
-                .map_err(|error| wrong(method, error))?;
+            let asked = parsed::<call::PersonVolume>(request)?;
             if asked.percent > 400 {
                 return Err(HostReturn::Error {
                     message: "a person's volume is 0 to 400 percent, as Yapfast's slider goes"
@@ -487,17 +422,14 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
                 percent: asked.percent,
             })
         }
-        call::method::VOICE_PERSON_VOLUME => request
-            .parse::<call::PersonVolumeGet>()
-            .map(|asked| MoreCall::PersonVolume {
+        call::method::VOICE_PERSON_VOLUME => {
+            parsed::<call::PersonVolumeGet>(request).map(|asked| MoreCall::PersonVolume {
                 person: asked.person,
                 stream: asked.stream,
             })
-            .map_err(|error| wrong(method, error)),
+        }
         call::method::DISCORD_REACTION_USERS => {
-            let asked = request
-                .parse::<call::ReactionUsers>()
-                .map_err(|error| wrong(method, error))?;
+            let asked = parsed::<call::ReactionUsers>(request)?;
             if asked.emoji.trim().is_empty() || asked.emoji.len() > 128 {
                 return Err(HostReturn::Error {
                     message: "`discord.reaction_users` needs the emoji, as Discord writes it"
@@ -513,20 +445,15 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
                 limit: asked.limit.unwrap_or(100).clamp(1, 100),
             })
         }
-        call::method::ROOMS_OVERWRITES => request
-            .parse::<call::RoomOverwrites>()
-            .map(|asked| MoreCall::Overwrites { room: asked.room })
-            .map_err(|error| wrong(method, error)),
-        call::method::ROOMS_HIDDEN => request
-            .parse::<call::HiddenRooms>()
-            .map(|asked| MoreCall::HiddenRooms {
+        call::method::ROOMS_OVERWRITES => parsed::<call::RoomOverwrites>(request)
+            .map(|asked| MoreCall::Overwrites { room: asked.room }),
+        call::method::ROOMS_HIDDEN => {
+            parsed::<call::HiddenRooms>(request).map(|asked| MoreCall::HiddenRooms {
                 server: asked.server,
             })
-            .map_err(|error| wrong(method, error)),
+        }
         call::method::RELATIONSHIPS_ADD => {
-            let asked = request
-                .parse::<call::RelationshipAdd>()
-                .map_err(|error| wrong(method, error))?;
+            let asked = parsed::<call::RelationshipAdd>(request)?;
             if asked.person.is_none() == asked.username.is_none() {
                 return Err(HostReturn::Error {
                     message: "`relationships.add` takes a `person` or a `username`, one of them"
@@ -538,38 +465,30 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
                 username: asked.username,
             })
         }
-        call::method::RELATIONSHIPS_REMOVE => request
-            .parse::<call::RelationshipRemove>()
-            .map(|asked| MoreCall::Unfriend {
+        call::method::RELATIONSHIPS_REMOVE => {
+            parsed::<call::RelationshipRemove>(request).map(|asked| MoreCall::Unfriend {
                 person: asked.person,
             })
-            .map_err(|error| wrong(method, error)),
+        }
         call::method::FRIENDS_INVITES => Ok(MoreCall::FriendInvites),
         call::method::FRIENDS_INVITE_CREATE => Ok(MoreCall::FriendInviteCreate),
         call::method::FRIENDS_INVITES_REVOKE => Ok(MoreCall::FriendInvitesRevoke),
         call::method::CHANNELS_CREATE => {
-            let asked = request
-                .parse::<call::ChannelCreate>()
-                .map_err(|error| wrong(method, error))?;
+            let asked = parsed::<call::ChannelCreate>(request)?;
             channel_create(asked)
         }
-        call::method::CHANNELS_DELETE => request
-            .parse::<call::ChannelDelete>()
-            .map(|asked| MoreCall::ChannelDelete { room: asked.room })
-            .map_err(|error| wrong(method, error)),
-        call::method::INVITES_CREATE => request
-            .parse::<call::InviteCreate>()
-            .map(|asked| MoreCall::InviteCreate {
+        call::method::CHANNELS_DELETE => parsed::<call::ChannelDelete>(request)
+            .map(|asked| MoreCall::ChannelDelete { room: asked.room }),
+        call::method::INVITES_CREATE => {
+            parsed::<call::InviteCreate>(request).map(|asked| MoreCall::InviteCreate {
                 room: asked.room,
                 max_age: asked.max_age,
                 max_uses: asked.max_uses,
                 temporary: asked.temporary,
             })
-            .map_err(|error| wrong(method, error)),
+        }
         call::method::INVITES_GET => {
-            let asked = request
-                .parse::<call::InviteGet>()
-                .map_err(|error| wrong(method, error))?;
+            let asked = parsed::<call::InviteGet>(request)?;
             let code = asked
                 .code
                 .trim()
@@ -584,21 +503,17 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
             }
             Ok(MoreCall::InviteGet { code })
         }
-        call::method::SERVERS_SET_INVITES_DISABLED => request
-            .parse::<call::InvitesDisabled>()
-            .map(|asked| MoreCall::InvitesDisabled {
+        call::method::SERVERS_SET_INVITES_DISABLED => {
+            parsed::<call::InvitesDisabled>(request).map(|asked| MoreCall::InvitesDisabled {
                 server: asked.server,
                 disabled: asked.disabled,
             })
-            .map_err(|error| wrong(method, error)),
-        call::method::VOICE_SET_CAMERA => request
-            .parse::<call::SetCamera>()
-            .map(|asked| MoreCall::Camera { on: asked.on })
-            .map_err(|error| wrong(method, error)),
+        }
+        call::method::VOICE_SET_CAMERA => {
+            parsed::<call::SetCamera>(request).map(|asked| MoreCall::Camera { on: asked.on })
+        }
         call::method::VOICE_GO_LIVE => {
-            let asked = request
-                .parse::<call::GoLive>()
-                .map_err(|error| wrong(method, error))?;
+            let asked = parsed::<call::GoLive>(request)?;
             if let Some(resolution) = &asked.resolution
                 && !["480", "720", "1080", "1440", "source"].contains(&resolution.as_str())
             {
@@ -646,22 +561,18 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
             })
         }
         call::method::VOICE_STOP_LIVE => Ok(MoreCall::StopLive),
-        call::method::MESSAGES_PIN => request
-            .parse::<call::PinMessage>()
-            .map(|asked| MoreCall::Pin {
+        call::method::MESSAGES_PIN => {
+            parsed::<call::PinMessage>(request).map(|asked| MoreCall::Pin {
                 room: asked.room,
                 message: asked.message,
                 pinned: asked.pinned,
             })
-            .map_err(|error| wrong(method, error)),
-        call::method::COMPOSER_REPLY_PING => request
-            .parse::<call::ComposerReplyPing>()
-            .map(MoreCall::ComposerReplyPing)
-            .map_err(|error| wrong(method, error)),
+        }
+        call::method::COMPOSER_REPLY_PING => {
+            parsed::<call::ComposerReplyPing>(request).map(MoreCall::ComposerReplyPing)
+        }
         call::method::PEOPLE_PLATFORMS => {
-            let mut asked = request
-                .parse::<call::PeoplePlatforms>()
-                .map_err(|error| wrong(method, error))?;
+            let mut asked = parsed::<call::PeoplePlatforms>(request)?;
             if asked.people.len() > call::PeoplePlatforms::MOST {
                 return Err(HostReturn::Error {
                     message: format!(
@@ -675,14 +586,11 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
             }
             Ok(MoreCall::PeoplePlatforms(asked))
         }
-        call::method::UI_LINK_OPTIONS => request
-            .parse::<call::UiLinkOptions>()
-            .map(MoreCall::UiLinkOptions)
-            .map_err(|error| wrong(method, error)),
+        call::method::UI_LINK_OPTIONS => {
+            parsed::<call::UiLinkOptions>(request).map(MoreCall::UiLinkOptions)
+        }
         call::method::VOICE_DECLINE => {
-            let asked = request
-                .parse::<call::VoiceDecline>()
-                .map_err(|error| wrong(method, error))?;
+            let asked = parsed::<call::VoiceDecline>(request)?;
             if asked.room.is_empty() {
                 return Err(HostReturn::Error {
                     message: "`voice.decline` names the ringing room".to_owned(),
@@ -691,9 +599,7 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
             Ok(MoreCall::VoiceDecline(asked))
         }
         call::method::VOICE_IGNORE_CALL => {
-            let asked = request
-                .parse::<call::VoiceIgnoreCall>()
-                .map_err(|error| wrong(method, error))?;
+            let asked = parsed::<call::VoiceIgnoreCall>(request)?;
             if asked.room.is_empty() {
                 return Err(HostReturn::Error {
                     message: "`voice.ignore_call` names the room whose calls stay quiet".to_owned(),
@@ -702,9 +608,7 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
             Ok(MoreCall::VoiceIgnoreCall(asked))
         }
         call::method::UI_OPEN_PAGE => {
-            let asked = request
-                .parse::<call::UiOpenPage>()
-                .map_err(|error| wrong(method, error))?;
+            let asked = parsed::<call::UiOpenPage>(request)?;
             if !asked.known() {
                 return Err(HostReturn::Error {
                     message: format!(
@@ -717,9 +621,7 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
             Ok(MoreCall::UiOpenPage(asked))
         }
         call::method::PRIVACY_REQUEST => {
-            let mut asked = request
-                .parse::<call::PrivacyRequest>()
-                .map_err(|error| wrong(method, error))?;
+            let mut asked = parsed::<call::PrivacyRequest>(request)?;
             // A reason is a line in Settings: cut, not refused.
             if let Some(reason) = asked.reason.as_mut() {
                 let trimmed = reason.trim();
@@ -728,12 +630,11 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
             asked.reason = asked.reason.filter(|reason| !reason.is_empty());
             Ok(MoreCall::PrivacyRequest(asked))
         }
-        call::method::PRIVACY_STATE => request
-            .parse::<call::PrivacyState>()
-            .map(MoreCall::PrivacyState)
-            .map_err(|error| wrong(method, error)),
+        call::method::PRIVACY_STATE => {
+            parsed::<call::PrivacyState>(request).map(MoreCall::PrivacyState)
+        }
         call::method::UI_HIDE_PARTS => {
-            let asked: call::UiHideParts = request.parse().map_err(|error| wrong(method, error))?;
+            let asked: call::UiHideParts = parsed(request)?;
             if asked.parts.len() > call::UiHideParts::MAX_PARTS {
                 return Err(HostReturn::Error {
                     message: format!(
@@ -745,7 +646,7 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
             Ok(MoreCall::UiHideParts(asked))
         }
         call::method::UI_SET_COLORS => {
-            let asked: call::UiSetColors = request.parse().map_err(|error| wrong(method, error))?;
+            let asked: call::UiSetColors = parsed(request)?;
             if asked.colors.len() > crate::ui::COLOURS.len() {
                 return Err(HostReturn::Error {
                     message: format!(
@@ -756,13 +657,9 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
             }
             Ok(MoreCall::UiSetColors(asked))
         }
-        call::method::UI_COLORS => request
-            .parse::<call::UiColors>()
-            .map(MoreCall::UiColors)
-            .map_err(|error| wrong(method, error)),
+        call::method::UI_COLORS => parsed::<call::UiColors>(request).map(MoreCall::UiColors),
         call::method::PRESENCE_IDLE_OPTIONS => {
-            let asked: call::PresenceIdleOptions =
-                request.parse().map_err(|error| wrong(method, error))?;
+            let asked: call::PresenceIdleOptions = parsed(request)?;
             if asked
                 .after_minutes
                 .is_some_and(|minutes| minutes > call::PresenceIdleOptions::MAX_MINUTES)
@@ -776,31 +673,27 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
             }
             Ok(MoreCall::PresenceIdleOptions(asked))
         }
-        call::method::PRESENCE_WAKE => request
-            .parse::<call::PresenceWake>()
-            .map(MoreCall::PresenceWake)
-            .map_err(|error| wrong(method, error)),
+        call::method::PRESENCE_WAKE => {
+            parsed::<call::PresenceWake>(request).map(MoreCall::PresenceWake)
+        }
         call::method::UI_SET_TABS => {
-            let asked: call::UiSetTabs = request.parse().map_err(|error| wrong(method, error))?;
+            let asked: call::UiSetTabs = parsed(request)?;
             check_tabs(&asked).map_err(|message| HostReturn::Error { message })?;
             Ok(MoreCall::UiSetTabs(asked))
         }
-        call::method::UI_CLEAR_TABS => request
-            .parse::<call::UiClearTabs>()
-            .map(MoreCall::UiClearTabs)
-            .map_err(|error| wrong(method, error)),
+        call::method::UI_CLEAR_TABS => {
+            parsed::<call::UiClearTabs>(request).map(MoreCall::UiClearTabs)
+        }
         call::method::UI_SET_COLUMN => {
-            let asked: call::UiSetColumn = request.parse().map_err(|error| wrong(method, error))?;
+            let asked: call::UiSetColumn = parsed(request)?;
             check_column(&asked).map_err(|message| HostReturn::Error { message })?;
             Ok(MoreCall::UiSetColumn(asked))
         }
-        call::method::UI_CLEAR_COLUMN => request
-            .parse::<call::UiClearColumn>()
-            .map(MoreCall::UiClearColumn)
-            .map_err(|error| wrong(method, error)),
+        call::method::UI_CLEAR_COLUMN => {
+            parsed::<call::UiClearColumn>(request).map(MoreCall::UiClearColumn)
+        }
         call::method::UI_OPEN_FOLDER => {
-            let asked: call::UiOpenFolder =
-                request.parse().map_err(|error| wrong(method, error))?;
+            let asked: call::UiOpenFolder = parsed(request)?;
             if asked.folder.is_empty() || asked.folder.len() > call::UiOpenFolder::ID_BYTES {
                 return Err(HostReturn::Error {
                     message: format!(
@@ -812,9 +705,7 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
             Ok(MoreCall::UiOpenFolder(asked))
         }
         call::method::VOICE_SOUNDBOARD_PLAY => {
-            let mut asked = request
-                .parse::<call::VoiceSoundboardPlay>()
-                .map_err(|error| wrong(method, error))?;
+            let mut asked = parsed::<call::VoiceSoundboardPlay>(request)?;
             let snowflake = |id: &str| {
                 !id.is_empty() && id.len() <= 20 && id.bytes().all(|b| b.is_ascii_digit())
             };
@@ -837,9 +728,7 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
             Ok(MoreCall::VoiceSoundboardPlay(asked))
         }
         call::method::AUDIO_PLAY_BUILTIN => {
-            let mut asked = request
-                .parse::<call::AudioPlayBuiltin>()
-                .map_err(|error| wrong(method, error))?;
+            let mut asked = parsed::<call::AudioPlayBuiltin>(request)?;
             let Some(event) = yapfast_plugin_api::account::builtin_sound(&asked.sound) else {
                 return Err(HostReturn::Error {
                     message: format!(
@@ -858,8 +747,7 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
             Ok(MoreCall::AudioPlayBuiltin(asked))
         }
         call::method::UI_FOCUS_BESIDE => {
-            let asked: call::UiFocusBeside =
-                request.parse().map_err(|error| wrong(method, error))?;
+            let asked: call::UiFocusBeside = parsed(request)?;
             if !call::UiFocusBeside::TO.contains(&asked.to.as_str()) {
                 return Err(HostReturn::Error {
                     message: format!(
@@ -870,12 +758,11 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
             }
             Ok(MoreCall::UiFocusBeside(asked))
         }
-        call::method::UI_MARK_BESIDE => request
-            .parse::<call::UiMarkBeside>()
-            .map(MoreCall::UiMarkBeside)
-            .map_err(|error| wrong(method, error)),
+        call::method::UI_MARK_BESIDE => {
+            parsed::<call::UiMarkBeside>(request).map(MoreCall::UiMarkBeside)
+        }
         call::method::UI_FOLD_PANES => {
-            let asked: call::UiFoldPanes = request.parse().map_err(|error| wrong(method, error))?;
+            let asked: call::UiFoldPanes = parsed(request)?;
             for (pane, fold) in [("sidebar", &asked.sidebar), ("members", &asked.members)] {
                 if let Some(message) = fold.as_ref().and_then(|fold| fold.refusal(pane)) {
                     return Err(HostReturn::Error { message });
@@ -884,7 +771,7 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
             Ok(MoreCall::UiFoldPanes(asked))
         }
         call::method::UI_PIN_PANE => {
-            let asked: call::UiPinPane = request.parse().map_err(|error| wrong(method, error))?;
+            let asked: call::UiPinPane = parsed(request)?;
             if !matches!(asked.pane.as_str(), "sidebar" | "members") {
                 return Err(HostReturn::Error {
                     message: format!(

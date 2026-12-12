@@ -50,12 +50,10 @@ pub(super) fn answered_option<T: serde::Serialize>(answer: Option<T>) -> HostRet
     }
 }
 
-/// A read's payload, or the answer saying it couldn't be read.
-pub(super) fn parsed<T: serde::de::DeserializeOwned>(
-    call: &HostCall,
-    method: &str,
-) -> Result<T, HostReturn> {
-    call.parse().map_err(|error| wrong_payload(method, error))
+/// Decode a call or report its malformed payload to the plugin.
+pub(super) fn parsed<T: serde::de::DeserializeOwned>(call: &HostCall) -> Result<T, HostReturn> {
+    call.parse()
+        .map_err(|error| wrong_payload(&call.method, error))
 }
 
 /// The answer to a read about a room the application isn't showing.
