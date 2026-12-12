@@ -530,37 +530,44 @@ impl PluginState {
     /// or one that changed nothing, which is what a hidden or disabled setting
     /// gets. Nothing restarts.
     pub fn set_setting(&mut self, plugin: &PluginId, edit: settings::Edit) -> Vec<String> {
-        let Some(mut form) = self.bridge.form(plugin) else {
+        let Some(form) = self.bridge.form(plugin) else {
             return Vec::new();
         };
-        // A refusal from the last edit of this plugin's form comes with it, so
-        // the page keeps saying why until that field changes.
-        form.refused = self.refused.get(plugin).cloned().unwrap_or_default();
+        self.edit_setting(plugin, form, edit)
+    }
+
+    fn edit_setting(
+        &mut self,
+        plugin: &PluginId,
+        mut form: settings::Form,
+        edit: settings::Edit,
+    ) -> Vec<String> {
+        // Keep refusals for the other fields until those fields change.
+        form.refused = self.refused.remove(plugin).unwrap_or_default();
         let changed = form.edit(edit);
-        if form.refused.is_empty() {
-            self.refused.remove(plugin);
-        } else {
-            self.refused.insert(plugin.clone(), form.refused.clone());
+        if !form.refused.is_empty() {
+            self.refused.insert(plugin.clone(), form.refused);
         }
-        if changed.is_empty() {
-            return changed;
+        self.save_changes(plugin, &form.values, &changed);
+        changed
+    }
+
+    fn save_changes(&mut self, plugin: &PluginId, values: &settings::Values, keys: &[String]) {
+        if keys.is_empty() {
+            return;
         }
-        // The disk is the store's thread's business; the running instance hears
-        // now, so a setting takes effect at once rather than at the next start.
-        self.settings.save(plugin.as_str(), &form.values);
-        let held = form.values.to_json();
-        let values: BTreeMap<String, Value> = changed
+        self.settings.save(plugin.as_str(), values);
+        let changed = keys
             .iter()
-            .filter_map(|key| Some((key.clone(), held.get(key)?.clone())))
+            .filter_map(|key| Some((key.clone(), values.get(key)?.to_json())))
             .collect();
         self.bridge.settings_news(
             plugin,
             SettingsNews {
-                changed: values,
+                changed,
                 widget: None,
             },
         );
-        changed
     }
 
     /// Sets a plugin's settings from another client's, as bringing it over
@@ -609,35 +616,19 @@ impl PluginState {
                 Err(why) => refused.push((key.clone(), why)),
             }
         }
-        if !changed.is_empty() {
-            self.settings.save(plugin.as_str(), &form.values);
-            let held = form.values.to_json();
-            let news: BTreeMap<String, Value> = changed
-                .iter()
-                .filter_map(|key| Some((key.clone(), held.get(key)?.clone())))
-                .collect();
-            self.bridge.settings_news(
-                plugin,
-                SettingsNews {
-                    changed: news,
-                    widget: None,
-                },
-            );
-        }
+        self.save_changes(plugin, &form.values, &changed);
         (applied, refused)
     }
 
-    /// `settings.set`: a plugin writes one of its own settings, checked as the
-    /// page checks the person's typing; a select takes its option's value. A
-    /// list setting is the person's to edit row by row and isn't written
-    /// whole.
+    /// A plugin writes a whole list at once. Other settings take the same
+    /// edits as the page, with select values translated to option indices.
     pub fn set_own_setting(
         &mut self,
         plugin: &PluginId,
         key: &str,
         value: &Value,
     ) -> Result<(), String> {
-        let form = self
+        let mut form = self
             .bridge
             .form(plugin)
             .ok_or_else(|| format!("{plugin} has no settings"))?;
@@ -646,8 +637,16 @@ impl PluginState {
             .setting(key)
             .ok_or_else(|| format!("{plugin} declares no setting named `{key}`"))?;
         let input = match (&setting.kind, value) {
-            // A list is written whole: its rows, each checked by its fields.
-            (settings::Kind::List { .. }, _) => return self.replace_setting(plugin, key, value),
+            (settings::Kind::List { .. }, _) => {
+                let changed = form
+                    .replace(key, value)
+                    .map_err(|why| format!("`{key}` was refused: {why}"))?;
+                if !changed.is_empty() {
+                    self.refused.remove(plugin);
+                    self.save_changes(plugin, &form.values, &changed);
+                }
+                return Ok(());
+            }
             (settings::Kind::Widget, _) | (settings::Kind::Heading, _) => {
                 return Err(format!("`{key}` holds no value"));
             }
@@ -674,8 +673,9 @@ impl PluginState {
             (_, Value::Number(number)) => settings::Input::Text(number.to_string()),
             _ => return Err(format!("`{key}` takes a string, a number or a boolean")),
         };
-        self.set_setting(
+        self.edit_setting(
             plugin,
+            form,
             settings::Edit::Set {
                 key: key.to_owned(),
                 value: input,
@@ -689,42 +689,6 @@ impl PluginState {
             Some(why) => Err(format!("`{key}` was refused: {}", why.message)),
             None => Ok(()),
         }
-    }
-
-    /// A setting the plugin writes whole, as `settings.set` does with a list:
-    /// checked by its rules, stored, and told to the running plugin as a
-    /// change, as the person's own edit is.
-    fn replace_setting(
-        &mut self,
-        plugin: &PluginId,
-        key: &str,
-        value: &Value,
-    ) -> Result<(), String> {
-        let mut form = self
-            .bridge
-            .form(plugin)
-            .ok_or_else(|| format!("{plugin} has no settings"))?;
-        let changed = form
-            .replace(key, value)
-            .map_err(|why| format!("`{key}` was refused: {why}"))?;
-        if changed.is_empty() {
-            return Ok(());
-        }
-        self.refused.remove(plugin);
-        self.settings.save(plugin.as_str(), &form.values);
-        let held = form.values.to_json();
-        let values: BTreeMap<String, Value> = changed
-            .iter()
-            .filter_map(|key| Some((key.clone(), held.get(key)?.clone())))
-            .collect();
-        self.bridge.settings_news(
-            plugin,
-            SettingsNews {
-                changed: values,
-                widget: None,
-            },
-        );
-        Ok(())
     }
 
     /// Hands the input of a widget one of its settings draws to a running
