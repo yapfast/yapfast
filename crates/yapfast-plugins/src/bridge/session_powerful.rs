@@ -398,6 +398,10 @@ impl Session {
             );
             return;
         };
+        let mut endpoints = shared
+            .endpoints
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         if let Err(answer) =
             self.powerful_gate(shared, &plugin, &permissions, Capability::NetListen)
         {
@@ -420,21 +424,21 @@ impl Session {
         // A second `net.listen` replaces the first, which is what an instance
         // started again does; the old endpoint's port is free before the new
         // one binds it.
-        shared
-            .endpoints
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(&plugin);
+        endpoints.remove(&plugin);
         let writer = self.writer.clone();
         let answers = Arc::clone(shared);
         let owner = plugin.clone();
         let deliver: crate::listen::Deliver = Arc::new(move |incoming, reply| {
-            let request = incoming.request;
-            answers
+            let mut pending = answers
                 .answers
                 .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .insert((owner.clone(), request), reply);
+                .unwrap_or_else(PoisonError::into_inner);
+            // An accepted request can finish reading after the listener stops.
+            if !answers.powerful.enabled() {
+                return;
+            }
+            pending.insert((owner.clone(), incoming.request), reply);
+            drop(pending);
             let answer = answered(incoming);
             if let Ok(payload) = serde_json::to_vec(&ToHelper::Return {
                 plugin: owner.clone(),
@@ -447,11 +451,8 @@ impl Session {
         match crate::listen::start(permissions.listen_port, token, deliver) {
             Ok(endpoint) => {
                 let port = endpoint.port;
-                shared
-                    .endpoints
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .insert(plugin.clone(), endpoint);
+                endpoints.insert(plugin.clone(), endpoint);
+                drop(endpoints);
                 self.reply(
                     &plugin,
                     id,

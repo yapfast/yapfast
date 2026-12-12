@@ -21,12 +21,6 @@ impl Session {
             );
             return;
         };
-        if let Err(answer) =
-            self.powerful_gate(shared, &plugin, &permissions, Capability::NetSocket)
-        {
-            self.reply(&plugin, id, answer);
-            return;
-        }
         let request: call::NetConnect = match call.parse() {
             Ok(request) => request,
             Err(error) => {
@@ -43,6 +37,12 @@ impl Session {
             .sockets
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
+        if let Err(answer) =
+            self.powerful_gate(shared, &plugin, &permissions, Capability::NetSocket)
+        {
+            self.reply(&plugin, id, answer);
+            return;
+        }
         let open = sockets.entry(plugin.clone()).or_default();
         // Each connection is a task and a buffer in Yapfast; this keeps a
         // plugin that opens them in a loop from taking Yapfast down with it.
@@ -67,19 +67,26 @@ impl Session {
         // after everything else has let go of it.
         let weak = Arc::downgrade(shared);
         let deliver: crate::socket::Deliver = Arc::new(move |news| {
-            if let call::SocketNews::Closed { socket, .. } = &news
-                && let Some(shared) = weak.upgrade()
-                && let Some(open) = shared
-                    .sockets
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .get_mut(&owner)
-            {
+            // An abort takes effect at the task's next await. Discard news
+            // from a connection removed while this callback was running.
+            let Some(shared) = weak.upgrade() else { return };
+            let mut sockets = shared
+                .sockets
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let Some(open) = sockets.get_mut(&owner) else {
+                return;
+            };
+            if !open.contains_key(&socket) {
+                return;
+            }
+            if matches!(news, call::SocketNews::Closed { .. }) {
                 // Dropping the handle aborts the task running this closure,
                 // which is harmless: this is its last step, and an abort only
                 // lands at an await it will never reach.
-                open.remove(socket);
+                open.remove(&socket);
             }
+            drop(sockets);
             if let Ok(payload) = serde_json::to_vec(&ToHelper::Return {
                 plugin: owner.clone(),
                 call: id,

@@ -121,8 +121,9 @@ their own, and every one of them is behind four things at once:
    before Install does anything.
 2. **A switch in Settings → Plugins → Advanced**, *Allow powerful plugins*, off
    until the person turns it on. While it is off every powerful call is refused
-   with a sentence saying where the switch is, and turning it off stops every
-   local endpoint at once.
+   with a sentence saying where the switch is. Turning it off closes all
+   outgoing plugin sockets and local endpoints, even if a plugin only has
+   outgoing connections.
 3. **A red dialog the first time each capability is used**, by each plugin,
    wherever the person is: who asks, and the same sentence. For `fs.folder` its
    button is *Choose folder*, and the folder the person picks is the only one

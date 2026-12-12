@@ -552,6 +552,47 @@ fn a_socket_without_its_capability_or_to_discord_is_refused() {
 }
 
 #[test]
+fn switching_off_powerful_plugins_disconnects_a_socket_without_a_listener() {
+    use tokio::io::AsyncReadExt;
+
+    let directory = tempfile::tempdir().unwrap();
+    let plugin = powerful_plugin(directory.path(), &["net.socket"], r#","socket-local":true"#);
+    let (wake, _notices) = notice_channel();
+    let mut bridge = bridge(directory.path(), wake);
+    bridge.set_powerful_enabled(true).unwrap();
+    bridge
+        .shared
+        .grant(&plugin, Capability::NetSocket, None)
+        .unwrap();
+    let (_dir, mut session, written, _inbound) = session_stub();
+    let rt = runtime();
+    let listener = rt
+        .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+        .unwrap();
+    let port = listener.local_addr().unwrap().port();
+    rt.block_on(async {
+        session.on_call(
+            &bridge.shared,
+            5,
+            plugin,
+            HostCall {
+                method: call::method::NET_CONNECT.to_owned(),
+                payload: serde_json::json!({ "host": "127.0.0.1", "port": port }),
+            },
+        );
+    });
+    let (_, answer) = returned(&next_frame(&written));
+    assert!(matches!(answer, HostReturn::Ok(value) if value["news"] == "connected"));
+    bridge.set_powerful_enabled(false).unwrap();
+    assert!(bridge.shared.sockets.lock().unwrap().is_empty());
+    rt.block_on(async {
+        let (mut peer, _) = listener.accept().await.unwrap();
+        let read = tokio::time::timeout(Duration::from_secs(2), peer.read(&mut [0])).await;
+        assert_eq!(read.unwrap().unwrap(), 0);
+    });
+}
+
+#[test]
 fn an_answer_for_read_access_cannot_approve_writes_after_an_update() {
     let directory = tempfile::tempdir().unwrap();
     let plugin = powerful_plugin(directory.path(), &["fs.full"], r#","files":{"write":true}"#);

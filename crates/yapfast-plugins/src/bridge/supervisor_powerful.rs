@@ -15,24 +15,27 @@ impl Bridge {
         self.shared.powerful.enabled()
     }
 
-    /// Turns the switch on or off. Off stops every endpoint at once: nothing
-    /// powerful runs while it is off.
+    /// Turning the switch off closes both outgoing connections and listeners.
     pub fn set_powerful_enabled(&mut self, enabled: bool) -> anyhow::Result<()> {
-        self.shared.powerful.set_enabled(enabled)?;
+        let saved = self.shared.powerful.set_enabled(enabled);
         if !enabled {
-            let plugins: Vec<PluginId> = self
-                .shared
+            self.shared
+                .sockets
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clear();
+            self.shared
                 .endpoints
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .keys()
-                .cloned()
-                .collect();
-            for plugin in plugins {
-                self.shared.stop_serving(&plugin);
-            }
+                .clear();
+            self.shared
+                .answers
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clear();
         }
-        Ok(())
+        saved
     }
 
     /// What the person pasted into a sign-in's dialog, for a service whose
