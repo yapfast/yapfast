@@ -19,14 +19,33 @@ pub(super) fn command(
         super::plugin_more::presence_answered(id, activities);
         return None;
     }
-    let Command::Discord(DiscordCommand::PluginAsk { plugin, call, ask }) = command else {
+    let Command::Discord(DiscordCommand::PluginAsk {
+        plugin,
+        call,
+        mut ask,
+    }) = command
+    else {
         return Some(command);
+    };
+    // Call zero is teardown. It must leave the next plugin's work alone.
+    if call == 0 && matches!(*ask, PluginAsk::Activity(None)) {
+        if let Ok(discord) = discord {
+            discord.remove_plugin_activity(&plugin);
+        }
+        return None;
+    }
+    let change = match (&discord, &mut *ask) {
+        (Ok(discord), PluginAsk::Activity(activity)) => Some(discord.set_plugin_activity(
+            &plugin,
+            activity.take().map(|activity| gateway_activity(*activity)),
+        )),
+        _ => None,
     };
     let answered = {
         let events = events.clone();
         move |answer: HostReturn| {
             let _ = events.send(Event::PluginAnswered {
-                plugin: plugin.clone(),
+                plugin,
                 call,
                 answer,
             });
@@ -43,13 +62,10 @@ pub(super) fn command(
     };
     tokio::spawn(async move {
         let answer = match *ask {
-            PluginAsk::Activity(activity) => {
-                let activity = activity.map(|activity| gateway_activity(*activity));
-                match discord.set_plugin_activity(activity).await {
-                    Ok(()) => HostReturn::Ok(serde_json::Value::Bool(true)),
-                    Err(error) => failed(&error),
-                }
-            }
+            PluginAsk::Activity(_) => match change.expect("reserved before spawning").await {
+                Ok(()) => HostReturn::Ok(serde_json::Value::Bool(true)),
+                Err(error) => failed(&error),
+            },
             PluginAsk::Profile { bio, pronouns } => {
                 match discord
                     .set_bio_and_pronouns(bio.as_deref(), pronouns.as_deref())

@@ -451,8 +451,11 @@ application's assets. How often it changes is Discord's: the gateway takes
 five presence updates in twenty seconds and Yapfast's gateway already holds
 the rest back to the latest (`yapfast-discord/src/gateway.rs`). While the
 account is invisible no plugin activity is sent, as no song is. One plugin's
-activity shows at a time, the last one set; turning the plugin off takes it
-away, and its row in Settings → Plugins says what it shows. Unverified: whether
+activity shows at a time. Settings → Plugins shows the owner and name once
+the Discord session accepts the change. A failed replacement leaves the
+previous activity in place. A later change supersedes any pending picture
+lookup. Turning a plugin off cancels its pending change and removes any
+activity it still owns. Unverified: whether
 Discord shows buttons on an activity with no `application_id`.
 
 **The profile.** `profile.set` changes the bio (at most 190 characters) and the

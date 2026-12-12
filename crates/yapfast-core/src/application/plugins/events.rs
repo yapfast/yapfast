@@ -75,7 +75,7 @@ impl Application {
                 call,
                 request,
             }) => {
-                let effects = self.plugins_ask(plugin.clone(), call, request);
+                let effects = self.plugins_ask(&plugin, call, request);
                 for_plugin(&plugin, effects)
             }
             News::Notice(Notice::Typing { room, .. }) => {

@@ -1017,6 +1017,8 @@ pub struct Discord {
     /// Changes to the status settings on their way; see
     /// [`Self::change_status_settings`].
     status_writes: Arc<StatusWrites>,
+    /// A slow artwork lookup must never publish over a later change or clear.
+    activity_writes: Arc<Mutex<ActivityWrites>>,
     /// The linked Spotify's player, for a plugin's controls.
     spotify_control: Arc<crate::spotify::Control>,
     /// The song the session shares, for a plugin's `spotify_state`.
@@ -1035,6 +1037,14 @@ impl Discord {
             ..self.clone()
         }
     }
+}
+
+/// Only the newest request may publish after resolving Discord artwork.
+/// A plugin can stop while a different plugin still owns the visible activity.
+#[derive(Default)]
+struct ActivityWrites {
+    pending: Option<Arc<str>>,
+    shown: Option<Arc<str>>,
 }
 
 /// This account's changes to the settings' `status` on their way.
@@ -1219,6 +1229,7 @@ impl Discord {
             commands: kept_commands,
             autocompletes: interactions::Autocompletes::default(),
             status_writes: Arc::default(),
+            activity_writes: Arc::default(),
             spotify_control,
             shared_music,
             folder_writes: Arc::default(),
@@ -3331,25 +3342,59 @@ impl Discord {
         result
     }
 
-    /// Sets the status, `online`, `idle`, `dnd` or `invisible`, everywhere
-    /// this account is signed in, and shows it from this session.
-    /// Shows a plugin's activity on this account's presence beside the game
-    /// and the song, or takes it away; its pictures are resolved through its
-    /// application first. An invisible account shows none, as it shares no
-    /// music.
-    pub async fn set_plugin_activity(
+    /// Reserve the plugin's change in command order, before scheduling artwork lookup.
+    pub fn set_plugin_activity(
         &self,
+        plugin: &str,
         activity: Option<crate::plugin_activity::PluginActivity>,
-    ) -> Result<()> {
-        let shown = match activity {
-            Some(activity) => Some(Arc::new(activity.resolve(&self.api).await?)),
-            None => None,
-        };
-        self.requests
-            .send(Request::PluginActivity(shown))
-            .map_err(|_| anyhow::anyhow!("Discord's session has ended"))
+    ) -> impl Future<Output = Result<()>> + Send + 'static + use<> {
+        let owner: Arc<str> = plugin.into();
+        let writes = self.activity_writes.clone();
+        writes.lock().unwrap().pending = Some(owner.clone());
+        let api = self.api.clone();
+        let requests = self.requests.clone();
+        async move {
+            let resolved = match activity {
+                Some(activity) => activity
+                    .resolve(&api)
+                    .await
+                    .map(|value| Some(Arc::new(value))),
+                None => Ok(None),
+            };
+            let mut writes = writes.lock().unwrap();
+            // The same plugin can issue two changes, each with its own reservation.
+            anyhow::ensure!(
+                writes
+                    .pending
+                    .as_ref()
+                    .is_some_and(|p| Arc::ptr_eq(p, &owner)),
+                "activity was superseded"
+            );
+            writes.pending = None;
+            let shown = resolved?;
+            let next = shown.is_some().then_some(owner);
+            requests
+                .send(Request::PluginActivity(shown))
+                .map_err(|_| anyhow::anyhow!("Discord's session has ended"))?;
+            writes.shown = next;
+            Ok(())
+        }
     }
 
+    /// Retire only the departing plugin's work, including any unresolved pictures.
+    pub fn remove_plugin_activity(&self, plugin: &str) {
+        let mut writes = self.activity_writes.lock().unwrap();
+        if writes.pending.as_deref() == Some(plugin) {
+            writes.pending = None;
+        }
+        if writes.shown.as_deref() == Some(plugin) {
+            writes.shown = None;
+            let _ = self.requests.send(Request::PluginActivity(None));
+        }
+    }
+
+    /// Sets the status, `online`, `idle`, `dnd` or `invisible`, everywhere
+    /// this account is signed in, and shows it from this session.
     pub fn set_status(&self, status: &str) -> impl Future<Output = Result<()>> + Send + 'static {
         let status = status.to_owned();
         self.change_status_settings(

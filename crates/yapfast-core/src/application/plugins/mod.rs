@@ -224,6 +224,7 @@ pub struct PowerfulAsk {
     pub sentence: String,
 }
 
+pub(super) use account::PendingActivity;
 pub use account::{ActivityShown, RecordingShown};
 
 /// The open conversation's composer caret as the window last said it: the
@@ -1719,7 +1720,14 @@ mod tests {
     fn a_plugin_s_save_opens_one_named_dialog_at_a_time() {
         let mut app = connected();
         let plugin = yapfast_plugin_api::PluginId::parse("dev.local.saver").expect("an id");
-        let effects = app.plugins_save_file(plugin.clone(), 7, "notes.txt".into(), b"hi".to_vec());
+        let effects = app.plugins_news(News::Notice(Notice::Call {
+            plugin: plugin.clone(),
+            call: 7,
+            request: crate::plugins::state::AppCall::SaveFile {
+                name: "notes.txt".into(),
+                bytes: b"hi".to_vec(),
+            },
+        }));
         let [AppEffect::Plugin(Effect::SaveFile(ask))] = effects.as_slice() else {
             panic!("the window is asked to open the dialog");
         };
@@ -1840,12 +1848,13 @@ mod tests {
             Some("replaced")
         );
 
-        let (effects, _) = app.plugins_call(
-            &plugin,
-            crate::plugins::state::AppCall::Copy {
+        let effects = app.plugins_news(News::Notice(Notice::Call {
+            plugin: plugin.clone(),
+            call: 2,
+            request: crate::plugins::state::AppCall::Copy {
                 text: "copied".into(),
             },
-        );
+        }));
         assert!(
             matches!(effects.as_slice(), [AppEffect::CopyText(text)] if text == "copied"),
             "the clipboard is the application's to write"
@@ -1997,7 +2006,47 @@ mod tests {
         assert!(app.state.plugin_link.is_none());
     }
 
-    /// The text of the message an effect sends, if one does.
+    #[test]
+    fn only_the_current_activity_request_can_change_the_display() {
+        use crate::plugins::state::AppCall;
+        let plugin = PluginId::parse("dev.local.activity").unwrap();
+        let mut app = connected();
+        let set = |name: &str| AppCall::SetPluginActivity {
+            activity: Some(Box::new(yapfast_plugin_api::account::ActivitySet {
+                name: name.into(),
+                ..Default::default()
+            })),
+        };
+        let success = || HostReturn::Ok(Value::Bool(true));
+        assert!(app.plugins_ask(&plugin, 1, set("Offline")).is_empty());
+        assert!(app.pending_activity.is_none());
+        app.state.discord_user = Some("1".into());
+        app.plugins_ask(&plugin, 2, set("Earlier"));
+        app.plugins_ask(&plugin, 3, set("Current"));
+        app.plugins_answered("dev.local.other", 3, success());
+        assert!(app.state.plugin_activity.is_none());
+        app.plugins_answered(plugin.as_str(), 3, success());
+        app.plugins_answered(plugin.as_str(), 2, success());
+        app.plugins_ask(&plugin, 4, set("Rejected"));
+        app.plugins_answered(
+            plugin.as_str(),
+            4,
+            HostReturn::Error {
+                message: "failed".into(),
+            },
+        );
+        assert_eq!(app.state.plugin_activity.as_ref().unwrap().name, "Current");
+        app.plugins_ask(&plugin, 5, AppCall::SetPluginActivity { activity: None });
+        assert!(app.state.plugin_activity.is_some());
+        app.plugins_answered(plugin.as_str(), 5, success());
+        assert!(app.state.plugin_activity.is_none());
+        app.plugins_ask(&plugin, 6, set("Pending"));
+        assert!(app.plugins_activity_gone(&plugin).is_some());
+        app.plugins_answered(plugin.as_str(), 6, success());
+        assert!(app.state.plugin_activity.is_none());
+        assert!(app.plugins_activity_gone(&plugin).is_none());
+    }
+
     /// The account's calls that Discord or Spotify answer go to the account's
     /// session as one ask each, and are answered later; without an account
     /// they are answered now, with why.
@@ -2008,7 +2057,7 @@ mod tests {
         let plugin = yapfast_plugin_api::PluginId::parse("dev.local.spotify").expect("an id");
         let mut app = connected();
         let effects = app.plugins_ask(
-            plugin.clone(),
+            &plugin,
             4,
             AppCall::Spotify(yapfast_plugin_api::account::SpotifyAction::Next),
         );
@@ -2018,12 +2067,27 @@ mod tests {
             effects.len()
         );
         app.state.discord_user = Some("1".into());
+        let effects = app.plugins_news(News::Notice(Notice::Call {
+            plugin: plugin.clone(),
+            call: 3,
+            request: AppCall::Sessions,
+        }));
+        let [AppEffect::Backend(Command::Discord(DiscordCommand::ForPlugin { command, .. }))] =
+            effects.as_slice()
+        else {
+            panic!("one request attributed to the plugin");
+        };
+        assert!(matches!(
+            command.as_ref(),
+            Command::Discord(DiscordCommand::PluginAsk { call: 3, ask, .. })
+                if matches!(ask.as_ref(), PluginAsk::Sessions)
+        ));
         let activity = yapfast_plugin_api::account::ActivitySet {
             name: "Pomodoro".into(),
             ..Default::default()
         };
         let effects = app.plugins_ask(
-            plugin.clone(),
+            &plugin,
             5,
             AppCall::SetPluginActivity {
                 activity: Some(Box::new(activity)),
@@ -2041,6 +2105,15 @@ mod tests {
         };
         assert!(matches!(**ask, PluginAsk::Activity(Some(_))));
         assert_eq!(asked, plugin.as_str());
+        assert!(app.state.plugin_activity.is_none());
+        app.plugins_answered(plugin.as_str(), 5, HostReturn::Ok(Value::Bool(true)));
+        app.plugins_answered(
+            plugin.as_str(),
+            9,
+            HostReturn::Error {
+                message: "search failed".into(),
+            },
+        );
         assert_eq!(
             app.state
                 .plugin_activity
@@ -2061,7 +2134,7 @@ mod tests {
         // Only the custom status: the status goes the person's way and the
         // profile isn't touched.
         let effects = app.plugins_ask(
-            plugin.clone(),
+            &plugin,
             6,
             AppCall::SetProfile(yapfast_plugin_api::account::ProfileSet {
                 custom_status: Some(yapfast_plugin_api::account::CustomStatusSet {
@@ -2876,7 +2949,7 @@ mod tests {
         let mut app = connected();
         app.state.discord_user = Some("1".into());
         let effects = app.plugins_ask(
-            plugin(),
+            &plugin(),
             8,
             AppCall::Invite {
                 code: "https://discord.gg/yapfast".into(),
@@ -2892,7 +2965,7 @@ mod tests {
         };
         assert!(matches!(&**ask, PluginAsk::Invite { code } if code == "yapfast"));
         let effects = app.plugins_ask(
-            plugin(),
+            &plugin(),
             9,
             AppCall::Invite {
                 code: "no invite here!".into(),

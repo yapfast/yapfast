@@ -3256,6 +3256,8 @@ pub struct Application {
     /// would install, none of which the runtime's view holds.
     #[cfg(feature = "plugins")]
     pub plugin_page: plugins::page::PageState,
+    #[cfg(feature = "plugins")]
+    pending_activity: Option<plugins::PendingActivity>,
     /// The plugins whose save dialog is open: one each at a time, so a plugin
     /// can't stack dialogs in front of a person.
     #[cfg(feature = "plugins")]

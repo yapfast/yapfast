@@ -29,30 +29,24 @@ pub struct RecordingShown {
     pub since_ms: u64,
 }
 
+/// Only the matching account reply may change what the window shows.
+pub(in crate::application) struct PendingActivity {
+    plugin: PluginId,
+    call: u64,
+    name: Option<String>,
+}
+
 impl Application {
-    /// Hands a call Discord or Spotify answers to the account's session, or
-    /// answers now why it can't go.
+    /// Resolve a local call here or hand its reply to the account session.
     pub(super) fn plugins_ask(
         &mut self,
-        plugin: PluginId,
+        plugin: &PluginId,
         call: u64,
         request: AppCall,
     ) -> Vec<AppEffect> {
         let mut effects = Vec::new();
         let ask = match request {
-            AppCall::SetPluginActivity { activity } => {
-                self.state.plugin_activity = activity.as_ref().map(|activity| ActivityShown {
-                    plugin: plugin.clone(),
-                    by: self
-                        .state
-                        .plugins
-                        .as_ref()
-                        .and_then(|plugins| plugins.name(&plugin))
-                        .unwrap_or_else(|| plugin.to_string()),
-                    name: activity.name.trim().to_owned(),
-                });
-                Some(PluginAsk::Activity(activity))
-            }
+            AppCall::SetPluginActivity { activity } => PluginAsk::Activity(activity),
             AppCall::SetProfile(profile) => {
                 // The custom status goes the way the person's own does; the
                 // bio and the pronouns are one PATCH of the profile.
@@ -60,47 +54,47 @@ impl Application {
                     match self.plugin_status(status.emoji, status.text, None) {
                         Ok(status) => effects.extend(status),
                         Err(message) => {
-                            self.plugins_reply(&plugin, call, HostReturn::Error { message });
+                            self.plugins_reply(plugin, call, HostReturn::Error { message });
                             return Vec::new();
                         }
                     }
                 }
                 if profile.bio.is_none() && profile.pronouns.is_none() {
-                    self.plugins_reply(&plugin, call, HostReturn::Ok(Value::Bool(true)));
+                    self.plugins_reply(plugin, call, HostReturn::Ok(Value::Bool(true)));
                     return effects;
                 }
-                Some(PluginAsk::Profile {
+                PluginAsk::Profile {
                     bio: profile.bio,
                     pronouns: profile.pronouns,
-                })
+                }
             }
-            AppCall::Search(request) => Some(PluginAsk::Search(request)),
-            AppCall::Sessions => Some(PluginAsk::Sessions),
-            AppCall::Affinities(request) => Some(PluginAsk::Affinities(request)),
-            AppCall::Badges { person, server } => Some(PluginAsk::Badges { person, server }),
-            AppCall::MediaFetch { url } => Some(PluginAsk::Media { url }),
-            AppCall::ServerDetails { server } => Some(PluginAsk::ServerDetails { server }),
-            AppCall::FavouriteGifs => Some(PluginAsk::FavouriteGifs),
-            AppCall::Servers => Some(PluginAsk::Servers),
+            AppCall::Search(request) => PluginAsk::Search(request),
+            AppCall::Sessions => PluginAsk::Sessions,
+            AppCall::Affinities(request) => PluginAsk::Affinities(request),
+            AppCall::Badges { person, server } => PluginAsk::Badges { person, server },
+            AppCall::MediaFetch { url } => PluginAsk::Media { url },
+            AppCall::ServerDetails { server } => PluginAsk::ServerDetails { server },
+            AppCall::FavouriteGifs => PluginAsk::FavouriteGifs,
+            AppCall::Servers => PluginAsk::Servers,
             AppCall::Moderate(asked) => match moderation(asked) {
-                Ok(asked) => Some(PluginAsk::Moderate(asked)),
+                Ok(asked) => PluginAsk::Moderate(asked),
                 Err(message) => {
-                    self.plugins_reply(&plugin, call, HostReturn::Error { message });
+                    self.plugins_reply(plugin, call, HostReturn::Error { message });
                     return Vec::new();
                 }
             },
             AppCall::Arrange(entries) => match self.plugin_arrangement(entries) {
-                Ok(entries) => Some(PluginAsk::Arrange(entries)),
+                Ok(entries) => PluginAsk::Arrange(entries),
                 Err(message) => {
-                    self.plugins_reply(&plugin, call, HostReturn::Error { message });
+                    self.plugins_reply(plugin, call, HostReturn::Error { message });
                     return Vec::new();
                 }
             },
             AppCall::Invite { code } => match invite_code(&code) {
-                Some(code) => Some(PluginAsk::Invite { code }),
+                Some(code) => PluginAsk::Invite { code },
                 None => {
                     self.plugins_reply(
-                        &plugin,
+                        plugin,
                         call,
                         HostReturn::Error {
                             message: format!("`{code}` isn't an invite's code or link"),
@@ -116,58 +110,65 @@ impl Application {
                     .and_then(|members| members.iter().find(|member| member.id == bare))
                     .map(|member| member.activities.clone())
                     .unwrap_or_default();
-                Some(PluginAsk::PersonProfile {
+                PluginAsk::PersonProfile {
                     person,
                     server,
                     activities,
-                })
+                }
             }
-            AppCall::Relations { blocked } => Some(PluginAsk::Relations { blocked }),
+            AppCall::Relations { blocked } => PluginAsk::Relations { blocked },
             AppCall::Messages {
                 room,
                 message,
                 before,
                 after,
                 limit,
-            } => Some(PluginAsk::Messages {
+            } => PluginAsk::Messages {
                 room,
                 message,
                 before,
                 after,
                 limit,
-            }),
+            },
             AppCall::SendVoice {
                 room,
                 path,
                 duration_ms,
                 waveform,
-            } => Some(PluginAsk::Voice {
+            } => PluginAsk::Voice {
                 room,
                 path,
                 duration_ms,
                 waveform,
-            }),
-            AppCall::Spotify(action) => Some(PluginAsk::Spotify(action)),
-            AppCall::More(call) if call.answered_later() => Some(PluginAsk::More(call)),
+            },
+            AppCall::Spotify(action) => PluginAsk::Spotify(action),
+            AppCall::More(call) if call.answered_later() => PluginAsk::More(call),
             other => {
-                let (more, answer) = self.plugins_call(&plugin, other);
-                self.plugins_reply(&plugin, call, answer);
+                let (more, answer) = self.plugins_call(plugin, other);
+                self.plugins_reply(plugin, call, answer);
                 return more;
             }
         };
         if let Err(message) = self.ready_for_discord() {
-            self.plugins_reply(&plugin, call, HostReturn::Error { message });
+            self.plugins_reply(plugin, call, HostReturn::Error { message });
             return effects;
         }
-        if let Some(ask) = ask {
-            effects.push(AppEffect::Backend(Command::Discord(
-                DiscordCommand::PluginAsk {
-                    plugin: plugin.to_string(),
-                    call,
-                    ask: Box::new(ask),
-                },
-            )));
+        if let PluginAsk::Activity(activity) = &ask {
+            self.pending_activity = Some(PendingActivity {
+                plugin: plugin.clone(),
+                call,
+                name: activity
+                    .as_ref()
+                    .map(|activity| activity.name.trim().to_owned()),
+            });
         }
+        effects.push(AppEffect::Backend(Command::Discord(
+            DiscordCommand::PluginAsk {
+                plugin: plugin.to_string(),
+                call,
+                ask: Box::new(ask),
+            },
+        )));
         effects
     }
 
@@ -247,20 +248,21 @@ impl Application {
     /// Takes a plugin's activity off the account, when it is turned off or
     /// suspended: nobody answers for an activity it no longer runs.
     pub(super) fn plugins_activity_gone(&mut self, plugin: &PluginId) -> Option<AppEffect> {
-        if self
+        let pending = self
+            .pending_activity
+            .take_if(|pending| pending.plugin == *plugin);
+        let shown = self
             .state
             .plugin_activity
-            .as_ref()
-            .is_none_or(|shown| shown.plugin != *plugin)
-        {
+            .take_if(|shown| shown.plugin == *plugin);
+        if shown.is_none() && pending.is_none() {
             return None;
         }
-        self.state.plugin_activity = None;
         self.ready_for_discord().ok()?;
         // No call waits on this, so the answer goes to no plugin.
         Some(AppEffect::Backend(Command::Discord(
             DiscordCommand::PluginAsk {
-                plugin: String::new(),
+                plugin: plugin.to_string(),
                 call: 0,
                 ask: Box::new(PluginAsk::Activity(None)),
             },
@@ -284,15 +286,16 @@ impl Application {
         let Ok(plugin) = PluginId::parse(plugin) else {
             return;
         };
-        // An activity Discord didn't take isn't one the account shows.
-        if matches!(answer, HostReturn::Error { .. })
-            && self
-                .state
-                .plugin_activity
-                .as_ref()
-                .is_some_and(|shown| shown.plugin == plugin)
+        if let Some(pending) = self
+            .pending_activity
+            .take_if(|pending| pending.plugin == plugin && pending.call == call)
+            && matches!(answer, HostReturn::Ok(_))
         {
-            self.state.plugin_activity = None;
+            self.state.plugin_activity = pending.name.map(|name| ActivityShown {
+                by: self.plugin_name(&plugin),
+                plugin: plugin.clone(),
+                name,
+            });
         }
         self.plugins_reply(&plugin, call, answer);
     }
