@@ -1043,6 +1043,19 @@ fn show_stream_picture(
 /// window, costs the streamer no keyframe.
 const REST_AFTER: Duration = Duration::from_secs(5);
 
+/// The connection asks on joining. A decoder can accept frames without
+/// producing a picture or reporting an error. Retry until the first picture.
+fn retry_first_picture(waiting: &mut Option<Instant>, now: Instant) -> bool {
+    let Some(asked) = waiting else {
+        return false;
+    };
+    if now.duration_since(*asked) < stream_connection::KEYFRAME_REQUESTS {
+        return false;
+    }
+    *asked = now;
+    true
+}
+
 /// Shows someone's stream: whole frames from the connection, decoded, then
 /// scaled down if they don't fit, and plays its sound.
 fn watch(
@@ -1068,7 +1081,7 @@ fn watch(
     // A frame that doesn't fit scales through this, a picture of the size
     // shown; one that does goes straight into the shared frame.
     let (mut scratch, mut turned) = (vec![], vec![]);
-    let mut shown = false;
+    let mut waiting = Some(Instant::now());
     let mut failures = 0u64;
     // Since when nothing has shown the pictures, and whether the decoder
     // rests meanwhile, with when it last asked for the keyframe to wake on.
@@ -1085,10 +1098,11 @@ fn watch(
                 _ => {}
             }
         }
-        if measured.0.elapsed() >= SENDING_EVERY {
+        let now = Instant::now();
+        if now.duration_since(measured.0) >= SENDING_EVERY {
             let received = receiver.received();
             let (since, before) = measured;
-            let milliseconds = since.elapsed().as_millis().max(1) as u64;
+            let milliseconds = now.duration_since(since).as_millis().max(1) as u64;
             let bits = received.video_bytes.saturating_sub(before.video_bytes) * 8;
             report(Report::Receiving(WatchStats {
                 decoder: decoder.as_ref().map_or("", Decoder::engine).to_owned(),
@@ -1106,11 +1120,14 @@ fn watch(
                 keyframe_requests: received.keyframe_requests,
                 dropped: failures + received.unreadable + received.behind,
             }));
-            measured = (Instant::now(), received);
+            measured = (now, received);
             decoded = 0;
         }
         if let Link::Ended(reason) = receiver.link() {
             bail!("Lost the stream: {reason}");
+        }
+        if retry_first_picture(&mut waiting, now) {
+            receiver.request_keyframe();
         }
         let Some(frame) = receiver.next(Duration::from_millis(100)) else {
             continue;
@@ -1118,7 +1135,7 @@ fn watch(
         // Once nothing has shown the stream for a while, its frames aren't
         // decoded either. When the window takes its last picture again, the
         // decoder starts again at a keyframe, which it asks for.
-        if shown && writer.unseen() {
+        if waiting.is_none() && writer.unseen() {
             let since = *unseen_since.get_or_insert_with(Instant::now);
             if !resting && since.elapsed() >= REST_AFTER {
                 tracing::info!("nothing shows the stream; decoding stops until something does");
@@ -1172,7 +1189,7 @@ fn watch(
         };
         // Decoded all the same until the decoder rests, since the frames
         // after it build on it, but not made into a picture nothing shows.
-        if shown && writer.unseen() {
+        if waiting.is_none() && writer.unseen() {
             continue;
         }
         // At the size the window draws it, which is mostly smaller than the
@@ -1193,8 +1210,7 @@ fn watch(
             &mut scratch,
             &mut turned,
         );
-        if !shown {
-            shown = true;
+        if waiting.take().is_some() {
             tracing::info!(width, height, codec = ?frame.codec, "showing the stream");
             report(Report::Streaming);
         }
@@ -2107,6 +2123,24 @@ impl Drop for Worker {
 mod tests {
     use super::*;
     use crate::voice::Resolution;
+
+    #[test]
+    fn stream_start_retries_until_the_decoder_outputs_a_picture() {
+        let start = Instant::now();
+        let mut waiting = Some(start);
+        // The decoder can consume a whole run of frames without a picture
+        // or an error. Receiving frames must not postpone the next request.
+        let requests: Vec<_> = (0..=1200)
+            .step_by(10)
+            .filter(|&ms| retry_first_picture(&mut waiting, start + Duration::from_millis(ms)))
+            .collect();
+        assert_eq!(requests, [500, 1000]);
+        waiting = None;
+        assert!(!retry_first_picture(
+            &mut waiting,
+            start + Duration::from_secs(2)
+        ));
+    }
 
     /// A plugin's share at 90 or 120 frames a second runs at that rate, not
     /// at the 60 Yapfast's menu stops at; what the encoder can't take is
