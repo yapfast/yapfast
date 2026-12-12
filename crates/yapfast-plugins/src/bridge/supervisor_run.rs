@@ -37,19 +37,14 @@ pub(super) async fn supervise(
         let mut session = match Session::start(&data_dir, stderr, shared.limits().bytes()) {
             Ok(session) => session,
             Err(error) => {
-                shared.give_up(format!("{error:#}"));
-                stand_down(&shared, &mut commands).await;
+                stand_down(&shared, &mut commands, Some(first), format!("{error:#}")).await;
                 return;
             }
         };
         shared.set_helper_pid(Some(session.child.id()));
         session.queue(first);
         let ending = session.run(&shared, &mut commands).await;
-        // A send that was waiting on this process has to go out as the person
-        // wrote it: the chain it was waiting for no longer exists. A request
-        // waiting on a consent dialog is the other way round, since there is no
-        // person to answer in this process's name any more.
-        session.fail_open(&shared);
+        session.finish_hooks(&shared);
         shared.release_held("the plugin helper stopped");
         drop(session);
         shared.set_helper_pid(None);
@@ -66,8 +61,7 @@ pub(super) async fn supervise(
                     tokio::time::sleep(wait).await;
                 }
                 spawn::Next::Off(reason) => {
-                    shared.give_up(reason);
-                    stand_down(&shared, &mut commands).await;
+                    stand_down(&shared, &mut commands, None, reason).await;
                     return;
                 }
             },

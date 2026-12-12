@@ -123,7 +123,7 @@ fn a_send_goes_out_unchanged_when_the_process_ends() {
 
     // The helper went away with the send still waiting: the message goes as
     // the person wrote it rather than never arriving.
-    session.fail_open(&shared);
+    session.finish_hooks(&shared);
     assert_eq!(
         notices
             .recv_timeout(Duration::from_secs(2))
@@ -285,4 +285,68 @@ fn a_read_is_answered_from_what_the_application_published() {
     };
     assert_eq!(history[0]["body"], "hello");
     assert_eq!(history[0]["at"], 1_700_000_000_000_u64);
+}
+
+#[test]
+fn startup_failures_finish_each_send_according_to_its_chain() {
+    for manifest in [HOOK_MANIFEST, BLOCKING_HOOK_MANIFEST] {
+        let directory = tempfile::tempdir().unwrap();
+        let plugin = installed(directory.path(), manifest, b"stub");
+        let (wake, notices) = notice_channel();
+        let shared = shared(directory.path(), wake);
+        let hook = |id| Request::Hook {
+            held: HeldSend {
+                id,
+                draft: draft("hi"),
+                hook: HookKind::MessagePreSend,
+                chain: vec![plugin.clone()],
+                deadline: Instant::now() + Duration::from_secs(2),
+                switcher: None,
+            },
+            request: Box::new(HookRequest {
+                hook: HookKind::MessagePreSend,
+                subject: HookSubject::Draft(draft("hi")),
+            }),
+        };
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let (_dir, mut session, _written, inbound) = session_stub();
+        session.queue(hook(1));
+        session.held.push(hook(2));
+        drop(inbound);
+        let rt = runtime();
+        assert!(matches!(
+            rt.block_on(session.run(&shared, &mut rx)),
+            Ending::Gone(_)
+        ));
+        session.finish_hooks(&shared);
+
+        // A missing helper also leaves the command that triggered startup
+        // outside the receiver, with later sends still in it.
+        tx.send(hook(4)).unwrap();
+        rt.block_on(stand_down(
+            &shared,
+            &mut rx,
+            Some(hook(3)),
+            "missing helper".into(),
+        ));
+        let mut finished = Vec::new();
+        for notice in notices.try_iter() {
+            match notice {
+                Notice::SendReady {
+                    id,
+                    draft: original,
+                } => {
+                    assert_eq!(manifest, HOOK_MANIFEST);
+                    assert_eq!(original, draft("hi"));
+                    finished.push(id);
+                }
+                Notice::SendBlocked { id, .. } => {
+                    assert_eq!(manifest, BLOCKING_HOOK_MANIFEST);
+                    finished.push(id);
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(finished, [1, 2, 3, 4]);
+    }
 }

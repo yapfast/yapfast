@@ -108,3 +108,11 @@ pub(super) enum Ending {
     /// It went when it shouldn't have.
     Gone(String),
 }
+
+impl Request {
+    pub(super) fn fail_hook(self, shared: &Shared, why: &str) {
+        if let Self::Hook { held, .. } = self {
+            held.fail_chain(shared, why);
+        }
+    }
+}

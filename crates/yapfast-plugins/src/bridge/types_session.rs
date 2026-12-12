@@ -25,6 +25,11 @@ impl HeldSend {
         blocker(shared, self.hook, plugins)
     }
 
+    pub(super) fn fail_chain(mut self, shared: &Shared, why: &str) {
+        let chain = std::mem::take(&mut self.chain);
+        self.fail(shared, &chain, why);
+    }
+
     /// What a chain that failed does with its subject: a message one of whose
     /// plugins must see it (one that encrypts, say) is held back with a reason,
     /// since sending it anyway would put what it guards on the wire; anything

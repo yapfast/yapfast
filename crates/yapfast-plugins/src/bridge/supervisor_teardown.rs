@@ -1,22 +1,19 @@
 use super::*;
 
-/// Waits with the plugin system off, answering the sends that were already on
-/// their way.
-///
-/// The bridge stops sending the moment it is told plugins are off, so nothing new
-/// arrives here. What can arrive is a send that was between the application and
-/// this task when the helper gave up: without an answer the composer would wait
-/// for a chain that no longer exists, so it goes out as the person wrote it. The
-/// task then holds nothing but a channel, and ends when the bridge does.
+/// Settle sends that reached the supervisor before the bridge saw it stop.
 pub(super) async fn stand_down(
     shared: &Shared,
     commands: &mut tokio::sync::mpsc::UnboundedReceiver<Request>,
+    first: Option<Request>,
+    reason: String,
 ) {
+    commands.close();
+    if let Some(first) = first {
+        first.fail_hook(shared, &reason);
+    }
+    shared.give_up(reason);
     while let Some(command) = commands.recv().await {
-        if let Request::Hook { held, .. } = command {
-            let chain = held.chain.clone();
-            held.fail(shared, &chain, "plugins are off");
-        }
+        command.fail_hook(shared, "plugins are off");
     }
 }
 
@@ -121,7 +118,7 @@ impl Bridge {
             return;
         };
         if self.shared.off().is_some() {
-            // No process to stop: dropping the task is enough.
+            // The supervisor has already stopped accepting work.
             return;
         }
         let _ = supervisor.commands.send(Request::Shutdown);
@@ -165,8 +162,7 @@ impl Bridge {
             return;
         };
         if self.shared.off().is_some() {
-            // Plugins are off, so there is no process to stop: dropping the task
-            // is enough, and it holds only a channel.
+            // The supervisor has already stopped accepting work.
             return;
         }
         let _ = supervisor.commands.send(Request::Shutdown);

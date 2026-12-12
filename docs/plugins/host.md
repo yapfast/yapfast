@@ -382,9 +382,11 @@ Plugins page says that the helper isn't installed and that plugins can't run;
 everything else in Yapfast works, and installing a plugin is still possible
 because `fetch` is the same binary's other subcommand.
 
-The helper is started fresh rather than repaired, so a crashed one leaves no
-half-state behind: its replacement is told which plugins to load and reads them
-from the store.
+If the helper fails to start or exits before it answers the handshake, the
+composer still gets a result for each waiting send. A required filter keeps
+the message back. Otherwise the message goes out as written. The same rules
+apply to sends waiting for a plugin update. A replacement helper reads its
+plugins from the store.
 
 ## Installing one plugin, and the JSON it prints
 

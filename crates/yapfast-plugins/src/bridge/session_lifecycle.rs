@@ -114,17 +114,15 @@ impl Session {
     ///
     /// Called when the process ends, whatever the reason: a chain that can no
     /// longer answer must not keep the composer waiting for it.
-    pub(super) fn fail_open(&mut self, shared: &Shared) {
-        let pending = std::mem::take(&mut self.pending);
-        for pending in pending.into_values() {
-            match pending.purpose {
-                Purpose::Hook(held) => {
-                    let chain = held.chain.clone();
-                    held.fail(shared, &chain, "the plugin helper stopped");
-                }
-                // The two that answer a guest are dropped with the process:
-                // there is no instance left to be told.
-                Purpose::Agent { .. } | Purpose::Invocation { .. } | Purpose::Swap { .. } => {}
+    pub(super) fn finish_hooks(&mut self, shared: &Shared) {
+        let why = "the plugin helper stopped";
+        // Commands may still be waiting for Hello or a plugin swap.
+        for command in self.queued.drain(..).chain(self.held.drain(..)) {
+            command.fail_hook(shared, why);
+        }
+        for pending in std::mem::take(&mut self.pending).into_values() {
+            if let Purpose::Hook(held) = pending.purpose {
+                held.fail_chain(shared, why);
             }
         }
     }
