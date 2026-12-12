@@ -28,7 +28,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::CString;
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::thread::ThreadId;
 use std::time::{Duration, Instant, SystemTime};
@@ -398,9 +398,9 @@ impl Store {
 /// The running sessions, for the panic hook and the watch.
 static LIVE: Mutex<Vec<Weak<Inner>>> = Mutex::new(Vec::new());
 
-/// Whether any running session is hung on a plugin right now: a signal that
-/// ends the process then leaves its record, which is the evidence.
-static HUNG: AtomicBool = AtomicBool::new(false);
+/// Each session contributes once from the first detected hang until its
+/// answer finishes. A signal handler can check the total without a lock.
+static HUNG_SESSIONS: AtomicUsize = AtomicUsize::new(0);
 
 /// The first session's record and lock file, for a signal handler, which
 /// may not allocate or take a lock.
@@ -417,18 +417,46 @@ struct Inner {
     dir: PathBuf,
     /// The file stem both files share: the process and when it started.
     stem: String,
-    record: Mutex<Record>,
+    state: Mutex<SessionState>,
     /// Held locked while the session runs, once there is anything to write.
     lock: Mutex<Option<File>>,
-    flight: Mutex<Option<Flight>>,
-    /// Ended cleanly: nothing is written any more.
-    ended: AtomicBool,
+}
+
+/// The watch and the window must update the answer and its record together.
+#[derive(Default)]
+struct SessionState {
+    record: Record,
+    flight: Option<Flight>,
+    ended: bool,
+}
+
+impl SessionState {
+    /// Returns whether a recorded hang needs clearing on disk.
+    fn finish_answer(&mut self) -> bool {
+        self.flight = None;
+        if self.record.hung.take().is_none() {
+            return false;
+        }
+        HUNG_SESSIONS.fetch_sub(1, Ordering::Relaxed);
+        true
+    }
 }
 
 impl Inner {
+    fn state(&self) -> std::sync::MutexGuard<'_, SessionState> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     fn end(&self) {
-        if self.ended.swap(true, Ordering::AcqRel) {
-            return;
+        {
+            let mut state = self.state();
+            if state.ended {
+                return;
+            }
+            state.ended = true;
+            state.finish_answer();
         }
         let lock = self
             .lock
@@ -476,16 +504,8 @@ impl Drop for Handling<'_> {
         let Some(session) = self.session else {
             return;
         };
-        let flight = session
-            .inner
-            .flight
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .take();
-        // A hang written down that ended is no hang: the window answered.
-        if flight.is_some_and(|flight| flight.written.is_some()) {
-            HUNG.store(false, Ordering::Relaxed);
-            session.edit(|record| record.hung = None);
+        if session.inner.state().finish_answer() {
+            session.write();
         }
     }
 }
@@ -501,16 +521,17 @@ impl Session {
             inner: Arc::new(Inner {
                 dir: plugins_dir.join(SESSIONS),
                 stem: format!("{pid}-{started}"),
-                record: Mutex::new(Record {
-                    version: RECORD_VERSION,
-                    started,
-                    pid,
-                    on,
-                    ..Record::default()
+                state: Mutex::new(SessionState {
+                    record: Record {
+                        version: RECORD_VERSION,
+                        started,
+                        pid,
+                        on,
+                        ..Record::default()
+                    },
+                    ..SessionState::default()
                 }),
                 lock: Mutex::new(None),
-                flight: Mutex::new(None),
-                ended: AtomicBool::new(false),
             }),
         };
         {
@@ -524,11 +545,7 @@ impl Session {
 
     /// What the record says now.
     pub fn record(&self) -> Record {
-        self.inner
-            .record
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
+        self.inner.state().record.clone()
     }
 
     /// The record's file.
@@ -575,17 +592,13 @@ impl Session {
     /// unless it hangs.
     pub fn handling(&self, plugin: &str) -> Handling<'_> {
         watch();
-        let mut flight = self
-            .inner
-            .flight
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut state = self.inner.state();
         // The outer answer is the one in flight; an answer handled inside it
         // (an effect that applies another notice) is part of it.
-        if flight.is_some() {
+        if state.ended || state.flight.is_some() {
             return Handling { session: None };
         }
-        *flight = Some(Flight {
+        state.flight = Some(Flight {
             plugin: plugin.to_owned(),
             since: Instant::now(),
             thread: std::thread::current().id(),
@@ -602,18 +615,14 @@ impl Session {
     }
 
     fn edit(&self, change: impl FnOnce(&mut Record)) {
-        if self.inner.ended.load(Ordering::Acquire) {
-            return;
-        }
         {
-            let mut record = self
-                .inner
-                .record
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let before = record.clone();
-            change(&mut record);
-            if *record == before {
+            let mut state = self.inner.state();
+            if state.ended {
+                return;
+            }
+            let before = state.record.clone();
+            change(&mut state.record);
+            if state.record == before {
                 return;
             }
         }
@@ -623,12 +632,20 @@ impl Session {
     /// Writes the record beside its held lock file. While no plugin is on and
     /// nothing was written yet, it writes nothing.
     fn write(&self) {
-        let record = self.record();
         let mut lock = self
             .inner
             .lock
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        // Snapshot after taking the file lock so a late watchdog write
+        // cannot overwrite a more recent recovery.
+        let record = {
+            let state = self.inner.state();
+            if state.ended {
+                return;
+            }
+            state.record.clone()
+        };
         if lock.is_none() {
             if record.on.is_empty() && record.hung.is_none() && record.panicked.is_none() {
                 return;
@@ -685,7 +702,7 @@ pub fn end_all() {
 /// Whether a running session is hung on a plugin now. Safe in a signal
 /// handler: one atomic load.
 pub fn hung_now() -> bool {
-    HUNG.load(Ordering::Relaxed)
+    HUNG_SESSIONS.load(Ordering::Relaxed) != 0
 }
 
 /// The first session's record and lock file as C strings, for a signal
@@ -781,30 +798,60 @@ fn noted_panic(message: &str) {
         return;
     };
     for inner in live.iter().filter_map(Weak::upgrade) {
-        let plugin = inner.flight.try_lock().ok().and_then(|flight| {
-            flight
-                .as_ref()
-                .filter(|flight| flight.thread == thread)
-                .map(|flight| flight.plugin.clone())
-        });
-        let session = Session { inner };
-        let Ok(mut record) = session.inner.record.try_lock() else {
-            continue;
+        Session { inner }.note_panic(thread, message);
+    }
+}
+
+impl Session {
+    fn note_panic(&self, thread: ThreadId, message: &str) {
+        let Ok(mut state) = self.inner.state.try_lock() else {
+            return;
         };
         // The first panic is the cause; a second one is usually its echo.
-        if record.panicked.is_none() {
-            let name = plugin
-                .as_ref()
-                .and_then(|plugin| record.on.get(plugin).cloned())
-                .unwrap_or_default();
-            record.panicked = Some(Panicked {
-                plugin,
-                name,
-                message: message.chars().take(PANIC_WORDS).collect(),
-            });
-            drop(record);
-            session.write();
+        if state.ended || state.record.panicked.is_some() {
+            return;
         }
+        let plugin = state
+            .flight
+            .as_ref()
+            .filter(|flight| flight.thread == thread)
+            .map(|flight| flight.plugin.clone());
+        let name = plugin
+            .as_ref()
+            .and_then(|plugin| state.record.on.get(plugin).cloned())
+            .unwrap_or_default();
+        state.record.panicked = Some(Panicked {
+            plugin,
+            name,
+            message: message.chars().take(PANIC_WORDS).collect(),
+        });
+        drop(state);
+        self.write();
+    }
+
+    fn check_hang(&self, now: Instant) {
+        let mut state = self.inner.state();
+        let SessionState { flight, record, .. } = &mut *state;
+        let Some(flight) = flight else {
+            return;
+        };
+        let waited = now.saturating_duration_since(flight.since);
+        match flight.written {
+            Some(last) if now.saturating_duration_since(last) < HANG_REWRITE => return,
+            Some(_) => {}
+            None if waited < HANG_AFTER => return,
+            None => {
+                HUNG_SESSIONS.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        flight.written = Some(now);
+        record.hung = Some(Hang {
+            plugin: flight.plugin.clone(),
+            name: record.on.get(&flight.plugin).cloned().unwrap_or_default(),
+            seconds: waited.as_secs(),
+        });
+        drop(state);
+        self.write();
     }
 }
 
@@ -835,40 +882,7 @@ fn look_for_hangs(now: Instant) {
         .filter_map(Weak::upgrade)
         .collect();
     for inner in live {
-        let hang = {
-            let mut flight = inner
-                .flight
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let Some(flight) = flight.as_mut() else {
-                continue;
-            };
-            let waited = now.saturating_duration_since(flight.since);
-            let due = match flight.written {
-                None => waited >= HANG_AFTER,
-                Some(written) => now.saturating_duration_since(written) >= HANG_REWRITE,
-            };
-            if !due {
-                continue;
-            }
-            flight.written = Some(now);
-            (flight.plugin.clone(), waited.as_secs())
-        };
-        HUNG.store(true, Ordering::Relaxed);
-        let session = Session { inner };
-        let name = session
-            .record()
-            .on
-            .get(&hang.0)
-            .cloned()
-            .unwrap_or_default();
-        session.edit(|record| {
-            record.hung = Some(Hang {
-                plugin: hang.0,
-                name,
-                seconds: hang.1,
-            });
-        });
+        Session { inner }.check_hang(now);
     }
 }
 
@@ -1099,21 +1113,29 @@ mod tests {
             let _handling = session.handling("a.one");
             // An inner answer doesn't take over the one in flight.
             let _inner = session.handling("b.two");
-            look_for_hangs(Instant::now() + HANG_AFTER + Duration::from_secs(1));
+            let other_folder = tempfile::tempdir().expect("second folder");
+            let other = Session::begin(other_folder.path(), on(&[("b.two", "Two")]));
+            let second = other.handling("b.two");
+            let now = Instant::now() + HANG_AFTER + Duration::from_secs(1);
+            session.check_hang(now);
+            other.check_hang(now);
+            assert!(other.record().hung.is_some());
+            session.check_hang(now + HANG_REWRITE);
+            drop(second);
+            assert!(hung_now(), "the first session is still hung");
             let written: Record =
                 serde_json::from_slice(&std::fs::read(session.path()).expect("written"))
                     .expect("a record");
             let hang = written.hung.expect("the hang is on disk");
             assert_eq!(hang.plugin, "a.one");
             assert_eq!(hang.name, "One");
-            assert!(hang.seconds >= HANG_AFTER.as_secs());
-            assert!(hung_now());
+            assert!(hang.seconds >= (HANG_AFTER + HANG_REWRITE).as_secs());
         }
         assert_eq!(session.record().hung, None, "it answered in the end");
         assert!(!hung_now());
         {
             let _handling = session.handling("a.one");
-            look_for_hangs(Instant::now() + Duration::from_secs(1));
+            session.check_hang(Instant::now() + Duration::from_secs(1));
         }
         assert_eq!(session.record().hung, None, "a quick answer is no hang");
         session.end();
@@ -1125,7 +1147,7 @@ mod tests {
         let session = Session::begin(folder.path(), on(&[("a.one", "One")]));
         {
             let _handling = session.handling("a.one");
-            noted_panic("index out of bounds");
+            session.note_panic(std::thread::current().id(), "index out of bounds");
         }
         let panicked = session.record().panicked.expect("noted");
         assert_eq!(panicked.plugin.as_deref(), Some("a.one"));

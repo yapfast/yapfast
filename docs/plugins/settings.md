@@ -528,12 +528,15 @@ While plugins are on, each run keeps a record in
 locked: the plugins on, what the run turned on, updated, installed, rolled back
 or loaded from a folder (newest last), the plugin whose answer the window was
 handling when it stopped responding for 8 s or more, a panic and the plugin it
-happened in, and the plugins the helper reported failing. A run that ends on
-purpose deletes both; on Linux, so does a signal that ends it (a logout, a
-shutdown, Ctrl+C) while nothing hangs. A record whose lock nobody holds at the
-next start is a run that didn't close properly (a panic, a kill, a hang the
-person gave up on); one whose lock is held is another window on the same
-folder, and is left alone.
+happened in, and the plugins the helper reported failing. A clean exit
+deletes both files. On Linux, a signal that ends the process (a logout,
+shutdown or Ctrl+C) also deletes them unless at least one session is still
+hung on a plugin. If two sessions hang, recovery in one leaves the other
+session's evidence intact.
+
+At the next start, an unlocked record means a run didn't close properly
+(a panic, a kill or a hang the person gave up on). A locked record belongs
+to another window on the same folder and is left alone.
 
 The next start then asks over the conversation, as Yapfast's own notices are
 drawn: *Yapfast didn't close properly.*, what the evidence says (*The last
