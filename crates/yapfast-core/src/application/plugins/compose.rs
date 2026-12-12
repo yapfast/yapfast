@@ -286,7 +286,7 @@ impl Application {
             return vec![];
         };
         if let Some(reason) = blocked {
-            self.state.notice = Some(reason);
+            self.state.notice = Some(crate::application::Notice::Error(reason));
             return vec![];
         }
         if let Some(name) = name {
@@ -294,10 +294,10 @@ impl Application {
         }
         let staged = self.state.staged.entry(room).or_default();
         if staged.len() >= crate::chat::MAX_FILES {
-            self.state.notice = Some(format!(
+            self.state.notice = Some(crate::application::Notice::Error(format!(
                 "A message carries up to {} files.",
                 crate::chat::MAX_FILES
-            ));
+            )));
             return vec![];
         }
         staged.push(file);
@@ -314,7 +314,9 @@ impl Application {
     ) -> Vec<AppEffect> {
         if self.pending_uploads.contains_key(&id) {
             let by = self.plugin_name(plugin);
-            self.state.notice = Some(format!("{by} is working on {name}."));
+            self.state.notice = Some(crate::application::Notice::Error(format!(
+                "{by} is working on {name}."
+            )));
         }
         vec![]
     }
@@ -359,10 +361,10 @@ impl Application {
         staged.size = size;
         let files = self.state.staged.entry(room).or_default();
         if files.len() >= crate::chat::MAX_FILES {
-            self.state.notice = Some(format!(
+            self.state.notice = Some(crate::application::Notice::Error(format!(
                 "A message carries up to {} files.",
                 crate::chat::MAX_FILES
-            ));
+            )));
             return effects;
         }
         files.push(staged);
@@ -409,7 +411,7 @@ impl Application {
                         self.save_edit_now()
                     }
                     Err(reason) => {
-                        self.state.notice = Some(reason);
+                        self.state.notice = Some(crate::application::Notice::Error(reason));
                         vec![]
                     }
                 }
@@ -430,7 +432,7 @@ impl Application {
                     }
                     Ok(_) => vec![],
                     Err(reason) => {
-                        self.state.notice = Some(reason);
+                        self.state.notice = Some(crate::application::Notice::Error(reason));
                         vec![]
                     }
                 };
