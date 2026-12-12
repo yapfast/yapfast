@@ -199,9 +199,8 @@ because both processes build it. [`yapfast-plugin-host`](../crates/yapfast-plugi
 is the helper: `host.rs` is its main loop, `scheduler.rs` its mailboxes, lanes and
 deadlines, `runtime.rs` the Extism and wasmtime side, `pipe.rs` the frames on
 stdin and stdout, `logging.rs` the rule that the helper's own lines go to stderr,
-and `fetch/` the git install. The crate is deliberately outside `cargo build`'s
-default members, because it links Extism, wasmtime and `gix` for a process that
-only runs while a plugin does.
+and `fetch/` the git install. The helper links Extism, wasmtime and `gix`
+and runs only when needed.
 
 The parent's half is two crates. `crates/yapfast-plugins/` is what the plugin
 system knows: `lib.rs` reads a manifest, `registry.rs` holds what is enabled,
@@ -294,9 +293,9 @@ The frames, envelopes and manifest are in
 [`crates/yapfast-plugin-api`](../crates/yapfast-plugin-api), which both
 processes build; [the ABI](plugins/abi.md) describes them.
 
-The helper links Extism and wasmtime and is not one of the default members, so
-an everyday workspace build links neither; `scripts/check` has steps of its own
-for it and for `yapfast-core` with the `plugins` feature.
+The app and helper are both default workspace members. `cargo run` selects
+the app, which asks Cargo to build the helper beside it during
+[development](development.md#the-development-shell). Packaged builds ship both.
 
 `crates/yapfast-plugins/` is the plugin system's own half — manifests, the store,
 permissions and the network gate, the marketplace and what the Plugins page shows

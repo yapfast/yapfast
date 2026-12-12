@@ -138,6 +138,10 @@ fn main() -> Result<()> {
     let console = has_console();
     #[cfg(all(not(windows), feature = "desktop"))]
     let console = true;
+    #[cfg(feature = "plugins")]
+    if cli::plugins_allowed() {
+        build_info::build_plugin_helper_for_cargo_run()?;
+    }
     let window = match arguments.as_slice() {
         [] => Some((None, false)),
         [argument] if argument == "--preview" => Some((None, true)),
