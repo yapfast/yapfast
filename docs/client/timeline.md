@@ -79,9 +79,13 @@ A message shows the line above it (the reply it quotes, or who used the
 command it answers), the author line, its text, `(edited)`, its pictures,
 a file's card (its name and size), link previews and bots' cards (a bar of
 their colour, site, author, title, description, fields, pictures,
-thumbnail and footer; as wide as what's in it, up to 432 px, and a theme's
-ground, art and outline under the card stop at its edge too), stickers, a poll, a voice message, an app's
-components, and reactions. The author line has the name (in its role
+thumbnail and footer), stickers, a poll, a voice message, an app's
+components, and reactions. Cards are up to 432 px wide. When you can remove
+a preview, the × takes 20 px beside the card. The description can use the
+card's full text width even under a short title. A theme's ground, art and
+outline stop at the card's edge.
+
+The author line has the name (in its role
 colour, else the brightest white), the server tag, a green star for an
 author who joined the server in the last week (`new_member`; not a bot, not
 one who left and came back, and not in a server itself under a week old, as
