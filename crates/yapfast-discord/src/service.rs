@@ -44,6 +44,7 @@ mod stream_openings;
 mod tracker;
 mod voice_join;
 
+use crate::gif_provider::Provider;
 use member_lists::MemberLists;
 use session::Shared;
 
@@ -3494,33 +3495,49 @@ impl Discord {
     }
 
     /// The GIF picker's home: trending terms with a GIF each.
-    pub async fn gifs_trending(&self) -> Result<crate::gifs::Trending> {
-        Ok(crate::gifs::Trending::parse(
-            &self.api.gifs_trending().await?,
-        ))
+    pub async fn gifs_trending(&self, provider: Provider) -> Result<crate::gifs::Trending> {
+        let answer = match provider.home_url() {
+            Some(url) => self.api.gif_provider_json(&url).await?,
+            None => self.api.gifs_trending().await?,
+        };
+        Ok(provider.home(&answer))
     }
 
     /// The GIFs trending now.
-    pub async fn gifs_trending_gifs(&self) -> Result<Vec<crate::gifs::Gif>> {
-        Ok(crate::gifs::parse_list(
-            &self.api.gifs_trending_gifs().await?,
-        ))
+    pub async fn gifs_trending_gifs(&self, provider: Provider) -> Result<Vec<crate::gifs::Gif>> {
+        let answer = match provider.gifs_url(None) {
+            Some(url) => self.api.gif_provider_json(&url).await?,
+            None => self.api.gifs_trending_gifs().await?,
+        };
+        Ok(provider.gifs(&answer))
     }
 
     /// GIFs for `query`.
-    pub async fn gifs_search(&self, query: &str) -> Result<Vec<crate::gifs::Gif>> {
-        Ok(crate::gifs::parse_list(&self.api.gifs_search(query).await?))
+    pub async fn gifs_search(
+        &self,
+        provider: Provider,
+        query: &str,
+    ) -> Result<Vec<crate::gifs::Gif>> {
+        let answer = match provider.gifs_url(Some(query)) {
+            Some(url) => self.api.gif_provider_json(&url).await?,
+            None => self.api.gifs_search(query).await?,
+        };
+        Ok(provider.gifs(&answer))
     }
 
-    /// Up to `limit` terms to try instead of `query`.
-    pub async fn gifs_suggest(&self, query: &str, limit: u32) -> Result<Vec<String>> {
-        let terms = self.api.gifs_suggest(query, limit).await?;
-        Ok(terms
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|term| term.as_str().map(str::to_owned))
-            .collect())
+    /// Up to `limit` terms to try instead of `query`; Tenor and Giphy give
+    /// [`gif_provider::SUGGESTIONS`](crate::gif_provider::SUGGESTIONS).
+    pub async fn gifs_suggest(
+        &self,
+        provider: Provider,
+        query: &str,
+        limit: u32,
+    ) -> Result<Vec<String>> {
+        let answer = match provider.suggest_url(query) {
+            Some(url) => self.api.gif_provider_json(&url).await?,
+            None => self.api.gifs_suggest(query, limit).await?,
+        };
+        Ok(provider.suggestions(&answer))
     }
 
     /// Tells the provider a search for `query` led to the GIF `id`.

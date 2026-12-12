@@ -115,7 +115,9 @@ emoji's star keeps it among the
 favourites as Discord's settings do. A click puts the emoji in and closes
 the picker; Shift and a click puts it in and keeps the picker open, as in
 Discord's client, for the composer, the edit and a reaction (a status or a
-poll answer takes one, so it closes). The GIFs tab is Discord's over Klipy:
+poll answer takes one, so it closes). The GIFs tab is Discord's over Klipy,
+or Tenor or Giphy as the dropdown beside its search chooses (`layout.json`'s
+`gif_provider`):
 a home of Favorites, Trending GIFs and the trending terms, a search a
 quarter second after typing pauses, suggested terms under a search that
 found few, the GIFs in a masonry of columns about 200 px wide; a click

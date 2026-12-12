@@ -2799,6 +2799,31 @@ pub struct Gif {
     pub height: u32,
 }
 
+/// Where the GIF picker searches: Discord's provider, Klipy, or Tenor or
+/// Giphy asked directly, as Vencord's GifProviderSwitcher does.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum GifProvider {
+    #[default]
+    Klipy,
+    Tenor,
+    Giphy,
+}
+
+impl GifProvider {
+    pub const ALL: [GifProvider; 3] = [GifProvider::Klipy, GifProvider::Tenor, GifProvider::Giphy];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            GifProvider::Klipy => "Klipy",
+            GifProvider::Tenor => "Tenor",
+            GifProvider::Giphy => "Giphy",
+        }
+    }
+}
+
 /// A trending search term in the GIF picker, with a GIF of it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GifCategory {
@@ -3440,18 +3465,18 @@ pub enum DiscordCommand {
         item: String,
     },
     /// The GIF picker's home: trending terms with a GIF each, and a GIF for
-    /// "Trending GIFs"; [`Event::GifCategories`] follows.
-    GifCategories,
+    /// "Trending GIFs", from this provider; [`Event::GifCategories`] follows.
+    GifCategories(GifProvider),
     /// Fetches ahead the favourite GIFs at these addresses that are cheap to
     /// keep, videos and small files; a tile makes the others'
     /// thumbnails when it first shows. The list is the whole set: what's kept
     /// of a GIF no longer favourited goes.
     PrefetchFavorites(Vec<String>),
-    /// GIFs for a search, or with `None` those trending; [`Event::Gifs`]
-    /// follows.
-    Gifs(Option<String>),
+    /// GIFs for a search, or with `None` those trending, from this provider;
+    /// [`Event::Gifs`] follows.
+    Gifs(Option<String>, GifProvider),
     /// Terms to search for instead of one; [`Event::GifSuggestions`] follows.
-    GifSuggestions(String),
+    GifSuggestions(String, GifProvider),
     /// Tell Discord's GIF provider a search for `query` led to the GIF `id`.
     GifPicked {
         id: String,
@@ -5106,10 +5131,11 @@ pub enum Event {
         nonce: String,
         choices: serde_json::Value,
     },
-    /// The GIF picker's home, or why it couldn't load.
-    GifCategories(Result<(Vec<GifCategory>, Option<Gif>), String>),
+    /// The GIF picker's home from a provider, or why it couldn't load.
+    GifCategories(GifProvider, Result<(Vec<GifCategory>, Option<Gif>), String>),
     /// GIFs for a search, or with `None` those trending, or why not.
     Gifs {
+        provider: GifProvider,
         query: Option<String>,
         result: Result<Vec<Gif>, String>,
     },

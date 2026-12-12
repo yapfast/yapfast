@@ -1642,6 +1642,25 @@ impl Api {
         self.json(self.request(Method::GET, &path)).await
     }
 
+    /// Asks Tenor's or Giphy's API directly, for a GIF picker set to search
+    /// one of them: a plain GET, without Discord's token or headers, to those
+    /// hosts alone.
+    pub async fn gif_provider_json(&self, url: &str) -> Result<Value> {
+        let host = url
+            .strip_prefix("https://")
+            .and_then(|rest| rest.split('/').next())
+            .unwrap_or_default();
+        if !crate::gif_provider::API_HOSTS.contains(&host) {
+            bail!("not a GIF provider's API");
+        }
+        let response = self.get_file(url).await?;
+        let body = response
+            .bytes()
+            .await
+            .context("could not read the GIF provider's answer")?;
+        serde_json::from_slice(&body).context("could not understand the GIF provider's answer")
+    }
+
     /// Tells the provider which GIF a search for `query` led to.
     pub async fn gif_select(&self, id: &str, query: &str) -> Result<()> {
         let body = json!({"id": id, "q": query});
@@ -3400,7 +3419,7 @@ fn audit_reason(request: RequestBuilder, reason: &str) -> RequestBuilder {
     request.header("X-Audit-Log-Reason", encode(&reason[..end]))
 }
 
-fn encode(segment: &str) -> String {
+pub(crate) fn encode(segment: &str) -> String {
     let mut encoded = String::with_capacity(segment.len() * 3);
     for byte in segment.bytes() {
         if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {

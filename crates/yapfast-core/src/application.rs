@@ -2541,6 +2541,8 @@ pub enum Action {
     ShowGifs(GifView),
     /// Search for a trending term from the GIF picker's home.
     SearchGifCategory(String),
+    /// Search another GIF provider from now on.
+    SetGifProvider(crate::chat::GifProvider),
     /// The pictures of the GIFs on screen or about to be, with the size to
     /// decode each at, and whether the list is scrolled near its end.
     GifsShown {
@@ -4972,6 +4974,7 @@ impl Application {
             Action::CloseGifs => self.close_gifs(),
             Action::SearchGifs(query) => self.search_gifs(query),
             Action::ShowGifs(view) => self.show_gifs(view),
+            Action::SetGifProvider(provider) => self.set_gif_provider(provider),
             Action::SearchGifCategory(name) => self.search_gif_category(name),
             Action::GifsShown { shown, near_end } => self.gifs_shown(shown, near_end),
             Action::PickGif { url, insert } => self.pick_gif(url, insert),
@@ -6116,8 +6119,12 @@ impl Application {
             Event::Peeked { room, result } => self.peeked(room, result),
             Event::Unreads { room, result } => self.unreads_came(room, result),
             Event::RecentMentions { query, result } => self.recent_mentions_came(query, result),
-            Event::GifCategories(result) => self.gif_categories_came(result),
-            Event::Gifs { query, result } => self.gifs_came(query, result),
+            Event::GifCategories(provider, result) => self.gif_categories_came(provider, result),
+            Event::Gifs {
+                provider,
+                query,
+                result,
+            } => self.gifs_came(provider, query, result),
             Event::GifSuggestions { query, terms } => self.gif_suggestions_came(query, terms),
             Event::FavoriteGifs(result) => return self.favorite_gifs_came(result),
             Event::KeptFavoriteGifs(favorites) => self.kept_favorite_gifs_came(favorites),

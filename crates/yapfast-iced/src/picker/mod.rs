@@ -79,6 +79,10 @@ pub enum Event {
     Back,
     /// A trending or suggested term, searched for.
     Term(String),
+    /// The GIFs' provider dropdown opened or closed, and the provider chosen
+    /// in it, by its place in [`GifProvider::ALL`].
+    ProviderToggle,
+    Provider(usize),
     /// A press outside it.
     Close,
     /// The search a pause in typing GIFs' search lets go, by its count.
@@ -119,6 +123,8 @@ pub struct Picker {
     /// pressed, while it's dragged.
     width: f32,
     widen_from: Option<f32>,
+    /// The GIFs' provider dropdown is open.
+    provider_open: bool,
     /// A plugin's tab chosen in place of Yapfast's (`picker.tab`), by the
     /// plugin's id.
     #[cfg(feature = "plugins")]
@@ -183,6 +189,7 @@ impl Picker {
             typed: 0,
             width,
             widen_from: None,
+            provider_open: false,
             #[cfg(feature = "plugins")]
             plugin_tab: None,
         };
@@ -358,6 +365,11 @@ impl Picker {
             Event::Back => self.gifs_back(cx),
             Event::Close => self.ask_close(cx),
             Event::Term(term) => self.gif_term(term, cx),
+            Event::ProviderToggle => {
+                self.provider_open = !self.provider_open;
+                Task::none()
+            }
+            Event::Provider(index) => self.gif_provider(index, cx),
             Event::SearchDue(typed) => self.gifs_due(typed, cx),
             Event::Widened => {
                 // Kept for the next start, if the drag changed it.
