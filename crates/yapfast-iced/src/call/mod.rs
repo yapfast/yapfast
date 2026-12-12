@@ -46,6 +46,56 @@ pub use stage::{Focus, speaking};
 
 use crate::app::{App, Message};
 
+// Give 0–100% as much room as 100–400%. Each point of boost takes one
+// track unit, so each point below 100% takes three.
+const VOLUME_MIDDLE: u32 = yapfast_core::volume::MAX_PERCENT as u32 - 100;
+
+fn volume_position(percent: u32) -> u32 {
+    if percent <= 100 {
+        percent * VOLUME_MIDDLE / 100
+    } else {
+        VOLUME_MIDDLE + (percent - 100)
+    }
+}
+
+fn volume_percent(position: u32) -> u32 {
+    if position <= VOLUME_MIDDLE {
+        (position * 100 + VOLUME_MIDDLE / 2) / VOLUME_MIDDLE
+    } else {
+        100 + (position - VOLUME_MIDDLE)
+    }
+}
+
+/// Call and device volumes share a track. Only the handle and the mark
+/// use track positions. The label and events use the saved percentage.
+pub(crate) fn volume_slider<'a>(
+    label: impl Into<std::borrow::Cow<'a, str>>,
+    percent: u32,
+    change: impl Fn(u32) -> Message + 'a,
+) -> crate::controls::Slider<'a, Message> {
+    let percent = percent.min(u32::from(yapfast_core::volume::MAX_PERCENT));
+    crate::controls::slider(
+        label,
+        volume_position(percent),
+        2 * VOLUME_MIDDLE,
+        move |at| change(volume_percent(at)),
+    )
+    .mark_at(VOLUME_MIDDLE)
+    .shown(format!("{percent}%"))
+}
+
+#[test]
+fn volume_slider_centers_normal_volume_and_preserves_saved_percentages() {
+    let end = volume_position(400);
+    assert_eq!(
+        [0, 1, 2, 3, 4].map(|i| volume_percent(i * end / 4)),
+        [0, 50, 100, 250, 400]
+    );
+    for percent in 0..=400 {
+        assert_eq!(volume_percent(volume_position(percent)), percent);
+    }
+}
+
 /// The call's own state in the window: what the stage shows large, its
 /// scroll, what's open, the corner picture, the ring.
 #[derive(Default)]

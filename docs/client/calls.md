@@ -127,7 +127,8 @@ The call's views and what they do are in `call/`.
   first, followed by User volume for their voice. Each slider sits above
   its mute control in the same menu, including in pop-outs. Mute Stream
   appears while watching and affects only that stream. Yapfast remembers
-  mutes and volumes per person. Drag a slider to hear changes and release
+  mutes and volumes per person. Both sliders run from 0% to 400% with
+  100% in the middle. Drag a slider to hear changes and release
   to save, or select it with Up or Down and adjust with Left or Right.
 - The dock (`call/dock.rs`) at the sidebar's foot: the connection's state
   and the call's time, the channel line (underlined under the pointer)

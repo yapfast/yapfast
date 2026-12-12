@@ -1966,14 +1966,12 @@ impl<'a> View<'a> {
             let lit = (menu.lit == Some(index) && menu.sub_lit.is_none())
                 || (!folding && menu.sub == Some(index));
             if let MenuAct::Volume(kind, value) = entry.act {
-                let slider = crate::controls::slider(
-                    entry.label.as_ref(),
-                    value,
-                    u32::from(yapfast_core::volume::MAX_PERCENT),
-                    move |value| Message::Call(crate::call::Event::Volume(kind, value, false)),
-                )
-                .on_release(Message::Call(crate::call::Event::Volume(kind, value, true)))
-                .view(theme);
+                let slider =
+                    crate::call::volume_slider(entry.label.as_ref(), value, move |value| {
+                        Message::Call(crate::call::Event::Volume(kind, value, false))
+                    })
+                    .on_release(Message::Call(crate::call::Event::Volume(kind, value, true)))
+                    .view(theme);
                 let fill = theme.wash(0.06);
                 let slider = container(slider)
                     .padding([6, 8])
