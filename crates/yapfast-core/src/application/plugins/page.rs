@@ -17,7 +17,7 @@ use crate::plugins::page::{
     self, Bulk, BulkRow, BulkState, Catalog, FetchError, Find, Helper, Progress, Request, Step,
 };
 use crate::plugins::spawn;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use yapfast_plugin_api::PluginId;
 use yapfast_plugin_api::capability::HostPattern;
 
@@ -84,6 +84,7 @@ pub struct PageState {
 /// `Request::ForgetClients` and when the page closes.
 #[derive(Default)]
 pub struct BringState {
+    reviewed: Weak<Registry>,
     pub view: page::BringView,
     pub queue: std::collections::VecDeque<page::BringItem>,
     pub current: Option<page::BringItem>,
@@ -112,6 +113,7 @@ pub struct Ready {
 
 /// A selection's installs: what is left to start, and how each row stands.
 pub struct BulkRun {
+    reviewed: Weak<Registry>,
     pub rows: Vec<BulkRow>,
     pub queue: std::collections::VecDeque<String>,
     pub turn_on: bool,
@@ -134,11 +136,83 @@ fn bulk_done(state: &BulkState) -> bool {
 }
 
 impl PageState {
+    // Bind a whole selection to the catalog the person saw without keeping
+    // listings or icons alive when the page closes.
+    fn reviewed_catalog(&self) -> Weak<Registry> {
+        self.registry
+            .as_ref()
+            .map(Arc::downgrade)
+            .unwrap_or_default()
+    }
+
+    fn verified_review(
+        &self,
+        ask: &Ask,
+        fetched: &installing::Fetched,
+    ) -> Result<page::Review, String> {
+        let id = ask.id();
+        if fetched.id.as_str() != id {
+            return Err(format!("Expected {id}, received {}", fetched.id));
+        }
+        // A URL install updates from its own source, even if a listing shares its id.
+        if matches!(ask, Ask::Update { listed: false, .. }) {
+            return Ok(fetched.review());
+        }
+        let registry = self
+            .registry
+            .as_ref()
+            .ok_or("the marketplace was closed before it was read")?;
+        let selection = match ask {
+            Ask::Bulk { .. } => {
+                let run = self.bulk.as_ref().ok_or("the selection was closed")?;
+                Some(&run.reviewed)
+            }
+            Ask::Bring { .. } => Some(&self.bring.reviewed),
+            _ => None,
+        };
+        if selection.is_some_and(|seen| !seen.ptr_eq(&Arc::downgrade(registry))) {
+            return Err("the marketplace changed, review the selection again".into());
+        }
+        let entry = registry
+            .entry(id)
+            .ok_or("the marketplace no longer lists it")?;
+        registry.verify(entry, fetched)?;
+        let mut review = fetched.review();
+        if selection.is_some() {
+            if review.blocks
+                || review
+                    .capabilities
+                    .iter()
+                    .any(|cap| !entry.capabilities.contains(cap))
+                || review
+                    .network
+                    .iter()
+                    .any(|host| !entry.network.contains(host))
+            {
+                return Err(format!(
+                    "{} asks for more than the marketplace lists for it, so it was skipped",
+                    review.name
+                ));
+            }
+        } else {
+            review.reviewed = true;
+            review.icon = entry.icon.as_ref().map(|_| marketplace::icon_url(id));
+            if review.authors.is_empty() {
+                review.authors.clone_from(&entry.authors);
+            }
+            if ask.is_update() {
+                review.changes.clone_from(&entry.changes);
+            }
+        }
+        Ok(review)
+    }
+
     /// Sets the rows of a selection's run as they are, for the window's tests
     /// to draw each state a run passes through without fetching anything.
     #[doc(hidden)]
     pub fn show_bulk_rows(&mut self, rows: Vec<BulkRow>, turn_on: bool) {
         self.bulk = Some(BulkRun {
+            reviewed: Weak::new(),
             rows,
             queue: std::collections::VecDeque::new(),
             turn_on,
@@ -406,10 +480,12 @@ impl Application {
     /// at the commit its listing pins and checked against it, as an install
     /// from the marketplace is. The ticked list was the review.
     fn plugins_bring(&mut self, items: Vec<page::BringItem>, powerful: bool) -> Vec<AppEffect> {
+        let reviewed = self.plugin_page.reviewed_catalog();
         let bring = &mut self.plugin_page.bring;
         if bring.current.is_some() || !bring.queue.is_empty() {
             return Vec::new();
         }
+        bring.reviewed = reviewed;
         bring.total = items.len();
         bring.queue = items.into();
         bring.done.clear();
@@ -449,8 +525,7 @@ impl Application {
                 .plugin_page
                 .registry
                 .as_deref()
-                .and_then(|registry| registry.entry(&item.id))
-                .cloned();
+                .and_then(|registry| registry.entry(&item.id));
             let Some(entry) = entry else {
                 self.plugins_bring_failed(item, "the marketplace doesn't list it".into());
                 continue;
@@ -460,11 +535,14 @@ impl Application {
                 self.plugins_bring_failed(item, why);
                 continue;
             }
-            self.plugin_page.bring.current = Some(item.clone());
             let url = entry.url();
-            self.plugin_page
-                .asks
-                .insert(url.clone(), Ask::Bring { id: item.id });
+            self.plugin_page.asks.insert(
+                url.clone(),
+                Ask::Bring {
+                    id: item.id.clone(),
+                },
+            );
+            self.plugin_page.bring.current = Some(item);
             if let Some(plugins) = self.state.plugins.as_mut() {
                 plugins.fetch(url);
             }
@@ -490,27 +568,20 @@ impl Application {
     /// one is fetched.
     fn plugins_bring_fetched(
         &mut self,
+        ask: &Ask,
         result: Result<installing::Fetched, String>,
     ) -> Vec<AppEffect> {
-        let Some(item) = self.plugin_page.bring.current.take() else {
+        let Some(item) = self
+            .plugin_page
+            .bring
+            .current
+            .take_if(|item| item.id == ask.id())
+        else {
             return Vec::new();
         };
         let mut effects = Vec::new();
         let outcome = result.and_then(|fetched| {
-            if fetched.id.as_str() != item.id {
-                return Err(format!("Expected {}, received {}", item.id, fetched.id));
-            }
-            let registry = self.plugin_page.registry.clone();
-            if let Some(entry) = registry.as_deref().and_then(|registry| registry.entry(&item.id)) {
-                registry
-                    .as_deref()
-                    .expect("the entry came from it")
-                    .verify(entry, &fetched)?;
-            }
-            let review = fetched.review();
-            if review.blocks {
-                return Err("Install this plugin individually to review its permission to block messages.".into());
-            }
+            let review = self.plugin_page.verified_review(ask, &fetched)?;
             if !review.powerful.is_empty() && !self.plugin_page.bring.powerful {
                 return Err(format!(
                     "it asks for a powerful permission ({}), and the box saying you understand wasn't ticked",
@@ -760,8 +831,8 @@ impl Application {
         result: Result<installing::Fetched, String>,
     ) -> Vec<AppEffect> {
         let ask = self.plugin_page.asks.remove(&url);
-        if matches!(ask, Some(Ask::Bring { .. })) {
-            return self.plugins_bring_fetched(result);
+        if let Some(ask @ Ask::Bring { .. }) = &ask {
+            return self.plugins_bring_fetched(ask, result);
         }
         let mut effects = Vec::new();
         match result {
@@ -798,77 +869,14 @@ impl Application {
         effects: &mut Vec<AppEffect>,
     ) {
         let id = ask.id().to_owned();
-        if fetched.id.as_str() != id {
-            self.plugins_fetch_failed(
-                Some(&ask),
-                url,
-                FetchError::Mismatch(format!("Expected {id}, received {}", fetched.id)),
-            );
-            return;
-        }
-        let registry = self.plugin_page.registry.clone();
-        // An update from the install's own source isn't the entry's pin: its
-        // commit is never the one the entry names, so checking it against the
-        // entry refused every such update, and it needs no marketplace open.
-        // It is installed as a URL install's update is.
-        let entry = if matches!(ask, Ask::Update { listed: false, .. }) {
-            None
-        } else {
-            let entry = registry.as_deref().and_then(|registry| registry.entry(&id));
-            // The marketplace closed while this was being read, and with it the
-            // entry it was checked against: nothing is installed unchecked.
-            let Some((registry, entry)) = registry.as_deref().zip(entry) else {
-                self.plugin_page.progress.remove(&id);
-                if let Some(run) = self.plugin_page.bulk.as_mut() {
-                    run.state(
-                        &id,
-                        BulkState::Failed("the marketplace was closed before it was read".into()),
-                    );
-                }
-                return;
-            };
-            // What the registry listed is what runs: a repository that
-            // changed under the commit a maintainer reviewed is refused,
-            // not installed.
-            if let Err(error) = registry.verify(entry, &fetched) {
+        let mut review = match self.plugin_page.verified_review(&ask, &fetched) {
+            Ok(review) => review,
+            Err(error) => {
                 self.plugins_fetch_failed(Some(&ask), url, FetchError::Mismatch(error));
                 return;
             }
-            Some(entry)
         };
-        let mut review = fetched.review();
-        if let Some(entry) = entry {
-            review.reviewed = true;
-            review.icon = entry.icon.as_ref().map(|_| marketplace::icon_url(&id));
-            if review.authors.is_empty() {
-                review.authors.clone_from(&entry.authors);
-            }
-        }
-        if matches!(ask, Ask::Bulk { .. })
-            && let Some(entry) = entry
-        {
-            // The selection's review showed the listing: a plugin whose
-            // manifest asks for more than that is not what was read.
-            let more = review.blocks
-                || review
-                    .capabilities
-                    .iter()
-                    .any(|capability| !entry.capabilities.contains(capability))
-                || review
-                    .network
-                    .iter()
-                    .any(|host| !entry.network.contains(host));
-            if more {
-                self.plugins_fetch_failed(
-                    Some(&ask),
-                    url,
-                    FetchError::Mismatch(format!(
-                        "{} asks for more than the marketplace lists for it, so it was skipped",
-                        review.name
-                    )),
-                );
-                return;
-            }
+        if matches!(ask, Ask::Bulk { .. }) {
             self.plugins_install_fetched(fetched, &id, effects);
             return;
         }
@@ -923,11 +931,6 @@ impl Application {
         {
             self.plugins_install_fetched(fetched, &id, effects);
             return;
-        }
-        if ask.is_update()
-            && let Some(entry) = entry
-        {
-            review.changes.clone_from(&entry.changes);
         }
         self.stop_updating_all(&review.name);
         self.plugin_page.progress.insert(id, Progress::Waiting);
@@ -1225,9 +1228,8 @@ impl Application {
             || self.plugin_page.registry.is_some();
         self.plugin_page.catalog = Catalog::Unloaded;
         self.plugin_page.registry = None;
-        // What was being read goes unchecked when it arrives (`asks` is
-        // kept to know it), and nothing a selection or a row was doing is
-        // held for a page that isn't there.
+        // Keep outstanding asks so replies still require their marketplace
+        // listing and cannot be mistaken for a manual URL install.
         self.plugin_page.ready.clear();
         self.plugin_page.progress.clear();
         self.plugin_page.bulk = None;
@@ -1442,6 +1444,7 @@ impl Application {
             .map(|installed| installed.id)
             .collect();
         let mut run = BulkRun {
+            reviewed: self.plugin_page.reviewed_catalog(),
             rows: Vec::new(),
             queue: std::collections::VecDeque::new(),
             turn_on,
@@ -1935,54 +1938,77 @@ mod tests {
         assert_eq!(done[1].result, Ok(()));
     }
 
-    /// A fetched plugin being brought is installed without a review of its
-    /// own (the ticked list was it), turned on, and the run moves on.
     #[test]
-    fn a_fetched_plugin_being_brought_is_installed_and_turned_on() {
-        let directory = tempfile::tempdir().expect("a data directory");
-        let source = tempfile::tempdir().expect("a folder");
-        let module = source.path().join("echo.wasm");
-        std::fs::copy(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../testing/plugins/bad_answer.wasm"),
-            &module,
-        )
-        .expect("a module");
-        std::fs::write(
-            source.path().join("yapfast-plugin.json"),
-            r#"{
-                "api": 1, "id": "local.echo", "name": "Echo", "version": "0.1.0",
-                "wasm": "echo.wasm", "limits": { "memory_pages": 64 },
-                "permissions": { "capabilities": [], "network": [] }
-            }"#,
-        )
-        .expect("its manifest");
-        let mut app = Application::default();
-        let (events, _received) = tokio::sync::mpsc::unbounded_channel();
-        app.open_plugins(directory.path(), "0.0.0", events);
-        let item = bring_item("local.echo", serde_json::json!({}));
-        app.plugin_page.bring.total = 1;
-        app.plugin_page.bring.current = Some(item);
-        app.plugin_page.asks.insert(
-            "file://echo".into(),
-            Ask::Bring {
-                id: "local.echo".into(),
-            },
-        );
-        let fetched = installing::from_wasm(&module).expect("a package");
-        app.plugins_fetched("file://echo".into(), Ok(fetched));
-        let done = brought(&app);
-        assert_eq!(done[0].result, Ok(()), "{done:?}");
-        assert!(!done[0].already);
-        assert!(
-            app.plugins_page()
-                .plugin("local.echo")
-                .is_some_and(|plugin| plugin.enabled)
-        );
-        // Closing the screen keeps nothing of it.
-        app.plugins_page_request(Request::ForgetClients);
-        assert!(matches!(app.plugins_page().bring.run, page::BringRun::Idle));
-        assert!(app.plugins_page().bring.found.is_none());
+    fn an_import_can_only_install_what_the_person_reviewed() {
+        let id = "org.example.import";
+        for case in [
+            "matching",
+            "wrong_id",
+            "closed",
+            "replaced",
+            "revision",
+            "module",
+            "capability",
+            "host",
+            "blocking",
+        ] {
+            let declared = if case == "blocking" {
+                "messages.intercept"
+            } else {
+                "network"
+            };
+            let mut fetched = fetched_plugin(id, "Import", &[declared]);
+            let (mut app, _held) = marketplace_with(&[(&fetched, "Import", &[declared])]);
+            app.plugin_page.bring.reviewed = app.plugin_page.reviewed_catalog();
+            app.plugin_page.bring.powerful = true;
+            app.plugin_page.bring.total = 1;
+            app.plugin_page.bring.current = Some(bring_item(id, serde_json::json!({})));
+            let url = asked(&mut app, &fetched, Ask::Bring { id: id.into() });
+            match case {
+                "closed" => {
+                    app.plugins_page_request(Request::Close);
+                }
+                "replaced" => {
+                    let (other, _held) = marketplace_with(&[(&fetched, "Import", &[declared])]);
+                    app.plugin_page.registry = other.plugin_page.registry;
+                }
+                "wrong_id" => fetched = fetched_plugin("org.example.other", "Other", &[declared]),
+                "revision" => fetched.rev = "b".repeat(40),
+                "module" => fetched.module.as_mut().unwrap().push(0),
+                "capability" => fetched = fetched_plugin(id, "Import", &["storage"]),
+                "host" => {
+                    fetched.manifest = fetched
+                        .manifest
+                        .replace("\"network\":[]", "\"network\":[\"example.org\"]");
+                    assert_eq!(fetched.review().network, ["example.org"]);
+                }
+                "blocking" => {
+                    fetched.manifest =
+                        fetched
+                            .manifest
+                            .replacen('{', r#"{"on_failure":"block","#, 1);
+                    assert!(fetched.review().blocks);
+                }
+                _ => {}
+            }
+            app.plugins_fetched(url, Ok(fetched));
+            let done = brought(&app);
+            assert_eq!(done.len(), 1);
+            let accepted = case == "matching";
+            assert_eq!(
+                done[0].result.is_ok(),
+                accepted,
+                "{case}: {:?}",
+                done[0].result
+            );
+            assert_eq!(
+                app.plugins_page().plugin(id).map(|p| p.enabled),
+                accepted.then_some(true),
+                "{case}"
+            );
+            app.plugins_page_request(Request::ForgetClients);
+            assert!(matches!(app.plugins_page().bring.run, page::BringRun::Idle));
+        }
     }
 
     /// Nothing is read from another client unless asked: a page opened and
@@ -2330,6 +2356,7 @@ mod tests {
             (&greedy, "Beta", &["storage"]),
         ]);
         app.plugin_page.bulk = Some(BulkRun {
+            reviewed: app.plugin_page.reviewed_catalog(),
             rows: ["org.example.alpha", "org.example.beta"]
                 .map(|id| BulkRow {
                     id: id.into(),
