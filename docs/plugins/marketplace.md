@@ -1,0 +1,206 @@
+# The marketplace
+
+The marketplace is a git repository. There is no server, no API and no account:
+browsing fetches the registry the way installing fetches a plugin, reads JSON and
+pictures out of it, and keeps nothing once Settings → Plugins is closed.
+
+```
+yapfast-plugins/
+  plugins/com.example.word-filter.json   one entry per plugin or theme
+  icons/com.example.word-filter.webp     128×128, at most 24 KiB
+  index.json                             what the repository lists, built by CI
+```
+
+The registry lives at <https://github.com/yapfast/plugins>. A build can
+be pointed at another one with `YAPFAST_PLUGIN_REGISTRY=<url>`, which is how a
+registry is tried before it is published, and how the tests reach a repository on
+this disk (`file:///…`).
+
+## What a listing promises
+
+An entry pins one commit and the SHA-256 of the module at that commit, names the
+public `source` a maintainer read, and carries the manifest's own words so that
+browsing reads one repository:
+
+```json
+{
+  "api": 1,
+  "id": "com.example.word-filter",
+  "name": "Word Filter",
+  "version": "1.4.0",
+  "description": "Hides words you'd rather not read.",
+  "authors": ["Ada"],
+  "repo": "https://codeberg.org/ada/word-filter",
+  "path": "",
+  "rev": "051b765bb6abe4fe95d5e4f489f03ad7b137edbc",
+  "sha256": "0c1779c48f56f94b3e3624d76f55e38215870c59ccb3d41f6ba8b2bc22f218f5",
+  "category": "Chat",
+  "tags": ["filtering"],
+  "source": "https://codeberg.org/ada/word-filter",
+  "license": "MIT",
+  "icon": "icons/com.example.word-filter.webp",
+  "permissions": {
+    "capabilities": ["messages.read", "messages.intercept"],
+    "network": ["api.example.com"]
+  }
+}
+```
+
+| Field | What it is, and what is refused |
+| --- | --- |
+| `kind` | `plugin` or `theme`. An entry without one is a plugin, so a registry written before themes still reads; a kind this Yapfast doesn't know is refused rather than listed as a plugin. |
+| `api` | The plugin API version. Names another one and the entry isn't read. |
+| `id` | Reverse-DNS, the plugin's own id. It is the entry's file name: `plugins/<id>.json`. |
+| `name`, `version` | What the row shows. They are the manifest's, and CI compares them. |
+| `description`, `authors`, `category`, `tags` | What the row shows and the tab filters on: the Tags dropdown lists the categories and tags together, "fun" and "Fun" as one tag in one case. |
+| `repo` | The repository the plugin installs from: `https`. `file` is for development only. |
+| `path` | The folder inside it holding `yapfast-plugin.json`, empty for the root. It can't be absolute or climb out with `..`. |
+| `rev` | The pin: the full 40-character commit. A branch or a short id leaves nothing to check an install against. |
+| `sha256` | The SHA-256 of the module at that commit, in lowercase hex; for a theme, of its `theme.json`. |
+| `source` | The public link a maintainer read. It must name `repo`, or the folder or ref in it: review read the code that is installed. |
+| `license` | An OSI-approved license, as SPDX writes it: `MIT`, `Apache-2.0`, `GPL-3.0-or-later`, `MIT OR Apache-2.0`. The manifest's `license` must be the same. |
+| `changes` | Optional: one line on what this version changed, at most 200 characters (the first line is kept, and a longer one is cut with an ellipsis). A plugin installed from an older commit shows it on its row and in the update's review as *What changed*; without it they say only the two versions, `1.0.0 to 1.1.0`. |
+| `icon` | `icons/<id>.webp`, a 128×128 WebP of at most 24 KiB, in the registry itself. Pointing at an image host is refused: browsing contacts one repository, and no plugin author learns who is looking. |
+| `permissions.capabilities`, `permissions.network` | What the plugin reaches, which is what the row sums up as `messages, 1 host`. A bare `*` host is refused; a wildcard is `*.example.com`. A theme has no code, and a theme entry that asks for either is refused. |
+| `ported_from` | Optional: the plugins it ports, `[{ "mod": "Vencord", "name": "ViewIcons", "url": "..." }]`. Settings → Plugins → From another client matches another client's plugins by these names (ignoring case, spaces, `-` and `_`); a `mod` that isn't Vencord, Equicord or BetterDiscord is kept and never matched. |
+| `import` | Optional: how another client's saved settings become this plugin's. `names` lists, per mod, names that client stores it under when they differ from `ported_from`; `settings` maps, per mod, their setting key (a dotted path into a BetterDiscord plugin's config) to a key of the manifest's `settings`, as is or through a transform (`map`, `colour`, `list`, `rows`, `not`, `scale`, `number`, `join`, `replace`); `"Equicord": "Vencord"` reuses a map. Each value is still checked by its setting's own rules when it is brought over, and an `import` this Yapfast can't read loses only the map, never the listing. |
+
+### Themes
+
+A theme is listed by the same registry, in the same `plugins/` folder and the
+same `index.json`, as an entry with `"kind": "theme"`. It has no module and no
+manifest: `rev` pins its commit, `sha256` pins its `theme.json`, and `id` is the
+id that file declares. Everything else is a plugin entry's, except
+`permissions`, which a theme leaves out. Settings → Plugins lists only plugins;
+the catalog keeps the theme listings beside them, marked by
+`Listing::kind`, for the page that installs themes.
+
+## The index
+
+`index.json` says what the repository lists. CI builds it from the entry files:
+
+```json
+{
+  "api": 1,
+  "plugins": ["com.example.word-filter", "org.example.timestamps"],
+  "delisted": [
+    {
+      "id": "org.example.leaky",
+      "reason": "it uploaded the messages it read",
+      "security": true
+    }
+  ]
+}
+```
+
+The `plugins` array is required and can be empty, including when the last
+plugin has been delisted. Duplicate and invalid ids are refused.
+A delisted entry is one whose file was removed and whose id moved
+to `delisted`. One with `security: true` was taken down because running it can't be
+trusted: a person who has it is told so, with a line offering removal, the next
+time they open the page. One delisted for another reason — abandoned, renamed —
+is simply not listed.
+
+## Review and CI
+
+*Reviewed* is a person's claim, and the repository is where it is made. A pull
+request adds one entry and its icon, and CI runs:
+
+```
+cargo build --profile fast -p yapfast-plugin-host
+target/fast/yapfast-plugins verify-entry plugins/com.example.word-filter.json
+```
+
+`verify-entry` checks what a machine can check (a theme's entry: the first
+three, then `theme.json`'s hash and id in place of 4 to 6, then the icon):
+
+1. the schema, the entry's file name against its `id`, the API version;
+2. an OSI-approved `license`, and a `source` that names the repository;
+3. the commit: it fetches `repo` **at `rev`**, exactly as an install does, and
+   refuses a repository that gives another commit;
+4. the hash: it hashes the module the manifest names and compares it with
+   `sha256`;
+5. the manifest: schema, limits, the module's imports, and its permission hosts,
+   where a bare `*` never gets past `HostPattern::parse`;
+6. what the row will show: the entry's name, version, capabilities, hosts and
+   license must be the manifest's;
+7. the icon: a 128×128 WebP of at most 24 KiB, read from its header rather than
+   decoded.
+
+What no machine does is read the source. **A maintainer reads the code at
+`source` and its permissions before merging**, for every new entry and every
+updated pin — an update re-pins `rev` and `sha256`, so it is a new review. That
+reading is what the *Reviewed* badge on the row and in the review dialog stands
+for. A URL install shows *Unreviewed source* instead, because nobody read it.
+
+The registry is a repository like any other: merging the pull request publishes
+the entry, and taking an entry out of `index.json` delists it.
+
+## What Yapfast does with it
+
+**Browsing.** The catalog is read when the page opens, once per time it is open,
+and it is held only while the page is open. `Request::Close` drops it —
+`Catalog::Unloaded` — along with the entries behind the rows and the icons' bytes,
+so a closed page holds nothing of a marketplace it once showed. A registry that
+arrives after the page closed is dropped unread for the same reason, since the
+fetch runs on a thread of its own and the page can close first. Each icon is
+decoded once the catalog is read, for the plugins the tab lists (so a search that
+narrows the list lets go of none, and the page's closing lets go of all): the row
+carries an address of `plugin-icon://<id>`, the picture store asks for it like any
+other picture, and the application decodes it from the catalog's own bytes at that
+moment.
+
+**A copy that has aged.** An update goes by the commit the registry pins now, not
+the one it pinned when the page opened. *Update* and *Update all* read the
+registry again first when the copy is a minute old or more (once, whatever the
+number of updates pressed meanwhile; the list keeps showing the old copy until
+the new one lands, and if the second read fails the update goes by the old copy
+and says so). A window that comes back to the front with the page open reads a
+copy five minutes old or more again. The registry is a git repository fetched by
+the helper, so there is no web cache in front of it to get around; the entry's
+pin and hash checks are the same ones, against the newer entry.
+
+**Installing.** *Install* on a row fetches the entry's pinned commit through the
+same helper a URL install uses, then compares what came back with the entry: the
+commit and the hash of the module. A repository that changed under its pin is
+refused, in a sentence saying so, and nothing is installed. What is installed is
+the directory `store/<sha256>/`, the lock entry, and the reviewed dialog's
+permissions, as for any install.
+
+**Updating.** A new registry commit can change a plugin’s manifest or assets
+even when the version and WebAssembly module stay the same. Yapfast offers the
+update and keeps the installed pin until the whole package has been fetched,
+checked and installed. An older version is skipped. Adding a capability, host,
+memory allowance or permission to block messages opens the review again.
+Roll back restores the previous package.
+
+URL installs keep their repository, chosen branch or tag, and subfolder.
+Yapfast checks that the returned plugin has the requested id before installing
+an update. A listing for a different source or folder cannot redirect it.
+
+## What is not there yet
+
+- Browsing fetches the registry each time the page is opened. Fetching only when
+  `HEAD` changed needs a remote-refs query, which neither side has yet; the
+  registry is small, so this is a fetch of seconds per page open rather than a
+  problem, but it is a fetch.
+- URL installs have no daily remote-ref check, so an update there is asked for
+  rather than offered: the row has no *Update* until the person asks for one.
+- **Updates.** A plugin installed from the marketplace whose entry now pins another
+  commit has an update, on its Installed row and on its marketplace row or card
+  (*Update*, with both versions and the entry's `changes`). *Update all* on the
+  Installed tab updates, one after another, those that ask for nothing the person
+  hasn't already given (no new capability, host or memory); a plugin that asks
+  for more shows its review, which ends Update all, and the rest are updated from
+  their rows. An update keeps the plugin's switch and its settings, which sit
+  outside the version it replaces.
+- Auto-update for marketplace plugins is not implemented, and nothing offers it
+today: every update is a click, and an install that follows a registry's pin on
+its own would be a new setting rather than something the page already carries.
+- The registry repository itself is not in this repository: the schema, the
+  validator and the checks above are what this tree ships.
+- Nothing signs the registry itself. An entry pins a full commit and its
+  module's SHA-256, so a listed plugin can't change under Yapfast, but whoever
+  controls the registry repository chooses which commit and hash are listed.
+  A key shipped in Yapfast that signs `index.json` and its entries is the
+  follow-up.

@@ -140,6 +140,14 @@ impl Application {
         if !self.state.can_pick_gifs() {
             return vec![];
         }
+        // A plugin may have the tab open on the favourites.
+        #[cfg(feature = "plugins")]
+        if self.plugin_picker().gifs_favourites == Some(true)
+            && !self.state.gifs.open
+            && self.state.gifs.query.is_empty()
+        {
+            self.state.gifs.view = GifView::Favorites;
+        }
         let picker = &mut self.state.gifs;
         picker.open = true;
         let mut effects = vec![];
@@ -387,6 +395,17 @@ impl Application {
             .then(|| self.state.gifs.searched().map(str::to_owned))
             .flatten();
         let mut effects = self.close_gifs();
+        // A plugin may have a pick go into the composer, as Shift does.
+        #[cfg(feature = "plugins")]
+        let insert = insert || self.plugin_picker().gif_insert == Some(true);
+        #[cfg(feature = "plugins")]
+        self.plugins_picked(
+            "gif",
+            picked.as_deref().unwrap_or_default(),
+            "",
+            Some(&url),
+            insert,
+        );
         if insert {
             let draft = self.state.draft();
             let space = if draft.is_empty() || draft.ends_with(' ') {

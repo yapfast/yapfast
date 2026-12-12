@@ -1,0 +1,29 @@
+# One standalone plugin, in the language chosen below. The choice order is the
+# recommendation order in docs/plugins/pdk.md, not alphabetical order.
+[template]
+cargo_generate_version = ">=0.26.0"
+ignore = ["cargo-generate.toml"]
+# Only the project files use Liquid. The PDK sources are copied verbatim.
+include = ["README.md", "yapfast-plugin.json",
+           "rust/template/Cargo.toml", "rust/template/src/lib.rs"]
+
+[hooks]
+post = ["select-language.rhai"]
+
+[placeholders.language]
+type = "string"
+prompt = "Which language? AssemblyScript is the best measured for memory and cold-compile performance."
+choices = [
+  { value = "assemblyscript", label = "1. AssemblyScript — best measured: 1 page (64 KiB), 11.4 KiB module, fastest cold compile" },
+  { value = "tinygo", label = "2. TinyGo — Go without the standard runtime's size" },
+  { value = "rust", label = "3. Rust — the most documented PDK, bundled as source" },
+  { value = "c", label = "4. C — no runtime or SDK, for careful low-level control" },
+  { value = "zig", label = "5. Zig — no runtime, with its default 1 MiB stack" },
+]
+default = "assemblyscript"
+
+[placeholders.plugin_id]
+type = "string"
+prompt = "The plugin's id, reverse-DNS and lowercase. It names storage and is shown beside the plugin's UI."
+regex = '^(?:[a-z0-9]|[a-z0-9][a-z0-9-]*[a-z0-9])(?:\.(?:[a-z0-9]|[a-z0-9][a-z0-9-]*[a-z0-9]))+$'
+default = "com.example.plugin"

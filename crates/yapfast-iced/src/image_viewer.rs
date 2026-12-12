@@ -433,7 +433,7 @@ impl<'a> View<'a> {
     /// and that box and room.
     fn picture(
         self,
-        shown: Option<&Arc<Picture>>,
+        shown: Option<&'a Arc<Picture>>,
         natural: Size,
         kind: crate::layout::AnimationKind,
     ) -> (Element<'a, Message>, Size, media_zoom::Room) {
@@ -582,7 +582,47 @@ pub(crate) fn media_menu(app: &mut App, item: String, index: usize, video: bool)
         .and_then(|message| message.attachments.get(index))
         .and_then(|attachment| attachment.url.clone())
         .unwrap_or_default();
-    let rows = media_rows(index, video, preview, !link.is_empty());
+    #[cfg_attr(
+        not(feature = "plugins"),
+        allow(unused_mut, reason = "a build without the plugin system adds no row")
+    )]
+    let mut rows = media_rows(index, video, preview, !link.is_empty());
+    // What plugins add to a picture's or a sticker's menu: a picture is named
+    // as its attachment (`<message>:<index>`), a sticker by its id.
+    #[cfg(feature = "plugins")]
+    {
+        // The picture as `<message>:<index>`, the message by the id every
+        // surface names it with (`d:<id>`), not an own message's row nonce.
+        let attachment = app.client.state().message(&item).and_then(|message| {
+            Some((
+                message.item.clone(),
+                message.attachments.get(index)?.clone(),
+            ))
+        });
+        if let Some((message, attachment)) = attachment {
+            let sticker = (attachment.placement == yapfast_core::chat::Placement::Sticker)
+                .then(|| {
+                    attachment.url.as_deref().and_then(|url| {
+                        yapfast_plugin_api::event::StickerView::id_of(url).map(str::to_owned)
+                    })
+                })
+                .flatten();
+            let added = match sticker {
+                Some(id) => crate::plugins_ui::rows_here(
+                    app,
+                    yapfast_core::plugins::ui::Target::Sticker,
+                    &id,
+                ),
+                None if !video => crate::plugins_ui::rows_here(
+                    app,
+                    yapfast_core::plugins::ui::Target::Image,
+                    &format!("{message}:{index}"),
+                ),
+                None => Vec::new(),
+            };
+            rows.extend(added);
+        }
+    }
     if app.client.state().viewer.is_some() || app.playback.clip_full {
         if rows.is_empty() {
             return Task::none();
@@ -608,6 +648,9 @@ pub(crate) fn media_menu(app: &mut App, item: String, index: usize, video: bool)
         return iced::widget::operation::focus(crate::app::NOBODY);
     }
     if let Some(menu) = &mut app.win.menu {
+        // A plugin's rows about the picture sit with the picture's own rows
+        // (Save, Copy, Open), not at the menu's end with the message's
+        // plugins' rows after Copy Message ID: they are about the picture.
         let mut extra = rows.into_iter();
         if let Some(first) = extra.next() {
             // Before Delete and Copy Message ID.
@@ -622,6 +665,10 @@ pub(crate) fn media_menu(app: &mut App, item: String, index: usize, video: bool)
             }];
             inserted.extend(extra);
             menu.rows.splice(at..at, inserted);
+        }
+        #[cfg(feature = "plugins")]
+        {
+            menu.rows = crate::menus::plugin_rows_tidied(std::mem::take(&mut menu.rows));
         }
     }
     task

@@ -71,9 +71,12 @@ field keeps vertical wheel input at its ends. Dragging a selection past the top 
 scrolls faster the farther the pointer moves, while extending the selection.
 Enter saves (the core asks whether to delete a message emptied), and Escape cancels.
 
-Over the field typed in last (`suggest.rs`), an `@` or `#` word suggests
-the people, roles and channels the core finds, and a `:name` word of two
-letters or more the emoji whose names hold it, a server's own first
+Over the field typed in last (`suggest.rs`), `@` suggests people and roles
+and `#` suggests channels. Typing any part of a name or username works,
+regardless of case. Within each group, matches at the start of a name,
+username or later word come first. For example, `@bo` finds Bob and
+Status Bot before Rainbow. A `:name` word of two letters or more suggests
+the emoji whose names hold it, a server's own first
 (`yapfast_core::emoji`). Up and Down
 light one, Tab, Enter or a click takes it, Escape closes them until the
 word is left.

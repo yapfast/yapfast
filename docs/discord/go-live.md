@@ -85,6 +85,9 @@ and the worker captures the one picked by its id; see the
 read the X server, and Yapfast's own windows are listed too. Libwebrtc
 composites the X11 cursor into the video when it is over the shared source.
 On Wayland, the PipeWire capturer includes the cursor from the portal stream.
+With Hide cursor when sharing enabled in Settings → Voice & Video, the
+worker asks libwebrtc to omit the pointer instead. The worker takes this
+setting when the stream starts and keeps it across source switches.
 `stream_worker::portal_picks` makes the choice as libwebrtc does:
 `XDG_SESSION_TYPE` starting with `wayland` and `WAYLAND_DISPLAY` set. The
 ignored `glances_at_the_listed_screens` and `shares_a_listed_screen_and_window`
@@ -180,8 +183,9 @@ second.
 Before sharing, the share button's menu picks a resolution and a frame rate, as
 Discord's client asks for them: 720p, 1080p, 1440p or the screen's own size
 (Source, up to 4K), at 15, 30 or 60 fps. It adds 480p, which Discord's client
-keeps for its mobile performance preset. A resolution taller than the screen
-picked is disabled, as scaling never enlarges, and a remembered one that is
+keeps for its mobile performance preset. A plugin's `voice.go_live` takes any
+frame rate from 1 to 120, and the worker shares at the one asked. A resolution
+taller than the screen picked is disabled, as scaling never enlarges, and a remembered one that is
 shares at Source for that stream. Its "Higher quality" checkbox, which
 Discord's client doesn't have, has the encoder work harder on each frame: x264
 with "Encode streams with the GPU" off, and with it on the GPU's encoder, or

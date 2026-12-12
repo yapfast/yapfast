@@ -817,6 +817,9 @@ fn change_sound_prefs(
     let active = cx.themes.chosen_id().to_owned();
     if active == id {
         cx.themes.apply_sounds(&active);
+        // Sound preferences also arm or disarm the cues in the theme metrics;
+        // the root takes the refreshed package on this pass.
+        cx.request(Request::ThemeApplied);
     }
 }
 
@@ -1054,16 +1057,12 @@ impl<'a> Page<'a> {
                     )
                     .view(look),
                 )
-                .push(
-                    self.switch(
-                        Key::BoostGoal,
-                        goal,
-                        Some(crate::app::settings(SettingsEvent::Pref(
-                            super::pages::Pref::BoostGoal(!goal),
-                        ))),
-                    )
-                    .view(look),
-                )
+                .push(self.flip(Key::BoostGoal, goal, super::pages::Pref::BoostGoal))
+                .push(self.flip(
+                    Key::PlainFolderIcons,
+                    prefs.plain_folder_icons,
+                    super::pages::Pref::PlainFolderIcons,
+                ))
                 .push(profile(
                     Key::ActivityCards,
                     !self.cx.state.activity_cards_hidden,

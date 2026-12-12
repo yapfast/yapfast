@@ -654,7 +654,7 @@ impl<'a> Page<'a> {
     }
 
     /// The camera with its preview, shown only while it's tried, and how
-    /// streams are encoded and previewed.
+    /// streams are captured, encoded and previewed.
     fn video_card(self) -> Option<Element<'a, Message>> {
         let settings = self.s;
         let look = self.cx.look;
@@ -706,6 +706,11 @@ impl<'a> Page<'a> {
                 )
                 .view(look),
             )
+            .push(self.flip(
+                Key::HideShareCursor,
+                voice.hide_share_cursor,
+                Pref::HideShareCursor,
+            ))
             .view(look)
     }
 

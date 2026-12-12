@@ -10,6 +10,8 @@ use iced::{
 };
 use yapfast_core::voice;
 
+#[cfg(feature = "plugins")]
+use super::present;
 use super::{change, interact, local, preview, shows, start};
 use crate::{
     app::{
@@ -23,18 +25,146 @@ use crate::{
 };
 
 /// Settings on a section, in a window tall enough to show its whole page.
-fn open(app: &mut App, section: Section) {
+pub(super) fn open(app: &mut App, section: Section) {
     app.shell.frame.height = 2400.0;
     crate::window_bar::fit_window(app);
     let _ = app.update(crate::app::settings(Event::Open(section)));
 }
 
-fn stored(folder: &tempfile::TempDir) -> serde_json::Value {
+pub(super) fn stored(folder: &tempfile::TempDir) -> serde_json::Value {
     serde_json::from_slice(&{
         crate::layout::flush(folder.path());
         std::fs::read(folder.path().join("layout.json")).expect("the layout")
     })
     .expect("JSON")
+}
+
+/// Advanced is a Plugins tab, not controls appended to every other tab.
+#[cfg(feature = "plugins")]
+#[test]
+fn plugin_advanced_controls_have_their_own_tab() {
+    use crate::settings::{PluginEvent, PluginTab};
+
+    let (mut app, _folder) = preview();
+    open(&mut app, Section::Plugins);
+    assert!(!present(&app, "Memory budget"));
+    assert!(!present(&app, "Install a plugin"));
+    assert!(!present(
+        &app,
+        "The plugin helper isn't running: it starts with the first plugin that runs."
+    ));
+
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
+        PluginTab::Advanced,
+    ))));
+    assert!(present(&app, "Memory budget"));
+    assert!(present(&app, "Idle eviction"));
+    assert!(present(&app, "Install a plugin"));
+    assert!(present(&app, "Load development folder"));
+
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
+        PluginTab::Installed,
+    ))));
+    assert!(!present(&app, "Memory budget"));
+    assert!(!present(&app, "Install a plugin"));
+}
+
+/// Ctrl+F on Settings → Plugins → Installed puts the keys in its search,
+/// and on another tab does what it does over any page: nothing.
+#[cfg(feature = "plugins")]
+#[test]
+fn ctrl_f_on_the_installed_plugins_focuses_their_search() {
+    use crate::settings::{PluginEvent, PluginTab};
+    let (mut app, _folder) = preview();
+    open(&mut app, Section::Plugins);
+    let ctrl_f = |app: &mut App| {
+        app.update(Message::Search(crate::search::Event::Focus {
+            channel: true,
+        }))
+        .units()
+    };
+    assert!(
+        ctrl_f(&mut app) > 0,
+        "the installed plugins' search focused"
+    );
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
+        PluginTab::Marketplace,
+    ))));
+    assert_eq!(ctrl_f(&mut app), 0, "not the marketplace's");
+}
+
+/// A plugin chosen in Advanced goes through the same runtime request as the
+/// core's local installer, and the page returns to its installed rows.
+#[cfg(feature = "plugins")]
+#[test]
+fn local_plugins_are_installed_from_settings() {
+    use crate::settings::PluginEvent;
+
+    let (mut app, data) = preview();
+    let (events, _received) = tokio::sync::mpsc::unbounded_channel();
+    app.client.app.open_plugins(data.path(), "0.0.0", events);
+    let source = tempfile::tempdir_in(local()).expect("plugin source");
+    let module = source.path().join("echo.wasm");
+    std::fs::copy(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../testing/plugins/bad_answer.wasm"),
+        &module,
+    )
+    .expect("a plugin's module");
+    std::fs::write(
+        source.path().join("yapfast-plugin.json"),
+        r#"{
+            "api": 1, "id": "local.settings-test", "name": "Settings test",
+            "version": "0.1.0", "wasm": "echo.wasm"
+        }"#,
+    )
+    .expect("a manifest");
+    open(&mut app, Section::Plugins);
+
+    let _ = app.update(crate::app::settings(Event::Plugin(
+        PluginEvent::InstallWasm(module),
+    )));
+
+    let view = app.client.app.plugins_page();
+    let plugin = view
+        .installed
+        .iter()
+        .find(|plugin| plugin.id == "local.settings-test")
+        .expect("the installed row");
+    assert!(!plugin.enabled);
+    assert!(shows(&app, "Settings test"));
+
+    let _ = app.update(crate::app::settings(Event::Plugin(
+        PluginEvent::LoadFolder(source.path().to_owned()),
+    )));
+    let view = app.client.app.plugins_page();
+    let plugin = view
+        .installed
+        .iter()
+        .find(|plugin| plugin.id == "local.settings-test")
+        .expect("the development folder's row");
+    assert!(plugin.enabled, "a development folder starts its plugin");
+}
+
+/// A page request with no plugin system open starts it rather than answering
+/// that nothing can be done: that is what an install was refused with before.
+#[cfg(feature = "plugins")]
+#[test]
+fn a_page_request_opens_the_plugin_system() {
+    use crate::client::Client;
+    use yapfast_core::{plugins::page::Request, runtime::BackgroundRuntime};
+
+    let folder = tempfile::tempdir_in(local()).expect("data folder");
+    let runtime = std::sync::Arc::new(BackgroundRuntime::new().expect("runtime"));
+    let mut client = Client::new(runtime, folder.path().into());
+    assert!(client.app.state.plugins.is_none(), "nothing opened it yet");
+    // A request that asks the runtime for nothing beyond being there: opening
+    // the page would ask the helper for the marketplace.
+    client.plugin_request(Request::Close);
+    assert!(
+        client.app.state.plugins.is_some(),
+        "the request opened the plugin system"
+    );
 }
 
 #[test]
@@ -2934,6 +3064,24 @@ fn a_cards_reset_puts_its_settings_back() {
     assert_eq!(app.layout.prefs.link_previews, Some(true));
     assert_eq!(stored(&folder)["collapse_long"], false);
     assert!(!shows(&app, "Reset"), "all at their defaults again");
+}
+
+#[test]
+fn hiding_the_cursor_when_sharing_is_saved_and_resets_to_visible() {
+    let (mut app, folder) = preview();
+    open(&mut app, Section::Voice);
+    assert!(!app.layout.voice.hide_share_cursor);
+    interact(&mut app, |ui| {
+        ui.click("Hide cursor when sharing").expect("the switch");
+    });
+    let saved: crate::layout::Voice = serde_json::from_value(stored(&folder)).unwrap();
+    assert!(saved.hide_share_cursor);
+    interact(&mut app, |ui| {
+        ui.click("Reset")
+            .expect("the Video and streams card's Reset");
+    });
+    assert!(!app.layout.voice.hide_share_cursor);
+    assert_eq!(stored(&folder)["hide_share_cursor"], false);
 }
 
 /// Voice's Advanced card is folded until its title is clicked, and what

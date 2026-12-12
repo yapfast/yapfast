@@ -57,6 +57,15 @@ const FRAME_LINES: &str = "YAPFAST_FRAME_LINES";
 /// The largest preview of the shared screen the UI shows.
 pub const PREVIEW_WIDTH: u32 = 1280;
 pub const PREVIEW_HEIGHT: u32 = 720;
+/// The most frames a second a share is made at: what `voice.go_live` takes
+/// (the encoders take as many), above Yapfast's own menu's 15, 30 and 60.
+pub const MOST_FPS: u32 = 120;
+
+/// The frame rate a share runs at for the one asked: 1 to [`MOST_FPS`].
+fn share_fps(asked: u32) -> u32 {
+    asked.clamp(1, MOST_FPS)
+}
+
 /// The largest picture shown of someone else's stream; larger ones are
 /// scaled down to it.
 pub const WATCH_WIDTH: u32 = 1920;
@@ -80,6 +89,8 @@ pub enum Job {
     /// frames file at `frames`.
     Share {
         source: Source,
+        #[serde(default)]
+        hide_cursor: bool,
         #[serde(default)]
         audio: StreamAudio,
         frames: PathBuf,
@@ -493,6 +504,7 @@ fn serve(mut input: Box<dyn BufRead + Send>, report: &mut dyn FnMut(Report)) {
     let result = job.and_then(|job| match job {
         Job::Share {
             source,
+            hide_cursor,
             audio,
             frames,
             width,
@@ -503,7 +515,7 @@ fn serve(mut input: Box<dyn BufRead + Send>, report: &mut dyn FnMut(Report)) {
             gpu_effort,
             enhanced_preview,
         } => {
-            let fps = fps.clamp(1, 60);
+            let fps = share_fps(fps);
             let sink = Sink {
                 writer: Writer::open(&frames)?,
                 controls: received,
@@ -531,7 +543,7 @@ fn serve(mut input: Box<dyn BufRead + Send>, report: &mut dyn FnMut(Report)) {
             report(Report::Ready);
             match source {
                 Source::TestPattern => test_pattern(sink, width, height, &stop, report),
-                source => capture_screen(source, sink, width, height, &stop, report),
+                source => capture_screen(source, sink, width, height, hide_cursor, &stop, report),
             }
         }
         Job::Watch {
@@ -1293,12 +1305,14 @@ fn capture_screen(
     sink: Sink,
     max_width: u32,
     max_height: u32,
+    hide_cursor: bool,
     stop: &AtomicBool,
     report: &mut dyn FnMut(Report),
 ) -> Result<()> {
     let fps = sink.fps;
     let sink = Arc::new(Mutex::new(sink));
-    let mut capture = Capture::start(source, &sink, max_width, max_height)?;
+    let start = |source| Capture::start(source, &sink, max_width, max_height, !hide_cursor);
+    let mut capture = start(source)?;
     // A screen, window or camera to share in its place, until it gives a
     // picture.
     let mut switching: Option<Capture> = None;
@@ -1351,7 +1365,7 @@ fn capture_screen(
         if let Some(source) = switch {
             // A switch asked for while another waits replaces it.
             switching = None;
-            match Capture::start(source, &sink, max_width, max_height) {
+            match start(source) {
                 Ok(next) => switching = Some(next),
                 Err(error) => tracing::warn!(
                     error = format!("{error:#}"),
@@ -1381,6 +1395,7 @@ impl Capture {
         sink: &Arc<Mutex<Sink>>,
         max_width: u32,
         max_height: u32,
+        include_cursor: bool,
     ) -> Result<Self> {
         if let Source::Camera(id) = &source {
             return Self::camera(id, sink, max_width, max_height);
@@ -1404,7 +1419,7 @@ impl Capture {
             _ => DesktopCaptureSourceType::Screen,
         };
         let mut options = DesktopCapturerOptions::new(kind);
-        options.set_include_cursor(true);
+        options.set_include_cursor(include_cursor);
         let mut capturer = DesktopCapturer::new(options)
             .context("Screen sharing isn't available on this system.")?;
         let captured = Arc::new(Mutex::new(Captured::default()));
@@ -1673,6 +1688,12 @@ mod base64_pixels {
 /// choice, on until the UI says.
 static HARDWARE: AtomicBool = AtomicBool::new(true);
 static ENHANCED_PREVIEW: AtomicBool = AtomicBool::new(false);
+static HIDE_CURSOR: AtomicBool = AtomicBool::new(false);
+
+/// Applies to the next stream and every source it switches to.
+pub fn set_hide_cursor(hide: bool) {
+    HIDE_CURSOR.store(hide, Ordering::Relaxed);
+}
 
 pub fn set_enhanced_preview(on: bool) {
     ENHANCED_PREVIEW.store(on, Ordering::Relaxed);
@@ -1718,6 +1739,7 @@ impl Worker {
         };
         let job = Job::Share {
             source,
+            hide_cursor: HIDE_CURSOR.load(Ordering::Relaxed),
             audio,
             frames: frames.path().context("the video frames file has no name")?,
             width,
@@ -2085,6 +2107,18 @@ impl Drop for Worker {
 mod tests {
     use super::*;
     use crate::voice::Resolution;
+
+    /// A plugin's share at 90 or 120 frames a second runs at that rate, not
+    /// at the 60 Yapfast's menu stops at; what the encoder can't take is
+    /// brought into 1 to 120.
+    #[test]
+    fn a_share_keeps_the_frame_rate_asked_up_to_the_encoders_most() {
+        for fps in [1, 15, 30, 60, 90, 120] {
+            assert_eq!(share_fps(fps), fps);
+        }
+        assert_eq!(share_fps(0), 1);
+        assert_eq!(share_fps(144), MOST_FPS);
+    }
 
     #[test]
     fn shows_mobile_streams_upright_when_the_phone_turns() {
@@ -2534,6 +2568,7 @@ mod tests {
         let job = Job::Share {
             audio: StreamAudio::All,
             source: Source::TestPattern,
+            hide_cursor: false,
             frames: frames.path().unwrap(),
             width: PREVIEW_WIDTH,
             height: PREVIEW_HEIGHT,
@@ -2586,6 +2621,7 @@ mod tests {
         let job = Job::Share {
             audio: StreamAudio::All,
             source: camera.source.clone(),
+            hide_cursor: true,
             frames: frames.path().unwrap(),
             width: PREVIEW_WIDTH,
             height: PREVIEW_HEIGHT,
@@ -2793,6 +2829,7 @@ mod tests {
             let job = Job::Share {
                 audio: StreamAudio::All,
                 source: source.clone(),
+                hide_cursor: false,
                 frames: frames.path().unwrap(),
                 width: PREVIEW_WIDTH,
                 height: PREVIEW_HEIGHT,
@@ -2853,6 +2890,7 @@ mod tests {
         let job = Job::Share {
             audio: StreamAudio::All,
             source: screen,
+            hide_cursor: true,
             frames: frames.path().unwrap(),
             width: PREVIEW_WIDTH,
             height: PREVIEW_HEIGHT,
@@ -2891,6 +2929,7 @@ mod tests {
         let gone = Job::Share {
             audio: StreamAudio::All,
             source: Source::Window(u64::MAX),
+            hide_cursor: false,
             frames: frames.path().unwrap(),
             width: 16,
             height: 16,

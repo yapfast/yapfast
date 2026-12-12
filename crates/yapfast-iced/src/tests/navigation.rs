@@ -1647,6 +1647,50 @@ fn a_servers_tooltip_says_its_invites_are_paused_to_one_who_may_manage_it() {
 }
 
 #[test]
+fn plain_folder_icons_hide_previews_until_the_sidebar_settings_are_reset() {
+    use crate::app::settings;
+    use crate::rail::{Event as RailEvent, Kind};
+    use crate::settings::{Card, Event, Pref, Section};
+
+    let (mut app, data) = preview();
+    change(&mut app, |state| {
+        for server in &mut state.servers {
+            Arc::make_mut(server).folder = Some(yapfast_core::chat::ServerFolder {
+                id: "discord-folder:7".into(),
+                name: None,
+                color: Some(0xff0000),
+            });
+        }
+    });
+    let folder = |app: &App| {
+        let Kind::Folder {
+            open,
+            tint,
+            preview,
+        } = &app.rail.items[1].kind
+        else {
+            panic!("expected a folder");
+        };
+        assert_eq!(*tint, 0xff0000);
+        (*open, preview.len())
+    };
+    assert_eq!(folder(&app), (false, 2));
+    let _ = app.update(settings(Event::Open(Section::Appearance)));
+    let _ = app.update(settings(Event::Pref(Pref::PlainFolderIcons(true))));
+    assert_eq!(folder(&app), (false, 0));
+    assert!(start(&data, true).layout.prefs.plain_folder_icons);
+
+    let toggle = || Message::Rail(RailEvent::Folder("discord-folder:7".into()));
+    let _ = app.update(toggle());
+    assert_eq!(folder(&app), (true, 0));
+    assert!(matches!(app.rail.items[2].kind, Kind::Nested { .. }));
+    let _ = app.update(toggle());
+    assert_eq!(folder(&app), (false, 0));
+    let _ = app.update(settings(Event::Reset(Card::Sidebar)));
+    assert_eq!(folder(&app), (false, 2));
+}
+
+#[test]
 fn a_closed_folder_shows_up_to_four_server_icons_in_a_two_by_two_grid() {
     use iced_test::{Simulator, selector::Candidate};
     use yapfast_core::chat::{ChatServer, Picture, Pixels, ServerFolder};
@@ -1921,7 +1965,7 @@ fn favorites_keep_saved_category_order_and_open_real_conversations() {
     // The tile counts the mentions of what's saved and its threads, as
     // Discord's does, and is unread unless Favorites are muted.
     let tile = |app: &App| {
-        crate::rail::rail(app.client.state(), &Default::default())
+        crate::rail::rail(app, &Default::default())
             .into_iter()
             .find(|item| item.id == "@favorites")
             .unwrap()

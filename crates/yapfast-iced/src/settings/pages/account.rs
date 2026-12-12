@@ -232,7 +232,9 @@ impl<'a> Page<'a> {
         }))
         .spacing(16)
         .align_y(Alignment::Center);
-        let mut card = form::section("Account").push(form::padded(identity));
+        let mut card = form::section("Account").push(form::padded(
+            self.cx.cover(crate::privacy::Detail::Account, identity),
+        ));
         if linked && !state.preview {
             card = card.push(
                 form::setting("Username")

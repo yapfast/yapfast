@@ -56,14 +56,36 @@ struct Destination<'a> {
 
 /// The rail, down the window's left edge.
 pub fn view<'a>(rail: &'a Rail, cx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
-    View { s: rail, cx }.rail_view()
+    View {
+        s: rail,
+        cx,
+        column: false,
+    }
+    .rail_view()
+}
+
+/// A plugin's column (`plugin_column`), drawn as the rail is from its own
+/// rows.
+#[cfg(feature = "plugins")]
+pub fn column_view<'a>(column: &'a Rail, cx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
+    View {
+        s: column,
+        cx,
+        column: true,
+    }
+    .rail_view()
 }
 
 /// The same server picker laid across the window's top. The item faces and
 /// theme tile art stay on the same path as the vertical rail; only the
 /// scroll axis and edge marks change.
 pub fn top_view<'a>(rail: &'a Rail, cx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
-    View { s: rail, cx }.top_view()
+    View {
+        s: rail,
+        cx,
+        column: false,
+    }
+    .top_view()
 }
 
 /// The rail's view: its rows and the view context.
@@ -71,6 +93,9 @@ pub fn top_view<'a>(rail: &'a Rail, cx: crate::ctx::Ctx<'a>) -> Element<'a, Mess
 struct View<'a> {
     s: &'a Rail,
     cx: crate::ctx::Ctx<'a>,
+    /// A plugin's column beside the rail, drawn as the rail is: its rows'
+    /// clicks are the column's, and nothing in it drags.
+    column: bool,
 }
 
 impl Rail {
@@ -85,6 +110,10 @@ impl Rail {
 }
 
 pub const WIDTH: f32 = 72.0;
+
+/// What a plugin's own item in its column starts its id with
+/// (`plugin_column`), so a click on one is told apart from a server's.
+pub const PLUGIN_ITEM: &str = "plugin-item:";
 
 /// The rail's resolved width. An installed package may need a little more
 /// room for card, ticket or tall tiles; stock and colour-only themes keep
@@ -182,6 +211,13 @@ pub enum Event {
     /// A middle click on a server or a folder marks it all read, as its
     /// menu's Mark as read does.
     MarkRead(String),
+    /// A plugin's column scrolled, and clicks on its rows: a server (opened
+    /// as the rail opens one), a folder (toggled as the rail toggles one)
+    /// and the plugin's own item (told to the plugin alone).
+    ColumnScrolled(Scroll),
+    ColumnServer(String),
+    ColumnFolder(String),
+    ColumnItem(String),
 }
 
 /// The DM home's marks.
@@ -191,6 +227,10 @@ pub struct Home {
     pub unread: bool,
     /// DM mentions and incoming friend requests.
     pub badge: String,
+    /// One of the kit's icons a plugin put in place of the logo, or empty.
+    pub icon: String,
+    /// Lines a plugin adds under its tooltip.
+    pub tip: String,
 }
 
 /// What a row of the rail is.
@@ -201,8 +241,7 @@ pub enum Kind {
     Dm,
     /// The line between the unread DMs and the servers.
     Divider,
-    /// A folder, open or closed (with its first four servers' initials and
-    /// icons), in its colour.
+    /// An empty preview draws the folder glyph in its colour.
     Folder {
         open: bool,
         tint: u32,
@@ -345,7 +384,11 @@ pub fn home(state: &AppState) -> Home {
         .iter()
         .filter(|request| request.incoming && !request.spam)
         .count() as u64;
-    Home {
+    #[cfg_attr(
+        not(feature = "plugins"),
+        allow(unused_mut, reason = "only a plugin marks the home")
+    )]
+    let mut home = Home {
         selected: state.navigation == Navigation::DirectMessages
             && !(state.selected.is_none() && state.dm_screen == Some(DmScreen::Discover)),
         unread: state
@@ -353,13 +396,19 @@ pub fn home(state: &AppState) -> Home {
             .iter()
             .any(|room| room.direct && room.unread > 0 && !read_now(state, room)),
         badge: count_badge(mentions + incoming),
-    }
+        icon: String::new(),
+        tip: String::new(),
+    };
+    #[cfg(feature = "plugins")]
+    crate::plugin_slots::mark_home(state, &mut home);
+    home
 }
 
 /// The rail's rows, from the core's state: the unread DMs (in the core's
 /// order, latest first), a line, then each server, and each folder with its
 /// servers after it while it's open.
-pub fn rail(state: &AppState, open_folders: &BTreeSet<String>) -> Vec<RailItem> {
+pub fn rail(app: &App, open_folders: &BTreeSet<String>) -> Vec<RailItem> {
+    let state = app.client.state();
     let rooms: HashMap<&str, &Arc<ChatRoom>> = state
         .rooms
         .iter()
@@ -467,7 +516,7 @@ pub fn rail(state: &AppState, open_folders: &BTreeSet<String>) -> Vec<RailItem> 
         }
         marks
     };
-    let selected = |server: &ChatServer| state.navigation == Navigation::Server(server.id.clone());
+    let selected = |server: &ChatServer| matches!(&state.navigation, Navigation::Server(id) if *id == server.id);
     let mut servers = state.servers.iter().peekable();
     while let Some(server) = servers.next() {
         let Some(folder) = &server.folder else {
@@ -511,11 +560,15 @@ pub fn rail(state: &AppState, open_folders: &BTreeSet<String>) -> Vec<RailItem> 
             kind: Kind::Folder {
                 open,
                 tint,
-                preview: inside
-                    .iter()
-                    .take(4)
-                    .map(|server| (server_initials(&server.name), server.icon.clone()))
-                    .collect(),
+                preview: if open || app.layout.prefs.plain_folder_icons {
+                    Vec::new()
+                } else {
+                    inside
+                        .iter()
+                        .take(4)
+                        .map(|server| (server_initials(&server.name), server.icon.clone()))
+                        .collect()
+                },
             },
             selected: inside.iter().any(|server| selected(server)),
             unread,
@@ -618,6 +671,8 @@ pub fn rail(state: &AppState, open_folders: &BTreeSet<String>) -> Vec<RailItem> 
             unavailable: false,
         });
     }
+    #[cfg(feature = "plugins")]
+    crate::plugin_slots::mark_rail(state, &mut items);
     items
 }
 
@@ -817,15 +872,15 @@ impl Rail {
 pub fn drag_face<'a>(rail: &'a Rail, cx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
     let drag = rail.dragging.as_ref()?;
     let item = rail.items.iter().find(|item| item.id == drag.server)?;
-    let view = View { s: rail, cx };
+    let view = View {
+        s: rail,
+        cx,
+        column: false,
+    };
     // Half seen through, as the drag image Discord's client shows, so the
     // line or outline under the pointer stays in sight.
     let face = match &item.kind {
-        Kind::Folder {
-            open,
-            tint,
-            preview,
-        } => view.folder_face(*open, *tint, preview, true, DRAGGED),
+        Kind::Folder { tint, preview, .. } => view.folder_face(*tint, preview, true, DRAGGED),
         _ => view.server_face_at(item, true, DRAGGED),
     };
     Some(controls::placed(
@@ -861,6 +916,23 @@ fn scrolled(offset: f32, height: f32) -> Message {
     Message::Rail(Event::Scrolled(Scroll { offset, height }))
 }
 
+fn column_scrolled(offset: f32, height: f32) -> Message {
+    Message::Rail(Event::ColumnScrolled(Scroll { offset, height }))
+}
+
+/// The folders the rail expands: the open ones, less those a plugin's column
+/// shows in its own rows.
+pub fn open_folders(app: &App) -> BTreeSet<String> {
+    #[cfg(feature = "plugins")]
+    {
+        crate::plugin_column::rail_folders(app)
+    }
+    #[cfg(not(feature = "plugins"))]
+    {
+        crate::sidebar::tree::folders_shown(app).into_owned()
+    }
+}
+
 /// What's done on the rail.
 pub fn update(app: &mut App, event: Event) -> Task<Message> {
     match event {
@@ -890,6 +962,7 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             let view = View {
                 s: &app.rail,
                 cx: app.ctx(),
+                column: false,
             };
             let destination = view
                 .destination()
@@ -939,11 +1012,40 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                 }
                 crate::layout::store(app.client.root(), "open_folders", &app.layout.open_folders);
             }
-            app.rail.items = rail(
-                app.client.state(),
-                &crate::sidebar::tree::folders_shown(app),
-            );
+            app.rail.items = rail(app, &open_folders(app));
+            #[cfg(feature = "plugins")]
+            {
+                app.plugin_column.items = crate::plugin_column::items(app);
+                app.report_open_folders();
+            }
             return app.ask();
+        }
+        Event::ColumnScrolled(viewport) => {
+            #[cfg(feature = "plugins")]
+            {
+                app.plugin_column.scroll = viewport;
+            }
+            #[cfg(not(feature = "plugins"))]
+            let _ = viewport;
+            return app.ask();
+        }
+        Event::ColumnServer(id) => {
+            #[cfg(feature = "plugins")]
+            crate::plugin_column::tell(app, "server", &id);
+            app.client
+                .dispatch(Action::Navigate(Navigation::Server(id)));
+        }
+        Event::ColumnFolder(id) => {
+            #[cfg(feature = "plugins")]
+            crate::plugin_column::tell(app, "folder", &id);
+            return update(app, Event::Folder(id));
+        }
+        Event::ColumnItem(id) => {
+            #[cfg(feature = "plugins")]
+            crate::plugin_column::tell(app, "item", &id);
+            #[cfg(not(feature = "plugins"))]
+            let _ = id;
+            return Task::none();
         }
         Event::Dm(id) => app.client.dispatch(Action::Open(id)),
         Event::Join => app.client.dispatch(Action::OpenJoinServer),
@@ -1139,9 +1241,21 @@ impl<'a> View<'a> {
             );
         }
         let list = scroll_view(rows)
-            .on_vertical_viewport(scrolled)
+            .on_vertical_viewport(if self.column {
+                column_scrolled
+            } else {
+                scrolled
+            })
             .height(Length::Fill)
             .style(scrollbar(theme));
+        // A plugin's column is its rows alone: no home tile, divider, plugin
+        // buttons or theme foot, which are the rail's.
+        if self.column {
+            return container(list)
+                .width(rail_width)
+                .padding(iced::Padding::ZERO.top(GAP))
+                .into();
+        }
         // As Slint lays a theme's tiles: the home tile in a slot of its own
         // (the tile and `pad` round it), the theme's divider in its height
         // and 8 px, then the servers, each with the gap above its slot.
@@ -1193,6 +1307,44 @@ impl<'a> View<'a> {
                     .width(rail_width)
             }
         };
+        #[cfg(feature = "plugins")]
+        {
+            let state = self.cx.state;
+            if let Some(overrides) = self.cx.plugins_ui {
+                let target = state.selected_room().map_or("", |room| room.id.as_str());
+                for (button, plugin) in &overrides.rail {
+                    if let Some((owner, input)) =
+                        crate::plugins_ui::chosen(overrides, *plugin, &button.action, target)
+                    {
+                        let marked =
+                            crate::plugin_slots::rail_item_mark(state, &owner.id, &button.action);
+                        // Its plugin took it off the rail for now.
+                        if marked.hidden {
+                            continue;
+                        }
+                        let label = marked.name.unwrap_or(&button.label);
+                        let mut tip = label.to_owned();
+                        if !marked.tip.is_empty() {
+                            tip = format!("{tip}\n{}", marked.tip);
+                        }
+                        if let Some(credit) = crate::plugin_slots::credit_tip(self.cx, owner) {
+                            tip = format!("{tip}\n{credit}");
+                        }
+                        let icon = marked
+                            .icon
+                            .or(button.icon.as_deref())
+                            .and_then(crate::plugin_tree::kit_icon)
+                            .unwrap_or(Icon::Plugins);
+                        items = items.push(self.plugin_tile(
+                            &format!("{}/{}", owner.id, button.action),
+                            tip,
+                            (icon, marked.badge, marked.unread),
+                            Message::Plugin(input),
+                        ));
+                    }
+                }
+            }
+        }
         // As Slint: a theme's art at the rail's foot (a power light). The
         // add button is the list's last tile.
         if let Some(foot) = tiles.and_then(|tiles| tiles.foot.as_ref()) {
@@ -1657,8 +1809,17 @@ impl<'a> View<'a> {
         let home = &self.s.home;
         let (width, height) = self.tile_size();
         let pointed = self.cx.pointed.rail.as_deref() == Some("");
-        let face = self.glyph_tile(Icon::Logo, home.selected || pointed);
+        #[cfg(feature = "plugins")]
+        let icon = crate::plugin_tree::kit_icon(&home.icon).unwrap_or(Icon::Logo);
+        #[cfg(not(feature = "plugins"))]
+        let icon = Icon::Logo;
+        let face = self.glyph_tile(icon, home.selected || pointed);
         let face = crate::theme_effects::rail_icon(face, self.cx, true, 0);
+        let tip = if home.tip.is_empty() {
+            Cow::Borrowed("Direct messages")
+        } else {
+            Cow::Owned(format!("Direct messages\n{}", home.tip))
+        };
         let marks = Marks {
             selected: home.selected,
             unread: home.unread,
@@ -1671,7 +1832,7 @@ impl<'a> View<'a> {
             String::new(),
             (
                 "Direct messages".into(),
-                controls::tip(self.cx.look.theme, "Direct messages"),
+                controls::tip(self.cx.look.theme, tip),
             ),
             face,
             (width, height, 0.0),
@@ -1885,6 +2046,41 @@ impl<'a> View<'a> {
             .into()
     }
 
+    /// A button a plugin adds to the rail's foot: its tooltip says its label
+    /// and which plugin it is. Its hover is kept by its action, which is one
+    /// per button, so two plugins' tiles of the same label light apart.
+    #[cfg(feature = "plugins")]
+    fn plugin_tile(
+        self,
+        action: &str,
+        label: String,
+        (icon, badge, unread): (Icon, &'a str, bool),
+        message: Message,
+    ) -> Element<'a, Message> {
+        let id = format!("plugin-{action}");
+        let pointed = self.cx.pointed.rail.as_deref() == Some(id.as_str());
+        let face = self.glyph_tile(icon, pointed);
+        let (width, height) = self.tile_size();
+        let marks = Marks {
+            pointed,
+            badge,
+            unread,
+            ..Marks::default()
+        };
+        let cell = self.tile_cell(
+            id,
+            (
+                label.clone().into(),
+                controls::tip(self.cx.look.theme, label),
+            ),
+            face,
+            (width, height, 0.0),
+            marks,
+            message,
+        );
+        container(cell).height(height + self.label_height()).into()
+    }
+
     /// A tile at the rail's foot that does something rather than open a
     /// place.
     fn action_tile(
@@ -1943,6 +2139,7 @@ impl<'a> View<'a> {
                 .into();
         }
         let face = self.glyph_tile(icon, pointed);
+
         let marks = Marks {
             pointed,
             ..Marks::default()
@@ -2010,7 +2207,18 @@ impl<'a> View<'a> {
                 .style(move |_| rounded(ground, RADIUS))
                 .into();
         }
-        self.server_face_at(item, lit, 1.0)
+        // Streamer mode's cover takes a tile whole, in its own shape: a
+        // DM's is its face's circle.
+        // A DM's tile is a face, covered with the avatars; a server's is
+        // covered with its whole tile, tooltip and all.
+        let face = self.server_face_at(item, lit, 1.0);
+        if item.kind == Kind::Dm {
+            self.cx
+                .private_shape(crate::privacy::Detail::Avatars, face, f32::from(u16::MAX))
+        } else {
+            self.cx
+                .private_mark(crate::privacy::Detail::Servers, face, self.tile_radius())
+        }
     }
 
     /// [`Self::server_face`] at `opacity`, as the dragged tile shows.
@@ -2152,13 +2360,11 @@ impl<'a> View<'a> {
             .into()
     }
 
-    /// A closed folder's face: its colour, with its first four servers'
-    /// icons in a square; open, the folder's own icon in its colour.
+    /// The folder's own icon or a grid of up to four servers.
     fn folder_face(
         self,
-        open: bool,
         tint: u32,
-        preview: &[(String, Option<String>)],
+        preview: &'a [(String, Option<String>)],
         pointed: bool,
         opacity: f32,
     ) -> Element<'a, Message> {
@@ -2166,7 +2372,7 @@ impl<'a> View<'a> {
         let theme = self.cx.look.theme;
         let (width, height) = self.folder_size();
         let radius = self.tile_radius();
-        if open {
+        if preview.is_empty() {
             return self
                 .cx
                 .look
@@ -2198,7 +2404,7 @@ impl<'a> View<'a> {
                     .opacity(opacity)
                     .into(),
                 None => container(
-                    text(initial.clone())
+                    text(initial.as_str())
                         .size(8)
                         .font(BOLD)
                         .color(crate::style::faded(self.cx.look.theme.text, opacity)),
@@ -2281,15 +2487,33 @@ impl<'a> View<'a> {
             };
         }
         let lit = item.selected || pointed;
+        // A plugin's column tells its clicks apart from the rail's.
+        let folder_event = |id: String| {
+            Message::Rail(if self.column {
+                Event::ColumnFolder(id)
+            } else {
+                Event::Folder(id)
+            })
+        };
+        let server_event = |id: String| {
+            Message::Rail(if !self.column {
+                Event::Server(id)
+            } else if id.starts_with(PLUGIN_ITEM) {
+                Event::ColumnItem(id)
+            } else {
+                Event::ColumnServer(id)
+            })
+        };
         let (face, side, message) = match &item.kind {
-            Kind::Folder {
-                open,
-                tint,
-                preview,
-            } => (
-                self.folder_face(*open, *tint, preview, pointed, 1.0),
+            Kind::Folder { open: false, .. } if item.icon.is_some() => (
+                self.server_face(item, lit),
                 (folder_width, folder_height),
-                Message::Rail(Event::Folder(item.id.clone())),
+                folder_event(item.id.clone()),
+            ),
+            Kind::Folder { tint, preview, .. } => (
+                self.folder_face(*tint, preview, pointed, 1.0),
+                (folder_width, folder_height),
+                folder_event(item.id.clone()),
             ),
             Kind::Dm => (
                 self.server_face(item, lit),
@@ -2309,7 +2533,7 @@ impl<'a> View<'a> {
             _ => (
                 self.server_face(item, lit),
                 (tile_width, tile_height),
-                Message::Rail(Event::Server(item.id.clone())),
+                server_event(item.id.clone()),
             ),
         };
         let place = self.s.items[..index]
@@ -2337,8 +2561,10 @@ impl<'a> View<'a> {
             pointed,
             folder: matches!(item.kind, Kind::Folder { .. }),
             open_folder,
-            menu: !matches!(item.kind, Kind::Add | Kind::Discover),
-            draggable: self.can_drag()
+            menu: !matches!(item.kind, Kind::Add | Kind::Discover)
+                && !item.id.starts_with(PLUGIN_ITEM),
+            draggable: !self.column
+                && self.can_drag()
                 && !self.cx.state.preview
                 && self.cx.state.discord_user.is_some()
                 && (matches!(item.kind, Kind::Folder { .. })
@@ -2347,7 +2573,7 @@ impl<'a> View<'a> {
             read: !matches!(
                 item.kind,
                 Kind::Add | Kind::Discover | Kind::Dm | Kind::Divider
-            ),
+            ) && !item.id.starts_with(PLUGIN_ITEM),
         };
         // A server out of reach in a Discord outage says so, besides
         // fading.
@@ -2355,6 +2581,13 @@ impl<'a> View<'a> {
             Cow::Owned(format!("{} (unavailable in a Discord outage)", item.name))
         } else {
             Cow::Borrowed(item.name.as_str())
+        };
+        // Lines a plugin adds under the name, made only under the pointer.
+        #[cfg(feature = "plugins")]
+        let name = if pointed {
+            crate::plugin_slots::rail_tip(self.cx.state, item, name)
+        } else {
+            name
         };
         // Who is in which voice channel, and whether its invites are
         // paused, made only under the pointer.
@@ -2377,6 +2610,12 @@ impl<'a> View<'a> {
             marks,
             message,
         );
+        // Streamer mode covers a server's or folder's tile and its name's
+        // tooltip; a DM's tile is its face, covered with the avatars.
+        let cell = match &item.kind {
+            Kind::Add | Kind::Dm => cell,
+            _ => self.cx.cover(crate::privacy::Detail::Servers, cell),
+        };
         // An open folder's servers sit on a strip of its colour, from the
         // folder down to its last server.
         let strip = match &item.kind {
