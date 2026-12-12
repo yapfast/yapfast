@@ -350,6 +350,47 @@ pub fn status_parts(status: &str) -> (Option<String>, &str) {
     (None, status)
 }
 
+/// `text` with each custom emoji in Discord's markup (`<:name:id>`,
+/// `<a:name:id>`) written as the timeline writes it, `:name:`, and those
+/// emoji, each once, with their pictures: what a plugin's replacement says
+/// draws as a message's own emoji do. Text without any comes back as it was.
+pub fn emoji_markup(text: &str) -> (String, Vec<crate::chat::CustomEmoji>) {
+    #[cfg(feature = "discord")]
+    {
+        let found = yapfast_discord::message::custom_emoji(text);
+        if found.is_empty() {
+            return (text.to_owned(), Vec::new());
+        }
+        let mut shown = text.to_owned();
+        let emoji = found
+            .into_iter()
+            .map(|emoji| {
+                let named = format!(":{}:", emoji.name);
+                for markup in [
+                    format!("<:{}:{}>", emoji.name, emoji.id),
+                    format!("<a:{}:{}>", emoji.name, emoji.id),
+                ] {
+                    shown = shown.replace(&markup, &named);
+                }
+                chat::CustomEmoji {
+                    text: named,
+                    picture: yapfast_discord::ready::custom_emoji(
+                        &emoji.id,
+                        emoji.animated,
+                        chat::EMOJI_PICTURE_SIZE,
+                    ),
+                    id: emoji.id,
+                    animated: emoji.animated,
+                    usable: true,
+                }
+            })
+            .collect();
+        (shown, emoji)
+    }
+    #[cfg(not(feature = "discord"))]
+    (text.to_owned(), Vec::new())
+}
+
 /// The address of a custom emoji's picture; none in a build without Discord.
 pub fn emoji_picture(id: &str) -> Option<String> {
     #[cfg(feature = "discord")]
@@ -920,6 +961,7 @@ fn dm_room(snapshot: &Snapshot, dm: &Conversation, premium: u8, me: &str) -> Cha
             .map(voice_person)
             .collect(),
         incoming: dm.ringing.iter().any(|person| person.user_id == me),
+        recipients: dm.members.clone(),
         avatar: dm.avatar.clone(),
         named: dm.named,
         group_avatars: dm.group_avatars.as_ref().map(|pair| {
@@ -1081,6 +1123,7 @@ fn server_rooms(
                 people: in_voice(snapshot, &channel.id),
                 voice_started: voice_started(snapshot, &channel.id),
                 ringing: vec![],
+                recipients: Vec::new(),
                 call_region: None,
                 incoming: false,
                 avatar: None,
@@ -1141,6 +1184,7 @@ fn server_rooms(
                 person: None,
                 people: vec![],
                 ringing: vec![],
+                recipients: Vec::new(),
                 call_region: None,
                 incoming: false,
                 avatar: None,
@@ -1324,6 +1368,7 @@ fn thread_room(
         person: None,
         people: vec![],
         ringing: vec![],
+        recipients: Vec::new(),
         call_region: None,
         incoming: false,
         avatar: None,

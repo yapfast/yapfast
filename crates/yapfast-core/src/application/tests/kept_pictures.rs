@@ -570,3 +570,47 @@ fn yapfast_core_emoji(picture: &str) -> crate::chat::CustomEmoji {
         picture: picture.into(),
     }
 }
+
+/// A Discord picture a plugin's drawing names (an avatar in the row Call
+/// Timer keeps over the account) stays while the drawing is up: before, it
+/// was let go with the avatars nothing on screen named, and the row fell back
+/// to its letter until the drawing changed.
+#[cfg(feature = "plugins")]
+#[test]
+fn pictures_a_plugin_draws_stay_when_many_have_arrived() {
+    use crate::plugins::slots::{Slot, Slots};
+    use crate::plugins::ui::{PluginName, Tree};
+    let mut app = connected();
+    let avatar = "https://cdn.discordapp.com/avatars/5/a.png?size=64";
+    let mut slots = Slots::new(vec![PluginName {
+        id: "com.example.timer".into(),
+        name: "Timer".into(),
+    }]);
+    let tree = Tree::parse(&format!(
+        r#"{{"rows":[{{"cells":[{{"kind":"image","src":"{avatar}","width":20,"height":20}}]}}]}}"#
+    ))
+    .expect("a tree");
+    assert!(slots.set("com.example.timer", Slot::AccountPanel, tree));
+    app.state.plugin_slots = Some(Box::new(slots));
+    app.requested_pictures.insert(avatar.into());
+    app.apply(Event::Picture {
+        url: avatar.into(),
+        picture: Arc::new(Picture::default()),
+    });
+    for index in 0..KEPT_PICTURES + 5 {
+        app.requested_pictures.insert(format!("{index}.png"));
+        app.apply(Event::Picture {
+            url: format!("{index}.png"),
+            picture: Arc::new(Picture::default()),
+        });
+    }
+    assert!(
+        app.state.pictures.contains_key(avatar),
+        "the avatar a plugin draws is kept"
+    );
+    assert!(app.requested_pictures.contains(avatar));
+    assert!(
+        app.state.pictures.len() < KEPT_PICTURES,
+        "the rest still went"
+    );
+}

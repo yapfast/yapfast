@@ -80,6 +80,26 @@ pub trait Moving {
     fn draw(&self, renderer: &mut Renderer, at: Point, viewport: &Rectangle, cursor: mouse::Cursor);
 }
 
+/// How a plugin's words move, a frame at a time while they're in view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Motion {
+    /// Each letter bobs, a little after the one before it.
+    Wiggle,
+    /// The letters cycle through the rainbow's colours.
+    Rainbow,
+}
+
+/// How long a moving span waits between frames: 20 a second, enough for
+/// letters that bob and cheap beside a playing emoji.
+const MOTION_FRAME: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// A hover line's ground and ink, as the window's tooltips are.
+#[derive(Clone, Copy, Debug)]
+pub struct TipLook {
+    pub ground: Color,
+    pub ink: Color,
+}
+
 /// The part of the selection within one piece.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Part {
@@ -227,6 +247,17 @@ pub struct Piece<'a, M> {
     /// compact message's text starts after the time and name on its first
     /// line and wraps back under them, as CSS's negative `text-indent`.
     lead: Option<Lead>,
+    /// Spans that move, each with its ink: the paragraph draws them clear
+    /// and the piece draws each letter over its place.
+    motions: Vec<(usize, Motion, Color)>,
+    /// Lines shown over spans while the pointer is on them.
+    tips: Vec<(usize, &'a str)>,
+    tip_look: TipLook,
+    /// Pictures drawn in a circle, by the span's place.
+    rounded: Vec<usize>,
+    /// Round places for pictures that haven't come: a span's place, the
+    /// disc's colour and the letter on it.
+    holders: Vec<(usize, Color, char)>,
 }
 
 /// The room a piece leaves before its first line, set by what lays out
@@ -290,7 +321,42 @@ impl<'a, M> Piece<'a, M> {
             spot: None,
             unlined: None,
             lead: None,
+            motions: Vec::new(),
+            tips: Vec::new(),
+            tip_look: TipLook {
+                ground: Color::BLACK,
+                ink: Color::WHITE,
+            },
+            rounded: Vec::new(),
+            holders: Vec::new(),
         }
+    }
+
+    /// Spans that move, each with the ink it would have had: their own is
+    /// clear.
+    pub fn motions(mut self, motions: Vec<(usize, Motion, Color)>) -> Self {
+        self.motions = motions;
+        self
+    }
+
+    /// A line shown over each of these spans while the pointer is on it.
+    pub fn tips(mut self, tips: Vec<(usize, &'a str)>, look: TipLook) -> Self {
+        self.tips = tips;
+        self.tip_look = look;
+        self
+    }
+
+    /// The pictures over these spans are drawn in a circle.
+    pub fn rounded(mut self, rounded: Vec<usize>) -> Self {
+        self.rounded = rounded;
+        self
+    }
+
+    /// A disc with a letter on it over each of these spans, for a picture
+    /// that hasn't come.
+    pub fn holders(mut self, holders: Vec<(usize, Color, char)>) -> Self {
+        self.holders = holders;
+        self
     }
 
     /// Leaves the room `lead` holds blank before the first line, which
@@ -483,6 +549,161 @@ impl<'a, M> Piece<'a, M> {
     }
 }
 
+impl<M> Piece<'_, M> {
+    /// Each letter of the spans that move, over its place, as it is this
+    /// frame: a wave of letters bobbing, or the rainbow running through them.
+    fn draw_motions(
+        &self,
+        state: &State,
+        renderer: &mut Renderer,
+        bounds: Rectangle,
+        viewport: &Rectangle,
+    ) {
+        use iced::advanced::text::Renderer as _;
+        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        let time = START
+            .get_or_init(std::time::Instant::now)
+            .elapsed()
+            .as_secs_f32();
+        for run in state.paragraph.buffer().layout_runs() {
+            for (letter, glyph) in run.glyphs.iter().enumerate() {
+                let Some((_, motion, ink)) = self
+                    .motions
+                    .iter()
+                    .find(|(index, _, _)| *index == glyph.metadata)
+                else {
+                    continue;
+                };
+                let Some(span) = self.spans.get(glyph.metadata) else {
+                    continue;
+                };
+                let size = span.size.map_or(self.size, |size| size.0);
+                let phase = letter as f32;
+                let (lift, color) = match motion {
+                    Motion::Wiggle => ((time * 7.0 + phase * 0.7).sin() * size * 0.1, *ink),
+                    Motion::Rainbow => (0.0, hue((time * 0.35 + phase * 0.06).fract(), *ink)),
+                };
+                let Some(words) = run.text.get(glyph.start..glyph.end) else {
+                    continue;
+                };
+                renderer.fill_text(
+                    text::Text {
+                        content: words.to_owned(),
+                        bounds: Size::new(glyph.w + size, self.line_height),
+                        size: Pixels(size),
+                        line_height: LineHeight::Absolute(Pixels(self.line_height)),
+                        font: span.font.unwrap_or(REGULAR),
+                        align_x: text::Alignment::Default,
+                        align_y: iced::alignment::Vertical::Top,
+                        shaping: text::Shaping::Advanced,
+                        wrapping: Wrapping::None,
+                    },
+                    Point::new(bounds.x + glyph.x, bounds.y + run.line_top + lift),
+                    color,
+                    *viewport,
+                );
+            }
+        }
+    }
+}
+
+/// A bright colour round the colour wheel at `turn` (0 to 1).
+/// The rainbow's colour a `turn` of the way round, as light as the text's
+/// `ink` asks: bright over a dark theme, and deeper where the text is dark
+/// (a light theme), so its yellow still reads on a pale ground.
+fn hue(turn: f32, ink: Color) -> Color {
+    let dark_ink = 0.299 * ink.r + 0.587 * ink.g + 0.114 * ink.b < 0.5;
+    let scale = if dark_ink { 0.45 } else { 1.0 };
+    let channel = |offset: f32| {
+        let k = (offset + turn * 6.0) % 6.0;
+        (0.92 - 0.6 * (k.min(4.0 - k).clamp(0.0, 1.0))) * scale
+    };
+    Color {
+        r: channel(5.0),
+        g: channel(3.0),
+        b: channel(1.0),
+        a: ink.a,
+    }
+}
+
+/// A span's hover line, drawn above it in the window's tooltip look (below
+/// it when there's no room above).
+struct Tip<'a> {
+    words: &'a str,
+    anchor: Rectangle,
+    look: TipLook,
+    paragraph: Paragraph,
+}
+
+const TIP_SIZE: f32 = 14.0;
+const TIP_PAD: f32 = 10.0;
+const TIP_HEIGHT: f32 = 32.0;
+
+impl<M> iced::advanced::Overlay<M, Theme, Renderer> for Tip<'_> {
+    fn layout(&mut self, _renderer: &Renderer, room: Size) -> layout::Node {
+        self.paragraph = Paragraph::with_text(text::Text {
+            content: self.words,
+            bounds: Size::new(360.0, TIP_HEIGHT),
+            size: Pixels(TIP_SIZE),
+            line_height: LineHeight::Absolute(Pixels(TIP_HEIGHT)),
+            font: crate::fonts::BOLD,
+            align_x: text::Alignment::Default,
+            align_y: iced::alignment::Vertical::Top,
+            shaping: text::Shaping::Advanced,
+            wrapping: Wrapping::None,
+        });
+        let size = Size::new(
+            self.paragraph.min_bounds().width.min(360.0) + TIP_PAD * 2.0,
+            TIP_HEIGHT,
+        );
+        let x = self.anchor.x.min(room.width - size.width).max(0.0);
+        let above = self.anchor.y - size.height - 4.0;
+        let y = if above >= 0.0 {
+            above
+        } else {
+            self.anchor.y + self.anchor.height + 4.0
+        };
+        layout::Node::new(size).move_to(Point::new(x, y))
+    }
+
+    fn draw(
+        &self,
+        renderer: &mut Renderer,
+        _theme: &Theme,
+        _style: &renderer::Style,
+        layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+    ) {
+        use iced::advanced::{Renderer as _, text::Renderer as _};
+        let bounds = layout.bounds();
+        renderer.fill_quad(
+            renderer::Quad {
+                bounds,
+                border: iced::Border {
+                    radius: 5.0.into(),
+                    ..iced::Border::default()
+                },
+                shadow: iced::Shadow {
+                    color: Color {
+                        a: 0.5,
+                        ..Color::BLACK
+                    },
+                    offset: iced::Vector::new(0.0, 3.0),
+                    blur_radius: 8.0,
+                },
+                ..Default::default()
+            },
+            self.look.ground,
+        );
+        renderer.fill_paragraph(
+            &self.paragraph,
+            Point::new(bounds.x + TIP_PAD, bounds.y),
+            self.look.ink,
+            bounds,
+        );
+    }
+}
+
 struct State {
     stamp: u64,
     /// The font system's version when shaped: a fallback font loaded since
@@ -498,6 +719,8 @@ struct State {
     /// reports nothing.
     reported: Option<Mark>,
     last_click: Option<mouse::Click>,
+    /// The span with a hover line the pointer is on.
+    tip: Option<usize>,
     hovered: bool,
     hovered_link: Option<usize>,
     /// The moving picture under the pointer that plays only there, by its
@@ -539,6 +762,7 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
             light: Paragraph::default(),
             reported: None,
             last_click: None,
+            tip: None,
             hovered: false,
             hovered_link: None,
             moving_hovered: None,
@@ -663,11 +887,24 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
     /// time.
     fn operate(
         &mut self,
-        _tree: &mut Tree,
+        tree: &mut Tree,
         layout: Layout<'_>,
         _renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
+        // Where its glyphs lie, for streamer mode's cover, before its words.
+        let mut found = Vec::new();
+        crate::widgets::cover::runs(
+            &tree.state.downcast_ref::<State>().paragraph,
+            layout.bounds().position(),
+            None,
+            &mut found,
+        );
+        operation.custom(
+            None,
+            layout.bounds(),
+            &mut crate::widgets::cover::Probe(found),
+        );
         thread_local! {
             static JOINED: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
         }
@@ -702,6 +939,22 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
             let hovered = self.underlined_link(state, cursor, bounds, viewport);
             if state.hovered_link != hovered {
                 state.hovered_link = hovered;
+                shell.request_redraw();
+            }
+        }
+        if !self.tips.is_empty()
+            && matches!(
+                event,
+                Event::Mouse(mouse::Event::CursorMoved { .. } | mouse::Event::CursorLeft)
+            )
+        {
+            let over = cursor
+                .position_in(bounds)
+                .filter(|_| cursor.position().is_some_and(|at| viewport.contains(at)))
+                .and_then(|at| state.paragraph.hit_span(at)?.checked_sub(state.lead_spans))
+                .filter(|index| self.tips.iter().any(|(tipped, _)| tipped == index));
+            if over != state.tip {
+                state.tip = over;
                 shell.request_redraw();
             }
         }
@@ -789,6 +1042,11 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
             }
             Event::Window(iced::window::Event::RedrawRequested(now)) => {
                 state.moving_hovered = self.moving_under(state, bounds, viewport, cursor);
+                // Words that move ask for their next frame only while the
+                // piece is in view: one scrolled away stops.
+                if !self.motions.is_empty() && viewport.intersects(&bounds) {
+                    shell.request_redraw_at(*now + MOTION_FRAME);
+                }
                 for (index, moving) in &self.moving {
                     for region in state.paragraph.span_bounds(*index + state.lead_spans) {
                         if region.x >= bounds.width {
@@ -1055,7 +1313,47 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
                     continue;
                 }
                 let at = square_in(bounds, region);
-                crate::widgets::draw_picture(renderer, picture, at, [0.0; 4], 1.0);
+                let radius = if self.rounded.contains(index) {
+                    at.width / 2.0
+                } else {
+                    0.0
+                };
+                crate::widgets::draw_picture(renderer, picture, at, [radius; 4], 1.0);
+            }
+        }
+        for (index, tint, letter) in &self.holders {
+            for region in state.paragraph.span_bounds(*index) {
+                if region.x >= bounds.width {
+                    continue;
+                }
+                let at = square_in(bounds, region);
+                renderer.fill_quad(
+                    renderer::Quad {
+                        bounds: at,
+                        border: iced::Border {
+                            radius: (at.width / 2.0).into(),
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    },
+                    *tint,
+                );
+                renderer.fill_text(
+                    text::Text {
+                        content: letter.to_string(),
+                        bounds: at.size(),
+                        size: Pixels((at.width * 0.5).round()),
+                        line_height: LineHeight::Relative(1.0),
+                        font: crate::fonts::BOLD,
+                        align_x: text::Alignment::Center,
+                        align_y: iced::alignment::Vertical::Center,
+                        shaping: text::Shaping::Advanced,
+                        wrapping: Wrapping::None,
+                    },
+                    at.center(),
+                    Color::WHITE,
+                    *viewport,
+                );
             }
         }
         for (index, moving) in &self.moving {
@@ -1071,6 +1369,30 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
                 );
             }
         }
+        if !self.motions.is_empty() {
+            self.draw_motions(state, renderer, bounds, viewport);
+        }
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        _renderer: &Renderer,
+        _viewport: &Rectangle,
+        translation: iced::Vector,
+    ) -> Option<iced::advanced::overlay::Element<'b, M, Theme, Renderer>> {
+        let state = tree.state.downcast_ref::<State>();
+        let index = state.tip?;
+        let (_, words) = self.tips.iter().find(|(tipped, _)| *tipped == index)?;
+        let region = *state.paragraph.span_bounds(index).first()?;
+        let anchor = region + (layout.bounds().position() - Point::ORIGIN) + translation;
+        Some(iced::advanced::overlay::Element::new(Box::new(Tip {
+            words,
+            anchor,
+            look: self.tip_look,
+            paragraph: Paragraph::default(),
+        })))
     }
 
     fn mouse_interaction(

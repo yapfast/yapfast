@@ -146,8 +146,21 @@ pub struct Message {
     /// The author is a bot or webhook, which Discord tags.
     #[serde(default)]
     pub bot: bool,
+    /// The webhook that sent it, which Discord names on a webhook's
+    /// messages: their author is the name the webhook gave, not an account.
+    #[serde(default)]
+    pub webhook_id: Option<String>,
     /// Discord Markdown with mentions still as `<@id>`.
     pub content: String,
+    /// The link Discord leaves out of the text when it's all the text there
+    /// is, an image or GIF linked on its own ([`crate::embed::Parsed::hides`]):
+    /// `content` is empty then, and this is what Discord holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left_out: Option<String>,
+    /// Each picture linked on its own, by its place in `attachments`, with
+    /// the link in the text it came from.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub linked: Vec<(usize, String)>,
     /// Shown after the author's name instead of content, for joins, pins
     /// and calls.
     pub system: Option<String>,
@@ -977,8 +990,9 @@ pub fn parse(value: &Value) -> Option<Message> {
     } else {
         embed::parse(&Value::Null)
     };
+    let mut left_out = None;
     if embeds.hides.iter().any(|link| link == content.trim()) {
-        content.clear();
+        left_out = Some(std::mem::take(&mut content));
     }
     // A message of components alone shows its files only where its
     // components place them.
@@ -991,6 +1005,11 @@ pub fn parse(value: &Value) -> Option<Message> {
         };
     // A link in a spoiler spoils its preview too.
     let spoiled = spoils_links(&content);
+    let linked: Vec<(usize, String)> = embeds
+        .linked
+        .into_iter()
+        .map(|(at, link)| (attachments.len() + at, link))
+        .collect();
     attachments.extend(embeds.pictures.into_iter().map(|mut picture| {
         picture.spoiler |= spoiled;
         picture
@@ -1036,7 +1055,10 @@ pub fn parse(value: &Value) -> Option<Message> {
         author_id: author["id"].as_str()?.into(),
         author: author_name(value).into(),
         bot: author["bot"].as_bool().unwrap_or(false),
+        webhook_id: value["webhook_id"].as_str().map(str::to_owned),
         content,
+        left_out,
+        linked,
         notice: system.as_ref().and_then(|_| match kind {
             PINNED => Some(Notice::Pinned(
                 value["message_reference"]["message_id"]
@@ -1588,6 +1610,49 @@ impl serde::Serialize for Text {
     }
 }
 
+/// Where a person is signed in: their status on each of Discord's clients,
+/// as a presence's `client_status` gives it, none where they aren't.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Platforms {
+    pub desktop: Option<&'static str>,
+    pub mobile: Option<&'static str>,
+    pub web: Option<&'static str>,
+    /// A console or another app Discord runs inside.
+    pub embedded: Option<&'static str>,
+    /// A VR headset's.
+    pub vr: Option<&'static str>,
+}
+
+impl Platforms {
+    /// The clients, as `client_status` names them.
+    pub const NAMES: [&'static str; 5] = ["desktop", "mobile", "web", "embedded", "vr"];
+
+    pub fn parse(client_status: &Value) -> Self {
+        let status = |name: &str| match client_status[name].as_str() {
+            Some("online") => Some("online"),
+            Some("idle") => Some("idle"),
+            Some("dnd") => Some("dnd"),
+            _ => None,
+        };
+        Self {
+            desktop: status("desktop"),
+            mobile: status("mobile"),
+            web: status("web"),
+            embedded: status("embedded"),
+            vr: status("vr"),
+        }
+    }
+
+    /// Each client they are on with their status there, in [`Self::NAMES`]'
+    /// order.
+    pub fn each(self) -> impl Iterator<Item = (&'static str, &'static str)> {
+        Self::NAMES
+            .into_iter()
+            .zip([self.desktop, self.mobile, self.web, self.embedded, self.vr])
+            .filter_map(|(name, status)| Some((name, status?)))
+    }
+}
+
 /// Who is who, learned from the gateway and from messages.
 #[derive(Default)]
 pub struct Names {
@@ -1637,6 +1702,9 @@ pub struct Names {
     /// user id, where Discord's member objects say; none for one who left
     /// and rejoined.
     joins: HashMap<(Id, Id), u64>,
+    /// Where people are signed in, from a presence's `client_status`, by user
+    /// id: only those a presence named while Yapfast runs.
+    platforms: HashMap<Id, Platforms>,
     /// Changes whenever a name, avatar or role of someone known changes, so
     /// what was shown with them can tell it's out of date. Someone new
     /// changes nothing shown, which was rendered after learning them.
@@ -1828,6 +1896,31 @@ impl Names {
         self.timeouts.retain(|(_, user), _| seen.contains_key(user));
         self.boosts.retain(|(_, user), _| seen.contains_key(user));
         self.joins.retain(|(_, user), _| seen.contains_key(user));
+        self.platforms.retain(|user, _| seen.contains_key(user));
+    }
+
+    /// Learns where `user` is signed in from a presence's `client_status`:
+    /// `{ "desktop": "online", "mobile": "idle" }`. An empty one, or a
+    /// presence without it, says they are on none.
+    pub fn learn_platforms(&mut self, user: &str, client_status: &Value) {
+        let Some(id) = id(user) else {
+            return;
+        };
+        self.saw(id);
+        let platforms = Platforms::parse(client_status);
+        if platforms == Platforms::default() {
+            self.platforms.remove(&id);
+        } else {
+            self.platforms.insert(id, platforms);
+        }
+    }
+
+    /// Where `user` is signed in, as the last presence Discord sent about
+    /// them said; none when no presence said.
+    pub fn platforms(&self, user: &str) -> Option<Platforms> {
+        let id = id(user)?;
+        self.touch(id);
+        self.platforms.get(&id).copied()
     }
 
     /// Changes whenever what [`Names::name`], [`Names::avatar`],
@@ -2604,6 +2697,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_vr_headset_is_a_platform() {
+        let platforms =
+            Platforms::parse(&json!({"vr": "idle", "desktop": "online", "other": "online"}));
+        assert_eq!(platforms.vr, Some("idle"));
+        let each: Vec<_> = platforms.each().collect();
+        assert_eq!(each, [("desktop", "online"), ("vr", "idle")]);
+    }
+
+    #[test]
     fn a_pin_notice_links_to_the_message_pinned() {
         let notice = parse(&json!({
             "id": "5", "channel_id": "1", "type": 6, "content": "",
@@ -2881,6 +2983,22 @@ mod tests {
         .unwrap();
         assert_eq!(message.attachments.len(), 1);
         assert_eq!(message.components[0].rows.len(), 1);
+    }
+
+    #[test]
+    fn keeps_the_webhook_a_message_came_from() {
+        let message = parse(&json!({
+            "id": "1", "channel_id": "2", "webhook_id": "77",
+            "author": {"id": "77", "username": "Deploys", "bot": true}, "content": "shipped",
+        }))
+        .unwrap();
+        assert_eq!(message.webhook_id.as_deref(), Some("77"));
+        let message = parse(&json!({
+            "id": "1", "channel_id": "2",
+            "author": {"id": "3", "username": "ann"}, "content": "hi",
+        }))
+        .unwrap();
+        assert_eq!(message.webhook_id, None);
     }
 
     #[test]
@@ -4029,5 +4147,24 @@ mod tests {
             Reply::quoting(&original),
             Reply::Message { content, .. } if content == "<:AMkiss:123> and <a:party:7>"
         ));
+    }
+
+    /// A presence's `client_status` is kept per person, an empty one forgets
+    /// them, and a status Discord doesn't send on a client isn't one.
+    #[test]
+    fn platforms_come_from_client_status() {
+        let mut names = Names::default();
+        names.learn_platforms(
+            "7",
+            &json!({ "desktop": "online", "mobile": "idle", "web": "x" }),
+        );
+        let platforms = names.platforms("7").expect("learned");
+        assert_eq!(
+            platforms.each().collect::<Vec<_>>(),
+            [("desktop", "online"), ("mobile", "idle")]
+        );
+        names.learn_platforms("7", &json!({}));
+        assert_eq!(names.platforms("7"), None);
+        assert_eq!(names.platforms("not an id"), None);
     }
 }
