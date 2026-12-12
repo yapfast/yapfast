@@ -81,7 +81,7 @@ pub enum Input {
         action: String,
         target: String,
         /// For an emoji's menu, the emoji the target names.
-        emoji: Option<yapfast_plugin_api::shapes::EmojiView>,
+        emoji: Option<Box<yapfast_plugin_api::shapes::EmojiView>>,
     },
     /// Clicked or changed the widget `id` the plugin drew in `slot`, with
     /// its value: a toggle's `true` or `false`, a select's option, an

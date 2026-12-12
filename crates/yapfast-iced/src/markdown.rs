@@ -72,9 +72,8 @@ pub struct Run {
     /// A picture of a plugin's set in a mention's pill: which side of the
     /// pill it is ([`Tuck`]), and so which corners the pill rounds.
     pub tuck: Tuck,
-    /// The name and key a round picture shows an initial of while it comes:
-    /// the mention it stands in.
-    pub holder: Option<(String, String)>,
+    /// Tint and initial shown until a mention's picture arrives.
+    pub holder: Option<(u32, char)>,
 }
 
 /// A mention's pill drawn in two runs, its picture and its words.
@@ -212,18 +211,14 @@ impl Decor {
             && self.pictures.is_empty()
             && self.tips.is_empty()
             && self.swaps.is_empty()
-            && self.replaced().is_empty()
+            && !self.has_replacements()
     }
 
-    /// What plugins replace in the text, in their order.
-    #[cfg(feature = "plugins")]
-    pub fn replaced(&self) -> Vec<&yapfast_plugin_api::message::TextReplace> {
-        self.replace.iter().collect()
-    }
-
-    #[cfg(not(feature = "plugins"))]
-    pub fn replaced(&self) -> Vec<&()> {
-        Vec::new()
+    fn has_replacements(&self) -> bool {
+        #[cfg(feature = "plugins")]
+        return !self.replace.is_empty();
+        #[cfg(not(feature = "plugins"))]
+        false
     }
 
     /// The message's text as plugins show it: `text` itself when none
@@ -231,7 +226,8 @@ impl Decor {
     pub fn shown<'a>(&self, text: &'a str) -> std::borrow::Cow<'a, str> {
         #[cfg(feature = "plugins")]
         if !self.replace.is_empty() {
-            return yapfast_plugin_api::message::TextReplace::apply(text, &self.replaced());
+            let replacements: Vec<_> = self.replace.iter().collect();
+            return yapfast_plugin_api::message::TextReplace::apply(text, &replacements);
         }
         std::borrow::Cow::Borrowed(text)
     }
@@ -241,23 +237,28 @@ impl Decor {
     /// a replacement of that link shows in the empty text's place. Custom
     /// emoji a replacement writes in Discord's markup come back beside it,
     /// to draw as the message's own do.
-    pub fn shown_with_emoji(
+    pub fn shown_with_emoji<'a>(
         &self,
-        body: &str,
+        body: &'a str,
         left_out: &str,
-    ) -> (String, Vec<yapfast_core::chat::CustomEmoji>) {
-        if self.replaced().is_empty() {
-            return (body.to_owned(), Vec::new());
+    ) -> (
+        std::borrow::Cow<'a, str>,
+        Vec<yapfast_core::chat::CustomEmoji>,
+    ) {
+        use std::borrow::Cow;
+        if !self.has_replacements() {
+            return (Cow::Borrowed(body), Vec::new());
         }
         let source = if body.is_empty() && !left_out.is_empty() {
             match self.shown(left_out) {
-                std::borrow::Cow::Owned(replaced) => replaced,
-                std::borrow::Cow::Borrowed(_) => String::new(),
+                Cow::Owned(replaced) => Cow::Owned(replaced),
+                Cow::Borrowed(_) => return (Cow::Borrowed(body), Vec::new()),
             }
         } else {
-            self.shown(body).into_owned()
+            self.shown(body)
         };
-        yapfast_core::discord::emoji_markup(&source)
+        let (shown, emoji) = yapfast_core::discord::emoji_markup(&source);
+        (Cow::Owned(shown), emoji)
     }
 
     /// Whether a plugin hides the preview of `link`.
@@ -579,7 +580,15 @@ fn set_pictures(body: &mut Body, pictures: &[Picture]) {
             color: run.color,
             link: run.link.clone(),
             tuck,
-            holder: picture.round.then(|| (words.to_owned(), key.to_owned())),
+            holder: picture.round.then(|| {
+                (
+                    crate::pictures::tint(key),
+                    crate::pictures::initials(words)
+                        .chars()
+                        .next()
+                        .unwrap_or('?'),
+                )
+            }),
             ..picture_run(picture)
         }
     };
@@ -793,7 +802,6 @@ pub struct Body {
 }
 
 impl Body {
-    /// Its text as it shows, parts on lines of their own.
     /// The address of every picture over its text: custom emoji and what
     /// plugins set in.
     pub fn pictures(&self) -> impl Iterator<Item = &str> {
@@ -803,6 +811,17 @@ impl Body {
             .filter_map(|run| run.emoji.as_ref().map(|(url, _)| url.as_str()))
     }
 
+    /// Match `plain().is_empty()` without joining the runs on every frame.
+    /// Two parts always have at least the newline between them.
+    pub fn is_empty(&self) -> bool {
+        match self.parts.as_slice() {
+            [] => true,
+            [part] => part.runs.iter().all(|run| run.text.is_empty()),
+            _ => false,
+        }
+    }
+
+    /// Its text as it shows, parts on lines of their own.
     pub fn plain(&self) -> String {
         self.parts
             .iter()
@@ -902,6 +921,9 @@ pub fn colour_code(
     markdown: &str,
     colours: impl Fn(&str) -> Option<crate::code::Spans>,
 ) {
+    if !body.parts.iter().any(|part| part.shape == Shape::Code) {
+        return;
+    }
     let mut fences = yapfast_core::plugins::code_block::fences(markdown).into_iter();
     for part in &mut body.parts {
         if part.shape != Shape::Code {
@@ -1641,10 +1663,11 @@ impl<'c> crate::ctx::Ctx<'c> {
         // Streamer mode covers a mention of a person like their name: a
         // display name's cover, or a username's where the name is the
         // username.
-        if let Some(user) = run
-            .link
-            .as_deref()
-            .and_then(|link| link.strip_prefix("yapfast:user/"))
+        if self.privacy.on
+            && let Some(user) = run
+                .link
+                .as_deref()
+                .and_then(|link| link.strip_prefix("yapfast:user/"))
         {
             let username = self
                 .state
@@ -1845,16 +1868,8 @@ impl<'c> crate::ctx::Ctx<'c> {
                             self.picture(url, side as u32, side as u32, false)
                         {
                             pictures.push((index, picture));
-                        } else if let Some((name, key)) = &run.holder {
-                            // Not come yet: the person's initial on their tint.
-                            holders.push((
-                                index,
-                                crate::style::hex(crate::pictures::tint(key)),
-                                crate::pictures::initials(name)
-                                    .chars()
-                                    .next()
-                                    .unwrap_or('?'),
-                            ));
+                        } else if let Some((tint, initial)) = run.holder {
+                            holders.push((index, crate::style::hex(tint), initial));
                         }
                         return span.size(side);
                     }
@@ -1877,16 +1892,16 @@ impl<'c> crate::ctx::Ctx<'c> {
                 .item(self.lanes.row_look(row).map(|look| look.item.clone()))
                 .pictures(pictures)
                 .moving(moving)
-                .motions(motions)
-                .tips(
+                .decorations(crate::piece::Decorations {
+                    motions,
                     tips,
-                    crate::piece::TipLook {
+                    tip_look: crate::piece::TipLook {
                         ground: theme.tooltip,
                         ink: theme.text,
                     },
-                )
-                .rounded(rounded)
-                .holders(holders)
+                    rounded,
+                    holders,
+                })
                 .size(size, (size * ratio).round())
                 .color(ink)
                 .light(crate::theme_effects::text_light(self, light_role))
@@ -2309,7 +2324,7 @@ let x = 1;
         assert_eq!(runs[0].link, runs[1].link);
         assert_eq!(
             runs[0].holder,
-            Some(("Ada".to_owned(), "7".to_owned())),
+            Some((crate::pictures::tint("7"), 'A')),
             "an initial while the avatar comes"
         );
         let plain = body.plain();

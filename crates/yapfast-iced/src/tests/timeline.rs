@@ -1700,7 +1700,7 @@ fn shift_on_the_hover_bar_offers_create_thread_where_one_may_start() {
     let _ = app.update(Message::Modifiers(keyboard::Modifiers::SHIFT));
     let starts = |app: &crate::app::App| {
         hover_bar_acts(app, "d:50").iter().any(|message| {
-            matches!(message, Message::Menu(Event::Act(MenuAct::NewThread, item, _)) if item == "d:50")
+            matches!(message, Message::Menu(Event::Act(act, item, _)) if matches!(**act, MenuAct::NewThread) && item == "d:50")
         })
     };
     assert!(starts(&app), "Create Thread under Shift");

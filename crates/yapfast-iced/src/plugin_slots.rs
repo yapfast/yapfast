@@ -71,31 +71,26 @@ pub struct Kept {
     stamp: u64,
     /// The folders `YAPFAST_PLUGINS_DIR`'s plugins are read from, by id.
     pub folders: BTreeMap<String, PathBuf>,
-    /// The theme shown, as it paints on a person's own profile colours: on
-    /// a dark card and on a light one ([`Kept::keep_cards`]).
-    cards: Option<Box<[Theme; 2]>>,
+    /// Only a plugin section on a custom-coloured profile needs these.
+    cards: [std::cell::OnceCell<Box<Theme>>; 2],
     /// The toasts showing, their clocks and those going
     /// (`plugin_toasts`).
     pub toasts: crate::plugin_toasts::Toasts,
 }
 
 impl Kept {
-    /// Works out how `theme` paints on a person's own profile colours, for
-    /// the sections plugins draw there, whenever the theme shown changes.
-    pub fn keep_cards(&mut self, theme: &Theme) {
-        self.cards = Some(Box::new([
-            crate::profile::look::on_card(theme, false),
-            crate::profile::look::on_card(theme, true),
-        ]));
+    pub fn forget_cards(&mut self) {
+        self.cards = Default::default();
     }
 
     /// The theme a drawing on a card painted in `inks` takes: the shown one
     /// on a plain card, the card's own inks on a person's colours.
     pub fn card<'a>(&'a self, theme: &'a Theme, inks: &crate::profile::look::Inks) -> &'a Theme {
-        match &self.cards {
-            Some(cards) if inks.themed => &cards[usize::from(inks.light)],
-            _ => theme,
+        if !inks.themed {
+            return theme;
         }
+        self.cards[usize::from(inks.light)]
+            .get_or_init(|| Box::new(crate::profile::look::on_card(theme, inks.light)))
     }
 
     /// Brings the pictures from the web the drawings show up to what the core

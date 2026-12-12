@@ -177,7 +177,7 @@ mod window_bar;
 mod tests;
 
 use std::{
-    cell::RefCell,
+    cell::Cell,
     path::PathBuf,
     sync::{Arc, OnceLock},
 };
@@ -308,7 +308,7 @@ pub fn run(
         // tried over the sample conversations; a saved session opens them
         // when it starts, below.
         #[cfg(feature = "plugins")]
-        client.open_plugins();
+        client.start_plugins();
     } else if restore {
         client.dispatch(Action::Restore);
     }
@@ -327,29 +327,34 @@ pub fn run(
         gpu_failed: plan.failed,
         fixed_size: test_size.is_some(),
     };
-    let client = RefCell::new(Some((client, start)));
+    // iced retains the boot closure for the window's lifetime. Keep only a
+    // pointer there so it doesn't reserve a second Client after startup.
+    let client = Cell::new(Some(Box::new((client, start))));
+    // iced moves the daemon state through several layers at startup. Move
+    // one pointer instead of copying the window and its plugin state.
+    struct Window(Box<App>);
+    fn view(window: &Window, id: iced::window::Id) -> iced::Element<'_, app::Message> {
+        window.0.view_of(id)
+    }
     let boot = move || {
-        let (client, start) = client
-            .borrow_mut()
-            .take()
-            .expect("iced boots the window once");
+        let (client, start) = *client.take().expect("iced boots the window once");
         let (mut app, task) = App::new(client, size);
         let shell = app.start_shell(start);
-        (app, Task::batch([task, shell]))
+        (Window(Box::new(app)), Task::batch([task, shell]))
     };
     tracing::info!(
         background = options.background,
         gpu = plan.gpu,
         "starting the iced window"
     );
-    let ran = iced::daemon(boot, App::update, App::view_of)
+    let ran = iced::daemon(boot, |w: &mut Window, message| w.0.update(message), view)
         .executor::<Exec>()
-        .subscription(App::subscription)
-        .title(App::title)
+        .subscription(|w| w.0.subscription())
+        .title(|w: &Window, id| w.0.title(id))
         .default_font(fonts::REGULAR)
-        .style(App::window_style)
-        .theme(|app: &App, _| app.theme())
-        .scale_factor(App::scale_factor)
+        .style(|w, theme| w.0.window_style(theme))
+        .theme(|w: &Window, _| w.0.theme())
+        .scale_factor(|w, id| w.0.scale_factor(id))
         .run();
     // What the window changed last is written before Yapfast ends.
     layout::flush_all();

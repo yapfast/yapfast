@@ -516,7 +516,7 @@ pub enum Event {
     Close,
     /// A button of a message's hover bar: what it does, to which message,
     /// and where what it opens goes.
-    Act(MenuAct, String, Point),
+    Act(Box<MenuAct>, String, Point),
     /// One of the menu's quick reactions.
     React(String, String),
 }
@@ -589,7 +589,7 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             toggle_pin(app, index);
             Task::none()
         }
-        Event::Act(act, item, at) => self::act(app, act, item, at, None),
+        Event::Act(act, item, at) => self::act(app, *act, item, at, None),
         Event::Close => {
             app.win.menu = None;
             crate::composer::refocus(app)

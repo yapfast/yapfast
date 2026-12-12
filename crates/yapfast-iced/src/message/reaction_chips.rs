@@ -312,7 +312,7 @@ fn add_chip<'a>(
     let (ground, hover) = (theme.raised, theme.wash(0.15));
     let at = super::hover_bar::bar_menu_at(ctx, index);
     let press = Message::Menu(crate::menus::Event::Act(
-        crate::menus::MenuAct::AddReaction,
+        Box::new(crate::menus::MenuAct::AddReaction),
         message.item.clone(),
         at,
     ));

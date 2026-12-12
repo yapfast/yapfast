@@ -518,7 +518,6 @@ impl Session {
             live.retain(|weak| weak.strong_count() > 0);
             live.push(Arc::downgrade(&session.inner));
         }
-        watch();
         session.write();
         session
     }
@@ -575,6 +574,7 @@ impl Session {
     /// names the plugin. Costs a lock and a clock read; nothing is written
     /// unless it hangs.
     pub fn handling(&self, plugin: &str) -> Handling<'_> {
+        watch();
         let mut flight = self
             .inner
             .flight
@@ -808,9 +808,8 @@ fn noted_panic(message: &str) {
     }
 }
 
-/// The watch: one thread for every session, started with the first, which
-/// writes a hang down once the window has spent [`HANG_AFTER`] on one
-/// plugin's answer.
+/// Start the shared watch on the first plugin answer. Opening Settings
+/// with no plugins installed needs no thread or periodic wakeups.
 fn watch() {
     static STARTED: std::sync::Once = std::sync::Once::new();
     STARTED.call_once(|| {

@@ -98,7 +98,7 @@ impl Bridge {
                     // Where the person is: a plugin a menu row starts has
                     // heard of no room change yet.
                     room: self.shared.world.selected().map(|room| room.id),
-                    emoji: emoji.clone(),
+                    emoji: emoji.as_deref().cloned(),
                 },
             ),
             crate::Input::Widget {

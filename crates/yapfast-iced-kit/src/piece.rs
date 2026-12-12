@@ -247,17 +247,22 @@ pub struct Piece<'a, M> {
     /// compact message's text starts after the time and name on its first
     /// line and wraps back under them, as CSS's negative `text-indent`.
     lead: Option<Lead>,
+    decorations: Option<Box<Decorations<'a>>>,
+}
+
+/// Optional span effects. Plain text keeps just a pointer in the widget.
+pub struct Decorations<'a> {
     /// Spans that move, each with its ink: the paragraph draws them clear
     /// and the piece draws each letter over its place.
-    motions: Vec<(usize, Motion, Color)>,
+    pub motions: Vec<(usize, Motion, Color)>,
     /// Lines shown over spans while the pointer is on them.
-    tips: Vec<(usize, &'a str)>,
-    tip_look: TipLook,
+    pub tips: Vec<(usize, &'a str)>,
+    pub tip_look: TipLook,
     /// Pictures drawn in a circle, by the span's place.
-    rounded: Vec<usize>,
+    pub rounded: Vec<usize>,
     /// Round places for pictures that haven't come: a span's place, the
     /// disc's colour and the letter on it.
-    holders: Vec<(usize, Color, char)>,
+    pub holders: Vec<(usize, Color, char)>,
 }
 
 /// The room a piece leaves before its first line, set by what lays out
@@ -321,42 +326,23 @@ impl<'a, M> Piece<'a, M> {
             spot: None,
             unlined: None,
             lead: None,
-            motions: Vec::new(),
-            tips: Vec::new(),
-            tip_look: TipLook {
-                ground: Color::BLACK,
-                ink: Color::WHITE,
-            },
-            rounded: Vec::new(),
-            holders: Vec::new(),
+            decorations: None,
         }
     }
 
-    /// Spans that move, each with the ink it would have had: their own is
-    /// clear.
-    pub fn motions(mut self, motions: Vec<(usize, Motion, Color)>) -> Self {
-        self.motions = motions;
+    pub fn decorations(mut self, effects: Decorations<'a>) -> Self {
+        if !effects.motions.is_empty()
+            || !effects.tips.is_empty()
+            || !effects.rounded.is_empty()
+            || !effects.holders.is_empty()
+        {
+            self.decorations = Some(Box::new(effects));
+        }
         self
     }
 
-    /// A line shown over each of these spans while the pointer is on it.
-    pub fn tips(mut self, tips: Vec<(usize, &'a str)>, look: TipLook) -> Self {
-        self.tips = tips;
-        self.tip_look = look;
-        self
-    }
-
-    /// The pictures over these spans are drawn in a circle.
-    pub fn rounded(mut self, rounded: Vec<usize>) -> Self {
-        self.rounded = rounded;
-        self
-    }
-
-    /// A disc with a letter on it over each of these spans, for a picture
-    /// that hasn't come.
-    pub fn holders(mut self, holders: Vec<(usize, Color, char)>) -> Self {
-        self.holders = holders;
-        self
+    fn motions(&self) -> &[(usize, Motion, Color)] {
+        self.decorations.as_deref().map_or(&[], |d| &d.motions)
     }
 
     /// Leaves the room `lead` holds blank before the first line, which
@@ -568,7 +554,7 @@ impl<M> Piece<'_, M> {
         for run in state.paragraph.buffer().layout_runs() {
             for (letter, glyph) in run.glyphs.iter().enumerate() {
                 let Some((_, motion, ink)) = self
-                    .motions
+                    .motions()
                     .iter()
                     .find(|(index, _, _)| *index == glyph.metadata)
                 else {
@@ -942,7 +928,8 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
                 shell.request_redraw();
             }
         }
-        if !self.tips.is_empty()
+        if let Some(effects) = self.decorations.as_deref()
+            && !effects.tips.is_empty()
             && matches!(
                 event,
                 Event::Mouse(mouse::Event::CursorMoved { .. } | mouse::Event::CursorLeft)
@@ -952,7 +939,7 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
                 .position_in(bounds)
                 .filter(|_| cursor.position().is_some_and(|at| viewport.contains(at)))
                 .and_then(|at| state.paragraph.hit_span(at)?.checked_sub(state.lead_spans))
-                .filter(|index| self.tips.iter().any(|(tipped, _)| tipped == index));
+                .filter(|index| effects.tips.iter().any(|(tipped, _)| tipped == index));
             if over != state.tip {
                 state.tip = over;
                 shell.request_redraw();
@@ -1044,7 +1031,7 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
                 state.moving_hovered = self.moving_under(state, bounds, viewport, cursor);
                 // Words that move ask for their next frame only while the
                 // piece is in view: one scrolled away stops.
-                if !self.motions.is_empty() && viewport.intersects(&bounds) {
+                if !self.motions().is_empty() && viewport.intersects(&bounds) {
                     shell.request_redraw_at(*now + MOTION_FRAME);
                 }
                 for (index, moving) in &self.moving {
@@ -1313,7 +1300,11 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
                     continue;
                 }
                 let at = square_in(bounds, region);
-                let radius = if self.rounded.contains(index) {
+                let radius = if self
+                    .decorations
+                    .as_ref()
+                    .is_some_and(|d| d.rounded.contains(index))
+                {
                     at.width / 2.0
                 } else {
                     0.0
@@ -1321,7 +1312,7 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
                 crate::widgets::draw_picture(renderer, picture, at, [radius; 4], 1.0);
             }
         }
-        for (index, tint, letter) in &self.holders {
+        for (index, tint, letter) in self.decorations.iter().flat_map(|d| &d.holders) {
             for region in state.paragraph.span_bounds(*index) {
                 if region.x >= bounds.width {
                     continue;
@@ -1369,7 +1360,7 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
                 );
             }
         }
-        if !self.motions.is_empty() {
+        if !self.motions().is_empty() {
             self.draw_motions(state, renderer, bounds, viewport);
         }
     }
@@ -1384,13 +1375,14 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
     ) -> Option<iced::advanced::overlay::Element<'b, M, Theme, Renderer>> {
         let state = tree.state.downcast_ref::<State>();
         let index = state.tip?;
-        let (_, words) = self.tips.iter().find(|(tipped, _)| *tipped == index)?;
+        let effects = self.decorations.as_deref()?;
+        let (_, words) = effects.tips.iter().find(|(tipped, _)| *tipped == index)?;
         let region = *state.paragraph.span_bounds(index).first()?;
         let anchor = region + (layout.bounds().position() - Point::ORIGIN) + translation;
         Some(iced::advanced::overlay::Element::new(Box::new(Tip {
             words,
             anchor,
-            look: self.tip_look,
+            look: effects.tip_look,
             paragraph: Paragraph::default(),
         })))
     }

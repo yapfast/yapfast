@@ -157,7 +157,7 @@ pub fn rows(
             && let Some(view) = yapfast_plugin_api::shapes::emoji(named)
         {
             named.clone_from(&view.key);
-            *emoji = Some(view);
+            *emoji = Some(Box::new(view));
         }
         rows.push(MenuRow {
             act: MenuAct::Plugin(input),

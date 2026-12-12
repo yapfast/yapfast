@@ -63,7 +63,7 @@ fn crashed_folder() -> tempfile::TempDir {
 fn open_plugins(app: &mut App) {
     let handle = app.client.runtime().handle();
     let _entered = handle.enter();
-    app.client.open_plugins();
+    app.client.start_plugins();
     let _ = app.sync();
 }
 

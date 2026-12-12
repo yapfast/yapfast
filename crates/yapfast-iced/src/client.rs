@@ -36,7 +36,7 @@ pub struct Client {
     #[cfg(feature = "plugins")]
     plugin_events: Option<UnboundedReceiver<Event>>,
     #[cfg(feature = "plugins")]
-    plugin_sender: tokio::sync::mpsc::UnboundedSender<Event>,
+    plugin_sender: Option<tokio::sync::mpsc::UnboundedSender<Event>>,
     /// What the plugin system asked of the window since it last looked
     /// ([`Client::take_plugin_outbox`]).
     #[cfg(feature = "plugins")]
@@ -71,8 +71,6 @@ pub struct Client {
 
 impl Client {
     pub fn new(runtime: Arc<BackgroundRuntime>, root: PathBuf) -> Self {
-        #[cfg(feature = "plugins")]
-        let (plugin_sender, plugin_events) = tokio::sync::mpsc::unbounded_channel();
         Self {
             runtime,
             root,
@@ -80,9 +78,9 @@ impl Client {
             backend: None,
             events: None,
             #[cfg(feature = "plugins")]
-            plugin_events: Some(plugin_events),
+            plugin_events: None,
             #[cfg(feature = "plugins")]
-            plugin_sender,
+            plugin_sender: None,
             #[cfg(feature = "plugins")]
             plugin_outbox: PluginOutbox::default(),
             last_visible: None,
@@ -149,25 +147,38 @@ impl Client {
         std::mem::take(&mut self.plugin_outbox)
     }
 
-    /// Opens the plugin system, which a session's start, the preview's and
-    /// the first request that needs it all do: a plugin installed with
-    /// nothing running starts the system rather than being refused.
-    ///
-    /// With it already open this is one check, and in a run started with
-    /// `--no-plugins` it reads and starts nothing. The preview opens the
-    /// plugins of its data directory over its sample conversations, so a
-    /// plugin can be tried without an account; the core refuses what needs
-    /// one there (sending, Discord's own calls).
+    /// With no store or development folder, wait for the first request
+    /// from Settings. An existing store may have a crash record to recover
+    /// even when every plugin is off.
     #[cfg(feature = "plugins")]
-    pub fn open_plugins(&mut self) {
-        if self.app.state.plugins.is_some() {
+    pub fn start_plugins(&mut self) {
+        use yapfast_core::plugins::{self, store::Store};
+        if plugins::safe_mode() {
             return;
         }
-        let effects = self.app.open_plugins(
-            &self.root,
-            &crate::build().version,
-            self.plugin_sender.clone(),
-        );
+        if std::env::var_os(plugins::FOLDER_VARIABLE).is_none()
+            && Store::open(&self.root)
+                .is_ok_and(|store| matches!(store.root().try_exists(), Ok(false)))
+        {
+            return;
+        }
+        self.open_plugins();
+    }
+
+    /// Open once per session, reusing the window's stream across sign-outs.
+    #[cfg(feature = "plugins")]
+    pub fn open_plugins(&mut self) {
+        if self.app.state.plugins.is_some() || yapfast_core::plugins::safe_mode() {
+            return;
+        }
+        let sender = self.plugin_sender.get_or_insert_with(|| {
+            let (sender, events) = tokio::sync::mpsc::unbounded_channel();
+            self.plugin_events = Some(events);
+            sender
+        });
+        let effects = self
+            .app
+            .open_plugins(&self.root, &crate::build().version, sender.clone());
         self.execute(effects);
     }
 
@@ -247,7 +258,7 @@ impl Client {
                     // Signing out took the plugin system with the account's
                     // state; a session that starts opens it again.
                     #[cfg(feature = "plugins")]
-                    self.open_plugins();
+                    self.start_plugins();
                 }
                 Effect::Backend(yapfast_core::chat::Command::Typing { .. })
                     if !self.share_typing => {}

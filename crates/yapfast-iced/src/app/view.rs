@@ -1234,7 +1234,7 @@ impl App {
         }
         let _old = std::mem::replace(&mut self.theme, theme);
         #[cfg(feature = "plugins")]
-        self.plugin_kept.keep_cards(&self.theme);
+        self.plugin_kept.forget_cards();
         self.show_roster(false);
         // A companion can change faces, type sizes, row spacing, avatar
         // geometry or message layout while every palette field stays the

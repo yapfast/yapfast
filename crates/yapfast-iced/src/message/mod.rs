@@ -263,7 +263,7 @@ pub fn message_content<'a>(
         && look.body.parts.first().is_some_and(|part| {
             part.shape == crate::markdown::Shape::Text && !part.quoted && part.margin == 0.0
         })
-        && !look.body.plain().is_empty())
+        && !look.body.is_empty())
     .then(yapfast_iced_kit::piece::Lead::default);
     let body_look = Look {
         size: text_size(ctx),
@@ -290,7 +290,7 @@ pub fn message_content<'a>(
         if !rest.is_empty() {
             content = content.push(fold(column(rest).width(Length::Fill).into()));
         }
-    } else if !look.body.parts.is_empty() && !look.body.plain().is_empty() {
+    } else if !look.body.is_empty() {
         // A kept deleted row the plugin asked struck through is, every word.
         #[cfg(feature = "plugins")]
         let strike = retained.is_some_and(|look| look.strike);

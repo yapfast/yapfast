@@ -64,10 +64,12 @@ says `startup`.
 **The helper exists only while an instance does.** The parent starts it on the
 first activation, and it exits when the last instance is evicted, so wasmtime's
 compile threads and a guest's linear memory never outlive the plugins that
-needed them. With nothing enabled there is no helper, no thread and no timer:
-`AppState` carries no plugin state at all, and the tap points in the send path,
-the event path and the menus cost one check each. A plugin that has been
-installed but never triggered costs its registry entry.
+needed them. With no plugin store or development folder, the window waits
+until the first request from Settings to open the store and its event stream.
+An existing store is checked at startup for crash recovery even when every
+plugin is off. The hang watchdog starts when the window handles the first
+plugin answer. A plugin that has been installed but never triggered costs its
+registry entry.
 
 An instance is evicted after five minutes with no calls, at once when the window
 closes to the tray, and when the helper's memory budget is full. A plugin holding

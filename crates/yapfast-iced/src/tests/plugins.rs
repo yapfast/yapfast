@@ -76,12 +76,20 @@ fn load(app: &mut App, folder: &Path) {
 #[test]
 fn an_enabled_plugin_draws_its_buttons_and_slots() {
     let (mut app, _data) = preview();
+    app.client.start_plugins();
+    let _ = app.sync();
+    assert!(app.client.state().plugins.is_none());
+    assert!(app.plugin_events.is_none());
     let source = folder_plugin();
     assert!(!shows(&app, "Wave hello"));
 
     load(&mut app, source.path());
 
     assert!(app.client.state().plugins.is_some(), "the system opened");
+    assert!(
+        app.plugin_events.is_some(),
+        "listening for the first plugin"
+    );
     assert!(app.plugin_ui.is_some(), "the overrides were built");
     assert!(shows(&app, "Wave hello"), "the header button draws");
     let slots = app
@@ -1059,8 +1067,7 @@ fn a_profile_section_takes_the_cards_inks() {
 
     let (app, _data) = preview();
     let latte = app.themes.find("catppuccin-latte").expect("a light theme");
-    let mut kept = crate::plugin_slots::Kept::default();
-    kept.keep_cards(&latte);
+    let kept = crate::plugin_slots::Kept::default();
     let navy = Inks::new(&latte, Some([0x1a2340, 0x0b1020]), iced::Color::BLACK);
     let pink = Inks::new(&latte, Some([0xfde2e4, 0xffc8dd]), iced::Color::BLACK);
     let plain = Inks::new(&latte, None, latte.raised);

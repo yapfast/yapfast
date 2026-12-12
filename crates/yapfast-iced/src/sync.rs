@@ -553,9 +553,8 @@ impl App {
         Task::batch(tasks)
     }
 
-    /// The plugin system's notices, once: its stream is the window's own, so
-    /// it starts with the window and lives as long as it does, whatever
-    /// sessions come and go.
+    /// Start listening when the plugin system first opens. The stream
+    /// belongs to the window and survives a change of account.
     #[cfg(feature = "plugins")]
     fn follow_plugins(&mut self) -> Task<Message> {
         let Some(events) = self.client.take_plugin_events() else {
@@ -911,8 +910,17 @@ impl App {
         // What plugins drew on a row is laid out with its text, so a row whose
         // decorations changed since is laid out and measured again.
         let decor = |item: &str| crate::code::decor(state, item);
+        #[cfg(feature = "plugins")]
+        let decorated = state.plugin_slots.is_some() || !state.plugin_sent_by.is_empty();
+        #[cfg(not(feature = "plugins"))]
+        let decorated = false;
         let decor_same = |before: usize, index: usize| {
-            old_looks[before].body.decor == decor(&messages[index].item).0
+            let key = if decorated {
+                decor(&messages[index].item).0
+            } else {
+                0
+            };
+            old_looks[before].body.decor == key
         };
         // Its text the same: its text's layout stays.
         let same_text = |index: usize| {
@@ -1340,7 +1348,7 @@ impl App {
                 want(Some(&emoji.picture));
             }
             // Pictures plugins set into the text, and emoji they swapped in.
-            if let Some(look) = look {
+            if let Some(look) = look.filter(|look| look.body.decor != 0) {
                 for url in look.body.body.pictures() {
                     want(Some(url));
                 }

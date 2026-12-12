@@ -380,9 +380,11 @@ pub struct Shown {
     pub on: bool,
     /// What turns it on now, whether it's on or not.
     pub reasons: Reasons,
-    /// Each surface's look by its place in [`Detail::ALL`]; none for one
-    /// shown as it is.
-    looks: [Option<cover::Look>; Detail::COUNT],
+    /// The drawing context is copied throughout the view. Store the common
+    /// colours and blur settings once, with just a level per surface.
+    base: Option<cover::Look>,
+    peek_redacted: bool,
+    levels: [Option<Level>; Detail::COUNT],
 }
 
 /// What turns streamer mode on, as Settings says it.
@@ -401,29 +403,24 @@ pub struct Reasons {
 impl Shown {
     /// How `surface` is covered, if it is.
     pub fn look(&self, surface: Detail) -> Option<cover::Look> {
-        self.looks[surface.place()]
+        let level = self.levels[surface.place()]?;
+        let mut look = self.base?;
+        look.level = level;
+        if level == Level::Redacted {
+            look.peek &= self.peek_redacted;
+        }
+        Some(look)
     }
 
     pub fn covers(&self, surface: Detail) -> bool {
-        self.looks[surface.place()].is_some()
+        self.levels[surface.place()].is_some()
     }
 }
 
 thread_local! {
     /// The last [`shown`] worked out, for what draws without a [`Ctx`]
     /// (a plugin's cells, through `plugin_tree::Paint`).
-    static CURRENT: std::cell::Cell<Shown> = const { std::cell::Cell::new(Shown {
-        on: false,
-        reasons: Reasons {
-            hand: false,
-            sharing: false,
-            capturing: false,
-            plugins_on: 0,
-            plugins_off: 0,
-            suppressed: false,
-        },
-        looks: [None; Detail::COUNT],
-    }) };
+    static CURRENT: std::cell::Cell<Shown> = std::cell::Cell::new(Shown::default());
 }
 
 /// Streamer mode as the window last worked it out.
@@ -459,23 +456,13 @@ fn work_out(app: &App) -> Shown {
         };
     }
     let prefs = &app.layout.streamer_mode;
-    let theme = &app.theme;
-    let mut shown = Shown {
+    Shown {
         on: true,
         reasons,
-        ..Shown::default()
-    };
-    for surface in Detail::ALL {
-        if prefs.covers(surface) {
-            shown.looks[surface.place()] = Some(look(
-                prefs,
-                prefs.level_of(surface),
-                theme,
-                app.device_scale(),
-            ));
-        }
+        base: Some(look(prefs, Level::Soft, &app.theme, app.device_scale())),
+        peek_redacted: prefs.peek_redacted,
+        levels: Detail::ALL.map(|surface| prefs.covers(surface).then(|| prefs.level_of(surface))),
     }
-    shown
 }
 
 /// How a cover at `level` draws, by the choices.
@@ -560,7 +547,8 @@ impl<'a> Ctx<'a> {
     /// Which detail covers `name`: display names, or usernames when the
     /// name is the person's username.
     pub fn name_detail(self, name: &str, username: Option<&str>) -> Detail {
-        if !self.privacy.covers(Detail::DisplayNames)
+        if self.privacy.covers(Detail::Usernames)
+            && !self.privacy.covers(Detail::DisplayNames)
             && username.is_some_and(|handle| same_name(handle, name))
         {
             Detail::Usernames

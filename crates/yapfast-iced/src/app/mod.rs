@@ -340,7 +340,7 @@ impl App {
             self.theme.accent = accent;
             self.theme = self.theme.clone().worked_out();
             #[cfg(feature = "plugins")]
-            self.plugin_kept.keep_cards(&self.theme);
+            self.plugin_kept.forget_cards();
         }
     }
 
@@ -533,8 +533,6 @@ impl App {
         } else {
             Task::none()
         };
-        #[cfg(feature = "plugins")]
-        app.plugin_kept.keep_cards(&app.theme);
         let away = crate::away::watch_away();
         // On Linux the subscription's first reading gives it; see
         // `system_theme`.
@@ -674,7 +672,9 @@ impl App {
         let task = Task::batch([task, self.settle(), crate::call::fit_screen(self)]);
         // A protected screen opened or closed: the theme shown follows.
         #[cfg(feature = "plugins")]
-        crate::plugins_ui::dress(self);
+        if self.looks.dressed.is_some() {
+            crate::plugins_ui::dress(self);
+        }
         if let Some(top) = top {
             self.focus_backstop(top);
         }
