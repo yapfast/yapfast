@@ -84,6 +84,9 @@ memory cap and what it depends on, and where it comes from, a small muted line
 (*reviewed by its maintainers*, or *an unreviewed source* for a URL), with
 Cancel and Install. An update's says *Update from 1.0.0 to 1.1.0* with *What
 changed*, and its button says Update. Escape or a click outside cancels it.
+An update that widens access needs review even when the permission names stay
+the same. For example, a plugin that could read the home folder needs approval
+before it can write there or read the rest of the disk.
 Reading messages with any host to connect to gets a sentence of its own, saying
 the plugin could send your messages there, and `messages.send.background` shows
 its warning in the danger tone.

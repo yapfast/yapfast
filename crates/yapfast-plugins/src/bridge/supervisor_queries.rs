@@ -31,7 +31,7 @@ impl Bridge {
             colours_code: AtomicBool::new(false),
             decorated: Mutex::new(decorate_cache::DecorateCache::default()),
             powerful,
-            powerful_asked: Mutex::new(BTreeSet::new()),
+            powerful_asked: Mutex::new(BTreeMap::new()),
             endpoints: Mutex::new(BTreeMap::new()),
             sockets: Mutex::new(BTreeMap::new()),
             powerful_waiting: Mutex::new(Vec::new()),

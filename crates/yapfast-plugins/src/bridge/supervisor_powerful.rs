@@ -69,13 +69,15 @@ impl Bridge {
         allow: bool,
         folder: Option<PathBuf>,
     ) -> anyhow::Result<()> {
-        self.shared
+        let asked = self
+            .shared
             .powerful_asked
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&(plugin.clone(), capability));
         let kept = if allow {
-            self.shared.powerful.allow(plugin, capability, folder)
+            self.shared
+                .allow_powerful(plugin, capability, folder, asked)
         } else {
             Ok(())
         };
@@ -116,7 +118,15 @@ impl Bridge {
 
     /// What the person allowed one plugin of the powerful tier.
     pub fn powerful_granted(&self, plugin: &PluginId) -> crate::powerful::Granted {
-        self.shared.powerful.granted(plugin)
+        let mut granted = self.shared.powerful.granted(plugin);
+        if let Some(permissions) = self.permissions(plugin) {
+            for capability in permissions.powerful() {
+                if !granted.covers(capability, &permissions) {
+                    granted.allowed.remove(capability.as_str());
+                }
+            }
+        }
+        granted
     }
 
     /// The plugin's local endpoint, while it serves.
@@ -134,6 +144,26 @@ impl Bridge {
 }
 
 impl Shared {
+    pub(super) fn allow_powerful(
+        &self,
+        plugin: &PluginId,
+        capability: Capability,
+        folder: Option<PathBuf>,
+        asked: Option<crate::powerful::Scope>,
+    ) -> anyhow::Result<()> {
+        let registry = self.registry();
+        let entry = registry
+            .entry(plugin)
+            .ok_or_else(|| anyhow::anyhow!("{plugin} isn't installed"))?;
+        let permissions = &entry.manifest.permissions;
+        anyhow::ensure!(
+            permissions.allows(capability)
+                && asked == Some(crate::powerful::Scope::requested(capability, permissions)),
+            "The plugin's permissions changed. Review the new request before allowing it."
+        );
+        self.powerful.allow(plugin, capability, folder, permissions)
+    }
+
     /// Stops a plugin's endpoint and lets go of the requests it held, and
     /// closes its connections: everything of the network it holds open.
     pub(super) fn stop_serving(&self, plugin: &PluginId) {

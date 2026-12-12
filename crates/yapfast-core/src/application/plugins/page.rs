@@ -19,7 +19,7 @@ use crate::plugins::page::{
 use crate::plugins::spawn;
 use std::sync::{Arc, Weak};
 use yapfast_plugin_api::PluginId;
-use yapfast_plugin_api::capability::HostPattern;
+use yapfast_plugin_api::capability::{HostPattern, Permissions};
 
 use super::super::{Action as AppAction, Application, Effect as AppEffect};
 use super::Action as PluginAction;
@@ -199,18 +199,19 @@ impl PageState {
         &self,
         ask: &Ask,
         fetched: &installing::Fetched,
-    ) -> Result<page::Review, String> {
+    ) -> Result<(page::Review, Permissions), String> {
         let id = ask.id();
         if fetched.id.as_str() != id {
             return Err(format!("Expected {id}, received {}", fetched.id));
         }
+        let (mut review, permissions) = fetched.review_and_permissions();
+        let permissions = permissions.ok_or("the plugin manifest could not be read")?;
         // A URL install updates from its own source, even if a listing shares its id.
         if matches!(ask, Ask::Update { listed: false, .. }) {
-            return Ok(fetched.review());
+            return Ok((review, permissions));
         }
         let (registry, entry) = self.reviewed_entry(ask)?;
         registry.verify(entry, fetched)?;
-        let mut review = fetched.review();
         if matches!(ask, Ask::Bulk { .. } | Ask::Bring { .. }) {
             self.check_selection(
                 ask,
@@ -229,7 +230,7 @@ impl PageState {
                 review.changes.clone_from(&entry.changes);
             }
         }
-        Ok(review)
+        Ok((review, permissions))
     }
 
     /// Sets the rows of a selection's run as they are, for the window's tests
@@ -906,7 +907,7 @@ impl Application {
         effects: &mut Vec<AppEffect>,
     ) {
         let id = ask.id().to_owned();
-        let mut review = match self.plugin_page.verified_review(&ask, &fetched) {
+        let (mut review, permissions) = match self.plugin_page.verified_review(&ask, &fetched) {
             Ok(review) => review,
             Err(error) => {
                 self.plugins_fetch_failed(Some(&ask), url, FetchError::Mismatch(error));
@@ -924,10 +925,12 @@ impl Application {
             .find(|installed| installed.id == id);
         if let Some(installed) = &installed {
             review.replaces = Some(installed.version.clone());
-            let adds_capability = review
-                .capabilities
-                .iter()
-                .any(|capability| !installed.capabilities.contains(capability));
+            let adds_access = self
+                .state
+                .plugins
+                .as_ref()
+                .and_then(|plugins| plugins.permissions(&fetched.id))
+                .is_none_or(|old| crate::plugins::powerful::expands(&old, &permissions));
             // A host is reach as much as a capability is: a new one in
             // the manifest would be granted by the one click, and with
             // `messages.read` it is where messages could go. So is more
@@ -940,7 +943,7 @@ impl Application {
             });
             let adds_memory = review.memory_pages > installed.memory_pages;
             let adds =
-                adds_capability || adds_host || adds_memory || (review.blocks && !installed.blocks);
+                adds_access || adds_host || adds_memory || (review.blocks && !installed.blocks);
             // An update that asks for nothing the person hasn't already
             // given is one click (`docs/plugins/host.md`); one that
             // does shows its review first.
@@ -2607,6 +2610,50 @@ mod tests {
             assert_eq!(installed.commit, rev.to_string().repeat(40));
             assert_eq!(installed.source, "file:///home/ada/ports");
         }
+    }
+
+    #[test]
+    fn expanding_file_access_needs_review_even_with_the_same_capability() {
+        let id = "org.example.files";
+        let mut fetched = fetched_plugin(id, "Files", &["fs.full"]);
+        fetched.source = "file:///home/ada/files".into();
+        let (mut app, _held) = marketplace_with(&[(&fetched, "Files", &["fs.full"])]);
+        let plugins = app.state.plugins.as_mut().unwrap();
+        plugins.install(&fetched.clone().into_package()).unwrap();
+        let ask = || Ask::Update {
+            id: id.into(),
+            listed: false,
+        };
+
+        fetched.rev = "b".repeat(40);
+        app.plugins_marketplace_fetched(
+            ask(),
+            fetched.source.clone(),
+            fetched.clone(),
+            &mut Vec::new(),
+        );
+        assert_eq!(app.plugins_page().plugin(id).unwrap().commit, fetched.rev);
+        let mut manifest: serde_json::Value = serde_json::from_str(&fetched.manifest).unwrap();
+        manifest["permissions"]["files"] = serde_json::json!({"write":true, "scope":"disk"});
+        fetched.manifest = manifest.to_string();
+        fetched.rev = "c".repeat(40);
+        app.plugins_marketplace_fetched(
+            ask(),
+            fetched.source.clone(),
+            fetched.clone(),
+            &mut Vec::new(),
+        );
+        assert_eq!(
+            app.plugins_page().progress.get(id),
+            Some(&Progress::Waiting)
+        );
+        assert_eq!(
+            app.plugins_page().plugin(id).unwrap().commit,
+            "b".repeat(40)
+        );
+        app.plugins_page_request(Request::Confirm);
+        app.plugins_page_request(Request::Write);
+        assert_eq!(app.plugins_page().plugin(id).unwrap().commit, fetched.rev);
     }
 
     #[test]

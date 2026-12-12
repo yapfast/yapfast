@@ -122,8 +122,15 @@ impl Fetched {
     /// What the review dialog shows: the manifest's own words, and what the
     /// plugin may do.
     pub fn review(&self) -> Review {
+        self.review_and_permissions().0
+    }
+
+    /// The update check needs the limits behind the review's capability names.
+    pub fn review_and_permissions(
+        &self,
+    ) -> (Review, Option<yapfast_plugin_api::capability::Permissions>) {
         let manifest = PluginManifest::parse(&self.manifest).ok();
-        Review {
+        let review = Review {
             id: self.id.to_string(),
             name: manifest
                 .as_ref()
@@ -192,7 +199,8 @@ impl Fetched {
                         .collect()
                 })
                 .unwrap_or_default(),
-        }
+        };
+        (review, manifest.map(|manifest| manifest.permissions))
     }
 
     /// What the store writes, once the person has accepted the review.

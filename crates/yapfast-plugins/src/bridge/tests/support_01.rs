@@ -194,7 +194,7 @@ pub(super) fn shared_with_world(
         colours_code: AtomicBool::new(false),
         decorated: Mutex::new(super::decorate_cache::DecorateCache::default()),
         powerful,
-        powerful_asked: Mutex::new(BTreeSet::new()),
+        powerful_asked: Mutex::new(BTreeMap::new()),
         endpoints: Mutex::new(BTreeMap::new()),
         sockets: Mutex::new(BTreeMap::new()),
         powerful_waiting: Mutex::new(Vec::new()),
@@ -374,4 +374,17 @@ pub(super) fn ask(
         panic!("a host call is answered with a return");
     };
     answer
+}
+
+impl Shared {
+    pub(super) fn grant(
+        &self,
+        plugin: &PluginId,
+        capability: Capability,
+        folder: Option<PathBuf>,
+    ) -> anyhow::Result<()> {
+        let registry = self.registry();
+        let permissions = &registry.entry(plugin).unwrap().manifest.permissions;
+        self.powerful.allow(plugin, capability, folder, permissions)
+    }
 }

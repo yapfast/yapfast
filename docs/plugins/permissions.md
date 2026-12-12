@@ -137,6 +137,12 @@ their own, and every one of them is behind four things at once:
    Revoke, and the next use asks again. Revoking `fs.folder` forgets the folder,
    and revoking `net.listen` stops the endpoint and retires its token.
 
+A first-use answer covers the access shown when the person answered. A plugin
+that gains write access, moves from the home folder to the whole disk, adds
+local socket access, changes its listening port or raises its sending limit
+must ask again. An older answer that recorded only the capability name also
+needs a fresh answer for these permissions. Other approvals stay in effect.
+
 A plugin with any powerful capability carries a red **POWERFUL** marker on its
 row for as long as it is installed. The answers live in `powerful.json` beside
 the lock file, written atomically; a file this build can't read is moved aside

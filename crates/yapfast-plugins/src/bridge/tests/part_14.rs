@@ -447,8 +447,7 @@ fn a_profile_write_is_asked_about_the_first_time_without_the_powerful_switch() {
     );
 
     shared
-        .powerful
-        .allow(&plugin, Capability::ProfileWrite, None)
+        .grant(&plugin, Capability::ProfileWrite, None)
         .expect("saved");
     let answer = ask_with(&shared, &plugin, call::method::PROFILE_SET, bio);
     assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");

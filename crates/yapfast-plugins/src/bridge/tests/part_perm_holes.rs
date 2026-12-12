@@ -156,8 +156,8 @@ fn the_camera_and_a_share_need_their_own_permissions_and_ask_first() {
     };
     assert_eq!(screen.as_str(), "voice.screen");
 
-    shared.powerful.allow(&new, camera, None).expect("saved");
-    shared.powerful.allow(&new, screen, None).expect("saved");
+    shared.grant(&new, camera, None).expect("saved");
+    shared.grant(&new, screen, None).expect("saved");
     for (method, payload) in [
         (call::method::VOICE_SET_CAMERA, on),
         (call::method::VOICE_GO_LIVE, serde_json::json!({})),
@@ -257,10 +257,7 @@ fn an_unfurl_reaches_only_the_hosts_a_fetch_would() {
         asked.iter().map(|each| each.as_str()).collect::<Vec<_>>(),
         ["net.any"]
     );
-    shared
-        .powerful
-        .allow(&anywhere, asked[0], None)
-        .expect("saved");
+    shared.grant(&anywhere, asked[0], None).expect("saved");
     let answer = ask_now(&shared, &anywhere, call::method::DISCORD_UNFURL, away);
     assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
     let (handed, _) = told(&notices);

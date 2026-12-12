@@ -158,8 +158,7 @@ fn a_folder_keeps_the_plugin_inside_it_through_the_bridge() {
     std::fs::write(directory.path().join("lock.txt"), b"outside").expect("a file");
     shared.powerful.set_enabled(true).expect("saved");
     shared
-        .powerful
-        .allow(&plugin, Capability::FsFolder, Some(folder.clone()))
+        .grant(&plugin, Capability::FsFolder, Some(folder.clone()))
         .expect("saved");
 
     let (answer, _) = call_on(
@@ -248,8 +247,7 @@ fn an_endpoint_listens_on_loopback_behind_its_token_and_hands_requests_to_the_pl
     let shared = shared(directory.path(), wake);
     shared.powerful.set_enabled(true).expect("saved");
     shared
-        .powerful
-        .allow(&plugin, Capability::NetListen, None)
+        .grant(&plugin, Capability::NetListen, None)
         .expect("saved");
     let tasks = runtime();
     let (_session_directory, mut session, written, _inbound) = session_stub();
@@ -344,8 +342,7 @@ fn an_agent_sends_without_a_keystroke_only_when_allowed_and_at_its_rate() {
     assert!(denied(&answer).contains("Advanced"), "the switch first");
     shared.powerful.set_enabled(true).expect("saved");
     shared
-        .powerful
-        .allow(&plugin, Capability::MessagesSendAgent, None)
+        .grant(&plugin, Capability::MessagesSendAgent, None)
         .expect("saved");
     let (answer, _) = call_on(&shared, &plugin, call::method::MESSAGES_SEND, send.clone());
     assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
@@ -409,8 +406,7 @@ fn a_first_use_waits_for_the_answer_then_goes_on_or_is_refused() {
     runtime().block_on(async { session.on_call(&shared, 4, plugin.clone(), listen()) });
     assert!(written.recv_timeout(Duration::from_millis(100)).is_err());
     shared
-        .powerful
-        .allow(&plugin, Capability::NetListen, None)
+        .grant(&plugin, Capability::NetListen, None)
         .expect("saved");
     runtime().block_on(async {
         session.powerful_answered(&shared, &plugin, Capability::NetListen, true);
@@ -436,8 +432,7 @@ fn a_socket_opens_carries_bytes_and_closes_behind_the_powerful_gates() {
     let shared = shared(directory.path(), wake);
     shared.powerful.set_enabled(true).expect("saved");
     shared
-        .powerful
-        .allow(&plugin, Capability::NetSocket, None)
+        .grant(&plugin, Capability::NetSocket, None)
         .expect("saved");
     let (_session_directory, mut session, written, _inbound) = session_stub();
     let rt = runtime();
@@ -542,8 +537,7 @@ fn a_socket_without_its_capability_or_to_discord_is_refused() {
     let shared = super::support_01::shared(directory.path(), wake);
     shared.powerful.set_enabled(true).expect("saved");
     shared
-        .powerful
-        .allow(&plugin, Capability::NetSocket, None)
+        .grant(&plugin, Capability::NetSocket, None)
         .expect("saved");
     let (answer, _) = call_on(
         &shared,
@@ -555,4 +549,27 @@ fn a_socket_without_its_capability_or_to_discord_is_refused() {
         HostReturn::Error { message } => assert!(message.contains("Discord"), "{message}"),
         other => panic!("refused, not {other:?}"),
     }
+}
+
+#[test]
+fn an_answer_for_read_access_cannot_approve_writes_after_an_update() {
+    let directory = tempfile::tempdir().unwrap();
+    let plugin = powerful_plugin(directory.path(), &["fs.full"], r#","files":{"write":true}"#);
+    let (wake, _notices) = notice_channel();
+    let mut bridge = bridge(directory.path(), wake);
+    bridge.set_powerful_enabled(true).unwrap();
+    let cap = Capability::FsFull;
+    let current = bridge.permissions(&plugin).unwrap();
+    let mut before = current.clone();
+    before.files = None;
+    bridge.shared.ask_powerful(&plugin, cap, &before);
+    bridge.shared.ask_powerful(&plugin, cap, &current);
+    assert!(bridge.answer_powerful(&plugin, cap, true, None).is_err());
+    assert_eq!(
+        bridge.shared.powerful.check(&plugin, cap, &current),
+        Err(crate::powerful::Gate::Ask)
+    );
+    bridge.shared.ask_powerful(&plugin, cap, &current);
+    bridge.answer_powerful(&plugin, cap, true, None).unwrap();
+    assert!(bridge.shared.powerful.check(&plugin, cap, &current).is_ok());
 }

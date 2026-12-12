@@ -53,7 +53,7 @@ pub(crate) struct Shared {
     pub(crate) powerful: Arc<crate::powerful::Powerful>,
     /// The powerful questions on screen now, so a plugin that calls again
     /// while the person reads one doesn't stack another.
-    pub(super) powerful_asked: Mutex<BTreeSet<(PluginId, Capability)>>,
+    pub(super) powerful_asked: Mutex<BTreeMap<(PluginId, Capability), crate::powerful::Scope>>,
     /// Each plugin's `net.listen` endpoint, while it serves.
     pub(super) endpoints: Mutex<BTreeMap<PluginId, crate::listen::Endpoint>>,
     /// The requests an endpoint is waiting on the plugin to answer.

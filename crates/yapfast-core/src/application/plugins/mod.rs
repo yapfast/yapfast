@@ -683,14 +683,11 @@ impl Application {
                 allow,
                 folder,
             } => {
-                if self
+                let ask = self
                     .state
                     .plugin_powerful
-                    .as_ref()
-                    .is_some_and(|ask| ask.plugin == plugin && ask.capability == capability)
-                {
-                    self.state.plugin_powerful = None;
-                }
+                    .take_if(|ask| ask.plugin == plugin && ask.capability == capability);
+                let allow = allow && ask.is_some();
                 if let Some(plugins) = self.state.plugins.as_mut()
                     && let Err(error) = plugins.answer_powerful(&plugin, capability, allow, folder)
                 {

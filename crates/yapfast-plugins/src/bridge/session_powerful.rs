@@ -4,6 +4,32 @@
 
 use super::*;
 
+impl Shared {
+    /// Keep the scope of the first call even if an update arrives with the
+    /// question still on screen.
+    pub(super) fn ask_powerful(
+        &self,
+        plugin: &PluginId,
+        capability: Capability,
+        permissions: &yapfast_plugin_api::capability::Permissions,
+    ) {
+        let mut asked = self
+            .powerful_asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let std::collections::btree_map::Entry::Vacant(slot) =
+            asked.entry((plugin.clone(), capability))
+        {
+            slot.insert(crate::powerful::Scope::requested(capability, permissions));
+            drop(asked);
+            self.announce(Notice::Powerful {
+                plugin: plugin.clone(),
+                capability,
+            });
+        }
+    }
+}
+
 impl Session {
     /// Whether `plugin` may use the powerful `capability` now, or the answer
     /// that says why not. The first use opens the person's dialog, once: a
@@ -21,21 +47,11 @@ impl Session {
                 reason: denial.reason().to_owned(),
             }
         })?;
-        match shared.powerful.check(plugin, capability) {
+        match shared.powerful.check(plugin, capability, permissions) {
             Ok(()) => Ok(()),
             Err(gate) => {
                 if gate == crate::powerful::Gate::Ask {
-                    let fresh = shared
-                        .powerful_asked
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .insert((plugin.clone(), capability));
-                    if fresh {
-                        shared.announce(Notice::Powerful {
-                            plugin: plugin.clone(),
-                            capability,
-                        });
-                    }
+                    shared.ask_powerful(plugin, capability, permissions);
                 }
                 Err(HostReturn::Denied {
                     reason: gate.reason(plugin, capability),
@@ -142,7 +158,8 @@ impl Session {
             _ => return None,
         };
         (permissions.allows(capability)
-            && shared.powerful.check(plugin, capability) == Err(crate::powerful::Gate::Ask))
+            && shared.powerful.check(plugin, capability, permissions)
+                == Err(crate::powerful::Gate::Ask))
         .then_some(capability)
     }
 
@@ -181,13 +198,8 @@ impl Session {
         }
         waiting.push((plugin.clone(), capability, call, request));
         drop(waiting);
-        let fresh = shared
-            .powerful_asked
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert((plugin.clone(), capability));
-        if fresh {
-            shared.announce(Notice::Powerful { plugin, capability });
+        if let Some(entry) = shared.registry().entry(&plugin) {
+            shared.ask_powerful(&plugin, capability, &entry.manifest.permissions);
         }
     }
 
