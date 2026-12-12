@@ -134,7 +134,9 @@ place leads to the page and no further.
   among the window's video sources, at 400 by 225), Encode streams with
   the GPU and Enhanced live preview quality, which lifts the local
   preview's 720p and 30 fps caps for the next stream, up to its own size
-  and frame rate. Advanced, folded: the voice modules (raw, stereo,
+  and frame rate. Hide cursor when sharing leaves the pointer out of
+  shared screens and windows from the next stream on. It's off by default.
+  Advanced, folded: the voice modules (raw, stereo,
   bitrate, constant bitrate and boost; see
   [Voice modules](../discord/voice.md#voice-modules)), high packet
   priority and, on Windows, Windows' own effects. Where no global key works

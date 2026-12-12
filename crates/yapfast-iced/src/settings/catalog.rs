@@ -228,6 +228,9 @@ catalog! {
         "Shows your own stream's preview at its resolution and frame rate.",
         "Uses more resources and applies to the next stream.",
         "go live screen share";
+    HideShareCursor in Video: "Hide cursor when sharing",
+        "Keeps your mouse pointer out of shared screens and windows. Applies to your next stream.",
+        "", "go live screen share screenshare";
     RawMicrophone in VoiceAdvanced: "Raw microphone",
         "Sends your microphone as it comes, for a mic you already process yourself.",
         if cfg!(windows) {
@@ -765,6 +768,7 @@ pub fn restore(key: Key, layout: &Layout, state: &AppState) -> Vec<Event> {
         Key::RoomEcho if voice.reduce_room_echo => call(Voice::Dereverb(false)),
         Key::GpuEncoding => back_on(voice.gpu_encoding, Pref::GpuEncoding),
         Key::LivePreview => back_off(voice.enhanced_live_preview, Pref::EnhancedLivePreview),
+        Key::HideShareCursor => back_off(voice.hide_share_cursor, Pref::HideShareCursor),
         Key::RawMicrophone if modules.raw => call(Voice::RawMicrophone(false)),
         Key::StereoMicrophone if modules.stereo => call(Voice::StereoMicrophone(false)),
         Key::Bitrate if modules.bitrate_kbps != DEFAULT_KBPS => {

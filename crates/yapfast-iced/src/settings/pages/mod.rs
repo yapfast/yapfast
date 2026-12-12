@@ -110,6 +110,7 @@ pub enum Pref {
     GpuRendering(bool),
     GpuEncoding(bool),
     EnhancedLivePreview(bool),
+    HideShareCursor(bool),
     CloseToTray(bool),
     MultipleWindows(bool),
     LogLevel(yapfast_core::logging::LogLevel),
@@ -445,6 +446,11 @@ impl Settings {
                 cx.layout.voice.enhanced_live_preview = on;
                 yapfast_core::stream_worker::set_enhanced_preview(on);
                 cx.keep("enhanced_live_preview", on);
+            }
+            Pref::HideShareCursor(on) => {
+                cx.layout.voice.hide_share_cursor = on;
+                yapfast_core::stream_worker::set_hide_cursor(on);
+                cx.keep("hide_share_cursor", on);
             }
             Pref::CloseToTray(on) => {
                 prefs.close_to_tray = Some(on);

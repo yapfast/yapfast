@@ -85,6 +85,9 @@ and the worker captures the one picked by its id; see the
 read the X server, and Yapfast's own windows are listed too. Libwebrtc
 composites the X11 cursor into the video when it is over the shared source.
 On Wayland, the PipeWire capturer includes the cursor from the portal stream.
+With Hide cursor when sharing enabled in Settings → Voice & Video, the
+worker asks libwebrtc to omit the pointer instead. The worker takes this
+setting when the stream starts and keeps it across source switches.
 `stream_worker::portal_picks` makes the choice as libwebrtc does:
 `XDG_SESSION_TYPE` starting with `wayland` and `WAYLAND_DISPLAY` set. The
 ignored `glances_at_the_listed_screens` and `shares_a_listed_screen_and_window`
