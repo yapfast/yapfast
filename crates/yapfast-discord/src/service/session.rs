@@ -50,9 +50,13 @@ pub(super) struct Shared {
     /// and those links, which READY and USER_CONNECTIONS_UPDATE give.
     pub(super) music: watch::Receiver<Option<Arc<Value>>>,
     pub(super) spotify: watch::Sender<crate::spotify::Accounts>,
+    /// The activity a plugin shows, as the gateway takes it.
+    pub(super) plugin_activity: Option<Arc<Value>>,
+    /// What is asked before activities are published.
+    pub(super) presence_filter: Option<crate::presence_filter::Filter>,
     /// Nobody has used Yapfast since then, in Unix milliseconds, and whether
     /// it may show idle; see [`settings::Away`].
-    pub(super) inactive: Option<(u64, bool)>,
+    pub(super) inactive: Option<(u64, bool, Option<u64>)>,
     /// The server and channel or thread on screen, and a thread beside it,
     /// kept through reconnecting.
     pub(super) viewing: Option<(String, String)>,
@@ -98,6 +102,13 @@ pub(super) async fn run(
                 shared.activity.borrow().as_deref().filter(|_| playing),
                 music.as_deref(),
             );
+            let invisible = shared.presence["status"] == "invisible";
+            add_plugin_activity(
+                &mut shared.presence,
+                shared.plugin_activity.as_deref().filter(|_| !invisible),
+            );
+            crate::presence_filter::apply(shared.presence_filter.as_ref(), &mut shared.presence)
+                .await;
             Gateway::connect(
                 &token,
                 shared.presence.clone(),
@@ -131,18 +142,25 @@ pub(super) async fn run(
         };
         tracing::warn!(%error, "Discord connection ended");
         let stopped = if error.downcast_ref::<Closed>().is_some_and(Closed::is_final) {
-            Some("Discord refused the saved login. Link your Discord account again.")
+            Some((
+                "Discord refused the saved login. Link your Discord account again.",
+                true,
+            ))
         } else if error.downcast_ref::<TooManyIdentifies>().is_some() {
-            Some(
+            Some((
                 "Discord keeps ending the connection, so Yapfast stopped reconnecting. Restart Yapfast to try again.",
-            )
+                false,
+            ))
         } else {
             None
         };
-        if let Some(reason) = stopped {
+        if let Some((reason, relink)) = stopped {
             snapshots.send_modify(|snapshot| {
                 let snapshot = Arc::make_mut(snapshot);
-                snapshot.status = Status::Offline(reason.into());
+                snapshot.status = Status::Stopped {
+                    reason: reason.into(),
+                    relink,
+                };
                 snapshot.voice.clear();
             });
             // Keep answering until Yapfast drops the handles.
@@ -232,8 +250,10 @@ fn refuse(request: Request, shared: &mut Shared) {
         }
         Request::Heard(heard) => shared.heard = heard,
         // The next session shows it once it connects.
-        Request::Inactive(since, show_idle) => {
-            shared.inactive = since.map(|since| (since, show_idle));
+        Request::PluginActivity(activity) => shared.plugin_activity = activity,
+        Request::PresenceFilter(filter) => shared.presence_filter = filter,
+        Request::Inactive(since, show_idle, idle_after_ms) => {
+            shared.inactive = since.map(|since| (since, show_idle, idle_after_ms));
         }
         // The settings changed already; what finds the game stops or
         // runs now, and the next READY says the same.
@@ -246,6 +266,13 @@ fn refuse(request: Request, shared: &mut Shared) {
             });
         }
         _ => {}
+    }
+}
+
+/// Puts a plugin's activity after the custom status, the game and the song.
+fn add_plugin_activity(presence: &mut Value, activity: Option<&Value>) {
+    if let (Some(activities), Some(activity)) = (presence["activities"].as_array_mut(), activity) {
+        activities.push(activity.clone());
     }
 }
 
@@ -677,8 +704,16 @@ impl Session<'_> {
                 self.publisher.changed();
                 self.show_presence().await
             }
-            Request::Inactive(since, show_idle) => {
-                self.shared.inactive = since.map(|since| (since, show_idle));
+            Request::Inactive(since, show_idle, idle_after_ms) => {
+                self.shared.inactive = since.map(|since| (since, show_idle, idle_after_ms));
+                self.show_presence().await
+            }
+            Request::PluginActivity(activity) => {
+                self.shared.plugin_activity = activity;
+                self.show_presence().await
+            }
+            Request::PresenceFilter(filter) => {
+                self.shared.presence_filter = filter;
                 self.show_presence().await
             }
             Request::ShowGame(shown) => {
@@ -917,9 +952,14 @@ impl Session<'_> {
 
     async fn show_presence(&mut self) -> Result<()> {
         let (away, next) = Away::after(
-            self.shared.inactive.map(|(since, _)| since),
+            self.shared.inactive.map(|(since, ..)| since),
             self.tracker.afk_timeout,
-            self.shared.inactive.is_some_and(|(_, show_idle)| show_idle),
+            self.shared
+                .inactive
+                .is_some_and(|(_, show_idle, _)| show_idle),
+            self.shared
+                .inactive
+                .and_then(|(.., idle_after_ms)| idle_after_ms),
             now_ms(),
         );
         self.away_change = next;
@@ -934,6 +974,15 @@ impl Session<'_> {
         let music = self.shared.music.borrow_and_update().clone();
         let music = music.filter(|_| self.tracker.status != "invisible");
         crate::own_activity::merge(&mut presence, activity.as_deref(), music.as_deref());
+        // A plugin's activity goes last, and not while invisible.
+        add_plugin_activity(
+            &mut presence,
+            self.shared
+                .plugin_activity
+                .as_deref()
+                .filter(|_| self.tracker.status != "invisible"),
+        );
+        crate::presence_filter::apply(self.shared.presence_filter.as_ref(), &mut presence).await;
         if self.tracker.shows_here(&presence["activities"]) {
             self.publisher.changed();
         }
@@ -1124,6 +1173,8 @@ mod tests {
             show_game,
             music: music_seen,
             spotify,
+            plugin_activity: None,
+            presence_filter: None,
             inactive: None,
             viewing: None,
             beside: None,

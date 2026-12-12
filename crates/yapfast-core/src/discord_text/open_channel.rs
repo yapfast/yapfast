@@ -325,7 +325,11 @@ impl OpenChannel {
     /// Its latest page is still to come, so messages newer than those it
     /// kept may be missing. Offline, what's kept is all there is for now.
     pub(super) fn latest_due(&self, discord: &Discord) -> bool {
-        !self.synced && !matches!(discord.snapshots().borrow().status, Status::Offline(_))
+        !self.synced
+            && !matches!(
+                discord.snapshots().borrow().status,
+                Status::Offline(_) | Status::Stopped { .. }
+            )
     }
 
     /// Live events may have gone by without it: offline, or behind on
@@ -782,21 +786,25 @@ impl OpenChannel {
         }
         let files = files
             .into_iter()
-            .map(|OutgoingFile { path, spoiler }| {
-                let metadata =
-                    std::fs::metadata(&path).map_err(|_| "Yapfast could not read a file.")?;
-                let name = path
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .filter(|_| metadata.is_file())
-                    .ok_or("Choose a file to send.")?;
-                Ok(PendingFile {
-                    path,
-                    name,
-                    size: metadata.len(),
-                    spoiler,
-                })
-            })
+            .map(
+                |OutgoingFile {
+                     path,
+                     name,
+                     spoiler,
+                 }| {
+                    let metadata =
+                        std::fs::metadata(&path).map_err(|_| "Yapfast could not read a file.")?;
+                    if !metadata.is_file() || name.is_empty() {
+                        return Err("Choose a file to send.");
+                    }
+                    Ok(PendingFile {
+                        path,
+                        name,
+                        size: metadata.len(),
+                        spoiler,
+                    })
+                },
+            )
             .collect::<Result<Vec<_>, &'static str>>()?;
         let reply = match reply {
             Some(item) => Some(
@@ -1710,6 +1718,13 @@ impl OpenChannel {
         let me_name = name(&me, "You");
         let me_avatar = discord.avatar(Some(&self.guild), &me);
         let me_color = server.and_then(|server| discord.color(server, &me));
+        // Dressed as the sent message will be, so nothing pops in on send.
+        let me_decoration = discord.decoration(Some(&self.guild), &me);
+        let me_style = discord
+            .style(Some(&self.guild), &me)
+            .map(|style| Arc::new(style.into()));
+        let me_gradient = server.and_then(|server| discord.gradient(server, &me));
+        let me_tag = discord::server_tag(discord.server_tag(&me));
         for pending in pending {
             let (body, mentions) = rendered(discord, server.map(|server| &**server), &pending.body);
             rows.push(Arc::new(ChatMessage {
@@ -1719,7 +1734,11 @@ impl OpenChannel {
                 sender: discord::sender_id(&me),
                 spoilers: true,
                 avatar: Some(me_avatar.clone()),
+                decoration: me_decoration.clone(),
+                style: me_style.clone(),
                 color: me_color,
+                color_end: me_gradient,
+                tag: me_tag.clone(),
                 // Sent with its mentions in Discord's form, shown with their names.
                 body,
                 mentions,
@@ -1963,6 +1982,7 @@ impl OpenChannel {
             color: server.and_then(|server| discord.color(server, &message.author_id)),
             color_end: server.and_then(|server| discord.gradient(server, &message.author_id)),
             bot: message.bot,
+            webhook: message.webhook_id.is_some(),
             tag: discord::server_tag(discord.server_tag(&message.author_id)),
             // Discord's client marks a person, not a bot, who joined in the
             // last week, unless the server itself is that new.
@@ -2016,6 +2036,8 @@ impl OpenChannel {
             cards,
             mentions,
             emoji: custom_emoji(message),
+            left_out: message.left_out.clone().unwrap_or_default(),
+            linked: message.linked.clone(),
             can_reply: ordinary && shared,
             can_edit: own && message.editable,
             can_delete: shared && self.rendered_with.deletes.allow(message, me),
@@ -2273,6 +2295,7 @@ fn change(messages: &mut BTreeMap<u64, Message>, channel: &str, event: &Live) ->
             animated,
             me,
             added,
+            ..
         } if id == channel => {
             let order = message.parse().unwrap_or_default();
             messages

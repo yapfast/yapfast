@@ -607,7 +607,7 @@ fn the_history_edge_offers_earlier_messages_then_shows_them_loading() {
         older.id = "older".into();
         older.item = "older".into();
         older.body = "From long ago".into();
-        older.timestamp -= 3600;
+        older.timestamp = older.timestamp.saturating_sub(3600);
         assert!(older.timestamp < moved[0].timestamp);
         let mut messages = vec![Arc::new(older)];
         messages.extend(moved);
@@ -1700,7 +1700,7 @@ fn shift_on_the_hover_bar_offers_create_thread_where_one_may_start() {
     let _ = app.update(Message::Modifiers(keyboard::Modifiers::SHIFT));
     let starts = |app: &crate::app::App| {
         hover_bar_acts(app, "d:50").iter().any(|message| {
-            matches!(message, Message::Menu(Event::Act(MenuAct::NewThread, item, _)) if item == "d:50")
+            matches!(message, Message::Menu(Event::Act(act, item, _)) if matches!(**act, MenuAct::NewThread) && item == "d:50")
         })
     };
     assert!(starts(&app), "Create Thread under Shift");
@@ -2629,4 +2629,63 @@ fn the_hover_bar_goes_while_a_drag_selects() {
     let _ = app.update(start());
     assert!(app.timeline.selecting);
     assert!(!aside(&app), "kept by its menu");
+}
+
+/// Discord's Compact display: the text column 5rem in, under no author
+/// line, so rows are shorter; Default brings the cozy rows back. A theme
+/// that lays messages out its own way keeps its layout.
+#[test]
+fn compact_display_lays_rows_out_from_its_text_column() {
+    let (mut app, _folder) = preview();
+    let lane = iced::Size::new(700.0, 600.0);
+    let _ = app.update(Message::Timeline(crate::timeline::Event::Viewport(lane)));
+    let row = (0..app.timeline.messages.len())
+        .find(|row| app.timeline.messages[*row].notice.is_none())
+        .expect("a message");
+    let cozy_room = crate::message::content_width_of(app.ctx(), row);
+    let cozy_height: f32 = app.timeline.heights.iter().sum();
+    assert!(!crate::message::compact(app.ctx()));
+    display(&mut app, true);
+    let ctx = app.ctx();
+    assert!(crate::message::compact(ctx));
+    let (place, _) = ctx.lane_place(row);
+    let left = crate::message::compact_left(ctx.look.theme, &app.timeline.messages[row])
+        .expect("a message's text column");
+    assert_eq!(
+        left,
+        16.0 + crate::message::COMPACT_INDENT,
+        "Discord's 5rem"
+    );
+    assert_eq!(
+        crate::message::content_width_of(ctx, row),
+        place.width - left - crate::timeline::END_PAD
+    );
+    assert!(crate::message::content_width_of(ctx, row) < cozy_room);
+    let compact_height: f32 = app.timeline.heights.iter().sum();
+    assert!(
+        compact_height < cozy_height,
+        "no author lines or group gaps ({compact_height} against {cozy_height})"
+    );
+    display(&mut app, false);
+    assert!(!crate::message::compact(app.ctx()));
+    assert_eq!(crate::message::content_width_of(app.ctx(), row), cozy_room);
+
+    let (mut app, _folder) = themed_messages(serde_json::json!({ "messages": "irc" }));
+    display(&mut app, true);
+    assert!(app.layout.prefs.message_display_compact);
+    assert!(
+        !crate::message::compact(app.ctx()),
+        "the log keeps its layout"
+    );
+}
+
+/// Chooses Accessibility's Chat Message Display, Compact or Default, and
+/// closes Settings.
+fn display(app: &mut crate::app::App, compact: bool) {
+    use crate::settings::{Event, Section};
+    let _ = app.update(crate::app::settings(Event::Open(Section::Accessibility)));
+    let _ = app.update(crate::settings::pref_message(
+        crate::settings::Pref::CompactDisplay(compact),
+    ));
+    let _ = app.update(crate::app::settings(Event::Close));
 }

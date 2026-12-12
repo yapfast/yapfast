@@ -103,7 +103,22 @@ pub struct Shell {
     pub bar_under_frame: bool,
     /// That the GPU failed to start, until the banner is dismissed.
     pub gpu_notice: bool,
+    /// Plugins' notifications that asked for a click, by the name the
+    /// notifier was handed for each in place of a room ([`PLUGIN_ALERT`]),
+    /// the newest last and at most [`PLUGIN_ALERTS`] of them.
+    pub plugin_alerts: std::collections::VecDeque<(String, yapfast_core::chat::PluginAlert)>,
+    /// The count those names are made from.
+    pub plugin_alerts_made: u64,
 }
+
+/// What a plugin's notification that asked for a click is handed to the
+/// notifier as, in place of its room, with a count after it: its click comes
+/// back as this, and only the shell knows which plugin it is for.
+pub const PLUGIN_ALERT: &str = "yapfast:plugin-alert:";
+
+/// How many plugins' notifications are kept for their clicks; an older one's
+/// click opens the window and nothing more.
+const PLUGIN_ALERTS: usize = 32;
 
 /// Something the desktop or the window's frame did.
 #[derive(Clone, Debug)]
@@ -502,6 +517,59 @@ impl App {
                     return self.open_window();
                 }
                 Task::none()
+            }
+            Heard::Opened(room) if room.starts_with(PLUGIN_ALERT) => {
+                // A button's press names its notification and the button.
+                let (room, button) = match room.split_once('\u{1f}') {
+                    Some((room, button)) => (room.to_owned(), Some(button.to_owned())),
+                    None => (room, None),
+                };
+                let open = self.open_window();
+                let Some(at) = self
+                    .shell
+                    .plugin_alerts
+                    .iter()
+                    .position(|(name, _)| *name == room)
+                else {
+                    return open;
+                };
+                let Some((_, mut alert)) = self.shell.plugin_alerts.remove(at) else {
+                    return open;
+                };
+                // Yapfast's own notification with a plugin's buttons on it
+                // (`notification_pre_show`): a click on it opens its room as
+                // any of Yapfast's own does; only a button is the plugin's.
+                if button.is_none()
+                    && alert.own
+                    && let Some(room) = alert.room.take()
+                {
+                    let closed = self.close_settings();
+                    self.client.dispatch(Action::OpenChat(room));
+                    return Task::batch([open, closed, self.sync()]);
+                }
+                // A button opens no room: it is the plugin's to answer.
+                if let Some(button) = button {
+                    alert.id = button;
+                    alert.room = None;
+                }
+                let closed = if alert.room.is_some() {
+                    self.close_settings()
+                } else {
+                    Task::none()
+                };
+                #[cfg(feature = "plugins")]
+                self.client
+                    .dispatch(Action::PluginInput(yapfast_core::plugins::Input::Clicked {
+                        plugin: alert.plugin,
+                        notification: true,
+                        id: alert.id,
+                        room: alert.room,
+                        message: None,
+                        toast: None,
+                    }));
+                #[cfg(not(feature = "plugins"))]
+                let _ = alert;
+                Task::batch([open, closed, self.sync()])
             }
             Heard::Opened(room) => {
                 let open = self.open_window();
@@ -946,32 +1014,61 @@ impl App {
     /// Wayland, winit's attention request is an xdg-activation, which some
     /// compositors answer by focusing the window and switching to its
     /// workspace.
-    fn alert(&self, alert: Alert) -> Task<Message> {
+    fn alert(&mut self, mut alert: Alert) -> Task<Message> {
         let focused = self.shell.focused;
         let reading = focused && self.client.state().selected.as_ref() == Some(&alert.room);
-        if !alert.call && !reading {
-            crate::call::play(
+        // Streamer mode may keep notifications back, or let them say only
+        // that something came, and may silence their sounds.
+        let (kept_back, anonymous) = crate::privacy::notifications(self);
+        if !alert.call && !reading && !alert.quiet {
+            crate::call::play_at(
                 self,
                 if alert.mention {
                     Sound::Mention
                 } else {
                     Sound::Message
                 },
+                alert.volume.map_or(1.0, |volume| f32::from(volume) / 100.0),
             );
         }
         let prefs = &self.layout.prefs;
         let mut task = Task::none();
-        if prefs.notifications.unwrap_or(true)
-            && !focused
-            && let Some(notifier) = &self.shell.notifier
+        if flashes(alert.call, prefs.flash_taskbar)
+            && let Some(id) = self.shell.window
         {
-            if flashes(alert.call, prefs.flash_taskbar)
-                && let Some(id) = self.shell.window
-            {
-                task =
-                    window::request_user_attention(id, Some(window::UserAttention::Informational));
+            task = window::request_user_attention(id, Some(window::UserAttention::Informational));
+        }
+        if prefs.notifications.unwrap_or(true)
+            && !kept_back
+            && !focused
+            && self.shell.notifier.is_some()
+        {
+            let mut text = prefs.notification_text.unwrap_or(true);
+            if anonymous {
+                text = false;
+                let title = if alert.call {
+                    "Incoming call"
+                } else {
+                    "New message"
+                };
+                title.clone_into(&mut alert.title);
+                alert.body.clear();
+                alert.picture = None;
             }
-            notifier.show(alert, prefs.notification_text.unwrap_or(true));
+            // A plugin's notification that asked for a click goes under a name
+            // of its own, so its click reaches the plugin and not the room.
+            if let Some(from) = alert.plugin.clone().filter(|from| from.click) {
+                self.shell.plugin_alerts_made += 1;
+                let name = format!("{PLUGIN_ALERT}{}", self.shell.plugin_alerts_made);
+                if self.shell.plugin_alerts.len() == PLUGIN_ALERTS {
+                    self.shell.plugin_alerts.pop_front();
+                }
+                self.shell.plugin_alerts.push_back((name.clone(), from));
+                alert.room = name;
+            }
+            if let Some(notifier) = &self.shell.notifier {
+                notifier.show(alert, text);
+            }
         }
         task
     }
@@ -1043,11 +1140,18 @@ impl App {
             .iter()
             .map(|room| room.mentions)
             .sum();
-        match waiting {
+        let title = match waiting {
             0 => "Yapfast".to_owned(),
             1..=99 => format!("({waiting}) Yapfast"),
             _ => "(99+) Yapfast".to_owned(),
+        };
+        // A plugin's few words go after Yapfast's own, after a dot, so the
+        // title still starts with what Yapfast says.
+        #[cfg(feature = "plugins")]
+        if let Some(shown) = &self.client.state().plugin_title {
+            return format!("{title} · {}", shown.suffix);
         }
+        title
     }
 
     /// The zoom, which iced multiplies the window's own scale by, and the

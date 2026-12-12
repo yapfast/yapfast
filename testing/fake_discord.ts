@@ -61,7 +61,13 @@
 // &left that they left (op 13). POST /_control/voice-drop closes her call's voice
 // connections with 4015, as a voice server restarting does, for them to
 // resume with op 7. Add ?failures=N to reject the first N call reconnect
-// handshakes while the voice server restarts. POST /_control/voice-discovery?off makes the voice
+// handshakes while the voice server restarts, or ?silent to have the server
+// stop answering them, heartbeats included, instead. POST
+// /_control/stream-drop drops Alice's own stream connections without a close
+// frame (?code=N closes with N; ?silent stops answering instead; ?viewer
+// drops those of the streams she watches), for her to resume them, and with
+// ?refuse refuses the resumes with 4006, for her to identify again; GET
+// counts the resumes and identifies since. POST /_control/voice-discovery?off makes the voice
 // server ignore UDP address discovery, so that joining fails as a blocked
 // network makes it, and without ?off answer again. Each call connection gets an RTCP receiver report about
 // its audio every 50 packets, as Discord's voice server sends; POST
@@ -2337,6 +2343,12 @@ type SocketData = {
   ssrc?: number;
   /** A viewer's stream, which starts once it asks for video with op 15. */
   waiting?: { key: Buffer; ssrc: number };
+  /** A voice connection the server went silent on: it answers nothing,
+   *  heartbeats included, while its media goes on. */
+  silent?: boolean;
+  /** A stream connection the server dropped, whose media goes on for its
+   *  resume. */
+  dropped?: boolean;
   /** A call connection's transport key, once it selected the protocol. */
   callKey?: Buffer;
   /** The cameras on in this call, by who films, as op 12 announced them. */
@@ -4077,6 +4089,10 @@ const discovery = { drop: 0, dropped: 0, answered: 0 };
 const callAudio = new Map<number, CallAudio>();
 /** Each call connection's SSRC by its voice session, for resuming. */
 const callSessions = new Map<string, number>();
+/** Each stream connection's SSRC by its stream token, for resuming; and
+ *  POST /_control/stream-drop's resumes and refusals. */
+const streamSessions = new Map<string, number>();
+const streamRecovery = { refuse: false, resumes: 0, identifies: 0 };
 /** Each closed call connection's key, by SSRC, for its resume. */
 const resumedKeys = new Map<number, Buffer>();
 /** Bob's voice in calls: Opus packets from testing/fixtures/voice-tone.ogg. */
@@ -5164,6 +5180,7 @@ function voiceMessage(ws: Socket, text: string) {
   }
   const d = payload.d ?? {};
   const reply = (op: number, data: unknown) => ws.send(JSON.stringify({ op, d: data }));
+  if (ws.data.silent) return;
   if (payload.op === 7) {
     voiceRecovery.resumes++;
     if (voiceRecovery.holdResume) return;
@@ -5195,8 +5212,11 @@ function voiceMessage(ws: Socket, text: string) {
       if (d.token === MOVED_VOICE_TOKEN) {
         for (const old of voiceSockets) if (old.data.voiceToken === VOICE_TOKEN) old.close(4014, "Disconnected.");
       }
-      if (String(d.token).startsWith("stream-token-")) ws.data.stream = String(d.token).slice("stream-token-".length);
-      else callSessions.set(String(d.session_id), ws.data.ssrc);
+      if (String(d.token).startsWith("stream-token-")) {
+        ws.data.stream = String(d.token).slice("stream-token-".length);
+        streamSessions.set(String(d.token), ws.data.ssrc);
+        streamRecovery.identifies++;
+      } else callSessions.set(String(d.session_id), ws.data.ssrc);
       reply(2, {
         ssrc: ws.data.ssrc,
         ip: args.host,
@@ -5281,6 +5301,25 @@ function voiceMessage(ws: Socket, text: string) {
       break;
     }
     case 7: { // Resume: the session carries on, with its SSRC and key.
+      if (String(d.token).startsWith("stream-token-")) {
+        // A stream's too, with what the fake received of it so far, or
+        // the viewer's video going on.
+        const ssrc = streamSessions.get(String(d.token));
+        const record = ssrc ? received.get(ssrc + 1) : undefined;
+        const watcher = ssrc ? watchers.get(ssrc) : undefined;
+        streamRecovery.resumes++;
+        if (!ssrc || !(record || watcher) || streamRecovery.refuse) {
+          if (watcher) clearInterval(watcher.timer);
+          ws.close(4006, "Session is no longer valid.");
+          return;
+        }
+        ws.data.ssrc = ssrc;
+        ws.data.voiceToken = String(d.token);
+        ws.data.stream = record?.stream ?? watcher!.stream;
+        if (record) record.socket = ws;
+        reply(9, null);
+        break;
+      }
       const ssrc = callSessions.get(String(d.session_id));
       const old = ssrc ? [...voiceSockets].find((other) => other !== ws && other.data.ssrc === ssrc) : undefined;
       const call = ssrc ? callAudio.get(ssrc) : undefined;
@@ -9945,7 +9984,7 @@ const server = Bun.serve<SocketData>({
       return new Response(`address discovery ${discoveryOff ? "ignored" : "answered"}\n`);
     }
     if (req.method === "POST" && path === "/_control/voice-drop") {
-      const calls = [...voiceSockets].filter((ws) => !ws.data.stream && ws.data.callKey);
+      const calls = [...voiceSockets].filter((ws) => !ws.data.stream && ws.data.callKey && !ws.data.silent);
       voiceRecovery.failures = Number(url.searchParams.get("failures") ?? 0);
       voiceRecovery.holdResume = url.searchParams.has("hold-resume");
       voiceRecovery.rateLimit = url.searchParams.has("rate-limit-reconnect");
@@ -9953,8 +9992,35 @@ const server = Bun.serve<SocketData>({
       voiceRecovery.limited = 0;
       const code = Number(url.searchParams.get("code") ?? 4015);
       const reason = code === 4015 ? "Voice server crashed." : "Call terminated.";
-      for (const ws of calls) ws.close(code, reason);
+      for (const ws of calls) {
+        if (url.searchParams.has("silent")) ws.data.silent = true;
+        else ws.close(code, reason);
+      }
       return new Response(`dropped ${calls.length} call connection(s)\n`, { status: calls.length ? 200 : 409 });
+    }
+    if (req.method === "POST" && path === "/_control/stream-drop") {
+      // The server Alice streams to drops her stream's connection without a
+      // word, as one restarting or draining does, or with ?code=N; with
+      // ?silent it stops answering instead. ?viewer does it to the streams
+      // she watches. With ?refuse it then refuses her resumes, for her to
+      // identify again. The media goes on meanwhile, as Discord's does.
+      const viewer = url.searchParams.has("viewer");
+      const streaming = [...voiceSockets].filter((ws) =>
+        ws.data.stream && !ws.data.silent && ws.data.stream.endsWith(`:${ALICE}`) !== viewer);
+      streamRecovery.refuse = url.searchParams.has("refuse");
+      streamRecovery.resumes = 0;
+      streamRecovery.identifies = 0;
+      const code = url.searchParams.get("code");
+      for (const ws of streaming) {
+        ws.data.dropped = true;
+        if (url.searchParams.has("silent")) ws.data.silent = true;
+        else if (code) ws.close(Number(code), "Stream server crashed.");
+        else ws.terminate();
+      }
+      return new Response(`dropped ${streaming.length} stream connection(s)\n`, { status: streaming.length ? 200 : 409 });
+    }
+    if (req.method === "GET" && path === "/_control/stream-drop") {
+      return Response.json({ resumes: streamRecovery.resumes, identifies: streamRecovery.identifies });
     }
     if (req.method === "GET" && path === "/_control/voice-drop") {
       return Response.json({ resumes: voiceRecovery.resumes, limited: voiceRecovery.limited });
@@ -10797,7 +10863,9 @@ const server = Bun.serve<SocketData>({
         remoteLogins.delete(ws);
         return;
       }
-      if (ws.data.voice && ws.data.ssrc) clearInterval(watchers.get(ws.data.ssrc)?.timer);
+      // A dropped viewer's video goes on for its resume, which takes its SSRC.
+      const resumed = [...voiceSockets].some((other) => other !== ws && other.data.ssrc === ws.data.ssrc);
+      if (ws.data.voice && ws.data.ssrc && !ws.data.dropped && !resumed) clearInterval(watchers.get(ws.data.ssrc)?.timer);
       if (ws.data.voice && ws.data.ssrc) for (const name of ws.data.cameras ?? []) stopCamera(ws, filmers[name]!.ssrc + 1);
       if (ws.data.voice && ws.data.ssrc && ws.data.callKey) resumedKeys.set(ws.data.ssrc, ws.data.callKey);
       voiceSockets.delete(ws);

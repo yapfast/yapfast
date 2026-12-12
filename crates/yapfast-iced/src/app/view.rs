@@ -42,10 +42,25 @@ impl App {
         if let Some(dock) = crate::call::dock::view(self.ctx()) {
             foot = foot.push(dock);
         }
+        // What plugins keep over the account, in or out of a call.
+        #[cfg(feature = "plugins")]
+        if self.client.state().plugin_slots.is_some() {
+            let subject = self
+                .client
+                .state()
+                .selected_room()
+                .map_or("", |room| room.id.as_str());
+            if let Some(panel) = crate::plugin_slots::account_panel(self.ctx(), subject) {
+                foot = foot.push(panel);
+            }
+        }
         let rail_side = self
             .themes
             .package_layout(&self.theme.id)
             .and_then(|layout| layout.rail);
+        // A plugin may fold the window down to the conversation
+        // (`ui.hide_parts`: `rail`, `sidebar`, `account.panel`; the header
+        // is the conversation's own).
         let rail_hidden = matches!(
             rail_side,
             Some(
@@ -53,7 +68,21 @@ impl App {
                     | yapfast_core::themes::layout::RailSide::Top
                     | yapfast_core::themes::layout::RailSide::Tree
             )
-        );
+        ) || self.plugin_hides_pane(crate::app::HiddenPane::Rail);
+        let sidebar_hidden = self.plugin_hides_pane(crate::app::HiddenPane::Sidebar);
+        let account_hidden = self.plugin_hides_pane(crate::app::HiddenPane::Account);
+        // A plugin's fold of the channel list (`ui.fold_panes`): its sliver
+        // stands in the row while folded, and the whole list lies over the
+        // chat while unrolled; pinned, or unrolled into its room, it is the
+        // list as ever.
+        let sidebar_fold = self
+            .layout
+            .folds
+            .sidebar
+            .as_ref()
+            .filter(|_| !sidebar_hidden);
+        let sidebar_full = crate::sidebar::width(&self.layout, &self.theme);
+        let sliver = sidebar_fold.filter(|fold| fold.folded() || fold.overlays());
         let navigation_right =
             crate::conversation::navigation_right(self.themes.package_layout(&self.theme.id));
         // A theme whose glass has a gap floats its panes apart over the
@@ -63,6 +92,7 @@ impl App {
         let gap = self.themes.glass_gap(&self.theme.id);
         let paned = gap > 0.0;
         let glass_account = paned
+            && !account_hidden
             && self
                 .themes
                 .glass(
@@ -99,16 +129,46 @@ impl App {
                 self.themes.package_layout(&self.theme.id),
                 self.themes.chrome(&self.theme.id),
             ));
-            if self.theme.clear > 0.0 && !paned {
+            let rail: Element<'_, Message> = if self.theme.clear > 0.0 && !paned {
                 let ground = self.theme.rail;
                 rail.height(Length::Fill)
                     .style(move |_| crate::style::fill(ground))
                     .into()
             } else {
                 rail.into()
+            };
+            // While the channel list folds, the rail keeps it unrolled as
+            // the pointer goes back over it.
+            if sidebar_fold.is_some() {
+                use crate::pane_fold::{Area, Event, Pane};
+                iced::widget::mouse_area(rail)
+                    .on_enter(Message::Fold(Event::Enter(Pane::Sidebar, Area::Keep)))
+                    .on_exit(Message::Fold(Event::Exit(Pane::Sidebar, Area::Keep)))
+                    .into()
+            } else {
+                rail
             }
         };
         let mut rail_view = Some(rail_view);
+        // A plugin's column between the rail and the list, on the rail's
+        // ground, as wide as the rail (`plugin_column`).
+        #[cfg(feature = "plugins")]
+        let column_view: Option<Element<'_, Message>> =
+            crate::plugin_column::shown(self).then(|| {
+                let column = crate::theme_art::surface(
+                    container(crate::rail::column_view(&self.plugin_column, self.ctx()))
+                        .padding(iced::Padding::ZERO.bottom(foot_room)),
+                    self.ctx(),
+                    yapfast_core::themes::package::art::ArtSurface::Rail,
+                );
+                container(column)
+                    .width(crate::plugin_column::width(self))
+                    .height(Length::Fill)
+                    .into()
+            });
+        #[cfg(not(feature = "plugins"))]
+        let column_view: Option<Element<'_, Message>> = None;
+        let mut column_view = column_view;
         let sidebar_content: Element<'_, Message> =
             if rail_side == Some(yapfast_core::themes::layout::RailSide::Tree) {
                 column![
@@ -153,13 +213,46 @@ impl App {
             ),
             _ => sidebar_content,
         };
-        let sidebar_view =
-            container(sidebar_content).width(crate::sidebar::width(&self.layout, &self.theme));
-        let account: Element<'_, Message> = crate::theme_art::surface(
-            crate::account::view(self.ctx()),
-            self.ctx(),
-            yapfast_core::themes::package::art::ArtSurface::Account,
-        );
+        // The pin at the top of a folding list, while it's unrolled or
+        // pinned.
+        let sidebar_content = match sidebar_fold {
+            Some(fold) if fold.pin_button && !fold.folded() => crate::pane_fold::with_pin(
+                self.ctx(),
+                sidebar_content,
+                crate::pane_fold::Pane::Sidebar,
+                fold.pinned,
+            ),
+            _ => sidebar_content,
+        };
+        let mut sidebar_content = Some(sidebar_content);
+        let sidebar_view = if sidebar_hidden {
+            container(Space::new().width(0)).width(0)
+        } else if let Some(fold) = sliver {
+            container(crate::sidebar::sliver_view(&self.sidebar, self.ctx(), fold))
+                .width(fold.width)
+        } else {
+            // Unrolling into its room, its rows keep their width as it moves.
+            let docked = sidebar_fold.map_or(sidebar_full, |fold| fold.docked(sidebar_full));
+            container(
+                container(
+                    sidebar_content
+                        .take()
+                        .unwrap_or_else(|| Space::new().into()),
+                )
+                .width(sidebar_full),
+            )
+            .width(docked)
+            .clip(docked < sidebar_full)
+        };
+        let account: Element<'_, Message> = if account_hidden {
+            Space::new().height(0).into()
+        } else {
+            crate::theme_art::surface(
+                crate::account::view(self.ctx()),
+                self.ctx(),
+                yapfast_core::themes::package::art::ArtSurface::Account,
+            )
+        };
         // A glass card is bare and fills a pane of the card's height; any
         // other card is that tall itself, with its inset under it, as on
         // main.
@@ -177,15 +270,50 @@ impl App {
         } else {
             account
         };
-        let navigation_inner: Element<'_, Message> = if foot_room > 0.0 {
+        // Folded to its sliver, the list's foot (the account, the call's
+        // dock) goes with it: over the chat while it's unrolled.
+        let mut unrolled_foot: Option<Element<'_, Message>> = None;
+        let navigation_inner: Element<'_, Message> = if let Some(fold) = sliver {
+            let navigation_body = if navigation_right {
+                row![
+                    column_view
+                        .take()
+                        .unwrap_or_else(|| Space::new().width(0).into()),
+                    sidebar_view
+                ]
+            } else {
+                row![
+                    rail_view
+                        .take()
+                        .unwrap_or_else(|| Space::new().width(0).into()),
+                    column_view
+                        .take()
+                        .unwrap_or_else(|| Space::new().width(0).into()),
+                    sidebar_view
+                ]
+            }
+            .height(Length::Fill);
+            if fold.overlays() {
+                unrolled_foot = Some(foot.push(account).into());
+            }
+            navigation_body.into()
+        } else if foot_room > 0.0 {
             // The rail runs the navigation's full height and the card floats
             // over its foot, across the rail and the sidebar.
             let sidebar_view = column![sidebar_view, Space::new().height(foot_room)];
             let navigation_body = if navigation_right {
-                row![sidebar_view]
+                row![
+                    column_view
+                        .take()
+                        .unwrap_or_else(|| Space::new().width(0).into()),
+                    sidebar_view
+                ]
             } else {
                 row![
                     rail_view
+                        .take()
+                        .unwrap_or_else(|| Space::new().width(0).into()),
+                    column_view
                         .take()
                         .unwrap_or_else(|| Space::new().width(0).into()),
                     sidebar_view
@@ -199,10 +327,18 @@ impl App {
             .into()
         } else {
             let navigation_body = if navigation_right {
-                row![sidebar_view]
+                row![
+                    column_view
+                        .take()
+                        .unwrap_or_else(|| Space::new().width(0).into()),
+                    sidebar_view
+                ]
             } else {
                 row![
                     rail_view
+                        .take()
+                        .unwrap_or_else(|| Space::new().width(0).into()),
+                    column_view
                         .take()
                         .unwrap_or_else(|| Space::new().width(0).into()),
                     sidebar_view
@@ -239,15 +375,28 @@ impl App {
         } else {
             rail
         };
-        let navigation_width = crate::conversation::themed_navigation(
-            &self.layout,
-            &self.theme,
-            self.themes.package_layout(&self.theme.id),
-            self.themes.chrome(&self.theme.id),
-        ) - crate::conversation::right_rail(
-            self.themes.package_layout(&self.theme.id),
-            self.themes.chrome(&self.theme.id),
-        );
+        let navigation_width = if sidebar_hidden {
+            // The rail alone, or nothing: the conversation takes the rest.
+            self.layout.plugin_column_width
+                + if rail_hidden || navigation_right {
+                    0.0
+                } else {
+                    crate::rail::resolved_width(
+                        self.themes.package_layout(&self.theme.id),
+                        self.themes.chrome(&self.theme.id),
+                    )
+                }
+        } else {
+            crate::conversation::themed_navigation(
+                &self.layout,
+                &self.theme,
+                self.themes.package_layout(&self.theme.id),
+                self.themes.chrome(&self.theme.id),
+            ) - crate::conversation::right_rail(
+                self.themes.package_layout(&self.theme.id),
+                self.themes.chrome(&self.theme.id),
+            )
+        };
         // A floating navigation pane's ground rounds the pane's corners, and
         // without the rail in it (on the right, hidden, on top or in the
         // tree), it's the sidebar's: the account card under the list then
@@ -299,7 +448,12 @@ impl App {
         let splitter = container(splitter)
             .width(navigation_width)
             .align_x(iced::Alignment::End);
-        let navigation = stack![navigation, splitter];
+        // Nothing to drag without the list, or with its sliver alone.
+        let navigation: Element<'_, Message> = if sidebar_hidden || sliver.is_some() {
+            navigation.into()
+        } else {
+            stack![navigation, splitter].into()
+        };
         // See-through and frosted, each pane its own sheet of glass, or
         // the whole window one (below).
         let see = self.see_through();
@@ -310,7 +464,7 @@ impl App {
         let navigation: Element<'_, Message> = if pane_frost {
             crate::see_through::frost(navigation, &see, &self.theme)
         } else {
-            navigation.into()
+            navigation
         };
         // The chat's ground, art and glass under the whole conversation,
         // header and member list included, as in the Slint build.
@@ -343,6 +497,40 @@ impl App {
             .width(Length::Fill)
             .height(Length::Fill)
             .into();
+        // The folded list unrolled over the chat, from the sliver's left
+        // edge, its foot under it, with the theme's shadow.
+        let main: Element<'_, Message> = match (sliver, sidebar_content.take()) {
+            (Some(fold), Some(content)) if fold.overlays() => {
+                let left = gap
+                    + self.layout.plugin_column_width
+                    + if rail_hidden || navigation_right {
+                        0.0
+                    } else {
+                        crate::rail::resolved_width(
+                            self.themes.package_layout(&self.theme.id),
+                            self.themes.chrome(&self.theme.id),
+                        )
+                    };
+                let mut panel = column![content].height(Length::Fill);
+                if let Some(foot) = unrolled_foot.take() {
+                    panel = panel.push(foot);
+                }
+                let panel = crate::pane_fold::unrolled(
+                    self.ctx(),
+                    panel.into(),
+                    crate::pane_fold::Pane::Sidebar,
+                    sidebar_full,
+                );
+                stack![
+                    main,
+                    row![Space::new().width(left), panel].height(Length::Fill)
+                ]
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into()
+            }
+            _ => main,
+        };
         // A theme's rail on the right runs down the window's right edge,
         // beside the floating panes; the sidebar stays on the left.
         let main: Element<'_, Message> = match rail_view.take() {
@@ -422,6 +610,11 @@ impl App {
         }
         if let Some(face) = crate::rail::drag_face(&self.rail, self.ctx()) {
             layers = layers.push(face);
+        }
+        // A row dragged toward the conversation for a plugin: the drop zone
+        // and its copy.
+        if let Some(zone) = crate::row_drag::view(self) {
+            layers = layers.push(zone);
         }
         // A role's card, under the card of someone on it.
         if let Some(role) = crate::info_cards::role_layers(&self.cards, &self.profiles, self.ctx())
@@ -629,7 +822,55 @@ impl App {
         if let Some(forward) = crate::forward::view(&self.forward, self.ctx()) {
             layers = layers.push(self.popup(L(Layer::Forwarding), forward));
         }
-        if let Some(leaving) = crate::dialogs::leaving_view(self.leaving.as_deref(), self.ctx()) {
+        // Plugins' toasts float in a corner over the window, under the
+        // dialogs plugins ask and Yapfast's own questions.
+        // Streamer mode's own card stands in their stack, or alone.
+        #[cfg(feature = "plugins")]
+        let toasts = crate::plugin_toasts::layer(self.ctx());
+        #[cfg(not(feature = "plugins"))]
+        let toasts: Option<Element<'_, Message>> = None;
+        if let Some(toasts) = toasts.or_else(|| crate::privacy_notice::layer(self.ctx())) {
+            layers = layers.push(toasts);
+        }
+        // The dialogs plugins ask, over the window, under Yapfast's own
+        // questions (the leaving dialog, MFA, a plugin's site question), so
+        // a plugin's drawing can never cover one.
+        #[cfg(feature = "plugins")]
+        if self.client.state().plugin_slots.is_some() {
+            let subject = self
+                .client
+                .state()
+                .selected_room()
+                .map_or("", |room| room.id.as_str());
+            if let Some(dialog) = crate::plugin_slots::dialog(self.ctx(), subject) {
+                layers = layers.push(self.popup(L(Layer::PluginDialog), dialog));
+            }
+        }
+        // Plugins' overlays, over everything a plugin draws and under
+        // Yapfast's own questions; a click goes through them.
+        #[cfg(feature = "plugins")]
+        if let Some(overlay) = crate::plugin_overlay::layer(self) {
+            layers = layers.push(overlay);
+        }
+        // A plugin recording the microphone is named at the top, over all a
+        // plugin draws, for as long as it records.
+        #[cfg(feature = "plugins")]
+        if let Some(bar) = crate::plugin_slots::recording_bar(self.ctx()) {
+            layers = layers.push(bar);
+        }
+        #[cfg(feature = "plugins")]
+        if let Some(consent) = crate::plugin_safe::view(self.crash_later, self.ctx())
+            .or_else(|| crate::dialogs::consent_view(self.ctx()))
+            .or_else(|| crate::dialogs::powerful_view(self.ctx()))
+            .or_else(|| crate::dialogs::sign_in_view(&self.sign_in_paste, self.ctx()))
+        {
+            layers = layers.push(self.popup(L(Layer::PluginConsent), consent));
+        }
+        if let Some(leaving) = crate::dialogs::leaving_view(
+            self.leaving.as_deref(),
+            self.leaving_from.as_deref(),
+            self.ctx(),
+        ) {
             layers = layers.push(self.popup(L(Layer::Leaving), leaving));
         }
         if let Some(asking) = crate::dialogs::suppress_view(self.suppressing.as_deref(), self.ctx())
@@ -898,14 +1139,74 @@ impl App {
 
     /// Shows the window in `theme` without keeping it, as the theme
     /// editor shows what's edited.
+    /// Shows `theme`, the one the person chose or a screen previews: with the
+    /// plugins' colours over it while any sets one and no protected screen
+    /// shows (`plugins_ui::dress`).
+    /// Whether a plugin hides one of the window's panes (`ui.hide_parts`).
+    pub(crate) fn plugin_hides_pane(&self, pane: crate::app::HiddenPane) -> bool {
+        #[cfg(feature = "plugins")]
+        {
+            use yapfast_core::plugins::ui::Part;
+            let part = match pane {
+                crate::app::HiddenPane::Rail => Part::Rail,
+                crate::app::HiddenPane::Sidebar => Part::Sidebar,
+                crate::app::HiddenPane::Header => Part::Header,
+                crate::app::HiddenPane::Account => Part::AccountPanel,
+                crate::app::HiddenPane::Members => Part::Members,
+            };
+            crate::plugins_ui::hides(self.plugin_ui.as_deref(), part)
+        }
+        #[cfg(not(feature = "plugins"))]
+        {
+            let _ = pane;
+            false
+        }
+    }
+
     pub fn show_theme(&mut self, theme: Theme) {
         self.theme_fade = Default::default();
+        #[cfg(feature = "plugins")]
+        {
+            // Plugins read the person's own colours (`ui.colors`), never
+            // another plugin's over them.
+            let colours = crate::plugins_ui::stock_colours(&theme);
+            if self.client.state().theme_colours != colours {
+                self.client
+                    .dispatch(yapfast_core::application::Action::ThemeColours(colours));
+            }
+            let overrides = self.plugin_ui.clone();
+            self.looks.dress(theme, overrides.as_deref());
+            crate::plugins_ui::dress(self);
+        }
+        #[cfg(not(feature = "plugins"))]
+        self.put_theme(theme);
+    }
+
+    /// Paints with `theme` from now on, laying out again what was laid out in
+    /// the old one's inks.
+    pub fn put_theme(&mut self, theme: Theme) {
         // The desktop shows through its grounds as See-through has it.
         let see = self
             .layout
             .see_through
             .with_theme(self.themes.window(&theme.id));
         let theme = theme.see_through(see.clear());
+        // The same theme again changes nothing. It is told from the one put
+        // last, not from the one drawn with, which the window has touched
+        // since (settle's reduced motion and refreshed metrics, the accent's
+        // steps): put after every message, that laid every row out again.
+        #[cfg(feature = "plugins")]
+        {
+            if self.looks.put.as_ref() == Some(&theme) {
+                return;
+            }
+            self.looks.put = Some(theme.clone());
+        }
+        #[cfg(not(feature = "plugins"))]
+        if theme == self.theme {
+            return;
+        }
+
         self.win.icons.replace(self.themes.icons(&theme.id));
         self.themes.apply_sounds(&theme.id);
         // The CPU renderer keeps what lies under a changing layer only under art or glass (patch 32).
@@ -932,6 +1233,8 @@ impl App {
             crate::theme_chrome::forget_letters();
         }
         let _old = std::mem::replace(&mut self.theme, theme);
+        #[cfg(feature = "plugins")]
+        self.plugin_kept.forget_cards();
         self.show_roster(false);
         // A companion can change faces, type sizes, row spacing, avatar
         // geometry or message layout while every palette field stays the
@@ -1158,6 +1461,7 @@ fn zoom_turn(
     };
     step.map(|step| Message::Shell(crate::shell::Event::ZoomStep(step)))
 }
+
 /// A theme's body face, which Slint makes the default face of every text
 /// that names none (`default-font-family`); `None` for the app's own.
 pub fn body_family(theme: &crate::theme::Theme) -> Option<&'static str> {

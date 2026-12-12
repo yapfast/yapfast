@@ -382,6 +382,34 @@ fn links_discord_by_token() {
         app.state.discord_link,
         Some(DiscordLink::Failed(_))
     ));
+    // A file is offered only where linking said there's no keyring.
+    assert!(
+        app.dispatch(Action::KeepDiscordLoginInFile(None))
+            .is_empty()
+    );
+    // Without a keyring to keep the login, the guide opens from beside the
+    // offer, and taking it keeps the logins in a file, then links again:
+    // with the token pasted, or by code without one.
+    app.dispatch(Action::LinkDiscordToken("abc.def".into()));
+    app.linking(Progress::NoKeyring);
+    assert_eq!(app.state.discord_link, Some(DiscordLink::NoKeyring));
+    assert!(matches!(
+        app.dispatch(Action::OpenKeyringGuide).as_slice(),
+        [Effect::OpenPage(page)] if page == crate::application::KEYRING_GUIDE
+    ));
+    assert!(matches!(
+        app.dispatch(Action::KeepDiscordLoginInFile(Some("abc.def".into()))).as_slice(),
+        [Effect::KeepDiscordLoginInFile, Effect::LinkDiscordToken(token)] if token == "abc.def"
+    ));
+    assert_eq!(app.state.discord_link, Some(DiscordLink::Checking));
+    app.linking(Progress::NoKeyring);
+    assert!(matches!(
+        app.dispatch(Action::KeepDiscordLoginInFile(None))
+            .as_slice(),
+        [Effect::KeepDiscordLoginInFile, Effect::LinkDiscord]
+    ));
+    assert_eq!(app.state.discord_link, Some(DiscordLink::Starting));
+    app.linking(Progress::Failed("Discord didn't accept that token.".into()));
     // Pasted again, it signs in as linking by QR code does.
     app.dispatch(Action::LinkDiscordToken("abc.def".into()));
     assert!(matches!(
@@ -638,6 +666,7 @@ fn sets_the_status_and_holds_notifications_while_busy() {
             body: "Around?".into(),
             avatar: None,
             mention: false,
+            ..Default::default()
         }))
     };
     assert!(
@@ -709,4 +738,33 @@ fn api_captcha_opens_browser_and_clears_notice_when_done() {
     app.state.notice = Some("Something else".into());
     app.apply(Event::Captcha(None));
     assert_eq!(app.state.notice.as_deref(), Some("Something else"));
+}
+
+#[test]
+#[cfg(feature = "discord")]
+fn a_stopped_connection_says_why_until_it_reconnects() {
+    use yapfast_discord::service::{Snapshot, Status};
+    let mut app = connected();
+    let refused = "Discord refused the saved login. Link your Discord account again.";
+    app.apply(discord_event(Snapshot {
+        status: Status::Stopped {
+            reason: refused.into(),
+            relink: true,
+        },
+        ..Default::default()
+    }));
+    assert!(!app.state.discord_online);
+    assert_eq!(
+        app.state.discord_stopped,
+        Some(crate::application::DiscordStopped {
+            reason: refused.into(),
+            relink: true,
+        })
+    );
+    // Reconnecting, or another account connecting, isn't stopped.
+    app.apply(discord_event(Snapshot {
+        status: Status::Offline("Can't reach Discord. Reconnecting...".into()),
+        ..Default::default()
+    }));
+    assert_eq!(app.state.discord_stopped, None);
 }

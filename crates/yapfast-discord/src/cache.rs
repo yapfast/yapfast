@@ -238,6 +238,12 @@ fn file() -> Option<PathBuf> {
     lock(&FILE).clone()
 }
 
+/// Where `crate::token` keeps the logins without a keyring, beside the
+/// account cache.
+pub(crate) fn logins_file() -> Option<PathBuf> {
+    Some(file()?.with_file_name("discord-logins.json"))
+}
+
 /// Public, account-independent game catalogue, stored beside the account cache.
 pub(crate) fn games_file() -> Option<PathBuf> {
     Some(file()?.with_file_name("discord-games.json"))

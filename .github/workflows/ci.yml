@@ -3,18 +3,8 @@ name: CI
 on:
   push:
     branches: [main]
-    paths-ignore: &ignore
-      - "**.md"
-      - "docs/**"
-      - "**.png"
-      - "**.jpg"
-      - "**.jpeg"
-      - "**.webp"
-      - "**.gif"
-      - "**.mp4"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore: *ignore
   workflow_dispatch:
 
 # Least privilege: jobs only need to read the repo.
@@ -31,7 +21,35 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0 # incremental builds only bloat the CI cache
 jobs:
+  sources:
+    name: documentation and plugin fixtures
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      skip-build: ${{ steps.changes.outputs.skip-build }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      # Check links and fixture hashes even on docs-only and media-only PRs.
+      - run: scripts/check-doc-links
+      - run: scripts/check-plugin-fixtures
+      - id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # A PR checkout includes both parents of the merge. For manual
+          # runs and pushes without the old tip in this checkout, build.
+          if [[ -n "$BASE" ]] && git cat-file -e "$BASE^{commit}" 2>/dev/null &&
+             git diff --quiet "$BASE" HEAD -- . ':!docs/**' ':!*.md' ':!*.png' \
+               ':!*.jpg' ':!*.jpeg' ':!*.webp' ':!*.gif' ':!*.mp4'; then
+            echo "skip-build=true" >> "$GITHUB_OUTPUT"
+          fi
+
   formatting:
+    needs: sources
+    if: needs.sources.outputs.skip-build != 'true'
     name: formatting
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -43,6 +61,8 @@ jobs:
         with:
           prek-version: "0.6.0"
   dependencies:
+    needs: sources
+    if: needs.sources.outputs.skip-build != 'true'
     name: dependencies (${{ matrix.tool }})
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -64,6 +84,8 @@ jobs:
       - run: ${{ matrix.run }}
 
   linux:
+    needs: sources
+    if: needs.sources.outputs.skip-build != 'true'
     name: ${{ matrix.name }}
     runs-on: ubuntu-26.04
     timeout-minutes: 40 # a cold build must finish, or main never saves a cache
@@ -127,6 +149,14 @@ jobs:
           tool: cargo-nextest@0.9.152
       - name: cargo ${{ matrix.name }}
         run: ${{ matrix.run }}
+      # The workspace unifies features from other crates and their test
+      # dependencies. Check the standalone core on the shorter Clippy job.
+      - name: Clippy for the standalone plugin core
+        if: matrix.name == 'clippy'
+        run: cargo clippy --locked --profile fast --all-targets -p yapfast-core --no-default-features --features plugins -- -D warnings
+      - name: Link standalone core tests
+        if: matrix.name == 'clippy'
+        run: cargo test --locked --profile fast -p yapfast-core --no-default-features --features plugins --no-run
       # The tests job then runs the Discord tests against the fake Discord
       # (testing/fake_discord.ts), on top of the build above.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -138,6 +168,13 @@ jobs:
         run: scripts/test-fake-discord
         env:
           NEXTEST_PROFILE: ci
+      # Build after all tests so the default binaries replace the
+      # test-feature binaries only once. Reuse this runner's target directory.
+      - name: Build and smoke-test the desktop app
+        if: matrix.name == 'tests'
+        run: |
+          cargo build --locked --profile fast --workspace
+          target/fast/yapfast --smoke-test
       # Only main writes the cache; PRs just read it. Each run saves a new
       # entry and GitHub drops the oldest past the repo's 10 GB.
       - name: trim the kache store to max-size and stop writing to it

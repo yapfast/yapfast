@@ -193,6 +193,12 @@ pub(crate) fn row_ground(ctx: crate::ctx::Ctx<'_>, index: usize, look: &RowLook)
         } else {
             theme.token_colour("mentioned", MENTIONED)
         })
+    } else if retained_ground(ctx, message) {
+        // A kept deleted row's soft red ground, as its plugin chose.
+        Some(Color {
+            a: if pointed { 0.14 } else { 0.08 },
+            ..ctx.look.theme.danger
+        })
     } else if pointed && !crate::theme_effects::message_row_active(ctx) && !bubbled(ctx, message) {
         // Slint lays no band under a bubble's row; the bubble is the
         // message.
@@ -224,7 +230,7 @@ pub fn timeline_row<'a>(ctx: crate::ctx::Ctx<'a>, index: usize) -> Element<'a, M
         return Space::new().into();
     };
     let theme = ctx.look.theme;
-    let spacing = theme.spacing();
+    let spacing = super::row_spacing(theme, &ctx.layout.prefs, crate::message::compact(ctx));
     let message_gap = super::rows::row_gap(spacing);
     let aside = index >= ASIDE;
     let edge = if aside {
@@ -251,6 +257,14 @@ pub fn timeline_row<'a>(ctx: crate::ctx::Ctx<'a>, index: usize) -> Element<'a, M
             ),
         );
     }
+    // A row a plugin hides (`hide`) draws nothing of its message, only what
+    // the list puts around it.
+    if look.body.plugin_hidden {
+        if look.body.plugin_collapsed {
+            whole = whole.push(blocked_line(ctx, &message.item));
+        }
+        return row_end(ctx, index, look, aside, message_gap, whole).into();
+    }
     let pointed = crate::message::hover_bar::lit(ctx, &message.item);
     // The message a reply being written answers is blurple, not gold.
     let target = !aside && reply_target(ctx, message);
@@ -269,17 +283,18 @@ pub fn timeline_row<'a>(ctx: crate::ctx::Ctx<'a>, index: usize) -> Element<'a, M
     } else {
         0.0
     };
-    let mut message_content = container(crate::message::message_content(ctx, index, look))
-        .width(Length::Fill)
-        .padding(Padding {
-            top: if head || look.first {
-                0.0
-            } else {
-                top_space(look, spacing)
-            },
-            bottom: message_gap,
-            ..Padding::ZERO
-        });
+    // Streamer mode covers what's said (its own switch) and who said it
+    // (the names') within `message_content`.
+    let said = crate::message::message_content(ctx, index, look);
+    let mut message_content = container(said).width(Length::Fill).padding(Padding {
+        top: if head || look.first {
+            0.0
+        } else {
+            top_space(look, spacing)
+        },
+        bottom: message_gap,
+        ..Padding::ZERO
+    });
     // A theme's row inset (Slint's `row-inset-x`/`-y`): the band and its
     // edges sit that far in from the row, clear of a pane's rim
     // (Bubblegum's), over the message rather than its gap above.
@@ -404,11 +419,80 @@ pub fn timeline_row<'a>(ctx: crate::ctx::Ctx<'a>, index: usize) -> Element<'a, M
             mark_inset,
         )
     };
-    whole = whole.push(
-        mouse_area(content)
-            .on_enter(Message::Timeline(Event::PointRow(look.item.clone(), true)))
-            .on_exit(Message::Timeline(Event::PointRow(look.item.clone(), false))),
-    );
+    let area = mouse_area(content)
+        .on_enter(Message::Timeline(Event::PointRow(look.item.clone(), true)))
+        .on_exit(Message::Timeline(Event::PointRow(look.item.clone(), false)));
+    // A plugin that listens for clicks on messages hears them; nothing else
+    // in the row changes (`message_click`).
+    #[cfg(feature = "plugins")]
+    let area = if ctx.state.plugins.as_ref().is_some_and(|plugins| {
+        plugins.subscribes(yapfast_plugin_api::event::EventKind::MessageClick)
+    }) {
+        area.on_release(Message::Timeline(Event::RowClick(look.item.clone())))
+    } else {
+        area
+    };
+    row_end(ctx, index, look, aside, message_gap, whole.push(area)).into()
+}
+
+/// What a plugin leaves of a message it hides behind a placeholder, as
+/// Discord leaves a blocked person's: a muted line in the message column
+/// saying so, and Show Message, which draws the message as it was.
+fn blocked_line<'a>(ctx: crate::ctx::Ctx<'a>, item: &str) -> Element<'a, Message> {
+    let theme = ctx.look.theme;
+    let (muted, link) = (theme.muted, theme.link);
+    let size = theme.type_size("body", 14.0);
+    let font = theme.font("body", crate::fonts::REGULAR);
+    let item: Arc<str> = Arc::from(item);
+    let show = button(text("Show Message").size(size).font(font).color(muted))
+        .padding(0)
+        .on_press(Message::Timeline(Event::Reveal(item, usize::MAX)))
+        .style(move |_, status| iced::widget::button::Style {
+            text_color: if matches!(status, iced::widget::button::Status::Hovered) {
+                link
+            } else {
+                muted
+            },
+            ..iced::widget::button::Style::default()
+        });
+    // In the message column, whatever the theme's avatar and padding make it.
+    let spacing = theme.spacing();
+    let gutter = spacing.avatar_size.unwrap_or(super::AVATAR)
+        + 2.0
+            * spacing
+                .chat_padding
+                .unwrap_or((super::GUTTER - super::AVATAR) / 2.0);
+    container(
+        row![
+            text("1 blocked message \u{b7}")
+                .size(size)
+                .font(font)
+                .color(muted),
+            show
+        ]
+        .spacing(4)
+        .align_y(iced::Alignment::Center),
+    )
+    .padding(Padding {
+        left: gutter,
+        ..Padding::ZERO
+    })
+    .height(super::rows::COLLAPSED)
+    .align_y(iced::alignment::Vertical::Center)
+    .width(Length::Fill)
+    .into()
+}
+
+/// What follows a row's message: the tail under the last, and under a
+/// window of older messages what's after it.
+fn row_end<'a>(
+    ctx: crate::ctx::Ctx<'a>,
+    index: usize,
+    look: &RowLook,
+    aside: bool,
+    message_gap: f32,
+    mut whole: iced::widget::Column<'a, Message>,
+) -> iced::widget::Column<'a, Message> {
     if look.last {
         whole = whole.push(Space::new().height((TAIL - message_gap).max(0.0)));
     }
@@ -437,7 +521,7 @@ pub fn timeline_row<'a>(ctx: crate::ctx::Ctx<'a>, index: usize) -> Element<'a, M
             .align_y(Alignment::Center),
         );
     }
-    whole.into()
+    whole
 }
 
 /// A new day's date, and above the first unread message Discord's
@@ -638,6 +722,30 @@ pub(super) fn welcome<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     if edge.intro == Intro::Direct {
         return direct_welcome(ctx);
     }
+    // A plugin that replaces the welcome draws in its place at the height
+    // what it drew takes: the row it heads is measured like any other, and
+    // the height noted here places the first message's hover bar and menus.
+    // What it can draw is bounded by the slot's own limits (256 cells, four
+    // deep, pictures at most 512 px a side), so nothing else holds it. A
+    // DM's isn't replaced: Block is in it.
+    #[cfg(feature = "plugins")]
+    if let Some(drawn) = crate::plugin_slots::replaced(
+        ctx,
+        yapfast_core::plugins::slots::Slot::TimelineIntro,
+        ctx.state.selected.as_deref().unwrap_or_default(),
+        true,
+    ) {
+        let drawn = container(drawn)
+            .padding(Padding {
+                top: 16.0,
+                right: 16.0,
+                bottom: 8.0,
+                left: 16.0,
+            })
+            .width(Length::Fill);
+        return crate::widgets::Wrap::new(drawn, Noted(&ctx.lanes.timeline.intro_drawn)).into();
+    }
+    ctx.lanes.timeline.intro_drawn.set(0.0);
     let theme = ctx.look.theme;
     let title = |words: String, weight| {
         text(theme.heading(&words).into_owned())
@@ -1124,6 +1232,37 @@ pub(super) fn present_bar<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> 
             ..container::Style::default()
         })
         .into()
+}
+
+/// Notes the height a plugin's welcome took as it's laid out
+/// ([`super::Timeline::edge_height`]).
+#[cfg(feature = "plugins")]
+struct Noted<'a>(&'a std::cell::Cell<f32>);
+
+#[cfg(feature = "plugins")]
+impl crate::widgets::Hooks<Message> for Noted<'_> {
+    type State = crate::widgets::Stateless;
+
+    fn layout(
+        &mut self,
+        limits: &iced::advanced::layout::Limits,
+        child: &mut dyn FnMut(&iced::advanced::layout::Limits) -> iced::advanced::layout::Node,
+    ) -> iced::advanced::layout::Node {
+        let node = child(limits);
+        self.0.set(node.size().height);
+        node
+    }
+}
+
+/// Whether a row is a kept deleted one whose plugin wants it on a red ground.
+fn retained_ground(ctx: crate::ctx::Ctx<'_>, message: &yapfast_core::chat::ChatMessage) -> bool {
+    #[cfg(feature = "plugins")]
+    return message.deleted && ctx.state.retained_look.red_ground;
+    #[cfg(not(feature = "plugins"))]
+    {
+        let _ = (ctx, message);
+        false
+    }
 }
 
 /// Whether the message is drawn as a theme's bubble, which takes no row

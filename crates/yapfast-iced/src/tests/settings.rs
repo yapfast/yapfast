@@ -10,6 +10,8 @@ use iced::{
 };
 use yapfast_core::voice;
 
+#[cfg(feature = "plugins")]
+use super::present;
 use super::{change, interact, local, preview, shows, start};
 use crate::{
     app::{
@@ -23,18 +25,146 @@ use crate::{
 };
 
 /// Settings on a section, in a window tall enough to show its whole page.
-fn open(app: &mut App, section: Section) {
+pub(super) fn open(app: &mut App, section: Section) {
     app.shell.frame.height = 2400.0;
     crate::window_bar::fit_window(app);
     let _ = app.update(crate::app::settings(Event::Open(section)));
 }
 
-fn stored(folder: &tempfile::TempDir) -> serde_json::Value {
+pub(super) fn stored(folder: &tempfile::TempDir) -> serde_json::Value {
     serde_json::from_slice(&{
         crate::layout::flush(folder.path());
         std::fs::read(folder.path().join("layout.json")).expect("the layout")
     })
     .expect("JSON")
+}
+
+/// Advanced is a Plugins tab, not controls appended to every other tab.
+#[cfg(feature = "plugins")]
+#[test]
+fn plugin_advanced_controls_have_their_own_tab() {
+    use crate::settings::{PluginEvent, PluginTab};
+
+    let (mut app, _folder) = preview();
+    open(&mut app, Section::Plugins);
+    assert!(!present(&app, "Memory budget"));
+    assert!(!present(&app, "Install a plugin"));
+    assert!(!present(
+        &app,
+        "The plugin helper isn't running: it starts with the first plugin that runs."
+    ));
+
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
+        PluginTab::Advanced,
+    ))));
+    assert!(present(&app, "Memory budget"));
+    assert!(present(&app, "Idle eviction"));
+    assert!(present(&app, "Install a plugin"));
+    assert!(present(&app, "Load development folder"));
+
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
+        PluginTab::Installed,
+    ))));
+    assert!(!present(&app, "Memory budget"));
+    assert!(!present(&app, "Install a plugin"));
+}
+
+/// Ctrl+F on Settings → Plugins → Installed puts the keys in its search,
+/// and on another tab does what it does over any page: nothing.
+#[cfg(feature = "plugins")]
+#[test]
+fn ctrl_f_on_the_installed_plugins_focuses_their_search() {
+    use crate::settings::{PluginEvent, PluginTab};
+    let (mut app, _folder) = preview();
+    open(&mut app, Section::Plugins);
+    let ctrl_f = |app: &mut App| {
+        app.update(Message::Search(crate::search::Event::Focus {
+            channel: true,
+        }))
+        .units()
+    };
+    assert!(
+        ctrl_f(&mut app) > 0,
+        "the installed plugins' search focused"
+    );
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
+        PluginTab::Marketplace,
+    ))));
+    assert_eq!(ctrl_f(&mut app), 0, "not the marketplace's");
+}
+
+/// A plugin chosen in Advanced goes through the same runtime request as the
+/// core's local installer, and the page returns to its installed rows.
+#[cfg(feature = "plugins")]
+#[test]
+fn local_plugins_are_installed_from_settings() {
+    use crate::settings::PluginEvent;
+
+    let (mut app, data) = preview();
+    let (events, _received) = tokio::sync::mpsc::unbounded_channel();
+    app.client.app.open_plugins(data.path(), "0.0.0", events);
+    let source = tempfile::tempdir_in(local()).expect("plugin source");
+    let module = source.path().join("echo.wasm");
+    std::fs::copy(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../testing/plugins/bad_answer.wasm"),
+        &module,
+    )
+    .expect("a plugin's module");
+    std::fs::write(
+        source.path().join("yapfast-plugin.json"),
+        r#"{
+            "api": 1, "id": "local.settings-test", "name": "Settings test",
+            "version": "0.1.0", "wasm": "echo.wasm"
+        }"#,
+    )
+    .expect("a manifest");
+    open(&mut app, Section::Plugins);
+
+    let _ = app.update(crate::app::settings(Event::Plugin(
+        PluginEvent::InstallWasm(module),
+    )));
+
+    let view = app.client.app.plugins_page();
+    let plugin = view
+        .installed
+        .iter()
+        .find(|plugin| plugin.id == "local.settings-test")
+        .expect("the installed row");
+    assert!(!plugin.enabled);
+    assert!(shows(&app, "Settings test"));
+
+    let _ = app.update(crate::app::settings(Event::Plugin(
+        PluginEvent::LoadFolder(source.path().to_owned()),
+    )));
+    let view = app.client.app.plugins_page();
+    let plugin = view
+        .installed
+        .iter()
+        .find(|plugin| plugin.id == "local.settings-test")
+        .expect("the development folder's row");
+    assert!(plugin.enabled, "a development folder starts its plugin");
+}
+
+/// A page request with no plugin system open starts it rather than answering
+/// that nothing can be done: that is what an install was refused with before.
+#[cfg(feature = "plugins")]
+#[test]
+fn a_page_request_opens_the_plugin_system() {
+    use crate::client::Client;
+    use yapfast_core::{plugins::page::Request, runtime::BackgroundRuntime};
+
+    let folder = tempfile::tempdir_in(local()).expect("data folder");
+    let runtime = std::sync::Arc::new(BackgroundRuntime::new().expect("runtime"));
+    let mut client = Client::new(runtime, folder.path().into());
+    assert!(client.app.state.plugins.is_none(), "nothing opened it yet");
+    // A request that asks the runtime for nothing beyond being there: opening
+    // the page would ask the helper for the marketplace.
+    client.plugin_request(Request::Close);
+    assert!(
+        client.app.state.plugins.is_some(),
+        "the request opened the plugin system"
+    );
 }
 
 #[test]
@@ -2673,6 +2803,68 @@ fn discords_bar_in_yapfasts_own_can_be_turned_off() {
         "opened from the header"
     );
     assert_eq!(crate::window_bar::header_tools(&app), Some(true));
+}
+
+/// Chat Message Display, Space Between Message Groups and Show user
+/// avatars are kept as Discord's client keeps them: Default and no compact
+/// avatars until chosen, and a display chosen sets the spacing back to its
+/// own.
+#[test]
+fn message_display_is_kept() {
+    let (mut app, folder) = preview();
+    let prefs = &app.layout.prefs;
+    assert!(!prefs.message_display_compact && !prefs.display_compact_avatars);
+    assert_eq!(prefs.group_spacing(), None);
+    open(&mut app, Section::Accessibility);
+    let _ = app.update(crate::app::settings(Event::Drop(
+        crate::settings::Drop::ChatDisplay,
+    )));
+    interact(&mut app, |ui| {
+        ui.click("Compact").expect("Chat Message Display");
+    });
+    assert!(app.layout.prefs.message_display_compact);
+    assert_eq!(stored(&folder)["message_display_compact"], true);
+    let _ = app.update(crate::settings::pref_message(
+        crate::settings::Pref::GroupSpacing(Some(8)),
+    ));
+    assert_eq!(stored(&folder)["message_group_spacing"], 8);
+    // Not one of its marks: nothing changes.
+    let _ = app.update(crate::settings::pref_message(
+        crate::settings::Pref::GroupSpacing(Some(9)),
+    ));
+    assert_eq!(app.layout.prefs.group_spacing(), Some(8));
+    let _ = app.update(crate::settings::pref_message(
+        crate::settings::Pref::CompactAvatars(true),
+    ));
+    assert_eq!(stored(&folder)["display_compact_avatars"], true);
+    let again = start(&folder, true);
+    assert!(again.layout.prefs.message_display_compact);
+    assert!(again.layout.prefs.display_compact_avatars);
+    assert_eq!(again.layout.prefs.group_spacing(), Some(8));
+    let _ = app.update(crate::settings::pref_message(
+        crate::settings::Pref::CompactDisplay(false),
+    ));
+    assert!(!app.layout.prefs.message_display_compact);
+    assert_eq!(app.layout.prefs.group_spacing(), None);
+    assert!(stored(&folder)["message_group_spacing"].is_null());
+}
+
+/// Show user avatars is Compact's: in Default it shows on and can't change.
+#[test]
+fn show_user_avatars_waits_for_compact() {
+    let (mut app, _folder) = preview();
+    open(&mut app, Section::Messages);
+    assert!(shows(
+        &app,
+        "To hide avatars, go to Accessibility and select Compact under Chat Message Display."
+    ));
+    interact(&mut app, |ui| {
+        let _ = ui.click("Show user avatars");
+    });
+    assert!(
+        !app.layout.prefs.display_compact_avatars,
+        "locked in Default"
+    );
 }
 
 #[test]

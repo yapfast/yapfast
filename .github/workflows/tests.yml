@@ -1,0 +1,58 @@
+name: Matrix and plugin DNS
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  matrix:
+    name: Matrix builds and live DNS test
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android \
+            /opt/ghc /opt/hostedtoolcache/CodeQL
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@d698718aa798980d17dd749f03beae0b51183399 # v31
+        with:
+          github_access_token: ${{ github.token }}
+      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029 # v1
+        with:
+          version: 2.4.0
+          max-size: 2GiB
+          pr-comment: false
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.rustup/toolchains
+            ~/.rustup/downloads
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: cargo-${{ runner.os }}-
+      - run: nix develop path:./nix --command scripts/check --fast --matrix
+      # A renamed test must fail this check, even though libtest exits
+      # successfully when an exact name matches zero tests.
+      - name: Check the plugin network gate with real DNS
+        shell: bash
+        run: |
+          nix develop path:./nix --command cargo test --locked --profile fast \
+            -p yapfast-core --no-default-features --features plugins \
+            --test plugins_gate -- --ignored --exact \
+            a_real_name_resolves_to_addresses_the_gate_accepts 2>&1 |
+            tee "$RUNNER_TEMP/plugins_gate.log"
+          grep -q 'test result: ok\. 1 passed' "$RUNNER_TEMP/plugins_gate.log"
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: check-logs-matrix
+          path: target/check/*.log
+          if-no-files-found: ignore

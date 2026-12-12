@@ -817,6 +817,9 @@ fn change_sound_prefs(
     let active = cx.themes.chosen_id().to_owned();
     if active == id {
         cx.themes.apply_sounds(&active);
+        // Sound preferences also arm or disarm the cues in the theme metrics;
+        // the root takes the refreshed package on this pass.
+        cx.request(Request::ThemeApplied);
     }
 }
 
@@ -1041,6 +1044,7 @@ impl<'a> Page<'a> {
         );
         parts.extend(self.menus());
         let people = layout.dock_people;
+        let goal = prefs.boost_goal.unwrap_or(true);
         parts.extend(
             self.card(Card::Sidebar)
                 .push(
@@ -1049,6 +1053,16 @@ impl<'a> Page<'a> {
                         people,
                         Some(crate::app::settings(SettingsEvent::Voice(
                             super::voice::Event::DockPeople(!people),
+                        ))),
+                    )
+                    .view(look),
+                )
+                .push(
+                    self.switch(
+                        Key::BoostGoal,
+                        goal,
+                        Some(crate::app::settings(SettingsEvent::Pref(
+                            super::pages::Pref::BoostGoal(!goal),
                         ))),
                     )
                     .view(look),

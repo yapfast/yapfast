@@ -316,7 +316,9 @@ the linked account, kept in memory. `YAPFAST_DISCORD_TEST_SECOND_ACCOUNT=1`
 links a second one, Bea, whose login the fake takes beside Alice's and answers
 as hers, to show the account switcher. With `YAPFAST_DISCORD_TEST_UNLINKED=1` too,
 Yapfast starts unlinked and links against the fake, whose controls scan and
-confirm the code. The fake resumes a dropped gateway session, replaying what it
+confirm the code. `YAPFAST_DISCORD_TEST_NO_KEYRING=1` beside it refuses the
+link as a Linux desktop without a keyring does, until Keep it in a file is
+pressed. The fake resumes a dropped gateway session, replaying what it
 missed, and can send op 7. The tests in `crates/yapfast-discord/tests/fake_server/`
 run against it, each test on a fake of its own; `scripts/test-fake-discord
 FILTER` runs one area, such as `forum`. With `--env PATH`, the fake serves an environment's content in

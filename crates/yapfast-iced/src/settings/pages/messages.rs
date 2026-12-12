@@ -39,6 +39,20 @@ impl<'a> Page<'a> {
                 ))),
             )
             .view(look);
+        // Discord's Show user avatars: Compact's alone, so in Default it
+        // shows on and can't change, and says where Compact is.
+        let compact = prefs.message_display_compact;
+        let avatars = self
+            .row(Key::CompactAvatars)
+            .off((!compact).then_some(
+                "To hide avatars, go to Accessibility and select Compact under Chat Message Display.",
+            ))
+            .switch(
+                theme,
+                !compact || prefs.display_compact_avatars,
+                compact.then(|| super::pref(Pref::CompactAvatars(!prefs.display_compact_avatars))),
+            )
+            .view(look);
         let display = self
             .card(Card::MessageDisplay)
             .push(self.flip(
@@ -46,6 +60,7 @@ impl<'a> Page<'a> {
                 prefs.link_previews.unwrap_or(true),
                 Pref::LinkPreviews,
             ))
+            .push(avatars)
             .push(self.flip(Key::CollapseLong, layout.collapse_long, Pref::CollapseLong))
             .push(self.flip(
                 Key::BoostGems,

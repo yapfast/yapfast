@@ -21,6 +21,11 @@ nix develop path:./nix
 cargo run --locked --profile fast
 ```
 
+On both platforms, `cargo run` starts the desktop app and uses Cargo to
+build or refresh the separate `yapfast-plugins` helper in the same profile.
+Passing `-- --no-plugins` skips that step, as does setting `YAPFAST_PLUGINS`
+to a helper you built separately. A plain `cargo build` builds both binaries.
+
 `path:./nix` also works before files are tracked and keeps Cargo output out of
 the Nix source snapshot. On Linux, run the `cargo` commands below inside the shell;
 [the shells](building.md#shells) says what each one provides. Local work

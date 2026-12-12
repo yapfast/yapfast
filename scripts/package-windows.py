@@ -38,7 +38,7 @@ INNO_SETUP_SHA256 = "0362a383ed217d4c4239b5933866dd96d3eb2102737da92f80f6057a4b4
 # installer shows, for each flavour scripts/build-windows builds.
 FLAVOURS = {
     "discord": {
-        "features": ["--no-default-features", "--features", "desktop,discord"],
+        "features": ["--no-default-features", "--features", "desktop,discord,plugins"],
         "suffix": "",
         "edition": None,
     },
@@ -293,6 +293,14 @@ def main():
         package = temporary / archive_path.stem
         package.mkdir()
         shutil.copy2(executable, package / "yapfast.exe")
+        # The plugin system's helper: the app starts it, and a package without
+        # it has the feature and nothing to run a plugin with.
+        # Every flavour has the plugins feature, so a package without its
+        # helper would ship a Plugins page that says plugins can't run.
+        helper = executable.with_name("yapfast-plugins.exe")
+        if not helper.is_file():
+            raise SystemExit(f"{helper} is missing; build the workspace's default members, not only yapfast")
+        shutil.copy2(helper, package / "yapfast-plugins.exe")
         shutil.copy2(ROOT / "LICENSE", package / "LICENSE.txt")
         # The source snapshot goes beside the packages, on the release page,
         # rather than into every install; SOURCE.txt says where.

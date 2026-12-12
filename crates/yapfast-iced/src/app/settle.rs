@@ -38,6 +38,12 @@ impl App {
             ),
             account: &self.account,
             build: &self.build,
+            #[cfg(feature = "plugins")]
+            plugins_ui: self.plugin_ui.as_deref(),
+            #[cfg(feature = "plugins")]
+            plugin_kept: &self.plugin_kept,
+            #[cfg(feature = "plugins")]
+            consent_since: self.consent_since.as_ref().map(|(_, since)| *since),
             video: &self.video,
             scale: self.device_scale(),
             keybinds: &self.keybinds,
@@ -82,6 +88,8 @@ impl App {
                 aside: crate::thread::aside_shown(self),
                 header_tools: crate::window_bar::header_tools(self),
             },
+            privacy: crate::privacy::shown(self),
+            toast: self.privacy.toast.as_ref(),
         }
     }
 
@@ -199,6 +207,7 @@ impl App {
         // A resize's glass or a sound choice's cues reach the theme shown.
         self.themes.refresh_metrics(&mut self.theme);
         self.sync_cues();
+        crate::privacy::settle(self);
         self.check_theme_transition();
         Task::batch(tasks)
     }
@@ -258,6 +267,8 @@ impl App {
                     }
                     Request::Restart => tasks.push(self.restart()),
                     Request::ReadSystemMotion => tasks.push(crate::shell::read_system_motion()),
+                    #[cfg(feature = "plugins")]
+                    Request::RefreshPlugins => self.refresh_plugins(),
                     Request::PlaceEmoji { target, key } => {
                         tasks.push(crate::picker::place_emoji(self, target, key));
                     }
@@ -345,6 +356,11 @@ impl App {
                 self.dirty = true;
             }
             Pref::Roster => self.show_roster(false),
+            Pref::Sidebar => {
+                // The header is made again only as the lists' key changes.
+                self.lists_shown = None;
+                self.dirty = true;
+            }
             Pref::Keybinds => task = crate::keybinds::watch_keybinds(self),
             Pref::Idle => crate::away::idle_setting_changed(self),
             Pref::Theme => {

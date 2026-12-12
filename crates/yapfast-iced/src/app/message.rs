@@ -50,6 +50,58 @@ pub enum Message {
     Timeline(crate::timeline::Event),
     /// The core's notice over the conversation, dismissed.
     DismissNotice,
+    /// What a person did with something a plugin drew: a slot's cell, a
+    /// notice's close button or a menu row.
+    #[cfg(feature = "plugins")]
+    Plugin(yapfast_core::plugins::Input),
+    /// A cell of a plugin's drawing was used: what only the window keeps
+    /// (a draft, a tab) stays here, and the rest goes to the plugin.
+    #[cfg(feature = "plugins")]
+    PluginAct(crate::plugin_slots::Scope, crate::plugin_tree::Act),
+    /// What the person did on a plugin's tab strip.
+    #[cfg(feature = "plugins")]
+    PluginTabs(crate::plugin_tabs::Event),
+    /// The agent strip's Stop: the plugin may no longer send without a key.
+    #[cfg(feature = "plugins")]
+    PluginStopAgent(yapfast_plugin_api::PluginId),
+    /// The recording bar's Stop: the plugin's recording ends now.
+    #[cfg(feature = "plugins")]
+    PluginStopRecording,
+    /// The warning about a plugin and Discord's limits: closed, its plugin's
+    /// page opened, or a second passed, which closes it after a while.
+    #[cfg(feature = "plugins")]
+    PluginRate(crate::plugin_slots::RateAct),
+    /// An answer to "Yapfast didn't close properly" (`plugin_safe`).
+    #[cfg(feature = "plugins")]
+    PluginCrash(yapfast_core::application::plugins::CrashAnswer),
+    /// That question closed without an answer (`plugin_safe::later`).
+    #[cfg(feature = "plugins")]
+    PluginCrashLater,
+    /// What happened to plugins' toasts: the pointer on one, its X, a
+    /// click, the "+N more" chip, a tick of their clocks or a frame of their
+    /// motion (`plugin_toasts`).
+    #[cfg(feature = "plugins")]
+    PluginToast(crate::plugin_toasts::Act),
+    /// A key went down or came up anywhere in the window, for the plugins
+    /// that listen (`key_down`, `key_up`; `plugin_keys`).
+    #[cfg(feature = "plugins")]
+    PluginKey(crate::plugin_keys::Press),
+    /// The save dialog a plugin's `files.save` opened closed: the file name
+    /// saved under, nothing for a cancel, or why the write failed.
+    /// The open dialog a plugin's `files.open` opened closed: the copied
+    /// file, nothing for a cancel, or why it couldn't be copied.
+    #[cfg(feature = "plugins")]
+    PluginOpened(
+        yapfast_plugin_api::PluginId,
+        u64,
+        Result<Option<yapfast_core::application::plugins::OpenedFile>, String>,
+    ),
+    #[cfg(feature = "plugins")]
+    PluginSaved(
+        yapfast_plugin_api::PluginId,
+        u64,
+        Result<Option<String>, String>,
+    ),
     /// A link in the timeline's text, and where the pointer is.
     Link(String, Point),
     /// The member list and its Activity panel (`members.rs`).
@@ -81,6 +133,10 @@ pub enum Message {
     Menu(crate::menus::Event),
     /// Someone's menu, at the pointer, by their id; the person dialog.
     PersonMenu(String, Point),
+    /// A menu of only the rows plugins add, about an emoji or a role, which
+    /// Yapfast has no menu of its own for.
+    #[cfg(feature = "plugins")]
+    PluginRows(yapfast_core::plugins::ui::Target, String),
     Person(crate::person_menu::Event),
     /// The delete confirmation's answers, and the masked link question's
     /// (`dialogs.rs`).
@@ -152,6 +208,9 @@ pub enum Message {
     Frames(Option<u64>),
     /// Something done to the call or in it (`call/`).
     Call(crate::call::Event),
+    /// Streamer mode: turned on or off, a choice in its settings, and the
+    /// look for capture programs (`privacy.rs`).
+    Privacy(crate::privacy::Event),
     /// Something done in Settings (`settings/`).
     Settings(Box<crate::settings::Event>),
     /// The update check's, which runs with Settings closed.
@@ -161,6 +220,9 @@ pub enum Message {
     Keybinds(u64, crate::keybinds::Told),
     /// A push-to-talk keybind went down or came up while in a call.
     PushToTalk(bool),
+    /// A key went down while a plugin's window keybind may run
+    /// (`keybinds::window_keys`).
+    WindowKey(iced::keyboard::key::Physical, iced::keyboard::Modifiers),
     /// Something done in a server's settings (`server_settings/`).
     ServerSettings(crate::server_settings::Event),
     /// Something done in the invite, join, channel or leave dialog
@@ -178,6 +240,11 @@ pub enum Message {
     Popover(crate::header_popovers::Event),
     /// Peeking at a row of the sidebar while Alt is held (`peek.rs`).
     Peek(crate::peek::Event),
+    /// A sidebar row dragged toward the conversation for a plugin
+    /// (`row_drag.rs`).
+    RowDrag(crate::row_drag::Event),
+    /// A pane a plugin folds (`pane_fold.rs`).
+    Fold(crate::pane_fold::Event),
     Modal(crate::bot_modal::Event),
     Forum(crate::forum::Event),
     BrowseChannels(crate::browse_channels::Event),

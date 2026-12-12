@@ -61,8 +61,9 @@ pub struct Arranging {
     /// The dragged row's place, and where on it it was pressed.
     pub dragged: usize,
     grab: f32,
-    /// The pointer's height in the window.
+    /// The pointer's height in the window, and how far across.
     y: f32,
+    x: f32,
     /// The place the pointer is over.
     pub hovered: Option<usize>,
     pub(crate) droppable: Vec<bool>,
@@ -187,6 +188,7 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::At(at) => {
             if let Some(arranging) = &mut app.sidebar.arranging {
                 arranging.y = at.y;
+                arranging.x = at.x;
             }
             if let Some(moving) = &mut app.sidebar.moving_person {
                 moving.at = at;
@@ -259,6 +261,7 @@ fn start_arranging(app: &mut App, place: usize, grab: f32) -> Task<Message> {
         dragged: place,
         grab,
         y: app.pressed.get().y,
+        x: app.pressed.get().x,
         hovered: Some(place),
         droppable,
         category,
@@ -278,6 +281,14 @@ fn finish_arranging(app: &mut App) -> Task<Message> {
     let Some(arranging) = app.sidebar.arranging.take() else {
         return Task::none();
     };
+    // Out of the list onto the conversation's right half, a channel goes
+    // beside it instead, for the plugin that takes rows dragged there.
+    let at = Point::new(arranging.x, arranging.y);
+    if let Some(room) = beside_room(app, &arranging)
+        && crate::row_drag::over_zone(app, at)
+    {
+        return crate::row_drag::dropped(app, room);
+    }
     let Some(onto) = arranging
         .hovered
         .filter(|onto| *onto != arranging.dragged && arranging.droppable[*onto])
@@ -291,6 +302,34 @@ fn finish_arranging(app: &mut App) -> Task<Message> {
         app.client.dispatch(Action::MoveChannel { room, landing });
     }
     app.sync()
+}
+
+/// The channel a drag to rearrange would hand a plugin's drop zone once the
+/// pointer leaves the list: a text channel that can show beside, while a
+/// plugin takes rows dragged there (`row_drags`).
+fn beside_room(app: &App, arranging: &Arranging) -> Option<String> {
+    if arranging.category
+        || arranging.voice
+        || !crate::row_drag::drags(app)
+        || arranging.x <= crate::conversation::chat_left(app)
+    {
+        return None;
+    }
+    let room = app.sidebar.places.ids.get(arranging.dragged)?;
+    crate::row_drag::draggable(app, room).then(|| room.clone())
+}
+
+/// Where the pointer is, what's dragged and its icon, while a channel
+/// dragged to rearrange would go beside the conversation if let go on its
+/// right half.
+pub fn beside_target(app: &App) -> Option<(Point, &str, Icon)> {
+    let arranging = app.sidebar.arranging.as_ref()?;
+    beside_room(app, arranging)?;
+    Some((
+        Point::new(arranging.x, arranging.y),
+        arranging.name.as_str(),
+        arranging.icon,
+    ))
 }
 
 /// Starts dragging `user` from the voice channel `place`, if their
