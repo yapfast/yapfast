@@ -920,7 +920,11 @@ pub fn aside_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> 
         Some(room) if split => crate::sidebar::room_icon(room),
         _ => Icon::Thread,
     };
-    let close = if split { tr("Close") } else { tr("Close thread") };
+    let close = if split {
+        tr("Close")
+    } else {
+        tr("Close thread")
+    };
     let name = container(
         elide(theme.heading(aside.name.as_str()).into_owned())
             .size(theme.header_size(15.0))
