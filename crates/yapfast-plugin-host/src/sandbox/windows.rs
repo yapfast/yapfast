@@ -504,7 +504,7 @@ mod live {
                     .map(|inner| inner.path())
                     .find(|inner| inner.is_file())
             } else {
-                Some(path.clone())
+                Some(path)
             };
             if let Some(file) = file {
                 std::fs::metadata(&file).map_err(|error| refused(&file, error))?;

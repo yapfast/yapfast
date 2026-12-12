@@ -811,7 +811,7 @@ fn running(names: &[String]) -> Option<String> {
 #[cfg(not(target_os = "linux"))]
 fn running(names: &[String]) -> Option<String> {
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
-    let mut system = System::new();
+    let mut system = System::new().ok()?;
     system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
     system.processes().values().find_map(|process| {
         let process = process.name().to_string_lossy();

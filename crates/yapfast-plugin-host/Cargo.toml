@@ -41,7 +41,7 @@ gix.workspace = true
 # Landlock and seccomp for `run`'s sandbox, through raw syscalls; and the mmap
 # the counted memories are made of.
 [target.'cfg(target_os = "linux")'.dependencies]
-libc = "0.2.189"
+libc = "0.2.191"
 
 # The job object and token the helper reads back, what it does to its own token,
 # and the mitigation policies (sandbox/windows.rs); VirtualAlloc for the counted
