@@ -767,6 +767,17 @@ pub fn entry<'a, M: Clone + 'a>(
     controls::field(theme, id, placeholder, value, false, true).padding([9.6, 12.0])
 }
 
+/// A single-line field whose text is never drawn, as a password's is: 16 px
+/// text, 40 px tall, and the same look as [`entry`].
+pub fn secret<'a, M: Clone + 'a>(
+    theme: &Theme,
+    id: impl Into<iced::widget::Id>,
+    placeholder: &'a str,
+    value: &'a str,
+) -> text_input::TextInput<'a, M> {
+    controls::field(theme, id, placeholder, value, true, true).padding([9.6, 12.0])
+}
+
 /// A colour's pad over its code's field, on a raised card 240 px wide, as
 /// a theme colour's handle and the Display Name Style window open it.
 pub const COLOUR_CARD: f32 = 240.0;

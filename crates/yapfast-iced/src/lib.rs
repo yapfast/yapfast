@@ -72,6 +72,8 @@ mod forward;
 mod found;
 mod frame;
 use yapfast_iced_kit::frames;
+#[cfg(feature = "fluxer")]
+mod fluxer;
 mod friends;
 mod graphics;
 mod header;

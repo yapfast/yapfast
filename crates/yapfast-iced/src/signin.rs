@@ -4,7 +4,9 @@
 //! the browser when it asks for one. A build with Matrix signs in with a
 //! homeserver, Matrix ID and password, and offers the saved session again;
 //! once in, the verify banner stays over the conversation until the device
-//! is verified. Everything goes to the core.
+//! is verified. A build with Fluxer offers its sign-in beside either, with
+//! the same fields as Matrix's (`fluxer::form`). Everything goes to the
+//! core.
 
 use crate::widgets::scroll_view;
 use iced::{
@@ -53,6 +55,8 @@ pub struct SignIn {
     /// ("Connecting to Discord..."), not the card, whose text at its own
     /// sizes would stay in the renderer's glyph cache for nothing.
     pub starting: bool,
+    /// Fluxer's form shows in place of Discord's or Matrix's.
+    pub fluxer: bool,
     /// The core's reset last taken in (`AppState::reset_version`).
     reset: u64,
 }
@@ -69,6 +73,7 @@ impl Default for SignIn {
             restore_available: false,
             code: None,
             starting: false,
+            fluxer: false,
             reset: 0,
         }
     }
@@ -119,6 +124,8 @@ pub enum Event {
     Recovery(String),
     Recover,
     RefreshTrust,
+    /// Show Fluxer's sign-in, or go back to the other.
+    UseFluxer(bool),
 }
 
 impl std::fmt::Debug for Event {
@@ -141,6 +148,7 @@ impl std::fmt::Debug for Event {
             Event::Recovery(_) => "Recovery(..)",
             Event::Recover => "Recover",
             Event::RefreshTrust => "RefreshTrust",
+            Event::UseFluxer(on) => return write!(formatter, "UseFluxer({on})"),
         };
         formatter.write_str(name)
     }
@@ -149,10 +157,11 @@ impl std::fmt::Debug for Event {
 /// Whether this build signs in with Matrix; one without links Discord.
 pub const MATRIX: bool = cfg!(feature = "matrix");
 
-/// Whether the window shows the workspace: signed in, or previewing.
+/// Whether the window shows the workspace: signed in, to Fluxer too, or
+/// previewing.
 pub fn workspace(app: &App) -> bool {
     let state = app.client.state();
-    state.preview || state.account.is_some()
+    state.preview || state.account.is_some() || !state.fluxer_accounts.is_empty()
 }
 
 impl SignIn {
@@ -224,6 +233,13 @@ impl SignIn {
             Event::RefreshTrust => {
                 cx.dispatch(Action::RefreshTrust);
                 return Task::none();
+            }
+            Event::UseFluxer(on) => {
+                self.fluxer = on;
+                #[cfg(feature = "fluxer")]
+                if on {
+                    return operation::focus(crate::fluxer::LOGIN);
+                }
             }
         }
         Task::none()
@@ -301,10 +317,37 @@ pub fn view<'a>(cx: Ctx<'a>) -> Element<'a, Message> {
         .style(move |_| fill(rail))
         .into();
     }
-    let form = if MATRIX {
+    let form = if cfg!(feature = "fluxer") && cx.sign_in.fluxer {
+        fluxer_form(cx)
+    } else if MATRIX {
         matrix_form(cx)
     } else {
         discord_form(cx)
+    };
+    let form = if cfg!(feature = "fluxer") {
+        let other = if cx.sign_in.fluxer {
+            if MATRIX {
+                "Use a Matrix account instead"
+            } else {
+                "Link Discord instead"
+            }
+        } else {
+            "Use a Fluxer account instead"
+        };
+        column![
+            form,
+            action(
+                theme,
+                other,
+                Kind::Plain,
+                (!state.busy).then_some(Message::SignIn(Event::UseFluxer(!cx.sign_in.fluxer))),
+            )
+            .wide(36.0),
+        ]
+        .spacing(16)
+        .into()
+    } else {
+        form
     };
     let divider = bar(theme.line, 1, Length::Fill);
     let mark = cx
@@ -658,6 +701,25 @@ pub(crate) fn link_panel<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     }
 }
 
+/// Fluxer's sign-in, in a build with Fluxer.
+fn fluxer_form<'a>(cx: Ctx<'a>) -> Element<'a, Message> {
+    #[cfg(feature = "fluxer")]
+    return column![
+        title(cx.look.theme, "Sign in to Yapfast"),
+        text("Use your Fluxer account, on fluxer.com or an instance you run.")
+            .color(cx.look.theme.secondary)
+            .align_x(Alignment::Center)
+            .width(Length::Fill),
+        Space::new().height(12),
+        crate::fluxer::form(cx),
+    ]
+    .spacing(8)
+    .width(Length::Fill)
+    .into();
+    #[cfg(not(feature = "fluxer"))]
+    matrix_form(cx)
+}
+
 /// Matrix's sign-in, in a build with Matrix.
 fn matrix_form<'a>(cx: Ctx<'a>) -> Element<'a, Message> {
     let theme = cx.look.theme;
@@ -820,7 +882,7 @@ fn title<'a>(theme: &Theme, words: &'a str) -> Element<'a, Message> {
 }
 
 /// A field's label over it.
-fn label<'a>(theme: &Theme, words: &'a str) -> Element<'a, Message> {
+pub(crate) fn label<'a>(theme: &Theme, words: &'a str) -> Element<'a, Message> {
     text(words)
         .size(12)
         .font(BOLD)

@@ -887,6 +887,8 @@ impl Matrix {
             }
             // `Command::route` sends these elsewhere.
             // Matrix videos and voice messages are files to save for now.
+            #[cfg(feature = "fluxer")]
+            Command::Fluxer(_, _) => {}
             Command::Voice(_)
             | Command::Discord(_)
             | Command::Aside(_)
@@ -2046,7 +2048,7 @@ async fn publish_timeline(
                             url: None,
                             spoiler: false,
                             video: false,
-                            audio: false,
+                            audio: true,
                             description: None,
                         }];
                     }

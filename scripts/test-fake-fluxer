@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Runs crates/yapfast-fluxer's conformance tests against testing/fake_fluxer.ts,
+# one fake per test, logging to target/fake-fluxer-TEST.log.
+# Usage: scripts/test-fake-fluxer [FILTER…], test names or parts of them
+# (`scripts/test-fake-fluxer login`). Without Bun the script says so and runs
+# nothing, since the fake is a TypeScript program.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+# Without Nix, it uses the tools already installed.
+if [[ -z "${IN_NIX_SHELL:-}" ]] && command -v nix >/dev/null; then
+  exec nix develop path:./nix --command "$0" "$@"
+fi
+
+if ! command -v bun >/dev/null; then
+  echo "scripts/test-fake-fluxer needs bun for testing/fake_fluxer.ts" >&2
+  exit 0
+fi
+
+mkdir -p target
+fakes=()
+trap 'for fake in "${fakes[@]}"; do kill "$fake" 2>/dev/null || true; wait "$fake" 2>/dev/null || true; done' EXIT
+
+# Starts the fake on a free port, logging to the file given, and waits until it
+# answers; sets $server to its address.
+free_port() {
+  python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'
+}
+
+start_fake() {
+  local log=$1
+  shift
+  local port
+  port=$(free_port)
+  bun testing/fake_fluxer.ts --port "$port" "$@" >"$log" 2>&1 &
+  local fake=$!
+  fakes+=("$fake")
+  for _ in $(seq 100); do
+    curl -fsS --max-time 1 "http://127.0.0.1:$port/_control/health" >/dev/null 2>&1 && break
+    if ! kill -0 "$fake" 2>/dev/null; then
+      echo "The fake Fluxer exited before it was ready:" >&2
+      tail -20 "$log" >&2
+      exit 1
+    fi
+    sleep 0.1
+  done
+  curl -fsS --max-time 1 "http://127.0.0.1:$port/_control/health" >/dev/null || {
+    echo "The fake Fluxer did not answer on port $port; see $log" >&2
+    exit 1
+  }
+  server="http://127.0.0.1:$port"
+}
+
+start_fake target/fake-fluxer.log
+# One at a time: the tests share one fake, and one's rate limit must not
+# become the next one's.
+YAPFAST_FLUXER_TEST_SERVER=$server \
+  cargo test --locked --profile fast -p yapfast-fluxer --test fake_server -- \
+    --ignored --test-threads 1 "$@"

@@ -247,6 +247,21 @@ glyph cache. The card shows if the restore fails.
   linked account starts the workspace. Manage Accounts' "Add an account" shows
   the same steps over the workspace (see [Dialogs](dialogs.md)), so with an
   account in use the code and the token stay while that dialog is open.
+  In a build with Fluxer, "Use a Fluxer account instead" under the card
+  swaps it for Fluxer's sign-in (`fluxer.rs`), and a button there swaps it
+  back. Its fields are Matrix's: the instance (`https://fluxer.com` to
+  start), an email or username, and the password. Sign in asks the instance
+  for its discovery document, then sends the password once and forgets it.
+  For an `http://` or local-looking address, or after a failure, a switch
+  allows a server on the person's own network, and the account remembers
+  that it was allowed. A refusal shows in red under the button. An account
+  with two-factor authentication then asks for the code from an
+  authenticator app, or a backup code, which goes with the instance's
+  ticket; a wrong one says so and can be typed again. A security key isn't
+  supported. A signed-in Fluxer account starts the workspace by itself, its
+  name and instance in the account panel when no Discord or Matrix account
+  is in. Its picture and name open the account popover, which leads to
+  Manage Accounts.
   The screen's secrets (token,
   password, recovery key) are overwritten as they go and never show in a
   log line of the screen or what's typed.

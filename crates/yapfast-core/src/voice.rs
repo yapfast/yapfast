@@ -504,6 +504,11 @@ pub(crate) struct Calls {
     /// Yapfast runs.
     #[cfg(feature = "discord")]
     pub discord: watch::Receiver<Option<Discord>>,
+    /// The Fluxer accounts signed in on this device, by the id their rooms
+    /// carry. A call is joined through one account's own session, so the
+    /// grant is always the room's account's and never another's.
+    #[cfg(feature = "fluxer")]
+    pub fluxer: crate::fluxer_voice::Accounts,
 }
 
 pub struct Controller {
@@ -524,6 +529,8 @@ impl Controller {
             session,
             #[cfg(feature = "discord")]
             discord: watch::channel(None).1,
+            #[cfg(feature = "fluxer")]
+            fluxer: crate::fluxer_voice::Accounts::new(),
         };
         Self::start_remembering(calls, None)
     }
@@ -585,6 +592,8 @@ impl Controller {
             session,
             #[cfg(feature = "discord")]
             discord: self.discord.clone(),
+            #[cfg(feature = "fluxer")]
+            fluxer: crate::fluxer_voice::Accounts::new(),
         };
         if let Ok(controller) = Self::start_remembering(calls, self.devices.clone()) {
             *self = controller;
@@ -721,6 +730,18 @@ async fn join(
             }
             _ => Err(anyhow::anyhow!("Discord isn't linked on this device.")),
         };
+    }
+    // A Fluxer call is signalled by a grant from the room's own account, and
+    // joined through the same LiveKit stack a Matrix call uses: one WebRTC, one
+    // microphone, one speaker, whichever network the call is on.
+    #[cfg(feature = "fluxer")]
+    if crate::fluxer::is_fluxer_id(&id) {
+        let room = match crate::fluxer::RoomId::parse(&id) {
+            Ok(room) => room,
+            Err(error) => return Err(anyhow::anyhow!(error.to_string())),
+        };
+        return crate::fluxer_voice::call(calls, room, state, commands, snapshots, remembered)
+            .await;
     }
     #[cfg(feature = "matrix")]
     return crate::matrix_voice::call(&calls.session, id, state, commands, snapshots, remembered)
@@ -997,6 +1018,8 @@ mod tests {
         let start = || {
             let calls = Calls {
                 discord: watch::channel(None).1,
+                #[cfg(feature = "fluxer")]
+                fluxer: crate::fluxer_voice::Accounts::new(),
             };
             Controller::start_remembering(calls, Some(path.clone())).unwrap()
         };

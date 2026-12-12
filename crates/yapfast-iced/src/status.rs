@@ -2,9 +2,10 @@
 //! dialog. The popover opens over the account card when its picture or name
 //! is clicked: the account as Discord's own card shows it, Edit Profile,
 //! the Discord status to choose, the custom status, Copy User ID and User
-//! Settings. With Discord accounts linked, Switch Accounts shows too: its
-//! list opens beside the card, to choose the account to use or go on to
-//! Manage Accounts (`accounts`). The dialog sets the custom status: an emoji
+//! Settings. With Discord or Fluxer accounts signed in, Switch Accounts shows
+//! too: its list opens beside the card, to choose the Discord account to use
+//! or go on to Manage Accounts (`accounts`). Without Discord the card holds
+//! only Switch Accounts and User Settings. The dialog sets the custom status: an emoji
 //! from the picker, words, and when it clears.
 
 use std::sync::Arc;
@@ -397,7 +398,8 @@ impl<'a> View<'a> {
             message(Event::CustomStatus),
         ));
         let mut second = column![].spacing(4);
-        let accounts = !state.discord_accounts.is_empty();
+        // Fluxer accounts are managed there too.
+        let accounts = !state.discord_accounts.is_empty() || !state.fluxer_accounts.is_empty();
         if accounts {
             second = second.push(self.switch_row(popover.switching)).push(
                 container(Space::new())
@@ -416,7 +418,15 @@ impl<'a> View<'a> {
             message(Event::Settings),
         ));
         let raised = theme.raised;
-        body = body.push(group(first, raised)).push(group(second, raised));
+        // Profile and status are Discord's: without it, the card holds the
+        // accounts and settings alone.
+        let discord = state.discord_linked
+            || state.discord_user.is_some()
+            || state.fluxer_accounts.is_empty();
+        if discord {
+            body = body.push(group(first, raised));
+        }
+        body = body.push(group(second, raised));
         let bottom =
             self.cx.look.window.height - crate::account::HEIGHT - crate::account::INSET - 4.0;
         let card =
@@ -438,7 +448,7 @@ impl<'a> View<'a> {
             } else {
                 popover.cards.len()
             };
-            let group = usize::from(custom) + cards + 1;
+            let group = usize::from(custom) + cards + usize::from(discord);
             place = place.beside(
                 opaque(self.flyout()),
                 vec![0, 0, 1, group, 0, 0],

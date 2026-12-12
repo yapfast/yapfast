@@ -118,9 +118,26 @@ fn custom_words(status: &CustomStatus) -> (String, Option<String>) {
 
 /// The card, from the core's state.
 pub fn account(state: &AppState) -> Account {
+    // Signed in to Fluxer alone: its account whose guilds show, and its
+    // instance.
+    let fluxer = state
+        .account
+        .is_none()
+        .then(|| {
+            state
+                .fluxer_accounts
+                .iter()
+                .find(|(id, ..)| Some(*id) == state.fluxer_shown)
+                .or(state.fluxer_accounts.first())
+        })
+        .flatten();
     // The profile's name, else the account's id with a Matrix id's server
     // left off.
-    let id = state.account.as_deref().unwrap_or("Preview");
+    let id = state
+        .account
+        .as_deref()
+        .or(fluxer.map(|(_, _, name)| name.as_str()))
+        .unwrap_or("Preview");
     let name = state.account_name.as_deref().unwrap_or_else(|| {
         id.strip_prefix('@')
             .and_then(|rest| rest.split_once(':'))
@@ -146,6 +163,12 @@ pub fn account(state: &AppState) -> Account {
     });
     let words = if state.preview {
         "Local only".to_owned()
+    } else if let Some((_, origin, _)) = fluxer {
+        origin
+            .trim_start_matches("https://")
+            .trim_start_matches("http://")
+            .trim_end_matches('/')
+            .to_owned()
     } else if let Some(shared) = shared.as_ref().filter(|shared| !shared.bullet) {
         shared.words.clone()
     } else if let Some((words, _)) = &custom {
@@ -159,7 +182,7 @@ pub fn account(state: &AppState) -> Account {
     } else {
         "Offline, sync paused".to_owned()
     };
-    let presence = if cfg!(feature = "matrix") || state.preview {
+    let presence = if cfg!(feature = "matrix") || state.preview || fluxer.is_some() {
         None
     } else if !state.discord_online {
         Some(Presence::Offline)
@@ -212,7 +235,11 @@ pub fn account(state: &AppState) -> Account {
                 .participants
                 .iter()
                 .any(|person| person.local && crate::call::speaking(person)),
-        linked: state.discord_linked || state.servers.iter().any(|server| server.discord),
+        // The popover opens for Fluxer accounts too: it leads to Manage
+        // Accounts.
+        linked: state.discord_linked
+            || state.servers.iter().any(|server| server.discord)
+            || !state.fluxer_accounts.is_empty(),
         dot: if state.preview {
             Dot::Preview
         } else if state.online {

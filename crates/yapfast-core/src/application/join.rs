@@ -51,7 +51,12 @@ pub struct JoinDialog {
 
 impl Application {
     pub(super) fn open_discover(&mut self) -> Vec<Effect> {
-        if !self.state.discord_online && !self.state.preview {
+        // Without Discord, the shown Fluxer account's instance lists its own.
+        let fluxer = self
+            .state
+            .fluxer_shown
+            .filter(|_| !self.state.discord_online && !self.state.preview);
+        if !self.state.discord_online && !self.state.preview && fluxer.is_none() {
             return vec![];
         }
         let mut effects = Vec::new();
@@ -59,8 +64,16 @@ impl Application {
             effects.extend(self.navigate(Navigation::DirectMessages));
         }
         effects.extend(self.open_dm_screen(DmScreen::Discover));
-        if self.state.discover.is_none() {
-            self.state.discover = Some(DiscoverState::default());
+        if self
+            .state
+            .discover
+            .as_ref()
+            .is_none_or(|discover| discover.fluxer != fluxer)
+        {
+            self.state.discover = Some(DiscoverState {
+                fluxer,
+                ..DiscoverState::default()
+            });
         }
         effects.extend(self.discover_search(false));
         effects
@@ -98,6 +111,17 @@ impl Application {
         if self.state.preview {
             discover.loading = false;
             return vec![];
+        }
+        #[cfg(feature = "fluxer")]
+        if let Some(account) = discover.fluxer {
+            return vec![Effect::Backend(Command::Fluxer(
+                account,
+                Box::new(crate::fluxer_chat::FluxerCommand::Discover {
+                    query,
+                    category,
+                    offset,
+                }),
+            ))];
         }
         vec![Effect::Backend(Command::Discord(
             DiscordCommand::DiscoverServers {
@@ -143,6 +167,27 @@ impl Application {
     }
 
     pub(super) fn open_discovered_server(&mut self, guild_id: String) -> Vec<Effect> {
+        #[cfg(feature = "fluxer")]
+        if let Some(account) = self
+            .state
+            .discover
+            .as_ref()
+            .and_then(|discover| discover.fluxer)
+        {
+            let server_id = crate::fluxer::server_id(account, &guild_id);
+            if self
+                .state
+                .servers
+                .iter()
+                .any(|server| server.id == server_id)
+            {
+                return self.navigate(Navigation::Server(server_id));
+            }
+            return vec![Effect::Backend(Command::Fluxer(
+                account,
+                Box::new(crate::fluxer_chat::FluxerCommand::JoinGuild { guild: guild_id }),
+            ))];
+        }
         let server_id = discord::server_id(&guild_id);
         if self
             .state

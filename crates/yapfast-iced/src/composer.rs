@@ -889,11 +889,12 @@ pub fn composer_look(ctx: crate::ctx::Ctx<'_>) -> Look {
     let state = ctx.state;
     let room = state.selected_room();
     let discord = room.is_some_and(|room| room.network == Network::Discord);
+    let fluxer = room.is_some_and(|room| room.network == Network::Fluxer);
     let enabled = state.room_ready
         && !state.busy
         && state.shows_text()
         && room.is_some_and(|room| {
-            if discord {
+            if discord || fluxer {
                 state.writable(room)
             } else {
                 state.preview || room.encrypted
@@ -932,7 +933,7 @@ pub fn composer_look(ctx: crate::ctx::Ctx<'_>) -> Look {
         stopped.reason.as_str()
     } else if discord && !state.discord_online {
         "Discord is disconnected. Yapfast is reconnecting."
-    } else if discord {
+    } else if discord || fluxer {
         ""
     } else if !state.trusted {
         "Sending is locked until this device is verified."

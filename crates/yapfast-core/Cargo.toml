@@ -24,6 +24,9 @@ default = ["discord"]
 matrix = ["dep:keyring", "dep:matrix-sdk", "dep:matrix-sdk-ui", "dep:matrix-sdk-crypto", "dep:matrix-rtc-livekit", "dep:matrix-rtc-core", "dep:matrix-rtc-media", "dep:mime", "dep:url"]
 # Discord through the account linked on this device; see docs/discord/README.md.
 discord = ["dep:yapfast-discord", "dep:rand", "dep:base64", "dep:nnnoiseless", "dep:df", "dep:ndarray", "dep:x264-src", "dep:ffmpeg-src", "dep:thorvg-sys"]
+# Fluxer: its protocol crate, and the OS credential store its tokens live in;
+# see docs/fluxer/README.md.
+fluxer = ["dep:yapfast-fluxer", "dep:keyring"]
 # Sample states other crates' tests start from, such as a Discord server
 # whose member menu they check; and meters that open no microphone, so the
 # window's tests never read the one of whoever runs them.
@@ -81,7 +84,9 @@ serde.workspace = true
 # The digests that name an installed theme's files.
 sha2 = "0.10"
 serde_json.workspace = true
+
 yapfast-discord = { path = "../yapfast-discord", optional = true }
+yapfast-fluxer = { path = "../yapfast-fluxer", optional = true }
 # Go Live's and the camera's H264 encoder, built from source; see native/h264.c.
 x264-src = { path = "../../vendor/x264-src", optional = true }
 # Go Live's hardware encoders, FFmpeg's, built from source; see native/hwenc.c.

@@ -52,6 +52,9 @@ pub struct Ctx<'a> {
     /// Linking Discord's form, which the sign-in screen and Settings'
     /// Discord page show.
     pub sign_in: &'a crate::signin::SignIn,
+    /// Fluxer's sign-in form.
+    #[cfg(feature = "fluxer")]
+    pub fluxer: &'a crate::fluxer::Fluxer,
     /// The channel's timeline and the thread's: their rows' looks and the
     /// selection, which message text draws itself with.
     pub lanes: crate::timeline::Lanes<'a>,

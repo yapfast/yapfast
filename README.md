@@ -465,6 +465,9 @@ nix develop path:./nix --command cargo run --locked --profile fast
 # With Matrix too
 nix develop path:./nix --command cargo run --locked --profile fast --features matrix
 
+# With Fluxer too
+nix develop path:./nix --command cargo run --locked --profile fast --features fluxer
+
 # Windows installer and ZIP, cross-built from Linux, into target/dist
 nix develop path:./nix#windows --command scripts/build-windows
 # The ARM64 ZIP, the same way
@@ -493,6 +496,7 @@ the same libwebrtc archive the Nix shell pins.
 | [Architecture](docs/architecture.md) | How `yapfast-core` and the window fit together |
 | [Building](docs/building.md) | Toolchain, Cargo features, checks, releases |
 | [Discord](docs/discord/README.md) | What's done, what's next, and the fake server the tests use |
+| [Fluxer](docs/fluxer/README.md) | Its own accounts, discovery, Gateway and voice grants, and what is not claimed |
 | [Voice](docs/voice.md) | Calls, devices and audio processing |
 | [Windows](docs/windows-beta.md) | Packaging, the installer and Windows checks |
 | [Measurements](docs/measurements/README.md) | How memory and CPU are measured |

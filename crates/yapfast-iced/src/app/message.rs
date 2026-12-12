@@ -26,6 +26,9 @@ const EVENT_BATCH: usize = 64;
 
 #[derive(Clone)]
 pub enum Message {
+    /// Fluxer's sign-in form and its accounts (`fluxer.rs`).
+    #[cfg(feature = "fluxer")]
+    Fluxer(crate::fluxer::Event),
     Shortcut(
         crate::shortcuts::Shortcut,
         keyboard::key::Physical,

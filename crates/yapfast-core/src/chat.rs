@@ -93,7 +93,7 @@ pub struct GroupAvatar {
     pub avatar: String,
 }
 
-#[derive(Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, Default, PartialEq, Eq, Hash)]
 pub struct ChatRoom {
     pub id: String,
     /// The network it's on, which its id names too.
@@ -231,7 +231,7 @@ impl ChatRoom {
 
 /// What reacting an account may do in a room, as Discord's client works it
 /// out.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Reacts {
     /// None, as while timed out, or in an archived thread it may not open
     /// again.
@@ -239,7 +239,8 @@ pub enum Reacts {
     /// Only add to a reaction someone added already, or take its own back,
     /// as a Discord channel allows without Add Reactions.
     Existing,
-    /// Add any reaction too.
+    /// Add any reaction too, which a Fluxer channel allows.
+    #[default]
     Any,
 }
 
@@ -2525,6 +2526,12 @@ pub enum Command {
     Voice(voice::Command),
     /// For the linked Discord account alone.
     Discord(DiscordCommand),
+    /// For one Fluxer account alone, which the room's id names.
+    #[cfg(feature = "fluxer")]
+    Fluxer(
+        crate::fluxer::AccountId,
+        Box<crate::fluxer_chat::FluxerCommand>,
+    ),
     /// Show a room. Every network hears it, so each closes its own open room
     /// when another network's room opens.
     Open(String),
@@ -4851,6 +4858,8 @@ pub(crate) enum Route {
     Voice,
     Matrix,
     Discord,
+    /// Fluxer, whose rooms name their account; see `fluxer.rs`.
+    Fluxer,
     /// Every network, each for its own rooms.
     Every,
 }
@@ -4861,6 +4870,7 @@ impl Command {
     pub(crate) fn route(&self) -> Route {
         let network = |room: &str| match Network::of(room) {
             Network::Discord => Route::Discord,
+            Network::Fluxer => Route::Fluxer,
             Network::Matrix => Route::Matrix,
         };
         match self {
@@ -4871,6 +4881,10 @@ impl Command {
             | Command::PauseVoiceMessage
             | Command::TuneVoiceMessage(_)
             | Command::Aside(_) => Route::Discord,
+            // A Fluxer command is one account's, and the room it names says
+            // which; a command without a room is the account's own.
+            #[cfg(feature = "fluxer")]
+            Command::Fluxer(..) => Route::Fluxer,
             Command::Open(_) | Command::CloseRoom | Command::FindPeople { .. } => Route::Every,
             Command::Send { room, .. }
             | Command::Edit { room, .. }
@@ -4983,6 +4997,18 @@ pub enum Event {
     /// The favourite GIFs as Yapfast last saw them, to show until Discord's
     /// come.
     KeptFavoriteGifs(Vec<FavoriteGif>),
+    /// The Fluxer accounts signed in on this device: what to call each, its
+    /// origin and the name to show.
+    #[cfg(feature = "fluxer")]
+    FluxerAccounts {
+        accounts: Vec<(crate::fluxer::AccountId, String, String)>,
+        /// Each account's own user id on its instance.
+        users: Vec<(crate::fluxer::AccountId, String)>,
+    },
+    /// What a Fluxer account said: a message, a deletion, or why something
+    /// could not be done.
+    #[cfg(feature = "fluxer")]
+    Fluxer(Box<crate::fluxer_chat::FluxerEvent>),
     /// The Discord servers and channels the account used, by id, as fetched
     /// or as another client counted them; or why they couldn't be fetched.
     PlacesUsed(Result<Vec<(String, PlaceUses)>, String>),
@@ -6203,6 +6229,11 @@ pub fn notification_text(markdown: &str) -> String {
 /// session, or always in a build without Matrix, where Discord uses the
 /// account linked on this device.
 pub fn can_restore(root: &std::path::Path) -> bool {
+    // A Fluxer account kept on this device is restored as a session is.
+    #[cfg(feature = "fluxer")]
+    if crate::fluxer_store::Listing::read(root).is_ok_and(|listing| !listing.accounts.is_empty()) {
+        return true;
+    }
     #[cfg(feature = "matrix")]
     return root.join("active.json").exists();
     #[cfg(all(not(feature = "matrix"), feature = "discord"))]
@@ -6283,6 +6314,9 @@ pub struct Alert {
     reason = "one lives at a time, on the actor's stack, so boxing would only add allocations"
 )]
 enum Wake {
+    /// One Fluxer account said something, or the window asked it to.
+    #[cfg(feature = "fluxer")]
+    Fluxer(Option<crate::fluxer_chat::FluxerEvent>),
     Command(Option<Command>),
     Voice(bool),
     #[cfg(feature = "matrix")]
@@ -6298,6 +6332,8 @@ pub async fn run(
     events: UnboundedSender<Event>,
 ) {
     let remembered = root.join(voice::DEVICES);
+    #[cfg(feature = "fluxer")]
+    let fluxer_root = root.clone();
     #[cfg(feature = "matrix")]
     let session = match crate::matrix_chat::open(root, start).await {
         Ok(session) => session,
@@ -6317,7 +6353,31 @@ pub async fn run(
     #[cfg(feature = "discord")]
     let linked =
         tokio::sync::watch::Sender::new(discord.as_ref().map(crate::discord_text::Chat::service));
-    #[cfg(not(feature = "matrix"))]
+    // Fluxer's own accounts, each signed in on this device: its own task per
+    // account, and one channel they all report into, which the actor selects
+    // on beside the others. A build without the feature has none of this.
+    // It starts before voice, because a Fluxer call's grant comes from one of
+    // these accounts and voice needs the map of them to ask.
+    //
+    // A device that keeps no Fluxer account yet still keeps a chat, because
+    // signing in to one starts from here: the first account on this computer is
+    // discovered and signed in before anything is kept.
+    #[cfg(feature = "fluxer")]
+    let mut fluxer = match crate::fluxer_chat::Chat::start(&fluxer_root) {
+        Ok(started) => {
+            Some(started.unwrap_or_else(|| crate::fluxer_chat::Chat::in_folder(&fluxer_root)))
+        }
+        Err(error) => {
+            let _ = events.send(Event::Error(error.to_string()));
+            Some(crate::fluxer_chat::Chat::in_folder(&fluxer_root))
+        }
+    };
+    // A restore is refused only when this build has no network to restore: a
+    // Fluxer chat is always there in a build that has it, so its section is
+    // what the window opens on, and a kept account is listed by it.
+    #[cfg(all(feature = "fluxer", not(feature = "matrix")))]
+    let _ = start;
+    #[cfg(not(any(feature = "matrix", feature = "fluxer")))]
     {
         let refused = match start {
             Start::Login { .. } => Some("This build of Yapfast has no Matrix sign-in."),
@@ -6345,6 +6405,13 @@ pub async fn run(
         session: session.lease(),
         #[cfg(feature = "discord")]
         discord: linked.subscribe(),
+        // Every Fluxer account signed in on this device, which a call's grant
+        // comes from: the room's own account asks its own instance.
+        #[cfg(feature = "fluxer")]
+        fluxer: fluxer
+            .as_ref()
+            .map(crate::fluxer_chat::Chat::voice)
+            .unwrap_or_default(),
     };
     let Ok(mut voice) = voice::Controller::start_remembering(calls, Some(remembered)) else {
         let _ = events.send(Event::Error(
@@ -6354,18 +6421,35 @@ pub async fn run(
     };
     #[cfg(feature = "matrix")]
     let mut matrix = crate::matrix_chat::Matrix::connect(session, &events).await;
+    #[cfg(feature = "fluxer")]
+    if let Some(chat) = &fluxer {
+        let _ = events.send(Event::FluxerAccounts {
+            accounts: chat.accounts(),
+            users: chat.users(),
+        });
+    }
     #[cfg(feature = "discord")]
     if let Some(error) = &discord_error {
         let _ = events.send(Event::Error(error.clone()));
     }
     #[cfg(feature = "discord")]
     send_discord_accounts(&events);
-    #[cfg(not(feature = "matrix"))]
-    let _ = events.send(Event::Connected {
-        user: "Discord".into(),
-        trusted: true,
-        storage: crate::discord_link::login_storage(),
-    });
+    // A build with Fluxer can start with no Discord account linked, signed in
+    // to Fluxer alone: then it isn't Discord that connected.
+    #[cfg(all(not(feature = "matrix"), feature = "discord"))]
+    {
+        #[cfg(feature = "fluxer")]
+        let connected = discord.is_some();
+        #[cfg(not(feature = "fluxer"))]
+        let connected = true;
+        if connected {
+            let _ = events.send(Event::Connected {
+                user: "Discord".into(),
+                trusted: true,
+                storage: crate::discord_link::login_storage(),
+            });
+        }
+    }
 
     // The actor waits on network events rather than polling the account or the UI.
     loop {
@@ -6386,11 +6470,23 @@ pub async fn run(
             };
             #[cfg(not(feature = "discord"))]
             let discord_wake = std::future::pending::<Wake>();
+            // One channel for every Fluxer account, so a set that changes as
+            // accounts come and go is still a single, fixed branch here.
+            #[cfg(feature = "fluxer")]
+            let fluxer_wake = async {
+                match fluxer.as_mut() {
+                    Some(chat) => Wake::Fluxer(Some(chat.wait().await)),
+                    None => std::future::pending().await,
+                }
+            };
+            #[cfg(not(feature = "fluxer"))]
+            let fluxer_wake = std::future::pending::<Wake>();
             tokio::select! {
                 command = commands.recv() => Wake::Command(command),
                 changed = voice.states.changed(), if voice.states.has_changed().is_ok() => Wake::Voice(changed.is_ok()),
                 wake = matrix_wake => wake,
                 wake = discord_wake => wake,
+                wake = fluxer_wake => wake,
             }
         };
         match wake {
@@ -6405,6 +6501,13 @@ pub async fn run(
                     #[cfg(feature = "discord")]
                     if let Some(discord) = discord.as_mut() {
                         discord.command(command.clone(), &events);
+                    }
+                    // A room command names its room, and a Fluxer room names
+                    // its account, so the same command is offered to Fluxer
+                    // before Matrix sees it: it acts only on its own rooms.
+                    #[cfg(feature = "fluxer")]
+                    if let Some(chat) = fluxer.as_mut() {
+                        crate::fluxer_chat::carry(chat, &command);
                     }
                     #[cfg(feature = "matrix")]
                     if !matrix.command(command, &mut voice, &events).await {
@@ -6557,7 +6660,25 @@ pub async fn run(
                 // This build has no Discord to carry it out.
                 #[cfg(not(feature = "discord"))]
                 Route::Discord => {}
+                Route::Fluxer => {
+                    #[cfg(feature = "fluxer")]
+                    if let Some(chat) = fluxer.as_mut() {
+                        match &command {
+                            Command::Fluxer(account, command) => chat.command(*account, command),
+                            // The window's own commands name a room, and the
+                            // room names its account, so they are carried out
+                            // the same way a Discord room's are.
+                            carried => crate::fluxer_chat::carry(chat, carried),
+                        }
+                    }
+                }
             },
+            #[cfg(feature = "fluxer")]
+            Wake::Fluxer(event) => {
+                if let Some(event) = event {
+                    let _ = events.send(Event::Fluxer(Box::new(event)));
+                }
+            }
             Wake::Voice(changed) => {
                 if changed {
                     let _ = events.send(Event::Voice(voice.states.borrow_and_update().clone()));

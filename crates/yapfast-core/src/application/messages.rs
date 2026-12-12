@@ -47,6 +47,10 @@ impl Application {
         if adding {
             *self.reaction_uses.entry(key.clone()).or_default() += 1;
         }
+        #[cfg(feature = "fluxer")]
+        if Network::of(&room) == Network::Fluxer {
+            return self.fluxer_react(&room, &item, key, adding);
+        }
         if self.state.preview {
             self.update_sample(&room, &item, |message| {
                 if let Some(index) = message
@@ -562,11 +566,27 @@ impl Application {
         {
             return vec![];
         }
+        let room = self.state.selected.clone().expect("selected room exists");
+        // A Fluxer page is asked for before the oldest message shown, which
+        // only the window knows.
+        #[cfg(feature = "fluxer")]
+        if let Ok(read) = room.parse::<crate::fluxer::RoomId>() {
+            let Some(oldest) = self.state.messages.first() else {
+                return vec![];
+            };
+            self.state.loading_history = true;
+            self.state.history_failed = false;
+            return vec![Effect::Backend(Command::Fluxer(
+                read.account(),
+                Box::new(crate::fluxer_chat::FluxerCommand::History {
+                    room: read.channel().as_str().to_owned(),
+                    before: Some(oldest.id.clone()),
+                }),
+            ))];
+        }
         self.state.loading_history = true;
         self.state.history_failed = false;
-        vec![Effect::Backend(Command::Earlier(
-            self.state.selected.clone().expect("selected room exists"),
-        ))]
+        vec![Effect::Backend(Command::Earlier(room))]
     }
 
     /// Forwards the message to the conversations chosen, then `note` to

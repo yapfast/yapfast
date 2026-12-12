@@ -93,7 +93,7 @@ fn manage_accounts_opens_from_the_list_and_logs_an_account_out() {
     });
     assert!(app.status.popover.is_none(), "the popover goes");
     assert!(app.client.state().manage_accounts.is_some());
-    assert!(shows(&app, "Manage Accounts") && shows(&app, "Add an account"));
+    assert!(shows(&app, "Manage Accounts") && shows(&app, crate::accounts::ADD_DISCORD));
     assert!(shows(&app, "Switch accounts, sign in, sign out, go wild."));
     assert!(shows(&app, "Active account"), "the one in use says so");
     // Switch on the other account only, and a menu with Log out alone.
@@ -134,7 +134,8 @@ fn add_account_links_another_in_the_dialog_and_back_leaves_it() {
     let _ = app.sync();
     assert!(shows(&app, "Manage Accounts"));
     interact(&mut app, |ui| {
-        ui.click("Add an account").expect("Add an account");
+        ui.click(crate::accounts::ADD_DISCORD)
+            .expect("Add an account");
     });
     // The linking steps take the dialog's place.
     assert!(shows(&app, "Add Account"));
@@ -165,7 +166,7 @@ fn add_account_links_another_in_the_dialog_and_back_leaves_it() {
     assert!(app.client.state().discord_link.is_none());
     assert!(app.sign_in.token.is_empty() && !app.sign_in.token_open);
     assert!(app.sign_in.code.is_none(), "the code let go");
-    assert!(shows(&app, "alex_main") && shows(&app, "Add an account"));
+    assert!(shows(&app, "alex_main") && shows(&app, crate::accounts::ADD_DISCORD));
     assert!(app.client.state().manage_accounts.is_some());
     // Escape in the step goes back first, then closes.
     let _ = app.update(Message::Accounts(AccountsEvent::Add));

@@ -116,6 +116,9 @@ pub struct App {
     pub post_author: Option<String>,
     /// The account's card, and whether the pointer is on its names.
     pub account: crate::account::Account,
+    /// Fluxer's accounts, the sign-in that adds one, and their rooms.
+    #[cfg(feature = "fluxer")]
+    pub fluxer: crate::fluxer::Fluxer,
     pub account_pointed: bool,
     /// The composer, the edit in its row and the suggestions over them.
     pub composer: crate::composer::Composer,
@@ -350,6 +353,8 @@ impl App {
             in_server: false,
             post_author: None,
             account: Default::default(),
+            #[cfg(feature = "fluxer")]
+            fluxer: Default::default(),
             account_pointed: false,
             composer: Default::default(),
             uploads: Default::default(),
@@ -521,6 +526,14 @@ impl App {
         );
     }
 
+    /// Hands the core what the Fluxer form asked for.
+    #[cfg(feature = "fluxer")]
+    pub(crate) fn fluxer_requests(&mut self) {
+        for request in self.fluxer.requests() {
+            self.client.dispatch(crate::fluxer::action(request));
+        }
+    }
+
     fn handle_message(&mut self, message: Message) -> Task<Message> {
         crate::timeline::scroll::take_found(self);
         crate::thread::take_aside_found(self);
@@ -528,8 +541,15 @@ impl App {
             Message::Events(batch) => {
                 let events = std::mem::take(&mut *batch.lock().expect("event batch"));
                 for event in events {
+                    // The sign-in form follows its sign-in's answers.
+                    #[cfg(feature = "fluxer")]
+                    if let yapfast_core::chat::Event::Fluxer(said) = &event {
+                        self.fluxer.apply(said);
+                    }
                     self.client.apply(event);
                 }
+                #[cfg(feature = "fluxer")]
+                self.fluxer_requests();
                 self.sync()
             }
             Message::Stopped => {
@@ -823,6 +843,14 @@ impl App {
             }
             Message::Call(event) => crate::call::update(self, event),
             Message::Settings(event) => self.settings_event(*event),
+            #[cfg(feature = "fluxer")]
+            Message::Fluxer(event) => {
+                self.fluxer.update(event);
+                self.fluxer_requests();
+                // The first Fluxer request can start the backend, whose events
+                // the sync follows.
+                self.sync()
+            }
             Message::Updates(event) => crate::updates::update(self, event),
             Message::Keybinds(count, told) => crate::keybinds::keybinds_told(self, count, told),
             Message::PushToTalk(held) => {

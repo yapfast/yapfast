@@ -168,6 +168,24 @@ impl Client {
         self.backend = None;
     }
 
+    /// Starts the backend when none is running, which a Fluxer command needs
+    /// before it can be carried out: a device whose first network is Fluxer has
+    /// no saved session to have started one.
+    #[cfg(feature = "fluxer")]
+    fn start_backend(&mut self) {
+        if self.backend.is_some() {
+            return;
+        }
+        self.started = true;
+        let (backend, events) = Backend::start(
+            self.runtime.clone(),
+            self.root.clone(),
+            yapfast_core::chat::Start::Restore,
+        );
+        self.backend = Some(backend);
+        self.events = Some(events);
+    }
+
     fn execute(&mut self, effects: Vec<Effect>) {
         for effect in effects {
             match effect {
@@ -184,6 +202,16 @@ impl Client {
                 Effect::Backend(command) => {
                     #[cfg(test)]
                     self.sent.push(command.clone());
+                    // A Fluxer sign-in can be the first thing this device ever
+                    // does, and no saved session starts the backend for it: it
+                    // is started here, so the command reaches an actor rather
+                    // than a window with nowhere to send it. Discord's own
+                    // commands are not: without a session there is nothing for
+                    // them to reach, and that is what their failure says.
+                    #[cfg(feature = "fluxer")]
+                    if matches!(command, yapfast_core::chat::Command::Fluxer(..)) {
+                        self.start_backend();
+                    }
                     let result = match &self.backend {
                         Some(backend) => backend.send(command),
                         None => Err(command),
