@@ -20,6 +20,32 @@ use crate::{
 const RILEYS: &str = "Yep. I should be free after dinner.";
 const OWN: &str = "Nice, let's get a game going.";
 
+#[test]
+fn dropped_website_link_uses_the_draft_caret_without_sending() {
+    use crate::desktop::{Drag, Heard};
+    use crate::shell::Event;
+
+    let (mut app, _folder) = preview();
+    let messages = app.client.state().messages.len();
+    crate::composer::replace_text(
+        &mut app,
+        crate::composer::Writing::Draft,
+        "See  for details".into(),
+        4,
+    );
+    drop(
+        app.update(Message::Shell(Event::Heard(Heard::Drag(Drag::Links(
+            "https://example.org".into(),
+        ))))),
+    );
+
+    assert_eq!(
+        app.client.state().draft(),
+        "See https://example.org for details"
+    );
+    assert_eq!(app.client.state().messages.len(), messages);
+}
+
 /// A key pressed and let go with `modifiers` held.
 fn chord(ui: &mut Simulator<'_, Message>, named: key::Named, modifiers: keyboard::Modifiers) {
     let key = keyboard::Key::Named(named);

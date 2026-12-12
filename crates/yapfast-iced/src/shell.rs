@@ -691,7 +691,12 @@ impl App {
             self.ask_blur(id, true),
         ];
         #[cfg(windows)]
-        tasks.push(self.set_native_window_icon(id, self.desktop_unread(10) as u8));
+        {
+            tasks.push(
+                window::run(id, |window| desktop::desktop().register_drop_target(window)).discard(),
+            );
+            tasks.push(self.set_native_window_icon(id, self.desktop_unread(10) as u8));
+        }
         let maximize = self.shell.maximized.then(|| window::maximize(id, true));
         let scales = Task::batch([
             window::scale_factor(id).map(move |scale| Message::Shell(Event::Scaled(id, scale))),
@@ -990,8 +995,7 @@ impl App {
         crate::links::follow_link(self, &link, middle)
     }
 
-    /// Files dragged over the window, as the desktop follows them where
-    /// winit doesn't (Wayland).
+    /// Files and website links dragged over the window by the desktop.
     fn dragged(&mut self, drag: desktop::Drag) -> Task<Message> {
         use crate::uploads::Event;
         match drag {
@@ -1007,6 +1011,7 @@ impl App {
                 )
             }
             desktop::Drag::Left => crate::uploads::update(self, Event::Left),
+            desktop::Drag::Links(links) => crate::uploads::drop_links(self, links),
             desktop::Drag::Dropped(files) => {
                 let tasks: Vec<_> = files
                     .into_iter()

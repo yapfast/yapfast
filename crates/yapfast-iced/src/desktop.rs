@@ -64,7 +64,7 @@ pub enum Heard {
     Drag(Drag),
 }
 
-/// A drag of files over the window, as the root crate's `drop.rs` follows it.
+/// A drag over the window, as the root crate's `drop.rs` follows it.
 #[derive(Clone, Debug)]
 pub enum Drag {
     Entered,
@@ -72,6 +72,7 @@ pub enum Drag {
     Moved(f64, f64),
     Left,
     Dropped(Vec<std::path::PathBuf>),
+    Links(String),
 }
 
 /// Hands what the desktop heard to the window's event loop.
@@ -191,6 +192,10 @@ pub trait Desktop: Send + Sync {
     /// Starts what talks back to the window: later starts of Yapfast on this
     /// folder handing over, and updates' results.
     fn start(&self, _tell: Tell) {}
+
+    /// Installs desktop drop handling on the main window's event loop.
+    #[cfg(windows)]
+    fn register_drop_target(&self, _window: &dyn iced::window::Window) {}
     /// Puts Yapfast's icon in the tray; none where there's no tray.
     fn tray(
         &self,

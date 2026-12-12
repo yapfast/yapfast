@@ -237,6 +237,13 @@ impl yapfast_iced::Desktop for Shell {
     }
 
     #[cfg(windows)]
+    fn register_drop_target(&self, window: &dyn yapfast_iced::Window) {
+        if let (Some(hwnd), Some(tell)) = (win32(window), self.tell.get()) {
+            crate::drop::windows::watch(hwnd, tell.clone());
+        }
+    }
+
+    #[cfg(windows)]
     fn taskbar_unread(&self, window: &dyn yapfast_iced::Window, unread: u8) {
         if let Some(hwnd) = win32(window) {
             crate::icon::set_taskbar(hwnd, unread);
@@ -439,7 +446,7 @@ fn win32(window: &dyn yapfast_iced::Window) -> Option<windows_sys::Win32::Founda
     }
 }
 
-/// Files dragged over a Wayland window, through Iced's clipboard device.
+/// Files and website links dropped through Iced's Wayland clipboard device.
 #[cfg(target_os = "linux")]
 fn watch_wayland_drops(tell: Tell) {
     use smithay_clipboard::FileDrop;
@@ -461,12 +468,16 @@ fn watch_wayland_drops(tell: Tell) {
                     .stack_size(128 * 1024)
                     .spawn(move || {
                         let files = paste::files(&uris);
-                        let drag = if files.is_empty() {
-                            Drag::Left
-                        } else {
-                            Drag::Dropped(files)
-                        };
-                        report(Heard::Drag(drag));
+                        let links = crate::drop::website_links(&uris);
+                        if files.is_empty() && links.is_empty() {
+                            report(Heard::Drag(Drag::Left));
+                        }
+                        if !files.is_empty() {
+                            report(Heard::Drag(Drag::Dropped(files)));
+                        }
+                        if !links.is_empty() {
+                            report(Heard::Drag(Drag::Links(links)));
+                        }
                     });
                 if let Err(error) = checked {
                     tracing::warn!(%error, "could not check dropped files");

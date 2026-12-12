@@ -1,5 +1,46 @@
-//! Files dragged onto the window from a file manager. winit reports them on
-//! X11 and Windows. On Wayland, the clipboard's data device reports them.
+//! Files and website links dragged onto the window. X11 gets file drops
+//! from winit, Windows uses an OLE target, and Wayland uses Iced's
+//! clipboard device.
+
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) fn website_links(list: &str) -> String {
+    let mut links = String::new();
+    for line in list.lines().map(str::trim) {
+        if !line.split_once("://").is_some_and(|(scheme, _)| {
+            scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")
+        }) || line.chars().any(char::is_whitespace)
+            || !url::Url::parse(line).is_ok_and(|url| url.has_host())
+        {
+            continue;
+        }
+        if !links.is_empty() {
+            links.push('\n');
+        }
+        links.push_str(line);
+    }
+    links
+}
+
+#[cfg(all(test, any(windows, target_os = "linux")))]
+mod tests {
+    use super::website_links;
+
+    #[test]
+    fn drop_extracts_only_website_links_and_preserves_their_spelling() {
+        let list = concat!(
+            "# browser\r\nfile:///tmp/picture.png\r\n",
+            "https://example.org/a%20b#anchor\r\nhttps://\r\n",
+            "https://example.org unrelated text\r\nhttp://example.net/path?q=1",
+        );
+        assert_eq!(
+            website_links(list),
+            "https://example.org/a%20b#anchor\nhttp://example.net/path?q=1",
+        );
+    }
+}
+
+#[cfg(windows)]
+pub mod windows;
 
 /// Where the pointer is over a window, for the drags winit reports without
 /// it: on X11 and Windows. One is made for each drag and asked while the
