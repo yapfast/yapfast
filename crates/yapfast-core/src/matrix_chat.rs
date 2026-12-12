@@ -528,14 +528,15 @@ impl Matrix {
                 typing_notice(client, &room, false);
                 // A Matrix message carries one file, so each goes on its own,
                 // then the text. Matrix has no spoiler for a file.
+                let send_text = files.is_empty() || !body.trim().is_empty();
                 let mut result = Ok(());
-                for file in &files {
-                    result = attach(session, open.as_ref(), &room, &file.path).await;
+                for file in files {
+                    result = attach(session, open.as_ref(), &room, &file.path, file.name).await;
                     if result.is_err() {
                         break;
                     }
                 }
-                if result.is_ok() && (files.is_empty() || !body.trim().is_empty()) {
+                if result.is_ok() && send_text {
                     let reply = reply.as_deref().map(|item| (item, !options.quiet_reply));
                     result = send(session, open.as_ref(), &room, &body, reply).await;
                 }
@@ -1220,6 +1221,7 @@ async fn room_index(client: &Client) -> RoomIndex {
             person,
             people: vec![],
             ringing: vec![],
+            recipients: Vec::new(),
             call_region: None,
             incoming: false,
             avatar: None,
@@ -1575,6 +1577,7 @@ async fn attach(
     open: Option<&OpenRoom>,
     room: &str,
     path: &Path,
+    name: String,
 ) -> Result<(), &'static str> {
     let timeline = writable(session, open, room).await?;
     let metadata = tokio::fs::metadata(path)
@@ -1587,7 +1590,7 @@ async fn attach(
         return Err("Files must be 50 MB or smaller.");
     }
     let size = UInt::new(metadata.len());
-    let mime = mime_for(path);
+    let mime = mime_for(Path::new(&name));
     let info = if mime.type_() == mime::IMAGE {
         let file = path.to_owned();
         let dimensions = tokio::task::spawn_blocking(move || {
@@ -1613,9 +1616,21 @@ async fn attach(
     };
     // The send queue encrypts and uploads the file, survives restarts, and
     // shows a local echo until the server confirms it.
+    // The SDK derives the public name from a file source. A renamed
+    // attachment needs the SDK's explicit filename instead.
+    let source = if path.file_name() == Some(name.as_ref()) {
+        AttachmentSource::File(path.to_owned())
+    } else {
+        AttachmentSource::Data {
+            bytes: tokio::fs::read(path)
+                .await
+                .map_err(|_| "Yapfast could not read that file.")?,
+            filename: name,
+        }
+    };
     timeline
         .send_attachment(
-            AttachmentSource::File(path.to_owned()),
+            source,
             mime,
             AttachmentConfig {
                 info: Some(info),
@@ -1808,12 +1823,15 @@ async fn notification_of(
     Some(Notification {
         room: room.room_id().to_string(),
         author,
+        author_id: event.sender().to_string(),
+        message: String::new(),
         body,
         avatar: None,
         mention: notification
             .actions
             .iter()
             .any(|action| action.is_highlight()),
+        ..Notification::default()
     })
 }
 
@@ -2448,7 +2466,8 @@ mod tests {
                     &session,
                     Some(&plain_room),
                     plain.as_str(),
-                    Path::new("Cargo.toml")
+                    Path::new("Cargo.toml"),
+                    "Cargo.toml".into(),
                 )
                 .await
                 .is_err()

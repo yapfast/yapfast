@@ -1,0 +1,234 @@
+use super::http::{fetch_call, install_gate};
+use super::*;
+
+/// A manifest that may reach the network and names no host, so every
+/// request it makes is a question for the person.
+const CONSENT_MANIFEST: &str = r#"{"api":1,"id":"com.example.fetcher","name":"Fetcher",
+        "version":"1.0.0","wasm":"plugin.wasm",
+        "permissions":{"capabilities":["network"],"network":[]}}"#;
+
+/// How many of `plugin`'s requests for `host` are waiting on a dialog.
+fn waiting(shared: &Shared, plugin: &PluginId, host: &str) -> usize {
+    shared
+        .held
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&(plugin.clone(), host.to_owned()))
+        .map_or(0, Vec::len)
+}
+
+/// Waits until `count` requests for `(plugin, host)` are held. The task that
+/// holds one does so just after it announces, so a test waits for the state
+/// rather than for the notice.
+fn wait_held(shared: &Shared, plugin: &PluginId, host: &str, count: usize) {
+    for _ in 0..400 {
+        if waiting(shared, plugin, host) == count {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!(
+        "{count} requests for {host} should be waiting, and {} are",
+        waiting(shared, plugin, host)
+    );
+}
+
+/// Answers a question the way the application does: the answer is kept by
+/// the grants first, and only then are the requests waiting on it let go.
+fn answer_about(
+    grants: &Grants,
+    shared: &Shared,
+    plugin: &PluginId,
+    host: &str,
+    allow: bool,
+) -> usize {
+    let pattern = HostPattern::parse(host).expect("a test host");
+    let lasts = crate::grants::Lasts::Session;
+    if allow {
+        grants.allow(plugin, &pattern, lasts).expect("an allow");
+        shared.answer_held(plugin, host, Answered::Allowed)
+    } else {
+        grants.deny(plugin, &pattern, lasts).expect("a deny");
+        let reason = format!("you refused {host} for {plugin}");
+        shared.answer_held(plugin, host, Answered::Denied(reason))
+    }
+}
+
+#[test]
+fn one_consent_decision_answers_each_waiting_fetch_under_its_own_id() {
+    let host = "api.example.com";
+    for (allow, ids) in [(true, &[7][..]), (false, &[7][..]), (true, &[8, 9][..])] {
+        let (directory, plugin, shared, notices) = setup(CONSENT_MANIFEST);
+        let (mut session, written, _inbound) = session_stub();
+        let grants = install_gate(&shared, directory.path(), &plugin);
+        let rt = runtime();
+        rt.block_on(async {
+            for &id in ids {
+                session.on_call(
+                    &shared,
+                    id,
+                    plugin.clone(),
+                    fetch_call(&format!("https://{host}/{id}")),
+                );
+            }
+        });
+        wait_held(&shared, &plugin, host, ids.len());
+        assert_eq!(
+            notices.try_iter().collect::<Vec<_>>(),
+            [Notice::Consent {
+                plugin: plugin.clone(),
+                host: host.into()
+            }]
+        );
+        assert!(written.try_recv().is_err(), "the requests are still held");
+        assert_eq!(
+            answer_about(&grants, &shared, &plugin, host, allow),
+            ids.len()
+        );
+        let mut answered = Vec::new();
+        for _ in ids {
+            let reply = next_frame(&written);
+            assert_eq!(reply.kind, FrameKind::Reply);
+            let (call, answer) = returned(&reply);
+            assert_eq!(reply.id, call);
+            answered.push(call);
+            match answer {
+                HostReturn::Ok(value) if allow => {
+                    assert_eq!(value["status"], 200);
+                    assert_eq!(value["url"], format!("https://{host}/{call}"));
+                }
+                HostReturn::Denied { reason } if !allow => {
+                    assert_eq!(reason, format!("you refused {host} for {plugin}"));
+                }
+                other => panic!("allow={allow}, call={call}: {other:?}"),
+            }
+        }
+        answered.sort_unstable();
+        assert_eq!(answered, ids);
+    }
+}
+
+#[test]
+fn a_request_for_another_host_while_a_dialog_is_up_is_refused_with_a_reason() {
+    let (directory, plugin, shared, _notices) = setup(CONSENT_MANIFEST);
+    let (mut session, written, _inbound) = session_stub();
+    install_gate(&shared, directory.path(), &plugin);
+    let runtime = runtime();
+    runtime.block_on(async {
+        session.on_call(
+            &shared,
+            10,
+            plugin.clone(),
+            fetch_call("https://api.example.com/x"),
+        );
+    });
+    wait_held(&shared, &plugin, "api.example.com", 1);
+
+    runtime.block_on(async {
+        session.on_call(
+            &shared,
+            11,
+            plugin.clone(),
+            fetch_call("https://cdn.example.com/y"),
+        );
+    });
+    let reply = next_frame(&written);
+    let (call, answer) = returned(&reply);
+    assert_eq!(call, 11, "the second request is answered at once");
+    let HostReturn::Denied { reason } = answer else {
+        panic!("only one dialog is open per plugin");
+    };
+    assert!(reason.contains("another site"), "{reason}");
+    assert!(
+        reason.contains("cdn.example.com"),
+        "the plugin is told which host to ask about again: {reason}"
+    );
+    assert_eq!(
+        waiting(&shared, &plugin, "cdn.example.com"),
+        0,
+        "the refused request is not held"
+    );
+    assert_eq!(waiting(&shared, &plugin, "api.example.com"), 1);
+}
+
+#[test]
+fn turning_a_plugin_off_lets_go_the_requests_it_had_waiting() {
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let plugin = installed(directory.path(), CONSENT_MANIFEST);
+    let (wake, _notices) = notice_channel();
+    let mut bridge = bridge(directory.path(), wake);
+    let shared = Arc::clone(&bridge.shared);
+    let (mut session, written, _inbound) = session_stub();
+    install_gate(&shared, directory.path(), &plugin);
+    let runtime = runtime();
+    runtime.block_on(async {
+        session.on_call(
+            &shared,
+            12,
+            plugin.clone(),
+            fetch_call("https://api.example.com/x"),
+        );
+    });
+    wait_held(&shared, &plugin, "api.example.com", 1);
+
+    bridge.set_enabled(&plugin, false).expect("turning it off");
+    let (call, answer) = returned(&next_frame(&written));
+    assert_eq!(call, 12);
+    let HostReturn::Denied { reason } = answer else {
+        panic!("nothing will answer a question about a plugin that is off");
+    };
+    assert!(reason.contains("turned off"), "{reason}");
+    assert_eq!(waiting(&shared, &plugin, "api.example.com"), 0);
+}
+
+/// A fetched answer too large for a frame is kept on disk for `http.read`,
+/// for ten minutes. A plugin fetching large files in a loop would fill the
+/// disk inside those minutes, so a plugin's unread answers are capped and the
+/// oldest goes first; a recording and a file the person picked don't count.
+#[test]
+fn unread_fetched_bodies_are_capped_oldest_first() {
+    let (directory, plugin, shared, _notices) = setup(PAINTER_MANIFEST);
+    let body = |name: &str| {
+        let path = directory.path().join(name);
+        std::fs::write(&path, b"a large answer").expect("a body");
+        path
+    };
+    let third = crate::bridge::shared::KEPT_BODIES_PLUGIN / 3 + 1;
+    let recording = shared.keep_recording(&plugin, body("voice"), third, Some((1200, "ab".into())));
+    let first = shared.keep_body(&plugin, body("one"), third);
+    let second = shared.keep_body(&plugin, body("two"), third);
+    assert!(shared.body_bytes(&plugin, first, u64::MAX).is_ok());
+    // The fourth third puts the plugin over its share: the oldest unread
+    // answer goes, its file with it; the recording stays.
+    let latest = shared.keep_body(&plugin, body("three"), third);
+    assert!(
+        shared.body_bytes(&plugin, first, u64::MAX).is_err(),
+        "the oldest unread answer is let go"
+    );
+    assert!(
+        !directory.path().join("one").exists(),
+        "its file goes with it"
+    );
+    assert!(shared.body_bytes(&plugin, second, u64::MAX).is_ok());
+    assert!(shared.body_bytes(&plugin, latest, u64::MAX).is_ok());
+    assert!(
+        shared.body_bytes(&plugin, recording, u64::MAX).is_ok(),
+        "a recording is the plugin's to keep"
+    );
+}
+
+/// Bodies a gate before this one left behind go when the next gate opens;
+/// anything else in the folder is left alone.
+#[test]
+fn a_new_gate_sweeps_the_bodies_of_the_last_one() {
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let scratch = crate::network::scratch_dir(directory.path());
+    std::fs::create_dir_all(&scratch).expect("a scratch directory");
+    std::fs::write(scratch.join("old.body"), b"stale").expect("a stale body");
+    std::fs::write(scratch.join("notes.txt"), b"mine").expect("another file");
+    crate::network::sweep_scratch(&scratch);
+    assert!(!scratch.join("old.body").exists(), "a stale body goes");
+    assert!(scratch.join("notes.txt").exists(), "other files stay");
+    // A folder that isn't there yet is nothing to sweep.
+    crate::network::sweep_scratch(&directory.path().join("missing"));
+}

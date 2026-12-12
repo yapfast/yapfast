@@ -480,10 +480,21 @@ impl<'a> View<'a> {
         };
         let link = invite.link.as_deref().unwrap_or_default();
         let copied = !link.is_empty() && choice.copied.as_deref() == Some(link);
-        let shown = if invite.making {
-            text("Making a link...").color(theme.muted)
+        // Streamer mode covers the link itself; Copy still copies it.
+        let shown: Element<'a, Message> = if invite.making {
+            text("Making a link...")
+                .color(theme.muted)
+                .size(15)
+                .wrapping(text::Wrapping::None)
+                .into()
         } else {
-            text(link).color(theme.text)
+            self.cx.cover(
+                crate::privacy::Detail::Invites,
+                text(link)
+                    .color(theme.text)
+                    .size(15)
+                    .wrapping(text::Wrapping::None),
+            )
         };
         let sunken = theme.sunken;
         let copy = action(
@@ -493,14 +504,9 @@ impl<'a> View<'a> {
             (!link.is_empty()).then(|| message(Event::Copy(link.to_owned()))),
         );
         let link_box = container(
-            row![
-                container(shown.size(15).wrapping(text::Wrapping::None))
-                    .width(Length::Fill)
-                    .clip(true),
-                copy
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center),
+            row![container(shown).width(Length::Fill).clip(true), copy]
+                .spacing(8)
+                .align_y(Alignment::Center),
         )
         .padding(iced::Padding {
             left: 12.0,

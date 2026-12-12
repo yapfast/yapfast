@@ -244,6 +244,10 @@ In a voice channel someone is in, each person's row shows them speaking
 (a green ring), muted or deafened, and LIVE while they stream, which
 watches the stream on a click, joining the call first. A click on the
 row opens their card at the pointer, and a right click their voice menu.
+In a narrow sidebar the name gives way first, cut with an ellipsis but
+keeping its start, and then the server tag and a plugin's badges drop,
+each whole, so that LIVE and the mute marks keep their room and nothing
+is drawn over them (`NameLine` in the kit, as the member list's).
 
 Open folders, folded categories and Developer Mode (which shows Copy ID)
 are kept in the data folder's `layout.json` (`layout.rs`), and so is what

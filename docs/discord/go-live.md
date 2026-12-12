@@ -180,8 +180,9 @@ second.
 Before sharing, the share button's menu picks a resolution and a frame rate, as
 Discord's client asks for them: 720p, 1080p, 1440p or the screen's own size
 (Source, up to 4K), at 15, 30 or 60 fps. It adds 480p, which Discord's client
-keeps for its mobile performance preset. A resolution taller than the screen
-picked is disabled, as scaling never enlarges, and a remembered one that is
+keeps for its mobile performance preset. A plugin's `voice.go_live` takes any
+frame rate from 1 to 120, and the worker shares at the one asked. A resolution
+taller than the screen picked is disabled, as scaling never enlarges, and a remembered one that is
 shares at Source for that stream. Its "Higher quality" checkbox, which
 Discord's client doesn't have, has the encoder work harder on each frame: x264
 with "Encode streams with the GPU" off, and with it on the GPU's encoder, or

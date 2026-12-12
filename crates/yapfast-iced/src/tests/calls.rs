@@ -1426,13 +1426,9 @@ fn stream_audio_can_change_while_sharing_without_picking_a_new_source() {
     });
     let _ = crate::call::update(&mut app, Event::Open(Popup::Share));
     let count = app.call.share_listing.expect("listing");
-    let _ = crate::call::update(
-        &mut app,
-        Event::Share(crate::call::ShareEvent::Listed(
-            count,
-            std::sync::Arc::new(crate::call::Listing(vec![])),
-        )),
-    );
+    // An empty listing on Wayland goes straight to the portal. Keep
+    // the audio choices open with one available, unselected source.
+    let _ = crate::call::update(&mut app, listed(count));
     assert_eq!(app.call.popup, Some(Popup::Share));
     assert_eq!(app.call.share.as_ref().and_then(|share| share.pick), None);
     // A live stream keeps its quality: only the audio has a row, whose

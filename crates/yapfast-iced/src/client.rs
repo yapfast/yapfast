@@ -30,6 +30,17 @@ pub struct Client {
     pub app: Application,
     backend: Option<Backend>,
     events: Option<UnboundedReceiver<Event>>,
+    /// The plugin system's notices. Its stream is the window's own rather than
+    /// a session's: the plugin system outlives a session, and reopening it
+    /// after a sign-out needs a stream that is still there.
+    #[cfg(feature = "plugins")]
+    plugin_events: Option<UnboundedReceiver<Event>>,
+    #[cfg(feature = "plugins")]
+    plugin_sender: Option<tokio::sync::mpsc::UnboundedSender<Event>>,
+    /// What the plugin system asked of the window since it last looked
+    /// ([`Client::take_plugin_outbox`]).
+    #[cfg(feature = "plugins")]
+    plugin_outbox: PluginOutbox,
     last_visible: Option<Instant>,
     /// Linking a Discord account, while it runs: dropping it stops it. Its
     /// progress goes to the window once ([`Client::take_linking`]); a stop
@@ -49,7 +60,8 @@ pub struct Client {
     import_refresh: Option<bool>,
     /// Sounds the core asked for, for the window to play; new messages to
     /// tell of; a picture to put on the clipboard.
-    sounds: Vec<yapfast_core::sounds::Sound>,
+    /// Each with the share of its loudness it plays at.
+    sounds: Vec<(yapfast_core::sounds::Sound, f32)>,
     alerts: Vec<yapfast_core::chat::Alert>,
     copied_picture: Option<Vec<u8>>,
     /// An address outside Yapfast to ask before opening, as a masked link
@@ -75,6 +87,12 @@ impl Client {
             app: Application::default(),
             backend: None,
             events: None,
+            #[cfg(feature = "plugins")]
+            plugin_events: None,
+            #[cfg(feature = "plugins")]
+            plugin_sender: None,
+            #[cfg(feature = "plugins")]
+            plugin_outbox: PluginOutbox::default(),
             last_visible: None,
             linking: None,
             link_progress: None,
@@ -130,8 +148,67 @@ impl Client {
         self.events.take()
     }
 
+    /// The plugin system's notices, once: the window receives them on its
+    /// executor and hands each to [`Client::apply`], as it does the backend's.
+    #[cfg(feature = "plugins")]
+    pub fn take_plugin_events(&mut self) -> Option<UnboundedReceiver<Event>> {
+        self.plugin_events.take()
+    }
+
+    /// What the plugin system asked of the window since this was last asked.
+    #[cfg(feature = "plugins")]
+    pub fn take_plugin_outbox(&mut self) -> PluginOutbox {
+        std::mem::take(&mut self.plugin_outbox)
+    }
+
+    /// With no store or development folder, wait for the first request
+    /// from Settings. An existing store may have a crash record to recover
+    /// even when every plugin is off.
+    #[cfg(feature = "plugins")]
+    pub fn start_plugins(&mut self) {
+        use yapfast_core::plugins::{self, store::Store};
+        if plugins::safe_mode() {
+            return;
+        }
+        if std::env::var_os(plugins::FOLDER_VARIABLE).is_none()
+            && Store::open(&self.root)
+                .is_ok_and(|store| matches!(store.root().try_exists(), Ok(false)))
+        {
+            return;
+        }
+        self.open_plugins();
+    }
+
+    /// Open once per session, reusing the window's stream across sign-outs.
+    #[cfg(feature = "plugins")]
+    pub fn open_plugins(&mut self) {
+        if self.app.state.plugins.is_some() || yapfast_core::plugins::safe_mode() {
+            return;
+        }
+        let sender = self.plugin_sender.get_or_insert_with(|| {
+            let (sender, events) = tokio::sync::mpsc::unbounded_channel();
+            self.plugin_events = Some(events);
+            sender
+        });
+        let effects = self
+            .app
+            .open_plugins(&self.root, &crate::build().version, sender.clone());
+        self.execute(effects);
+    }
+
     pub fn dispatch(&mut self, action: Action) {
         let effects = self.app.dispatch(action);
+        self.execute(effects);
+    }
+
+    /// Carries out what Settings → Plugins asked for, executing what the core
+    /// says the window must do about it.
+    #[cfg(feature = "plugins")]
+    pub fn plugin_request(&mut self, request: yapfast_core::plugins::page::Request) {
+        // Asking the page for something with the system down starts it; when
+        // it can't start, the request's own answer says why.
+        self.open_plugins();
+        let effects = self.app.plugins_page_request(request);
         self.execute(effects);
     }
 
@@ -147,7 +224,7 @@ impl Client {
     }
 
     /// The sounds the core asked for since this was last asked.
-    pub fn take_sounds(&mut self) -> Vec<yapfast_core::sounds::Sound> {
+    pub fn take_sounds(&mut self) -> Vec<(yapfast_core::sounds::Sound, f32)> {
         std::mem::take(&mut self.sounds)
     }
 
@@ -257,7 +334,7 @@ impl Client {
         self.backend = None;
     }
 
-    fn execute(&mut self, effects: Vec<Effect>) {
+    pub(crate) fn execute(&mut self, effects: Vec<Effect>) {
         for effect in effects {
             match effect {
                 Effect::Start(start) => {
@@ -267,6 +344,10 @@ impl Client {
                         Backend::start(self.runtime.clone(), self.root.clone(), start);
                     self.backend = Some(backend);
                     self.events = Some(events);
+                    // Signing out took the plugin system with the account's
+                    // state; a session that starts opens it again.
+                    #[cfg(feature = "plugins")]
+                    self.start_plugins();
                 }
                 Effect::Backend(yapfast_core::chat::Command::Typing { .. })
                     if !self.share_typing => {}
@@ -307,17 +388,56 @@ impl Client {
                 // Discord's captcha, while linking.
                 Effect::OpenPage(page) => crate::browser::open(&page),
                 // The window plays them, as loud as Voice's settings say.
-                Effect::Sound(sound) => self.sounds.push(sound),
+                Effect::Sound(sound) => self.sounds.push((sound, 1.0)),
+                Effect::SoundAt(sound, share) => self.sounds.push((sound, share)),
                 // The window tells of them, as its focus and the settings
                 // say (`shell.rs`).
                 Effect::Notify(alert) => self.alerts.push(alert),
                 Effect::CopyPicture(bytes) => self.copied_picture = Some(bytes),
+                // A plugin's `clipboard.write`, which the core has gated on its
+                // capability and the person's gesture.
+                #[cfg(feature = "plugins")]
+                Effect::CopyText(text) => self.plugin_outbox.copy = Some(text),
+                // A plugin's `open.url`: the leaving dialog asks first, and
+                // only Visit opens it.
+                #[cfg(feature = "plugins")]
+                Effect::ConfirmOpen { url, plugin } => {
+                    self.plugin_outbox.open = Some((url, plugin));
+                }
+                #[cfg(feature = "plugins")]
+                Effect::Plugin(effect) => self.plugin_effect(effect),
                 // The window asks first (`dialogs::leaving_view`).
                 Effect::AskToOpen(link) => self.leaving = Some(link),
                 // The preview's device lists and camera come with the parts
                 // of the window that use them.
                 _ => {}
             }
+        }
+    }
+
+    /// Notes what the plugin system did for the window's next sync. The view
+    /// is drawn from the core's state after every message, so a slot, a card
+    /// or a consent question needs nothing here; what the window keeps of its
+    /// own (the plugins' overrides and names, the page's copy) is marked out
+    /// of date.
+    #[cfg(feature = "plugins")]
+    fn plugin_effect(&mut self, effect: yapfast_core::application::plugins::Effect) {
+        use yapfast_core::application::plugins::Effect as Plugin;
+        match effect {
+            Plugin::Interface => self.plugin_outbox.interface = true,
+            Plugin::Status { .. } | Plugin::Page => self.plugin_outbox.page = true,
+            // Drawn from `AppState::plugin_consent`, `plugin_slots` and the
+            // profile and code-block tables, which the view reads each time.
+            Plugin::Consent(_)
+            | Plugin::Slots
+            | Plugin::Identity
+            | Plugin::CodeBlocks
+            | Plugin::Overlay
+            | Plugin::Recording => {}
+            Plugin::SaveFile(ask) => self.plugin_outbox.save.push(ask),
+            Plugin::OpenFile(ask) => self.plugin_outbox.open_file.push(ask),
+            Plugin::VoiceSettings(change) => self.plugin_outbox.voice.push(change),
+            Plugin::OpenSettings(section) => self.plugin_outbox.open_settings.push(section),
         }
     }
 
@@ -411,4 +531,30 @@ impl Client {
             self.dispatch(Action::LoadPictures(urls));
         }
     }
+}
+
+/// What the plugin system asked of the window, kept until the window's next
+/// sync takes it ([`Client::take_plugin_outbox`]).
+#[cfg(feature = "plugins")]
+#[derive(Default)]
+pub struct PluginOutbox {
+    /// The enabled plugins changed: their names and their changes to the
+    /// interface are built again.
+    pub interface: bool,
+    /// What the plugins page draws changed.
+    pub page: bool,
+    /// A link a plugin asked to open, and the plugin's name, for the leaving
+    /// dialog.
+    pub open: Option<(String, String)>,
+    /// Text a plugin put on the clipboard.
+    pub copy: Option<String>,
+    /// Files plugins asked the person to save, each in its own dialog.
+    pub save: Vec<yapfast_core::application::plugins::SaveAsk>,
+    /// Files plugins asked the person to pick, each in its own dialog.
+    pub open_file: Vec<yapfast_core::application::plugins::OpenAsk>,
+    /// Volumes and noise suppression plugins changed, kept and played as the
+    /// Voice & video page keeps them.
+    pub voice: Vec<yapfast_core::application::plugins::VoiceChange>,
+    /// Settings sections plugins asked to open (`ui.open_page`), by name.
+    pub open_settings: Vec<String>,
 }
