@@ -51,7 +51,7 @@ iced_runtime = "=0.14.0"
 # The renderer's hook for video frames (patch 13), set by `video::install`.
 iced_tiny_skia = "=0.14.1"
 # Pictures' handles over the core's own bytes, without a copy.
-bytes = "1.10"
+bytes = "1.12"
 # Messages' local dates, as the core works them out.
 chrono.workspace = true
 # Message Markdown's inline styles, as the core already builds it.
