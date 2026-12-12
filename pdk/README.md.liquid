@@ -1,0 +1,31 @@
+# {{project-name}}
+
+The plugin adds `/hello`. Edit the command in `{{language}}/template/` and its
+declaration in `yapfast-plugin.json`.
+
+## Build
+
+{% if language == "assemblyscript" -%}
+Install Bun and run `bun install` in `assemblyscript/` first.
+{% elsif language == "tinygo" -%}
+Install TinyGo 0.43 or newer. The first build fetches the pinned Extism PDK.
+{% elsif language == "rust" -%}
+Install Rust 1.85 or newer with rustup. The starter uses the local crate in
+`rust/`. The build script installs the `wasm32-unknown-unknown` target.
+{% elsif language == "c" -%}
+Use Clang with WebAssembly support and `wasm-ld`.
+{% elsif language == "zig" -%}
+Use Zig 0.17 or newer.
+{% endif %}
+From the project root, run `sh {{language}}/template/build.sh` on Linux or
+macOS, or `{{language}}/template/build.cmd` on Windows.
+
+Add this project's root folder in Plugins → Add → From a folder and try
+`/hello name: Ada`. To distribute via Git, commit the manifest and the built
+`{{language}}/template/plugin.wasm` together.
+
+## Next
+
+Yapfast can discard an idle instance between calls. Use plugin storage for
+anything that must survive. Read about permissions and the plugin interface in
+[Writing a plugin](https://github.com/yapfast/yapfast/blob/main/docs/plugins/pdk.md).

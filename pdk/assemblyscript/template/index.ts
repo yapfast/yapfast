@@ -37,9 +37,7 @@ class Hello extends Plugin {
   command(invocation: string): string {
     const found = text(path(invocation, "options.name"));
     const who = found === null ? "you" : found;
-    // A command answers with the one line the person sees; `quote` is the PDK's
-    // JSON string writer, so a name with a quote in it doesn't break the frame.
-    return quote(`hello, ${who}`);
+    return '{"notice":{"text":' + quote(`hello, ${who}`) + '}}';
   }
 }
 

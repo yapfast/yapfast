@@ -2,6 +2,7 @@
 # Builds this plugin into `plugin.wasm`, which is what `yapfast-plugin.json`
 # names. Nothing but clang is needed: a C plugin asks for no WASI and no SDK.
 set -eu
+cd "$(dirname "$0")"
 
 # Where the PDK is, from here: the template sits in `pdk/c/template`, and a plugin
 # copied out of the repository points this at wherever it keeps `yapfast.h`.

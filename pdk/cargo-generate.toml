@@ -2,11 +2,11 @@
 # recommendation order in docs/plugins/pdk.md, not alphabetical order.
 [template]
 cargo_generate_version = ">=0.26.0"
-ignore = ["plugin.wasm", "cargo-generate.toml"]
-# Do not parse the PDKs' own source as Liquid; Zig and Rust use those braces.
-exclude = ["assemblyscript/assembly/**",
-  "assemblyscript/index.ts", "tinygo/**", "rust/.cargo/**",
-  "rust/src/**", "c/**", "zig/**"]
+ignore = ["cargo-generate.toml"]
+# Only the project files use Liquid. The PDK sources are copied verbatim.
+include = ["README.md", "yapfast-plugin.json",
+           "rust/template/Cargo.toml", "rust/template/src/lib.rs"]
+
 [hooks]
 post = ["select-language.rhai"]
 
@@ -16,7 +16,7 @@ prompt = "Which language? AssemblyScript is the best measured for memory and col
 choices = [
   { value = "assemblyscript", label = "1. AssemblyScript — best measured: 1 page (64 KiB), 11.4 KiB module, fastest cold compile" },
   { value = "tinygo", label = "2. TinyGo — Go without the standard runtime's size" },
-  { value = "rust", label = "3. Rust — the most documented PDK and a published crate" },
+  { value = "rust", label = "3. Rust — the most documented PDK, bundled as source" },
   { value = "c", label = "4. C — no runtime or SDK, for careful low-level control" },
   { value = "zig", label = "5. Zig — no runtime, with its default 1 MiB stack" },
 ]

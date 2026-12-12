@@ -5,6 +5,7 @@ edition = "2024"
 # Edition 2024's floor. The PDK asks for no more than this.
 rust-version = "1.85"
 description = "{{project-name}} for Yapfast"
+license = "GPL-3.0-or-later"
 publish = false
 
 [lib]
@@ -13,11 +14,6 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-# The whole API: the exports, the host calls and the types between them.
-# Until `yapfast-pdk` is on crates.io, point this at a checkout of the PDK
-# instead: yapfast-pdk = { path = "/path/to/yapfast/pdk/rust" }
-yapfast-pdk = "0.1"
+yapfast-pdk = { path = ".." }
 
-# Its own workspace, so building a plugin is one `cargo build` in this folder
-# and never needs Yapfast's toolchain.
 [workspace]

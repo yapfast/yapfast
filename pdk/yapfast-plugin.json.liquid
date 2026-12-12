@@ -4,7 +4,7 @@
   "name": "{{project-name}}",
   "version": "0.1.0",
   "description": "{{project-name}} for Yapfast",
-  "wasm": "plugin.wasm",
+  "wasm": "{{language}}/template/plugin.wasm",
 {% if language == "tinygo" %}  "wasi": true,
 {% endif %}  "activation": {
     "on": ["command"]

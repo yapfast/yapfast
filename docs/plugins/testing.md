@@ -6,6 +6,16 @@ parent's permissions and network gate, and whether any of it happens at all in a
 running Yapfast. Everything runs in the dev shell, with the `fast` profile, as
 [the rest of the repository](../development.md) does.
 
+## Standalone starters
+
+From a checkout, run `cargo generate --path pdk --name greeter --define
+language=rust --define plugin_id=com.example.greeter --no-workspace` with
+an output directory outside Yapfast. Repeat for each [language](pdk.md#starting-here)
+in a fresh directory. Follow the generated README. Check that the root
+manifest names the built module and that Git includes it. Install the project
+root, then try `/hello name: Ada`. Each starter should show a notice containing
+`Ada`. A successful build alone cannot check the command's reply format.
+
 ## The `.wat` fixtures
 
 `testing/plugins/*.wat` are hand-written WebAssembly text files, one per way a

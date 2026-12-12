@@ -57,15 +57,14 @@ to; a host reached over HTTPS is named under `permissions.network` as well.
 
 ## Writing a plugin
 
-Start from this crate's `template/` directory, which the `cargo generate`
-command fills in with a name and an id:
+Generate a standalone project from the Yapfast checkout. It includes this
+crate and uses it as a path dependency.
 
 ```sh
-cargo generate --path /path/to/yapfast/pdk/rust/template
+cargo generate --path pdk --define language=rust
 ```
 
-or copy the example plugin in `examples/shout/`, which is the whole of a plugin
-that adds one command.
+The example in `examples/shout/` adds one command.
 
 A plugin is one type with a handler per kind of call, all of them optional:
 

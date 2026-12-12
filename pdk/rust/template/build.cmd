@@ -1,10 +1,5 @@
 @echo off
-rem Builds this plugin into plugin.wasm, which is what yapfast-plugin.json
-rem names. The Windows twin of the three commands in the README.
-rem
-rem .cargo\config.toml already sets the wasm32 target and the release profile,
-rem so the copy is the only bookkeeping: the manifest names plugin.wasm beside
-rem itself, and cargo writes it under target\.
+rem Build the WebAssembly module named by the project manifest.
 setlocal
 cd /d "%~dp0"
 

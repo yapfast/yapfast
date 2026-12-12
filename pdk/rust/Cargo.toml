@@ -24,6 +24,5 @@ extism-pdk = { version = "1.4", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
-# Published on its own and built outside Yapfast's workspace: a plugin author
-# depends on this crate alone, and a change here is not a change to the app.
+# The bundled PDK builds independently of the app.
 [workspace]

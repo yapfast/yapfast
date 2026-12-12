@@ -22,7 +22,7 @@ anyone's taste ([all of them](../measurements/README.md#the-other-collected-lang
 * **TinyGo** second, when you want Go: two pages and 143.7 KiB by default, 6.0
   KiB with `-opt=z -gc=leaking -scheduler=none -no-debug -panic=trap`. Its
   standard toolchain is not an option — [what Go costs](#go).
-* **Rust** third: the most documented, the only PDK with a published crate, and
+* **Rust** third: the most documented, bundled as a local crate, and
   the one to pick when correctness matters more than a page or two. Its 17
   pages are 1 MiB of preloaded code rather than a growth curve.
 * **C and Zig** when you want no runtime at all and will be careful. Zig's 17
@@ -40,8 +40,8 @@ Use [cargo-generate](https://github.com/cargo-generate/cargo-generate) to make a
 standalone plugin with its manifest, `/hello` handler, PDK and build scripts:
 
 ```sh
-cargo install cargo-generate --locked
-cargo generate --git https://github.com/yapfast/yapfast.git pdk/template
+cargo install cargo-generate --version 0.26.1 --locked
+cargo generate --git https://github.com/yapfast/yapfast.git pdk
 ```
 
 The prompt asks which language to use, in recommendation order:
@@ -51,32 +51,35 @@ The prompt asks which language to use, in recommendation order:
    cold compile of the set. It is the default and the one to choose unless
    another language's library or PDK is the reason for the plugin.
 2. **TinyGo** — Go without the standard toolchain's large runtime.
-3. **Rust** — the most documented PDK and a published crate.
+3. **Rust** — the most documented PDK, bundled as source.
 4. **C** — no runtime or SDK, for careful low-level control.
 5. **Zig** — no runtime, with its default 1 MiB stack.
 
-Choose a name and a reverse-DNS plugin id at the other prompts. The generated
-folder is self-contained: the selected language's PDK is included, so building
-does not need a Yapfast checkout. Run its `build.sh` (`build.cmd` on Windows)
-in the language folder, then install the generated folder with Plugins → Add →
-from a folder and type `/hello`. The README in it names the toolchain.
+Choose a name and a reverse-DNS plugin id at the other prompts. The generator
+copies the selected language's PDK and starter from the same Yapfast revision.
+The project builds independently of Yapfast. The first build can still fetch
+dependencies from the language's package manager.
+
+Run the build script under `<language>/template/` from the generated project
+root. For Rust, use `sh rust/template/build.sh` or `rust\template\build.cmd` on
+Windows. The root manifest points to `rust/template/plugin.wasm`. Install the
+root folder with Plugins → Add → From a folder and type `/hello`. For a Git
+install, commit the module at the path listed in the manifest.
 
 For a non-interactive start, give the language and id explicitly, for example:
 
 ```sh
-cargo generate --git https://github.com/yapfast/yapfast.git pdk/template \
+cargo generate --git https://github.com/yapfast/yapfast.git pdk \
   --name my-plugin --define language=assemblyscript \
-  --define plugin_id=com.example.my_plugin --no-workspace
+  --define plugin_id=com.example.my-plugin --no-workspace
 ```
 
 The choices are the language identifiers `assemblyscript`, `tinygo`, `rust`,
 `c` and `zig`. The same template works locally as
-`cargo generate --path pdk/template` from a checkout. The individual templates
-under each PDK remain for working on that PDK itself; the unified one is the
-way to start a plugin.
-
-There is no `yfp init`: cargo-generate is the one command, and a second command
-would have to keep doing the same thing for ever.
+`cargo generate --path pdk` from a checkout. To pick up a newer PDK, generate
+a fresh project from the desired revision and review the PDK changes before
+copying them across. Keep your manifest and the files you edited under
+`<language>/template/`.
 
 ## The manifest, checked as you type
 
@@ -92,14 +95,12 @@ The parser's own rules that are not about one field's shape — a plugin that
 depends on itself, two settings with one key, `min` above `max` — stay with
 Yapfast, and the schema says so in its `$comment`.
 
-Everything below about Rust applies to the PDK that has a published crate; the
-advice about memory applies to all of them.
+## Rust
 
-Rust is the one with a published crate. Plugins are written in Rust with
-`yapfast-pdk`, in
-[`pdk/rust`](../../pdk/rust). The crate is published on its own and built outside
-Yapfast's workspace, so a plugin author depends on `yapfast-pdk` alone and never
-on the app. Its only runtime dependency is `extism-pdk`, with Extism's own HTTP
+The generated Rust plugin depends on [`yapfast-pdk`](../../pdk/rust) by
+relative path. Its sources live in `rust/src/` alongside the plugin in
+`rust/template/`. No registry publication or Yapfast checkout is required.
+It uses `extism-pdk`, with Extism's own HTTP
 and MessagePack support off, since neither is part of this ABI and both would be
 carried in the module. The crate's own floor is Rust 1.85, below the app's, so a
 plugin author isn't forced onto Yapfast's toolchain.
@@ -125,7 +126,7 @@ Its `Cargo.toml` is a crate that produces a WebAssembly module and nothing else:
 crate-type = ["cdylib"]
 
 [dependencies]
-yapfast-pdk = "0.1"
+yapfast-pdk = { path = "../.." }
 
 [workspace]
 ```
