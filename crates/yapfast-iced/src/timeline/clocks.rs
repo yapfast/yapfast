@@ -105,6 +105,13 @@ pub fn minute_turned(app: &mut App) -> Task<Message> {
 /// today's read as yesterday's. The rows keep their text and heights.
 pub fn day_turned(app: &mut App) -> Task<Message> {
     app.timeline.clocks.day_armed = false;
+    retime(app);
+    arm_clocks(app)
+}
+
+/// Each message's time worked out again, as the day turning or a plugin's
+/// pattern (`ui.time_options`) changing has it.
+pub fn retime(app: &mut App) {
     let prefs = &app.layout.prefs;
     let clock = Clock {
         twelve_hour: prefs.twelve_hour(),
@@ -126,5 +133,4 @@ pub fn day_turned(app: &mut App) -> Task<Message> {
             look.forward_time = clock.forwarded(message, now);
         }
     }
-    arm_clocks(app)
 }

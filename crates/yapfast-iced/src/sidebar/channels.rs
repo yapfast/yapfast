@@ -173,7 +173,7 @@ impl<'a> super::View<'a> {
                 left: 8.0,
                 ..Padding::ZERO
             })
-            .height(40)
+            .height(40.0)
             .align_y(Alignment::Center)
             .into(),
             SideRow::Browse { open } => container(self.link_row(
@@ -569,6 +569,18 @@ impl<'a> super::View<'a> {
                     .flatten()
             })
             .unwrap_or(stock_ink);
+        // A plugin's colour for the category's name (`ui.mark_row` `colour`
+        // on the category's id).
+        #[cfg(feature = "plugins")]
+        let ink =
+            crate::plugin_slots::row_colour(self.cx.state, fold).map_or(ink, crate::style::hex);
+        // A plugin's DM section heading in the section's colour
+        // (`section_colour`), as PinDMs' categories.
+        #[cfg(feature = "plugins")]
+        let ink = fold
+            .strip_prefix("plugin:")
+            .and_then(|section| crate::plugin_slots::section_colour(self.cx.state, section))
+            .map_or(ink, crate::style::hex);
         // While a drag is on, as a text channel's row.
         let ink = if self.s.arrange_dimmed(None, false) {
             faded(ink, crate::arrange::DIM)
@@ -879,8 +891,21 @@ impl<'a> super::View<'a> {
             .interaction(iced::mouse::Interaction::Pointer)
             .on_enter(Message::Side(Event::Point(id.clone(), true)))
             .on_exit(Message::Side(Event::Point(id, false)));
-        let area = match message {
-            Some(message) => area.on_press(message),
+        // Its press arms a drag beside the conversation while a plugin
+        // takes rows dragged there (`row_drags`).
+        let area = match (message, &menu) {
+            (Some(message), Some(room)) if self.cx.layout.row_drags => {
+                area.on_press(Message::RowDrag(crate::row_drag::Event::Press(
+                    room.clone(),
+                    Box::new(message),
+                )))
+            }
+            (Some(message), _) => area.on_press(message),
+            (None, _) => area,
+        };
+        // A middle click a plugin may take (`row_clicks`).
+        let area = match &menu {
+            Some(room) => area.on_middle_press(Message::Side(Event::Middle(room.clone()))),
             None => area,
         };
         match menu {
@@ -905,6 +930,13 @@ impl<'a> super::View<'a> {
         if room.people.is_empty() {
             return line;
         }
+        // Someone a plugin keeps out of the list isn't under the row.
+        #[cfg(feature = "plugins")]
+        let shown = |person: &&yapfast_core::chat::VoicePerson| {
+            !crate::plugin_slots::row_hidden(self.cx.state, &room.id, Some(&person.id))
+        };
+        #[cfg(not(feature = "plugins"))]
+        let shown = |_: &&yapfast_core::chat::VoicePerson| true;
         let mut people = column![].padding(Padding {
             left: 32.0,
             bottom: 4.0,
@@ -917,6 +949,7 @@ impl<'a> super::View<'a> {
         let mut listed: Vec<_> = room
             .people
             .iter()
+            .filter(shown)
             .map(|person| {
                 let live = call
                     .then(|| {
@@ -1129,6 +1162,14 @@ impl<'a> super::View<'a> {
         // Set after the bar: a filling child would widen the column.
         let name = name.width(if hug { Length::Shrink } else { Length::Fill });
         face = face.push(name);
+        // What plugins mark the row with: badges after the name, as a
+        // member's, then their buttons under the pointer and the tooltip.
+        #[cfg(feature = "plugins")]
+        let marks = crate::plugin_slots::row_marks(self.cx, &room.id, None);
+        #[cfg(feature = "plugins")]
+        for badge in marks.badges {
+            face = face.push(badge);
+        }
         // Discord's limit pill: who is in a capped channel against its
         // limit, both zero-padded. A mention badge takes its place, and it
         // takes the call's clock's.
@@ -1241,6 +1282,12 @@ impl<'a> super::View<'a> {
                     .size(CHAT_BUTTON, 16),
             );
         }
+        #[cfg(feature = "plugins")]
+        if pointed || room.selected {
+            for button in marks.buttons {
+                face = face.push(button);
+            }
+        }
         let message = if room.voice {
             Message::Side(Event::Voice(room.id.clone()))
         } else {
@@ -1259,6 +1306,17 @@ impl<'a> super::View<'a> {
             return iced::widget::tooltip(
                 row,
                 self.voice_channel_card(&room.people),
+                iced::widget::tooltip::Position::Right,
+            )
+            .gap(VOICE_CARD_GAP)
+            .snap_within_viewport(true)
+            .into();
+        }
+        #[cfg(feature = "plugins")]
+        if let Some(tip) = marks.tip {
+            return iced::widget::tooltip(
+                row,
+                crate::controls::tip(theme, tip),
                 iced::widget::tooltip::Position::Right,
             )
             .gap(VOICE_CARD_GAP)
@@ -1327,6 +1385,12 @@ impl<'a> super::View<'a> {
             })
             .map(crate::themes::argb)
             .unwrap_or(stock);
+        // A plugin's colour for the name (`ui.mark_row` `colour`), unless the
+        // row is open, where the selection's ink reads.
+        let ink = match room.name_colour {
+            Some(colour) if !room.selected => crate::style::hex(colour),
+            _ => ink,
+        };
         let opacity = if room.muted && !room.selected && !pointed {
             0.5
         } else {
@@ -1493,8 +1557,18 @@ pub(crate) fn listed_row_face<'a>(
         .interaction(iced::mouse::Interaction::Pointer)
         .on_enter(Message::Side(Event::Point(id.clone(), true)))
         .on_exit(Message::Side(Event::Point(id, false)));
-    let area = match message {
-        Some(message) => area.on_press(message),
+    // A conversation's press also arms dragging it beside the conversation,
+    // while a plugin takes rows dragged there (`row_drags`).
+    let area = match (message, &menu) {
+        (Some(message), Some(room)) if cx.layout.row_drags => area.on_press(Message::RowDrag(
+            crate::row_drag::Event::Press(room.clone(), Box::new(message)),
+        )),
+        (Some(message), _) => area.on_press(message),
+        (None, _) => area,
+    };
+    // A middle click a plugin may take (`row_clicks`).
+    let area = match &menu {
+        Some(room) => area.on_middle_press(Message::Side(Event::Middle(room.clone()))),
         None => area,
     };
     match menu {

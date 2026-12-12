@@ -578,6 +578,45 @@ pub struct Inks {
     pub message: Color,
 }
 
+/// `theme` as it paints on a person's own profile colours, light or dark:
+/// the card's inks for words, its tiles and fields for grounds, the wash
+/// that lifts a row the card's own, as [`Inks::new`] works them out. What a
+/// plugin draws on such a card paints with it.
+#[cfg(feature = "plugins")]
+pub fn on_card(theme: &crate::theme::Theme, light: bool) -> crate::theme::Theme {
+    let alpha = |black: bool, a: f32| Color {
+        a,
+        ..if black { Color::BLACK } else { Color::WHITE }
+    };
+    let mut card = theme.clone();
+    card.dark = !light;
+    card.text = alpha(light, 0.96);
+    card.secondary = alpha(light, 0.88);
+    card.muted = alpha(light, 0.76);
+    card.faint = alpha(light, 0.5);
+    card.hover = alpha(light, if light { 0.08 } else { 0.04 });
+    card.row_hover = card.hover;
+    card.active = alpha(light, 0.12);
+    card.line = alpha(light, 0.16);
+    card.edge = alpha(light, 0.16);
+    card.overlay = alpha(light, 1.0);
+    card.raised = if light {
+        alpha(false, 0.24)
+    } else {
+        alpha(false, 0.08)
+    };
+    card.sunken = if light {
+        alpha(false, 0.3)
+    } else {
+        alpha(true, 0.2)
+    };
+    card.field = card.sunken;
+    // A button's face a wash of the card's ink, as the card's own buttons.
+    card.button_default = alpha(light, if light { 0.1 } else { 0.14 });
+    card.button_default_hover = alpha(light, if light { 0.16 } else { 0.22 });
+    card.worked_out()
+}
+
 impl Inks {
     pub fn new(theme: &crate::theme::Theme, colors: Option<[u32; 2]>, plain: Color) -> Self {
         let Some([first, second]) = colors else {

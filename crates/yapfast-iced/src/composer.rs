@@ -55,6 +55,9 @@ pub struct Composer {
     /// The draft the core last had, to tell its own changes from ours.
     pub draft_known: String,
     preview: Option<Preview>,
+    /// The caret and selection the core was last told.
+    #[cfg(feature = "plugins")]
+    pub caret_known: Option<(usize, Option<(usize, usize)>)>,
     /// Whether the composer's field has the keys, which its outline shows.
     pub focused: bool,
     /// The message being edited in its row (the core's `edit`), and the
@@ -185,7 +188,14 @@ pub fn composer_top(app: &App) -> f32 {
 
 pub fn update(app: &mut App, event: Event) -> Task<Message> {
     match event {
-        Event::Field(which, event) => field_event(app, which, event),
+        Event::Field(which, event) => {
+            let task = field_event(app, which, event);
+            #[cfg(feature = "plugins")]
+            if which == Writing::Draft {
+                report_caret(app);
+            }
+            task
+        }
         Event::Pasted(which, pasted) => {
             if pasted.is_some() {
                 let draft = writing(app.ctx(), which);
@@ -403,6 +413,8 @@ fn field_event(app: &mut App, which: Writing, event: field::Event) -> Task<Messa
     // or the channel's.
     if matches!(which, Writing::Draft | Writing::Aside) {
         app.composer.writing_last = which;
+        // Plugins hear typing go into or out of a split (`beside_focus`).
+        crate::thread::tell_beside_focus(app);
     }
     match event {
         field::Event::Edited(text, caret) => {
@@ -497,6 +509,17 @@ fn field_event(app: &mut App, which: Writing, event: field::Event) -> Task<Messa
                 tr("Select All"),
                 Icon::TextSelect,
             ));
+            // What plugins add to the composer's menu.
+            #[cfg(feature = "plugins")]
+            if which == Writing::Draft
+                && let Some(room) = app.client.state().selected.clone()
+            {
+                rows.extend(crate::plugins_ui::rows_here(
+                    app,
+                    yapfast_core::plugins::ui::Target::Composer,
+                    &room,
+                ));
+            }
             app.win.menu = Some(Menu::new(at, rows).width(crate::menus::FIELD_WIDTH));
             operation::focus(NOBODY)
         }
@@ -621,6 +644,15 @@ fn plus(app: &mut App) -> Task<Message> {
             ..MenuRow::new(MenuAct::NewPoll, tr("Create Poll"), Icon::ChartBar)
         });
     }
+    // What plugins add to the attach menu.
+    #[cfg(feature = "plugins")]
+    if let Some(room) = app.client.state().selected.clone() {
+        rows.extend(crate::plugins_ui::rows_here(
+            app,
+            yapfast_core::plugins::ui::Target::Attach,
+            &room,
+        ));
+    }
     let at = iced::Point::new(
         crate::conversation::chat_left(app)
             + app.theme.spacing().chat_padding.unwrap_or(GUTTER)
@@ -629,6 +661,23 @@ fn plus(app: &mut App) -> Task<Message> {
     );
     app.win.menu = Some(Menu::new(at, rows).anchor(crate::widgets::Anchor::Bottom));
     operation::focus(NOBODY)
+}
+
+/// Tells the core where the draft's caret is and what it selects, when that
+/// changed, for a plugin's `composer.get_draft` with `detail`.
+#[cfg(feature = "plugins")]
+fn report_caret(app: &mut App) {
+    let now = (app.composer.draft.caret(), app.composer.draft.span());
+    if app.composer.caret_known == Some(now) {
+        return;
+    }
+    app.composer.caret_known = Some(now);
+    app.client.dispatch(Action::Plugin(
+        yapfast_core::application::plugins::Action::Caret {
+            caret: now.0,
+            selection: now.1,
+        },
+    ));
 }
 
 /// Enter: the draft sent. The core empties the draft once the message is
@@ -976,26 +1025,44 @@ pub fn composer_button(
     tint: iced::Color,
     message: Option<Message>,
 ) -> Element<'static, Message> {
+    composer_face(ctx.look, icon, label, glyph, tint, message)
+}
+
+/// [`composer_button`] for any message: 32 px, `glyph` px of `icon` in
+/// `tint` (faded without a message), the overlay's wash under the pointer,
+/// `label` in its tooltip. A plugin's buttons beside the composer are drawn
+/// with it.
+pub fn composer_face<'a, M: Clone + 'a>(
+    look: crate::look::Look<'_>,
+    icon: Icon,
+    label: impl text::IntoFragment<'a>,
+    glyph: u32,
+    tint: iced::Color,
+    message: Option<M>,
+) -> Element<'a, M> {
     let tint = if message.is_some() {
         tint
     } else {
         faded(tint, 0.45)
     };
-    let face = ctx.look.glyph(icon, glyph, tint).boxed(32);
+    let face = look.glyph(icon, glyph, tint).boxed(32);
     let face = button(face)
         .padding(0)
         .width(32)
         .height(32)
         .on_press_maybe(message)
-        .style(lit_style(None, ctx.look.theme.wash(0.1), 6.0));
+        .style(lit_style(None, look.theme.wash(0.1), 6.0));
     tooltip(
         face,
-        controls::tip(ctx.look.theme, label),
+        controls::tip(look.theme, label),
         tooltip::Position::Top,
     )
     .gap(6)
     .into()
 }
+
+/// The glyph size of the composer's own buttons (GIF, sticker, emoji).
+pub const COMPOSER_GLYPH: u32 = 22;
 
 /// The composer in two: the typing strip, and the rest under it (the
 /// bars, the box and the foot), each in the composer's gutters. A theme's
@@ -1039,7 +1106,22 @@ pub fn parts<'a>(ctx: crate::ctx::Ctx<'a>) -> (Element<'a, Message>, Element<'a,
             .into()
     });
     let gutter = ctx.look.theme.spacing().chat_padding.unwrap_or(GUTTER);
-    let strip = container(crate::typing::strip(ctx, hint))
+    // A list of suggestions over the composer covers who's typing, as
+    // Discord's does: the strip keeps its room without the typing line, so
+    // it never shows cut in the gap under the list. Why this account can't
+    // send still shows.
+    let strip = if crate::suggest::shown(ctx, Writing::Draft) {
+        match hint {
+            Some(hint) => crate::typing::strip(ctx, Some(hint)),
+            None => Space::new()
+                .width(Length::Fill)
+                .height(crate::typing::STRIP)
+                .into(),
+        }
+    } else {
+        crate::typing::strip(ctx, hint)
+    };
+    let strip = container(strip)
         .padding(Padding::ZERO.left(gutter).right(gutter))
         .into();
     let mut compose = column![];
@@ -1202,6 +1284,36 @@ impl crate::widgets::Hooks<Message> for KeyCap {
     }
 }
 
+/// The composer's own buttons a plugin may hide (`composer.plus`,
+/// `composer.gif`, `composer.sticker`, `composer.emoji`).
+#[derive(Clone, Copy)]
+enum Hidden {
+    Plus,
+    Gif,
+    Sticker,
+    Emoji,
+}
+
+/// Whether a plugin hides one of the composer's own buttons.
+fn hides(ctx: crate::ctx::Ctx<'_>, which: Hidden) -> bool {
+    #[cfg(feature = "plugins")]
+    {
+        use yapfast_core::plugins::ui::Part;
+        let part = match which {
+            Hidden::Plus => Part::ComposerPlus,
+            Hidden::Gif => Part::ComposerGif,
+            Hidden::Sticker => Part::ComposerSticker,
+            Hidden::Emoji => Part::ComposerEmoji,
+        };
+        crate::plugins_ui::hides(ctx.plugins_ui, part)
+    }
+    #[cfg(not(feature = "plugins"))]
+    {
+        let _ = (ctx, which);
+        false
+    }
+}
+
 /// The box with the field and its buttons, and the suggestions over it.
 fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Message> {
     let theme = ctx.look.theme;
@@ -1212,6 +1324,9 @@ fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Messag
     let name = &header.name;
     let placeholder = if replying {
         tr("Write a reply").to_owned()
+    } else if header.direct && ctx.privacy.covers(crate::privacy::Detail::DisplayNames) {
+        // Streamer mode keeps who a DM is with out of the field too.
+        tr("Message").to_owned()
     } else {
         match (header.direct, header.one_to_one, header.thread) {
             (true, true, _) => i18n::fill(tr("Message @{}"), &[&name]),
@@ -1273,19 +1388,25 @@ fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Messag
             theme.secondary
         }
     };
-    let plus = keyed_button(
-        ctx,
-        KeySlot::Plus,
-        Icon::Add,
-        if look.plus {
-            tr("More options")
-        } else {
-            tr("Attach files")
-        },
-        27,
-        theme.secondary,
-        (look.attach || look.plus).then_some(Message::Write(Event::Plus)),
-    );
+    // A plugin may hide the composer's own buttons (`composer.plus`,
+    // `composer.gif`, `composer.sticker`, `composer.emoji`); the field and
+    // Send stay.
+    let hidden = |which: Hidden| hides(ctx, which);
+    let plus = (!hidden(Hidden::Plus)).then(|| {
+        keyed_button(
+            ctx,
+            KeySlot::Plus,
+            Icon::Add,
+            if look.plus {
+                tr("More options")
+            } else {
+                tr("Attach files")
+            },
+            27,
+            theme.secondary,
+            (look.attach || look.plus).then_some(Message::Write(Event::Plus)),
+        )
+    });
     let opens = |tab: Tab| {
         look.enabled
             .then_some(Message::OpenPicker(Target::Composer, tab))
@@ -1315,37 +1436,51 @@ fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Messag
     // the preview, which has no GIFs or stickers, still shows a button
     // with a key of its own, greyed, so no key is left without its glyph.
     let keyed = |slot: KeySlot| state.preview && ctx.themes.composer_key(&theme.id, slot).is_some();
-    if state.can_pick_gifs() || keyed(KeySlot::Gif) {
+    if (state.can_pick_gifs() || keyed(KeySlot::Gif)) && !hidden(Hidden::Gif) {
         buttons = buttons.push(lift(keyed_button(
             ctx,
             KeySlot::Gif,
             Icon::Gif,
             tr("Open GIF picker"),
-            22,
+            COMPOSER_GLYPH,
             tint(Tab::Gifs),
             opens(Tab::Gifs).filter(|_| state.can_pick_gifs()),
         )));
     }
-    if state.can_pick_stickers() || keyed(KeySlot::Sticker) {
+    if (state.can_pick_stickers() || keyed(KeySlot::Sticker)) && !hidden(Hidden::Sticker) {
         buttons = buttons.push(lift(keyed_button(
             ctx,
             KeySlot::Sticker,
             Icon::Sticker,
             tr("Open sticker picker"),
-            22,
+            COMPOSER_GLYPH,
             tint(Tab::Stickers),
             opens(Tab::Stickers).filter(|_| state.can_pick_stickers()),
         )));
     }
-    let buttons = buttons.push(lift(keyed_button(
-        ctx,
-        KeySlot::Emoji,
-        Icon::Smile,
-        tr("Add an emoji"),
-        22,
-        tint(Tab::Emoji),
-        opens(Tab::Emoji),
-    )));
+    // A plugin's buttons sit with Yapfast's own, before the emoji's. They
+    // answer about the open room, as the composer's `composer.*` calls do.
+    #[cfg(feature = "plugins")]
+    {
+        let subject = ctx
+            .state
+            .selected_room()
+            .map_or("", |room| room.id.as_str());
+        if let Some(plugins) = crate::plugin_slots::composer_buttons(ctx, subject) {
+            buttons = buttons.push(lift(plugins));
+        }
+    }
+    if !hidden(Hidden::Emoji) {
+        buttons = buttons.push(lift(keyed_button(
+            ctx,
+            KeySlot::Emoji,
+            Icon::Smile,
+            tr("Add an emoji"),
+            COMPOSER_GLYPH,
+            tint(Tab::Emoji),
+            opens(Tab::Emoji),
+        )));
+    }
     let recording = state
         .voice_recording
         .as_ref()
@@ -1424,7 +1559,10 @@ fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Messag
         .padding([6, 10])
         .into()
     } else {
-        let mut line = row![lift(plus)];
+        let mut line = row![];
+        if let Some(plus) = plus {
+            line = line.push(lift(plus));
+        }
         if let Some(prompt) = prompt {
             line = line.push(prompt);
         }

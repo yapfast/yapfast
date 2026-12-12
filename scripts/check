@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Formatting, doc links, Clippy, tests and a smoke run of the default build,
-# the window with Discord; --matrix adds the builds with Matrix.
+# the window with Discord and plugins. Also check yapfast-core with just the
+# features that plugins require. --matrix adds the builds with Matrix.
 # Usage: scripts/check [--fast] [--matrix]
 # --fast builds with the `fast` profile, which local work uses. Each step
 # prints `=== step` and `rc=N` when it ends; its full output is in
@@ -50,14 +51,19 @@ run() {
 }
 
 clippy=(cargo clippy --locked "${profile[@]}" --all-targets)
-steps=(fmt doc-links i18n clippy test build smoke)
+steps=(fmt doc-links i18n fixtures clippy test build smoke)
 
 run fmt cargo fmt --all -- --check
 run doc-links scripts/check-doc-links
 run i18n scripts/i18n check
+# No compile: it hashes the committed modules against the record of the sources
+# they were built from, so a fixture that went stale fails here in a second
+# instead of passing tests that load yesterday's module.
+run fixtures scripts/check-plugin-fixtures
 run clippy "${clippy[@]}" --workspace -- -D warnings
 run test cargo test --locked "${profile[@]}" --workspace
 run build cargo build --locked "${profile[@]}" --workspace
+
 # The binary the build step made: `cargo run` would resolve the dependencies'
 # features for yapfast alone, not the workspace, and compile it again.
 if [[ "$(cat "$logs/build.rc")" == 0 ]]; then
@@ -65,6 +71,14 @@ if [[ "$(cat "$logs/build.rc")" == 0 ]]; then
 else
   echo "=== smoke: skipped, as the build failed"
 fi
+
+# Check the core outside workspace feature unification. The plugins feature
+# includes Discord. The workspace tests above also build and run the real
+# helper, so this configuration only needs to compile the tests. The Matrix
+# and headless combinations below cover builds with plugins switched off.
+run clippy-plugins "${clippy[@]}" -p yapfast-core --no-default-features --features plugins -- -D warnings
+run test-plugins cargo test --locked "${profile[@]}" -p yapfast-core --no-default-features --features plugins --no-run
+steps+=(clippy-plugins test-plugins)
 
 # The builds with Matrix: Matrix beside Discord in the window, with its
 # tests; then, in a target directory of their own so their binary stays out
@@ -80,7 +94,7 @@ if [[ $matrix ]]; then
   run clippy-matrix-only "${clippy[@]}" -p yapfast -p yapfast-core \
     --no-default-features --features yapfast/matrix,yapfast-core/matrix -- -D warnings
   run clippy-headless "${clippy[@]}" -p yapfast --no-default-features --features matrix,discord -- -D warnings
-  run smoke-headless cargo run --locked "${profile[@]}" --no-default-features --features matrix,discord -- --smoke-test
+  run smoke-headless cargo run --locked -p yapfast "${profile[@]}" --no-default-features --features matrix,discord -- --smoke-test
   steps+=(clippy-matrix test-matrix clippy-matrix-only clippy-headless smoke-headless)
 fi
 

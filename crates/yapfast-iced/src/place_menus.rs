@@ -207,6 +207,92 @@ fn place_menu(
     if folder && !header {
         rows.extend(folder_rows(app, id, &folder_known, twelve));
     }
+
+    // The rows plugins add to a place's menu, after its own.
+    #[cfg(feature = "plugins")]
+    if !rows.is_empty()
+        && let Some(overrides) = app.plugin_ui.clone()
+    {
+        use yapfast_core::plugins::ui::{NetworkName, Subject, Target};
+        let room = state.rooms.iter().find(|room| room.id == id);
+        let granted = crate::plugins_ui::granted(app, id);
+        let target = if folder {
+            Target::Folder
+        } else if category {
+            Target::Category
+        } else if server {
+            if header {
+                Target::ServerHeader
+            } else {
+                Target::Server
+            }
+        } else if room.is_some_and(|room| room.direct && room.person.is_some()) {
+            Target::Dm
+        } else if room.is_some_and(|room| room.direct) {
+            Target::GroupDm
+        } else if room.is_some_and(|room| room.parent.is_some()) {
+            Target::Thread
+        } else {
+            Target::Channel
+        };
+        let subject = Subject {
+            network: match room.map(|room| room.network) {
+                Some(yapfast_core::network::Network::Discord) => NetworkName::Discord,
+                _ => NetworkName::Matrix,
+            },
+            own: false,
+            // One-to-one, as `when.dm` says: a group DM's menu is `group_dm`.
+            dm: room.is_some_and(|room| room.direct && room.person.is_some()),
+            has_attachment: false,
+            has_embeds: false,
+            voice: room.is_some_and(|room| room.voice),
+            is_bot: false,
+            roles: &[],
+            granted: &granted,
+        };
+        crate::plugins_ui::edit_rows(&overrides, target, &subject, &mut rows);
+        // A server as `servers.list` and `room_selected` name it, the bare
+        // guild, rather than the rail's own `discord:<guild>`.
+        let target_id = match target {
+            Target::Server | Target::ServerHeader => yapfast_plugin_api::shapes::server(id),
+            _ => id,
+        };
+        rows.extend(crate::plugins_ui::rows(
+            &overrides, target, &subject, target_id,
+        ));
+    }
+    // A server's menu, and a DM's, end with Plugins: the plugins that are on
+    // fold open under it, each turned on or off there (any DM's turns it for
+    // every DM).
+    // It's there in a preview too, whose server menus have nothing else.
+    #[cfg(feature = "plugins")]
+    if !header
+        && (server || state.rooms.iter().any(|room| room.id == id && room.direct))
+        && let Some(place) = crate::menus::plugins_place(id)
+    {
+        let here = core.plugins_in_place(&place);
+        if !here.is_empty() {
+            let on = here.iter().filter(|(_, _, on)| *on).count();
+            rows.push(MenuRow {
+                icon: Some(Icon::Plugins),
+                separated: !rows.is_empty(),
+                subtitle: Some(
+                    if server {
+                        format!("{on} of {} on in this server", here.len())
+                    } else {
+                        format!("{on} of {} on in DMs", here.len())
+                    }
+                    .into(),
+                ),
+                check: Check::Fold(false),
+                ..MenuRow::plain(
+                    MenuAct::PluginsHere,
+                    if server { "Plugins" } else { "Plugins in DMs" },
+                )
+                .key(place)
+            });
+        }
+    }
     if rows.is_empty() {
         return Task::none();
     }

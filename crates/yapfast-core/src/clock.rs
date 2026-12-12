@@ -251,6 +251,11 @@ where
     at(zone, seconds).format("%b %-d, %Y").to_string()
 }
 
+#[cfg(feature = "plugins")]
+pub fn time_with_seconds(seconds: u64) -> String {
+    time_in(&Local, seconds, false, true)
+}
+
 fn time_in<Tz: TimeZone>(zone: &Tz, seconds: u64, twelve_hour: bool, with_seconds: bool) -> String
 where
     Tz::Offset: std::fmt::Display,
@@ -369,6 +374,10 @@ where
 /// clock and `10/20/2026 9:41 PM` on a 12-hour one, as British and American
 /// English write it, unless a date format is chosen.
 pub fn sent(seconds: u64, now: u64, twelve_hour: bool, with_seconds: bool) -> String {
+    // A plugin's pattern for that day, when one gave one.
+    if let Some(sent) = crate::clock_format::sent(seconds, now) {
+        return sent;
+    }
     sent_in(
         &Local,
         seconds,

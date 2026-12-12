@@ -607,7 +607,7 @@ fn the_history_edge_offers_earlier_messages_then_shows_them_loading() {
         older.id = "older".into();
         older.item = "older".into();
         older.body = "From long ago".into();
-        older.timestamp -= 3600;
+        older.timestamp = older.timestamp.saturating_sub(3600);
         assert!(older.timestamp < moved[0].timestamp);
         let mut messages = vec![Arc::new(older)];
         messages.extend(moved);
@@ -1700,7 +1700,7 @@ fn shift_on_the_hover_bar_offers_create_thread_where_one_may_start() {
     let _ = app.update(Message::Modifiers(keyboard::Modifiers::SHIFT));
     let starts = |app: &crate::app::App| {
         hover_bar_acts(app, "d:50").iter().any(|message| {
-            matches!(message, Message::Menu(Event::Act(MenuAct::NewThread, item, _)) if item == "d:50")
+            matches!(message, Message::Menu(Event::Act(act, item, _)) if matches!(**act, MenuAct::NewThread) && item == "d:50")
         })
     };
     assert!(starts(&app), "Create Thread under Shift");

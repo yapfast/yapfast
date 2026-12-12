@@ -169,7 +169,8 @@ pub fn app_card<'a>(
                                 )
                                 .fit(Fit::Cover)
                                 .radius(PICTURE_RADIUS)
-                                .covered(attachments::covered(ctx, message, at)),
+                                .covered(attachments::covered(ctx, message, at))
+                                .worded(attachments::cover_words(ctx, message)),
                             );
                             line = line.push(attachments::pressed(ctx, index, message, at, shot));
                         }

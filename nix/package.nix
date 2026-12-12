@@ -4,7 +4,7 @@
 # ask Git for in the sandbox, and `release` makes it call itself a stable
 # release or a nightly instead of a development build (src/build_info.rs).
 # `features` are Cargo's.
-{ pkgs, commit ? "", date ? "", release ? false, features ? [ "desktop" "discord" ] }:
+{ pkgs, commit ? "", date ? "", release ? false, features ? [ "desktop" "discord" "plugins" ] }:
 let
   inherit (pkgs) lib;
   native = import ./native.nix { inherit pkgs; };
@@ -40,6 +40,8 @@ rustPlatform.buildRustPackage {
     fileset = lib.fileset.unions [
       ../Cargo.toml ../Cargo.lock ../build.rs ../src ../crates ../vendor ../packaging
       ../assets/fonts ../assets/icons ../assets/translations ../assets/keybinds ../assets/sounds ../assets/themes ../assets/twemoji
+      # The plugins page's preview fixture.
+      ../testing/plugins/word-filter/yapfast-plugin.json
       # A workspace member, which cargo reads even though the build leaves it out.
       ../testing/hosts/Cargo.toml ../testing/tray_host.rs ../testing/record_host.rs
     ];
@@ -102,6 +104,9 @@ rustPlatform.buildRustPackage {
       --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath native.runtimeLibraries} \
       --suffix LD_LIBRARY_PATH : /run/opengl-driver/lib \
       --suffix PATH : ${lib.makeBinPath [ pkgs.fontconfig ]}
+    # The plugin helper is installed beside the app and needs the same libraries.
+    wrapProgram "$out/bin/yapfast-plugins" \
+      --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath native.runtimeLibraries}
   '';
   meta = {
     description = "Native Discord client that stays light on memory";

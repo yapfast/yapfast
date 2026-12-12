@@ -2,7 +2,52 @@
 
 use super::{members, *};
 
+/// A DM call that started ringing this account: the room, the caller (id
+/// and name) when known, and whether it is a group's call.
+#[cfg(feature = "plugins")]
+type RingingCall = (String, Option<(String, String)>, bool);
+
 impl Application {
+    /// Tells Discord of the person's absence as the window reports it, with
+    /// the plugins' say (`presence.idle_options`, with the plugin system):
+    /// `stay` keeps the last absence past the window's return until
+    /// `presence.wake`, and `after_minutes` sets when idle shows. The plugins
+    /// hear `idle_change` as the absence starts or ends.
+    pub(super) fn tell_discord_away(&mut self, since: Option<u64>, show_idle: bool) -> Vec<Effect> {
+        #[cfg(feature = "plugins")]
+        let (stay, idle_after_ms) = {
+            let options = self.plugin_idle_options();
+            (
+                options.is_some_and(|options| options.stay),
+                options
+                    .and_then(|options| options.after_minutes)
+                    .map(|minutes| u64::from(minutes) * 60_000),
+            )
+        };
+        #[cfg(not(feature = "plugins"))]
+        let (stay, idle_after_ms) = (false, None);
+        let since = match since {
+            None if stay => self.state.away_since,
+            since => since,
+        };
+        let was_away = self.state.away_since.is_some();
+        self.state.away_since = since;
+        let mut effects = self.feed_quiet_since(since);
+        effects.push(Effect::Backend(Command::Discord(
+            DiscordCommand::Inactive {
+                since,
+                show_idle,
+                idle_after_ms,
+            },
+        )));
+        #[cfg(feature = "plugins")]
+        if was_away != since.is_some() {
+            self.plugins_idle_change(since);
+        }
+        #[cfg(not(feature = "plugins"))]
+        let _ = was_away;
+        effects
+    }
     pub(super) fn open_dm_screen(&mut self, screen: DmScreen) -> Vec<Effect> {
         if self.state.dm_screen == Some(screen)
             || self.state.navigation != Navigation::DirectMessages
@@ -209,16 +254,38 @@ impl Application {
             self.discord_index
                 .update(snapshot, self.state.show_hidden_channels);
             // A call that starts ringing this account notifies once, unless
-            // it's set to Do Not Disturb.
+            // it's set to Do Not Disturb or a plugin keeps the room's calls
+            // quiet; plugins hear of it either way.
             let silent = self.state.do_not_disturb();
+            #[cfg(feature = "plugins")]
+            let mut started: Vec<RingingCall> = Vec::new();
             for room in self.discord_index.rooms() {
+                #[cfg(feature = "plugins")]
+                let quiet = self.state.plugin_quiet_calls.contains(&room.id);
+                #[cfg(not(feature = "plugins"))]
+                let quiet = false;
+                if room.incoming
+                    && !rung.contains(&room.id)
+                    && self.state.voice.room.as_ref() != Some(&room.id)
+                {
+                    #[cfg(feature = "plugins")]
+                    started.push((
+                        room.id.clone(),
+                        room.people
+                            .first()
+                            .map(|caller| (caller.id.clone(), caller.name.clone())),
+                        room.person.is_none(),
+                    ));
+                }
                 if room.incoming
                     && !silent
+                    && !quiet
                     && !rung.contains(&room.id)
                     && self.state.voice.room.as_ref() != Some(&room.id)
                 {
                     let caller = room.people.first();
                     effects.push(Effect::Notify(chat::Alert {
+                        plugin: None,
                         room: room.id.clone(),
                         title: room.name.clone(),
                         body: match caller {
@@ -233,8 +300,14 @@ impl Application {
                             .and_then(|avatar| self.state.pictures.get(avatar).cloned()),
                         call: true,
                         mention: false,
+                        quiet: false,
+                        volume: None,
                     }));
                 }
+            }
+            #[cfg(feature = "plugins")]
+            for (room, caller, group) in started {
+                self.plugins_call_incoming(room, caller, group);
             }
         }
         effects.extend(self.show_lists());
@@ -614,6 +687,13 @@ impl Application {
             }
             _ => None,
         };
+        // The account is ready when Discord's gateway first says so, which is
+        // the moment `startup_timing` measures to.
+        if self.state.discord_online {
+            crate::startup::ready();
+            #[cfg(feature = "plugins")]
+            self.plugins_startup_timing();
+        }
         if let Some(account) = &snapshot.account {
             self.state.account_username =
                 Some(account.username.clone()).filter(|name| !name.is_empty());
@@ -653,6 +733,12 @@ impl Application {
             self.forget_activity_links();
         }
         self.state.discord_user.clone_from(&snapshot.user_id);
+        #[cfg(feature = "plugins")]
+        if let Some(user) = self.state.discord_user.clone()
+            && let Some(trusted) = self.plugin_account_waiting.take()
+        {
+            self.plugins_account_ready(&user, trusted);
+        }
         self.state.discord_presence = crate::chat::AccountPresence::from_wire(&snapshot.presence);
         if !Arc::ptr_eq(&self.state.discord_friends, &snapshot.friends) {
             self.state.discord_friends = snapshot.friends.clone();
@@ -1020,6 +1106,11 @@ impl Application {
         {
             self.state.sending = None;
             self.sent_draft = None;
+            self.sent_reply = None;
+            #[cfg(feature = "plugins")]
+            {
+                self.pending_send = None;
+            }
             self.sent_files.clear();
         }
         self.forwards

@@ -112,7 +112,12 @@ impl<M: Clone + 'static> Hooks<M> for Settle<M> {
         }
         shell.input_method_mut().merge(inner.input_method());
         drop(inner);
-        let now = Instant::now();
+        // Use the frame's clock for the pending report. A frame may be
+        // delivered later than requested or advanced by a headless runtime.
+        let now = match event {
+            iced::Event::Window(window::Event::RedrawRequested(at)) => *at,
+            _ => Instant::now(),
+        };
         for message in said {
             let Some(seen) = (self.pick)(&message).map(Seen::of) else {
                 shell.publish(message);
@@ -127,21 +132,26 @@ impl<M: Clone + 'static> Hooks<M> for Settle<M> {
                 shell.publish(message);
             } else {
                 state.held = Some(message);
-                shell.request_redraw_at(now + SETTLE_WAIT);
             }
         }
         // The list stopped: the last report held back goes on.
-        if let iced::Event::Window(window::Event::RedrawRequested(_)) = event
-            && let Some((_, when)) = state.last
-            && now.duration_since(when) >= SETTLE_WAIT
-            && let Some(message) = state.held.take()
+        if let Some((_, when)) = state.last
+            && state.held.is_some()
         {
-            if let Some(viewport) = (self.pick)(&message) {
-                state.last = Some((Seen::of(viewport), now));
+            let due = when + SETTLE_WAIT;
+            if matches!(
+                event,
+                iced::Event::Window(window::Event::RedrawRequested(_))
+            ) && now >= due
+                && let Some(message) = state.held.take()
+            {
+                if let Some(viewport) = (self.pick)(&message) {
+                    state.last = Some((Seen::of(viewport), now));
+                }
+                shell.publish(message);
+            } else {
+                shell.request_redraw_at(due);
             }
-            shell.publish(message);
-        } else if state.held.is_some() {
-            shell.request_redraw_at(now + SETTLE_WAIT);
         }
     }
 }

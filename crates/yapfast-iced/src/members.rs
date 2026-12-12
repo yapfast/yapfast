@@ -211,7 +211,12 @@ impl RosterMotion {
 
 /// The member list beside the conversation, while it shows.
 pub fn view<'a>(roster: &'a Roster, cx: Ctx<'a>) -> Element<'a, Message> {
-    let list = View { s: roster, cx }.members_view();
+    let list = View {
+        s: roster,
+        cx,
+        full: false,
+    }
+    .members_view();
     let mut layers = stack![list];
     if let Some(motion) = roster.motion.as_ref() {
         layers = layers.push(crate::widgets::motion::timed_fade(
@@ -222,14 +227,34 @@ pub fn view<'a>(roster: &'a Roster, cx: Ctx<'a>) -> Element<'a, Message> {
             Some(Message::Members(Event::MotionDone(motion.started))),
         ));
     }
-    layers.into()
+    let shown: Element<'a, Message> = layers.into();
+    // A plugin's folded list, pinned or unrolled into its room: its pin.
+    match cx.layout.folds.members.as_ref() {
+        Some(fold) if fold.pin_button && (fold.pinned || (fold.open && !fold.over)) => {
+            crate::pane_fold::with_pin(cx, shown, crate::pane_fold::Pane::Members, fold.pinned)
+        }
+        _ => shown,
+    }
 }
 
-/// The member list's view: the roster and the view context.
+/// The whole member list, unrolled over the chat while a plugin folds it
+/// (`ui.fold_panes`), as the window lays it over the conversation.
+pub fn unrolled_view<'a>(roster: &'a Roster, cx: Ctx<'a>) -> Element<'a, Message> {
+    View {
+        s: roster,
+        cx,
+        full: true,
+    }
+    .members_view()
+}
+
+/// The member list's view: the roster and the view context, and whether it
+/// is the whole list a plugin's fold unrolled over the chat.
 #[derive(Clone, Copy)]
 struct View<'a> {
     s: &'a Roster,
     cx: Ctx<'a>,
+    full: bool,
 }
 
 enum GridLine<'a> {
@@ -369,10 +394,15 @@ fn strip_range(scroll: &Scroll, count: usize) -> (usize, usize) {
 pub fn lines_shown(app: &App) -> Vec<&MemberLine> {
     let lines = &app.roster.lines;
     let package = app.themes.package_layout(&app.theme.id);
-    if package.and_then(|layout| layout.members)
-        == Some(yapfast_core::themes::layout::MembersSide::Collapsed)
-        && !app.roster.collapsed_open
-    {
+    let strip = match app.layout.folds.members.as_ref() {
+        Some(fold) => fold.folded(),
+        None => {
+            package.and_then(|layout| layout.members)
+                == Some(yapfast_core::themes::layout::MembersSide::Collapsed)
+                && !app.roster.collapsed_open
+        }
+    };
+    if strip {
         let members: Vec<&MemberLine> = lines
             .iter()
             .filter(|line| !matches!(line, MemberLine::Heading { .. }))
@@ -487,11 +517,17 @@ const MOST: f32 = 480.0;
 pub fn width(layout: &crate::layout::Layout, theme: &crate::theme::Theme) -> f32 {
     layout
         .members_width
+        .or(layout.plugin_members_width)
         .or(theme.spacing().members_width)
         .map_or(WIDTH, |width| width.clamp(LEAST, MOST))
 }
 
 pub fn docked_width(app: &App) -> f32 {
+    // A plugin's fold: its column of faces, unless pinned or unrolled into
+    // its room.
+    if let Some(fold) = app.layout.folds.members.as_ref() {
+        return fold.docked(width(&app.layout, &app.theme));
+    }
     let collapsed = app
         .themes
         .package_layout(&app.theme.id)
@@ -521,6 +557,12 @@ pub const PITCH: f32 = 44.0;
 pub const TOP: f32 = 8.0;
 /// A line's height.
 const ROW: f32 = 42.0;
+/// How much of a name, in its size, stays beside more badges than its row
+/// holds: a letter or two and the ellipsis.
+const NAME_KEPT: f32 = 3.0;
+/// Between a name and what follows it, and between those: Discord's 4 px
+/// before the bot tag, the clan tag and Vencord's decorators.
+const NAME_GAP: f32 = 4.0;
 /// How far a member's presence dot sits past its avatar's corner.
 const DOT_OUT: f32 = 4.0;
 
@@ -741,6 +783,26 @@ const PANEL_TOP: f32 = 8.0;
 const PANEL_BOTTOM: f32 = 4.0;
 const FIRST_CARDS: usize = 3;
 
+/// Tells the core which people the list shows, so plugins badge those rows
+/// (`member.decorate`): the core asks only when the list changed.
+pub fn report_shown(app: &mut App) {
+    let Some(room) = app.client.state().selected.clone() else {
+        return;
+    };
+    let (first, last) = app.roster.scroll.range(app.roster.lines.len(), PITCH, TOP);
+    let ids: Vec<String> = app.roster.lines[first..last]
+        .iter()
+        .filter_map(|line| match line {
+            MemberLine::Member(look) => Some(look.id.clone()),
+            MemberLine::Heading { .. } | MemberLine::Placeholder => None,
+        })
+        .collect();
+    if ids.is_empty() {
+        return;
+    }
+    app.client.dispatch(Action::VisibleMembers { room, ids });
+}
+
 /// What's done in the member list and its Activity panel.
 #[derive(Clone, Debug)]
 pub enum Event {
@@ -914,6 +976,7 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
     match event {
         Event::Scrolled(viewport) => {
             app.roster.scroll = Scroll::of(viewport);
+            report_shown(app);
             Task::batch([app.ask(), tell_rows_later(app)])
         }
         Event::StripScrolled(viewport) => {
@@ -979,6 +1042,19 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             app.roster.hidden = !app.roster.hidden;
             // Hidden, the list lets its lines and pictures go.
             Task::batch([app.sync(), app.ask()])
+        }
+        // A plugin's fold unrolls and folds after its delays (`pane_fold`).
+        Event::Collapsed(open) if app.layout.folds.members.is_some() => {
+            use crate::pane_fold::{Area, Event, Pane};
+            let fold = crate::pane_fold::update(
+                app,
+                if open {
+                    Event::Enter(Pane::Members, Area::Sliver)
+                } else {
+                    Event::Exit(Pane::Members, Area::Panel)
+                },
+            );
+            Task::batch([fold, app.ask()])
         }
         Event::Collapsed(open) => {
             app.roster.collapsed_open = open;
@@ -1344,14 +1420,27 @@ pub fn nameplate<'a>(
 
 impl<'a> View<'a> {
     pub fn members_view(self) -> Element<'a, Message> {
-        let collapsed = self
+        let themed = self
             .cx
             .themes
             .package_layout(&self.cx.look.theme.id)
             .and_then(|layout| layout.members)
             == Some(yapfast_core::themes::layout::MembersSide::Collapsed);
-        if collapsed && !self.s.collapsed_open {
-            return self.collapsed_view();
+        // A plugin's fold (`ui.fold_panes`) in place of the theme's: its
+        // column of faces while folded or while the whole list lies over the
+        // chat, the whole list in its room while unrolled there or pinned.
+        let fold = self.cx.layout.folds.members.as_ref();
+        let collapsed = match fold {
+            Some(fold) => {
+                if !self.full && (fold.folded() || fold.overlays()) {
+                    return self.collapsed_view(fold.width);
+                }
+                !fold.pinned
+            }
+            None => themed,
+        };
+        if fold.is_none() && collapsed && !self.s.collapsed_open {
+            return self.collapsed_view(56.0);
         }
         if self
             .cx
@@ -1687,7 +1776,7 @@ impl<'a> View<'a> {
 
     /// A collapsed member pane is a 56 px strip of avatars. Entering it
     /// opens the ordinary pane over its share; leaving closes it again.
-    fn collapsed_view(self) -> Element<'a, Message> {
+    fn collapsed_view(self, width: f32) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
         // Only the faces in view and near it, as the list's rows; a
         // placeholder for each row Discord hasn't sent.
@@ -1768,7 +1857,7 @@ impl<'a> View<'a> {
         let list =
             iced::widget::sensor(list).on_resize(|size| Message::Members(Event::StripSized(size)));
         let panel = container(list)
-            .width(56)
+            .width(width)
             .height(Length::Fill)
             .style(move |_| fill(theme.chat));
         mouse_area(panel)
@@ -2737,12 +2826,13 @@ impl<'a> View<'a> {
         let name_role = themed
             .and_then(|rows| rows.font)
             .map_or("names", yapfast_core::themes::lists::FontRole::name);
+        let name_size = themed
+            .and_then(|rows| rows.size)
+            .unwrap_or_else(|| theme.type_size(name_role, 16.0));
         let name = self.cx.person_name(
             marked.into_owned(),
             NameInk::new(
-                themed
-                    .and_then(|rows| rows.size)
-                    .unwrap_or_else(|| theme.type_size(name_role, 16.0)),
+                name_size,
                 themed.and_then(|rows| rows.weight).unwrap_or(500.0).round() as u16,
                 color,
             )
@@ -2818,7 +2908,9 @@ impl<'a> View<'a> {
             Some(ransom) => ransom,
             None => name,
         };
-        let mut name_line = row![name].spacing(4).align_y(Alignment::Center);
+        // What follows the name on its line: as Discord's `nameAndDecorators`,
+        // the name gives way to it, cut with "…", and it follows the name.
+        let mut after = row![].spacing(NAME_GAP).align_y(Alignment::Center);
         if let Some(presence) = look.presence
             && matches!(
                 status_style,
@@ -2844,7 +2936,7 @@ impl<'a> View<'a> {
                     12.0,
                 )
             {
-                name_line = name_line.push(art);
+                after = after.push(art);
             } else {
                 let shown = if status_style == Some(yapfast_core::themes::lists::StatusStyle::Glyph)
                 {
@@ -2855,7 +2947,7 @@ impl<'a> View<'a> {
                 } else {
                     words
                 };
-                name_line = name_line.push(
+                after = after.push(
                     text(shown.to_owned())
                         .size(theme.type_size("small", 10.0))
                         .font(theme.font("small", REGULAR))
@@ -2868,10 +2960,10 @@ impl<'a> View<'a> {
             .as_deref()
             .and_then(|icon| self.cx.picture(icon, 16, 16, false))
         {
-            name_line = name_line.push(Pic::square(icon, 16.0).opacity(opacity));
+            after = after.push(Pic::square(icon, 16.0).opacity(opacity));
         }
         if let Some((letters, badge)) = &look.tag {
-            name_line = name_line.push(self.cx.tag_chip(
+            after = after.push(self.cx.tag_chip(
                 letters,
                 badge.as_deref(),
                 Chip {
@@ -2887,18 +2979,23 @@ impl<'a> View<'a> {
             ));
         }
         if look.bot {
-            name_line = name_line.push(self.cx.bot_tag(opacity));
+            after = after.push(self.cx.bot_tag(opacity));
+        }
+        // What plugins badge them with (`member.decorate`).
+        #[cfg(feature = "plugins")]
+        for chip in crate::plugin_slots::member_badges(self.cx, &look.id) {
+            after = after.push(chip);
         }
         if look.owner {
             let crown_ink = themed.and_then(|rows| rows.crown_ink).unwrap_or(CROWN);
             let crown = self.cx.look.icon(Icon::Crown, 14, crown_ink);
-            name_line = name_line.push(Pic::square(crown, 14.0).opacity(opacity));
+            after = after.push(Pic::square(crown, 14.0).opacity(opacity));
         }
         if let Some(boosting) = &look.boosting
             && self.cx.layout.prefs.boost_gems.unwrap_or(true)
         {
             let gem = Pic::square(self.cx.look.icon(Icon::Gem, 14, BOOST), 14.0);
-            name_line = name_line.push(
+            after = after.push(
                 tooltip(
                     gem,
                     controls::tip(theme, boosting.as_str()),
@@ -2908,8 +3005,14 @@ impl<'a> View<'a> {
             );
         }
         if look.timed_out {
-            name_line = name_line.push(self.cx.look.glyph(Icon::Clock, 14, theme.danger));
+            after = after.push(self.cx.look.glyph(Icon::Clock, 14, theme.danger));
         }
+        // Behind more than the row holds, the name keeps its start (three
+        // of its size: a letter or two and the ellipsis) and what follows
+        // is cut at the row's end; Discord's would give way to nothing.
+        let name_line = crate::widgets::name_line(name, after)
+            .spacing(NAME_GAP)
+            .keep(name_size * NAME_KEPT);
         let mut person = Person::new(face, name_line);
         person.gap = themed
             .and_then(|rows| rows.avatar.gap)
@@ -2946,21 +3049,33 @@ impl<'a> View<'a> {
         } else if !look.status.is_empty()
             && themed.and_then(|rows| rows.sub) != Some(yapfast_core::themes::lists::SubLine::None)
         {
-            person = person.sub(self.cx.status_line(
-                &look.status,
-                StatusInk::under_name(self.cx.look.theme, opacity),
+            person = person.sub(self.cx.cover(
+                crate::privacy::Detail::Statuses,
+                self.cx.status_line(
+                    &look.status,
+                    StatusInk::under_name(self.cx.look.theme, opacity),
+                ),
             ));
         }
-        let plate = look.nameplate.as_ref().and_then(|(url, _)| {
-            nameplate(
-                self.cx,
-                url,
-                (row_height(self.cx.look.theme), 8.0),
-                pointed,
-                selected,
-                opacity,
-            )
-        });
+        // Streamer mode covers the row's face, name and status as each is
+        // chosen; its ground stays, and the nameplate (whose art may say
+        // who) goes with the face or the name.
+        let covered = self.cx.privacy.covers(crate::privacy::Detail::Avatars)
+            || self.cx.privacy.covers(crate::privacy::Detail::DisplayNames);
+        let plate = look
+            .nameplate
+            .as_ref()
+            .filter(|_| !covered)
+            .and_then(|(url, _)| {
+                nameplate(
+                    self.cx,
+                    url,
+                    (row_height(self.cx.look.theme), 8.0),
+                    pointed,
+                    selected,
+                    opacity,
+                )
+            });
         let (left, right) = themed.and_then(|rows| rows.inset).unwrap_or((8.0, 8.0));
         let mut person = self.cx.person(person).width(Length::Fill);
         if let Some(rows) = themed {
@@ -3052,6 +3167,7 @@ impl<'a> View<'a> {
             self.cx,
             look.nameplate
                 .as_ref()
+                .filter(|_| !covered)
                 .and_then(|(_, palette)| *palette)
                 .map(hex),
         );
