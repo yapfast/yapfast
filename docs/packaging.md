@@ -29,8 +29,11 @@ runtime's architecture-specific update information,
 The first build compiles every dependency in the Nix sandbox; packing takes
 about 10 seconds after that.
 
-Nix builds the binary, `nix/package.nix`'s Discord-only release build, and
-`nix/appimage.nix` puts it in an AppDir with the desktop file, the icons and
+`nix/package.nix` builds the Discord-only release binary.
+On aarch64, Nix's Cargo build hook uses GCC as the linker driver. The package
+passes `-fuse-ld=lld` to link the ARM64 WebRTC archive with LLD.
+
+`nix/appimage.nix` puts the binary in an AppDir with the desktop file, the icons and
 the AppStream metainfo, `packaging/linux/io.github.yapfast.Yapfast.metainfo.xml`.
 It sets the binary's interpreter to `/lib64/ld-linux-x86-64.so.2` on x86_64 or
 `/lib/ld-linux-aarch64.so.1` on aarch64, and removes Nix's RUNPATH so the binary

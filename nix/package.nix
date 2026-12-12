@@ -79,9 +79,9 @@ rustPlatform.buildRustPackage {
     LK_CUSTOM_WEBRTC = "${native.webrtc}";
   }
   // lib.optionalAttrs isAarch64 {
-    # lld links the ARM64 libwebrtc archive; see .cargo/config.toml.
-    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER = "${llvmPackages.clang}/bin/clang";
-    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS = "-C link-arg=--ld-path=${llvmPackages.lld}/bin/ld.lld";
+    # The Cargo build hook selects GCC's cc. Ask it to use lld for the
+    # ARM64 libwebrtc archive, as .cargo/config.toml does outside Nix.
+    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS = "-C link-arg=-fuse-ld=lld";
   }
   // lib.optionalAttrs (commit != "") { YAPFAST_COMMIT = commit; }
   // lib.optionalAttrs (date != "") { YAPFAST_COMMIT_DATE = date; }
