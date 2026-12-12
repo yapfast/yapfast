@@ -146,6 +146,7 @@ pub struct Look {
 pub struct ReplyBar<'a> {
     pub author: &'a str,
     pub body: &'a str,
+    pub has_image: bool,
     pub emoji: &'a [yapfast_core::chat::CustomEmoji],
     pub ping: bool,
 }
@@ -156,6 +157,7 @@ pub fn reply_bar_info(compose: Option<&Compose>) -> Option<ReplyBar<'_>> {
     let Compose::Reply {
         author,
         body,
+        has_image,
         emoji,
         ping,
         ..
@@ -163,6 +165,7 @@ pub fn reply_bar_info(compose: Option<&Compose>) -> Option<ReplyBar<'_>> {
     Some(ReplyBar {
         author,
         body: body.lines().next().unwrap_or_default(),
+        has_image: *has_image,
         emoji,
         ping: *ping,
     })
@@ -1690,11 +1693,17 @@ pub fn reply_bar_for<'a>(
         tooltip::Position::Top,
     )
     .gap(6);
+    let icon = if reply.has_image {
+        Icon::Image
+    } else {
+        Icon::Reply
+    };
+    let separator = if reply.body.is_empty() { "" } else { ": " };
     container(
         row![
-            ctx.look.glyph(Icon::Reply, 16, theme.muted),
+            ctx.look.glyph(icon, 16, theme.muted),
             container(ctx.inline_emoji_line(
-                &["Replying to ", reply.author, ": "],
+                &["Replying to ", reply.author, separator],
                 reply.body,
                 reply.emoji,
                 crate::markdown::Look {

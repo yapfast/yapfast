@@ -485,6 +485,7 @@ fn a_reply_keeps_its_original_through_an_update_that_leaves_it_out() {
         author_id: "2".into(),
         author: "ann".into(),
         content: "lunch?".into(),
+        has_image: true,
     };
     let mut open = OpenChannel::new("discord:10:11").unwrap();
     open.loaded(Load::Latest, shown(vec![reply(original.clone(), "a gif")]));
@@ -534,6 +535,7 @@ fn a_reply_on_screen_looks_its_original_up_once() {
         author_id: "2".into(),
         author: "ann".into(),
         content: "lunch?".into(),
+        has_image: false,
     };
     open.original("1", Ok(Some(original.clone())));
     assert_eq!(shows(&open, 6), Some(original.clone()));

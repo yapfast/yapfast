@@ -647,6 +647,7 @@ pub enum Compose {
         item: String,
         author: String,
         body: String,
+        has_image: bool,
         emoji: Vec<chat::CustomEmoji>,
         /// Whether the reply notifies the person it replies to.
         ping: bool,
