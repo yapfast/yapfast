@@ -154,9 +154,10 @@ commit: `Yapfast 0.2.0-nightly.20261020.5 (396abe2)`. The run number puts two
 nightlies of one day in order, as a commit hash wouldn't, and gives a second
 run on one commit a tag of its own. `scripts/set-version` writes that version
 into `Cargo.toml` and `Cargo.lock` before building, so the app reports it and
-the packages and `SOURCE.txt` name it. Linux runners of each architecture run
-`scripts/build-appimage` for the x86_64 and aarch64 AppImages, start each
-with `--smoke-test`, and the x86_64 one runs `scripts/package-arch`. The
+the packages and `SOURCE.txt` name it. Both Linux runners install GLib and the
+PulseAudio client libraries on the host for the smoke test. They build the
+x86_64 and aarch64 AppImages with `scripts/build-appimage` and start each
+with `--smoke-test`. The x86_64 runner also runs `scripts/package-arch`. The
 Linux build has no cache: it compiles in the Nix sandbox, which can't reach
 one. Two more jobs run `scripts/build-windows` in the x64 and ARM64 Windows
 shells, with cargo-xwin's MSVC files and the compiled Rust dependencies
