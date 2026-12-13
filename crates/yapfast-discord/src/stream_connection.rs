@@ -1596,12 +1596,13 @@ mod tests {
 
     #[test]
     fn h265_failure_falls_back_to_h264_even_when_av1_was_offered() {
-        let shared = Shared::new((320, 180));
+        let size = (320, 180);
+        let shared = Shared::new(size);
         let (frames, _) = mpsc::channel(1);
         let (sounds, _) = mpsc::channel(1);
         let sender = StreamSender {
             frames,
-            initial: ((width, height), fps),
+            initial: (size, 30),
             sounds,
             shared,
         };

@@ -2733,10 +2733,10 @@ mod tests {
         );
         let deadline = Instant::now() + Duration::from_secs(5);
         let size = loop {
-            if let Some(size) = frames.take(|width, height, pixels| (width, height, pixels.len())) {
-                if size.0 == 640 {
-                    break size;
-                }
+            if let Some(size) = frames.take(|width, height, pixels| (width, height, pixels.len()))
+                && size.0 == 640
+            {
+                break size;
             }
             assert!(Instant::now() < deadline, "no resized frame arrived");
             std::thread::sleep(Duration::from_millis(5));

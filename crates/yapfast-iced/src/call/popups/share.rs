@@ -102,19 +102,23 @@ pub(super) fn live_quality_rows(voice: &yapfast_core::voice::State) -> Vec<crate
         )
     }));
     rows.push(heading("Resolution", true));
-    rows.extend(RESOLUTIONS.into_iter().filter_map(|(resolution, label)| {
-        (resolution == Resolution::Source
-            || sharing
-                .source_size
-                .is_none_or(|(_, height)| resolution.bounds().1 <= height))
-        .then(|| {
-            choice(
-                MenuAct::StreamResolution(resolution),
-                label.into(),
-                resolution == sharing.resolution,
-            )
-        })
-    }));
+    rows.extend(
+        RESOLUTIONS
+            .into_iter()
+            .filter(|(resolution, _)| {
+                *resolution == Resolution::Source
+                    || sharing
+                        .source_size
+                        .is_none_or(|(_, height)| resolution.bounds().1 <= height)
+            })
+            .map(|(resolution, label)| {
+                choice(
+                    MenuAct::StreamResolution(resolution),
+                    label.into(),
+                    resolution == sharing.resolution,
+                )
+            }),
+    );
     rows
 }
 
