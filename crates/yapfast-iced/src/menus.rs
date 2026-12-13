@@ -1518,6 +1518,9 @@ pub fn act(
         MenuAct::Place(choice) => {
             let place = place.unwrap_or_default();
             let chose = crate::place_menus::choose_place(app, place, choice);
+            if choice == MenuChoice::SearchThread {
+                return chose;
+            }
             // Asked after the choice, which may have opened settings
             // that keep the keys from the composer.
             Task::batch([chose, crate::composer::refocus(app)])

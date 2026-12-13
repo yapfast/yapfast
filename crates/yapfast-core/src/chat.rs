@@ -813,6 +813,14 @@ pub enum NotificationChange {
     SuppressRoles(bool),
 }
 
+/// A change to a Discord thread's shared metadata.
+#[derive(Clone, Debug)]
+pub enum ThreadEdit {
+    Name(String),
+    Tags(Vec<String>),
+    Archived(bool),
+}
+
 /// What a Discord channel is: a text or voice channel, or a category.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ChannelKind {
@@ -3766,6 +3774,10 @@ pub enum DiscordCommand {
     /// servers, by their server ids, in one request, as a rail folder's menu
     /// does for its servers. Snapshots show it once Discord confirms it; a
     /// failure comes back as [`Event::Error`].
+    ThreadNotifications {
+        room: String,
+        change: NotificationChange,
+    },
     FolderNotifications {
         servers: Vec<String>,
         change: NotificationChange,
@@ -3913,6 +3925,10 @@ pub enum DiscordCommand {
     },
     /// Change a Discord channel's or category's settings, or delete it;
     /// [`Event::ChannelSaved`] follows.
+    EditThread {
+        room: String,
+        edit: ThreadEdit,
+    },
     EditChannel {
         room: String,
         kind: ChannelKind,

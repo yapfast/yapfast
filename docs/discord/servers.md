@@ -524,6 +524,15 @@ it shows, and works them out again from each snapshot.
 
 ## Threads
 
+Title edits, forum tag edits and closing or reopening a thread use
+`PATCH /channels/{id}` with `name`, `applied_tags` or `archived`,
+respectively. The menu checks the thread's ownership, membership, archived
+and locked state and the parent channel's permissions. Discord confirms
+the change with `THREAD_UPDATE`. Users with Manage Threads can also
+delete the thread from its menu. A member changes mute or notification level
+with `PATCH /channels/{id}/thread-members/@me/settings`. The gateway syncs
+these settings with `THREAD_MEMBER_UPDATE`.
+
 A text channel's threads (types 10, 11 and 12) are channels of their own,
 with a `parent_id` and `thread_metadata`. A user account's READY and
 GUILD_CREATE carry only the active threads it's in, each with its own

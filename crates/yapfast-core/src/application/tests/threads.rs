@@ -798,6 +798,70 @@ fn a_thread_starts_from_discords_new_thread_form() {
 }
 
 #[test]
+#[cfg(feature = "discord")]
+fn forum_post_edits_validate_permissions_and_only_change_the_selected_field() {
+    use chat::ThreadEdit;
+    use yapfast_discord::{
+        ready,
+        service::{Snapshot, Status},
+    };
+    const POST: &str = "discord:10:45";
+    let mut app = connected();
+    let snapshot = |user: &str, archived: bool| {
+        discord_event(Snapshot {
+            status: Status::Online,
+            user_id: Some(user.into()),
+            servers: vec![MarkedServer::from(ready::server(&serde_json::json!({
+            "id": "10", "owner_id": "99", "properties": {"name": "Test"},
+            "roles": [{"id": "10", "name": "@everyone", "position": 0, "permissions":
+                (ready::permission::VIEW_CHANNEL | ready::permission::SEND_MESSAGES).to_string()}],
+            "channels": [{"id": "15", "type": 15, "name": "ideas", "flags": 16,
+                "available_tags": [
+                    {"id": "7", "name": "Bug"}, {"id": "8", "name": "Idea"},
+                    {"id": "9", "name": "Done", "moderated": true}
+                ]}],
+            "threads": [{"id": "45", "type": 11, "name": "Old title", "parent_id": "15",
+                "guild_id": "10", "owner_id": "1", "applied_tags": ["7", "9"],
+                "member": {"flags": 1, "join_timestamp": "2026-12-13T00:00:00Z"},
+                "thread_metadata": {"archived": archived, "locked": false}}]
+        })).unwrap())],
+            ..Default::default()
+        })
+    };
+    let ask = |ask| Action::AskChannel(ask);
+    app.apply(snapshot("1", false));
+    app.dispatch(ask(ChannelAsk::EditThread(POST.into())));
+    assert_eq!(app.state.channel_dialog.as_ref().unwrap().name, "Old title");
+    assert!(matches!(
+        app.dispatch(Action::SaveChannel {
+            kind: chat::ChannelKind::Text,
+            settings: chat::ChannelSettings { name: "  Keep My Case  ".into(), ..Default::default() },
+        }).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::EditThread {
+            room, edit: ThreadEdit::Name(name),
+        }))] if room == POST && name == "Keep My Case"
+    ));
+    app.apply(Event::ChannelSaved(Ok(None)));
+    app.dispatch(ask(ChannelAsk::EditThreadTags(POST.into())));
+    assert!(matches!(
+        app.dispatch(Action::SaveThreadTags(vec!["8".into(), "8".into()])).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::EditThread {
+            room, edit: ThreadEdit::Tags(tags),
+        }))] if room == POST && tags == &["8", "9"]
+    ));
+    app.apply(Event::ChannelSaved(Ok(None)));
+    assert!(app.menu_choices(POST).contains(&MenuChoice::CloseThread));
+    assert!(!app.menu_choices(POST).contains(&MenuChoice::DeleteChannel));
+    app.apply(snapshot("2", false));
+    assert!(!app.menu_choices(POST).contains(&MenuChoice::EditThreadTags));
+    app.apply(snapshot("99", true));
+    let choices = app.menu_choices(POST);
+    assert!(choices.contains(&MenuChoice::ReopenThread));
+    assert!(choices.contains(&MenuChoice::DeleteChannel));
+    assert!(!choices.contains(&MenuChoice::EditThread));
+}
+
+#[test]
 fn a_threads_default_name_is_discords() {
     let named = |body: &str| {
         default_thread_name(&ChatMessage {
