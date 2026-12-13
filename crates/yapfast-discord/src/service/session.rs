@@ -50,6 +50,9 @@ pub(super) struct Shared {
     /// and those links, which READY and USER_CONNECTIONS_UPDATE give.
     pub(super) music: watch::Receiver<Option<Arc<Value>>>,
     pub(super) spotify: watch::Sender<crate::spotify::Accounts>,
+    /// Whether the account is visible (not `invisible`), gating Spotify
+    /// content-inventory uploads without reconnecting its dealer socket.
+    pub(super) spotify_visible: watch::Sender<bool>,
     /// The activity a plugin shows, as the gateway takes it.
     pub(super) plugin_activity: Option<Arc<Value>>,
     /// What is asked before activities are published.
@@ -291,6 +294,7 @@ async fn connected_session(
     let Some(me) = ready::user_id(&ready).map(str::to_owned) else {
         return Ended::Failed(anyhow!("Discord's READY had no user"));
     };
+    let session_id = ready["session_id"].as_str().map(str::to_owned);
     let earlier = shared.snapshots.borrow().servers.clone();
     // The tracker's unreads take over; the saved ones come back when the
     // session ends, rather than lasting through it beside them.
@@ -346,6 +350,8 @@ async fn connected_session(
     let quiet = tracker.next_quiet(now_ms());
     let mut session = Session {
         gateway,
+        session_id,
+        activity_session: crate::own_activity::SessionTracker::new(shared.api.clone()),
         publisher: Publisher::new(shared.snapshots.clone()),
         acks: ReadAcks::new(shared.api.clone()),
         status_ends: Box::pin(tokio::time::sleep(status_left(&tracker))),
@@ -385,6 +391,8 @@ fn trim_startup_heap() {
 /// A connected session, and what it waits on.
 struct Session<'a> {
     gateway: Gateway,
+    session_id: Option<String>,
+    activity_session: crate::own_activity::SessionTracker,
     tracker: Tracker,
     shared: &'a mut Shared,
     publisher: Publisher,
@@ -446,6 +454,12 @@ impl Session<'_> {
                 request = requests.recv() => match request {
                     Some(request) => self.request(request).await,
                     None => {
+                        self.activity_session
+                            .close(
+                                self.session_id.as_deref(),
+                                self.tracker.own_voice_channel(),
+                            )
+                            .await;
                         self.save_ready_state();
                         self.gateway.close().await;
                         return Ended::Dropped;
@@ -458,6 +472,15 @@ impl Session<'_> {
                 }
                 () = activity_changed(&mut self.shared.activity) => self.show_presence().await,
                 () = activity_changed(&mut self.shared.music) => self.show_presence().await,
+                heartbeat = self.activity_session.next(), if self.activity_session.running() => {
+                    if heartbeat {
+                        self.activity_session.send_heartbeat(
+                            self.session_id.as_deref(),
+                            self.tracker.own_voice_channel(),
+                        );
+                    }
+                    Ok(())
+                }
                 () = self.away_changes.as_mut(), if self.away_change.is_some() => {
                     self.show_presence().await
                 }
@@ -970,9 +993,20 @@ impl Session<'_> {
         let activity = self.shared.activity.borrow_and_update().clone();
         let activity = activity.filter(|_| self.tracker.show_game);
         self.show_playing(activity.as_deref());
+        let visible = self.tracker.status != "invisible";
+        self.shared.spotify_visible.send_if_modified(|old| {
+            let changed = *old != visible;
+            *old = visible;
+            changed
+        });
+        self.activity_session.sync(
+            activity.as_deref().filter(|_| visible),
+            self.session_id.as_deref(),
+            self.tracker.own_voice_channel(),
+        );
         // An invisible account shares no music, as in Discord's client.
         let music = self.shared.music.borrow_and_update().clone();
-        let music = music.filter(|_| self.tracker.status != "invisible");
+        let music = music.filter(|_| visible);
         crate::own_activity::merge(&mut presence, activity.as_deref(), music.as_deref());
         // A plugin's activity goes last, and not while invisible.
         add_plugin_activity(
@@ -1161,6 +1195,7 @@ mod tests {
         let (show_game, _shown) = watch::channel(true);
         let (music, music_seen) = watch::channel(None);
         let (spotify, mut accounts) = watch::channel(Accounts::default());
+        let (spotify_visible, _spotify_visible_rx) = watch::channel(true);
         let mut shared = Shared {
             snapshots,
             live: live.clone(),
@@ -1173,6 +1208,7 @@ mod tests {
             show_game,
             music: music_seen,
             spotify,
+            spotify_visible,
             plugin_activity: None,
             presence_filter: None,
             inactive: None,

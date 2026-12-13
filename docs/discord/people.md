@@ -1411,7 +1411,10 @@ The activity is what Discord's client sends, type 2 and named "Spotify":
 It clears when the player pauses or stops, on an advert, in a private
 session, and 5 seconds past the song's end with no word. A status of
 invisible sends none. It joins the presence after the custom status and the
-game, whatever `show_current_game` says, as that setting covers games.
+game, whatever `show_current_game` says, as that setting covers games. After
+staying on a non-local, non-private track or episode for 3 seconds while not
+invisible, Yapfast also posts it to `POST /content-inventory/users/@me/spotify`
+so Discord saves it to the account's Recent Activity history.
 
 Where it differs from Discord's client: an idle account keeps sharing, since
 Yapfast only sees input in its own window; a link with `show_activity` off has
@@ -1444,7 +1447,12 @@ executables and processes running from its `wallpaper_engine` folder.
 The game started last shows: it stays while it runs, and a game launched
 after it replaces it on the next scan, even while the first one runs on in
 the background. One that ended clears after two scans without it, up to 30 s. Only the
-game's name, its application id and when it started go to Discord.
+game's name, its application id and when it started go to Discord. For a
+shared game with an application id while not invisible, Yapfast also updates
+Discord's activity session endpoint (`POST /activities`) on start, every
+15 minutes, and on close (`closed: true`) so the play session is recorded in
+activity statistics and the profile's Recent Activity history; local executable
+paths (`exePath`) are never sent.
 
 Rich Presence comes first, then the custom games, Discord's list and Steam.
 A custom game is an executable and the name to show after Playing: a file
