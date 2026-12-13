@@ -249,10 +249,20 @@ every account. `crates/yapfast-discord/src/token.rs` holds all of it; a login
 Discord refreshes (`auth_token` in READY) goes to the account it belongs to,
 whichever is active by then.
 
-Only the active account is connected. Switching drops its session and starts
-the other's, and the chat actor (`DiscordCommand::SwitchAccount` in
-`crates/yapfast-core/src/chat.rs`) drops the old session before the new one
-starts, so the old one saves what it kept under its own login. What Yapfast
+Only the active account is connected in full. The other linked accounts stay
+connected to hear their messages (`Discord::start_watching` in
+`crates/yapfast-discord/src/service.rs`): each runs the same session, so its
+notification settings decide what notifies, but it reads and keeps no files
+and follows no game or Spotify. Their message notifications show as the active
+account's do, titled with the account, and while the window is in front too; a
+click switches to that account and opens the conversation once it's online.
+Calls ringing another account don't notify. Each other account shows online on
+Discord, as the active one does, so it can hear its messages; Discord's client
+connects only the account in use. Switching moves the full connection to the
+other account, which becomes a watcher, and the chat actor
+(`DiscordCommand::SwitchAccount` in `crates/yapfast-core/src/chat.rs`) drops
+the old session before the new one starts, so the old one saves what it kept
+under its own login. What Yapfast
 keeps to show while it connects holds one account at a time, labelled by its
 login: after a switch the other account's files are deleted, and the first
 connect fills them again. Logging out of the account in use ends its session

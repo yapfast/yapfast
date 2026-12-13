@@ -683,6 +683,39 @@ fn sets_the_status_and_holds_notifications_while_busy() {
 }
 
 #[test]
+#[cfg(feature = "discord")]
+fn another_accounts_notification_carries_its_account() {
+    use yapfast_discord::service::{Snapshot, Status};
+    let mut app = connected();
+    app.state.discord_linked = true;
+    linked_accounts(&mut app, &["1", "2"], "1");
+    app.apply(discord_event(Snapshot {
+        status: Status::Online,
+        user_id: Some("1".into()),
+        presence: "dnd".into(),
+        ..Default::default()
+    }));
+    let notification = |account: &str| chat::Notification {
+        room: "guild:channel".into(),
+        author: "Sam".into(),
+        body: "Around?".into(),
+        avatar: None,
+        mention: false,
+        account: account.into(),
+        ..Default::default()
+    };
+    // The active account's Do Not Disturb holds its own messages back.
+    assert!(app.apply(Event::Notify(notification("1"))).is_empty());
+    // Another account's still comes, and names it, so a click switches to it.
+    let effects = app.apply(Event::Notify(notification("2")));
+    let [Effect::Notify(alert)] = effects.as_slice() else {
+        panic!("one notification, not {}", effects.len());
+    };
+    assert_eq!(alert.account, "2");
+    assert_eq!(alert.title, "Sam on User 2");
+}
+
+#[test]
 fn going_idle_while_signed_out_tells_nobody() {
     let inactive = || Action::Inactive {
         since: Some(1),

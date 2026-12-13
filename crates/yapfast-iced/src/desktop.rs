@@ -50,8 +50,12 @@ pub enum IconChoice {
 #[derive(Clone, Debug)]
 pub enum Heard {
     Tray(TrayChoice),
-    /// A notification was clicked: its conversation, or [`ABOUT`].
-    Opened(String),
+    /// A notification was clicked: its conversation, or [`ABOUT`], and
+    /// the Discord account it is on when it isn't the active one.
+    Opened {
+        room: String,
+        account: Option<String>,
+    },
     /// Yapfast was started again on this folder: the desktop's activation
     /// token for that start, and the link it brought.
     Launched {

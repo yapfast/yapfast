@@ -14,9 +14,10 @@ pub struct Style {
     pub text: bool,
 }
 
-/// Where a clicked notification's conversation goes. It runs off the window's
-/// event loop, so it only hands the conversation on.
-pub type Opened = std::sync::Arc<dyn Fn(String) + Send + Sync>;
+/// Where a clicked notification's conversation goes, and the Discord account
+/// it is on when it isn't the active one. It runs off the window's event
+/// loop, so it only hands the conversation on.
+pub type Opened = std::sync::Arc<dyn Fn(String, Option<String>) + Send + Sync>;
 
 /// Shows notifications from a thread of its own, so a slow notification service never
 /// holds up the window.
@@ -111,8 +112,9 @@ mod linux {
         let markup = capabilities
             .iter()
             .any(|capability| capability == "body-markup");
-        // Which conversation each notification shown is from, by its id.
-        let shown = Arc::new(Mutex::new(HashMap::<u32, String>::new()));
+        // Which conversation each notification shown is from, by its id,
+        // and the account it is on when that isn't the active one.
+        let shown = Arc::new(Mutex::new(HashMap::<u32, (String, Option<String>)>::new()));
         let clicks = connection.clone();
         let rooms = shown.clone();
         let listening = std::thread::Builder::new()
@@ -161,10 +163,11 @@ mod linux {
                 .and_then(|reply| reply.body().deserialize::<u32>());
             match id {
                 Ok(id) => {
+                    let account = (!alert.account.is_empty()).then(|| alert.account.clone());
                     shown
                         .lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner())
-                        .insert(id, alert.room);
+                        .insert(id, (alert.room, account));
                 }
                 Err(error) => tracing::warn!(%error, "could not show a notification"),
             }
@@ -172,7 +175,11 @@ mod linux {
     }
 
     /// Opens the conversation of a notification that's clicked, and forgets those closed.
-    fn listen(connection: &Connection, shown: &Mutex<HashMap<u32, String>>, opened: super::Opened) {
+    fn listen(
+        connection: &Connection,
+        shown: &Mutex<HashMap<u32, (String, Option<String>)>>,
+        opened: super::Opened,
+    ) {
         let rule = zbus::MatchRule::builder()
             .msg_type(zbus::message::Type::Signal)
             .interface(SERVICE)
@@ -199,11 +206,15 @@ mod linux {
                     let Ok((id, action)) = message.body().deserialize::<(u32, String)>() else {
                         continue;
                     };
-                    let room = shown().get(&id).cloned();
-                    match (room, action.strip_prefix("plugin:")) {
+                    let place = shown().get(&id).cloned();
+                    match (place, action.strip_prefix("plugin:")) {
                         // A plugin's button: its notification, and which.
-                        (Some(room), Some(button)) => opened(format!("{room}\u{1f}{button}")),
-                        (Some(room), None) if action == "default" => opened(room),
+                        (Some((room, _)), Some(button)) => {
+                            opened(format!("{room}\u{1f}{button}"), None);
+                        }
+                        (Some((room, account)), None) if action == "default" => {
+                            opened(room, account);
+                        }
                         _ => {}
                     }
                 }
@@ -407,8 +418,9 @@ mod windows {
         document.LoadXml(&HSTRING::from(xml))?;
         let toast = ToastNotification::CreateToastNotification(&document)?;
         let room = alert.room.clone();
+        let account = (!alert.account.is_empty()).then(|| alert.account.clone());
         toast.Activated(&TypedEventHandler::new(move |_, _| {
-            opened(room.clone());
+            opened(room.clone(), account.clone());
             Ok(())
         }))?;
         notifier.Show(&toast)?;

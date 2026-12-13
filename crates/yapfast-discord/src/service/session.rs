@@ -68,6 +68,9 @@ pub(super) struct Shared {
     pub(super) client_state: ready::ClientState,
     /// Unread and notification state saved beside `client_state` for partial READY.
     pub(super) saved_unreads: crate::unread::SavedUnreads,
+    /// This connection is the active account's, whose files it reads and
+    /// keeps. Another account's only listens, and leaves them alone.
+    pub(super) cache: bool,
 }
 
 pub(super) async fn run(
@@ -125,7 +128,7 @@ pub(super) async fn run(
             Ok((gateway, ready)) => {
                 if let Some(refreshed) = ready::auth_token(&ready) {
                     let earlier = std::mem::replace(&mut token, refreshed.to_owned());
-                    relogin(&shared.api, &earlier, &token).await;
+                    relogin(&shared.api, &earlier, &token, shared.cache).await;
                 }
                 if let Some(own) = ready::own_account(&ready) {
                     tokio::spawn(remember_account(token.clone(), own));
@@ -197,12 +200,15 @@ pub(super) async fn run(
 /// username, and the one Yapfast identified with is to go: requests,
 /// identifying again, the credential store and the files kept all take the
 /// new one. The gateway takes it from READY itself.
-pub(super) async fn relogin(api: &Api, earlier: &str, token: &str) {
+pub(super) async fn relogin(api: &Api, earlier: &str, token: &str, cache: bool) {
     tracing::info!("Discord refreshed the login");
     api.relogin(token);
     let (earlier, token) = (earlier.to_owned(), token.to_owned());
     let stored = tokio::task::spawn_blocking(move || {
-        cache::relogin(&earlier, &token);
+        // Only the active account's files follow its refreshed login.
+        if cache {
+            cache::relogin(&earlier, &token);
+        }
         // The account this login belonged to takes it, whichever is active now.
         token::refresh(&earlier, &token)
     })
@@ -331,7 +337,9 @@ async fn connected_session(
     shared
         .client_state
         .retain_servers(&tracker.servers, tracker.unreads.highest_last_message_id());
-    cache::keep_ready_state(shared.client_state.clone(), tracker.unreads.save());
+    if shared.cache {
+        cache::keep_ready_state(shared.client_state.clone(), tracker.unreads.save());
+    }
     if let Some((guild, channel)) = &shared.viewing {
         tracker.view(guild, Some(channel));
     }
@@ -429,10 +437,12 @@ impl Session<'_> {
             &self.tracker.servers,
             self.tracker.unreads.highest_last_message_id(),
         );
-        cache::keep_ready_state(
-            self.shared.client_state.clone(),
-            self.shared.saved_unreads.clone(),
-        );
+        if self.shared.cache {
+            cache::keep_ready_state(
+                self.shared.client_state.clone(),
+                self.shared.saved_unreads.clone(),
+            );
+        }
     }
 
     async fn run(mut self, requests: &mut mpsc::UnboundedReceiver<Request>) -> Ended {
@@ -1181,6 +1191,7 @@ mod tests {
             heard: None,
             client_state: ready::ClientState::default(),
             saved_unreads: crate::unread::SavedUnreads::default(),
+            cache: true,
         };
         let (requests, mut received) = mpsc::unbounded_channel();
         let session = tokio::spawn(async move {

@@ -5779,8 +5779,42 @@ impl Application {
             body,
             avatar,
             mention,
+            account,
             ..
         } = notification;
+        // Another linked account's room isn't one of the active account's,
+        // so the title names that account instead of the channel.
+        if !account.is_empty() && account != self.state.discord_active {
+            let name = self
+                .state
+                .discord_accounts
+                .iter()
+                .find(|known| known.id == account)
+                .map(|known| {
+                    if known.name.is_empty() {
+                        known.username.clone()
+                    } else {
+                        known.name.clone()
+                    }
+                });
+            let title = match name {
+                Some(name) => format!("{author} on {name}"),
+                None => author,
+            };
+            let picture = avatar.and_then(|avatar| self.state.pictures.get(&avatar).cloned());
+            return chat::Alert {
+                room,
+                account,
+                title,
+                body,
+                picture,
+                call: false,
+                mention,
+                quiet: false,
+                volume: None,
+                plugin: None,
+            };
+        }
         let place = self.state.rooms.iter().find(|known| known.id == room);
         let server = self
             .state
@@ -5798,6 +5832,7 @@ impl Application {
         let picture = avatar.and_then(|avatar| self.state.pictures.get(&avatar).cloned());
         chat::Alert {
             room,
+            account,
             title,
             body,
             picture,
@@ -5952,7 +5987,12 @@ impl Application {
             Event::Notify(notification) if self.plugins_gate_notifications() => {
                 return self.plugins_hold_alert(notification);
             }
-            Event::Notify(_) if self.state.do_not_disturb() => {}
+            // Do Not Disturb is the active account's status, so it only
+            // quiets that account's notifications.
+            Event::Notify(notification)
+                if (notification.account.is_empty()
+                    || notification.account == self.state.discord_active)
+                    && self.state.do_not_disturb() => {}
             Event::Notify(notification) => return vec![Effect::Notify(self.alert(notification))],
             Event::Typing { room, names } => {
                 // A Discord DM's id names it; a Matrix room says it's one,

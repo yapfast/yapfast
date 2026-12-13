@@ -1137,23 +1137,40 @@ impl Discord {
     /// Connects on the current Tokio runtime and keeps reconnecting until
     /// Discord rejects the token.
     pub fn start(token: String) -> Result<Self> {
+        Self::connect(token, true)
+    }
+
+    /// Connects another linked account to hear its messages, without the
+    /// files the active account keeps: two connections can't share them.
+    /// It reconnects as [`Discord::start`] does.
+    pub fn start_watching(token: String) -> Result<Self> {
+        Self::connect(token, false)
+    }
+
+    fn connect(token: String, keep_cache: bool) -> Result<Self> {
         let (live, _) = broadcast::channel(LIVE_BACKLOG);
         let captcha_live = live.clone();
         let api = Arc::new(Api::new(token.clone())?.with_captcha(move |page| {
             let _ = captcha_live.send(Live::Captcha(page.map(str::to_owned)));
         }));
         let (requests, receiver) = mpsc::unbounded_channel();
-        // The account as last seen shows while Yapfast connects.
-        let key = crate::token::cache_key()
-            .inspect_err(|error| tracing::warn!(%error, "Discord's files won't be kept"))
-            .ok();
+        // The account as last seen shows while Yapfast connects; another
+        // account's connection keeps none of it.
+        let loaded = if keep_cache {
+            let key = crate::token::cache_key()
+                .inspect_err(|error| tracing::warn!(%error, "Discord's files won't be kept"))
+                .ok();
+            cache::load(&token, key)
+        } else {
+            cache::Loaded::default()
+        };
         let cache::Loaded {
             snapshot: cached,
             names,
             lists,
             client_state,
             unreads: saved_unreads,
-        } = cache::load(&token, key);
+        } = loaded;
         let presence = settings::presence(
             if cached.presence.is_empty() {
                 "online"
@@ -1171,13 +1188,27 @@ impl Discord {
         let notes = Notes::default();
         // Sharing waits for READY unless an earlier session's settings said.
         let (show_game, shown) = watch::channel(watcher.borrow().show_game);
-        let activity = crate::own_activity::start(api.clone(), watcher.clone(), shown);
+        // Another account's connection only listens, so nothing follows its
+        // game or its linked Spotify.
+        let activity = if keep_cache {
+            crate::own_activity::start(api.clone(), watcher.clone(), shown)
+        } else {
+            drop(shown);
+            watch::channel(None).1
+        };
         // Nothing is known of a linked Spotify until READY.
         let (spotify, accounts) = watch::channel(crate::spotify::Accounts::default());
         let spotify_control = Arc::new(crate::spotify::Control::new(api.clone(), accounts.clone()));
-        let music = crate::spotify::start(api.clone(), accounts);
+        let music = if keep_cache {
+            crate::spotify::start(api.clone(), accounts)
+        } else {
+            drop(accounts);
+            watch::channel(None).1
+        };
         let shared_music = music.clone();
-        tokio::spawn(cache::keep(watcher.clone(), names.clone()));
+        if keep_cache {
+            tokio::spawn(cache::keep(watcher.clone(), names.clone()));
+        }
         tokio::spawn(session::run(
             token,
             receiver,
@@ -1206,6 +1237,7 @@ impl Discord {
                 heard: None,
                 client_state,
                 saved_unreads,
+                cache: keep_cache,
             },
         ));
         let kept_commands = commands::Kept::watching(live.subscribe());
@@ -3071,7 +3103,8 @@ impl Discord {
             .as_str()
             .filter(|token| !token.is_empty() && *token != earlier)
         {
-            session::relogin(&self.api, &earlier, refreshed).await;
+            // A connection that only listens has no requests to make.
+            session::relogin(&self.api, &earlier, refreshed, true).await;
         }
         self.forget_own_profile(None);
         Ok(answer["username"]

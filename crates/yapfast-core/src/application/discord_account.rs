@@ -287,6 +287,7 @@ impl Application {
                     effects.push(Effect::Notify(chat::Alert {
                         plugin: None,
                         room: room.id.clone(),
+                        account: self.state.discord_active.clone(),
                         title: room.name.clone(),
                         body: match caller {
                             Some(caller) if room.person.is_none() => {

@@ -78,6 +78,10 @@ pub struct Shell {
     /// A Discord link handed to this start or a later one, kept until
     /// Discord is online and nothing is open over the window.
     pub pending_link: Option<String>,
+    /// A notification from another Discord account that was clicked: its
+    /// account and room, kept until that account is online and its room is
+    /// known.
+    pub pending_alert: Option<(String, String)>,
     /// The activation token the window being made takes the focus with.
     pub token: Option<String>,
     /// How far the whole window is zoomed, as one of `zoom::LEVELS`, and the
@@ -518,7 +522,7 @@ impl App {
                 }
                 Task::none()
             }
-            Heard::Opened(room) if room.starts_with(PLUGIN_ALERT) => {
+            Heard::Opened { room, account: _ } if room.starts_with(PLUGIN_ALERT) => {
                 // A button's press names its notification and the button.
                 let (room, button) = match room.split_once('\u{1f}') {
                     Some((room, button)) => (room.to_owned(), Some(button.to_owned())),
@@ -571,11 +575,22 @@ impl App {
                 let _ = alert;
                 Task::batch([open, closed, self.sync()])
             }
-            Heard::Opened(room) => {
+            Heard::Opened { room, account } => {
                 let open = self.open_window();
                 // The notification of a newer release opens About.
                 if room == ABOUT {
                     return Task::batch([open, crate::updates::open_about(self)]);
+                }
+                // Another account's notification switches to it first, then
+                // opens the room once it is online.
+                let active = self.client.state().discord_active.clone();
+                if let Some(account) =
+                    account.filter(|account| !account.is_empty() && *account != active)
+                {
+                    self.client
+                        .dispatch(Action::SwitchDiscordAccount(account.clone()));
+                    self.shell.pending_alert = Some((account, room));
+                    return Task::batch([open, self.close_settings(), self.sync()]);
                 }
                 let closed = self.close_settings();
                 self.client.dispatch(Action::OpenChat(room));
@@ -1003,6 +1018,9 @@ impl App {
         if self.shell.pending_link.is_some() && self.shell.window.is_some() {
             tasks.push(self.open_pending_link());
         }
+        if self.shell.pending_alert.is_some() && self.shell.window.is_some() {
+            tasks.push(self.open_pending_alert());
+        }
         Task::batch(tasks)
     }
 
@@ -1016,7 +1034,12 @@ impl App {
     /// workspace.
     fn alert(&mut self, mut alert: Alert) -> Task<Message> {
         let focused = self.shell.focused;
-        let reading = focused && self.client.state().selected.as_ref() == Some(&alert.room);
+        // Another account's message is never in the conversation in front,
+        // so it notifies even while the window is.
+        let other_account =
+            !alert.account.is_empty() && alert.account != self.client.state().discord_active;
+        let reading =
+            focused && !other_account && self.client.state().selected.as_ref() == Some(&alert.room);
         // Streamer mode may keep notifications back, or let them say only
         // that something came, and may silence their sounds.
         let (kept_back, anonymous) = crate::privacy::notifications(self);
@@ -1040,7 +1063,7 @@ impl App {
         }
         if prefs.notifications.unwrap_or(true)
             && !kept_back
-            && !focused
+            && (!focused || other_account)
             && self.shell.notifier.is_some()
         {
             let mut text = prefs.notification_text.unwrap_or(true);
@@ -1071,6 +1094,41 @@ impl App {
             }
         }
         task
+    }
+
+    /// Opens the room of a clicked notification from another account, once
+    /// that account is active, online and knows the room.
+    fn open_pending_alert(&mut self) -> Task<Message> {
+        let Some((account, room)) = self.shell.pending_alert.clone() else {
+            return Task::none();
+        };
+        let (ready, known, active, room_known) = {
+            let state = self.client.state();
+            (
+                state.discord_online && !state.dialog_open(),
+                state
+                    .discord_accounts
+                    .iter()
+                    .any(|known| known.id == account),
+                state.discord_active == account,
+                state.rooms.iter().any(|known| known.id == room),
+            )
+        };
+        if !ready {
+            return Task::none();
+        }
+        // The account was logged out before its room could open.
+        if !known {
+            self.shell.pending_alert = None;
+            return Task::none();
+        }
+        if !active || !room_known {
+            return Task::none();
+        }
+        self.shell.pending_alert = None;
+        let closed = self.close_settings();
+        self.client.dispatch(Action::OpenChat(room));
+        Task::batch([closed, self.sync()])
     }
 
     /// Opens a Discord link a start handed over, once Discord is online and
