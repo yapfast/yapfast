@@ -5182,12 +5182,15 @@ impl Application {
             Action::SaveChannel { kind, settings } => self.save_channel(kind, settings),
             Action::SaveThreadTags(tags) => self.save_thread_edit(String::new(), tags),
             Action::CloseChannelDialog => {
-                if self
-                    .state
-                    .channel_dialog
-                    .as_ref()
-                    .is_none_or(|dialog| !dialog.saving)
-                {
+                if self.state.channel_dialog.as_ref().is_none_or(|dialog| {
+                    !dialog.saving
+                        || !matches!(
+                            dialog.ask,
+                            ChannelAsk::EditThread(_)
+                                | ChannelAsk::EditThreadTags(_)
+                                | ChannelAsk::ArchiveThread { .. }
+                        )
+                }) {
                     self.state.channel_dialog = None;
                 }
                 vec![]
