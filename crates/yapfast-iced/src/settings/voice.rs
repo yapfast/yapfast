@@ -29,7 +29,7 @@ use yapfast_core::{
 use super::{Card, Drop, Event as SettingsEvent, Key, Page, Settings, pages::Pref};
 use crate::{
     app::Message,
-    call::device_rows,
+    call::{device_rows, volume_slider},
     controls::{Kind, action, slider},
     ctx::{Cx, Pref as Shown, Request},
     fonts::SEMIBOLD,
@@ -464,14 +464,13 @@ impl<'a> Page<'a> {
         let speaker_volume = u32::from(voice.speaker_volume.unwrap_or(100));
         let volume = |input: bool, value: u32| {
             self.end_slider(
-                slider(
+                volume_slider(
                     if input {
                         tr("Microphone volume")
                     } else {
                         tr("Speaker volume")
                     },
                     value,
-                    u32::from(MAX_PERCENT),
                     move |value| voice_message(Event::Volume(input, value, false)),
                 )
                 .on_release(voice_message(Event::Volume(input, value, true))),
@@ -656,7 +655,7 @@ impl<'a> Page<'a> {
     }
 
     /// The camera with its preview, shown only while it's tried, and how
-    /// streams are encoded and previewed.
+    /// streams are captured, encoded and previewed.
     fn video_card(self) -> Option<Element<'a, Message>> {
         let settings = self.s;
         let look = self.cx.look;
@@ -712,6 +711,11 @@ impl<'a> Page<'a> {
                 )
                 .view(look),
             )
+            .push(self.flip(
+                Key::HideShareCursor,
+                voice.hide_share_cursor,
+                Pref::HideShareCursor,
+            ))
             .view(look)
     }
 

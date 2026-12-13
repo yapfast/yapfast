@@ -47,9 +47,11 @@ speaker, over its people's overlapping faces, the first four channels
 and six faces each, with how many more. Discord's card puts everyone in
 one row; by channel, it says who is together. A muted server still lists
 them.
-A folder opens and closes on a click, its servers on a strip of its
-colour; closed it shows its first four servers' icons, and the speaker
-only for the call this account is in, as Discord's does.
+Click a folder to show its servers on a strip of the folder's colour.
+Click again to close it. A closed folder shows its first four servers'
+icons by default. With **Use plain folder icons** on in Appearance, it
+shows the same coloured folder icon as an open folder. In either case,
+a closed folder shows the speaker only for the call this account is in.
 The icon rail builds rows near the visible area using the height and
 scroll position reported on redraw. The rail reports them even when all
 rows fit, so it can recover a stale viewport when the window reopens or
