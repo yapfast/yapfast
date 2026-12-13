@@ -17,7 +17,9 @@ let
   isAarch64 = pkgs.stdenv.hostPlatform.isAarch64;
   libmCompatVersion = if isAarch64 then "GLIBC_2.17" else "GLIBC_2.2.5";
   libmTailCall = symbol: if isAarch64 then "b ${symbol}" else "jmp ${symbol}@PLT";
-  libmSymbols = [ "acosf" "acoshf" "asinf" "atan2f" "cosh" "coshf" "log10f" "sinh" "sinhf" ];
+  libmSymbols = [ "acosf" "acoshf" "asinf" "atan2f" "cosh" "coshf" "log10f" "sinh" "sinhf" ]
+    # ThorVG's stroke renderer calls libm for remainderf on ARM64.
+    ++ lib.optional isAarch64 "remainderf";
   libmCompat = pkgs.writeText "appimage-libm.S" (''
     .text
   '' + lib.concatMapStrings (symbol: ''
