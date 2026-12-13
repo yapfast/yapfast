@@ -95,6 +95,8 @@ new scroll range before choosing which rows to build. A list that fits
 starts directly below its header and reports a scroll position of zero.
 DM Home, Favorites and each server remember their own scroll position while
 the app is open. The combined server tree has one position of its own.
+When a plugin opens the sidebar over chat, only the open panel reports
+its scroll position. The folded strip's space stays reserved beside the rail.
 
 The sidebar (`sidebar/`: its rows' model in `rows.rs`, the top, channels,
 voice and DM rows each a file) shows, on the DM

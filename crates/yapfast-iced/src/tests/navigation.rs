@@ -457,10 +457,15 @@ fn the_dm_search_keeps_the_dms_whose_names_hold_it() {
 
 #[test]
 fn server_channels_and_dms_restore_their_own_scroll_positions() {
-    use crate::rail;
-    use iced::{Event, window};
+    let (app, _folder) = preview();
+    check_sidebar_scroll(app);
+}
 
-    let (mut app, _folder) = preview();
+/// Exercise both the docked sidebar and a plugin's panel over the chat.
+pub(super) fn check_sidebar_scroll(mut app: App) {
+    use super::scroll_runaway::Runtime;
+    use crate::{rail, sidebar};
+
     change(&mut app, |state| {
         let channel = state
             .rooms
@@ -492,32 +497,43 @@ fn server_channels_and_dms_restore_their_own_scroll_positions() {
         }
     });
 
-    let redraw = || Event::Window(window::Event::RedrawRequested(std::time::Instant::now()));
-    let scroll = |app: &mut App, by: f32| {
-        interact(app, |ui| {
-            ui.point_at(iced::Point::new(160.0, 220.0));
-            ui.simulate(crate::widgets::swipe(-by));
-        });
-        app.sidebar.scroll.offset
-    };
-    let server_offset = scroll(&mut app, 240.0);
+    // Keep iced's scrollable alive across navigation. At the bottom the
+    // panel can scroll farther than its sliver, which has no account card.
+    let mut rt = Runtime::new(app);
+    rt.pointer = iced::Point::new(160.0, 220.0);
+    rt.frame(vec![]);
+    let [bottom, _] = crate::widgets::swipe(-10_000.0);
+    rt.frame(vec![bottom]);
+    let server_offset = rt.app.sidebar.scroll.offset;
     assert!(server_offset > 0.0);
 
-    let _ = app.update(Message::Rail(rail::Event::Home));
-    assert_eq!(app.sidebar.scroll.offset, 0.0);
-    let dm_offset = scroll(&mut app, 80.0);
-    assert!(dm_offset > 0.0 && dm_offset < server_offset);
+    // A final scroll report from the server reaches the app after Home.
+    let [up, _] = crate::widgets::swipe(40.0);
+    let (_, messages) = rt.redraw(vec![up]);
+    let late = messages
+        .into_iter()
+        .find(|message| matches!(message, Message::Side(sidebar::Event::Scrolled(..))))
+        .expect("the server reported its last scroll");
+    rt.apply(Message::Rail(rail::Event::Home));
+    rt.apply(late);
+    assert_eq!(rt.app.sidebar.scroll.offset, 0.0);
+    rt.frame(vec![]);
+    let [down, _] = crate::widgets::swipe(-80.0);
+    rt.frame(vec![down]);
+    let dm_offset = rt.app.sidebar.scroll.offset;
+    assert!(
+        dm_offset > 0.0 && dm_offset < server_offset,
+        "DM offset {dm_offset}, server offset {server_offset}"
+    );
 
     for (event, offset) in [
         (rail::Event::Server("coop".into()), 0.0),
         (rail::Event::Server("friends".into()), server_offset),
         (rail::Event::Home, dm_offset),
     ] {
-        let _ = app.update(Message::Rail(event));
-        interact(&mut app, |ui| {
-            ui.simulate([redraw()]);
-        });
-        assert_eq!(app.sidebar.scroll.offset, offset);
+        rt.apply(Message::Rail(event));
+        rt.frame(vec![]);
+        assert_eq!(rt.app.sidebar.scroll.offset, offset);
     }
 }
 
