@@ -1103,7 +1103,7 @@ impl<'a> View<'a> {
                 iced::widget::checkbox(selected)
                     .label(tag.name)
                     .on_toggle_maybe(
-                        enabled.then(move || move |_| message(Event::ThreadTag(tag.id.clone()))),
+                        enabled.then_some(move |_| message(Event::ThreadTag(tag.id.clone()))),
                     )
                     .into()
             });
