@@ -1406,6 +1406,8 @@ pub struct Reply {
     /// [`DiscordCommand::Pictures`].
     pub avatar: Option<String>,
     pub body: String,
+    /// The original includes an image attachment, with or without a caption.
+    pub has_image: bool,
     /// The Discord custom emoji in `body`, which show as pictures once their
     /// pictures arrive.
     pub emoji: Vec<CustomEmoji>,

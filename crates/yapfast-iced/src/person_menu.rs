@@ -19,6 +19,7 @@ use yapfast_core::application::{
     TIMEOUT_TIMES, network_id, network_link,
 };
 use yapfast_core::chat::RelationshipChange;
+use yapfast_core::volume;
 
 use crate::{
     app::{App, Message, NOBODY},
@@ -204,8 +205,8 @@ fn voice_ticks(
     let (muted, deafened) = (voice.muted, voice.deafened);
     let user = user.to_owned();
     move |choice| match choice {
-        MenuChoice::LocalMute => Some(yapfast_core::volume::muted(&user)),
-        MenuChoice::SoundboardMute => Some(yapfast_core::volume::soundboard_muted(&user)),
+        MenuChoice::LocalMute => Some(volume::muted(volume::Kind::Voice, &user)),
+        MenuChoice::SoundboardMute => Some(volume::soundboard_muted(&user)),
         MenuChoice::SelfMute => Some(muted),
         MenuChoice::SelfDeafen => Some(deafened),
         MenuChoice::ServerMute => Some(server_muted),

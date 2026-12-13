@@ -200,12 +200,9 @@ pub(super) fn device_menu<'a>(ctx: crate::ctx::Ctx<'a>, input: bool) -> Element<
     let volume = u32::from(volume);
     menu = menu.push(separator(theme)).push(
         container(
-            controls::slider(
-                format!("{kind} Volume"),
-                volume,
-                u32::from(MAX_PERCENT),
-                move |value| Message::Call(Event::DeviceVolume(input, value, false)),
-            )
+            crate::call::volume_slider(format!("{kind} Volume"), volume, move |value| {
+                Message::Call(Event::DeviceVolume(input, value, false))
+            })
             .on_release(Message::Call(Event::DeviceVolume(input, volume, true)))
             .view(theme),
         )

@@ -29,8 +29,11 @@ runtime's architecture-specific update information,
 The first build compiles every dependency in the Nix sandbox; packing takes
 about 10 seconds after that.
 
-Nix builds the binary, `nix/package.nix`'s Discord-only release build, and
-`nix/appimage.nix` puts it in an AppDir with the desktop file, the icons and
+`nix/package.nix` builds the Discord-only release binary.
+On aarch64, Nix's Cargo build hook uses GCC as the linker driver. The package
+passes `-fuse-ld=lld` to link the ARM64 WebRTC archive with LLD.
+
+`nix/appimage.nix` puts the binary in an AppDir with the desktop file, the icons and
 the AppStream metainfo, `packaging/linux/io.github.yapfast.Yapfast.metainfo.xml`.
 It sets the binary's interpreter to `/lib64/ld-linux-x86-64.so.2` on x86_64 or
 `/lib/ld-linux-aarch64.so.1` on aarch64, and removes Nix's RUNPATH so the binary
@@ -46,8 +49,9 @@ The derivation fails if the binary links anything else, or asks for a glibc
 newer than 2.39 or a libstdc++ newer than GCC 14's. That covers Ubuntu 24.04,
 Fedora 40, Debian 13 and anything newer. The release build links the
 compatibility versions (`GLIBC_2.2.5` on x86_64, `GLIBC_2.17` on aarch64) of
-the libm functions whose defaults changed in glibc 2.43 and 2.44. A nixpkgs
-update can still raise what the binary asks for.
+the libm functions whose defaults changed in glibc 2.43 and 2.44, including
+`remainderf` on aarch64. If a build exceeds a version limit, the log lists the
+symbols that require the newest version.
 Raise the floors in `nix/appimage.nix` only knowing which distributions that
 drops. Older ones, such as Ubuntu 22.04, would need a build against their own
 glibc.
@@ -150,9 +154,10 @@ commit: `Yapfast 0.2.0-nightly.20261020.5 (396abe2)`. The run number puts two
 nightlies of one day in order, as a commit hash wouldn't, and gives a second
 run on one commit a tag of its own. `scripts/set-version` writes that version
 into `Cargo.toml` and `Cargo.lock` before building, so the app reports it and
-the packages and `SOURCE.txt` name it. Linux runners of each architecture run
-`scripts/build-appimage` for the x86_64 and aarch64 AppImages, start each
-with `--smoke-test`, and the x86_64 one runs `scripts/package-arch`. The
+the packages and `SOURCE.txt` name it. Both Linux runners install GLib and the
+PulseAudio client libraries on the host for the smoke test. They build the
+x86_64 and aarch64 AppImages with `scripts/build-appimage` and start each
+with `--smoke-test`. The x86_64 runner also runs `scripts/package-arch`. The
 Linux build has no cache: it compiles in the Nix sandbox, which can't reach
 one. Two more jobs run `scripts/build-windows` in the x64 and ARM64 Windows
 shells, with cargo-xwin's MSVC files and the compiled Rust dependencies

@@ -2421,6 +2421,33 @@ fn a_threads_card_shows_its_count_and_newest_message_as_discords_does() {
     );
 }
 
+#[test]
+fn a_removable_embeds_description_can_be_wider_than_its_title() {
+    let (mut app, _folder) = preview();
+    let description = "A modern Rust-based DAW and plugins for recording, MIDI editing, \
+                       automation, and music production. Open source, transparent, and community-driven.";
+    change(&mut app, |state| {
+        state.messages = Arc::new(vec![Arc::new(yapfast_core::chat::ChatMessage {
+            item: "card".into(),
+            author: "Sam".into(),
+            body: "https://maolan.rs/".into(),
+            can_suppress_embeds: true,
+            embeds: vec![yapfast_core::chat::Embed {
+                provider: "Maolan".into(),
+                title: "Maolan".into(),
+                url: "https://maolan.rs/".into(),
+                description: description.into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        })]);
+    });
+    interact(&mut app, |ui| {
+        let bounds = ui.find(description).expect("description").bounds();
+        assert!(bounds.width > 250.0 && bounds.height < 120.0, "{bounds:?}");
+    });
+}
+
 /// A link's card in a packaged theme is at most as wide as Discord's, the
 /// theme's ground under it included: the ground stops at the card's edge
 /// rather than running on to the timeline's right.

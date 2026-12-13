@@ -77,6 +77,8 @@ pub enum MenuChoice {
     // A member's in a voice channel, as its menu there offers them.
     /// Mute someone for this account alone, as a box to tick.
     LocalMute,
+    /// Mute just the audio of a stream this account is watching.
+    StreamMute,
     /// Mute the soundboard sounds someone plays, for this account alone,
     /// as a box to tick.
     SoundboardMute,

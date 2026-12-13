@@ -200,6 +200,9 @@ impl Application {
             item,
             author: message.author.clone(),
             body,
+            has_image: message.attachments.iter().any(|file| {
+                file.image && file.placement == chat::Placement::Message && !file.from_embed
+            }),
             emoji,
             ping: self.state.reply_ping,
         };
@@ -555,6 +558,7 @@ impl Application {
                         item,
                         author,
                         body,
+                        has_image,
                         emoji,
                         ..
                     }) => Some(Reply {
@@ -572,6 +576,7 @@ impl Application {
                             .message(&item)
                             .and_then(|original| original.tag.clone()),
                         body,
+                        has_image,
                         emoji,
                         item: Some(item),
                     }),

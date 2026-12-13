@@ -79,15 +79,21 @@ A message shows the line above it (the reply it quotes, or who used the
 command it answers), the author line, its text, `(edited)`, its pictures,
 a file's card (its name and size), link previews and bots' cards (a bar of
 their colour, site, author, title, description, fields, pictures,
-thumbnail and footer; as wide as what's in it, up to 432 px, and a theme's
-ground, art and outline under the card stop at its edge too), stickers, a poll, a voice message, an app's
-components, and reactions. The author line has the name (in its role
+thumbnail and footer), stickers, a poll, a voice message, an app's
+components, and reactions. Cards are up to 432 px wide. When you can remove
+a preview, the × takes 20 px beside the card. The description can use the
+card's full text width even under a short title. A theme's ground, art and
+outline stop at the card's edge.
+
+The author line has the name (in its role
 colour, else the brightest white), the server tag, a green star for an
 author who joined the server in the last week (`new_member`; not a bot, not
 one who left and came back, and not in a server itself under a week old, as
 Discord's client marks them), and, in a forum post, an "OP" tag for the
 post's author unless the APP tag is there; a reply's line quotes the
-author's tag a little smaller. Before the name, a red clock marks an
+author's tag a little smaller. If the quoted message has an image
+attachment, an image icon follows the author, before any caption.
+Before the name, a red clock marks an
 author who is timed out, only for an account that may time them out
 (`author_timed_out_until`, which the core sets; see
 [servers](../discord/servers.md#a-server-members-menu)); its tooltip reads "This is

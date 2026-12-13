@@ -1475,7 +1475,7 @@ pub struct Slider<'a, M> {
     on_release: Option<M>,
     step: u32,
     shown: Option<String>,
-    mark: bool,
+    mark: Option<u32>,
     marks: Vec<(u32, String)>,
     inline: bool,
 }
@@ -1495,7 +1495,7 @@ pub fn slider<'a, M: Clone + 'a>(
         on_release: None,
         step: 5,
         shown: None,
-        mark: maximum > 100,
+        mark: (maximum > 100).then_some(100),
         marks: Vec::new(),
         inline: false,
     }
@@ -1522,7 +1522,13 @@ impl<'a, M: Clone + 'a> Slider<'a, M> {
 
     /// Whether 100% is marked and snapped to; past 100% unless set.
     pub fn mark(mut self, mark: bool) -> Self {
-        self.mark = mark;
+        self.mark = mark.then_some(100);
+        self
+    }
+
+    /// Mark and snap to this track position instead of 100.
+    pub fn mark_at(mut self, position: u32) -> Self {
+        self.mark = Some(position);
         self
     }
 
@@ -1530,7 +1536,7 @@ impl<'a, M: Clone + 'a> Slider<'a, M> {
     /// under it; a drag goes to the nearest. 100% is no longer marked.
     pub fn marks(mut self, marks: Vec<(u32, String)>) -> Self {
         self.marks = marks;
-        self.mark = false;
+        self.mark = None;
         self
     }
 
@@ -1566,8 +1572,10 @@ impl<'a, M: Clone + 'a> Slider<'a, M> {
         let track = iced::widget::slider(0..=maximum, value, move |value| {
             let value = if let Some(&stop) = stops.iter().min_by_key(|stop| stop.abs_diff(value)) {
                 stop
-            } else if mark && value.abs_diff(100) <= 4 {
-                100
+            } else if let Some(at) = mark
+                && value.abs_diff(at) <= 4
+            {
+                at
             } else {
                 value
             };
@@ -1597,7 +1605,7 @@ impl<'a, M: Clone + 'a> Slider<'a, M> {
         let across =
             move |width: f32, at: u32| 7.0 + (width - 14.0) * at as f32 / maximum.max(1) as f32;
         let ticks: Vec<u32> = if marks.is_empty() {
-            if mark { vec![100] } else { Vec::new() }
+            mark.into_iter().collect()
         } else {
             marks.iter().map(|(at, _)| *at).collect()
         };
