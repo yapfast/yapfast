@@ -1759,6 +1759,7 @@ impl OpenChannel {
                         author: name(&original.author_id, &original.author),
                         avatar: Some(discord.avatar(Some(&self.guild), &original.author_id)),
                         body,
+                        has_image: original.has_image(),
                         emoji,
                         item: Some(format!("d:{id}")),
                         color: server.and_then(|server| discord.color(server, &original.author_id)),
@@ -1900,12 +1901,14 @@ impl OpenChannel {
                 author_id,
                 author,
                 content,
+                has_image,
             } => {
                 let (body, emoji) = reply_snippet(discord, server, content);
                 Reply {
                     author: name(author_id, author),
                     avatar: Some(discord.avatar(Some(&self.guild), author_id)),
                     body,
+                    has_image: *has_image,
                     emoji,
                     item: Some(format!("d:{id}")),
                     color: server.and_then(|server| discord.color(server, author_id)),
@@ -1913,27 +1916,18 @@ impl OpenChannel {
                 }
             }
             DiscordReply::Deleted => Reply {
-                author: String::new(),
-                avatar: None,
                 body: "The original message was deleted.".into(),
-                emoji: Vec::new(),
-                item: None,
-                color: None,
-                tag: None,
+                ..Default::default()
             },
             DiscordReply::Unknown { id } => Reply {
-                author: String::new(),
-                avatar: None,
                 body: if id.is_empty() || self.originals.get(id) == Some(&true) {
                     "The original message couldn't be loaded."
                 } else {
                     "Loading the original message..."
                 }
                 .into(),
-                emoji: Vec::new(),
                 item: (!id.is_empty()).then(|| format!("d:{id}")),
-                color: None,
-                tag: None,
+                ..Default::default()
             },
         });
         let timestamp = message.timestamp();

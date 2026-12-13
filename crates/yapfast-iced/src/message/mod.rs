@@ -1257,6 +1257,9 @@ fn reply_line<'a>(
             ));
         }
     }
+    if reply.has_image {
+        line = line.push(ctx.look.glyph(Icon::Image, 16, theme.secondary));
+    }
     line = line.push(
         container(ctx.inline_emoji_line(
             &[],

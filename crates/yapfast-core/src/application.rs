@@ -647,6 +647,7 @@ pub enum Compose {
         item: String,
         author: String,
         body: String,
+        has_image: bool,
         emoji: Vec<chat::CustomEmoji>,
         /// Whether the reply notifies the person it replies to.
         ping: bool,
@@ -1762,7 +1763,7 @@ impl AppState {
             return Vec::new();
         };
         let on_discord = Network::of(room) == Network::Discord;
-        let mut seen: HashSet<String> = HashSet::new();
+        let mut seen = HashSet::new();
         let mut candidates = Vec::new();
         let listed = self
             .members
@@ -1790,7 +1791,7 @@ impl AppState {
         });
         for (id, name, username, avatar, color) in people.chain(authors) {
             let id = discord::sender_user(id).unwrap_or(id);
-            if id.is_empty() || name.is_empty() || !seen.insert(id.to_owned()) {
+            if id.is_empty() || name.is_empty() || !seen.insert(id) {
                 continue;
             }
             candidates.push(Candidate {

@@ -33,7 +33,7 @@ use crate::{
 /// How often a stream asks for a keyframe while frames are lost, and how
 /// often it makes one when asked: at most one a half second, whichever side
 /// of the stream it is.
-const KEYFRAME_REQUESTS: Duration = Duration::from_millis(500);
+pub const KEYFRAME_REQUESTS: Duration = Duration::from_millis(500);
 /// How often a streamer sends an RTCP sender report.
 const SENDER_REPORTS: Duration = Duration::from_secs(1);
 /// How often a viewer logs what it received while no picture comes through.
@@ -1223,6 +1223,9 @@ fn transport_feedback(shared: &Shared) -> bool {
 struct Video {
     reorder: rtp::Reorder,
     assembler: Assembler,
+    /// Until the first whole frame, keep one possible earlier start.
+    earlier: Option<rtp::Held>,
+    started: bool,
     /// For receiver reports: the counts at the last one.
     reported: (u32, u32),
     orientation: Orientation,
@@ -1233,9 +1236,47 @@ impl Video {
         Self {
             reorder: rtp::Reorder::default(),
             assembler: Assembler::new(codec),
+            earlier: None,
+            started: false,
             reported: (0, 0),
             orientation: Orientation::default(),
         }
+    }
+
+    fn insert(
+        &mut self,
+        packet: rtp::Held,
+        codec: Codec,
+        resent: bool,
+        now: std::time::Instant,
+    ) -> rtp::Arrival {
+        if resent && !self.reorder.can_repair(packet.sequence) {
+            return rtp::Arrival::Late;
+        }
+        if !self.started {
+            if packet.payload.is_empty() && self.reorder.counts().is_none() {
+                return rtp::Arrival::Late;
+            }
+            // A stray first packet can put the entire stream behind the
+            // delivery point. Two consecutive media packets before that
+            // start confirm a new one. Keep the first fragment of the pair.
+            if !packet.payload.is_empty() && self.reorder.before_start(packet.sequence) {
+                let Some(first) = self
+                    .earlier
+                    .take()
+                    .filter(|first| first.sequence.wrapping_add(1) == packet.sequence)
+                else {
+                    self.earlier = Some(packet);
+                    return rtp::Arrival::Late;
+                };
+                *self = Self::new(codec);
+                self.reorder.insert(first, now);
+            }
+        }
+        if self.assembler.codec() != codec {
+            self.assembler = Assembler::new(codec);
+        }
+        self.reorder.insert(packet, now)
     }
 
     fn push(&mut self, packet: &rtp::Packet<'_>) -> rtp::Pushed {
@@ -1244,7 +1285,12 @@ impl Video {
         if let Some(orientation) = packet.orientation {
             self.orientation = orientation;
         }
-        self.assembler.push(packet)
+        let pushed = self.assembler.push(packet);
+        if !self.started && pushed.frame.is_some() {
+            self.started = true;
+            self.earlier = None;
+        }
+        pushed
     }
 }
 
@@ -1450,11 +1496,8 @@ async fn receive_stream(
                                 continue;
                             }
                             let video = incoming.entry(held.ssrc).or_insert_with(|| Video::new(codec));
-                            if video.assembler.codec() != codec {
-                                video.assembler = Assembler::new(codec);
-                            }
                             let resent = Some(packet.ssrc) == streamer.rtx;
-                            match video.reorder.insert(held, std::time::Instant::now()) {
+                            match video.insert(held, codec, resent, std::time::Instant::now()) {
                                 rtp::Arrival::New if !resent => {}
                                 rtp::Arrival::New | rtp::Arrival::Recovered if resent => received.recovered += 1,
                                 rtp::Arrival::New | rtp::Arrival::Recovered => received.reordered += 1,
@@ -1584,6 +1627,74 @@ mod tests {
             .record_send(Err(std::io::Error::from_raw_os_error(10051)))
             .unwrap_err();
         assert_eq!(error.raw_os_error(), Some(10051));
+    }
+
+    #[test]
+    fn stream_start_recovers_the_first_keyframe_after_a_stray_packet() {
+        let now = std::time::Instant::now();
+        let packet = |sequence, marker, payload: &[u8]| rtp::Held {
+            payload_type: rtp::H265,
+            marker,
+            sequence,
+            timestamp: 3000,
+            ssrc: 7,
+            payload: payload.to_vec(),
+            orientation: None,
+        };
+        for first in [20_000u16, u16::MAX] {
+            let mut video = Video::new(Codec::H265);
+            let mut feed = |packet| {
+                video.insert(packet, Codec::H265, false, now);
+                let (ready, skipped) = video.reorder.ready(now);
+                assert_eq!(skipped, 0);
+                assert!(video.reorder.to_ask(now).is_empty());
+                ready
+                    .into_iter()
+                    .find_map(|held| video.push(&held.packet()).frame)
+            };
+            // A stray first packet puts real media thousands of packets behind.
+            assert!(feed(packet(30_000, false, &[2, 1, 0])).is_none());
+            // Keep both fragments of the first real keyframe, even across wrap.
+            let start = |seq| packet(seq, false, &[98, 1, 0x80 | 19, 7]);
+            let end = |seq| packet(seq, true, &[98, 1, 0x40 | 19, 8]);
+            assert!(feed(start(first)).is_none());
+            let frame = feed(end(first.wrapping_add(1))).unwrap();
+            assert_eq!(frame.data, [0, 0, 0, 1, 38, 1, 7, 8]);
+            // A late pair cannot rewind a stream already playing.
+            assert!(feed(start(first - 100)).is_none());
+            assert!(feed(end(first - 99)).is_none());
+            assert_eq!(video.reorder.counts(), Some((u32::from(first) + 1, 0)));
+        }
+    }
+
+    #[test]
+    fn stream_start_ignores_padding_and_unsolicited_retransmissions() {
+        let now = std::time::Instant::now();
+        let mut video = Video::new(Codec::Av1);
+        let mut packet = rtp::Held {
+            payload_type: rtp::AV1,
+            marker: false,
+            sequence: 30_000,
+            timestamp: 0,
+            ssrc: 7,
+            payload: vec![],
+            orientation: None,
+        };
+        video.insert(packet.clone(), Codec::Av1, false, now);
+        packet.payload.push(1);
+        video.insert(packet.clone(), Codec::Av1, true, now);
+        assert_eq!(video.reorder.counts(), None);
+        for sequence in [10, 12] {
+            packet.sequence = sequence;
+            video.insert(packet.clone(), Codec::Av1, false, now);
+        }
+        assert_eq!(video.reorder.to_ask(now), [11]);
+        packet.sequence = 11;
+        assert_eq!(
+            video.insert(packet, Codec::Av1, true, now),
+            rtp::Arrival::Recovered
+        );
+        assert_eq!(video.reorder.ready(now).0.len(), 3);
     }
 
     #[test]

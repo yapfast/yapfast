@@ -378,6 +378,7 @@ pub struct Prefs {
     /// The open server's boost goal over its channels; shown unless
     /// turned off.
     pub boost_goal: Option<bool>,
+    pub plain_folder_icons: bool,
     pub reply_ping: Option<bool>,
     pub strip_tracking: Option<bool>,
     pub share_typing: Option<bool>,
@@ -792,14 +793,16 @@ pub struct Voice {
     /// People's own volumes and their streams', by Discord or Matrix id.
     pub volumes: std::collections::BTreeMap<String, f32>,
     pub stream_volumes: std::collections::BTreeMap<String, f32>,
-    /// Those muted for this account alone, and those whose soundboard
-    /// sounds it doesn't hear.
+    /// Whose voice, stream audio or soundboard this account has muted.
     pub muted_people: BTreeSet<String>,
+    pub muted_streams: BTreeSet<String>,
     pub soundboard_muted_people: BTreeSet<String>,
     /// Encoding a shared screen on the GPU; on unless turned off.
     pub gpu_encoding: Option<bool>,
     /// Shows the local stream preview at the outgoing resolution.
     pub enhanced_live_preview: bool,
+    /// Omit the mouse pointer from shared screens and windows.
+    pub hide_share_cursor: bool,
     /// Yapfast's sounds: their instrument, how loud as a slider's
     /// percentage, and each one's own volume while adjusted.
     pub sound_set: yapfast_core::sounds::SoundSet,
@@ -857,13 +860,17 @@ impl Voice {
             volume::set(volume::Kind::Stream, person, *gain);
         }
         for person in &self.muted_people {
-            volume::mute(person, true);
+            volume::mute(volume::Kind::Voice, person, true);
+        }
+        for person in &self.muted_streams {
+            volume::mute(volume::Kind::Stream, person, true);
         }
         for person in &self.soundboard_muted_people {
             volume::mute_soundboard(person, true);
         }
         yapfast_core::stream_worker::set_hardware_encoding(self.gpu_encoding.unwrap_or(true));
         yapfast_core::stream_worker::set_enhanced_preview(self.enhanced_live_preview);
+        yapfast_core::stream_worker::set_hide_cursor(self.hide_share_cursor);
     }
 
     /// Calls send the microphone and play at the volume sliders' values.

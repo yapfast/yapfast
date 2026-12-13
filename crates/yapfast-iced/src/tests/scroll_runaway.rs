@@ -265,6 +265,30 @@ fn assert_stops(rt: &mut Runtime, what: &str) {
 }
 
 #[test]
+fn a_read_marker_update_does_not_undo_a_scroll_past_the_bottom_padding() {
+    let (mut app, _folder) = super::preview();
+    let items = long_history(&mut app, 80);
+    let mut rt = Runtime::new(app);
+    rt.settle(50);
+
+    // Two frames of one gesture, first inside the padding, then well
+    // outside it, before the next regular scroll report is due.
+    for pixels in [4.0, 60.0] {
+        rt.frame(vec![Event::Mouse(mouse::Event::WheelScrolled {
+            delta: mouse::ScrollDelta::Pixels {
+                x: 0.0,
+                y: pixels * crate::widgets::pixel_scale(),
+            },
+        })]);
+    }
+    rt.app.client.app.state.seen = items.last().cloned();
+    rt.apply(Message::Events(Default::default()));
+    rt.settle(50);
+    assert_eq!(rt.app.timeline.from_end, 64.0);
+    assert!(!rt.app.timeline.at_end);
+}
+
+#[test]
 fn a_notch_in_a_themed_window_stops_where_it_goes() {
     let (mut app, _folder) = worn(irc());
     long_history(&mut app, 300);

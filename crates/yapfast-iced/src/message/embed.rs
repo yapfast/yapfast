@@ -3,7 +3,7 @@
 
 use iced::{
     Alignment, Color, Element, Length, Padding, Point, Size,
-    widget::{Space, button, column, container, row, text},
+    widget::{button, column, container, row, text},
 };
 use yapfast_core::chat::{self, ChatMessage, Placement};
 
@@ -45,10 +45,12 @@ pub(super) fn with_suppress<'a>(
         .size(SUPPRESS_BUTTON, 16)
         .ink(theme.secondary)
         .into();
-    // The card is held to the room the button leaves, so a card that would
-    // fill the message's width doesn't take the button's place.
-    let card = container(card).max_width((width - SUPPRESS_BUTTON).max(1.0));
-    let base = row![card, Space::new().width(SUPPRESS_BUTTON)].width(Length::Shrink);
+    // Reserve the button's room without forcing the card to shrink. A
+    // shrinking row sizes the card from its title before laying out the
+    // description, which fills only the width the title took.
+    let base = container(card)
+        .max_width(width.min(EMBED_WIDTH + SUPPRESS_BUTTON))
+        .padding(Padding::ZERO.right(SUPPRESS_BUTTON));
     // 2 px over the card's top, as Discord's `top: -2px`; the card starts
     // 4 px down.
     let over = container(button)

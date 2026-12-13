@@ -147,6 +147,7 @@ pub struct Look {
 pub struct ReplyBar<'a> {
     pub author: &'a str,
     pub body: &'a str,
+    pub has_image: bool,
     pub emoji: &'a [yapfast_core::chat::CustomEmoji],
     pub ping: bool,
 }
@@ -157,6 +158,7 @@ pub fn reply_bar_info(compose: Option<&Compose>) -> Option<ReplyBar<'_>> {
     let Compose::Reply {
         author,
         body,
+        has_image,
         emoji,
         ping,
         ..
@@ -164,6 +166,7 @@ pub fn reply_bar_info(compose: Option<&Compose>) -> Option<ReplyBar<'_>> {
     Some(ReplyBar {
         author,
         body: body.lines().next().unwrap_or_default(),
+        has_image: *has_image,
         emoji,
         ping: *ping,
     })
@@ -1703,12 +1706,22 @@ pub fn reply_bar_for<'a>(
         tooltip::Position::Top,
     )
     .gap(6);
+    let icon = if reply.has_image {
+        Icon::Image
+    } else {
+        Icon::Reply
+    };
     // The translation's text up to where the first line goes, so it reads in
-    // the language's own order.
+    // the language's own order. Without a line to show, the colon goes too.
     let prefix = i18n::fill(tr("Replying to {0}: {1}"), &[&reply.author, &""]);
+    let prefix = if reply.body.is_empty() {
+        prefix.trim_end_matches([':', ' ', '\u{a0}']).to_owned()
+    } else {
+        prefix
+    };
     container(
         row![
-            ctx.look.glyph(Icon::Reply, 16, theme.muted),
+            ctx.look.glyph(icon, 16, theme.muted),
             container(ctx.inline_emoji_line(
                 &[&prefix],
                 reply.body,
