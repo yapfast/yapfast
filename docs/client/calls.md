@@ -107,13 +107,19 @@ The call's views and what they do are in `call/`.
   falls back to Source for the current stream.
   Higher quality controls the encoder selected in Advanced. CPU and GPU
   quality preferences are remembered independently.
-  The audio chosen is the call's at once and is kept
-  for the next start; on Windows an application is kept by its program
+  Click Audio to open or close its choices. The audio chosen is the call's at once
+  and is kept for the next start; on Windows an application is kept by its program
   and found again by a window it has as the menu opens, and everything
   is shared while it isn't running
-  ([Go Live](../discord/go-live.md)). While live only Audio has a row,
-  and its changes apply immediately; pick a source and select Switch to
-  change the video. If the system dialog is the only source while switching,
+  ([Go Live](../discord/go-live.md)). During a stream, open Stream Quality
+  from Stream Settings in the dock or on the stage, from the ellipsis in
+  the corner preview, or from your stream tile's context menu. The dock
+  shows the stream and source above Voice connected. Stream Settings also
+  offers Stop Streaming, Change Stream and Share Stream Audio. The stage's More Options
+  menu contains the view controls and Voice & Video Settings. The selected
+  resolution and frame rate are marked. Changes apply to the running stream
+  and are remembered for the next share. To share another source, pick it
+  in the share menu and select Switch. Audio changes there apply immediately. If the system dialog is the only source while switching,
   it opens directly. Escape, a second click, another popup or leaving the
   call cancels a pending source listing.
 - The soundboard lists the server's sounds and the defaults in rows of

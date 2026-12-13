@@ -266,7 +266,8 @@ fn ids(server: &StreamServer) -> Result<(u64, u64, u64)> {
 
 /// Sends frames on a thread of its own; dropping it ends the connection.
 pub struct StreamSender {
-    frames: mpsc::Sender<Frame>,
+    frames: mpsc::Sender<(Frame, (u32, u32), u32)>,
+    initial: ((u32, u32), u32),
     sounds: mpsc::Sender<Sound>,
     shared: Arc<Shared>,
 }
@@ -296,6 +297,7 @@ impl StreamSender {
         })?;
         Ok(Self {
             frames,
+            initial: ((width, height), fps),
             sounds,
             shared,
         })
@@ -309,14 +311,15 @@ impl StreamSender {
     /// Queues a frame. A full queue drops it and asks for a keyframe, so
     /// viewers recover once the network catches up.
     pub fn send(&self, frame: Frame) {
-        if self.frames.try_send(frame).is_err() {
-            self.shared.keyframe.store(true, Ordering::Relaxed);
-        }
+        let ((width, height), fps) = self.initial;
+        self.send_at(frame, width, height, fps);
     }
 
-    /// Announces a new frame size with the next frame.
-    pub fn resize(&self, width: u32, height: u32) {
-        *lock(&self.shared.size) = (width, height);
+    /// Queues the frame with its format so older queued frames keep theirs.
+    pub fn send_at(&self, frame: Frame, width: u32, height: u32, fps: u32) {
+        if self.frames.try_send((frame, (width, height), fps)).is_err() {
+            self.shared.keyframe.store(true, Ordering::Relaxed);
+        }
     }
 
     /// Whether the next frame should be a keyframe: at the start, after
@@ -650,9 +653,9 @@ async fn send(
     server: &StreamServer,
     user: u64,
     channel: u64,
-    fps: u32,
+    mut fps: u32,
     shared: &Shared,
-    mut frames: mpsc::Receiver<Frame>,
+    mut frames: mpsc::Receiver<(Frame, (u32, u32), u32)>,
     mut sounds: mpsc::Receiver<Sound>,
 ) -> Result<()> {
     let identity = identity(server, user, channel);
@@ -730,23 +733,23 @@ async fn send(
                 loop {
                     tokio::select! {
                         frame = frames.recv(), if pending.is_empty() => {
-                            let Some(frame) = frame else {
+                            let Some((frame, wanted, wanted_fps)) = frame else {
                                 let _ = connection.ws.close(None).await;
                                 return Ok(());
                             };
-                            let now = std::time::Instant::now();
-                            shared.target.store(
-                                encoder_rate(pacing.target(), resend_limit.rate(now), pacing.sending(now)),
-                                Ordering::Relaxed,
-                            );
-                            let wanted = *lock(&shared.size);
-                            if wanted != size {
+                            if (wanted, wanted_fps) != (size, fps) {
                                 size = wanted;
+                                fps = wanted_fps;
                                 send_json(&mut connection.ws, 12, video_attributes(ssrc, video, rtx, size, fps)).await?;
                                 if let Some(reason) = pacing.set_cap(max_bitrate(size.1).into(), std::time::Instant::now()) {
                                     retarget(&pacing, reason, None);
                                 }
                             }
+                            let now = std::time::Instant::now();
+                            shared.target.store(
+                                encoder_rate(pacing.target(), resend_limit.rate(now), pacing.sending(now)),
+                                Ordering::Relaxed,
+                            );
                             let encrypting = connection.dave.encrypting();
                             if encrypted != Some(encrypting) {
                                 encrypted = Some(encrypting);
@@ -1598,6 +1601,7 @@ mod tests {
         let (sounds, _) = mpsc::channel(1);
         let sender = StreamSender {
             frames,
+            initial: ((width, height), fps),
             sounds,
             shared,
         };

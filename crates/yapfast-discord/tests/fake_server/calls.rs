@@ -1224,12 +1224,17 @@ async fn calls_and_goes_live() {
     );
     let sound = sender.sound();
     for (index, data) in recording(SEND_CODEC).into_iter().take(5).enumerate() {
-        sender.send(Frame {
-            data: data.into(),
-            codec: SEND_CODEC,
-            timestamp: index as u32 * 3000,
-            keyframe: index == 0,
-        });
+        sender.send_at(
+            Frame {
+                data: data.into(),
+                codec: SEND_CODEC,
+                timestamp: index as u32 * 3000,
+                keyframe: index == 0,
+            },
+            320,
+            180,
+            if index < 3 { 30 } else { 15 },
+        );
         // Opus's 20 ms of silence.
         sound.send(Sound {
             opus: vec![0xf8, 0xff, 0xfe],
@@ -1274,6 +1279,10 @@ async fn calls_and_goes_live() {
         "one report in the first second"
     );
     assert_eq!(video["speaking"], 2, "the sound is marked as soundshare");
+    assert_eq!(
+        video["maxFramerate"], 15,
+        "the updated frame rate reached the same stream"
+    );
     // The stream's preview: a JPEG's start and end, as a data URI.
     discord
         .stream_preview(&mine.stream_key, "data:image/jpeg;base64,/9j/2Q==")

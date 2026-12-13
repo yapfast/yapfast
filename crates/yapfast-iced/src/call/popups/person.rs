@@ -141,6 +141,13 @@ pub(in crate::call) fn open_voice_menu(
                 "Stop sharing",
                 Icon::ScreenShareOff,
             ));
+            let submenu = super::share::live_quality_rows(voice);
+            if !submenu.is_empty() {
+                rows.push(MenuRow {
+                    submenu,
+                    ..MenuRow::plain(MenuAct::Event, "Stream Quality")
+                });
+            }
         }
         Some(Focus::Stream(id)) => {
             let action = if watching {
