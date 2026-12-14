@@ -115,8 +115,10 @@ The call's views and what they do are in `call/`.
   from Stream Settings in the dock or on the stage, from the ellipsis in
   the corner preview, or from your stream tile's context menu. The dock
   shows the stream and source above Voice connected. Stream Settings also
-  offers Stop Streaming, Change Stream and Share Stream Audio. The stage's More Options
-  menu contains the view controls and Voice & Video Settings. The selected
+  offers Stop Streaming, Change Stream and Share Stream Audio. Turning
+  audio back on restores the last audio source used in this stream, even
+  after choosing No audio in Change Stream.
+  The stage's More Options menu contains the view controls and Voice & Video Settings. The selected
   resolution and frame rate are marked. Changes apply to the running stream
   and are remembered for the next share. To share another source, pick it
   in the share menu and select Switch. Audio changes there apply immediately. If the system dialog is the only source while switching,

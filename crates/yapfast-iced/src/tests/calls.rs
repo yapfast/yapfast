@@ -1628,6 +1628,7 @@ fn both_live_stream_quality_menus_mark_the_current_format_and_filter_presets() {
 fn stream_audio_can_change_while_sharing_without_picking_a_new_source() {
     let (mut app, _folder, _) = in_call();
     super::change(&mut app, |state| {
+        state.voice.stream_audio = voice::StreamAudio::Window(42);
         state.voice.sharing = Some(voice::Sharing {
             phase: voice::SharePhase::Live,
             gpu_encoding_fallback: false,
@@ -1675,6 +1676,14 @@ fn stream_audio_can_change_while_sharing_without_picking_a_new_source() {
     assert_eq!(app.call.popup, Some(Popup::Share));
     assert_eq!(side(&app), None);
     assert!(shows(&app, "No audio"), "the row names it");
+
+    let _ = crate::call::update(&mut app, Event::StreamSettings);
+    let _ = app.update(crate::app::Message::Menu(crate::menus::Event::Choose(3)));
+    assert_eq!(
+        app.client.state().voice.stream_audio,
+        voice::StreamAudio::Window(42),
+        "Share Stream Audio restores the application muted in Change Stream"
+    );
 }
 
 #[test]

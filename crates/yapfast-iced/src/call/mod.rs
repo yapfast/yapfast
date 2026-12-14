@@ -688,8 +688,12 @@ pub fn call_sync(app: &mut App) -> Task<Message> {
     {
         app.call.ptt_sounded = false;
     }
+    // Change Stream and the audio switch can both mute a stream. Either
+    // way, turning sound back on must keep the same application's audio.
     if voice.sharing.is_none() {
         app.call.last_stream_audio = None;
+    } else if voice.stream_audio != voice::StreamAudio::Off {
+        app.call.last_stream_audio = Some(voice.stream_audio);
     }
     if !voice.active() {
         app.call.full = false;

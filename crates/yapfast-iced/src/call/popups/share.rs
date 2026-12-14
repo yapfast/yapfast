@@ -178,14 +178,8 @@ pub(crate) fn toggle_audio(app: &mut App, enabled: bool) -> Task<Message> {
         return Task::none();
     }
     let audio = if enabled {
-        app.call
-            .last_stream_audio
-            .take()
-            .unwrap_or(StreamAudio::All)
+        app.call.last_stream_audio.unwrap_or(StreamAudio::All)
     } else {
-        if voice.stream_audio != StreamAudio::Off {
-            app.call.last_stream_audio = Some(voice.stream_audio);
-        }
         StreamAudio::Off
     };
     app.client
