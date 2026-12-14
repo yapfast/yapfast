@@ -305,12 +305,16 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         Some(theme.panel),
     );
     let second: Element<'a, Message> = if pointed && !account.username.is_empty() {
-        text(account.username.as_str())
-            .size(theme.type_size("small", 13.0))
-            .font(theme.font("small", crate::fonts::REGULAR))
-            .color(theme.muted)
-            .wrapping(text::Wrapping::None)
-            .into()
+        // The username is personal information to streamer mode, as
+        // Discord's panel hides it; the name shown stays.
+        ctx.cover(
+            crate::privacy::Detail::Usernames,
+            text(account.username.as_str())
+                .size(theme.type_size("small", 13.0))
+                .font(theme.font("small", crate::fonts::REGULAR))
+                .color(theme.muted)
+                .wrapping(text::Wrapping::None),
+        )
     } else {
         let ink = StatusInk::under_name(ctx.look.theme, 1.0);
         let painted = account.status_unicode_emoji.and_then(|emoji| {
@@ -332,15 +336,22 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     let names = mouse_area(
         container(
             column![
-                // Account names use the theme's body face in the dock.
-                crate::elide::elide(account.name.as_str())
-                    .size(15.0)
-                    .font(if theme.packaged() {
-                        theme.font("body", BOLD)
-                    } else {
-                        BOLD
-                    })
-                    .color(theme.text),
+                // As Slint's dock: 15 px bold in the window's own face (a
+                // theme's body), not the theme's names; cut with "…" where
+                // the card is narrow, as Discord's. Streamer mode covers it
+                // with the display names.
+                ctx.cover_name(
+                    account.name.as_str(),
+                    Some(account.username.as_str()),
+                    crate::elide::elide(account.name.as_str())
+                        .size(15.0)
+                        .font(if theme.packaged() {
+                            theme.font("body", BOLD)
+                        } else {
+                            BOLD
+                        })
+                        .color(theme.text),
+                ),
                 second
             ]
             .width(Length::Fill),
@@ -360,6 +371,25 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     )
     .on_enter(Message::Account(Event::Point(true)))
     .on_exit(Message::Account(Event::Point(false)));
+    // A plugin that replaces the account's name draws in its place; the
+    // picture, the status menu and the call buttons stay Yapfast's.
+    #[cfg(feature = "plugins")]
+    let names = match crate::plugin_slots::replaced(
+        ctx,
+        yapfast_core::plugins::slots::Slot::AccountIdentity,
+        state.account.as_deref().unwrap_or_default(),
+        false,
+    ) {
+        Some(drawn) => mouse_area(
+            container(drawn)
+                .padding([0, 6])
+                .height(Length::Fill)
+                .width(Length::Fill)
+                .align_y(Alignment::Center)
+                .clip(true),
+        ),
+        None => names,
+    };
     let names = match open.clone() {
         Some(open) => names
             .on_press(open)
@@ -558,8 +588,13 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
             })
             .align_y(Alignment::Center),
         container(names).padding([6, 0]).height(Length::Fill),
-        controls,
-    ]
+    ];
+    // Streamer mode's pill, while it's on (`privacy_notice`).
+    let card = match crate::privacy_notice::pill(ctx) {
+        Some(pill) => card.push(pill),
+        None => card,
+    }
+    .push(controls)
     .spacing(5)
     .padding(Padding {
         right: 14.0,

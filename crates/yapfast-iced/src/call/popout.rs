@@ -397,6 +397,7 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
                         stage::call_name_font(app, &person.person),
                         false,
                         note,
+                        None,
                     )),
                 Some(person.id.clone()),
             )

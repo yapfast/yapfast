@@ -4,7 +4,7 @@
 # ask Git for in the sandbox, and `release` makes it call itself a stable
 # release or a nightly instead of a development build (src/build_info.rs).
 # `features` are Cargo's.
-{ pkgs, commit ? "", date ? "", release ? false, features ? [ "desktop" "discord" ] }:
+{ pkgs, commit ? "", date ? "", release ? false, features ? [ "desktop" "discord" "plugins" ] }:
 let
   inherit (pkgs) lib;
   native = import ./native.nix { inherit pkgs; };
@@ -17,7 +17,9 @@ let
   isAarch64 = pkgs.stdenv.hostPlatform.isAarch64;
   libmCompatVersion = if isAarch64 then "GLIBC_2.17" else "GLIBC_2.2.5";
   libmTailCall = symbol: if isAarch64 then "b ${symbol}" else "jmp ${symbol}@PLT";
-  libmSymbols = [ "acosf" "acoshf" "asinf" "atan2f" "cosh" "coshf" "log10f" "sinh" "sinhf" ];
+  libmSymbols = [ "acosf" "acoshf" "asinf" "atan2f" "cosh" "coshf" "log10f" "sinh" "sinhf" ]
+    # ThorVG's stroke renderer calls libm for remainderf on ARM64.
+    ++ lib.optional isAarch64 "remainderf";
   libmCompat = pkgs.writeText "appimage-libm.S" (''
     .text
   '' + lib.concatMapStrings (symbol: ''
@@ -40,6 +42,8 @@ rustPlatform.buildRustPackage {
     fileset = lib.fileset.unions [
       ../Cargo.toml ../Cargo.lock ../build.rs ../src ../crates ../vendor ../packaging
       ../assets/fonts ../assets/icons ../assets/keybinds ../assets/sounds ../assets/themes ../assets/twemoji
+      # The plugins page's preview fixture.
+      ../testing/plugins/word-filter/yapfast-plugin.json
       # A workspace member, which cargo reads even though the build leaves it out.
       ../testing/hosts/Cargo.toml ../testing/tray_host.rs ../testing/record_host.rs
     ];
@@ -77,9 +81,9 @@ rustPlatform.buildRustPackage {
     LK_CUSTOM_WEBRTC = "${native.webrtc}";
   }
   // lib.optionalAttrs isAarch64 {
-    # lld links the ARM64 libwebrtc archive; see .cargo/config.toml.
-    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER = "${llvmPackages.clang}/bin/clang";
-    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS = "-C link-arg=--ld-path=${llvmPackages.lld}/bin/ld.lld";
+    # The Cargo build hook selects GCC's cc. Ask it to use lld for the
+    # ARM64 libwebrtc archive, as .cargo/config.toml does outside Nix.
+    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS = "-C link-arg=-fuse-ld=lld";
   }
   // lib.optionalAttrs (commit != "") { YAPFAST_COMMIT = commit; }
   // lib.optionalAttrs (date != "") { YAPFAST_COMMIT_DATE = date; }
@@ -102,6 +106,9 @@ rustPlatform.buildRustPackage {
       --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath native.runtimeLibraries} \
       --suffix LD_LIBRARY_PATH : /run/opengl-driver/lib \
       --suffix PATH : ${lib.makeBinPath [ pkgs.fontconfig ]}
+    # The plugin helper is installed beside the app and needs the same libraries.
+    wrapProgram "$out/bin/yapfast-plugins" \
+      --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath native.runtimeLibraries}
   '';
   meta = {
     description = "Native Discord client that stays light on memory";

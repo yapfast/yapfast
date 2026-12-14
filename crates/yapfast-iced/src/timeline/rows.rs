@@ -21,6 +21,9 @@ use super::{
     LINE_HEIGHT, ROW_GAP, TAIL, THREAD_CARD,
 };
 
+/// How tall the muted line a plugin leaves for a message it hides is.
+pub const COLLAPSED: f32 = 28.0;
+
 /// Whether `message` continues the group of the one `before` it, as
 /// Discord groups them: the same person within seven minutes (timestamps
 /// are seconds), not replying or answering a command, and no notice.
@@ -81,6 +84,58 @@ pub struct Laid {
     pub reply: String,
     /// Discord invite codes found in the message body (for inline invite cards).
     pub invites: Vec<String>,
+    /// What plugins drew on the message when its text was laid out — their
+    /// marks over its words, their lines and cards under it — as one number,
+    /// so a row whose decorations changed is laid out and measured again.
+    pub decor: u64,
+    /// A plugin hides the row (`hide`): it keeps its place in the list and
+    /// draws nothing, so the rows around it group as if it weren't there.
+    pub plugin_hidden: bool,
+    /// With `plugin_hidden`: the row draws a muted "blocked message" line
+    /// with Show Message where it was (`collapse`).
+    pub plugin_collapsed: bool,
+    /// A plugin hides the row's pictures and files (`hide_media`).
+    pub media_hidden: bool,
+    /// The message's attachments as plugins place them, when one hides a
+    /// linked picture (`hide_links`) or shows it as a sticker
+    /// (`sticker_links`): in the same order, so a picture's index still
+    /// names it. `None` when no plugin moved any.
+    pub media: Option<Vec<chat::Attachment>>,
+}
+
+impl Laid {
+    /// The message's attachments as they show: as plugins placed them, or
+    /// as they came.
+    pub fn attachments<'a>(&'a self, message: &'a ChatMessage) -> &'a [chat::Attachment] {
+        self.media.as_deref().unwrap_or(&message.attachments)
+    }
+}
+
+/// Where a picture a plugin hides goes: the place of an embed no message
+/// has, which nothing draws.
+pub const NOWHERE: Placement = Placement::Embed(usize::MAX);
+
+/// `message`'s attachments with each linked picture whose link plugins name
+/// hidden or shown as a sticker; `None` when they name none it has.
+fn placed(message: &ChatMessage, marks: &crate::markdown::Decor) -> Option<Vec<chat::Attachment>> {
+    if marks.hide_links.is_empty() && marks.sticker_links.is_empty() {
+        return None;
+    }
+    let mut attachments = message.attachments.clone();
+    let mut moved = false;
+    for (at, link) in &message.linked {
+        let Some(attachment) = attachments.get_mut(*at) else {
+            continue;
+        };
+        if marks.hides_link(link) {
+            attachment.placement = NOWHERE;
+            moved = true;
+        } else if marks.sticker_link(link) {
+            attachment.placement = Placement::Sticker;
+            moved = true;
+        }
+    }
+    moved.then_some(attachments)
 }
 
 impl std::ops::Deref for Laid {
@@ -136,11 +191,14 @@ pub fn row_looks<'a>(
     let first_new = chat::first_new(messages, marks.seen);
     let now = yapfast_core::clock::now_ms() / 1000;
     let mut before_date = None;
+    // The last row drawn: a row a plugin hides draws nothing, so the next
+    // one groups with, and dates itself against, the one before it.
+    let mut shown: Option<usize> = None;
     messages
         .iter()
         .enumerate()
         .map(|(index, message)| {
-            let before = index.checked_sub(1).map(|before| &*messages[before]);
+            let before = shown.map(|before| &*messages[before]);
             let (item, laid, date, time, forward_time) = match old(index) {
                 Some(look) => (
                     look.item.clone(),
@@ -157,6 +215,24 @@ pub fn row_looks<'a>(
                     clock.forwarded(message, now),
                 ),
             };
+            let last = index + 1 == messages.len();
+            if laid.plugin_hidden {
+                return RowLook {
+                    item,
+                    first: false,
+                    day: None,
+                    unread_start: false,
+                    highlighted: false,
+                    last,
+                    body: laid,
+                    date,
+                    time,
+                    forward_time,
+                    group_end: true,
+                    group: Arc::from(""),
+                };
+            }
+            shown = Some(index);
             let new_day = date.is_some() && (before.is_none() || before_date != date);
             before_date = date;
             // The author shows again below the "New" divider.
@@ -170,7 +246,7 @@ pub fn row_looks<'a>(
                 day: new_day.then(|| yapfast_core::clock::day(message.timestamp)),
                 unread_start,
                 highlighted: message.highlighted(index >= first_new),
-                last: index + 1 == messages.len(),
+                last,
                 group_end: true,
                 group,
                 body: laid,
@@ -223,42 +299,71 @@ pub fn same_text(a: &ChatMessage, b: &ChatMessage) -> bool {
             .all(|(a, b)| a.description == b.description && a.fields == b.fields)
 }
 
-/// The message's own text, with mentions and covered spoilers.
-pub fn message_body(
-    message: &ChatMessage,
-    mention: u32,
-    text: u32,
-    muted: u32,
-    revealed: impl Fn(usize) -> bool,
-) -> Body {
-    if let Some(notice) = &message.notice {
-        markdown::notice(message, notice, text, muted)
-    } else if !message.formatted {
-        markdown::plain(&message.body)
-    } else {
-        let mut body = markdown::parse(
-            &message.body,
-            &message.mentions,
-            mention,
-            &message.item,
-            &revealed,
-        );
-        markdown::with_emoji(&mut body, &message.emoji);
-        markdown::link_emoji(&mut body, &message.emoji, crate::picker::drawn);
-        body
-    }
-}
-
-/// A message's own text and the text of its embeds, cards and reply.
+/// A message's text laid out: a notice's words, plain text as typed, or
+/// its Markdown with mentions in `mention` (`0xrrggbb`) and its spoilers
+/// covered but those `revealed`; and its embeds' Markdown.
+///
+/// `colours` answers for a code block's key with what a plugin made of it, so a
+/// fenced block of the message's own text carries its tones.
 pub fn body_of(
     message: &ChatMessage,
     mention: u32,
     text: u32,
     muted: u32,
     revealed: impl Fn(usize) -> bool,
+    colours: impl Fn(&str) -> Option<crate::code::Spans>,
+    decor: impl Fn(&str) -> (u64, crate::markdown::Decor),
 ) -> Laid {
-    let body = message_body(message, mention, text, muted, revealed);
-    let embeds = embed_text(message, mention);
+    let (decor, marks) = if message.notice.is_some() {
+        (0, crate::markdown::Decor::default())
+    } else {
+        decor(&message.item)
+    };
+    // Words plugins show as other words, on this screen only, and the custom
+    // emoji their replacements write.
+    let (source, replaced_emoji) = marks.shown_with_emoji(&message.body, &message.left_out);
+    let emoji: std::borrow::Cow<'_, [yapfast_core::chat::CustomEmoji]> =
+        if replaced_emoji.is_empty() {
+            std::borrow::Cow::Borrowed(&message.emoji)
+        } else {
+            let mut all = message.emoji.clone();
+            all.extend(
+                replaced_emoji
+                    .into_iter()
+                    .filter(|found| !message.emoji.iter().any(|own| own.text == found.text)),
+            );
+            std::borrow::Cow::Owned(all)
+        };
+    let body = if let Some(notice) = &message.notice {
+        markdown::notice(message, notice, text, muted)
+    } else if !message.formatted {
+        let mut body = markdown::plain(&source);
+        markdown::mark(&mut body, &marks, &message.item, &revealed);
+        body
+    } else {
+        let mut body = markdown::parse(
+            &source,
+            &message.mentions,
+            mention,
+            &message.item,
+            &revealed,
+        );
+        // Only a message's own fenced blocks are asked about, so only its
+        // text takes their tones: an embed's markdown is nobody's block.
+        #[cfg(feature = "plugins")]
+        markdown::colour_code(&mut body, &source, &colours);
+        #[cfg(not(feature = "plugins"))]
+        let _ = &colours;
+        markdown::with_emoji(&mut body, &emoji);
+        markdown::link_emoji(&mut body, &emoji, crate::picker::drawn);
+        markdown::mark(&mut body, &marks, &message.item, &revealed);
+        body
+    };
+    let embeds = if marks.hide_embeds {
+        vec![]
+    } else {
+        embed_text(message, mention)
+    };
     let cards = message
         .cards
         .iter()
@@ -290,6 +395,43 @@ pub fn body_of(
         cards,
         reply,
         invites,
+        decor,
+        plugin_hidden: marks.hide,
+        plugin_collapsed: marks.hide && marks.collapse,
+        media_hidden: marks.hide_media,
+        media: placed(message, &marks),
+    }
+}
+
+/// What no plugin drew on a message: nothing, as the selection's tests lay it
+/// out.
+#[cfg(test)]
+pub fn undecorated(_item: &str) -> (u64, crate::markdown::Decor) {
+    (0, crate::markdown::Decor::default())
+}
+
+pub fn message_body(
+    message: &ChatMessage,
+    mention: u32,
+    text: u32,
+    muted: u32,
+    revealed: impl Fn(usize) -> bool,
+) -> Body {
+    if let Some(notice) = &message.notice {
+        markdown::notice(message, notice, text, muted)
+    } else if !message.formatted {
+        markdown::plain(&message.body)
+    } else {
+        let mut body = markdown::parse(
+            &message.body,
+            &message.mentions,
+            mention,
+            &message.item,
+            &revealed,
+        );
+        markdown::with_emoji(&mut body, &message.emoji);
+        markdown::link_emoji(&mut body, &message.emoji, crate::picker::drawn);
+        body
     }
 }
 
@@ -430,6 +572,20 @@ pub fn row_height(
     spacing: crate::theme::Spacing,
     irc: Option<f32>,
 ) -> f32 {
+    // A row a plugin hides draws only what the list puts around it.
+    if look.body.plugin_hidden {
+        let tail = if look.last {
+            (TAIL - row_gap(spacing)).max(0.0)
+        } else {
+            0.0
+        };
+        let line = if look.body.plugin_collapsed {
+            COLLAPSED
+        } else {
+            0.0
+        };
+        return (edge + line + tail).round();
+    }
     let avatar = spacing.avatar_size.unwrap_or(AVATAR);
     let gutter = avatar + 2.0 * spacing.chat_padding.unwrap_or((GUTTER - AVATAR) / 2.0);
     let irc = irc.filter(|_| message.notice.is_none());
@@ -466,21 +622,24 @@ pub fn row_height(
         content += 22.0;
     }
     content += look.body.invites.len() as f32 * (crate::message::INVITE_CARD + 4.0);
-    let gallery = Gallery::of(&message.attachments, Placement::Message, text_width);
-    if !gallery.is_empty() {
-        content += gallery.size.height + 4.0;
-    }
-    if message
-        .attachments
-        .iter()
-        .any(|attachment| attachment.placement == Placement::Sticker)
-    {
-        content += crate::message::STICKER + 4.0;
-    }
-    let files = crate::message::files(message, Placement::Message).count();
-    content += files as f32 * (FILE_CARD + 4.0);
-    if files > 0 && message.voice.is_some() {
-        content += crate::playback::VOICE_CARD - FILE_CARD - 4.0;
+    // Pictures, stickers and files a plugin hides take no room.
+    if !look.body.media_hidden {
+        let attachments = look.body.attachments(message);
+        let gallery = Gallery::of(attachments, Placement::Message, text_width);
+        if !gallery.is_empty() {
+            content += gallery.size.height + 4.0;
+        }
+        if attachments
+            .iter()
+            .any(|attachment| attachment.placement == Placement::Sticker)
+        {
+            content += crate::message::STICKER + 4.0;
+        }
+        let files = crate::message::files(message, Placement::Message).count();
+        content += files as f32 * (FILE_CARD + 4.0);
+        if files > 0 && message.voice.is_some() {
+            content += crate::playback::VOICE_CARD - FILE_CARD - 4.0;
+        }
     }
     // A sound file's card has its controls under it; a voice message's
     // recording, its first, is the voice card.
@@ -497,7 +656,7 @@ pub fn row_height(
         .iter()
         .map(crate::components::estimate)
         .sum::<f32>();
-    for place in 0..message.embeds.len() {
+    for place in 0..message.embeds.len().min(look.body.embeds.len()) {
         let gallery = Gallery::of(&message.attachments, Placement::Embed(place), EMBED_ROOM);
         content += EMBED
             + if gallery.is_empty() {
@@ -532,7 +691,7 @@ pub(super) fn top_space(look: &RowLook, spacing: crate::theme::Spacing) -> f32 {
     } else if look.first {
         spacing.message_group_gap.unwrap_or(GROUP_GAP)
     } else {
-        spacing.message_gap.unwrap_or(ROW_GAP)
+        row_gap(spacing)
     }
 }
 
@@ -545,6 +704,10 @@ pub(crate) fn row_gap(spacing: crate::theme::Spacing) -> f32 {
     if spacing.cards_gap.is_some() {
         0.0
     } else {
+        #[cfg(feature = "plugins")]
+        if let Some(gap) = crate::plugins_ui::message_gap() {
+            return gap;
+        }
         spacing.message_gap.unwrap_or(ROW_GAP)
     }
 }
@@ -568,5 +731,115 @@ mod tests {
         assert!(continues(&first, &message("ann", 1_000_000 + 6 * 60)));
         assert!(!continues(&first, &message("ann", 1_000_000 + 8 * 60)));
         assert!(!continues(&first, &message("bob", 1_000_010)));
+    }
+
+    /// FakeNitro's receiving side: a message that is only an emoji's link
+    /// (whose text Discord leaves out) shows the plugin's replacement, the
+    /// custom emoji it writes in Discord's markup drawn as one, large as an
+    /// emoji alone is; the linked picture goes where the plugin says.
+    #[cfg(feature = "plugins")]
+    #[test]
+    fn a_replaced_link_alone_draws_its_emoji_and_moves_its_picture() {
+        let link = "https://cdn.discordapp.com/emojis/42.webp?size=48&name=pog";
+        let sticker = "https://media.discordapp.net/stickers/7.png?size=160";
+        let picture = |name: &str| chat::Attachment {
+            from_embed: false,
+            name: name.into(),
+            size: None,
+            image: true,
+            dimensions: Some((48, 48)),
+            preview: None,
+            preview_failed: false,
+            placement: Placement::Message,
+            spoiler: false,
+            video: false,
+            audio: false,
+            gif: None,
+            url: None,
+            description: None,
+        };
+        let message = ChatMessage {
+            item: "d:1".into(),
+            formatted: true,
+            left_out: link.into(),
+            attachments: vec![picture("42.webp"), picture("7.png")],
+            linked: vec![(0, link.into()), (1, sticker.into())],
+            ..ChatMessage::default()
+        };
+        let decor = crate::markdown::Decor {
+            replace: vec![yapfast_plugin_api::message::TextReplace {
+                from: link.into(),
+                to: "<:pog:42>".into(),
+            }],
+            hide_links: vec![link.into()],
+            sticker_links: vec![sticker.into()],
+            ..crate::markdown::Decor::default()
+        };
+        let laid = body_of(
+            &message,
+            0,
+            0,
+            0,
+            |_| true,
+            |_| None,
+            |_| (1, decor.clone()),
+        );
+        let emoji: Vec<&str> = laid.body.pictures().collect();
+        assert_eq!(emoji.len(), 1, "the emoji draws: {:?}", laid.body.plain());
+        assert!(emoji[0].contains("/emojis/42."), "{}", emoji[0]);
+        assert!(laid.body.jumbo, "an emoji alone shows large");
+        let placed: Vec<Placement> = laid
+            .attachments(&message)
+            .iter()
+            .map(|attachment| attachment.placement)
+            .collect();
+        assert_eq!(placed, [NOWHERE, Placement::Sticker]);
+        // Without the plugin, the message stays as Discord shows it.
+        let plain = body_of(
+            &message,
+            0,
+            0,
+            0,
+            |_| true,
+            |_| None,
+            |_| (0, crate::markdown::Decor::default()),
+        );
+        assert!(plain.body.plain().is_empty());
+        assert_eq!(plain.attachments(&message), &message.attachments[..]);
+    }
+
+    /// In a sentence, the replaced link's emoji draws among the words.
+    #[cfg(feature = "plugins")]
+    #[test]
+    fn a_replaced_link_in_a_sentence_draws_its_emoji_inline() {
+        let link = "https://cdn.discordapp.com/emojis/9.gif?size=48&name=dance";
+        let message = ChatMessage {
+            item: "d:2".into(),
+            formatted: true,
+            body: format!("look {link} wow"),
+            ..ChatMessage::default()
+        };
+        let decor = crate::markdown::Decor {
+            replace: vec![yapfast_plugin_api::message::TextReplace {
+                from: link.into(),
+                to: "<a:dance:9>".into(),
+            }],
+            ..crate::markdown::Decor::default()
+        };
+        let laid = body_of(
+            &message,
+            0,
+            0,
+            0,
+            |_| true,
+            |_| None,
+            |_| (1, decor.clone()),
+        );
+        let emoji: Vec<&str> = laid.body.pictures().collect();
+        assert_eq!(emoji.len(), 1);
+        assert!(emoji[0].contains("/emojis/9.gif"), "animated: {}", emoji[0]);
+        assert!(!laid.body.jumbo);
+        assert!(laid.body.plain().starts_with("look "));
+        assert!(!laid.body.plain().contains("https://"));
     }
 }

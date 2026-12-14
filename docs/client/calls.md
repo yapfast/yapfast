@@ -27,7 +27,9 @@ The call's views and what they do are in `call/`.
   icon alone where both don't fit. Each tile is a
   `tile::Tile`: a camera, a stream or the avatar (a camera shows the
   avatar until its first frame, and keeps its last if frames stop), a green ring while the
-  person speaks, their name and marks, LIVE and how many watch. A stream
+  person speaks, their name and marks, LIVE and how many watch. On a
+  full-screen stream the green ring goes around the streamer's name chip
+  at the bottom left, leaving the edges of the screen clear. A stream
   not watched offers Watch stream, and while another is watched the eye
   with a plus beside it (Start watching multiple streams), which watches
   it beside the others; a plain click watches it in place of the one
@@ -52,9 +54,8 @@ The call's views and what they do are in `call/`.
   zoom controls: Zoom in, and while it's closer Zoom out and the zoom
   level's slider between them, a magnifier stepping 0.25 about the
   middle. The zoom holds into and out of full screen and goes when
-  another tile is shown large. A right click opens the person's voice
-  menu, with the tile's Pop Out before Copy ID (below); this account's
-  own screen opens this account's.
+  another tile is shown large. A right click opens the participant or
+  stream menu, with Pop Out near the top.
 - A tile pops out into a window of its own from its menu, as Discord's
   client's: Pop Out Stream on a stream or the screen shared, Pop Out
   Video on a camera, Pop Out User on someone without one
@@ -64,8 +65,8 @@ The call's views and what they do are in `call/`.
   large that pops out isn't large any more. Under the pointer it has a
   stream's zoom controls (its own zoom, the wheel and a drag as on the
   stage), Stay On Top (Remove From Top while it is), and Return to
-  Yapfast, which closes it; a right click opens the person's voice menu
-  in that window. A stream popped out that isn't watched is watched,
+  Yapfast, which closes it. A right click opens the same menu in that
+  window without Pop Out. A stream popped out that isn't watched is watched,
   beside any others, and one stopped elsewhere offers Watch Stream in the
   window. Someone sharing without a camera keeps their own tile, with
   their picture, while their stream is out. Each tile has one window,
@@ -118,16 +119,21 @@ The call's views and what they do are in `call/`.
 - The soundboard lists the server's sounds and the defaults in rows of
   three, each played on a click, previewed from its speaker under the
   pointer and starred as a favourite.
-- Someone's voice menu (`menus.rs` with the person's choices) has their
-  user and stream volumes above its rows, which keep the core's order
-  (the person menu's sorts them), and checkboxes for muting them
-  for this account, muting their soundboard, disabling their camera video
-  (`Disable Video`, which stops requesting and decoding their camera feed so
-  it uses no bandwidth or CPU and keeps the choice in `video_disabled_people`),
-  and on Discord the server's
-  mute and deafen; one's own has mute and deafen. Move to opens the voice
-  channels they may be moved to (this account moves by joining). Volumes
-  play while dragged and are kept when let go, as are those muted.
+- Right-click a participant to adjust User volume or mute their voice.
+  Disable Video stops requesting their camera and leaves their screen share
+  alone. Yapfast remembers this choice per person across restarts.
+  In a Discord server, Profile and Message come first. Mute Soundboard
+  silences their soundboard separately. Move to lists available channels.
+  Server mute, Server deafen and Disconnect appear directly below when
+  permitted. Your own menu offers mute and deafen.
+- Right-click a stream to watch it, stop watching or pop it out. Your
+  own stream offers Stop sharing. Someone else's stream puts Stream volume
+  first, followed by User volume for their voice. Each slider sits above
+  its mute control in the same menu, including in pop-outs. Mute Stream
+  appears while watching and affects only that stream. Yapfast remembers
+  mutes and volumes per person. Both sliders run from 0% to 400% with
+  100% in the middle. Drag a slider to hear changes and release
+  to save, or select it with Up or Down and adjust with Left or Right.
 - The dock (`call/dock.rs`) at the sidebar's foot: the connection's state
   and the call's time, the channel line (underlined under the pointer)
   that shows the call, noise suppression's toggle, which turns back on the

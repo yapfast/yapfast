@@ -207,6 +207,27 @@ fn escape_in_the_search_box_clears_it_keeping_the_keys_then_lets_go() {
     );
 }
 
+#[test]
+fn the_search_popout_closes_when_the_box_is_built_again_without_the_keys() {
+    let (mut app, _folder) = in_general();
+    in_search_box(&mut app, &|_| {});
+    assert!(app.searching.focused);
+    assert!(
+        crate::search_popout::open(&app.searching),
+        "the popout shows"
+    );
+    // A header that changes (a thread opened full, its breadcrumb and
+    // buttons) builds the box again, here a simulator of its own: the box
+    // has no keys, and says so on its first event.
+    interact(&mut app, |ui| {
+        ui.simulate([iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+            position: iced::Point::new(600.0, 400.0),
+        })]);
+    });
+    assert!(!app.searching.focused);
+    assert!(!crate::search_popout::open(&app.searching));
+}
+
 /// Clicks the header's search box, does `keys` in it, and hands the app
 /// what came of them.
 fn in_search_box(app: &mut crate::app::App, keys: &dyn Fn(&mut iced_test::Simulator<'_, Message>)) {
