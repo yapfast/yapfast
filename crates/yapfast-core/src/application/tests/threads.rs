@@ -854,11 +854,66 @@ fn forum_post_edits_validate_permissions_and_only_change_the_selected_field() {
     assert!(!app.menu_choices(POST).contains(&MenuChoice::DeleteChannel));
     app.apply(snapshot("2", false));
     assert!(!app.menu_choices(POST).contains(&MenuChoice::EditThreadTags));
+    app.apply(snapshot("2", true));
+    let choices = app.menu_choices(POST);
+    assert!(!choices.contains(&MenuChoice::LeaveThread));
+    assert!(!choices.contains(&MenuChoice::ReopenThread));
+    assert!(choices.contains(&MenuChoice::ChannelNotifications));
+    assert_eq!(app.thread_followed(POST), None);
     app.apply(snapshot("99", true));
     let choices = app.menu_choices(POST);
     assert!(choices.contains(&MenuChoice::ReopenThread));
     assert!(choices.contains(&MenuChoice::DeleteChannel));
     assert!(!choices.contains(&MenuChoice::EditThread));
+}
+
+#[test]
+#[cfg(feature = "discord")]
+fn reopening_a_public_thread_checks_send_permissions_and_lock_instead_of_membership() {
+    use yapfast_discord::{
+        ready::{
+            self,
+            permission::{SEND_MESSAGES, SEND_MESSAGES_IN_THREADS, VIEW_CHANNEL},
+        },
+        service::{Snapshot, Status},
+    };
+    let mut app = connected();
+    let snapshot = |locked: bool, send: u64| {
+        let mut server = ready::server(&serde_json::json!({
+            "id": "10", "properties": {"name": "Test"},
+            "roles": [{"id": "10", "name": "@everyone", "position": 0,
+                       "permissions": (VIEW_CHANNEL | send).to_string()}],
+            "channels": [{"id": "15", "type": 0, "name": "chat"}],
+        }))
+        .unwrap();
+        // An archived thread opened separately, outside READY's joined threads.
+        server.put_thread(&serde_json::json!({
+            "id": "45", "type": 11, "name": "Plans", "parent_id": "15",
+            "guild_id": "10", "thread_metadata": {"archived": true, "locked": locked}
+        }));
+        discord_event(Snapshot {
+            status: Status::Online,
+            user_id: Some("12".into()),
+            servers: vec![MarkedServer::from(server)],
+            ..Default::default()
+        })
+    };
+    let send = SEND_MESSAGES | SEND_MESSAGES_IN_THREADS;
+    app.apply(snapshot(false, send));
+    assert_eq!(app.thread_state("discord:10:45"), Some((false, true)));
+    let choices = app.menu_choices("discord:10:45");
+    assert!(choices.contains(&MenuChoice::ReopenThread));
+    assert!(!choices.contains(&MenuChoice::JoinThread));
+    app.apply(snapshot(true, send));
+    assert!(
+        !app.menu_choices("discord:10:45")
+            .contains(&MenuChoice::ReopenThread)
+    );
+    app.apply(snapshot(false, SEND_MESSAGES_IN_THREADS));
+    assert!(
+        !app.menu_choices("discord:10:45")
+            .contains(&MenuChoice::ReopenThread)
+    );
 }
 
 #[test]

@@ -527,7 +527,10 @@ it shows, and works them out again from each snapshot.
 Title edits, forum tag edits and closing or reopening a thread use
 `PATCH /channels/{id}` with `name`, `applied_tags` or `archived`,
 respectively. The menu checks the thread's ownership, membership, archived
-and locked state and the parent channel's permissions. Discord confirms
+and locked state and the parent channel's permissions. Closed threads
+cannot be joined or left. Reopening an unlocked thread requires both send
+permissions, even without membership. Only users with Manage Threads can
+reopen a locked thread. Discord confirms
 the change with `THREAD_UPDATE`. Users with Manage Threads can also
 delete the thread from its menu. A member changes mute or notification level
 with `PATCH /channels/{id}/thread-members/@me/settings`. The gateway syncs

@@ -7849,7 +7849,11 @@ async function api(req: Request, path: string, origin: string): Promise<Response
   }
   if ((m = path.match(/^\/channels\/(\d+)$/)) && threads.has(m[1]!)) {
     const thread = threads.get(m[1]!)!;
-    const manages = aliceMay(34);
+    const parent = guildChannels().find((channel) => channel.id === thread.parent);
+    if (!parent) return notFound("Unknown Channel", 10003);
+    const held = alicePermissionsIn(parent);
+    const manages = (held & (1n << 34n)) !== 0n;
+    if (!manages && !visibleThread(thread)) return notFound("Unknown Channel", 10003);
     if (method === "DELETE") {
       if (!manages) return json({ message: "Missing Permissions", code: 50013 }, 403);
       const wire = wireThread(thread);
@@ -7871,8 +7875,11 @@ async function api(req: Request, path: string, origin: string): Promise<Response
       if (thread.archived && archived !== false) {
         return json({ message: "Thread is archived", code: 50083 }, 400);
       }
-      if (!manages && (thread.locked || thread.owner.id !== ALICE) &&
-        (archived !== false || !thread.members.has(ALICE) || thread.locked || name !== undefined || tags !== undefined)) {
+      const send = (1n << 11n) | (1n << 38n);
+      const reopens = archived === false && !thread.locked && (held & send) === send &&
+        name === undefined && tags === undefined;
+      const edits = !thread.locked && thread.owner.id === ALICE && archived !== false;
+      if (!manages && !edits && !reopens) {
         return json({ message: "Missing Permissions", code: 50013 }, 403);
       }
       if (Array.isArray(tags)) {

@@ -470,7 +470,7 @@ impl Application {
     /// Discord's menu.
     fn discord_channel_choices(&self, id: &str, listed: &[MenuChoice]) -> Vec<MenuChoice> {
         let mut choices = listed.to_vec();
-        if self.is_thread(id) {
+        if let Some((joined, archived)) = self.thread_state(id) {
             if !choices.contains(&MenuChoice::CopyLink) {
                 choices = vec![MenuChoice::CopyLink, MenuChoice::CopyId];
             }
@@ -479,13 +479,13 @@ impl Application {
                 .position(|choice| *choice == MenuChoice::CopyLink)
                 .unwrap_or(choices.len());
             choices.splice(at..at, self.thread_edit_choices(id));
-            if self.thread_followed(id) == Some(true) {
+            if self.state.discord_online && joined {
                 choices.splice(
                     at..at,
                     [MenuChoice::ChannelMute, MenuChoice::ChannelNotifications],
                 );
             }
-            if let Some(joined) = self.thread_followed(id) {
+            if self.state.discord_online && !archived {
                 let at = usize::from(choices.first() == Some(&MenuChoice::MarkRead));
                 choices.insert(
                     at,
@@ -584,7 +584,11 @@ impl Application {
             && let Some(channel) = server.server.channel(id)
             && let Some(thread) = channel.thread.as_ref()
         {
-            let manages = self.may(room, Permission::ManageThreads);
+            use yapfast_discord::ready::permission::{
+                MANAGE_THREADS, SEND_MESSAGES, SEND_MESSAGES_IN_THREADS,
+            };
+            let held = server.channel_permissions(channel, me, &server.marks.roles);
+            let manages = held & MANAGE_THREADS != 0;
             let owns = thread.owner.as_deref() == Some(me);
             let mut choices = vec![];
             if !thread.archived && (manages || owns && !thread.locked) {
@@ -600,10 +604,15 @@ impl Application {
                 }
                 choices.push(MenuChoice::CloseThread);
             }
-            if thread.archived
-                && (manages
-                    || !thread.locked && thread.joined && self.may(room, Permission::SendMessages))
-            {
+            // Discord checks both send permissions for an unlocked thread,
+            // even for someone who hasn't joined it.
+            let send = SEND_MESSAGES | SEND_MESSAGES_IN_THREADS;
+            let reopens = if thread.locked {
+                manages
+            } else {
+                held & send == send
+            };
+            if thread.archived && reopens {
                 choices.push(MenuChoice::ReopenThread);
             }
             if manages {
@@ -672,11 +681,10 @@ impl Application {
     }
 
     /// Whether this account follows a Discord thread, by its room id, where
-    /// it may join or leave it now: nothing while Discord is away.
+    /// it may join or leave it now: nothing while archived or offline.
     pub fn thread_followed(&self, room: &str) -> Option<bool> {
-        self.thread_state(room)
-            .map(|(joined, _)| joined)
-            .filter(|_| self.state.discord_online)
+        let (joined, archived) = self.thread_state(room)?;
+        (self.state.discord_online && !archived).then_some(joined)
     }
 
     /// What a Discord thread header's More menu offers, by its room id, as

@@ -347,8 +347,8 @@ impl Application {
                 | NotificationChange::SuppressEveryone(_)
                 | NotificationChange::SuppressRoles(_)
         );
-        if self.is_thread(&place) {
-            return if !server_only && self.thread_followed(&place) == Some(true) {
+        if let Some((joined, _)) = self.thread_state(&place) {
+            return if !server_only && self.state.discord_online && joined {
                 vec![Effect::Backend(Command::Discord(
                     DiscordCommand::ThreadNotifications {
                         room: place,
