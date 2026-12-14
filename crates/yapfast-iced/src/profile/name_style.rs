@@ -871,10 +871,13 @@ fn style_previews<'a>(
         ));
     }
     let handle_ink = if inks.themed { inks.ink } else { Color::WHITE };
-    let mut handle = row![text(profile.handle.as_str()).size(13).color(handle_ink)]
-        .spacing(6)
-        .height(26)
-        .align_y(Alignment::Center);
+    let mut handle = row![ctx.cover(
+        crate::privacy::Detail::Usernames,
+        text(profile.handle.as_str()).size(13).color(handle_ink)
+    )]
+    .spacing(6)
+    .height(26)
+    .align_y(Alignment::Center);
     let badges = ctx
         .state
         .cosmetics

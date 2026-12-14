@@ -732,6 +732,37 @@ mix of the input it lines up with, a block earlier. Below 20 dB, typing that
 DeepFilterNet left got past the gate's level after gain control, so there's no
 lighter step.
 
+A quiet microphone is lifted for DeepFilterNet (`Lift` in `noise.rs`). The
+network goes by the level itself, not only by how far speech is above the
+noise: it does best with speech between -32 and -26 dBFS, takes the first
+words after a pause for noise when they're quieter, and from about -46 dBFS
+loses much of the speech. So the microphone goes into the network louder and
+what comes out is turned down as much, sample by sample, to the level the
+microphone had: gain control, the gate and the levels above get what they got
+before. The lift puts the loudest tenth of the last 5 s of blocks
+DeepFilterNet took for speech at -20 dBFS, where speech at -26 dBFS has them
+whatever the noise, by up to 24 dB. A microphone that asks for less than 3 dB
+stays as it is, to the bit, and none is turned down: louder speech loses a
+little in the network, 2 dB over typing from -14 dBFS up. The lift moves
+10 dB a second, which costs nothing: swinging between 0 and 14 dB at
+48 dB a second scored as a steady lift halfway. It waits for a second of
+speech before it leaves where it started, and a call starts from the lift
+the last one in the same run ended with (`noise::lift`, which
+`noise::set_lift` sets), so only a run's first call learns it: in its first
+3-5 s with speech at -34 to -40 dBFS, and in 15-45 s at -46 dBFS, where
+DeepFilterNet takes few blocks for speech. From -50 dBFS over typing it takes
+none, and such a microphone needs the boost below. A lift that no longer
+fits, as after another microphone is chosen, is left after a second of
+speech and gone in 3-6 s: starting from 24 dB with speech at -26 dBFS, the
+comparison's mixes scored as from none (typing 2.79 against 2.80 PESQ-WB),
+and with speech at -20 dBFS the gate opened once on typing in a pause
+meanwhile, in three of the six. With speech at -40 dBFS,
+the first words after 3 s or more of noise came through 662 ms late on
+average over 384 mixes, and 44 ms late lifted. Through the whole microphone,
+starting from the lift an earlier call left, five of the comparison's six
+mixes 20 dB quieter went from 84-90% of the speech sent to 99-100%, as at
+their own level. The network takes no longer for it. RNNoise isn't lifted.
+
 The voice gate opens on three blocks in a row that the suppressor takes for
 speech and that are louder than the input sensitivity, -60 dBFS unless changed,
 or that are 18 dB louder still. While open, each such block holds it another
@@ -813,7 +844,9 @@ To hear the processing, run a recording through it: raw mono 16-bit 48 kHz in
 `cargo test -p yapfast-core processes_a_recording -- --ignored --nocapture`.
 `YAPFAST_SUPPRESSOR=rnnoise` or `off` chooses the suppressor,
 `YAPFAST_NOISE_LIMIT` limits it in dB, `YAPFAST_DEREVERB=on` takes the room's echo
-out and `YAPFAST_LEVELING=off` turns leveling off. `YAPFAST_AUDIO_FAR`, in the same
+out and `YAPFAST_LEVELING=off` turns leveling off. `YAPFAST_NOISE_LIFT=off`
+leaves a quiet microphone as it is, and a number is the lift in dB it starts
+from, as a call after another does. `YAPFAST_AUDIO_FAR`, in the same
 format and as long, is what the speakers played, for echo cancellation;
 `YAPFAST_AUDIO_ECHOED` then gets the microphone with only echo cancelled.
 

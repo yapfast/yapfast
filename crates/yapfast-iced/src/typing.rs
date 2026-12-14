@@ -101,6 +101,14 @@ pub fn strip<'a>(
 
 /// Who else is typing, or none while nobody does.
 fn line<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
+    // A plugin may hide who's typing (`timeline.typing`).
+    #[cfg(feature = "plugins")]
+    if crate::plugins_ui::hides(
+        ctx.plugins_ui,
+        yapfast_core::plugins::ui::Part::TimelineTyping,
+    ) {
+        return None;
+    }
     let line = ctx.state.typing_line();
     if line.is_empty() {
         return None;
@@ -130,7 +138,7 @@ fn line<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
         });
     let words = |pieces: &[(&str, bool)]| -> Element<'a, Message> {
         row(pieces.iter().map(|&(piece, name)| {
-            text(piece.to_owned())
+            let piece = text(piece.to_owned())
                 .size(size)
                 .line_height(iced::Pixels(LINE))
                 .font(if name {
@@ -139,8 +147,13 @@ fn line<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
                     theme.font("small", MEDIUM)
                 })
                 .color(if name { theme.text } else { theme.secondary })
-                .wrapping(text::Wrapping::None)
-                .into()
+                .wrapping(text::Wrapping::None);
+            // Streamer mode covers the names of who is typing.
+            if name {
+                ctx.cover(crate::privacy::Detail::DisplayNames, piece)
+            } else {
+                piece.into()
+            }
         }))
         .into()
     };

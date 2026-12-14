@@ -1,6 +1,6 @@
 //! The keyboard's way through the messages (docs/chat-ui.md): Alt+Up in the
 //! composer moves into the messages at the newest, lit with its hover bar
-//! as the pointer would; the arrows, Page Up and Down, Home and End step;
+//! as the pointer would; the arrows, Page Up and Down (a view at a time), Home and End step;
 //! Enter (or the Menu key, or Shift+F10) opens its menu, A or + reacts, R
 //! replies, E edits one's own, P pins or unpins, Delete deletes, C copies its text, L
 //! copies its link, F forwards, T opens or starts its thread, U or Alt+Enter marks a Discord
@@ -35,6 +35,24 @@ fn keyed_index(app: &App) -> Option<usize> {
         .messages
         .iter()
         .position(|message| message.item == *item)
+}
+
+/// The message a page ([`crate::paging::PAGE`] of the view) above or
+/// below message `index`: the one at that height, and at least the next.
+fn page_from(app: &App, index: usize, up: bool) -> usize {
+    let count = app.timeline.messages.len();
+    let tops = &app.timeline.tops[..count.min(app.timeline.tops.len())];
+    let Some(&top) = tops.get(index) else {
+        return index;
+    };
+    let page = crate::paging::PAGE * app.timeline.height;
+    let y = if up { top - page } else { top + page };
+    let at = tops.partition_point(|row| *row <= y).saturating_sub(1);
+    if up {
+        at.min(index.saturating_sub(1))
+    } else {
+        at.max(index + 1)
+    }
 }
 
 fn step_to(app: &mut App, index: usize) -> Task<Message> {
@@ -82,8 +100,8 @@ pub fn browse_key(
     let step = match named {
         Some(Named::ArrowUp) => Some(index.saturating_sub(1)),
         Some(Named::ArrowDown) => Some(index + 1),
-        Some(Named::PageUp) => Some(index.saturating_sub(5)),
-        Some(Named::PageDown) => Some(index + 5),
+        Some(Named::PageUp) => Some(page_from(app, index, true)),
+        Some(Named::PageDown) => Some(page_from(app, index, false)),
         Some(Named::Home) => Some(0),
         Some(Named::End) => Some(last),
         _ => None,

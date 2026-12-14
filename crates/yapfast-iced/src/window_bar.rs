@@ -1637,6 +1637,18 @@ fn inbox_place(app: &App) -> (f32, Point) {
 
 /// Whether the inbox popout shows: open, under its button in the bar or in
 /// the conversation's header, over the workspace.
+/// The inbox's list of the tab it shows, while it shows: Page Up and Down
+/// scroll it.
+pub fn inbox_list(app: &App) -> Option<&'static str> {
+    if !inbox_shown(app) {
+        return None;
+    }
+    Some(match app.inbox.as_ref()?.tab {
+        Tab::Unreads => UNREADS_LIST,
+        Tab::Mentions => MENTIONS_LIST,
+    })
+}
+
 pub fn inbox_shown(app: &App) -> bool {
     app.inbox.is_some()
         && (bar_height(app) > 0.0 && discord_parts(app) || header_tools(app).is_some())

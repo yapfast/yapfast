@@ -21,7 +21,7 @@ use crate::{
 };
 
 /// The preview at the window's own size, its data in a folder of its own.
-pub(super) fn preview() -> (App, tempfile::TempDir) {
+pub(crate) fn preview() -> (App, tempfile::TempDir) {
     let folder = tempfile::tempdir_in(local()).expect("test folder");
     (start(&folder, true), folder)
 }
@@ -414,6 +414,8 @@ fn redraw(app: &App) {
 mod accounts;
 mod arrange;
 mod away;
+#[cfg(feature = "plugins")]
+mod bring;
 mod calls;
 mod cards;
 mod channel_settings;
@@ -424,10 +426,15 @@ mod link_dialogs;
 mod media;
 mod menus;
 mod navigation;
+mod paging;
 mod people;
 mod pickers;
+#[cfg(feature = "plugins")]
+mod plugins;
 mod polls;
+mod privacy;
 mod rows;
+mod scroll_runaway;
 mod server;
 mod server_dialogs;
 mod settings;

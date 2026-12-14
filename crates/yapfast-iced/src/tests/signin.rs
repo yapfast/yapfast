@@ -100,6 +100,23 @@ fn linking_shows_the_code_then_who_scanned_it() {
     let _ = app.update(Message::Linking(Progress::Failed("It broke.".into())));
     assert!(shows(&app, "It broke."));
     assert!(shows(&app, "Try again"));
+    assert!(!shows(&app, "Keep it in a file"));
+    // Without a keyring to keep the login in, a file is offered, and the
+    // guide to setting one up beside it.
+    app.client.app.state.discord_link = Some(DiscordLink::Starting);
+    let _ = app.update(Message::Linking(Progress::NoKeyring));
+    assert!(shows(&app, "No keyring is running"));
+    assert!(shows(&app, "Keep it in a file"));
+    assert!(shows(&app, "Set up a keyring"));
+    assert!(!shows(&app, "Try again"));
+    // Taking it links again, by code as it was started.
+    interact(&mut app, |ui| {
+        ui.click("Keep it in a file").expect("Keep it in a file");
+    });
+    assert_eq!(
+        app.client.app.state.discord_link,
+        Some(DiscordLink::Starting)
+    );
 }
 
 #[test]
