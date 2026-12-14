@@ -542,7 +542,7 @@ impl Chrome {
 
     /// Whether the text rail shows each row's icon before its name.
     pub fn rail_hybrid(&self) -> bool {
-        self.rail == Some(RailMode::Hybrid)
+        self.rail == Some(RailMode::Hybrid) && !self.hide.contains(&Hide::ServerIcons)
     }
 
     /// What it changes, in a few words each, for `yapfast theme check`.
@@ -1301,6 +1301,29 @@ mod tests {
         let text = theme(r#"{ "rail": { "mode": "text" } }"#).unwrap();
         let chrome = text.resolve(Mode::Dark).unwrap().chrome;
         assert!(chrome.rail_text() && !chrome.rail_hybrid());
+    }
+
+    #[test]
+    fn hiding_server_icons_keeps_text_rows_even_in_hybrid_mode() {
+        let package =
+            theme(r#"{ "hide": ["server-icons"], "rail": { "mode": "hybrid" } }"#).unwrap();
+        let chrome = package.resolve(Mode::Dark).unwrap().chrome;
+        assert!(chrome.rail_text() && !chrome.rail_hybrid());
+    }
+
+    #[test]
+    fn rail_tiles_conflict_only_with_explicit_text_or_hybrid_modes() {
+        let with_tiles = |mode: &str| {
+            Package::parse(&format!(
+                r#"{{ "theme_api": 1, "id": "com.example.rail", "name": "Rail", "version": "1.0.0",
+                    "chrome": {{ "hide": ["server-icons"], "rail": {{ "mode": "{mode}" }} }},
+                    "layout": {{ "rail_tiles": {{}} }},
+                    "variants": {{ "dark": {{ "base": "yap" }} }} }}"#
+            ))
+        };
+        with_tiles("icons").unwrap();
+        assert!(with_tiles("text").is_err());
+        assert!(with_tiles("hybrid").is_err());
     }
 
     #[test]
