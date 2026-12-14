@@ -180,8 +180,13 @@ resent, half of it at most, set with each frame. The
 camera in a call still resends at once. An RTCP sender report goes out every
 second.
 
-Before sharing, the share button's menu picks a resolution and a frame rate, as
-Discord's client asks for them: 720p, 1080p, 1440p or the screen's own size
+The share button's menu picks a resolution and a frame rate before sharing.
+While live, Stream Quality changes both on the existing stream. The worker
+keeps the capture and its audio, and reopens the encoder at the new format
+when needed. The stream connection announces the new size, frame rate and
+bitrate cap with its next frame in that format.
+
+The quality presets are 720p, 1080p, 1440p or the screen's own size
 (Source, up to 4K), at 15, 30 or 60 fps. It adds 480p, which Discord's client
 keeps for its mobile performance preset. A plugin's `voice.go_live` takes any
 frame rate from 1 to 120, and the worker shares at the one asked. A resolution

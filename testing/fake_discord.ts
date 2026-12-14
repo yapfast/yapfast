@@ -4025,6 +4025,7 @@ type Received = {
   offers: { name: string; payloadType: number; encode: boolean }[];
   socket?: StreamSocket;
   announced: unknown;
+  maxFramerate?: number;
   packets: number;
   undecryptable: number;
   /** Packets dropped as Discord drops them: without the stream id op 12
@@ -5339,7 +5340,11 @@ function voiceMessage(ws: Socket, text: string) {
     }
     case 12: { // Video attributes
       const stream = received.get(d.video_ssrc);
-      if (stream) stream.announced = d.streams?.[0]?.max_resolution ?? null;
+      if (stream) {
+        const layer = d.streams?.[0];
+        stream.announced = layer?.max_resolution ?? null;
+        stream.maxFramerate = layer?.max_framerate;
+      }
       if (ws.data.callKey && ws.data.ssrc) receiveCallCamera(ws, d);
       break;
     }

@@ -135,7 +135,13 @@ impl Menu {
     /// Whether its rows leave room for an icon or tick: a message's always,
     /// others when a row has one.
     fn slot(&self) -> bool {
-        self.place.is_none() || ticks(&self.rows) || self.rows.iter().any(|row| row.icon.is_some())
+        let radio = self
+            .rows
+            .iter()
+            .any(|row| matches!(row.check, crate::controls::Check::Radio(_)));
+        (self.place.is_none() && !radio)
+            || ticks(&self.rows)
+            || self.rows.iter().any(|row| row.icon.is_some())
     }
 
     /// How wide the menu shows when its submenus fold down inside it: its
@@ -344,6 +350,10 @@ pub enum MenuAct {
     },
     StopWatching,
     StopSharing,
+    StreamResolution(yapfast_core::voice::Resolution),
+    StreamFps(u32),
+    ChangeStream,
+    StreamAudio,
     /// A call tile popped out into a window of its own, the tile by its
     /// row's `key` (`call::popout::key`).
     PopOut,
@@ -1267,6 +1277,18 @@ fn carry_out(app: &mut App, row: &MenuRow, ticked: Option<bool>, stays: bool) ->
             focus,
             crate::call::update(app, crate::call::Event::StopSharing),
         ]),
+        MenuAct::ChangeStream => {
+            crate::call::update(app, crate::call::Event::Open(crate::call::Popup::Share))
+        }
+        MenuAct::StreamAudio => crate::call::popups::share::toggle_audio(app, ticked == Some(true)),
+        MenuAct::StreamResolution(resolution) => crate::call::popups::share::change_quality(
+            app,
+            yapfast_core::voice::Command::StreamResolution(resolution),
+        ),
+        MenuAct::StreamFps(fps) => crate::call::popups::share::change_quality(
+            app,
+            yapfast_core::voice::Command::StreamFps(fps),
+        ),
         MenuAct::PopOut => match crate::call::popout::tile_of_key(&row.key) {
             Some(tile) => Task::batch([
                 focus,
@@ -1549,6 +1571,10 @@ pub fn act(
         | MenuAct::WatchStream { .. }
         | MenuAct::StopWatching
         | MenuAct::StopSharing
+        | MenuAct::StreamResolution(_)
+        | MenuAct::StreamFps(_)
+        | MenuAct::ChangeStream
+        | MenuAct::StreamAudio
         | MenuAct::PopOut
         | MenuAct::Notify(_)
         | MenuAct::MuteDm(_)
@@ -2614,7 +2640,7 @@ fn fit(rows: &[MenuRow], slot: bool) -> f32 {
                 0.0
             };
             let end = match row.check {
-                Check::Box(_) => CHECKBOX + ROW_GAP,
+                Check::Box(_) | Check::Radio(_) => CHECKBOX + ROW_GAP,
                 Check::Fold(_) => crate::controls::SUBMENU_ARROW as f32 + ROW_GAP,
                 _ if !row.submenu.is_empty() => crate::controls::SUBMENU_ARROW as f32 + ROW_GAP,
                 _ => 0.0,
@@ -2630,7 +2656,7 @@ fn fit(rows: &[MenuRow], slot: bool) -> f32 {
 }
 
 /// The narrowest a menu is, as Discord's.
-const MENU_NARROWEST: f32 = 188.0;
+pub(crate) const MENU_NARROWEST: f32 = 188.0;
 
 /// A row's padding at each side, the gap between its parts, and its
 /// checkbox, as [`App::menu_item`] draws them.
