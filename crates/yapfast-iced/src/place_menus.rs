@@ -35,7 +35,35 @@ pub fn open_place_menu(app: &mut App, id: &str, at: Point, header: bool) -> Task
 /// A thread's header's More, beside its channel or in full view: its
 /// menu without Mark as read.
 pub fn open_thread_more(app: &mut App, room: &str, at: Point) -> Task<Message> {
-    let choices = app.client.app.thread_more_choices(room);
+    let mut choices = app.client.app.thread_more_choices(room);
+    if app
+        .client
+        .state()
+        .aside
+        .as_ref()
+        .is_some_and(|aside| aside.room == room)
+    {
+        choices.insert(0, MenuChoice::ExpandThread);
+    }
+    if app
+        .client
+        .app
+        .may(room, yapfast_core::chat::Permission::ReadHistory)
+    {
+        let at = choices
+            .iter()
+            .position(|choice| {
+                matches!(
+                    choice,
+                    MenuChoice::CloseThread
+                        | MenuChoice::ReopenThread
+                        | MenuChoice::DeleteChannel
+                        | MenuChoice::CopyLink
+                )
+            })
+            .unwrap_or(choices.len());
+        choices.splice(at..at, [MenuChoice::SearchThread, MenuChoice::ThreadPins]);
+    }
     place_menu(app, room, at, false, choices)
 }
 
@@ -50,7 +78,9 @@ fn place_menu(
     let state = &core.state;
     let server = state.servers.iter().any(|server| server.id == id);
     let folder = !server && state.is_folder(id);
-    let category = !server && !folder && state.is_category(id);
+    let thread = core.is_thread(id);
+    let post = thread && core.is_forum_post(id);
+    let category = !server && !folder && !thread && state.is_category(id);
     let voice = state.rooms.iter().any(|room| room.id == id && room.voice);
     // A DM with people in its call offers to join it rather than start one.
     let in_call = state
@@ -79,8 +109,17 @@ fn place_menu(
     let notify = (!server)
         .then(|| core.notifications(id))
         .flatten()
-        .filter(|_| state.rooms.iter().any(|room| room.id == id && !room.direct) || category)
+        .filter(|_| {
+            thread || state.rooms.iter().any(|room| room.id == id && !room.direct) || category
+        })
         .map(|settings| Notify {
+            thread: if post {
+                Some("post")
+            } else if thread {
+                Some("thread")
+            } else {
+                None
+            },
             category,
             in_category: core.category_of(id).is_some(),
             settings,
@@ -110,6 +149,14 @@ fn place_menu(
                 MenuChoice::CreateChannel if voice => "Create voice channel",
                 MenuChoice::EditChannel if category => "Edit category",
                 MenuChoice::DeleteChannel if category => "Delete category",
+                MenuChoice::DeleteChannel if post => "Delete post",
+                MenuChoice::DeleteChannel if thread => "Delete thread",
+                MenuChoice::EditThread if post => "Edit post",
+                MenuChoice::CloseThread if post => "Close post",
+                MenuChoice::ReopenThread if post => "Reopen post",
+                MenuChoice::JoinThread if post => "Follow post",
+                MenuChoice::LeaveThread if post => "Unfollow post",
+                MenuChoice::CopyId if thread => "Copy thread ID",
                 MenuChoice::Call if in_call => "Join call",
                 choice => label(choice),
             };
@@ -320,6 +367,7 @@ pub fn open_bell_for(app: &mut App, room: String, at: Point) -> Task<Message> {
         return Task::none();
     };
     let notify = Notify {
+        thread: None,
         category: false,
         in_category: core.category_of(&room).is_some(),
         settings,
@@ -387,6 +435,31 @@ pub fn choose_place(app: &mut App, place: String, choice: MenuChoice) -> Task<Me
     if choice == MenuChoice::ServerBoost {
         return crate::sidebar::update(app, crate::sidebar::Event::Boosts(true));
     }
+    if matches!(
+        choice,
+        MenuChoice::ExpandThread | MenuChoice::SearchThread | MenuChoice::ThreadPins
+    ) {
+        if app.client.state().selected.as_deref() != Some(&place) {
+            if !app
+                .client
+                .state()
+                .aside
+                .as_ref()
+                .is_some_and(|aside| aside.room == place)
+            {
+                return Task::none();
+            }
+            app.client.dispatch(Action::ExpandAside);
+        }
+        let followup = match choice {
+            MenuChoice::SearchThread => crate::search::focus(app, true),
+            MenuChoice::ThreadPins if !crate::header_popovers::pins_open(app.client.state()) => {
+                crate::header_popovers::popover_event(app, crate::header_popovers::Event::Pins)
+            }
+            _ => Task::none(),
+        };
+        return Task::batch([app.sync(), followup]);
+    }
     let action = match choice {
         MenuChoice::AddFavorite | MenuChoice::RemoveFavorite => Action::FavoriteChannel {
             room: place,
@@ -437,6 +510,14 @@ pub fn choose_place(app: &mut App, place: String, choice: MenuChoice) -> Task<Me
         },
         MenuChoice::DuplicateChannel => Action::AskChannel(ChannelAsk::Duplicate(place)),
         MenuChoice::DeleteChannel => Action::AskChannel(ChannelAsk::Delete(place)),
+        MenuChoice::EditThread => Action::AskChannel(ChannelAsk::EditThread(place)),
+        MenuChoice::EditThreadTags => Action::AskChannel(ChannelAsk::EditThreadTags(place)),
+        MenuChoice::CloseThread | MenuChoice::ReopenThread => {
+            Action::AskChannel(ChannelAsk::ArchiveThread {
+                room: place,
+                archived: choice == MenuChoice::CloseThread,
+            })
+        }
         MenuChoice::LeaveServer => Action::AskLeaveServer(place),
         MenuChoice::JoinThread | MenuChoice::LeaveThread => Action::JoinThread {
             room: place,
@@ -585,6 +666,7 @@ pub fn sub_act(
 /// A Discord channel's or category's notification choices, which its
 /// menu and the header's bell build alike.
 struct Notify {
+    thread: Option<&'static str>,
     category: bool,
     /// A channel listed under a category, whose default is the category's.
     in_category: bool,
@@ -593,7 +675,8 @@ struct Notify {
 
 impl Notify {
     fn kind(&self) -> &'static str {
-        if self.category { "category" } else { "channel" }
+        self.thread
+            .unwrap_or(if self.category { "category" } else { "channel" })
     }
 
     /// Mute for a time, in a submenu (a click on the row itself mutes
@@ -632,6 +715,7 @@ impl Notify {
         .into_iter()
         .map(|level| {
             let label = match level {
+                None if self.thread.is_some() => "Use channel default",
                 None if self.in_category => "Use category default",
                 None => "Use server default",
                 Some(level) => level_name(level),
@@ -1066,7 +1150,11 @@ pub fn icon(choice: MenuChoice) -> Icon {
         C::CreateCategory => Icon::FolderPlus,
         C::DuplicateChannel => Icon::CopyPlus,
         C::DeleteChannel => Icon::Trash,
-        C::JoinThread => Icon::Thread,
+        C::JoinThread | C::CloseThread | C::ReopenThread => Icon::Thread,
+        C::EditThread | C::EditThreadTags => Icon::Pencil,
+        C::ExpandThread => Icon::Maximize,
+        C::SearchThread => Icon::Search,
+        C::ThreadPins => Icon::Pin,
     }
 }
 
@@ -1147,6 +1235,13 @@ pub fn label(choice: MenuChoice) -> &'static str {
         MenuChoice::LeaveServer => "Leave server",
         MenuChoice::JoinThread => "Join thread",
         MenuChoice::LeaveThread => "Leave thread",
+        MenuChoice::EditThread => "Edit thread",
+        MenuChoice::EditThreadTags => "Edit tags",
+        MenuChoice::CloseThread => "Close thread",
+        MenuChoice::ReopenThread => "Reopen thread",
+        MenuChoice::ExpandThread => "Open in full view",
+        MenuChoice::SearchThread => "Search",
+        MenuChoice::ThreadPins => "Pins",
         MenuChoice::EditServerProfile => "Edit server profile",
         MenuChoice::ServerSettings => "Server settings",
         MenuChoice::ServerBoost => "Server Boost",

@@ -1991,6 +1991,7 @@ type Thread = {
   members: Map<string, number>;
   /** A forum post's tags, by id, and whether it's pinned to the top. */
   tags?: string[]; pinned?: boolean;
+  settings?: { flags: number; muted: boolean; mute_config: unknown };
 };
 const threads = new Map<string, Thread>();
 
@@ -1998,7 +1999,7 @@ const threads = new Map<string, Thread>();
 function wireThreadMember(thread: Thread) {
   return {
     id: thread.id, user_id: ALICE, join_timestamp: iso(thread.members.get(ALICE)!), flags: 1,
-    muted: false, mute_config: null,
+    muted: false, mute_config: null, ...thread.settings,
   };
 }
 
@@ -7334,6 +7335,20 @@ async function api(req: Request, path: string, origin: string): Promise<Response
   // `archived` picks a kind, `name` finds them by the words of their names,
   // the newest message first, `limit` from the `offset`th. The first search
   // of each channel answers 202, as Discord's does while it indexes it.
+  if ((m = path.match(/^\/channels\/(\d+)\/thread-members\/@me\/settings$/)) && method === "PATCH") {
+    const thread = threads.get(m[1]!);
+    if (!thread?.members.has(ALICE)) return json({ message: "Missing Access", code: 50001 }, 403);
+    const body = await req.json() as { flags?: number; muted?: boolean; mute_config?: unknown };
+    const before = wireThreadMember(thread);
+    thread.settings = {
+      flags: body.flags === undefined ? before.flags : (body.flags & 14) | (before.flags & 1),
+      muted: body.muted ?? before.muted,
+      mute_config: body.mute_config !== undefined ? body.mute_config : before.mute_config,
+    };
+    const member = wireThreadMember(thread);
+    dispatch("THREAD_MEMBER_UPDATE", { ...member, guild_id: GUILD });
+    return json(member);
+  }
   if ((m = path.match(/^\/channels\/(\d+)\/thread-members\/@me$/)) && ["POST", "PUT", "DELETE"].includes(method)) {
     const thread = threads.get(m[1]!);
     if (!thread || !visibleThread(thread)) return notFound("Unknown Channel", 10003);
@@ -7831,6 +7846,57 @@ async function api(req: Request, path: string, origin: string): Promise<Response
       dispatch("MESSAGE_CREATE", dispatched(post(id, users.alice, "", Date.now(), { type: 5 }), origin));
     }
     return json(wire);
+  }
+  if ((m = path.match(/^\/channels\/(\d+)$/)) && threads.has(m[1]!)) {
+    const thread = threads.get(m[1]!)!;
+    const parent = guildChannels().find((channel) => channel.id === thread.parent);
+    if (!parent) return notFound("Unknown Channel", 10003);
+    const held = alicePermissionsIn(parent);
+    const manages = (held & (1n << 34n)) !== 0n;
+    if (!manages && !visibleThread(thread)) return notFound("Unknown Channel", 10003);
+    if (method === "DELETE") {
+      if (!manages) return json({ message: "Missing Permissions", code: 50013 }, 403);
+      const wire = wireThread(thread);
+      threads.delete(thread.id);
+      messages.delete(thread.id);
+      dispatch("THREAD_DELETE", { id: thread.id, guild_id: GUILD, parent_id: thread.parent, type: thread.type });
+      return json(wire);
+    }
+    if (method === "PATCH") {
+      const body = await req.json().catch(() => ({})) as Record<string, unknown>;
+      const { name, applied_tags: tags, archived } = body;
+      if (("name" in body && (typeof name !== "string" || !name.trim() || [...name.trim()].length > 100)) ||
+        ("archived" in body && typeof archived !== "boolean") ||
+        ("applied_tags" in body && (thread.parent !== FORUM || !Array.isArray(tags) ||
+          (forumRequiresTag && tags.length === 0) || tags.length > 5 || new Set(tags).size !== tags.length ||
+          tags.some((id) => !FORUM_TAGS.some((tag) => tag.id === id))))) {
+        return json({ message: "Invalid Form Body", code: 50035 }, 400);
+      }
+      if (thread.archived && archived !== false) {
+        return json({ message: "Thread is archived", code: 50083 }, 400);
+      }
+      const send = (1n << 11n) | (1n << 38n);
+      const reopens = archived === false && !thread.locked && (held & send) === send &&
+        name === undefined && tags === undefined;
+      const edits = !thread.locked && thread.owner.id === ALICE && archived !== false;
+      if (!manages && !edits && !reopens) {
+        return json({ message: "Missing Permissions", code: 50013 }, 403);
+      }
+      if (Array.isArray(tags)) {
+        if (!manages && FORUM_TAGS.some((tag) => tag.moderated && tags.includes(tag.id) !== !!thread.tags?.includes(tag.id))) {
+          return json({ message: "Missing Permissions", code: 50013 }, 403);
+        }
+        thread.tags = tags;
+      }
+      if (typeof name === "string") thread.name = name.trim();
+      if (typeof archived === "boolean" && archived !== thread.archived) {
+        thread.archived = archived;
+        thread.archiveChanged = Date.now();
+      }
+      const wire = wireThread(thread);
+      dispatch("THREAD_UPDATE", wire);
+      return json(wire);
+    }
   }
   if ((m = path.match(/^\/channels\/(\d+)$/)) && guildChannels().some((channel) => channel.id === m![1])) {
     const id = m[1]!;

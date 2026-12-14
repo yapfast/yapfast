@@ -142,6 +142,13 @@ pub enum MenuChoice {
     /// Join a Discord thread this account isn't in, or leave one it is.
     JoinThread,
     LeaveThread,
+    EditThread,
+    EditThreadTags,
+    CloseThread,
+    ReopenThread,
+    ExpandThread,
+    SearchThread,
+    ThreadPins,
     /// Change this account's nickname in a Discord server, through a
     /// member's nickname dialog.
     EditServerProfile,
