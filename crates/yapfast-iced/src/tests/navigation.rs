@@ -2083,3 +2083,85 @@ fn favorites_keep_saved_category_order_and_open_real_conversations() {
         }
     )));
 }
+
+fn rail_theme(side: &str, resize: &str) -> (App, tempfile::TempDir) {
+    super::themed_with_options(
+        serde_json::json!({
+            "layout": { "rail": side },
+            "chrome": { "rail": { "mode": "text", "resize": resize } },
+        }),
+        serde_json::json!([
+            { "id": "width", "label": "Rail width", "kind": "slider",
+              "min": 160, "max": 320, "step": 10, "default": 220,
+              "paths": ["chrome.rail.width"] },
+            { "id": "nick", "label": "Nick width", "kind": "slider",
+              "min": 120, "max": 220, "step": 10, "default": 140,
+              "paths": ["layout.irc.nick_width"] },
+            { "id": "custom", "label": "Custom", "kind": "toggle",
+              "default": false, "on": { "chrome.rail.mode": "text" } },
+            { "id": "hidden", "label": "Hidden width", "kind": "slider",
+              "when": { "custom": true }, "min": 160, "max": 320,
+              "paths": ["chrome.rail.width"] },
+        ]),
+        &[],
+    )
+}
+
+#[test]
+fn a_text_rails_edge_drags_the_themes_own_width_slider() {
+    let (mut app, folder) = rail_theme("left", "width");
+    let rail = |app: &mut App, event| {
+        let _ = app.update(Message::Rail(event));
+    };
+    let width = |app: &App| {
+        crate::rail::resolved_width(
+            app.themes.package_layout(&app.theme.id),
+            app.themes.chrome(&app.theme.id),
+        )
+    };
+    assert_eq!(app.themes.rail_resize(&app.theme.id), Some("width"));
+    assert_eq!(width(&app), 220.0);
+    // Each move says how far the pointer is from where it pressed; the
+    // theme's slider keeps its own steps and ends.
+    rail(&mut app, crate::rail::Event::Resize(20.0));
+    rail(&mut app, crate::rail::Event::Resize(43.0));
+    assert_eq!(width(&app), 260.0);
+    rail(&mut app, crate::rail::Event::Resize(1000.0));
+    assert_eq!(width(&app), 320.0);
+    rail(&mut app, crate::rail::Event::Resize(-1000.0));
+    assert_eq!(width(&app), 160.0);
+    rail(&mut app, crate::rail::Event::Resize(-30.0));
+    assert!(!app.layout.theme_options.contains_key(&app.theme.id));
+    rail(&mut app, crate::rail::Event::Resized);
+    assert_eq!(width(&app), 190.0);
+    // The next start has it, as the theme's option.
+    crate::layout::flush(folder.path());
+    let mut next = super::start(&folder, true);
+    let _ = next.sync();
+    assert_eq!(width(&next), 190.0);
+    // A double click gives the slider its default back.
+    rail(&mut next, crate::rail::Event::ResetWidth);
+    assert_eq!(width(&next), 220.0);
+    assert!(!next.layout.theme_options.contains_key(&next.theme.id));
+}
+
+#[test]
+fn a_right_hand_rail_grows_to_the_left() {
+    let (mut app, _folder) = rail_theme("right", "width");
+    let _ = app.update(Message::Rail(crate::rail::Event::Resize(-30.0)));
+    let _ = app.update(Message::Rail(crate::rail::Event::Resized));
+    assert_eq!(
+        app.layout.theme_options[&app.theme.id]["width"].as_f64(),
+        Some(250.0)
+    );
+}
+
+#[test]
+fn a_rail_without_a_named_slider_has_no_edge_to_drag() {
+    let (app, _folder) = preview();
+    assert_eq!(app.themes.rail_resize(&app.theme.id), None);
+    for id in ["nick", "custom", "hidden", "unknown"] {
+        let (app, _folder) = rail_theme("left", id);
+        assert_eq!(app.themes.rail_resize(&app.theme.id), None, "{id}");
+    }
+}

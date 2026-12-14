@@ -40,6 +40,8 @@ pub struct Rail {
     pub items: Vec<RailItem>,
     pub scroll: crate::sync::Scroll,
     dragging: Option<Drag>,
+    /// The rail's width when its edge was pressed, while it's dragged.
+    resize_from: Option<f32>,
 }
 
 struct Drag {
@@ -105,6 +107,7 @@ impl Rail {
             items: Vec::new(),
             scroll: crate::sync::Scroll::new(height),
             dragging: None,
+            resize_from: None,
         }
     }
 }
@@ -281,6 +284,12 @@ pub enum Event {
     /// A middle click on a server or a folder marks it all read, as its
     /// menu's Mark as read does.
     MarkRead(String),
+    /// The text rail's edge was dragged this far from where it was
+    /// pressed, let go, or double-clicked: each moves the theme's own
+    /// slider (`chrome.rail.resize`), the last back to its default.
+    Resize(f32),
+    Resized,
+    ResetWidth,
     /// A plugin's column scrolled, and clicks on its rows: a server (opened
     /// as the rail opens one), a folder (toggled as the rail toggles one)
     /// and the plugin's own item (told to the plugin alone).
@@ -982,6 +991,36 @@ pub fn drag_subscription(app: &App) -> Option<iced::Subscription<Message>> {
     }))
 }
 
+/// Commit the same theme option as Settings. Null restores its default.
+fn set_resize(app: &mut App, value: serde_json::Value) -> Task<Message> {
+    let id = &app.theme.id;
+    let Some(option) = app.themes.rail_resize(id).map(str::to_owned) else {
+        return Task::none();
+    };
+    let Some(choices) = app.themes.set_option(
+        id,
+        &option,
+        value,
+        app.layout.theme_performance,
+        app.layout.reduced_motion(),
+    ) else {
+        return Task::none();
+    };
+    if choices.is_empty() {
+        app.layout.theme_options.remove(id);
+    } else {
+        app.layout.theme_options.insert(id.clone(), choices);
+    }
+    crate::layout::store(
+        app.client.root(),
+        "theme_options",
+        &app.layout.theme_options,
+    );
+    app.requests
+        .push(crate::ctx::Request::Changed(crate::ctx::Pref::Theme));
+    app.ask()
+}
+
 fn scrolled(offset: f32, height: f32) -> Message {
     Message::Rail(Event::Scrolled(Scroll { offset, height }))
 }
@@ -1013,6 +1052,34 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::Point(id, entered) => {
             crate::app::point(&mut app.pointed.rail, id, entered);
             return Task::none();
+        }
+        Event::Resize(by) => {
+            let package = app.themes.package_layout(&app.theme.id);
+            let from = *app
+                .rail
+                .resize_from
+                .get_or_insert_with(|| resolved_width(package, app.themes.chrome(&app.theme.id)));
+            // A rail on the right grows leftward, away from its edge.
+            let by = if crate::conversation::navigation_right(package) {
+                -by
+            } else {
+                by
+            };
+            app.themes.preview_rail_width(&app.theme.id, from + by);
+            return Task::none();
+        }
+        Event::Resized => {
+            if let Some(from) = app.rail.resize_from.take()
+                && let Some(width) = app.themes.preview_rail_width(&app.theme.id, from)
+                && width != from
+            {
+                return set_resize(app, width.into());
+            }
+            return Task::none();
+        }
+        Event::ResetWidth => {
+            app.rail.resize_from = None;
+            return set_resize(app, serde_json::Value::Null);
         }
         Event::Drag(server, at, grab) => {
             app.rail.dragging = Some(Drag { server, at, grab });
