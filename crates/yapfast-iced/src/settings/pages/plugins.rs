@@ -143,9 +143,11 @@ pub struct PluginPage {
     pub dropdown: Option<String>,
     /// Advanced's Sandbox check shows what the helper reported.
     pub sandbox_check: bool,
-    /// Text a field holds before it is submitted, by setting key or
-    /// `key/row/field`.
+    /// Multi-line editors and incomplete colour codes, by setting key.
     pub drafts: BTreeMap<String, String>,
+    /// What the person is typing in one single-line field.
+    #[cfg(feature = "plugins")]
+    typing: Option<Typing>,
     /// The editors of the open plugin's multi-line settings, by key, made
     /// when its form is read so the view only borrows them.
     #[cfg(feature = "plugins")]
@@ -206,7 +208,38 @@ pub struct PluginPage {
 }
 
 #[cfg(feature = "plugins")]
+struct Typing {
+    at: String,
+    text: String,
+    /// Cleared once the page's tick has saved this edit.
+    changed: Option<std::time::Instant>,
+}
+
+#[cfg(feature = "plugins")]
 impl PluginPage {
+    /// Use the page's existing tick to coalesce keystrokes. Finish the edit
+    /// before another control changes the form, especially a move or removal
+    /// that would give the field's address to a different row.
+    fn finish_typing(&mut self, event: &PluginEvent) -> Option<Edit> {
+        let typing = self.typing.as_mut()?;
+        match event {
+            PluginEvent::Draft { at, .. } if *at == typing.at => return None,
+            PluginEvent::Tick => {
+                if typing.changed?.elapsed() < std::time::Duration::from_millis(300) {
+                    return None;
+                }
+                // Keep the text under the caret. For instance, saving "1."
+                // as a number must leave the dot for the next digit.
+                typing.changed = None;
+                return submit_edit(&typing.at, typing.text.clone());
+            }
+            _ => {}
+        }
+        let typing = self.typing.take()?;
+        typing.changed?;
+        submit_edit(&typing.at, typing.text)
+    }
+
     /// How long a drawn copy of the page is kept with nothing moving.
     const KEPT: std::time::Duration = std::time::Duration::from_secs(1);
 
@@ -310,13 +343,19 @@ pub enum PluginEvent {
     Back,
     /// Opens or closes a dropdown, by what it sets.
     Dropdown(Option<String>),
-    /// A field took a keystroke, before it is submitted.
+    /// A single-line field saves as the person types.
     Draft {
         at: String,
         text: String,
     },
-    /// A field is submitted: its text becomes the setting's value.
-    Submit(String),
+    /// Enter saves a single-line field immediately.
+    Submit,
+    /// Multi-line settings have their own Save button.
+    Multiline {
+        key: String,
+        text: String,
+    },
+    Save(String),
     /// A colour setting's code was typed: kept as typed, and the setting's
     /// value once it's a whole code (or empty, which is none).
     Colour {
@@ -780,7 +819,10 @@ impl Settings {
         }
         #[cfg(feature = "plugins")]
         {
-            let selected = self.plugins.open.clone();
+            let edit = self.plugins.finish_typing(&event);
+            let saved = edit.is_some();
+            let selected = self.plugins.open.as_deref();
+            self.edit(cx, selected, edit);
             match event {
                 PluginEvent::SetEnabled { id, enabled } => {
                     cx.plugin_request(Request::SetEnabled {
@@ -874,7 +916,20 @@ impl Settings {
                 }
                 PluginEvent::Dropdown(which) => self.plugins.dropdown = which,
                 PluginEvent::Draft { at, text } => {
-                    self.plugins.drafts.insert(at, text);
+                    self.plugins.typing = Some(Typing {
+                        at,
+                        text,
+                        changed: Some(std::time::Instant::now()),
+                    });
+                    if !saved {
+                        // Only the draft changed. Don't read the installed
+                        // plugins and their manifests again for every key.
+                        return;
+                    }
+                }
+                PluginEvent::Submit => {}
+                PluginEvent::Multiline { key, text } => {
+                    self.plugins.drafts.insert(key, text);
                 }
                 PluginEvent::Colour { key, text } => {
                     let whole = text.is_empty() || settings::colour_code(text.trim());
@@ -882,7 +937,7 @@ impl Settings {
                     if whole {
                         self.edit(
                             cx,
-                            selected.as_deref(),
+                            selected,
                             Some(Edit::Set {
                                 key,
                                 value: Input::Text(text),
@@ -890,22 +945,16 @@ impl Settings {
                         );
                     }
                 }
-                PluginEvent::Submit(at) => {
-                    // The typed text becomes the value; the draft goes so the
-                    // field shows what the runtime settles on.
-                    if let Some(text) = self.plugins.drafts.remove(&at) {
-                        self.edit(cx, selected.as_deref(), submit_edit(&at, text));
+                PluginEvent::Save(key) => {
+                    if let Some(text) = self.plugins.drafts.remove(&key) {
+                        self.edit(cx, selected, submit_edit(&key, text));
                     }
                 }
                 PluginEvent::Set { key, value } => {
                     if let Some(kind) = self.kind_of(&key) {
                         let input = input_of(&kind, &value);
                         self.plugins.drafts.remove(&key);
-                        self.edit(
-                            cx,
-                            selected.as_deref(),
-                            Some(Edit::Set { key, value: input }),
-                        );
+                        self.edit(cx, selected, Some(Edit::Set { key, value: input }));
                     }
                 }
                 PluginEvent::SetField {
@@ -916,11 +965,9 @@ impl Settings {
                 } => {
                     if let Some(kind) = self.field_kind_of(&key, &field) {
                         let input = input_of(&kind, &value);
-                        let at = address(&key, Some((row, &field)));
-                        self.plugins.drafts.remove(&at);
                         self.edit(
                             cx,
-                            selected.as_deref(),
+                            selected,
                             Some(Edit::SetField {
                                 key,
                                 row,
@@ -931,16 +978,16 @@ impl Settings {
                     }
                 }
                 PluginEvent::AddRow(key) => {
-                    self.edit(cx, selected.as_deref(), Some(Edit::AddRow { key }));
+                    self.edit(cx, selected, Some(Edit::AddRow { key }));
                 }
                 PluginEvent::RemoveRow { key, row } => {
-                    self.edit(cx, selected.as_deref(), Some(Edit::RemoveRow { key, row }));
+                    self.edit(cx, selected, Some(Edit::RemoveRow { key, row }));
                 }
                 PluginEvent::MoveRow { key, row, to } => {
                     if to >= 0 {
                         self.edit(
                             cx,
-                            selected.as_deref(),
+                            selected,
                             Some(Edit::MoveRow {
                                 key,
                                 row,
@@ -953,7 +1000,7 @@ impl Settings {
                     self.plugins.drafts.clear();
                     self.plugins.local.drafts.clear();
                     self.plugins.resetting = false;
-                    self.edit(cx, selected.as_deref(), Some(Edit::Reset));
+                    self.edit(cx, selected, Some(Edit::Reset));
                 }
                 PluginEvent::AskReset(asking) => self.plugins.resetting = asking,
                 PluginEvent::OpenSettings(id) => {
@@ -991,7 +1038,9 @@ impl Settings {
                     cx.keep("plugin_looks_off", &cx.layout.plugin_looks_off);
                     cx.request(crate::ctx::Request::RefreshPlugins);
                 }
-                PluginEvent::Act { key, act } => self.plugin_act(cx, selected, key, act),
+                PluginEvent::Act { key, act } => {
+                    self.plugin_act(cx, self.plugins.open.clone(), key, act);
+                }
                 PluginEvent::Install(plugin) => cx.plugin_request(Request::Install { plugin }),
                 PluginEvent::Find => {
                     let url = self.plugins.url.trim().to_owned();
@@ -3566,8 +3615,18 @@ impl<'a> Page<'a> {
                     ));
                 }
                 if let Some(form_state) = self.s.plugins.form.as_ref() {
-                    for refused in form_state.refused.values() {
-                        parts.push(form::error(theme, refused.message.clone()).into());
+                    // Embedded settings already show the reason inline.
+                    // Only custom controls need a separate message here.
+                    for (at, refused) in &form_state.refused {
+                        let key = at.split('/').next().unwrap_or(at);
+                        let embedded = rows.iter().flat_map(|row| &row.cells).any(|cell| {
+                            cell.kind == yapfast_core::plugins::ui::Kind::SettingsForm
+                                && (cell.options.is_empty()
+                                    || cell.options.iter().any(|k| k == key))
+                        });
+                        if !embedded {
+                            parts.push(form::error(theme, &refused.message).into());
+                        }
                     }
                 }
             }
@@ -3834,11 +3893,26 @@ impl<'a> Page<'a> {
             }
             _ => {}
         }
-        let mut rows = column![text(setting.label.clone()).size(15).color(if enabled {
+        let label = text(setting.label.as_str()).size(15).color(if enabled {
             theme.text
         } else {
             theme.muted
-        })]
+        });
+        let mut rows = if enabled && matches!(setting.kind, SettingKind::List { .. }) {
+            column![
+                row![
+                    label,
+                    text("Changes save automatically")
+                        .size(13)
+                        .color(theme.muted)
+                ]
+                .spacing(12)
+                .align_y(Alignment::Center)
+                .wrap()
+            ]
+        } else {
+            column![label]
+        }
         .spacing(4);
         if !setting.description.is_empty() {
             rows = rows.push(form::note(theme, setting.description.clone()));
@@ -3866,8 +3940,8 @@ impl<'a> Page<'a> {
                     spec.placeholder.clone(),
                     move |event| match event {
                         crate::field::Event::Edited(text, _) => {
-                            plugin_message(PluginEvent::Draft {
-                                at: at.clone(),
+                            plugin_message(PluginEvent::Multiline {
+                                key: at.clone(),
                                 text,
                             })
                         }
@@ -3890,95 +3964,43 @@ impl<'a> Page<'a> {
                         theme,
                         "Save",
                         ActionKind::Plain,
-                        (enabled && typed)
-                            .then(|| plugin_message(PluginEvent::Submit(key.clone()))),
+                        (enabled && typed).then(|| plugin_message(PluginEvent::Save(key.clone()))),
                     )
                     .small(),
                 ]
                 .spacing(6)
                 .into()
             }
-            SettingKind::String(spec) => {
-                let text_value = self.draft_or(&key, value);
-                plugin_tree::boxed_field(
-                    theme,
-                    format!("plugin-setting-{key}"),
-                    &spec.placeholder,
-                    &text_value,
-                )
-                .secure(spec.secret)
-                .on_input({
-                    let at = key.clone();
-                    move |text| {
-                        plugin_message(PluginEvent::Draft {
-                            at: at.clone(),
-                            text,
-                        })
-                    }
-                })
-                .on_submit(plugin_message(PluginEvent::Submit(key.clone())))
-                .into()
+            SettingKind::String(_) | SettingKind::Number(_) | SettingKind::Integer { .. } => {
+                self.setting_input(theme, key, &setting.label, &setting.kind, value, enabled)
             }
-            SettingKind::Slider(range) | SettingKind::Number(range) => {
+            SettingKind::Slider(range) => {
                 let number = match value {
                     Some(Value::Number(number)) => *number,
                     _ => range.default,
                 };
                 let (min, max) = (range.min.unwrap_or(0.0), range.max.unwrap_or(100.0));
                 let step = range.step;
-                if matches!(setting.kind, SettingKind::Slider(_)) {
-                    let span = (max - min).max(f64::EPSILON);
-                    let position = ((number - min) / span).clamp(0.0, 1.0);
-                    const STEPS: u32 = 1000;
-                    let current = (position * f64::from(STEPS)).round() as u32;
-                    // The row's label is over it already, and its value is
-                    // the setting's own, not a share of the track.
-                    controls::slider("", current, STEPS, {
-                        let key = key.clone();
-                        move |chosen| {
-                            let value = min + span * f64::from(chosen) / f64::from(STEPS);
-                            plugin_message(PluginEvent::Set {
-                                key: key.clone(),
-                                value: trim(snap(value, min, max, step)),
-                            })
-                        }
-                    })
-                    .step(1)
-                    .mark(false)
-                    .shown(trim(number))
-                    .view(theme)
-                } else {
-                    let at = key.clone();
-                    let shown = self.draft_or(&key, value);
-                    plugin_tree::boxed_field(theme, format!("plugin-setting-{key}"), "", &shown)
-                        .on_input({
-                            let at = at.clone();
-                            move |text| {
-                                plugin_message(PluginEvent::Draft {
-                                    at: at.clone(),
-                                    text,
-                                })
-                            }
+                let span = (max - min).max(f64::EPSILON);
+                let position = ((number - min) / span).clamp(0.0, 1.0);
+                const STEPS: u32 = 1000;
+                let current = (position * f64::from(STEPS)).round() as u32;
+                // The row's label is over it already, and its value is
+                // the setting's own, not a share of the track.
+                controls::slider("", current, STEPS, {
+                    let key = key.clone();
+                    move |chosen| {
+                        let value = min + span * f64::from(chosen) / f64::from(STEPS);
+                        plugin_message(PluginEvent::Set {
+                            key: key.clone(),
+                            value: trim(snap(value, min, max, step)),
                         })
-                        .on_submit(plugin_message(PluginEvent::Submit(at)))
-                        .into()
-                }
-            }
-            SettingKind::Integer { .. } => {
-                let at = key.clone();
-                let shown = self.draft_or(&key, value);
-                plugin_tree::boxed_field(theme, format!("plugin-setting-{key}"), "", &shown)
-                    .on_input({
-                        let at = at.clone();
-                        move |text| {
-                            plugin_message(PluginEvent::Draft {
-                                at: at.clone(),
-                                text,
-                            })
-                        }
-                    })
-                    .on_submit(plugin_message(PluginEvent::Submit(at)))
-                    .into()
+                    }
+                })
+                .step(1)
+                .mark(false)
+                .shown(trim(number))
+                .view(theme)
             }
             SettingKind::List {
                 fields, max_rows, ..
@@ -3989,61 +4011,81 @@ impl<'a> Page<'a> {
                 };
                 let mut lines: Vec<Element<'a, Message>> = Vec::new();
                 for (index, record) in records.iter().enumerate() {
-                    let mut line = row![].spacing(8).align_y(Alignment::Center);
-                    for field in fields {
-                        let cell = record.get(&field.key);
-                        line = line.push(self.list_field(theme, &key, index, field, cell, enabled));
-                    }
-                    line = line.push(Space::new().width(Length::Fill));
-                    let remove: Element<'a, Message> = controls::action(
-                        theme,
-                        "Remove",
-                        ActionKind::Ghost,
-                        enabled.then(|| {
-                            plugin_message(PluginEvent::RemoveRow {
-                                key: key.clone(),
-                                row: index,
-                            })
-                        }),
-                    )
-                    .small()
-                    .into();
-                    line = line.push(remove);
                     if index > 0 {
-                        let up: Element<'a, Message> = controls::action(
+                        lines.push(form::rule(theme));
+                    }
+                    let move_row = |label, to| {
+                        controls::action(
                             theme,
-                            "Up",
+                            label,
                             ActionKind::Ghost,
                             enabled.then(|| {
                                 plugin_message(PluginEvent::MoveRow {
                                     key: key.clone(),
                                     row: index,
-                                    to: index as i32 - 1,
+                                    to,
                                 })
                             }),
                         )
                         .small()
-                        .into();
-                        line = line.push(up);
-                    }
-                    if index + 1 < records.len() {
-                        let down: Element<'a, Message> = controls::action(
+                    };
+                    let actions = row![]
+                        .push((index > 0).then(|| move_row("Move up", index as i32 - 1)))
+                        .push(
+                            (index + 1 < records.len())
+                                .then(|| move_row("Move down", index as i32 + 1)),
+                        )
+                        .push(
+                            controls::action(
+                                theme,
+                                "Remove",
+                                ActionKind::Ghost,
+                                enabled.then(|| {
+                                    plugin_message(PluginEvent::RemoveRow {
+                                        key: key.clone(),
+                                        row: index,
+                                    })
+                                }),
+                            )
+                            .small(),
+                        )
+                        .spacing(4)
+                        .wrap();
+                    lines.push(form::beside(
+                        form::heading(theme, format!("ROW {}", index + 1)),
+                        actions,
+                    ));
+                    // Fields and switches have different heights. Give
+                    // each its own grid that stacks on a narrow page.
+                    let (mut inputs, mut switches) = (Vec::new(), Vec::new());
+                    for field in fields {
+                        let group = if matches!(field.kind, SettingKind::Bool { .. }) {
+                            &mut switches
+                        } else {
+                            &mut inputs
+                        };
+                        group.push(self.list_field(
                             theme,
-                            "Down",
-                            ActionKind::Ghost,
-                            enabled.then(|| {
-                                plugin_message(PluginEvent::MoveRow {
-                                    key: key.clone(),
-                                    row: index,
-                                    to: index as i32 + 1,
-                                })
-                            }),
-                        )
-                        .small()
-                        .into();
-                        line = line.push(down);
+                            &key,
+                            index,
+                            field,
+                            record.get(&field.key),
+                            enabled,
+                        ));
                     }
-                    lines.push(line.into());
+                    for cells in [inputs, switches] {
+                        if cells.len() <= 1 {
+                            lines.extend(cells);
+                        } else {
+                            lines.push(
+                                iced::widget::Grid::from_vec(cells)
+                                    .fluid(480)
+                                    .height(Length::Shrink)
+                                    .spacing(12)
+                                    .into(),
+                            );
+                        }
+                    }
                 }
                 if enabled && records.len() < *max_rows {
                     let add: Element<'a, Message> = controls::action(
@@ -4056,7 +4098,7 @@ impl<'a> Page<'a> {
                     .into();
                     lines.push(add);
                 }
-                rows = rows.push(column(lines).spacing(6));
+                rows = rows.push(column(lines).spacing(12));
                 return rows.into();
             }
             SettingKind::Widget => {
@@ -4307,28 +4349,31 @@ impl<'a> Page<'a> {
         value: Option<&'a Value>,
         enabled: bool,
     ) -> Element<'a, Message> {
-        let at = address(key, Some((row, &field.key)));
         let look = self.cx.look;
-        let label = field.label.clone();
+        if let SettingKind::Bool { .. } = field.kind {
+            let on = matches!(value, Some(Value::Bool(true)));
+            return form::switch(
+                field.label.as_str(),
+                on,
+                enabled.then(|| {
+                    plugin_message(PluginEvent::SetField {
+                        key: key.to_owned(),
+                        row,
+                        field: field.key.clone(),
+                        value: (!on).to_string(),
+                    })
+                }),
+            )
+            .view(look);
+        }
+        let at = address(key, Some((row, &field.key)));
+        let refused = self
+            .s
+            .plugins
+            .form
+            .as_ref()
+            .and_then(|form| form.refused.get(&at));
         let control: Element<'a, Message> = match &field.kind {
-            SettingKind::Bool { .. } => {
-                let on = matches!(value, Some(Value::Bool(true)));
-                let key = key.to_owned();
-                let field_key = field.key.clone();
-                form::switch(
-                    label,
-                    on,
-                    enabled.then(|| {
-                        plugin_message(PluginEvent::SetField {
-                            key,
-                            row,
-                            field: field_key,
-                            value: if on { "false" } else { "true" }.to_owned(),
-                        })
-                    }),
-                )
-                .view(look)
-            }
             SettingKind::Select { options, .. } => {
                 let current = match value {
                     Some(Value::Text(chosen)) => options.iter().position(|o| &o.value == chosen),
@@ -4356,43 +4401,77 @@ impl<'a> Page<'a> {
                         })
                     },
                 )
-                .width(Length::Fixed(160.0))
+                .width(Length::Fill)
                 .enabled(enabled)
                 .view(look)
             }
-            _ => {
-                let shown = self.draft_or(&at, value);
-                let submitted = at.clone();
-                plugin_tree::boxed_field(theme, format!("plugin-list-{at}"), &field.label, &shown)
-                    .on_input(move |text| {
-                        plugin_message(PluginEvent::Draft {
-                            at: at.clone(),
-                            text,
-                        })
-                    })
-                    .on_submit(plugin_message(PluginEvent::Submit(submitted)))
-                    .width(Length::Fixed(160.0))
-                    .into()
-            }
+            _ => self.setting_input(theme, at, &field.label, &field.kind, value, enabled),
         };
-        container(control).into()
+        column![form::note(theme, field.label.as_str()), control]
+            .push(refused.map(|why| form::error(theme, &why.message)))
+            .spacing(4)
+            .into()
     }
 
-    /// What a field shows: the person's unsent text, else the setting's
-    /// value written out, a number as the person would type it.
+    /// Single-line settings and list fields save the same way. Keep refused
+    /// text editable, with the reason under the field.
     #[cfg(feature = "plugins")]
-    fn draft_or(&self, at: &str, value: Option<&'a Value>) -> std::borrow::Cow<'a, str> {
-        use std::borrow::Cow;
-        if let Some(text) = self.s.plugins.drafts.get(at) {
-            return Cow::Borrowed(text.as_str());
-        }
-        match value {
-            Some(Value::Text(text)) => Cow::Borrowed(text.as_str()),
-            Some(Value::Number(number)) => Cow::Owned(trim(*number)),
-            Some(Value::Integer(number)) => Cow::Owned(number.to_string()),
-            Some(Value::Bool(on)) => Cow::Borrowed(if *on { "true" } else { "false" }),
-            _ => Cow::Borrowed(""),
-        }
+    fn setting_input(
+        self,
+        theme: &Theme,
+        at: String,
+        label: &str,
+        kind: &'a SettingKind,
+        value: Option<&Value>,
+        enabled: bool,
+    ) -> Element<'a, Message> {
+        let page = &self.s.plugins;
+        let typed = page
+            .typing
+            .as_ref()
+            .filter(|typing| typing.at == at)
+            .map(|typing| typing.text.as_str())
+            .or_else(|| {
+                page.form
+                    .as_ref()?
+                    .refused
+                    .get(&at)
+                    .map(|why| why.input.as_str())
+            });
+        let saved;
+        let shown = match (typed, value) {
+            (Some(text), _) => text,
+            (_, Some(Value::Text(text))) => text.as_str(),
+            (_, Some(value)) => {
+                saved = value_text(value).unwrap_or_default();
+                &saved
+            }
+            _ => "",
+        };
+        let (placeholder, secret) = match kind {
+            SettingKind::String(spec) => (spec.placeholder.as_str(), spec.secret),
+            _ => ("", false),
+        };
+        let id = if at.contains('/') {
+            format!("plugin-list-{at}")
+        } else {
+            format!("plugin-setting-{at}")
+        };
+        let hint = if placeholder == label {
+            ""
+        } else {
+            placeholder
+        };
+        plugin_tree::boxed_field(theme, id, hint, shown)
+            .secure(secret)
+            .on_input_maybe(enabled.then_some(move |text| {
+                plugin_message(PluginEvent::Draft {
+                    at: at.clone(),
+                    text,
+                })
+            }))
+            .on_submit_maybe(enabled.then(|| plugin_message(PluginEvent::Submit)))
+            .into()
     }
 }
 
