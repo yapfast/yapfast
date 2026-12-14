@@ -6267,7 +6267,7 @@ impl Application {
             Event::ChannelLoaded { room, result } => self.channel_settings_loaded(&room, result),
             Event::ChannelSaved(result) => {
                 if !self.channel_settings_saved(&result) {
-                    self.channel_saved(result);
+                    return self.channel_saved(result);
                 }
             }
             Event::OverwritesChanged { room, result } => self.overwrites_changed(room, result),

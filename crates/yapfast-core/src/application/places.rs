@@ -1466,25 +1466,31 @@ impl Application {
 
     /// Closes the channel dialog once Discord did what it asked, opening a
     /// text channel it made, as Discord's client does; or says why not.
-    pub(super) fn channel_saved(&mut self, result: Result<Option<String>, String>) {
+    pub(super) fn channel_saved(&mut self, result: Result<Option<String>, String>) -> Vec<Effect> {
         let Some(dialog) = self
             .state
             .channel_dialog
             .as_mut()
             .filter(|dialog| dialog.saving)
         else {
-            return;
+            return vec![];
         };
         match result {
             Ok(made) => {
                 if dialog.kind == ChannelKind::Text {
                     self.pending_open = made;
                 }
+                let effects = match self.state.forum.as_mut() {
+                    Some(forum) => forum.post_saved(&dialog.ask),
+                    None => vec![],
+                };
                 self.state.channel_dialog = None;
+                effects
             }
             Err(error) => {
                 dialog.saving = false;
                 dialog.error = Some(error);
+                vec![]
             }
         }
     }

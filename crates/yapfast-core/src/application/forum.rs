@@ -90,6 +90,30 @@ pub struct ForumInfo {
 }
 
 impl ForumView {
+    /// Search and archive pages keep their own copies of posts. A deletion
+    /// must not leave a card behind when the live thread disappears.
+    pub(super) fn post_saved(&mut self, ask: &ChannelAsk) -> Vec<Effect> {
+        let room = match ask {
+            ChannelAsk::Delete(room) => {
+                self.starters.remove(room);
+                self.list.archived.retain(|post| &post.room != room);
+                room
+            }
+            ChannelAsk::EditThread(room)
+            | ChannelAsk::EditThreadTags(room)
+            | ChannelAsk::ArchiveThread { room, .. } => room,
+            _ => return vec![],
+        };
+        if let Some(search) = &self.list.search
+            && let Some(Ok(found)) = &search.found
+            && found.iter().any(|post| &post.room == room)
+        {
+            // A title or tag change can remove a post from the results.
+            return self.list.search(search.query.clone());
+        }
+        vec![]
+    }
+
     /// The tags its posts are filtered by, in the order picked.
     pub fn tags(&self) -> &[String] {
         &self.list.tags

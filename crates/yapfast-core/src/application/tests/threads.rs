@@ -830,6 +830,23 @@ fn forum_post_edits_validate_permissions_and_only_change_the_selected_field() {
     };
     let ask = |ask| Action::AskChannel(ask);
     app.apply(snapshot("1", false));
+    app.dispatch(Action::Navigate(Navigation::Server("discord:10".into())));
+    app.dispatch(Action::SelectRoom("discord:10:15".into()));
+    app.dispatch(Action::SearchPosts("Old".into()));
+    app.apply(Event::Threads {
+        room: "discord:10:15".into(),
+        query: Some("Old".into()),
+        tags: vec![],
+        offset: 0,
+        result: Ok((
+            vec![chat::ListedThread {
+                room: POST.into(),
+                ..Default::default()
+            }],
+            false,
+        )),
+        starters: vec![],
+    });
     app.dispatch(ask(ChannelAsk::EditThread(POST.into())));
     assert_eq!(app.state.channel_dialog.as_ref().unwrap().name, "Old title");
     assert!(matches!(
@@ -841,7 +858,13 @@ fn forum_post_edits_validate_permissions_and_only_change_the_selected_field() {
             room, edit: ThreadEdit::Name(name),
         }))] if room == POST && name == "Keep My Case"
     ));
-    app.apply(Event::ChannelSaved(Ok(None)));
+    let effects = app.apply(Event::ChannelSaved(Ok(None)));
+    assert!(effects.iter().any(|effect| matches!(
+        effect,
+        Effect::Backend(Command::Discord(DiscordCommand::Threads {
+            query: Some(query), ..
+        })) if query == "Old"
+    )));
     app.dispatch(ask(ChannelAsk::EditThreadTags(POST.into())));
     assert!(matches!(
         app.dispatch(Action::SaveThreadTags(vec!["8".into(), "8".into()])).as_slice(),
@@ -865,6 +888,23 @@ fn forum_post_edits_validate_permissions_and_only_change_the_selected_field() {
     assert!(choices.contains(&MenuChoice::ReopenThread));
     assert!(choices.contains(&MenuChoice::DeleteChannel));
     assert!(!choices.contains(&MenuChoice::EditThread));
+
+    let forum = app.state.forum.as_mut().unwrap();
+    forum.list.archived.push(chat::ListedThread {
+        room: POST.into(),
+        archived: true,
+        ..Default::default()
+    });
+    forum.starters.insert(POST.into(), None);
+    app.dispatch(ask(ChannelAsk::Delete(POST.into())));
+    app.dispatch(Action::SaveChannel {
+        kind: chat::ChannelKind::Text,
+        settings: chat::ChannelSettings::default(),
+    });
+    app.apply(Event::ChannelSaved(Ok(None)));
+    let forum = app.state.forum.as_ref().unwrap();
+    assert!(forum.list.archived.is_empty());
+    assert!(!forum.starters.contains_key(POST));
 }
 
 #[test]
