@@ -2491,6 +2491,8 @@ pub fn mark_rail(
             }
             if !badged && let Some(badge) = mark.badges.first() {
                 item.badge.clone_from(&badge.text);
+                // Its own words, not a count of mentions of any kind.
+                item.badge_kind = Default::default();
                 badged = true;
             }
             if !tinted && let Some(colour) = mark.colour {

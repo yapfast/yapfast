@@ -477,6 +477,7 @@ pub(super) fn mentioned(discord: &Discord, messages: &[Message]) -> Vec<(String,
             let mut shown = found(discord, server, message);
             let marks = marked.map(|marked| &*marked.marks);
             shown.mentions_me = message.names_me(me, marks);
+            shown.mention_kind = message.ping_kind(me, marks).map(Into::into);
             shown.replies_to_me = message.replies_to(me);
             (discord::room_id(guild, &message.channel_id), shown)
         })

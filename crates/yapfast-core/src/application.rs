@@ -2525,7 +2525,7 @@ pub enum Action {
     UndoMarkRead {
         room: String,
         last_read: String,
-        mentions: u64,
+        mentions: crate::mention::MentionKinds,
     },
     /// Asks for this account's recent Discord mentions, as its Mentions
     /// inbox lists them under its filter.

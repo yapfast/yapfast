@@ -86,6 +86,13 @@ channel drops its rendered messages, since they hold its previews.
 
 Unread dots and mention counts follow Discord's read states, mutes and
 @everyone and role suppression, including passive updates from large servers.
+Each counted mention also has a kind, for the colour of the badge that counts
+it, as Discord is testing: by name (or a reply that pings, or a DM), a role this
+account has, @everyone or @here, in that order of importance, or low, which is a
+role or @everyone ping in a muted server, channel, category or thread (Discord
+sends no such flag; a mention by name stays by name). `Unreads::apply` counts
+the kinds beside each read state's count as messages arrive; a count that came
+without messages (READY, an ack, Matrix) has none and is read as by name.
 A message that calls on this account is highlighted in the timeline, as in
 Discord: one that mentions it, one of its roles in the server, or @everyone
 or @here, from a message's `mentions`, `mention_roles` and
