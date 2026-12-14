@@ -28,6 +28,7 @@ impl Application {
             return vec![];
         };
         self.state.add_people = None;
+        self.state.group_edit = None;
         let mut effects = self.close_threads();
         self.state.pins = Some(Pins {
             room: room.clone(),
@@ -166,6 +167,7 @@ impl Application {
             .map(|room| room.id.clone());
         if let Some(room) = room {
             self.state.pins = None;
+            self.state.group_edit = None;
             self.state.add_people = Some(AddPeople {
                 room,
                 ..AddPeople::default()
@@ -237,6 +239,120 @@ impl Application {
                 Some(picker) => {
                     picker.adding = false;
                     picker.error = Some(error);
+                }
+                None => self.state.notice = Some(error),
+            },
+        }
+    }
+
+    /// Opens Discord's Edit Group for a group DM, from its header, its
+    /// menu or a notice: the field holds the group's own name, empty with
+    /// its members' names suggested for a group without one, as Discord's
+    /// client has it.
+    pub(super) fn open_group_edit(&mut self, room: String) -> Vec<Effect> {
+        if !self
+            .state
+            .menu_choices(&room)
+            .contains(&MenuChoice::EditGroup)
+        {
+            return vec![];
+        }
+        let Some(group) = self.state.rooms.iter().find(|known| known.id == room) else {
+            return vec![];
+        };
+        let name = if group.named {
+            group.name.clone()
+        } else {
+            String::new()
+        };
+        let placeholder = if group.named {
+            String::new()
+        } else {
+            group.name.clone()
+        };
+        let has_icon = group.avatar.is_some();
+        self.state.pins = None;
+        self.state.add_people = None;
+        self.state.group_edit = Some(GroupEdit {
+            room,
+            initial_name: name.clone(),
+            name,
+            placeholder,
+            has_icon,
+            ..GroupEdit::default()
+        });
+        vec![]
+    }
+
+    pub(super) fn group_edit_icon(&mut self, icon: Option<std::path::PathBuf>) -> Vec<Effect> {
+        let Some(edit) = self.state.group_edit.as_mut().filter(|edit| !edit.saving) else {
+            return vec![];
+        };
+        edit.error = None;
+        match icon {
+            None => {
+                edit.icon = Some(None);
+                edit.reading_icon = false;
+                vec![]
+            }
+            Some(path) => {
+                edit.reading_icon = true;
+                vec![Effect::Backend(Command::Discord(
+                    DiscordCommand::ReadGroupIcon(path),
+                ))]
+            }
+        }
+    }
+
+    pub(super) fn group_icon_read(&mut self, result: Result<chat::PickedPicture, String>) {
+        let Some(edit) = self.state.group_edit.as_mut() else {
+            return;
+        };
+        edit.reading_icon = false;
+        match result {
+            Ok(picture) => {
+                edit.icon = Some(Some(picture));
+                edit.error = None;
+            }
+            Err(error) => {
+                edit.error = Some(error);
+            }
+        }
+    }
+
+    pub(super) fn save_group_edit(&mut self) -> Vec<Effect> {
+        let Some(edit) = self
+            .state
+            .group_edit
+            .as_mut()
+            .filter(|edit| !edit.saving && !edit.reading_icon)
+        else {
+            return vec![];
+        };
+        let trimmed = edit.name.trim();
+        let name = (trimmed != edit.initial_name.trim()).then(|| trimmed.to_owned());
+        let icon = edit.icon.clone();
+        if name.is_none() && icon.is_none() {
+            self.state.group_edit = None;
+            return vec![];
+        }
+        edit.saving = true;
+        edit.error = None;
+        let room = edit.room.clone();
+        vec![Effect::Backend(Command::Discord(
+            DiscordCommand::EditGroupDm { room, name, icon },
+        ))]
+    }
+
+    pub(super) fn group_edited(&mut self, result: Result<(), String>) {
+        match result {
+            Ok(()) => {
+                self.state.group_edit = None;
+            }
+            Err(error) => match &mut self.state.group_edit {
+                Some(edit) => {
+                    edit.saving = false;
+                    edit.error = Some(error);
                 }
                 None => self.state.notice = Some(error),
             },

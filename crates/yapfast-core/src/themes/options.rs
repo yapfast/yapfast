@@ -403,7 +403,7 @@ fn number(value: f64) -> Value {
 }
 
 /// `value` on the slider's steps, within its ends.
-fn snap(value: f64, min: f64, max: f64, step: f64) -> f64 {
+pub fn snap(value: f64, min: f64, max: f64, step: f64) -> f64 {
     let steps = ((value.clamp(min, max) - min) / step).round();
     // Rounded to a millionth, so 0.1 steps don't show as 0.30000000000000004.
     (((min + steps * step).min(max)) * 1e6).round() / 1e6

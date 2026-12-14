@@ -299,6 +299,68 @@ async fn posts_in_a_forum_as_discords_client_does() {
     assert_eq!(body["auto_archive_duration"], 4320);
     assert_eq!(body["message"]["content"], "It closes.");
     assert_eq!(body["message"]["attachments"][0]["filename"], "notes.txt");
+    use yapfast_discord::notifications::{Change, Level};
+    let idea = details_tag(&ideas, 0);
+    discord
+        .edit_thread(&post, &serde_json::json!({"name": "Dragging files"}))
+        .await
+        .unwrap();
+    discord
+        .edit_thread(&post, &serde_json::json!({"applied_tags": [&idea]}))
+        .await
+        .unwrap();
+    discord
+        .change_thread_notifications(&post, Change::Level(Some(Level::All)))
+        .await
+        .unwrap();
+    discord
+        .change_thread_notifications(
+            &post,
+            Change::Mute {
+                muted: true,
+                seconds: Some(900),
+            },
+        )
+        .await
+        .unwrap();
+    snapshot_where(discord, |snapshot| {
+        snapshot.servers[0].channel(&post).is_some_and(|channel| {
+            channel.name == "Dragging files"
+                && channel.thread.as_deref().is_some_and(|thread| {
+                    thread.tags == [idea.as_str()]
+                        && thread.level == Some(Level::All)
+                        && thread.mute.muted
+                        && thread.mute.until.is_some()
+                })
+        })
+    })
+    .await;
+    discord
+        .edit_thread(&post, &serde_json::json!({"archived": true}))
+        .await
+        .unwrap();
+    snapshot_where(discord, |snapshot| {
+        snapshot.servers[0].channel(&post).is_some_and(|channel| {
+            channel
+                .thread
+                .as_ref()
+                .is_some_and(|thread| thread.archived)
+        })
+    })
+    .await;
+    discord
+        .edit_thread(&post, &serde_json::json!({"archived": false}))
+        .await
+        .unwrap();
+    snapshot_where(discord, |snapshot| {
+        snapshot.servers[0].channel(&post).is_some_and(|channel| {
+            channel
+                .thread
+                .as_ref()
+                .is_some_and(|thread| !thread.archived)
+        })
+    })
+    .await;
     post_control(server, "/_control/forum-require-tag?off", "");
 }
 

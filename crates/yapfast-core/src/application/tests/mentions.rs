@@ -105,6 +105,38 @@ fn matrix_mentions_link_to_the_person() {
 
 #[test]
 #[cfg(feature = "discord")]
+fn local_substrings_leave_room_for_server_prefixes() {
+    let mut app = connected();
+    let room = "discord:10:21".to_owned();
+    app.state.selected = Some(room.clone());
+    app.apply(Event::Members {
+        room: room.clone(),
+        members: Ok((0..MENTION_SUGGESTIONS)
+            .map(|i| member(&i.to_string(), &format!("Rainbow{i}")))
+            .collect()),
+    });
+    assert!(matches!(
+        app.dispatch(Action::MentionQuery(Some(('@', "bo".into()))))
+            .as_slice(),
+        [Effect::Backend(Command::Discord(
+            DiscordCommand::SearchMembers { .. }
+        ))]
+    ));
+    assert_eq!(app.state.mention_suggestions().len(), MENTION_SUGGESTIONS);
+    app.apply(Event::MemberMatches {
+        room,
+        query: "bo".into(),
+        members: vec![member("99", "Bob")],
+    });
+    assert_eq!(app.state.mention_suggestions()[0].name, "Bob");
+    assert!(
+        app.dispatch(Action::MentionQuery(Some(('@', "rain".into()))))
+            .is_empty()
+    );
+}
+
+#[test]
+#[cfg(feature = "discord")]
 fn discord_mentions_search_the_server_and_name_roles() {
     use yapfast_discord::{
         ready::{Channel, Emoji, Server},

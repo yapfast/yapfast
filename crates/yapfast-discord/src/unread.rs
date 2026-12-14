@@ -14,11 +14,27 @@ use crate::{
     ready::{Access, Channel, PRIVATE, Thread},
 };
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
 struct Read {
     /// The last read message's snowflake.
     last: u64,
     mentions: u64,
+}
+
+/// What [`Unreads`] keeps on disk beside `ClientState`, so a partial READY
+/// can omit unchanged read states, notification settings and channel heads.
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct SavedUnreads {
+    #[serde(default)]
+    last_messages: HashMap<String, u64>,
+    #[serde(default)]
+    reads: HashMap<String, Read>,
+    #[serde(default)]
+    joined: HashMap<String, u64>,
+    #[serde(default)]
+    settings: HashMap<String, Notifications>,
+    #[serde(default)]
+    default_levels: HashMap<String, Level>,
 }
 
 #[derive(Default)]
@@ -59,9 +75,37 @@ fn now() -> u64 {
 
 impl Unreads {
     pub fn from_ready(ready: &Value) -> Self {
-        let mut unreads = Self::default();
+        Self::from_ready_with_cache(ready, None)
+    }
+
+    /// Builds unread state from `ready`, filling in what a partial READY
+    /// leaves out from `cached`.
+    pub fn from_ready_with_cache(ready: &Value, cached: Option<&SavedUnreads>) -> Self {
+        let mut unreads = match cached {
+            Some(saved) => Self {
+                last_messages: saved.last_messages.clone(),
+                reads: saved.reads.clone(),
+                joined: saved.joined.clone(),
+                settings: saved
+                    .settings
+                    .iter()
+                    .map(|(k, v)| (k.clone(), Arc::new(v.clone())))
+                    .collect(),
+                default_levels: saved.default_levels.clone(),
+            },
+            None => Self::default(),
+        };
+        // Before the guilds, whose joined threads count as read up to when
+        // this account joined them.
+        if ready["read_state"]["partial"].as_bool() != Some(true) {
+            unreads.reads.clear();
+        }
         for guild in ready["guilds"].as_array().into_iter().flatten() {
-            unreads.learn_server(guild);
+            if guild["data_mode"].as_str() == Some("partial") {
+                unreads.learn_partial_server(guild);
+            } else {
+                unreads.learn_server(guild);
+            }
         }
         for channel in ready["private_channels"].as_array().into_iter().flatten() {
             unreads.learn_channel(channel);
@@ -81,10 +125,64 @@ impl Unreads {
                 );
             }
         }
+        if ready["user_guild_settings"]["partial"].as_bool() != Some(true) {
+            unreads.settings.clear();
+        }
         for settings in entries(&ready["user_guild_settings"]) {
             unreads.learn_settings(settings);
         }
         unreads
+    }
+
+    /// Snapshot of unread state to keep beside `ClientState` on disk.
+    pub fn save(&self) -> SavedUnreads {
+        SavedUnreads {
+            last_messages: self.last_messages.clone(),
+            reads: self.reads.clone(),
+            joined: self.joined.clone(),
+            settings: self
+                .settings
+                .iter()
+                .map(|(k, v)| (k.clone(), (**v).clone()))
+                .collect(),
+            default_levels: self.default_levels.clone(),
+        }
+    }
+
+    /// Highest known channel `last_message_id`, for `client_state.highest_last_message_id`.
+    pub fn highest_last_message_id(&self) -> u64 {
+        self.last_messages.values().copied().max().unwrap_or(0)
+    }
+
+    fn learn_partial_server(&mut self, guild: &Value) {
+        if let Some(updates) = guild.get("partial_updates").filter(|v| v.is_object()) {
+            for id in updates["deleted_channel_ids"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+            {
+                self.last_messages.remove(id);
+                self.reads.remove(id);
+            }
+            for channel in updates["channels"].as_array().into_iter().flatten() {
+                self.learn_channel(channel);
+            }
+        }
+        // The unchanged channels that had messages since
+        // `highest_last_message_id`, each with its id and newest message:
+        // Discord's client takes them as the guild's `channelTimestampUpdates`.
+        for channel in guild["channel_updates"].as_array().into_iter().flatten() {
+            self.learn_channel(channel);
+        }
+        for thread in guild["threads"].as_array().into_iter().flatten() {
+            self.learn_thread(thread);
+        }
+        let level = Level::from(&guild["properties"]["default_message_notifications"])
+            .or_else(|| Level::from(&guild["default_message_notifications"]));
+        if let (Some(id), Some(level)) = (guild["id"].as_str(), level) {
+            self.default_levels.insert(id.to_owned(), level);
+        }
     }
 
     /// A channel object's newest message.
@@ -684,5 +782,68 @@ mod tests {
             &roles,
         );
         assert_eq!(state(&unreads, &mut server)[1..3], [(false, 0), (false, 0)]);
+    }
+
+    #[test]
+    fn partial_ready_preserves_cached_reads_settings_and_channel_heads() {
+        let full = json!({
+            "guilds": [{
+                "id": "10",
+                "channels": [
+                    {"id": "11", "type": 0, "last_message_id": "500"},
+                    {"id": "12", "type": 0, "last_message_id": "600"},
+                ],
+                "properties": {"default_message_notifications": 1},
+            }],
+            "read_state": {
+                "version": 5,
+                "partial": false,
+                "entries": [
+                    {"id": "11", "last_message_id": "500", "mention_count": 0},
+                    {"id": "12", "last_message_id": "400", "mention_count": 2},
+                ],
+            },
+            "user_guild_settings": {
+                "version": 2,
+                "partial": false,
+                "entries": [
+                    {"guild_id": "10", "muted": true, "message_notifications": 2},
+                ],
+            },
+        });
+        let first = Unreads::from_ready(&full);
+        assert_eq!(first.highest_last_message_id(), 600);
+        let saved = first.save();
+
+        // Partial READY omits channel 11's read state and guild 10's settings,
+        // updates channel 12's read state, and adds channel 13.
+        let partial = json!({
+            "guilds": [{
+                "id": "10",
+                "data_mode": "partial",
+                "partial_updates": {
+                    "channels": [{"id": "13", "type": 0, "last_message_id": "700"}],
+                },
+                "channel_updates": [{"id": "11", "last_message_id": "800"}],
+            }],
+            "read_state": {
+                "version": 6,
+                "partial": true,
+                "entries": [
+                    {"id": "12", "last_message_id": "600", "mention_count": 0},
+                ],
+            },
+            "user_guild_settings": {
+                "version": 2,
+                "partial": true,
+                "entries": [],
+            },
+        });
+        let merged = Unreads::from_ready_with_cache(&partial, Some(&saved));
+        assert_eq!(merged.highest_last_message_id(), 800);
+        assert_eq!(merged.last_messages["11"], 800, "a new message while away");
+        assert_eq!(merged.last_read("10", "11"), 500, "kept from cache");
+        assert_eq!(merged.last_read("10", "12"), 600, "updated by partial");
+        assert!(merged.settings["10"].mute.muted, "kept from cache");
     }
 }

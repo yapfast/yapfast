@@ -200,12 +200,9 @@ pub(super) fn device_menu<'a>(ctx: crate::ctx::Ctx<'a>, input: bool) -> Element<
     let volume = u32::from(volume);
     menu = menu.push(separator(theme)).push(
         container(
-            controls::slider(
-                format!("{kind} Volume"),
-                volume,
-                u32::from(MAX_PERCENT),
-                move |value| Message::Call(Event::DeviceVolume(input, value, false)),
-            )
+            crate::call::volume_slider(format!("{kind} Volume"), volume, move |value| {
+                Message::Call(Event::DeviceVolume(input, value, false))
+            })
             .on_release(Message::Call(Event::DeviceVolume(input, volume, true)))
             .view(theme),
         )
@@ -261,13 +258,16 @@ pub(super) fn call_soundboard_slider(ctx: crate::ctx::Ctx<'_>) -> Element<'_, Me
     soundboard_slider(ctx, ctx.call.soundboard_volume, |value, done| {
         Message::Call(Event::SoundboardVolume(value, done))
     })
+    .view(ctx.look.theme)
 }
 
+/// The soundboard's volume, for the call's menu and Settings' Sounds to
+/// lay out as each does.
 pub(crate) fn soundboard_slider<'a>(
     ctx: crate::ctx::Ctx<'a>,
     draft: Option<u32>,
     event: impl Fn(u32, bool) -> Message + 'a,
-) -> Element<'a, Message> {
+) -> controls::Slider<'a, Message> {
     let value = draft.unwrap_or_else(|| {
         yapfast_core::volume::to_slider(ctx.state.soundboard_volume / 100.0)
             .round()
@@ -279,7 +279,6 @@ pub(crate) fn soundboard_slider<'a>(
     })
     .mark(false)
     .on_release(release)
-    .view(ctx.look.theme)
 }
 
 /// The microphone's level as a row of segments: muted, it still shows, in a

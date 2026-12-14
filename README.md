@@ -9,6 +9,7 @@
   <a href="#get-started"><img src="https://img.shields.io/badge/Windows%20%7C%20Linux-0078D4" alt="Windows and Linux"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/yapfast/yapfast?color=blue" alt="License: GPL 3.0"></a>
   <a href="https://yapfast.com/discord-invite"><img src="https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white" alt="Join the Yapfast Discord server"></a>
+  <a href="https://github.com/sponsors/yapfast"><img src="https://img.shields.io/badge/Sponsor-db61a2?logo=githubsponsors&logoColor=white" alt="Sponsor Yapfast on GitHub"></a>
 </p>
 
 <p align="center">
@@ -236,8 +237,10 @@ and tell me there.
 
 ### Not for you?
 
-- [Vesktop](https://vesktop.dev) if you want plugins. Yapfast has none yet
-  (they're coming, dw), and Vesktop ships with Vencord's.
+- [Vesktop](https://vesktop.dev) if you want Vencord's plugin set as it is.
+  Yapfast's plugins are its own: WebAssembly modules installed from a git URL,
+  each with a permission list you agree to at install. See
+  [plugins](docs/plugins/README.md).
 - [Ripcord](https://cancel.fm/ripcord/) if you want something even plainer.
   It's native too, but closed source, and it does Slack on the side.
 
@@ -406,8 +409,10 @@ that.
 <br>
 
 Nope. They need a JavaScript runtime, and Yapfast's insides look nothing like
-what they expect. Yapfast will get plugins of its own, though, and open source
-Vencord ones could be ported once it does.
+what they expect. Yapfast's own plugins are WebAssembly modules installed from a
+git URL, with a small JSON API and a permission list shown at install; see
+[plugins](docs/plugins/README.md). An open source Vencord plugin could be ported
+to one.
 
 </details>
 

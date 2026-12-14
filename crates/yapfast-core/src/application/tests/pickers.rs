@@ -150,6 +150,7 @@ fn favourite_gifs_show_from_disk_and_stars_wait_for_discords() {
             preview: None,
             preview_failed: false,
             placement: crate::chat::Placement::Message,
+            from_embed: false,
             gif: Some(gif.clone()),
             spoiler: false,
             video: false,

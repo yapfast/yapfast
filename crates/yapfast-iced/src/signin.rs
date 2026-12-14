@@ -105,12 +105,16 @@ pub enum Event {
     Restore,
     Preview,
     /// Discord: show the code (or a new one), open the token's field,
-    /// write the token, link with it, open the captcha again.
+    /// write the token, link with it, open the captcha again; without a
+    /// keyring, keep the login in a file, or open the guide to setting one
+    /// up.
     ShowCode,
     OpenToken,
     Token(String),
     LinkToken,
     OpenCaptcha,
+    KeepInFile,
+    KeyringGuide,
     /// Matrix's verify banner.
     Recovery(String),
     Recover,
@@ -132,6 +136,8 @@ impl std::fmt::Debug for Event {
             Event::Token(_) => "Token(..)",
             Event::LinkToken => "LinkToken",
             Event::OpenCaptcha => "OpenCaptcha",
+            Event::KeepInFile => "KeepInFile",
+            Event::KeyringGuide => "KeyringGuide",
             Event::Recovery(_) => "Recovery(..)",
             Event::Recover => "Recover",
             Event::RefreshTrust => "RefreshTrust",
@@ -194,6 +200,17 @@ impl SignIn {
             }
             Event::OpenCaptcha => {
                 cx.dispatch(Action::OpenDiscordCaptcha);
+                return Task::none();
+            }
+            Event::KeepInFile => {
+                // Linking goes on as it was started: with the token, if one
+                // was pasted.
+                let token = (self.token_open && !self.token.is_empty()).then(|| self.token.clone());
+                cx.dispatch(Action::KeepDiscordLoginInFile(token));
+                return Task::none();
+            }
+            Event::KeyringGuide => {
+                cx.dispatch(Action::OpenKeyringGuide);
                 return Task::none();
             }
             Event::Recovery(text) => self.recovery = text,
@@ -414,6 +431,44 @@ pub(crate) fn link_panel<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     let form = ctx.sign_in;
     let link = ctx.state.discord_link.as_ref();
     match link {
+        // No keyring to keep the login in: a file is offered first, and
+        // the guide to setting one up beside it.
+        Some(DiscordLink::NoKeyring) => column![
+            text("No keyring is running")
+                .size(17)
+                .font(BOLD)
+                .color(theme.text),
+            text(
+                "Yapfast keeps your login in the system keyring, and none is running. \
+                 It can keep it in a file that only your user can read instead."
+            )
+            .size(14)
+            .color(theme.secondary)
+            .width(Length::Fill),
+            container(
+                row![
+                    action(
+                        theme,
+                        "Keep it in a file",
+                        Kind::Primary,
+                        Some(Message::SignIn(Event::KeepInFile)),
+                    ),
+                    action(
+                        theme,
+                        "Set up a keyring",
+                        Kind::Plain,
+                        Some(Message::SignIn(Event::KeyringGuide)),
+                    ),
+                ]
+                .spacing(8)
+            )
+            .padding(Padding {
+                top: 8.0,
+                ..Padding::ZERO
+            }),
+        ]
+        .spacing(8)
+        .into(),
         None | Some(DiscordLink::Failed(_)) => {
             let warning = container(
                 row![

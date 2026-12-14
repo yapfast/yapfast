@@ -157,11 +157,7 @@ impl<'a> Page<'a> {
             self.tab_head("Per-server Profiles", Tab::Servers, tab),
         ]
         .spacing(24);
-        let mut parts: Vec<Element<'a, Message>> = vec![
-            form::title(theme, "Profiles"),
-            tabs.into(),
-            form::rule(theme),
-        ];
+        let mut parts: Vec<Element<'a, Message>> = vec![tabs.into(), form::rule(theme)];
         if tab == Tab::Servers {
             parts.push(self.server_choice());
         }

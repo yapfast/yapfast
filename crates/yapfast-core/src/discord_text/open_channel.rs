@@ -325,7 +325,11 @@ impl OpenChannel {
     /// Its latest page is still to come, so messages newer than those it
     /// kept may be missing. Offline, what's kept is all there is for now.
     pub(super) fn latest_due(&self, discord: &Discord) -> bool {
-        !self.synced && !matches!(discord.snapshots().borrow().status, Status::Offline(_))
+        !self.synced
+            && !matches!(
+                discord.snapshots().borrow().status,
+                Status::Offline(_) | Status::Stopped { .. }
+            )
     }
 
     /// Live events may have gone by without it: offline, or behind on
@@ -782,21 +786,25 @@ impl OpenChannel {
         }
         let files = files
             .into_iter()
-            .map(|OutgoingFile { path, spoiler }| {
-                let metadata =
-                    std::fs::metadata(&path).map_err(|_| "Yapfast could not read a file.")?;
-                let name = path
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .filter(|_| metadata.is_file())
-                    .ok_or("Choose a file to send.")?;
-                Ok(PendingFile {
-                    path,
-                    name,
-                    size: metadata.len(),
-                    spoiler,
-                })
-            })
+            .map(
+                |OutgoingFile {
+                     path,
+                     name,
+                     spoiler,
+                 }| {
+                    let metadata =
+                        std::fs::metadata(&path).map_err(|_| "Yapfast could not read a file.")?;
+                    if !metadata.is_file() || name.is_empty() {
+                        return Err("Choose a file to send.");
+                    }
+                    Ok(PendingFile {
+                        path,
+                        name,
+                        size: metadata.len(),
+                        spoiler,
+                    })
+                },
+            )
             .collect::<Result<Vec<_>, &'static str>>()?;
         let reply = match reply {
             Some(item) => Some(
@@ -1013,6 +1021,27 @@ impl OpenChannel {
                 pinned,
                 result,
             });
+        });
+    }
+
+    /// Suppresses every embed on a message for everyone in the channel.
+    pub fn suppress_embeds(&mut self, discord: &Discord, done: &UnboundedSender<Done>, item: &str) {
+        let Some(id) = sent_id(item).map(str::to_owned) else {
+            return;
+        };
+        let flags = id
+            .parse::<u64>()
+            .ok()
+            .and_then(|order| self.shown.messages.get(&order))
+            .map_or(0, |message| message.flags);
+        let (discord, done) = (discord.clone(), done.clone());
+        let (room, channel) = (self.room.clone(), self.channel.clone());
+        tokio::spawn(async move {
+            let result = discord
+                .suppress_embeds(&channel, &id, flags)
+                .await
+                .map_err(|error| format!("Could not remove the embeds: {error}"));
+            let _ = done.send(Done::EmbedsSuppressed { room, result });
         });
     }
 
@@ -1689,6 +1718,13 @@ impl OpenChannel {
         let me_name = name(&me, "You");
         let me_avatar = discord.avatar(Some(&self.guild), &me);
         let me_color = server.and_then(|server| discord.color(server, &me));
+        // Dressed as the sent message will be, so nothing pops in on send.
+        let me_decoration = discord.decoration(Some(&self.guild), &me);
+        let me_style = discord
+            .style(Some(&self.guild), &me)
+            .map(|style| Arc::new(style.into()));
+        let me_gradient = server.and_then(|server| discord.gradient(server, &me));
+        let me_tag = discord::server_tag(discord.server_tag(&me));
         for pending in pending {
             let (body, mentions) = rendered(discord, server.map(|server| &**server), &pending.body);
             rows.push(Arc::new(ChatMessage {
@@ -1698,7 +1734,11 @@ impl OpenChannel {
                 sender: discord::sender_id(&me),
                 spoilers: true,
                 avatar: Some(me_avatar.clone()),
+                decoration: me_decoration.clone(),
+                style: me_style.clone(),
                 color: me_color,
+                color_end: me_gradient,
+                tag: me_tag.clone(),
                 // Sent with its mentions in Discord's form, shown with their names.
                 body,
                 mentions,
@@ -1719,6 +1759,7 @@ impl OpenChannel {
                         author: name(&original.author_id, &original.author),
                         avatar: Some(discord.avatar(Some(&self.guild), &original.author_id)),
                         body,
+                        has_image: original.has_image(),
                         emoji,
                         item: Some(format!("d:{id}")),
                         color: server.and_then(|server| discord.color(server, &original.author_id)),
@@ -1736,6 +1777,7 @@ impl OpenChannel {
                         preview: None,
                         preview_failed: false,
                         placement: Placement::Message,
+                        from_embed: false,
                         gif: None,
                         url: None,
                         spoiler: file.spoiler,
@@ -1775,7 +1817,13 @@ impl OpenChannel {
         let marks = server.map(|server| &*server.marks);
         let server = server.map(|server| &*server.server);
         let (body, mentions) = rendered(discord, server, &message.content);
-        let body = match &message.system {
+        let guild = (self.guild != yapfast_discord::ready::PRIVATE).then_some(self.guild.as_str());
+        let notice = chat_notice(discord, guild, server, message);
+        let body = match notice
+            .as_ref()
+            .map(|notice| notice.text.as_str())
+            .or(message.system.as_deref())
+        {
             Some(system) => system_body(&author, system),
             None => body,
         };
@@ -1822,6 +1870,7 @@ impl OpenChannel {
                         Shown::Sticker => Placement::Sticker,
                         Shown::Component(slot) => Placement::Component(slot),
                     },
+                    from_embed: attachment.from_embed,
                     spoiler: attachment.spoiler,
                     video: attachment.video_url.is_some(),
                     audio: attachment.audio,
@@ -1852,12 +1901,14 @@ impl OpenChannel {
                 author_id,
                 author,
                 content,
+                has_image,
             } => {
                 let (body, emoji) = reply_snippet(discord, server, content);
                 Reply {
                     author: name(author_id, author),
                     avatar: Some(discord.avatar(Some(&self.guild), author_id)),
                     body,
+                    has_image: *has_image,
                     emoji,
                     item: Some(format!("d:{id}")),
                     color: server.and_then(|server| discord.color(server, author_id)),
@@ -1865,27 +1916,18 @@ impl OpenChannel {
                 }
             }
             DiscordReply::Deleted => Reply {
-                author: String::new(),
-                avatar: None,
                 body: "The original message was deleted.".into(),
-                emoji: Vec::new(),
-                item: None,
-                color: None,
-                tag: None,
+                ..Default::default()
             },
             DiscordReply::Unknown { id } => Reply {
-                author: String::new(),
-                avatar: None,
                 body: if id.is_empty() || self.originals.get(id) == Some(&true) {
                     "The original message couldn't be loaded."
                 } else {
                     "Loading the original message..."
                 }
                 .into(),
-                emoji: Vec::new(),
                 item: (!id.is_empty()).then(|| format!("d:{id}")),
-                color: None,
-                tag: None,
+                ..Default::default()
             },
         });
         let timestamp = message.timestamp();
@@ -1894,6 +1936,25 @@ impl OpenChannel {
         // Discord's client: Discord has no copy to reply to, react to, pin
         // or delete.
         let shared = !message.ephemeral;
+        let has_embeds = !message.embeds.is_empty()
+            || message
+                .attachments
+                .iter()
+                .any(|attachment| attachment.from_embed);
+        // Discord's client offers to remove embeds only from a message that
+        // keeps something else: its text, stickers, components or a poll.
+        let keeps_more = !message.content.is_empty()
+            || !message.components.is_empty()
+            || message.poll.is_some()
+            || message
+                .attachments
+                .iter()
+                .any(|attachment| attachment.shown == Shown::Sticker);
+        let may_suppress = match self.rendered_with.deletes {
+            yapfast_discord::ready::Deletes::Any => true,
+            yapfast_discord::ready::Deletes::Own => own,
+            yapfast_discord::ready::Deletes::None => false,
+        };
         ChatMessage {
             id,
             item: format!("d:{}", message.id),
@@ -1915,6 +1976,7 @@ impl OpenChannel {
             color: server.and_then(|server| discord.color(server, &message.author_id)),
             color_end: server.and_then(|server| discord.gradient(server, &message.author_id)),
             bot: message.bot,
+            webhook: message.webhook_id.is_some(),
             tag: discord::server_tag(discord.server_tag(&message.author_id)),
             // Discord's client marks a person, not a bot, who joined in the
             // last week, unless the server itself is that new.
@@ -1968,6 +2030,8 @@ impl OpenChannel {
             cards,
             mentions,
             emoji: custom_emoji(message),
+            left_out: message.left_out.clone().unwrap_or_default(),
+            linked: message.linked.clone(),
             can_reply: ordinary && shared,
             can_edit: own && message.editable,
             can_delete: shared && self.rendered_with.deletes.allow(message, me),
@@ -1975,10 +2039,16 @@ impl OpenChannel {
             can_forward: message.forwardable && self.rendered_with.may_forward,
             pinned: message.pinned,
             can_pin: ordinary && shared && self.rendered_with.may_pin,
+            can_suppress_embeds: shared
+                && !message.forwarded
+                && has_embeds
+                && keeps_more
+                && message.flags & yapfast_discord::message::SUPPRESS_EMBEDS == 0
+                && may_suppress,
             thread: self.thread_link(&snapshot.names, server, message),
             poll: message.poll.as_ref().map(|poll| chat_poll(poll, own)),
             voice: chat_voice(message),
-            notice: chat_notice(message),
+            notice,
         }
     }
 
@@ -2219,6 +2289,7 @@ fn change(messages: &mut BTreeMap<u64, Message>, channel: &str, event: &Live) ->
             animated,
             me,
             added,
+            ..
         } if id == channel => {
             let order = message.parse().unwrap_or_default();
             messages

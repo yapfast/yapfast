@@ -35,7 +35,7 @@ use tokio_tungstenite::{
     },
 };
 
-use crate::{client, event::Event, member_list, websocket};
+use crate::{client, event::Event, websocket};
 
 const URL: &str = "wss://gateway.discord.gg";
 /// What the web client asks of the gateway: JSON, compressed as one zlib
@@ -305,6 +305,7 @@ impl Gateway {
     pub async fn connect(
         token: &str,
         presence: Value,
+        client_state: Value,
         reconnects: &mut Reconnects,
     ) -> Result<(Self, Value)> {
         let test_server = client::test_server();
@@ -319,7 +320,7 @@ impl Gateway {
         };
         let limiter = Limiter::new(SEND_LIMIT, SEND_WINDOW);
         let (mut gateway, ready) =
-            Self::connect_to(&url, token, presence, reconnects, limiter).await?;
+            Self::connect_to(&url, token, presence, client_state, reconnects, limiter).await?;
         if test_server.is_none() {
             gateway.voice_ranking = Some(crate::voice_regions::Ranking::start());
         }
@@ -330,13 +331,22 @@ impl Gateway {
     #[cfg(test)]
     pub(crate) async fn connect_at(url: &str, presence: Value) -> Result<(Self, Value)> {
         let limiter = Limiter::new(SEND_LIMIT, SEND_WINDOW);
-        Self::connect_to(url, "token", presence, &mut Reconnects::default(), limiter).await
+        Self::connect_to(
+            url,
+            "token",
+            presence,
+            json!({"guild_versions": {}}),
+            &mut Reconnects::default(),
+            limiter,
+        )
+        .await
     }
 
     async fn connect_to(
         url: &str,
         token: &str,
         presence: Value,
+        client_state: Value,
         reconnects: &mut Reconnects,
         limiter: Limiter,
     ) -> Result<(Self, Value)> {
@@ -363,7 +373,7 @@ impl Gateway {
             "properties": client::properties(),
             "presence": presence,
             "compress": false,
-            "client_state": {"guild_versions": {}},
+            "client_state": client_state,
         });
         connection.write(IDENTIFY, &identify).await?;
 
@@ -477,16 +487,21 @@ impl Gateway {
 
     /// Subscribes to a server while one of its channels is on screen, as the
     /// web client does. Large servers send their messages only to subscribers.
-    /// With `channel`, Discord also sends that channel's member list, its
-    /// first [`member_list::ROWS`] rows, as GUILD_MEMBER_LIST_UPDATE.
-    pub async fn subscribe(&mut self, guild_id: &str, channel: Option<&str>) -> Result<()> {
+    /// With a channel, Discord also sends that channel's member list, the
+    /// ranges of rows given (see [`crate::member_list::ranges`]), as
+    /// GUILD_MEMBER_LIST_UPDATE.
+    pub async fn subscribe(
+        &mut self,
+        guild_id: &str,
+        list: Option<(&str, &[[usize; 2]])>,
+    ) -> Result<()> {
         let mut subscription = json!({
             "typing": true,
             "activities": true,
             "threads": true,
         });
-        if let Some(channel) = channel {
-            subscription["channels"] = json!({channel: [[0, member_list::ROWS - 1]]});
+        if let Some((channel, ranges)) = list {
+            subscription["channels"] = json!({channel: ranges});
         }
         self.send(
             GUILD_SUBSCRIPTIONS_BULK,
@@ -1080,7 +1095,14 @@ mod tests {
         async fn session(&self, interval: Duration, limiter: Limiter) -> (Gateway, Peer) {
             let mut reconnects = Reconnects::default();
             let (connected, peer) = tokio::join!(
-                Gateway::connect_to(&self.url, "token", json!({}), &mut reconnects, limiter),
+                Gateway::connect_to(
+                    &self.url,
+                    "token",
+                    json!({}),
+                    json!({"guild_versions": {}}),
+                    &mut reconnects,
+                    limiter,
+                ),
                 async {
                     let mut peer = self.accept(interval).await;
                     assert_eq!(peer.command().await["op"], IDENTIFY);
@@ -1367,10 +1389,17 @@ mod tests {
             std::future::pending::<()>().await;
         });
         let started = Instant::now();
-        let error = Gateway::connect_to(&url, "", json!({}), &mut Reconnects::default(), limiter())
-            .await
-            .err()
-            .unwrap();
+        let error = Gateway::connect_to(
+            &url,
+            "",
+            json!({}),
+            json!({"guild_versions": {}}),
+            &mut Reconnects::default(),
+            limiter(),
+        )
+        .await
+        .err()
+        .unwrap();
         assert!(error.to_string().contains("didn't answer"), "{error:#}");
         assert!(started.elapsed() < IO_TIMEOUT * 2);
         silent.abort();
@@ -1383,10 +1412,17 @@ mod tests {
             let _socket = tokio_tungstenite::accept_async(stream).await.unwrap();
             std::future::pending::<()>().await;
         });
-        let error = Gateway::connect_to(&url, "", json!({}), &mut Reconnects::default(), limiter())
-            .await
-            .err()
-            .unwrap();
+        let error = Gateway::connect_to(
+            &url,
+            "",
+            json!({}),
+            json!({"guild_versions": {}}),
+            &mut Reconnects::default(),
+            limiter(),
+        )
+        .await
+        .err()
+        .unwrap();
         assert!(error.to_string().contains("didn't greet"), "{error:#}");
         silent.abort();
     }
@@ -1546,7 +1582,14 @@ mod tests {
             timeout(Duration::from_millis(200), peer.socket.next()).await
         };
         let (connected, sent) = tokio::join!(
-            Gateway::connect_to(&discord.url, "", json!({}), &mut reconnects, limiter()),
+            Gateway::connect_to(
+                &discord.url,
+                "",
+                json!({}),
+                json!({"guild_versions": {}}),
+                &mut reconnects,
+                limiter(),
+            ),
             accept,
         );
         let error = connected.err().unwrap();

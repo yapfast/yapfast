@@ -18,6 +18,14 @@ use crate::{
 
 use super::{Event, PERSON, VOICE_CARD_PEOPLE, VOICE_CARD_WIDTH};
 
+/// A person's name size in voice.
+const NAME_SIZE: f32 = 15.0;
+/// What stays of the name when what follows it takes the row, in its size:
+/// a letter or two and the ellipsis, as in the member list.
+const NAME_KEPT: f32 = 3.0;
+/// The room between the name and its tag and badges.
+const NAME_GAP: f32 = 4.0;
+
 impl<'a> super::View<'a> {
     /// Who is in a busy voice channel, beside its row: a line summing them
     /// up, then each person with their camera and LIVE, the first eight
@@ -95,7 +103,7 @@ impl<'a> super::View<'a> {
     /// right click opens their voice menu.
     pub(super) fn voice_person(
         self,
-        room: &str,
+        room: &'a str,
         person: &'a VoicePerson,
         live: Option<&yapfast_core::voice::Participant>,
     ) -> Element<'a, Message> {
@@ -146,14 +154,15 @@ impl<'a> super::View<'a> {
         } else {
             avatar
         };
-        // The name takes the room, its marks at the row's end: in its
-        // display name style's font alone, in the row's own colour, as
-        // names in a server show, then the server tag's chip.
-        let mut name = row![person_name(self.cx, person, speaking, faded(ink, opacity))]
-            .spacing(4)
-            .align_y(Alignment::Center);
+        // The name takes the room and gives way first, cut with "…" but
+        // keeping its start; what follows it (the server tag's chip, a
+        // plugin's badges) follows it and is cut at the line's end, so the
+        // row's own marks after it keep their room. In its display name
+        // style's font alone, in the row's own colour, as names in a server
+        // show.
+        let mut after = row![].spacing(NAME_GAP).align_y(Alignment::Center);
         if let Some(tag) = self.cx.state.cosmetics.tag(person.tag.as_ref()) {
-            name = name.push(self.cx.tag_chip(
+            after = after.push(self.cx.tag_chip(
                 &tag.text,
                 tag.badge.as_deref(),
                 crate::looks::Chip {
@@ -168,9 +177,30 @@ impl<'a> super::View<'a> {
                 opacity,
             ));
         }
+        // What plugins mark the person with: badges after the name, their
+        // buttons under the pointer, and the tooltip.
+        #[cfg(feature = "plugins")]
+        let plugged = crate::plugin_slots::row_marks(self.cx, room, Some(&person.id));
+        #[cfg(feature = "plugins")]
+        for badge in plugged.badges {
+            after = after.push(badge);
+        }
+        let name = crate::widgets::name_line(
+            person_name(self.cx, person, speaking, faded(ink, opacity)),
+            after,
+        )
+        .spacing(NAME_GAP)
+        .keep(NAME_SIZE * NAME_KEPT)
+        .whole();
         let mut face = row![avatar, container(name).width(Length::Fill)]
             .spacing(8)
             .align_y(Alignment::Center);
+        #[cfg(feature = "plugins")]
+        if pointed {
+            for button in plugged.buttons {
+                face = face.push(button);
+            }
+        }
         if !marks.elsewhere {
             if marks.video {
                 face = face.push(self.cx.look.glyph(Icon::Video, 16, theme.muted));
@@ -255,6 +285,12 @@ impl<'a> super::View<'a> {
             .drag(move |_| {
                 Message::Arrange(crate::arrange::Event::Take(room.clone(), user.clone()))
             });
+        #[cfg(feature = "plugins")]
+        if let Some(tip) = plugged.tip.filter(|_| !marks.elsewhere) {
+            return tooltip(drags, controls::tip(theme, tip), tooltip::Position::Right)
+                .gap(4)
+                .into();
+        }
         if !marks.elsewhere {
             // How long they've been in the channel, from when Yapfast saw
             // them join; made only under the pointer, so no clock ticks
@@ -353,7 +389,7 @@ pub(crate) fn person_name<'a>(
         None => MEDIUM,
     };
     elide(crate::fonts::shown_name(&person.name, own))
-        .size(15)
+        .size(NAME_SIZE)
         .font(font)
         .color(ink)
         .into()

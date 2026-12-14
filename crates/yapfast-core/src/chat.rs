@@ -47,6 +47,21 @@ pub enum Activity {}
 #[cfg(not(feature = "discord"))]
 pub type Activities = Arc<[Activity]>;
 
+/// Where a member list's members fall in a list sized to its full count,
+/// as Discord's client lays out a server channel's: a heading over each
+/// group, then a row for each of its members, sent or not. Rows Discord
+/// hasn't sent show as placeholders.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MemberRows {
+    /// The rows in all, headings included.
+    pub total: usize,
+    /// Each group's heading: its row, its text with its size, such as
+    /// `Online — 12`, and the address of its role's picture.
+    pub headings: Vec<(usize, String, Option<Arc<str>>)>,
+    /// The row of each member in the list, in its order.
+    pub members: Vec<usize>,
+}
+
 /// What the member list's Activity panel shows, from Discord's feed.
 #[cfg(feature = "discord")]
 pub use yapfast_discord::activity_feed::{Entry as FeedEntry, Person as FeedPerson};
@@ -140,6 +155,8 @@ pub struct ChatRoom {
     pub people: Vec<VoicePerson>,
     /// Whom a Discord DM call here is ringing, other than this account.
     pub ringing: Vec<VoicePerson>,
+    /// Everyone else in a Discord group DM, by user id.
+    pub recipients: Vec<String>,
     /// The region of the ongoing Discord DM call.
     pub call_region: Option<Arc<str>>,
     /// A Discord DM call here is ringing this account.
@@ -150,6 +167,10 @@ pub struct ChatRoom {
     /// When a group DM has no custom icon and more than two members, the two
     /// members whose overlapping avatars form its fallback icon.
     pub group_avatars: Option<[GroupAvatar; 2]>,
+    /// A Discord group DM given a name of its own, which `name` is;
+    /// without one, `name` lists its members, as Edit Group's empty field
+    /// suggests.
+    pub named: bool,
     /// The address of the decoration the other person in a one-to-one DM
     /// wears around their avatar, their nameplate, and how they draw their
     /// name.
@@ -431,13 +452,30 @@ impl Refusal {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OutgoingFile {
     pub path: PathBuf,
+    /// The public name, which can differ from the local scratch filename.
+    pub name: String,
     /// Marked as a spoiler, which only Discord keeps.
     pub spoiler: bool,
+}
+
+impl From<&Staged> for OutgoingFile {
+    fn from(file: &Staged) -> Self {
+        Self {
+            path: file.path.clone(),
+            name: file.name.clone(),
+            spoiler: file.spoiler,
+        }
+    }
 }
 
 impl From<PathBuf> for OutgoingFile {
     fn from(path: PathBuf) -> Self {
         Self {
+            name: path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
             path,
             spoiler: false,
         }
@@ -773,6 +811,14 @@ pub enum NotificationChange {
     HideMuted(bool),
     SuppressEveryone(bool),
     SuppressRoles(bool),
+}
+
+/// A change to a Discord thread's shared metadata.
+#[derive(Clone, Debug)]
+pub enum ThreadEdit {
+    Name(String),
+    Tags(Vec<String>),
+    Archived(bool),
 }
 
 /// What a Discord channel is: a text or voice channel, or a category.
@@ -1207,6 +1253,9 @@ pub struct ProfileFriend {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProfileRole {
+    /// Its id, which a plugin's role menu row names; the name where roles
+    /// have no ids.
+    pub id: String,
     pub name: String,
     /// Its RGB colour, for a coloured Discord role.
     pub color: Option<u32>,
@@ -1365,6 +1414,8 @@ pub struct Reply {
     /// [`DiscordCommand::Pictures`].
     pub avatar: Option<String>,
     pub body: String,
+    /// The original includes an image attachment, with or without a caption.
+    pub has_image: bool,
     /// The Discord custom emoji in `body`, which show as pictures once their
     /// pictures arrive.
     pub emoji: Vec<CustomEmoji>,
@@ -1954,6 +2005,9 @@ pub struct Attachment {
     /// The preview could not be downloaded or decoded; the file can still be saved.
     pub preview_failed: bool,
     pub placement: Placement,
+    /// Came from one of the message's embeds (such as a linked image or GIF),
+    /// rather than an uploaded file, so suppressing embeds removes it.
+    pub from_embed: bool,
     /// Marked as a spoiler: its picture is covered until clicked.
     pub spoiler: bool,
     /// A video that plays in place of its picture, which is its poster:
@@ -2246,6 +2300,8 @@ pub struct ChatMessage {
     pub color_end: Option<(u32, Option<u32>)>,
     /// The author is a Discord bot or webhook.
     pub bot: bool,
+    /// A Discord webhook sent it: the author is the name it gave.
+    pub webhook: bool,
     /// The server tag the author wears by their name, on Discord.
     pub tag: Option<ServerTag>,
     /// Forwarded on Discord: its body, files and embeds are the original's.
@@ -2262,6 +2318,14 @@ pub struct ChatMessage {
     /// None for anyone else; it may have ended since.
     pub author_timed_out_until: Option<u64>,
     pub body: String,
+    /// The link Discord leaves out of the text when it's all the text there
+    /// is (an image linked on its own, whose picture shows instead): `body`
+    /// is empty then, and this is what Discord holds.
+    pub left_out: String,
+    /// Each picture linked on its own, by its place in `attachments`, with
+    /// the link it came from: what a plugin names to hide one, or show it as
+    /// a sticker.
+    pub linked: Vec<(usize, String)>,
     /// The body is Markdown source whose sender also sent formatting.
     pub formatted: bool,
     pub time: String,
@@ -2304,6 +2368,9 @@ pub struct ChatMessage {
     pub pinned: bool,
     /// This account may pin it, or unpin it: [`Command::Pin`].
     pub can_pin: bool,
+    /// This account may suppress every embed on this Discord message for
+    /// everyone in the channel: [`Command::SuppressEmbeds`].
+    pub can_suppress_embeds: bool,
     /// The Discord thread it started, or that it tells of.
     pub thread: Option<ThreadLink>,
     /// The Discord poll it asks.
@@ -2334,6 +2401,25 @@ pub enum NoticeKind {
     ThreadStarted,
     Call,
     PollResult,
+    /// Its author added `target` (`(user id, name)`) to a group DM (`group`) or thread.
+    RecipientAdd {
+        target: Option<(String, String)>,
+        group: bool,
+    },
+    /// Its author left or removed `target` from a group DM (`group`) or thread.
+    RecipientRemove {
+        target: Option<(String, String)>,
+        group: bool,
+    },
+    /// Its author renamed a group DM (`group`, empty when cleared), a
+    /// thread, or a forum post (`post`).
+    ChannelNameChange {
+        name: String,
+        group: bool,
+        post: bool,
+    },
+    /// Its author changed a group DM's icon.
+    ChannelIconChange,
 }
 
 /// A Discord poll as a message shows it.
@@ -2573,6 +2659,11 @@ pub enum Command {
         room: String,
         item: String,
         pinned: bool,
+    },
+    /// Suppresses all embeds on a Discord message for everyone in `room`.
+    SuppressEmbeds {
+        room: String,
+        item: String,
     },
     Retry {
         room: String,
@@ -3196,9 +3287,123 @@ pub struct CommandRun {
     pub files: Vec<PathBuf>,
 }
 
+/// What a plugin asks of the linked Discord account that is answered later,
+/// once Discord or Spotify has: [`Event::PluginAnswered`] carries the answer
+/// back under the plugin's own call.
+#[cfg(feature = "plugins")]
+#[derive(Clone, Debug)]
+pub enum PluginAsk {
+    /// Round 14b's calls Discord answers (`discord_text/plugin_more.rs`).
+    More(crate::plugins::bridge::more_calls::MoreCall),
+    /// `activity.set` and `activity.clear`.
+    Activity(Option<Box<yapfast_plugin_api::account::ActivitySet>>),
+    /// `profile.set`'s bio and pronouns; the custom status goes the way a
+    /// person's does.
+    Profile {
+        bio: Option<String>,
+        pronouns: Option<String>,
+    },
+    /// `messages.search`.
+    Search(yapfast_plugin_api::account::SearchRequest),
+    /// `account.sessions`.
+    Sessions,
+    /// `relationships.affinities`.
+    Affinities(yapfast_plugin_api::account::AffinitiesRequest),
+    /// `messages.get` and `messages.history` of a conversation the window
+    /// doesn't hold.
+    Messages {
+        room: String,
+        message: Option<String>,
+        before: Option<String>,
+        /// A page from after this message, going forward in time.
+        after: Option<String>,
+        limit: Option<usize>,
+    },
+    /// `servers.details`.
+    ServerDetails { server: String },
+    /// `servers.list`.
+    Servers,
+    /// `people.profile`, with what the open member list says they do.
+    PersonProfile {
+        person: String,
+        server: Option<String>,
+        activities: Activities,
+    },
+    /// `people.friends`, or `people.blocked`.
+    Relations { blocked: bool },
+    /// `gifs.favourites`.
+    FavouriteGifs,
+    /// `media.get` for a file the picture store doesn't hold.
+    Media { url: String },
+    /// `people.badges`.
+    Badges {
+        person: String,
+        server: Option<String>,
+    },
+    /// `messages.voice`: a recording sent as a voice message.
+    Voice {
+        room: String,
+        path: std::path::PathBuf,
+        duration_ms: u64,
+        waveform: String,
+    },
+    /// The `spotify.*` calls.
+    Spotify(yapfast_plugin_api::account::SpotifyAction),
+    /// `discord.invite`, by the invite's code.
+    Invite { code: String },
+    /// `discord.moderate`, checked: the server's and the member's Discord ids.
+    Moderate(yapfast_plugin_api::call::Moderate),
+    /// `servers.arrange`, checked: each entry a folder (its Discord id, name
+    /// and colour) or one server, by its Discord id.
+    Arrange(Vec<ArrangedEntry>),
+}
+
+/// One place of the server list `servers.arrange` writes: a folder by its
+/// Discord id (empty for a server on its own), its name and colour, and its
+/// servers' Discord ids.
+#[cfg(feature = "plugins")]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ArrangedEntry {
+    pub folder: String,
+    pub name: Option<String>,
+    pub color: Option<u32>,
+    pub servers: Vec<String>,
+}
+
 /// Commands only the linked Discord account carries out.
 #[derive(Clone)]
 pub enum DiscordCommand {
+    /// Says which rows of the open channel's member list are in view,
+    /// `first` to `last` of its [`MemberRows`], so Discord sends those and
+    /// the rows near them.
+    MemberRows {
+        room: String,
+        first: usize,
+        last: usize,
+    },
+    /// A command a plugin's call made: carried out as any other, its HTTP
+    /// requests made for the plugin, so how they meet Discord's rate limits
+    /// comes back as [`Event::PluginRate`].
+    #[cfg(feature = "plugins")]
+    ForPlugin {
+        plugin: String,
+        command: Box<Command>,
+    },
+    /// The activities [`Event::PluginPresence`] asked about, as the plugins
+    /// left them, or `None` for them as they were.
+    #[cfg(feature = "plugins")]
+    PluginPresence {
+        id: u64,
+        activities: Option<serde_json::Value>,
+    },
+    /// Something a plugin asked that Discord or Spotify answers; see
+    /// [`PluginAsk`].
+    #[cfg(feature = "plugins")]
+    PluginAsk {
+        plugin: String,
+        call: u64,
+        ask: Box<PluginAsk>,
+    },
     /// Fetches the Activity panel's feed; [`Event::ActivityFeed`] follows,
     /// and [`Event::ActivityFeedDue`] when it's time to ask again.
     ActivityFeed,
@@ -3517,6 +3722,16 @@ pub enum DiscordCommand {
         room: Option<String>,
         users: Vec<String>,
     },
+    /// Read and shape a chosen group DM icon file off the UI thread;
+    /// [`Event::GroupIconRead`] follows.
+    ReadGroupIcon(std::path::PathBuf),
+    /// Rename a Discord group DM and/or change or remove its icon;
+    /// [`Event::GroupEdited`] follows.
+    EditGroupDm {
+        room: String,
+        name: Option<String>,
+        icon: Option<Option<PickedPicture>>,
+    },
     /// Start recording a Discord voice message from `device` (or default mic).
     StartVoiceRecording {
         room: String,
@@ -3559,6 +3774,10 @@ pub enum DiscordCommand {
     /// servers, by their server ids, in one request, as a rail folder's menu
     /// does for its servers. Snapshots show it once Discord confirms it; a
     /// failure comes back as [`Event::Error`].
+    ThreadNotifications {
+        room: String,
+        change: NotificationChange,
+    },
     FolderNotifications {
         servers: Vec<String>,
         change: NotificationChange,
@@ -3706,6 +3925,10 @@ pub enum DiscordCommand {
     },
     /// Change a Discord channel's or category's settings, or delete it;
     /// [`Event::ChannelSaved`] follows.
+    EditThread {
+        room: String,
+        edit: ThreadEdit,
+    },
     EditChannel {
         room: String,
         kind: ChannelKind,
@@ -3803,10 +4026,12 @@ pub enum DiscordCommand {
     },
     /// Nobody has used Yapfast since then, in Unix milliseconds, or someone is
     /// using it again; Discord goes AFK, and idle if `show_idle`, as its web
-    /// client does.
+    /// client does, after `idle_after_ms` when a plugin set one
+    /// (`presence.idle_options`; 0 never shows idle).
     Inactive {
         since: Option<u64>,
         show_idle: bool,
+        idle_after_ms: Option<u64>,
     },
     /// Connect the Discord account that is active on this device, in place
     /// of the one running: after linking another, which becomes the active
@@ -4816,6 +5041,7 @@ impl Command {
             | Command::RemoveReactor { room, .. }
             | Command::Delete { room, .. }
             | Command::Pin { room, .. }
+            | Command::SuppressEmbeds { room, .. }
             | Command::Retry { room, .. }
             | Command::Cancel { room, .. }
             | Command::SaveAttachment { room, .. }
@@ -5011,6 +5237,37 @@ pub enum Event {
     /// Discord's servers, voice channels and who is in them.
     #[cfg(feature = "discord")]
     Discord(Arc<yapfast_discord::service::Snapshot>),
+    /// The plugin system: a hook's answer or a plugin's state change from the
+    /// bridge, or something a tap saw that a plugin subscribed to. It arrives
+    /// by the same path as every other event, which is how a held send
+    /// completes without anything polling for it.
+    #[cfg(feature = "plugins")]
+    Plugin(crate::application::plugins::News),
+    /// How one Discord request made for a plugin met Discord's rate limits.
+    #[cfg(feature = "plugins")]
+    PluginRate {
+        plugin: String,
+        note: crate::plugins::rates::Note,
+    },
+    /// The Discord session is about to publish these activities on the
+    /// account: the plugins' `activity_pre_publish` chain may rewrite them,
+    /// answered with [`DiscordCommand::PluginPresence`] under `id`.
+    #[cfg(feature = "plugins")]
+    PluginPresence {
+        id: u64,
+        activities: serde_json::Value,
+    },
+    /// The answer to a [`DiscordCommand::PluginAsk`], for the plugin's call.
+    #[cfg(feature = "plugins")]
+    PluginAnswered {
+        plugin: String,
+        call: u64,
+        answer: yapfast_plugin_api::call::HostReturn,
+    },
+    /// What the linked Spotify plays, from the song the session shares, for a
+    /// plugin's `spotify_state`.
+    #[cfg(feature = "plugins")]
+    SpotifyShared(serde_json::Value),
     /// The video [`Command::PlayVideo`] plays, as it changes; none once it stops.
     Video(Option<Video>),
     /// The voice message [`Command::PlayVoiceMessage`] plays, as it
@@ -5172,6 +5429,10 @@ pub enum Event {
     /// The group [`DiscordCommand::AddToGroup`] made or added to, by room id,
     /// or why it couldn't.
     GroupChanged(Result<String, String>),
+    /// The chosen group DM icon read by [`DiscordCommand::ReadGroupIcon`].
+    GroupIconRead(Result<PickedPicture, String>),
+    /// Whether [`DiscordCommand::EditGroupDm`] saved the group DM's name/icon.
+    GroupEdited(Result<(), String>),
     /// Live elapsed time and recent amplitude bars while recording a voice message.
     VoiceRecordingProgress {
         room: String,
@@ -5584,6 +5845,13 @@ pub enum Event {
         room: String,
         members: Result<Vec<ChatMember>, &'static str>,
     },
+    /// A Discord server channel's member list: the members Discord sent,
+    /// and where they fall in the list sized to its full count.
+    MemberRows {
+        room: String,
+        members: Vec<ChatMember>,
+        rows: MemberRows,
+    },
     /// The send queue accepted or refused a message; delivery shows on its timeline item.
     SendResult {
         room: String,
@@ -5637,6 +5905,9 @@ pub enum Event {
     Sync(bool),
     Error(String),
     LoggedOut,
+    /// The plugin runtime changed what a plugin draws.
+    #[cfg(feature = "plugins")]
+    PluginSlot(crate::plugins::slots::Output),
 }
 
 pub fn sort_members(members: &mut [ChatMember]) {
@@ -6171,17 +6442,27 @@ impl DiscordAccount {
 
 /// A new message that should notify the person, by their notification settings on its
 /// network.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Notification {
     /// The conversation it came in.
     pub room: String,
     pub author: String,
+    /// Its author's id and the message's, as the timeline names it, for the
+    /// plugins that gate notifications; empty where the network gives none.
+    pub author_id: String,
+    pub message: String,
     /// The message as plain text.
     pub body: String,
     /// The address of the author's picture; see [`DiscordCommand::Pictures`].
     pub avatar: Option<String>,
     /// It mentions this account, rather than notifying as any message there does.
     pub mention: bool,
+    /// Sent @silent, which Discord's client tells of without a sound.
+    pub silent: bool,
+    /// The author of the message it replies to, by id and by name, for the
+    /// plugins that gate notifications; empty for no reply.
+    pub reply_author_id: String,
+    pub reply_author: String,
 }
 
 /// A notification ready to show: its conversation, a title naming who wrote where, the
@@ -6196,6 +6477,33 @@ pub struct Alert {
     pub call: bool,
     /// A message mentioning this account.
     pub mention: bool,
+    /// It shows without its sound, as a plugin gating it asked.
+    pub quiet: bool,
+    /// Its sound at this share of its loudness, in percent, as a plugin
+    /// gating it asked; none plays it as loud as the settings say.
+    pub volume: Option<u8>,
+    /// The plugin that sent it with `notify.send`, which a click on it may
+    /// be for.
+    pub plugin: Option<PluginAlert>,
+}
+
+/// A plugin's own notification: which plugin, and what a click on it does
+/// when the plugin asked for one with a room or an id.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginAlert {
+    pub plugin: String,
+    /// The click hands the plugin a `clicked` input with `id`, and opens
+    /// `room` when it names one.
+    pub click: bool,
+    pub id: String,
+    pub room: Option<String>,
+    /// Its buttons, by id and words, as the system draws them; a press hands
+    /// the plugin `clicked` with the button's id.
+    pub buttons: Vec<(String, String)>,
+    /// It is Yapfast's own notification about a message, carrying a gating
+    /// plugin's buttons (`notification_pre_show`): a click on it opens its
+    /// room as Yapfast's own does, and only a button's press is the plugin's.
+    pub own: bool,
 }
 
 /// What woke the actor. Each network's own events are handled by its module.
@@ -6285,7 +6593,7 @@ pub async fn run(
     let _ = events.send(Event::Connected {
         user: "Discord".into(),
         trusted: true,
-        storage: "The Discord token is stored in the OS credential store.",
+        storage: crate::discord_link::login_storage(),
     });
 
     // The actor waits on network events rather than polling the account or the UI.

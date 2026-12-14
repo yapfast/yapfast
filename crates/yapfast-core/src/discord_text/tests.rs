@@ -113,6 +113,7 @@ fn live_events_echoes_and_failed_sends() {
         animated: false,
         me: true,
         added: true,
+        user: String::new(),
     }));
     let edited = Message {
         content: "changed".into(),
@@ -272,6 +273,7 @@ fn closed_channels_keep_metadata_without_pinning_previews() {
             video_url: None,
             audio: false,
             shown: Shown::Message,
+            from_embed: false,
             link_url: None,
             animated: false,
             spoiler: false,
@@ -323,6 +325,7 @@ fn changes_render_again_only_the_messages_they_change() {
             video_url: None,
             audio: false,
             shown: Shown::Message,
+            from_embed: false,
             link_url: None,
             animated: false,
             spoiler: false,
@@ -353,6 +356,7 @@ fn changes_render_again_only_the_messages_they_change() {
         animated: false,
         me: false,
         added: true,
+        user: String::new(),
     });
     assert_eq!(kept(&open), [3, 7, 9]);
     show(&mut open);
@@ -405,6 +409,7 @@ fn animated_custom_emoji_reactions_keep_animated_url_without_appearing_in_text()
         animated: true,
         me: false,
         added: true,
+        user: "2".into(),
     }));
     let live_emojis = super::render::custom_emoji(&open.shown.messages[&6]);
     assert_eq!(live_emojis.len(), 1);
@@ -480,6 +485,7 @@ fn a_reply_keeps_its_original_through_an_update_that_leaves_it_out() {
         author_id: "2".into(),
         author: "ann".into(),
         content: "lunch?".into(),
+        has_image: true,
     };
     let mut open = OpenChannel::new("discord:10:11").unwrap();
     open.loaded(Load::Latest, shown(vec![reply(original.clone(), "a gif")]));
@@ -529,6 +535,7 @@ fn a_reply_on_screen_looks_its_original_up_once() {
         author_id: "2".into(),
         author: "ann".into(),
         content: "lunch?".into(),
+        has_image: false,
     };
     open.original("1", Ok(Some(original.clone())));
     assert_eq!(shows(&open, 6), Some(original.clone()));
@@ -1497,7 +1504,7 @@ async fn a_file_marked_as_a_spoiler_arrives_as_one() {
     )
     .await;
     let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("plot.txt");
+    let path = folder.path().join("scratch-file");
     std::fs::write(&path, "the butler did it").unwrap();
     command(
         Command::Send {
@@ -1506,6 +1513,7 @@ async fn a_file_marked_as_a_spoiler_arrives_as_one() {
             reply: None,
             options: Default::default(),
             files: vec![OutgoingFile {
+                name: "plot.txt".into(),
                 path,
                 spoiler: true,
             }],
@@ -1597,10 +1605,7 @@ async fn a_sent_picture_has_a_link_and_downloads_to_copy() {
             body: String::new(),
             reply: None,
             options: Default::default(),
-            files: vec![OutgoingFile {
-                path,
-                spoiler: false,
-            }],
+            files: vec![OutgoingFile::from(path)],
         },
         Ok(&discord),
         &mut channels,
@@ -1674,6 +1679,7 @@ fn changing_the_view_drops_old_previews_and_ignores_late_downloads() {
                     video_url: None,
                     audio: false,
                     shown: Shown::Message,
+                    from_embed: false,
                     link_url: None,
                     animated: false,
                     spoiler: false,
@@ -1744,6 +1750,7 @@ async fn previews_follow_the_view_and_share_cache_across_channels() {
             video_url: None,
             audio: false,
             shown: Shown::Message,
+            from_embed: false,
             link_url: None,
             animated: false,
             spoiler: false,

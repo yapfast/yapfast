@@ -16,6 +16,10 @@ use yapfast_core::chat::Presence;
 pub use crate::canvas::{Canvas, Ink, finish, to_native};
 use crate::{fonts::TWEMOJI, looks::NameLook};
 
+/// Discord's idle yellow and do-not-disturb red, as the status dot has them.
+pub const IDLE: u32 = 0xf0b232;
+pub const DND: u32 = 0xf23f43;
+
 /// Discord's presence dot at 16 px, on a ring of `ring`: online, idle's
 /// moon, do not disturb's bar, and the phone of someone online on mobile,
 /// which stands 5 px taller (its picture is 16 by 21, drawn 5 px higher),
@@ -55,11 +59,11 @@ pub fn status_dot(
     match presence {
         Presence::Online => canvas.circle(sx(3.0), sx(3.0), sx(10.0), Ink(live, 1.0)),
         Presence::Idle => {
-            canvas.circle(sx(2.0), sx(2.0), sx(12.0), Ink(0xf0b232, 1.0));
+            canvas.circle(sx(2.0), sx(2.0), sx(12.0), Ink(IDLE, 1.0));
             canvas.circle(sx(1.0), sx(1.0), sx(7.0), ring);
         }
         Presence::DoNotDisturb => {
-            canvas.circle(sx(3.0), sx(3.0), sx(10.0), Ink(0xf23f43, 1.0));
+            canvas.circle(sx(3.0), sx(3.0), sx(10.0), Ink(DND, 1.0));
             canvas.rounded(sx(5.0), sx(7.0), sx(6.0), sx(2.0), sx(1.0), ring);
         }
         Presence::Offline => {

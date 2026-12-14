@@ -135,10 +135,7 @@ impl Application {
             .get(&room)
             .into_iter()
             .flatten()
-            .map(|file| chat::OutgoingFile {
-                path: file.path.clone(),
-                spoiler: file.spoiler,
-            })
+            .map(chat::OutgoingFile::from)
             .collect();
         let can_attach = self
             .state
