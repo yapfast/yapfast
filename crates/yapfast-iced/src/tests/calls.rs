@@ -1722,6 +1722,7 @@ fn the_voice_menu_keeps_moderation_in_reach_and_places_the_slider_by_mute() {
             "User volume",
             "Mute",
             "Mute Soundboard",
+            "Disable Video",
             "Move to",
             "Server mute",
             "Server deafen",
@@ -1729,9 +1730,9 @@ fn the_voice_menu_keeps_moderation_in_reach_and_places_the_slider_by_mute() {
             "Copy ID"
         ]
     );
-    assert!(menu.rows[6].separated);
+    assert!(menu.rows[7].separated);
     assert!(
-        menu.rows[6..9]
+        menu.rows[7..10]
             .iter()
             .all(|row| row.danger && row.submenu.is_empty())
     );
@@ -1740,6 +1741,73 @@ fn the_voice_menu_keeps_moderation_in_reach_and_places_the_slider_by_mute() {
             .iter()
             .all(|row| row.icon.is_some() || matches!(row.act, crate::menus::MenuAct::Volume(..)))
     );
+}
+
+#[test]
+fn disabling_a_popped_out_camera_keeps_the_screen_share_and_remembers_the_choice() {
+    use crate::{
+        app::Message,
+        call::stage::{Focus, stream_key},
+        controls::Check,
+    };
+    let (mut app, folder, room) = in_call();
+    let feed = with_bob(&mut app);
+    let device = "preview-bob";
+    super::change(&mut app, move |state| {
+        state.voice.participants[1].streaming = true;
+        state.voice.watching.push(voice::Watching {
+            user: device.into(),
+            name: "Bob".into(),
+            opening: false,
+            frames: Some(std::sync::Arc::new(
+                yapfast_core::frames::Frames::create(16, 16).unwrap(),
+            )),
+            viewers: vec![],
+        });
+    });
+    let tile = Focus::Person(device.into());
+    let _ = crate::call::update(&mut app, Event::PopOut(tile.clone()));
+    let id = app.call.popouts[0].id;
+    let saved = || {
+        crate::layout::Layout::read(folder.path())
+            .voice
+            .video_disabled_people
+    };
+    let toggle = |app: &mut App, checked| {
+        let _ = crate::call::update(
+            app,
+            Event::PopoutMenu(id, room.clone(), device.into(), Point::new(40.0, 40.0)),
+        );
+        let menu = app.win.menu.as_ref().expect("Bob's menu");
+        let row = menu
+            .rows
+            .iter()
+            .position(|row| row.label == "Disable Video")
+            .expect("camera toggle");
+        assert_eq!(menu.rows[row].check, Check::Box(checked));
+        let _ = app.update(Message::Menu(crate::menus::Event::Choose(row)));
+    };
+    assert!(feed.shown_at().is_some() && feed.shown_large());
+    assert!(app.video.looks_at(&stream_key(device)));
+    toggle(&mut app, false);
+    assert!(
+        saved().contains("bob"),
+        "saved under the user id across devices"
+    );
+    assert_eq!(feed.shown_at(), None);
+    assert!(!feed.shown_large() && !app.video.looks_at(device));
+    assert_eq!(
+        crate::call::popout::pop_out_label(&app, &tile),
+        "Pop Out User"
+    );
+    assert!(
+        app.video.looks_at(&stream_key(device)),
+        "still watching Bob's stream"
+    );
+    toggle(&mut app, true);
+    assert!(saved().is_empty());
+    assert!(feed.shown_at().is_some() && feed.shown_large());
+    assert!(app.video.looks_at(device) && app.video.looks_at(&stream_key(device)));
 }
 
 #[test]
@@ -2112,6 +2180,19 @@ fn a_tile_popped_out_shows_alone_in_its_window_and_returns_to_the_call() {
         ),
     );
     assert!(shows(&app, "Pop Out Video"));
+    let disable = app
+        .win
+        .menu
+        .as_ref()
+        .expect("his menu")
+        .rows
+        .iter()
+        .position(|row| row.label == "Disable Video")
+        .expect("camera toggle");
+    let _ = app.update(Message::Menu(crate::menus::Event::Choose(disable)));
+    assert!(shows(&app, "Pop Out User") && feed.shown_at().is_none());
+    let _ = app.update(Message::Menu(crate::menus::Event::Choose(disable)));
+    assert!(shows(&app, "Pop Out Video") && feed.shown_at().is_some());
     let rows = &app.win.menu.as_ref().expect("his menu").rows;
     let row = rows
         .iter()

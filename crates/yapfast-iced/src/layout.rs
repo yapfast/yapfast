@@ -766,6 +766,8 @@ pub struct Voice {
     pub muted_people: BTreeSet<String>,
     pub muted_streams: BTreeSet<String>,
     pub soundboard_muted_people: BTreeSet<String>,
+    /// Whose camera this account has disabled.
+    pub video_disabled_people: BTreeSet<String>,
     /// Encoding a shared screen on the GPU; on unless turned off.
     pub gpu_encoding: Option<bool>,
     /// Shows the local stream preview at the outgoing resolution.

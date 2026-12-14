@@ -130,6 +130,10 @@ The call's views and what they do are in `call/`.
   three, each played on a click, previewed from its speaker under the
   pointer and starred as a favourite.
 - Right-click a participant to adjust User volume or mute their voice.
+  Disable Video replaces their camera with their avatar and leaves their
+  screen share alone. Yapfast remembers this choice per person across
+  restarts. On Discord it requests zero camera quality. On Matrix it asks
+  LiveKit to pause camera delivery and keeps the subscription for quick resume.
   In a Discord server, Profile and Message come first. Mute Soundboard
   silences their soundboard separately. Move to lists available channels.
   Server mute, Server deafen and Disconnect appear directly below when

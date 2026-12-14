@@ -137,7 +137,12 @@ fn call_stage(app: &App) -> Stage<'_> {
         stage.hide_own_camera = app.call.hide_own_camera;
         stage.hide_non_video = app.call.hide_non_video;
     }
+    stage.disabled = Some(&app.layout.voice.video_disabled_people);
     stage
+}
+
+pub(super) fn camera_shown(app: &App, person: &voice::Participant) -> bool {
+    layout::camera_shown(person, Some(&app.layout.voice.video_disabled_people))
 }
 
 /// The same on a stage of `size`.
@@ -251,6 +256,9 @@ pub fn place_videos(app: &mut App) {
         let Some(feed) = &person.video else {
             continue;
         };
+        if !camera_shown(app, person) {
+            continue;
+        }
         let in_corner = corner == Pip::Camera(index);
         let at = if in_corner {
             Some(corner_pixels)
@@ -273,6 +281,7 @@ pub fn place_videos(app: &mut App) {
         match &popout.tile {
             Focus::Person(id) => {
                 if let Some(person) = voice.participants.iter().find(|person| &person.id == id)
+                    && camera_shown(app, person)
                     && let Some(feed) = &person.video
                 {
                     feed.show_at(Some(pixels));
@@ -926,10 +935,9 @@ fn stage_tile(
             let streams_here = stage.stream_in_tile(person);
             let watching = watched(&person.id).filter(|_| streams_here);
             let watched = watching.is_some();
-            let filmed = person
-                .video
-                .as_ref()
-                .and_then(|_| frame(app, &person.id, corners));
+            let filmed = camera_shown(app, person)
+                .then(|| frame(app, &person.id, corners))
+                .flatten();
             let (content, ground) = if let Some(filmed) = filmed {
                 (filmed, Color::BLACK)
             } else if let Some(watching) = watching {

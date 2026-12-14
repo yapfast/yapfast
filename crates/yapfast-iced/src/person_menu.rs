@@ -77,7 +77,7 @@ pub fn open_person_menu(
         .iter()
         .any(|room| room.direct && room.person.as_deref() == Some(user) && !room.people.is_empty());
     let developer = app.layout.developer_mode;
-    let ticked = voice_ticks(core, user);
+    let ticked = voice_ticks(app, user);
     let mut group = None;
     let rows: Vec<MenuRow> = choices
         .into_iter()
@@ -187,14 +187,11 @@ pub fn open_person_menu(
     Task::batch([operation::focus(NOBODY), app.sync()])
 }
 
-/// Whether each of the voice rows someone's menu offers is ticked, in the
-/// voice channel their menu is in: muted or their soundboard muted for
-/// this account, this account's own mute and deafen, and the server's
-/// mute and deafen of them.
-fn voice_ticks(
-    core: &yapfast_core::application::Application,
-    user: &str,
-) -> impl Fn(MenuChoice) -> Option<bool> + use<> {
+/// The voice checkboxes in someone's menu, including this account's local
+/// preferences and the server's mute and deafen state.
+fn voice_ticks<'a>(app: &App, user: &'a str) -> impl Fn(MenuChoice) -> Option<bool> + use<'a> {
+    let core = &app.client.app;
+    let disabled = app.layout.voice.video_disabled_people.contains(user);
     let voice = &core.state.voice;
     let listed = core
         .member_place(user)
@@ -203,10 +200,10 @@ fn voice_ticks(
         (person.server_muted, person.server_deafened)
     });
     let (muted, deafened) = (voice.muted, voice.deafened);
-    let user = user.to_owned();
     move |choice| match choice {
-        MenuChoice::LocalMute => Some(volume::muted(volume::Kind::Voice, &user)),
-        MenuChoice::SoundboardMute => Some(volume::soundboard_muted(&user)),
+        MenuChoice::LocalMute => Some(volume::muted(volume::Kind::Voice, user)),
+        MenuChoice::SoundboardMute => Some(volume::soundboard_muted(user)),
+        MenuChoice::DisableVideo => Some(disabled),
         MenuChoice::SelfMute => Some(muted),
         MenuChoice::SelfDeafen => Some(deafened),
         MenuChoice::ServerMute => Some(server_muted),
@@ -260,8 +257,7 @@ pub fn choose_person(
     // click before then would send the first again. Chosen from elsewhere,
     // it's the other of what the core holds.
     if let Some(room) = place.clone().filter(|_| voice_row(choice)) {
-        let ticked =
-            ticked.or_else(|| voice_ticks(&app.client.app, &user)(choice).map(|ticked| !ticked));
+        let ticked = ticked.or_else(|| voice_ticks(app, &user)(choice).map(|ticked| !ticked));
         return crate::call::popups::person::choose_voice(app, room, user, choice, ticked);
     }
     let action = match choice {
@@ -691,6 +687,7 @@ fn voice_row(choice: MenuChoice) -> bool {
         choice,
         MenuChoice::LocalMute
             | MenuChoice::SoundboardMute
+            | MenuChoice::DisableVideo
             | MenuChoice::SelfMute
             | MenuChoice::SelfDeafen
             | MenuChoice::ServerMute
