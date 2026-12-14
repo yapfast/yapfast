@@ -70,8 +70,8 @@ impl Kind {
 /// The volumes chosen, voices' then streams', by person; looked up by
 /// borrowed id, as the calls' audio does for every frame.
 static VOLUMES: LazyLock<[RwLock<HashMap<String, f32>>; 2]> = LazyLock::new(Default::default);
-/// Those muted for this account alone, as Discord's local mute does.
-static MUTED: LazyLock<RwLock<HashSet<String>>> = LazyLock::new(RwLock::default);
+/// Locally muted voices and streams, independent of their slider settings.
+static MUTED: LazyLock<[RwLock<HashSet<String>>; 2]> = LazyLock::new(Default::default);
 /// Those whose soundboard sounds this account doesn't hear.
 static SOUNDBOARD_MUTED: LazyLock<RwLock<HashSet<String>>> = LazyLock::new(RwLock::default);
 static CHANGED: LazyLock<watch::Sender<u64>> = LazyLock::new(|| watch::channel(0).0);
@@ -108,11 +108,11 @@ pub fn get(kind: Kind, person: &str) -> f32 {
         .unwrap_or(kind.default_gain())
 }
 
-/// Mutes `person`'s voice for this account alone, keeping their volume
+/// Mutes `person`'s voice or stream for this account alone, keeping its volume
 /// for when they're unmuted, or unmutes them.
-pub fn mute(person: &str, muted: bool) {
+pub fn mute(kind: Kind, person: &str, muted: bool) {
     let changed = {
-        let mut set = MUTED.write().unwrap();
+        let mut set = MUTED[kind as usize].write().unwrap();
         if muted {
             set.insert(person.to_owned())
         } else {
@@ -124,9 +124,9 @@ pub fn mute(person: &str, muted: bool) {
     }
 }
 
-/// Whether `person` is muted for this account alone.
-pub fn muted(person: &str) -> bool {
-    MUTED.read().unwrap().contains(person)
+/// Whether this account has muted `person`'s voice or stream.
+pub fn muted(kind: Kind, person: &str) -> bool {
+    MUTED[kind as usize].read().unwrap().contains(person)
 }
 
 /// Mutes the soundboard sounds `person` plays, for this account alone, or
@@ -148,7 +148,7 @@ pub fn soundboard_muted(person: &str) -> bool {
 /// How loud `person` plays: as chosen, times the speakers' volume, or
 /// silent while muted here.
 pub fn heard(kind: Kind, person: &str) -> f32 {
-    if kind == Kind::Voice && muted(person) {
+    if muted(kind, person) {
         0.0
     } else {
         get(kind, person) * speakers()
@@ -218,9 +218,9 @@ mod tests {
         let _speakers = SPEAKERS_SET.lock().unwrap();
         set(Kind::Voice, "volume-test-3", 0.5);
         let changes = changes();
-        mute("volume-test-3", true);
+        mute(Kind::Voice, "volume-test-3", true);
         assert!(changes.has_changed().unwrap());
-        assert!(muted("volume-test-3"));
+        assert!(muted(Kind::Voice, "volume-test-3"));
         assert_eq!(heard(Kind::Voice, "volume-test-3"), 0.0);
         assert_eq!(
             heard(Kind::Stream, "volume-test-3"),
@@ -232,15 +232,39 @@ mod tests {
             0.5,
             "the slider keeps it"
         );
-        mute("volume-test-3", false);
+        mute(Kind::Voice, "volume-test-3", false);
         assert_eq!(heard(Kind::Voice, "volume-test-3"), 0.5);
+    }
+
+    #[test]
+    fn muting_a_stream_keeps_its_volume_and_leaves_other_audio_playing() {
+        let _speakers = SPEAKERS_SET.lock().unwrap();
+        let person = "stream-mute-test";
+        set(Kind::Stream, person, 0.7);
+        let mut changes = changes();
+        mute(Kind::Stream, person, true);
+        assert!(changes.has_changed().unwrap());
+        assert_eq!(heard(Kind::Stream, person), 0.0);
+        assert_eq!(get(Kind::Stream, person), 0.7);
+        assert_eq!(heard(Kind::Voice, person), 1.0);
+        assert!(!soundboard_muted(person));
+        assert_eq!(
+            heard(Kind::Stream, "another-stream"),
+            Kind::Stream.default_gain()
+        );
+        set(Kind::Stream, person, 0.4);
+        assert_eq!(heard(Kind::Stream, person), 0.0);
+        changes.mark_unchanged();
+        mute(Kind::Stream, person, false);
+        assert!(changes.has_changed().unwrap());
+        assert_eq!(heard(Kind::Stream, person), 0.4);
     }
 
     #[test]
     fn muting_the_soundboard_leaves_the_voice() {
         mute_soundboard("volume-test-6", true);
         assert!(soundboard_muted("volume-test-6"));
-        assert!(!muted("volume-test-6"), "their voice plays");
+        assert!(!muted(Kind::Voice, "volume-test-6"), "their voice plays");
         mute_soundboard("volume-test-6", false);
         assert!(!soundboard_muted("volume-test-6"));
     }

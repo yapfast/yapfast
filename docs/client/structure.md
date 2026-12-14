@@ -41,10 +41,11 @@ what costs is kept out of the view:
   its viewport, each keyed by its id, so its widget state follows it as
   rows come and go. A message's text is laid out once, when it comes, and
   kept with its row. The timeline's and the member list's scroll reports
-  go on only when they matter (`widgets::Settle`): a step well inside the
-  rows built beyond the edges, an end reached or left, a new size, and the
-  last a moment after the list stops; a scrolling list reports on every
-  frame it moves, and each report builds the view again. The member list keeps the
+  go on only when they matter (`widgets::Settle`). A large step, a change
+  in size or reaching or leaving an end goes through immediately. Smaller
+  moves share a deadline 100 ms after the last report. The first frame
+  at or after that deadline delivers the latest position. Each report
+  builds the view again. The member list keeps the
   look of each member who didn't change as the roster changes.
 - Pictures are the core's own buffers in tiny-skia's format, premultiplied
   BGRA (`pictures.rs`, `chat::set_pixel_buffers`), handed to iced without a

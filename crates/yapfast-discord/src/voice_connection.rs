@@ -343,6 +343,8 @@ pub(crate) struct Connection {
     pub early: Vec<(u64, Value)>,
     /// The last sequence number the server sent, for heartbeats.
     pub seq: Option<u64>,
+    /// Whether the last heartbeat is still waiting for its ACK (op 6).
+    unanswered: bool,
 }
 
 impl Connection {
@@ -536,6 +538,7 @@ impl Connection {
             codec,
             early,
             seq,
+            unanswered: false,
         })
     }
 
@@ -586,11 +589,23 @@ impl Connection {
             .context("the voice server took too long to resume")??;
         self.ws = ws;
         self.seq = seq;
+        self.unanswered = false;
         tracing::info!(server = %identity.server_id, "resumed the Discord voice connection");
         Ok(())
     }
 
+    /// Sends a heartbeat, or fails when the last one wasn't answered by now:
+    /// a voice server gone silent, or the path to it, as Discord's client
+    /// takes it, which resumes then.
     pub async fn heartbeat(&mut self) -> Result<()> {
+        if self.unanswered {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "the voice server stopped answering heartbeats",
+            )
+            .into());
+        }
+        self.unanswered = true;
         let nonce = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |since| since.as_millis() as u64);
@@ -623,6 +638,9 @@ impl Connection {
                 Ok(None)
             }
             Incoming::Json(op, data) => {
+                if op == 6 {
+                    self.unanswered = false;
+                }
                 log_video(op, &data);
                 if let Some(user) = announced(op, &data) {
                     self.dave.recognise(user);

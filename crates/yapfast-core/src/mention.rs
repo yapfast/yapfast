@@ -238,45 +238,83 @@ pub fn query(text: &str, cursor: usize) -> Option<(usize, char, &str)> {
         .then_some((at, sigil, query))
 }
 
-/// The candidates `query` may mean, at most `limit`: names that start with it,
-/// then usernames that do, then names with a later word that does.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Rank {
+    Name,
+    Username,
+    LaterWord,
+    WithinName,
+    WithinUsername,
+}
+
+fn rank(candidate: &Candidate, query: &str) -> Option<Rank> {
+    let name = candidate.name.to_lowercase();
+    if name.starts_with(query) {
+        return Some(Rank::Name);
+    }
+    let username_at = candidate
+        .username
+        .as_ref()
+        .and_then(|username| username.to_lowercase().find(query));
+    if username_at == Some(0) {
+        return Some(Rank::Username);
+    }
+    if name.contains(query) {
+        if name
+            .split_whitespace()
+            .skip(1)
+            .any(|word| word.starts_with(query))
+        {
+            return Some(Rank::LaterWord);
+        }
+        return Some(Rank::WithinName);
+    }
+    username_at.map(|_| Rank::WithinUsername)
+}
+
+/// A full list of substring matches can still have room for better matches
+/// from Discord's member search.
+pub(crate) fn enough_member_prefixes(candidates: &[Candidate], query: &str, limit: usize) -> bool {
+    let query = query.to_lowercase();
+    candidates
+        .iter()
+        .filter(|candidate| !candidate.group)
+        .filter(|candidate| rank(candidate, &query).is_some_and(|rank| rank <= Rank::LaterWord))
+        .take(limit)
+        .count()
+        == limit
+}
+
+/// Match anywhere in a name or username, keeping prefixes first and the
+/// original order within each rank.
 pub fn matching<'a, C: std::borrow::Borrow<Candidate>>(
     candidates: &'a [C],
     query: &str,
     limit: usize,
 ) -> Vec<&'a Candidate> {
+    if query.is_empty() {
+        return candidates
+            .iter()
+            .take(limit)
+            .map(std::borrow::Borrow::borrow)
+            .collect();
+    }
     let query = query.to_lowercase();
-    let rank = |candidate: &Candidate| {
-        let name = candidate.name.to_lowercase();
-        if name.starts_with(&query) {
-            Some(0)
-        } else if candidate
-            .username
-            .as_ref()
-            .is_some_and(|username| username.to_lowercase().starts_with(&query))
-        {
-            Some(1)
-        } else if name
-            .split_whitespace()
-            .skip(1)
-            .any(|word| word.starts_with(&query))
-        {
-            Some(2)
-        } else {
-            None
+    // Keep only the best few, even when a single letter matches most members.
+    let mut found = Vec::new();
+    for candidate in candidates.iter().map(std::borrow::Borrow::borrow) {
+        let Some(rank) = rank(candidate, &query) else {
+            continue;
+        };
+        let at = found.partition_point(|(other, _)| *other <= rank);
+        if at < limit {
+            if found.len() == limit {
+                found.pop();
+            }
+            found.insert(at, (rank, candidate));
         }
-    };
-    let mut found: Vec<(u8, &Candidate)> = candidates
-        .iter()
-        .map(std::borrow::Borrow::borrow)
-        .filter_map(|candidate| Some((rank(candidate)?, candidate)))
-        .collect();
-    found.sort_by_key(|(rank, _)| *rank);
-    found
-        .into_iter()
-        .take(limit)
-        .map(|(_, candidate)| candidate)
-        .collect()
+    }
+    found.into_iter().map(|(_, candidate)| candidate).collect()
 }
 
 /// `text` with each `@name` or `#channel` of a candidate, outside code, in its
@@ -485,6 +523,37 @@ mod tests {
         assert_eq!(names(""), ["Bob", "Status Bot", "Carol", "bobby", "Robert"]);
         assert!(names("x").is_empty());
         assert_eq!(matching(&candidates, "", 2).len(), 2);
+    }
+
+    #[test]
+    fn matches_inside_names_and_usernames_after_prefixes() {
+        let candidates = [
+            Candidate {
+                username: Some("robot_42".into()),
+                ..person("Sam", "<@1>")
+            },
+            person("Rainbow", "<@2>"),
+            person("Status Bot", "<@3>"),
+            Candidate {
+                username: Some("bob".into()),
+                ..person("Robert", "<@4>")
+            },
+            person("Bonnie", "<@5>"),
+        ];
+        let names = |limit| -> Vec<&str> {
+            matching(&candidates, "bO", limit)
+                .into_iter()
+                .map(|candidate| candidate.name.as_str())
+                .collect()
+        };
+        assert_eq!(
+            names(5),
+            ["Bonnie", "Robert", "Status Bot", "Rainbow", "Sam"]
+        );
+        assert_eq!(names(2), ["Bonnie", "Robert"]);
+        assert_eq!(matching(&candidates, "NIE", 1), [&candidates[4]]);
+        assert_eq!(matching(&candidates, "_42", 1), [&candidates[0]]);
+        assert_eq!(wire("@bO", &candidates), "@bO");
     }
 
     #[test]

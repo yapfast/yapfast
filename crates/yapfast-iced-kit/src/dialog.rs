@@ -23,14 +23,47 @@ impl<'a> crate::look::Look<'a> {
         title: impl text::IntoFragment<'a>,
         close: M,
     ) -> Element<'a, M> {
+        self.dialog_head_saying(title, close, "Close")
+    }
+
+    /// [`Self::dialog_head`] whose close button says `label` on hover: a
+    /// plugin's dialog names its plugin there.
+    pub fn dialog_head_saying<M: Clone + 'a>(
+        self,
+        title: impl text::IntoFragment<'a>,
+        close: M,
+        label: impl Into<std::borrow::Cow<'a, str>>,
+    ) -> Element<'a, M> {
+        self.dialog_head_of(self.dialog_title(title, None), close, label)
+    }
+
+    /// A dialog's title words as its head sets them: 18 px bold in the
+    /// theme's headings face, in `ink` or the theme's text.
+    pub fn dialog_title<M: 'a>(
+        self,
+        title: impl text::IntoFragment<'a>,
+        ink: Option<iced::Color>,
+    ) -> Element<'a, M> {
+        text(title)
+            .size(self.theme.title_size(18.0))
+            .font(self.theme.font("headings", BOLD))
+            .color(ink.unwrap_or(self.theme.text))
+            .wrapping(text::Wrapping::None)
+            .into()
+    }
+
+    /// A dialog's head made of `title` (words from [`Self::dialog_title`],
+    /// perhaps with a picture before them) and the close button, which says
+    /// `label` on hover.
+    pub fn dialog_head_of<M: Clone + 'a>(
+        self,
+        title: Element<'a, M>,
+        close: M,
+        label: impl Into<std::borrow::Cow<'a, str>>,
+    ) -> Element<'a, M> {
         row![
-            text(title)
-                .size(self.theme.title_size(18.0))
-                .font(self.theme.font("headings", BOLD))
-                .color(self.theme.text)
-                .wrapping(text::Wrapping::None)
-                .width(Length::Fill),
-            self.icon_button(crate::icons::Icon::X, "Close", close)
+            container(title).width(Length::Fill).clip(true),
+            self.icon_button(crate::icons::Icon::X, label, close)
                 .below(),
         ]
         .align_y(Alignment::Center)
@@ -118,10 +151,15 @@ pub fn dialog<'a, M: Clone + 'a>(
     width: f32,
     on_outside: M,
 ) -> Element<'a, M> {
-    let (mut ground, edge) = (theme.raised, theme.edge);
-    if theme.decorated("dialog") || theme.package_paint("raised").is_some() {
-        ground = iced::Color::TRANSPARENT;
-    }
+    // The package's raised paint (a colour or a gradient), else the stock
+    // raised ground. Only art or glass on the dialog draws its own ground
+    // under the card, so only that leaves it clear.
+    let edge = theme.edge;
+    let ground: iced::Background = if theme.decorated("dialog") {
+        iced::Color::TRANSPARENT.into()
+    } else {
+        theme.surface_paint("raised")
+    };
     let mut border = theme.surface_border("dialog", 12.0, 1.0, edge);
     let drawn_width = border.width;
     if theme.outline("dialog").is_some() {
@@ -131,7 +169,7 @@ pub fn dialog<'a, M: Clone + 'a>(
     let card = container(body)
         .width(width)
         .style(move |_| container::Style {
-            background: Some(ground.into()),
+            background: Some(ground),
             border,
             shadow,
             ..Default::default()
@@ -175,7 +213,7 @@ pub fn panel<'a, M: Clone + 'a>(
     height: Option<f32>,
     on_outside: M,
 ) -> Element<'a, M> {
-    let ground = if theme.decorated("dialog") || theme.package_paint("raised").is_some() {
+    let ground = if theme.decorated("dialog") {
         iced::Color::TRANSPARENT
     } else {
         theme.chat

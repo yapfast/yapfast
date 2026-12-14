@@ -30,10 +30,11 @@ turns the setting off. wgpu opens the Vulkan loader, `libvulkan.so.1`, as
 the window opens; the dev shell and the Nix package put Nixpkgs' on the
 library path. The tests draw with tiny-skia, as wgpu is off until chosen.
 
-Each frame the CPU renderer presents tells the compositor only what
-differs from the frame before (a scrolled list's part of the window, say),
-so a compositor that copies the window's buffer into a texture on each
-commit copies no more than that.
+The CPU renderer normally sends only what changed since the previous
+frame, such as a list that scrolled. On Linux, X11 can discard a window's
+contents when it is minimized or covered. When X11 reports an exposed
+area, Yapfast sends the whole buffer again, drawing only what changed.
+If it cannot listen for exposures, it sends the whole buffer each frame.
 
 `YAPFAST_LOG=debug` also turns on the frame trace (`frames.rs`, log
 target `yapfast::frames`): for each frame the CPU renderer presents, how
