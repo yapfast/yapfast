@@ -803,7 +803,6 @@ struct FileIcon {
 
 /// Fetches a registry and reads it: the helper does the git work, in a process
 /// that ends with it, and everything after that is JSON and bytes.
-
 fn fetch(url: &str) -> Result<cache::Snapshot, String> {
     let program = super::spawn::program().map_err(|error| format!("{error:#}"))?;
     let output = super::spawn::command(&program)
