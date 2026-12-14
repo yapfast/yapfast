@@ -74,6 +74,20 @@ Close all folders comes last while a folder is open.
 A middle click on a server or a folder marks it all read, as its menu's
 Mark as read does.
 
+Themes can list servers by name on a vertical rail. Set `chrome.rail.mode`
+to `text` for names alone or `hybrid` for an icon beside each name. Hybrid
+rows use initials when a server has no picture. Hiding `server-icons` in
+`chrome.hide` keeps the names alone. Set `chrome.rail.width` (96–320 px)
+to leave room for names and counts. Both list modes conflict with
+`layout.rail_tiles`.
+
+Under `chrome.rail.rows`, themes can set the row `height` (16–48 px),
+corner `radius` (0–24, at most half the height), `gap` (0–12), horizontal
+`padding` (0–16), `spacing` between items (0–16), hybrid `icon` size
+(12–24, limited to the row height) and `text` size (11–18). The selected
+row uses the accent colour unless `selected` is `neutral`, which gives
+it a faint background in the theme's text colour.
+
 With Peek at channels on (Settings → Messages, `peek_channels`), holding Alt
 alone over a channel or DM row shows its newest messages beside the
 sidebar (`peek.rs`), as found cards, newest at the bottom; the row is asked
