@@ -5,6 +5,8 @@
 //! categories, which fold, with who is in each voice channel under it. The
 //! list is virtualized: only rows near its viewport are built.
 
+use std::collections::HashMap;
+
 use crate::widgets::scroll_view;
 use iced::{
     Alignment, Color, Element, Length, Padding, Point, Task,
@@ -40,6 +42,10 @@ pub struct Sidebar {
     pub header: SideHeader,
     pub rows: Vec<SideRow>,
     pub scroll: crate::sync::Scroll,
+    /// The regular list follows navigation. The combined tree has one position.
+    scroll_in: Option<Navigation>,
+    scroll_offsets: HashMap<Option<Navigation>, f32>,
+    scroll_revision: u64,
     /// The busy voice channel's card under the pointer was put away by a
     /// click or its menu, until the pointer leaves the row.
     pub voice_card_off: bool,
@@ -112,6 +118,9 @@ impl Sidebar {
             header: SideHeader::default(),
             rows: Vec::new(),
             scroll: crate::sync::Scroll::new(height),
+            scroll_in: Some(Navigation::DirectMessages),
+            scroll_offsets: HashMap::new(),
+            scroll_revision: 0,
             voice_card_off: false,
             places: Default::default(),
             arranging: None,
@@ -127,6 +136,34 @@ impl Sidebar {
             tree_seen: None,
             boosts_open: false,
         }
+    }
+
+    pub(crate) fn follow_scroll(&mut self, navigation: &Navigation, tree: bool) {
+        let next = (!tree).then_some(navigation);
+        if self.scroll_in.as_ref() == next {
+            return;
+        }
+        let previous = std::mem::replace(&mut self.scroll_in, next.cloned());
+        if self.scroll.offset > 0.0 {
+            self.scroll_offsets.insert(previous, self.scroll.offset);
+        }
+        self.scroll.offset = self.scroll_offsets.remove(&self.scroll_in).unwrap_or(0.0);
+        self.scroll_revision = self.scroll_revision.wrapping_add(1);
+    }
+
+    fn scroll_list<'a>(
+        &self,
+        id: &'static str,
+        rows: Rows<'a, Message>,
+    ) -> crate::widgets::ScrollView<'a, Message> {
+        scroll_view(rows).positioned_vertical_viewport(
+            id,
+            self.scroll_revision,
+            self.scroll.offset,
+            |revision, offset, height| {
+                Message::Side(Event::Scrolled(revision, Scroll { offset, height }))
+            },
+        )
     }
 }
 
@@ -296,7 +333,7 @@ const INVITE: f32 = 32.0;
 /// What's done in the sidebar.
 #[derive(Clone, Debug)]
 pub enum Event {
-    Scrolled(Scroll),
+    Scrolled(u64, Scroll),
     /// The pointer came onto a row or left it, by its key.
     Point(String, bool),
     /// The sidebar's edge was dragged this far from where it was pressed,
@@ -356,14 +393,13 @@ pub enum Event {
     },
 }
 
-fn scrolled(offset: f32, height: f32) -> Message {
-    Message::Side(Event::Scrolled(Scroll { offset, height }))
-}
-
 /// What's done in the sidebar.
 pub fn update(app: &mut App, event: Event) -> Task<Message> {
     match event {
-        Event::Scrolled(viewport) => {
+        Event::Scrolled(revision, viewport) => {
+            if revision != app.sidebar.scroll_revision {
+                return Task::none();
+            }
             app.sidebar.scroll = viewport;
             return app.ask();
         }
@@ -730,9 +766,9 @@ impl<'a> View<'a> {
             rows.push(key("theme:channel-foot"), total - reserve, reserve, art);
         }
         let list_height = Length::Fill;
-        let list = scroll_view(rows)
-            .id(LIST)
-            .on_vertical_viewport(scrolled)
+        let list = self
+            .s
+            .scroll_list(LIST, rows)
             .height(list_height)
             .style(scrollbar(theme));
         // A server's unread channels out of view: Discord's pills at the

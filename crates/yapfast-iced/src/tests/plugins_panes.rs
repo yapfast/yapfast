@@ -258,6 +258,25 @@ fn due(app: &mut App, pane: crate::pane_fold::Pane) {
     let _ = crate::pane_fold::update(app, crate::pane_fold::Event::Due(pane, timer));
 }
 
+#[test]
+fn the_sidebar_over_chat_restores_its_own_scroll_position() {
+    use crate::pane_fold::{Area, Event, Pane};
+    use yapfast_core::plugins::prefs::Pref;
+
+    let (mut app, _folder, _source) = split_with_plugin();
+    ask(
+        &mut app,
+        Pref::Folds {
+            sidebar: Some(quick_fold()),
+            members: None,
+        },
+    );
+    let _ = crate::pane_fold::update(&mut app, Event::Enter(Pane::Sidebar, Area::Sliver));
+    due(&mut app, Pane::Sidebar);
+    assert!(app.layout.folds.sidebar.as_ref().unwrap().overlays());
+    super::super::navigation::check_sidebar_scroll(app);
+}
+
 /// `ui.fold_panes` leaves the channel list's sliver in the row (the chat
 /// moves left), unrolls the list over the chat once the pointer rests on the
 /// sliver (the chat stays), keeps it while the pointer is on the rail, folds

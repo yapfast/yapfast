@@ -4772,9 +4772,11 @@ dependencies = [
  "iced_graphics",
  "kurbo",
  "log",
+ "raw-window-handle",
  "rustc-hash 2.1.4",
  "softbuffer",
  "tiny-skia 0.12.0",
+ "x11rb 0.13.2",
 ]
 
 [[package]]

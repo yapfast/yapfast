@@ -2573,6 +2573,13 @@ impl Api {
             .await
     }
 
+    /// Applies notification settings and accepts a thread member or 204.
+    pub async fn thread_settings(&self, thread: &str, body: &Value) -> Result<()> {
+        let path = format!("/channels/{thread}/thread-members/@me/settings");
+        self.empty(with_json(self.request(Method::PATCH, &path), body))
+            .await
+    }
+
     /// Changes a channel's or category's fields that `body` names; Discord
     /// sends CHANNEL_UPDATE.
     pub async fn edit_channel(&self, channel: &str, body: &Value) -> Result<()> {

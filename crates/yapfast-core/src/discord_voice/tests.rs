@@ -55,6 +55,9 @@ fn the_own_stream_is_live_in_the_call_once_it_is() {
     state.sharing = Some(Sharing {
         phase: SharePhase::Starting,
         gpu_encoding_fallback: false,
+        resolution: Default::default(),
+        source_size: None,
+        source_title: None,
         frames,
         viewers: vec![],
     });

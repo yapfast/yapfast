@@ -605,6 +605,9 @@ fn streams_sound_as_others_start_and_stop_watching() {
         sharing: sharing.map(|viewers| voice::Sharing {
             phase: voice::SharePhase::Live,
             gpu_encoding_fallback: false,
+            resolution: Default::default(),
+            source_size: None,
+            source_title: None,
             frames: frames.clone(),
             viewers: viewers.iter().map(|&viewer| viewer.into()).collect(),
         }),

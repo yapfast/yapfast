@@ -791,6 +791,8 @@ pub enum Check {
     None,
     Current,
     Box(bool),
+    /// One of a group of choices, shown at the end of the row.
+    Radio(bool),
     /// It opens a submenu: a chevron at its end.
     Submenu,
     /// It folds rows open under itself, in the same menu: a chevron that
@@ -998,6 +1000,24 @@ impl crate::look::Look<'_> {
         }
         if let Check::Box(ticked) = item.check {
             face = face.push(self.checkbox(ticked, lit));
+        }
+        if let Check::Radio(selected) = item.check {
+            let ink = if selected { theme.accent } else { theme.muted };
+            let dot = container(Space::new().width(6).height(6)).style(move |_| container::Style {
+                background: selected.then(|| ink.into()),
+                border: Border::default().rounded(3),
+                ..Default::default()
+            });
+            face = face.push(container(dot).center_x(16).center_y(16).style(move |_| {
+                container::Style {
+                    border: Border {
+                        color: ink,
+                        width: 1.0,
+                        radius: 8.0.into(),
+                    },
+                    ..Default::default()
+                }
+            }));
         }
         if item.check == Check::Submenu {
             face = face.push(self.glyph(Icon::ChevronRight, SUBMENU_ARROW, theme.text));

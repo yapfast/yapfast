@@ -60,6 +60,9 @@ impl Share {
         let (worker, frames, reports) = Worker::share(source, quality, state.stream_audio)?;
         state.sharing = Some(Sharing {
             phase: SharePhase::Choosing,
+            resolution: quality.resolution,
+            source_size: None,
+            source_title: None,
             gpu_encoding_fallback: false,
             frames: Arc::new(frames),
             viewers: vec![],
@@ -751,6 +754,35 @@ pub(crate) async fn call(
                                 state.error = Some(format!("Could not change stream audio: {error:#}"));
                             }
                         }
+                        Some(command @ (Command::StreamResolution(_) | Command::StreamFps(_))) => {
+                            if let (Some(going), Some(sharing)) = (&mut share, &mut state.sharing)
+                                && sharing.phase == SharePhase::Live
+                            {
+                                let (resolution, fps) = match command {
+                                    Command::StreamResolution(resolution)
+                                        if resolution == crate::voice::Resolution::Source
+                                            || sharing.source_size.is_none_or(|(_, height)| resolution.bounds().1 <= height) =>
+                                    {
+                                        (resolution, state.quality.fps)
+                                    }
+                                    Command::StreamFps(fps @ (15 | 30 | 60)) => (sharing.resolution, fps),
+                                    _ => continue,
+                                };
+                                if (resolution, fps) != (sharing.resolution, state.quality.fps) {
+                                    match going.worker.tell(&stream_worker::Control::Quality { resolution, fps }) {
+                                        Ok(()) => {
+                                            if matches!(command, Command::StreamResolution(_)) {
+                                                state.quality.resolution = resolution;
+                                            }
+                                            sharing.resolution = resolution;
+                                            state.quality.fps = fps;
+                                            Chosen::write(remembered, state);
+                                        }
+                                        Err(error) => state.error = Some(format!("Could not change stream quality: {error:#}")),
+                                    }
+                                }
+                            }
+                        }
                         Some(Command::GoLive { quality, effective_resolution }) => {
                             if share.is_none() {
                                 state.quality = quality;
@@ -868,6 +900,16 @@ pub(crate) async fn call(
                         Some(Report::Ready) => {
                             if let Some(sharing) = &state.sharing {
                                 sharing.frames.unlink();
+                            }
+                        }
+                        Some(Report::SourceTitle(title)) => {
+                            if let Some(sharing) = &mut state.sharing {
+                                sharing.source_title = Some(title.into());
+                            }
+                        }
+                        Some(Report::SourceSize { width, height }) => {
+                            if let Some(sharing) = &mut state.sharing {
+                                sharing.source_size = Some((width, height));
                             }
                         }
                         Some(Report::Sharing { .. }) => {
@@ -1020,6 +1062,8 @@ pub(crate) async fn call(
                             Report::AudioError(_)
                             | Report::GpuEncodingFallback { .. }
                             | Report::Sharing { .. }
+                            | Report::SourceSize { .. }
+                            | Report::SourceTitle(_)
                             | Report::Sending(_)
                             | Report::Preview { .. }
                             | Report::Opened { .. }
