@@ -228,8 +228,14 @@ impl App {
         let sidebar_view = if sidebar_hidden {
             container(Space::new().width(0)).width(0)
         } else if let Some(fold) = sliver {
-            container(crate::sidebar::sliver_view(&self.sidebar, self.ctx(), fold))
-                .width(fold.width)
+            // The panel covers the sliver. Keep its space, but only the
+            // panel should report a viewport, since its foot takes room.
+            let strip = if fold.overlays() {
+                Space::new().height(Length::Fill).into()
+            } else {
+                crate::sidebar::sliver_view(&self.sidebar, self.ctx(), fold)
+            };
+            container(strip).width(fold.width)
         } else {
             // Unrolling into its room, its rows keep their width as it moves.
             let docked = sidebar_fold.map_or(sidebar_full, |fold| fold.docked(sidebar_full));
