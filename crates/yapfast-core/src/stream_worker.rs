@@ -540,7 +540,6 @@ fn serve(mut input: Box<dyn BufRead + Send>, report: &mut dyn FnMut(Report)) {
                 audio_error: None,
                 video: None,
                 bounds: (width, height),
-                reported_source_size: None,
                 fps,
                 effort,
                 hardware: hardware.then_some(gpu_effort),
@@ -632,7 +631,6 @@ struct Sink {
     audio_error: Option<String>,
     video: Option<Video>,
     bounds: (u32, u32),
-    reported_source_size: Option<(u32, u32)>,
     fps: u32,
     effort: Effort,
     hardware: Option<Effort>,
@@ -975,12 +973,6 @@ impl Sink {
                 _ => {}
             }
         }
-        if let Some((_, width, height)) = self.captured
-            && self.reported_source_size != Some((width, height))
-        {
-            self.reported_source_size = Some((width, height));
-            report(Report::SourceSize { width, height });
-        }
         if let Some(error) = self.audio_error.take() {
             report(Report::AudioError(error));
         }
@@ -1304,11 +1296,14 @@ fn test_pattern(mut sink: Sink, stop: &AtomicBool, report: &mut dyn FnMut(Report
         sink.captured = Some(("test pattern", width, height));
         let (w, h) = fit(width, height, sink.bounds);
         if reported != Some((w, h)) {
-            reported = Some((w, h));
             report(Report::Sharing {
                 width: w,
                 height: h,
             });
+            if reported.is_none() {
+                report(Report::SourceSize { width, height });
+            }
+            reported = Some((w, h));
         }
         let scaled = ((w, h) != (width, height)).then(|| picture.scale(w as i32, h as i32));
         sink.frame(scaled.as_ref().unwrap_or(&picture))?;
@@ -1360,7 +1355,10 @@ fn run_glib() {
 
 #[derive(Default)]
 struct Captured {
+    // Update both sizes together after a successful frame. A camera
+    // can deliver its next frame while the worker is reading reports.
     size: Option<(u32, u32)>,
+    source_size: Option<(u32, u32)>,
     /// Capture stopped for good, or a frame couldn't be sent.
     failed: Option<String>,
 }
@@ -1381,6 +1379,7 @@ fn capture_screen(
     let mut switching: Option<Capture> = None;
     let mut due = Instant::now();
     let mut reported = None;
+    let mut reported_source = None;
     while next_frame(&mut due, fps, stop) {
         run_glib();
         capture.capture_frame();
@@ -1402,11 +1401,18 @@ fn capture_screen(
             reported = seen.size;
             report(Report::Sharing { width, height });
         }
+        let source_size = seen.source_size;
         drop(seen);
         if reported.is_some()
             && let Some(title) = capture.title.take()
         {
             report(Report::SourceTitle(title));
+        }
+        if source_size != reported_source
+            && let Some((width, height)) = source_size
+        {
+            reported_source = source_size;
+            report(Report::SourceSize { width, height });
         }
         if let Some(next) = &switching {
             let seen = next.seen();
@@ -1530,7 +1536,10 @@ impl Capture {
                         (size, sink.frame(&picture))
                     };
                     match taken {
-                        Ok(()) => seen.size = Some(size),
+                        Ok(()) => {
+                            seen.size = Some(size);
+                            seen.source_size = Some((width, height));
+                        }
                         Err(error) => seen.failed = Some(format!("{error:#}")),
                     }
                 }
@@ -1591,7 +1600,10 @@ impl Capture {
                 drop(sink);
                 let mut seen = seen.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
                 match taken {
-                    Ok(()) => seen.size = Some(fitted),
+                    Ok(()) => {
+                        seen.size = Some(fitted);
+                        seen.source_size = Some(size);
+                    }
                     Err(error) => seen.failed = Some(format!("{error:#}")),
                 }
             }),
@@ -2387,7 +2399,6 @@ mod tests {
             audio_error: None,
             video: None,
             bounds: Resolution::Source.bounds(),
-            reported_source_size: None,
             fps: 30,
             effort: Effort::Light,
             hardware: Some(Effort::Light),
@@ -2427,7 +2438,6 @@ mod tests {
             audio_error: None,
             video: None,
             bounds: Resolution::Source.bounds(),
-            reported_source_size: None,
             fps: 30,
             effort: Effort::Light,
             hardware: None,
@@ -2504,7 +2514,6 @@ mod tests {
             audio_error: None,
             video: None,
             bounds: Resolution::Source.bounds(),
-            reported_source_size: None,
             fps: 30,
             effort: Effort::Light,
             hardware: None,
@@ -2553,7 +2562,6 @@ mod tests {
             audio_error: None,
             video: None,
             bounds: Resolution::Source.bounds(),
-            reported_source_size: None,
             fps: 30,
             effort: Effort::Light,
             hardware: None,
@@ -2596,7 +2604,6 @@ mod tests {
             audio_error: None,
             video: None,
             bounds: Resolution::Source.bounds(),
-            reported_source_size: None,
             fps: 30,
             effort: Effort::Light,
             hardware: None,
@@ -2631,7 +2638,6 @@ mod tests {
             audio_error: None,
             video: None,
             bounds: Resolution::Source.bounds(),
-            reported_source_size: None,
             fps: 30,
             effort: Effort::Light,
             hardware: None,
