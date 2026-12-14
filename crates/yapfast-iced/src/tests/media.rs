@@ -448,41 +448,39 @@ fn a_picture_of_the_message_under_the_pointer_has_save() {
     );
 }
 
-/// A picture with see-through parts shows what is behind it, rather than a
-/// tile's ground: only one still on its way has a ground.
 #[test]
-fn a_transparent_picture_shows_what_is_behind_it() {
-    let (app, _folder) = preview();
-    let picture = Arc::new(Picture {
-        width: 40,
-        height: 30,
-        rgba: Pixels::new(40, 30, vec![0; 40 * 30 * 4]),
+fn a_gallery_shows_its_ground_only_until_the_picture_or_still_is_ready() {
+    use crate::{layout::Animate, media::Gallery, message::attachments::gallery};
+
+    let (mut app, _folder) = preview();
+    app.layout.prefs.animate = Animate::Hover;
+    let mut icon = picture_at("icon.png", 16, Placement::Message, false);
+    icon.preview = Some(Arc::new(Picture {
+        width: 16,
+        height: 16,
+        rgba: Pixels::new(16, 16, vec![0; 16 * 16 * 4]),
         ..Default::default()
-    });
+    }));
+    let mut gif = picture_at("wave.gif", 64, Placement::Message, false);
+    gif.preview = Some(super::animated_emoji());
+    let message = ChatMessage {
+        attachments: vec![icon, gif],
+        ..Default::default()
+    };
+    let tiles = Gallery::of(&message.attachments, Placement::Message, 100.0);
     let behind = iced::Color::from_rgb8(1, 2, 3);
-    let element = iced::widget::container(app.ctx().shot(crate::media::Shot::new(
-        Some(&picture),
-        iced::Size::new(40.0, 30.0),
-    )))
-    .width(40)
-    .height(30)
-    .style(move |_| crate::style::rounded(behind, 0.0));
-    let mut ui = iced_test::Simulator::with_size(
-        iced::Settings::default(),
-        iced::Size::new(40.0, 30.0),
-        element,
-    );
+    let view = iced::widget::container(gallery(app.ctx(), 0, &message, &tiles))
+        .style(move |_| crate::style::rounded(behind, 0.0));
+    let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), tiles.size, view);
     let (width, _, pixels) = super::drawn(&mut ui);
-    // The picture's middle, in the simulator's twice-the-window pixels.
-    let at = ((15 * 2 * width as usize) + 20 * 2) * 4;
-    let drawn = &pixels[at..at + 3];
-    assert!(
-        drawn
-            .iter()
-            .zip([1, 2, 3])
-            .all(|(actual, wanted)| *actual == wanted),
-        "expected what's behind it, got {drawn:?}"
-    );
+    // Across the middle of the two tiles at the simulator's double scale.
+    let rgb = |x: usize| {
+        let at = (24 * 2 * width as usize + x * 2) * 4;
+        &pixels[at..at + 3]
+    };
+    assert_eq!(rgb(24), [1, 2, 3], "through the transparent icon");
+    assert_eq!(rgb(8), [1, 2, 3], "beside the small icon");
+    assert_ne!(rgb(75), [1, 2, 3], "waiting for the GIF's fitted still");
 }
 
 #[test]

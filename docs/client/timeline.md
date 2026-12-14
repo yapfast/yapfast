@@ -125,7 +125,10 @@ slash command, where one may write, is written in the composer
 (`Action::SlashQuery`) with the keys there.
 
 - Pictures (`media.rs`): one shows at its own size, several as square
-  tiles two to a row, scaled down to the room there is. A picture's corners are 4 px round. A moving picture the star
+  tiles two to a row, scaled down to the room there is. A tile has a
+  placeholder until the picture or its fitted still is ready. The message
+  then shows through transparent pixels and around smaller pictures.
+  A picture's corners are 4 px round. A moving picture the star
   could favourite wears a "GIF" badge in its top left while it isn't
   playing (Accessibility's animations off, or the window not in front) and isn't
   pointed at, covered or loading, as Discord's does, the star taking its place

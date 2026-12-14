@@ -331,6 +331,7 @@ impl<'a> crate::ctx::Ctx<'a> {
                         self.media_look(),
                     )
                 };
+                coming = hover && still.is_none();
                 self.pictures
                     .animated(picture, size, at, cover, self.media_look())
                     .radius(radius)
