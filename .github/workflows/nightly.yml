@@ -47,6 +47,10 @@ jobs:
     steps:
       - name: Free disk space
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - name: Install host libraries for the AppImage smoke test
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libglib2.0-0t64 libpulse0
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.version.outputs.commit }}

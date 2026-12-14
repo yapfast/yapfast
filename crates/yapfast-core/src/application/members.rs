@@ -103,19 +103,37 @@ impl Application {
             })
     }
 
-    /// Someone's menu in a voice channel, from a right click on them in its
-    /// call or under it in the channel list: their menu as a member of its
-    /// server, with what the call offers, as Discord's has it. Nothing in a
-    /// DM's or a Matrix room's call, where the right click sets only their
-    /// volume.
+    /// Discord's compact voice menu keeps Profile and Message, then the
+    /// controls for this call. The full member menu stays on their profile
+    /// and in chat. The window adds the sliders and the tile's own actions.
     pub fn voice_person_choices(&self, room: &str, user: &str) -> Vec<MenuChoice> {
         #[cfg(feature = "discord")]
         if self.is_member_place(room, user) {
-            let mut choices = self.member_choices(room, user);
-            self.offer_invite(user, &mut choices);
+            let me = self.state.relation(user) == Relation::Me;
+            let mut choices = vec![MenuChoice::Profile];
+            if !me {
+                choices.push(MenuChoice::Message);
+            }
+            if self.voice_person(room, user).is_some() {
+                self.voice_mutes(room, me, &mut choices);
+                self.voice_moderation(room, user, me, &mut choices);
+            }
+            choices.push(MenuChoice::CopyId);
             return choices;
         }
-        let _ = (room, user);
+        // In a DM, Matrix, or preview call this account is in, offer local
+        // Mute and Disable Video for other participants.
+        let in_active_call = self.state.voice.active()
+            && self.state.voice.room.as_deref() == Some(room)
+            && self
+                .state
+                .voice
+                .participants
+                .iter()
+                .any(|person| !person.local && (person.person == user || person.id == user));
+        if in_active_call {
+            return vec![MenuChoice::LocalMute, MenuChoice::DisableVideo];
+        }
         vec![]
     }
 
@@ -262,10 +280,8 @@ impl Application {
         // for this account, or its own mute and deafen in the call it's in
         // there.
         let in_voice = self.voice_person(place, user).is_some();
-        if in_voice && !me {
-            choices.extend([MenuChoice::LocalMute, MenuChoice::SoundboardMute]);
-        } else if in_voice && state.voice.active() && state.voice.room.as_deref() == Some(place) {
-            choices.extend([MenuChoice::SelfMute, MenuChoice::SelfDeafen]);
+        if in_voice {
+            self.voice_mutes(place, me, &mut choices);
         }
         // One's own, as Discord's menu has it, opens the per-server profile
         // editor, of which the nickname is a part.
@@ -284,19 +300,8 @@ impl Application {
         {
             choices.push(MenuChoice::Roles);
         }
-        if in_voice && !self.move_targets(place, user).is_empty() {
-            choices.push(MenuChoice::MoveTo);
-        }
         if in_voice {
-            if self.may(place, Permission::MuteMembers) {
-                choices.push(MenuChoice::ServerMute);
-            }
-            if self.may(place, Permission::DeafenMembers) {
-                choices.push(MenuChoice::ServerDeafen);
-            }
-            if !me && self.may(place, Permission::MoveMembers) {
-                choices.push(MenuChoice::Disconnect);
-            }
+            self.voice_moderation(place, user, me, &mut choices);
         }
         if self.may_moderate(place, user, Permission::Moderate) && !self.is_admin(place, user) {
             choices.push(if self.timed_out(place, user) {
@@ -317,6 +322,36 @@ impl Application {
         }
         choices.push(MenuChoice::CopyId);
         choices
+    }
+
+    #[cfg(feature = "discord")]
+    fn voice_mutes(&self, place: &str, me: bool, choices: &mut Vec<MenuChoice>) {
+        let voice = &self.state.voice;
+        if !me {
+            choices.extend([
+                MenuChoice::LocalMute,
+                MenuChoice::SoundboardMute,
+                MenuChoice::DisableVideo,
+            ]);
+        } else if voice.active() && voice.room.as_deref() == Some(place) {
+            choices.extend([MenuChoice::SelfMute, MenuChoice::SelfDeafen]);
+        }
+    }
+
+    #[cfg(feature = "discord")]
+    fn voice_moderation(&self, place: &str, user: &str, me: bool, choices: &mut Vec<MenuChoice>) {
+        if !self.move_targets(place, user).is_empty() {
+            choices.push(MenuChoice::MoveTo);
+        }
+        if self.may(place, Permission::MuteMembers) {
+            choices.push(MenuChoice::ServerMute);
+        }
+        if self.may(place, Permission::DeafenMembers) {
+            choices.push(MenuChoice::ServerDeafen);
+        }
+        if !me && self.may(place, Permission::MoveMembers) {
+            choices.push(MenuChoice::Disconnect);
+        }
     }
 
     /// Whether a member's call can start from their menu: their DM's, or a

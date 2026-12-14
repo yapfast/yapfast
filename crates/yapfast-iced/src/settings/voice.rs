@@ -27,7 +27,7 @@ use yapfast_core::{
 use super::{Card, Drop, Event as SettingsEvent, Key, Page, Settings, pages::Pref};
 use crate::{
     app::Message,
-    call::device_rows,
+    call::{device_rows, volume_slider},
     controls::{Kind, action, slider},
     ctx::{Cx, Pref as Shown, Request},
     fonts::SEMIBOLD,
@@ -462,14 +462,13 @@ impl<'a> Page<'a> {
         let speaker_volume = u32::from(voice.speaker_volume.unwrap_or(100));
         let volume = |input: bool, value: u32| {
             self.end_slider(
-                slider(
+                volume_slider(
                     if input {
                         "Microphone volume"
                     } else {
                         "Speaker volume"
                     },
                     value,
-                    u32::from(MAX_PERCENT),
                     move |value| voice_message(Event::Volume(input, value, false)),
                 )
                 .on_release(voice_message(Event::Volume(input, value, true))),

@@ -72,6 +72,135 @@ const RESOLUTIONS: [(Resolution, &str); 5] = [
 ];
 const FRAME_RATES: [u32; 3] = [15, 30, 60];
 
+/// Used by the share control and the local stream tile.
+pub(super) fn live_quality_rows(voice: &yapfast_core::voice::State) -> Vec<crate::menus::MenuRow> {
+    use crate::menus::{MenuAct, MenuRow};
+    use yapfast_core::voice::SharePhase;
+
+    let Some(sharing) = voice
+        .sharing
+        .as_ref()
+        .filter(|share| share.phase == SharePhase::Live)
+    else {
+        return Vec::new();
+    };
+    let heading = |label, separated| MenuRow {
+        disabled: true,
+        separated,
+        ..MenuRow::plain(MenuAct::Event, label)
+    };
+    let choice = |act, label: std::borrow::Cow<'static, str>, selected| MenuRow {
+        check: Check::Radio(selected),
+        ..MenuRow::plain(act, label)
+    };
+    let mut rows = vec![heading("Frame rate", false)];
+    let current = voice.quality.fps;
+    rows.extend(FRAME_RATES.map(|fps| {
+        choice(
+            MenuAct::StreamFps(fps),
+            format!("{fps} FPS").into(),
+            fps == current,
+        )
+    }));
+    // A plugin can start a stream at a rate outside the menu's presets.
+    if !FRAME_RATES.contains(&current) {
+        rows.push(MenuRow {
+            disabled: true,
+            ..choice(MenuAct::Event, format!("{current} FPS").into(), true)
+        });
+    }
+    rows.push(heading("Resolution", true));
+    for (resolution, label) in RESOLUTIONS {
+        let supported = resolution == Resolution::Source
+            || sharing
+                .source_size
+                .is_none_or(|(_, height)| resolution.bounds().1 <= height);
+        let selected = resolution == sharing.resolution;
+        // A window can shrink below the selected limit and grow back.
+        if supported || selected {
+            rows.push(MenuRow {
+                disabled: !supported,
+                ..choice(
+                    MenuAct::StreamResolution(resolution),
+                    label.into(),
+                    selected,
+                )
+            });
+        }
+    }
+    rows
+}
+
+pub(in crate::call) fn open_quality(app: &mut App) -> Task<Message> {
+    if app.client.state().voice.sharing.is_none() {
+        return super::open_popup(app, Popup::Share);
+    }
+    let rows = live_quality_rows(&app.client.state().voice);
+    if rows.is_empty() {
+        return Task::none();
+    }
+    let spot = app.call.spot.get();
+    super::close_popup(app);
+    app.win.menu = Some(
+        crate::menus::Menu::new(spot.position(), rows)
+            .width(crate::menus::MENU_NARROWEST)
+            .anchor(crate::widgets::Anchor::Bottom),
+    );
+    operation::focus(NOBODY)
+}
+
+pub(in crate::call) fn open_stream_settings(app: &mut App) -> Task<Message> {
+    use crate::menus::{MenuAct, MenuRow};
+    let voice = &app.client.state().voice;
+    if voice.sharing.is_none() {
+        return super::open_popup(app, Popup::Share);
+    }
+    let quality = live_quality_rows(voice);
+    let mut stop = MenuRow::new(MenuAct::StopSharing, "Stop Streaming", Icon::ScreenShareOff);
+    stop.danger = true;
+    let rows = vec![
+        stop,
+        MenuRow {
+            disabled: quality.is_empty(),
+            ..MenuRow::new(MenuAct::ChangeStream, "Change Stream", Icon::ScreenShare)
+        },
+        MenuRow {
+            disabled: quality.is_empty(),
+            submenu: quality,
+            ..MenuRow::plain(MenuAct::Event, "Stream Quality")
+        },
+        MenuRow {
+            check: Check::Box(voice.stream_audio != StreamAudio::Off),
+            ..MenuRow::plain(MenuAct::StreamAudio, "Share Stream Audio")
+        },
+    ];
+    let spot = app.call.spot.get();
+    super::close_popup(app);
+    app.win.menu =
+        Some(crate::menus::Menu::new(spot.position(), rows).anchor(crate::widgets::Anchor::Bottom));
+    operation::focus(NOBODY)
+}
+
+pub(crate) fn toggle_audio(app: &mut App, enabled: bool) -> Task<Message> {
+    let voice = &app.client.state().voice;
+    if voice.sharing.is_none() {
+        return Task::none();
+    }
+    let audio = if enabled {
+        app.call.last_stream_audio.unwrap_or(StreamAudio::All)
+    } else {
+        StreamAudio::Off
+    };
+    app.client
+        .dispatch(Action::Voice(Command::StreamAudio(audio)));
+    app.sync()
+}
+
+pub(crate) fn change_quality(app: &mut App, command: Command) -> Task<Message> {
+    app.client.dispatch(Action::Voice(command));
+    app.sync()
+}
+
 /// The share menu's sources and choices.
 pub struct Share {
     /// The screens with their pictures once taken, the windows, the
@@ -632,14 +761,16 @@ pub(super) fn share_menu<'a>(
         } else {
             Light::Pointer
         };
-        let open = event(ShareEvent::Side(Some(setting)));
-        settings = settings.push(
-            mouse_area(
-                ctx.look
-                    .menu_item_valued(item, share.value(setting), light, open.clone()),
-            )
-            .on_enter(open),
-        );
+        let next = (setting != Setting::Audio || share.side != Some(setting)).then_some(setting);
+        let open = event(ShareEvent::Side(next));
+        let button = ctx
+            .look
+            .menu_item_valued(item, share.value(setting), light, open.clone());
+        settings = if setting == Setting::Audio {
+            settings.push(button)
+        } else {
+            settings.push(mouse_area(button).on_enter(open))
+        };
     }
     if !share.switching {
         let (hint, quality) = if ctx.layout.voice.gpu_encoding.unwrap_or(true) {

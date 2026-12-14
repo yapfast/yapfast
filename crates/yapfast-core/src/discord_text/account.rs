@@ -1869,6 +1869,7 @@ pub(super) fn command(
     if let Command::Discord(
         command @ (DiscordCommand::CreateChannel { .. }
         | DiscordCommand::ChannelSettings { .. }
+        | DiscordCommand::EditThread { .. }
         | DiscordCommand::EditChannel { .. }
         | DiscordCommand::DeleteChannel { .. }),
     ) = command
@@ -1883,6 +1884,7 @@ pub(super) fn command(
         | DiscordCommand::SetNickname { .. }
         | DiscordCommand::CloseDm { .. }
         | DiscordCommand::Mute { .. }
+        | DiscordCommand::ThreadNotifications { .. }
         | DiscordCommand::Notifications { .. }
         | DiscordCommand::FolderNotifications { .. }
         | DiscordCommand::PinChannel { .. }
@@ -2103,6 +2105,22 @@ fn manage_channel(
                     .await
                     .map(|id| Some(discord::room_id(&guild, &id)));
                 (made, "make the channel")
+            }
+            DiscordCommand::EditThread { room, edit } => {
+                use crate::chat::ThreadEdit;
+                let body = match edit {
+                    ThreadEdit::Name(name) => serde_json::json!({"name": name}),
+                    ThreadEdit::Tags(tags) => serde_json::json!({"applied_tags": tags}),
+                    ThreadEdit::Archived(archived) => serde_json::json!({"archived": archived}),
+                };
+                let result = match channel(&room) {
+                    Some(id) => discord
+                        .stepping_up(|| discord.edit_thread(&id, &body))
+                        .await
+                        .map(|()| None),
+                    None => Err(anyhow::anyhow!(NOT_DISCORD)),
+                };
+                (result, "update the thread")
             }
             DiscordCommand::EditChannel {
                 room,
@@ -2356,6 +2374,17 @@ fn change_person(
                     .change_notifications(guild, channel, notification_change(change))
                     .await;
                 (result, "change the notification settings")
+            }
+            DiscordCommand::ThreadNotifications { room, change } => {
+                let result = match discord::parse_room(&room) {
+                    Some((_, channel)) => {
+                        discord
+                            .change_thread_notifications(channel, notification_change(change))
+                            .await
+                    }
+                    None => Err(anyhow::anyhow!(NOT_DISCORD)),
+                };
+                (result, "change the thread's notification settings")
             }
             DiscordCommand::FolderNotifications { servers, change } => {
                 let guilds: Vec<&str> = servers

@@ -22,6 +22,9 @@ the desktop's primary selection, and a middle click pastes it at the
 pointer, taking no autoscroll; the field that took the keys last, by any
 button, holds them alone.
 
+When replying to a message with an attached image, the reply bar shows
+an image icon in place of the reply arrow and keeps any caption.
+
 The eye button (Preview formatting) by a composer shows its draft above
 it, laid out as the timeline will show the message, by Discord's rules
 (`composer::draft_preview`); it follows the typing and closes when the

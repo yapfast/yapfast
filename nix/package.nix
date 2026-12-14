@@ -17,7 +17,9 @@ let
   isAarch64 = pkgs.stdenv.hostPlatform.isAarch64;
   libmCompatVersion = if isAarch64 then "GLIBC_2.17" else "GLIBC_2.2.5";
   libmTailCall = symbol: if isAarch64 then "b ${symbol}" else "jmp ${symbol}@PLT";
-  libmSymbols = [ "acosf" "acoshf" "asinf" "atan2f" "cosh" "coshf" "log10f" "sinh" "sinhf" ];
+  libmSymbols = [ "acosf" "acoshf" "asinf" "atan2f" "cosh" "coshf" "log10f" "sinh" "sinhf" ]
+    # ThorVG's stroke renderer calls libm for remainderf on ARM64.
+    ++ lib.optional isAarch64 "remainderf";
   libmCompat = pkgs.writeText "appimage-libm.S" (''
     .text
   '' + lib.concatMapStrings (symbol: ''
@@ -79,9 +81,9 @@ rustPlatform.buildRustPackage {
     LK_CUSTOM_WEBRTC = "${native.webrtc}";
   }
   // lib.optionalAttrs isAarch64 {
-    # lld links the ARM64 libwebrtc archive; see .cargo/config.toml.
-    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER = "${llvmPackages.clang}/bin/clang";
-    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS = "-C link-arg=--ld-path=${llvmPackages.lld}/bin/ld.lld";
+    # The Cargo build hook selects GCC's cc. Ask it to use lld for the
+    # ARM64 libwebrtc archive, as .cargo/config.toml does outside Nix.
+    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS = "-C link-arg=-fuse-ld=lld";
   }
   // lib.optionalAttrs (commit != "") { YAPFAST_COMMIT = commit; }
   // lib.optionalAttrs (date != "") { YAPFAST_COMMIT_DATE = date; }

@@ -72,10 +72,8 @@ pub struct Menu {
     /// How its point is read, and its width.
     pub anchor: Anchor,
     pub width: f32,
-    /// Someone in a call, by its room and their id: their voice menu, with
-    /// their volumes over its rows while they're someone else.
+    /// Someone in a call, by its room and their network id.
     pub voice: Option<(String, String)>,
-    pub volumes: Option<crate::call::Volumes>,
     /// The row whose submenu shows, and the submenu's row the keys light.
     pub sub: Option<usize>,
     pub sub_lit: Option<usize>,
@@ -122,7 +120,6 @@ impl Menu {
             anchor: Anchor::Pointer,
             width: WIDTH,
             voice: None,
-            volumes: None,
             sub: None,
             sub_lit: None,
             closing: None,
@@ -138,7 +135,13 @@ impl Menu {
     /// Whether its rows leave room for an icon or tick: a message's always,
     /// others when a row has one.
     fn slot(&self) -> bool {
-        self.place.is_none() || ticks(&self.rows) || self.rows.iter().any(|row| row.icon.is_some())
+        let radio = self
+            .rows
+            .iter()
+            .any(|row| matches!(row.check, crate::controls::Check::Radio(_)));
+        (self.place.is_none() && !radio)
+            || ticks(&self.rows)
+            || self.rows.iter().any(|row| row.icon.is_some())
     }
 
     /// How wide the menu shows when its submenus fold down inside it: its
@@ -339,6 +342,18 @@ pub enum MenuAct {
     /// A row of the menu on the account card's streamer mode pill, by its
     /// `key` (`privacy_notice`).
     Streamer,
+    /// A slider in a call menu, with its current percentage.
+    Volume(yapfast_core::volume::Kind, u32),
+    /// The participant id for watching a stream is in the row's key.
+    WatchStream {
+        alongside: bool,
+    },
+    StopWatching,
+    StopSharing,
+    StreamResolution(yapfast_core::voice::Resolution),
+    StreamFps(u32),
+    ChangeStream,
+    StreamAudio,
     /// A call tile popped out into a window of its own, the tile by its
     /// row's `key` (`call::popout::key`).
     PopOut,
@@ -931,7 +946,7 @@ pub fn choose(app: &mut App, index: usize) -> Task<Message> {
         .menu
         .as_ref()
         .and_then(|menu| menu.rows.get(index))
-        .filter(|row| !row.disabled)
+        .filter(|row| !row.disabled && !matches!(row.act, MenuAct::Volume(..)))
     else {
         return Task::none();
     };
@@ -1246,6 +1261,34 @@ fn carry_out(app: &mut App, row: &MenuRow, ticked: Option<bool>, stays: bool) ->
             }
             focus
         }
+        MenuAct::WatchStream { alongside } => {
+            let watch = if alongside {
+                crate::call::Event::WatchAlongside
+            } else {
+                crate::call::Event::Watch
+            };
+            Task::batch([focus, crate::call::update(app, watch(row.key.clone()))])
+        }
+        MenuAct::StopWatching => Task::batch([
+            focus,
+            crate::call::update(app, crate::call::Event::StopWatching(row.key.clone())),
+        ]),
+        MenuAct::StopSharing => Task::batch([
+            focus,
+            crate::call::update(app, crate::call::Event::StopSharing),
+        ]),
+        MenuAct::ChangeStream => {
+            crate::call::update(app, crate::call::Event::Open(crate::call::Popup::Share))
+        }
+        MenuAct::StreamAudio => crate::call::popups::share::toggle_audio(app, ticked == Some(true)),
+        MenuAct::StreamResolution(resolution) => crate::call::popups::share::change_quality(
+            app,
+            yapfast_core::voice::Command::StreamResolution(resolution),
+        ),
+        MenuAct::StreamFps(fps) => crate::call::popups::share::change_quality(
+            app,
+            yapfast_core::voice::Command::StreamFps(fps),
+        ),
         MenuAct::PopOut => match crate::call::popout::tile_of_key(&row.key) {
             Some(tile) => Task::batch([
                 focus,
@@ -1497,6 +1540,9 @@ pub fn act(
         MenuAct::Place(choice) => {
             let place = place.unwrap_or_default();
             let chose = crate::place_menus::choose_place(app, place, choice);
+            if choice == MenuChoice::SearchThread {
+                return chose;
+            }
             // Asked after the choice, which may have opened settings
             // that keep the keys from the composer.
             Task::batch([chose, crate::composer::refocus(app)])
@@ -1521,6 +1567,14 @@ pub fn act(
         | MenuAct::CloseFolders
         | MenuAct::NotifyServer(_)
         | MenuAct::MentionsFilter
+        | MenuAct::Volume(..)
+        | MenuAct::WatchStream { .. }
+        | MenuAct::StopWatching
+        | MenuAct::StopSharing
+        | MenuAct::StreamResolution(_)
+        | MenuAct::StreamFps(_)
+        | MenuAct::ChangeStream
+        | MenuAct::StreamAudio
         | MenuAct::PopOut
         | MenuAct::Notify(_)
         | MenuAct::MuteDm(_)
@@ -1573,6 +1627,21 @@ pub fn menu_key(app: &mut App, key: &keyboard::Key, named: Option<key::Named>) -
         return Task::none();
     };
     let plain = !app.modifiers.command() && !app.modifiers.alt();
+    if plain
+        && menu.sub_lit.is_none()
+        && menu.side.is_none()
+        && let Some(MenuAct::Volume(kind, value)) =
+            menu.lit.and_then(|i| menu.rows.get(i)).map(|row| &row.act)
+        && let Some(key @ (key::Named::ArrowLeft | key::Named::ArrowRight)) = named
+    {
+        let value = if key == key::Named::ArrowLeft {
+            value.saturating_sub(5)
+        } else {
+            value + 5
+        };
+        let event = crate::call::Event::Volume(*kind, value, true);
+        return crate::call::update(app, event);
+    }
     if plain
         && app.layout.reaction_digits
         && menu.side.is_none()
@@ -1864,10 +1933,6 @@ impl<'a> View<'a> {
         let surface = yapfast_core::themes::package::art::ArtSurface::Menu;
         let decorated = self.cx.themes.decorates(&theme.id, surface);
         let mut rows = column![].padding(PAD);
-        let volumes = menu
-            .volumes
-            .as_ref()
-            .map(|volumes| crate::call::popups::person::volumes_view(self.cx, volumes));
         if !menu.reactions.is_empty()
             && let Some(item) = &menu.item
         {
@@ -1929,6 +1994,25 @@ impl<'a> View<'a> {
             }
             let lit = (menu.lit == Some(index) && menu.sub_lit.is_none())
                 || (!folding && menu.sub == Some(index));
+            if let MenuAct::Volume(kind, value) = entry.act {
+                let slider =
+                    crate::call::volume_slider(entry.label.as_ref(), value, move |value| {
+                        Message::Call(crate::call::Event::Volume(kind, value, false))
+                    })
+                    .on_release(Message::Call(crate::call::Event::Volume(kind, value, true)))
+                    .view(theme);
+                let fill = theme.wash(0.06);
+                let slider = container(slider)
+                    .padding([6, 8])
+                    .style(move |_| container::Style {
+                        background: lit.then(|| fill.into()),
+                        border: iced::Border::default().rounded(4),
+                        ..Default::default()
+                    });
+                rows = rows.push(mouse_area(slider).on_enter(Message::Menu(Event::Light(index))));
+                children += 1;
+                continue;
+            }
             let light = Light::Lit(lit && !entry.disabled);
             let mut item = self.menu_entry(entry, slot);
             if folding && !entry.submenu.is_empty() {
@@ -1973,26 +2057,9 @@ impl<'a> View<'a> {
                 sub_child = Some(children - 1);
             }
         }
-        let panel: Element<'a, Message> = if menu.rows.is_empty() {
-            Space::new().into()
-        } else {
-            container(rows)
-                .width(width)
-                .style(menu_panel_over(theme, decorated))
-                .into()
-        };
-        // Someone's volumes, in a panel of their own over their rows.
-        let panel: Element<'a, Message> = match volumes {
-            Some(volumes) => column![
-                container(volumes)
-                    .width(width)
-                    .style(menu_panel_over(theme, decorated)),
-                panel
-            ]
-            .spacing(8)
-            .into(),
-            None => panel,
-        };
+        let panel = container(rows)
+            .width(width)
+            .style(menu_panel_over(theme, decorated));
         let panel = crate::theme_art::surface(panel, self.cx, surface);
         let panel = crate::theme_art::outlined(
             panel,
@@ -2086,11 +2153,7 @@ impl<'a> View<'a> {
         if self.cx.themes.art_reserve(&theme.id, surface).is_some() {
             path.push(0);
         }
-        if self.s.volumes.is_some() {
-            path.extend([1, 0]);
-        } else {
-            path.push(0);
-        }
+        path.push(0);
         path
     }
 
@@ -2577,7 +2640,7 @@ fn fit(rows: &[MenuRow], slot: bool) -> f32 {
                 0.0
             };
             let end = match row.check {
-                Check::Box(_) => CHECKBOX + ROW_GAP,
+                Check::Box(_) | Check::Radio(_) => CHECKBOX + ROW_GAP,
                 Check::Fold(_) => crate::controls::SUBMENU_ARROW as f32 + ROW_GAP,
                 _ if !row.submenu.is_empty() => crate::controls::SUBMENU_ARROW as f32 + ROW_GAP,
                 _ => 0.0,
@@ -2593,7 +2656,7 @@ fn fit(rows: &[MenuRow], slot: bool) -> f32 {
 }
 
 /// The narrowest a menu is, as Discord's.
-const MENU_NARROWEST: f32 = 188.0;
+pub(crate) const MENU_NARROWEST: f32 = 188.0;
 
 /// A row's padding at each side, the gap between its parts, and its
 /// checkbox, as [`App::menu_item`] draws them.

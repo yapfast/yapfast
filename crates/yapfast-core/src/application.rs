@@ -647,6 +647,7 @@ pub enum Compose {
         item: String,
         author: String,
         body: String,
+        has_image: bool,
         emoji: Vec<chat::CustomEmoji>,
         /// Whether the reply notifies the person it replies to.
         ping: bool,
@@ -2806,6 +2807,7 @@ pub enum Action {
         kind: chat::ChannelKind,
         settings: chat::ChannelSettings,
     },
+    SaveThreadTags(Vec<String>),
     CloseChannelDialog,
     /// Ask before leaving a Discord server, by its server id, or a group
     /// DM, by its room id; tick or untick leaving the group without telling
@@ -5178,8 +5180,19 @@ impl Application {
             Action::OpenChannelSettings(room) => self.open_channel_settings(room),
             Action::ChannelSettings(input) => self.channel_input(input),
             Action::SaveChannel { kind, settings } => self.save_channel(kind, settings),
+            Action::SaveThreadTags(tags) => self.save_thread_edit(String::new(), tags),
             Action::CloseChannelDialog => {
-                self.state.channel_dialog = None;
+                if self.state.channel_dialog.as_ref().is_none_or(|dialog| {
+                    !dialog.saving
+                        || !matches!(
+                            dialog.ask,
+                            ChannelAsk::EditThread(_)
+                                | ChannelAsk::EditThreadTags(_)
+                                | ChannelAsk::ArchiveThread { .. }
+                        )
+                }) {
+                    self.state.channel_dialog = None;
+                }
                 vec![]
             }
             Action::AskLeaveServer(server) => self.ask_leave(server),
@@ -6254,7 +6267,7 @@ impl Application {
             Event::ChannelLoaded { room, result } => self.channel_settings_loaded(&room, result),
             Event::ChannelSaved(result) => {
                 if !self.channel_settings_saved(&result) {
-                    self.channel_saved(result);
+                    return self.channel_saved(result);
                 }
             }
             Event::OverwritesChanged { room, result } => self.overwrites_changed(room, result),

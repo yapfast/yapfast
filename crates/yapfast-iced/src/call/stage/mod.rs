@@ -130,24 +130,19 @@ pub fn stage(app: &App) -> (Vec<Slot>, Option<usize>, Vec<Rectangle>, f32) {
     stage_in(app, stage_size(app))
 }
 
-pub(super) fn dm_stage(app: &App) -> bool {
-    voice_here(app) && super::dm::dm_call(app).is_some()
-}
-
 fn call_stage(app: &App) -> Stage<'_> {
     let state = app.client.state();
     let mut stage = Stage::of(&state.voice);
-    if (app.call.hide_own_camera || app.call.hide_non_video)
-        && state
-            .voice
-            .room
-            .as_deref()
-            .is_some_and(|id| state.rooms.iter().any(|room| room.id == id && room.direct))
-    {
+    if app.call.hide_own_camera || app.call.hide_non_video {
         stage.hide_own_camera = app.call.hide_own_camera;
         stage.hide_non_video = app.call.hide_non_video;
     }
+    stage.disabled = Some(&app.layout.voice.video_disabled_people);
     stage
+}
+
+pub(super) fn camera_shown(app: &App, person: &voice::Participant) -> bool {
+    layout::camera_shown(person, Some(&app.layout.voice.video_disabled_people))
 }
 
 /// The same on a stage of `size`.
@@ -261,6 +256,9 @@ pub fn place_videos(app: &mut App) {
         let Some(feed) = &person.video else {
             continue;
         };
+        if !camera_shown(app, person) {
+            continue;
+        }
         let in_corner = corner == Pip::Camera(index);
         let at = if in_corner {
             Some(corner_pixels)
@@ -283,6 +281,7 @@ pub fn place_videos(app: &mut App) {
         match &popout.tile {
             Focus::Person(id) => {
                 if let Some(person) = voice.participants.iter().find(|person| &person.id == id)
+                    && camera_shown(app, person)
                     && let Some(feed) = &person.video
                 {
                     feed.show_at(Some(pixels));
@@ -917,12 +916,14 @@ fn stage_tile(
                 .align_x(Alignment::Center);
                 container(column).center(Length::Fill).into()
             };
-            Tile::new(size, content, Some(Color::BLACK)).chip(tile::chip(
+            Tile::new(size, content, Some(Color::BLACK)).chip(tile::chip_in(
                 app.look(),
                 vec![(Icon::ScreenShare, Color::WHITE)],
                 &person.user,
+                crate::fonts::BOLD,
                 true,
                 None,
+                (full && speaking(person)).then_some(theme.live),
             ))
         }
         Slot::Person(index) => {
@@ -934,10 +935,9 @@ fn stage_tile(
             let streams_here = stage.stream_in_tile(person);
             let watching = watched(&person.id).filter(|_| streams_here);
             let watched = watching.is_some();
-            let filmed = person
-                .video
-                .as_ref()
-                .and_then(|_| frame(app, &person.id, corners));
+            let filmed = camera_shown(app, person)
+                .then(|| frame(app, &person.id, corners))
+                .flatten();
             let (content, ground) = if let Some(filmed) = filmed {
                 (filmed, Color::BLACK)
             } else if let Some(watching) = watching {
@@ -991,8 +991,10 @@ fn stage_tile(
                 (!matches!(said, "Muted" | "Deafened" | "Speaking" | "Listening")).then_some(said);
             // A stream with a tile of its own is LIVE there.
             let live = person.streaming && (person.local || person.video.is_none());
+            let ring = speaking(person).then_some(theme.live);
+            let full_stream = full && streams_here;
             let mut tile = Tile::new(size, content, Some(ground))
-                .ring(speaking(person).then_some(theme.live))
+                .ring(ring.filter(|_| !full_stream))
                 .chip(tile::chip_in(
                     app.look(),
                     marks,
@@ -1000,6 +1002,7 @@ fn stage_tile(
                     call_name_font(app, &person.person),
                     live,
                     note,
+                    ring.filter(|_| full_stream),
                 ));
             if person.local && voice.camera_phase == voice::CameraPhase::Starting {
                 tile = tile.top_left(tile::pill("Starting camera...", GLASS, Color::WHITE));
@@ -1071,7 +1074,7 @@ fn stage_tile(
         on_press = Message::Nothing;
         tile = tile.on_double(Message::Call(Event::Full(!full)));
     }
-    // Its menu, the person's voice menu with the tile's Pop Out.
+    // The tile determines which menu opens and what Pop Out shows.
     if let (Some(user), Some(room)) = (right, voice.room.clone()) {
         let popped = stage.tile_of(slot);
         tile = tile.on_right(move |at| {
@@ -1213,8 +1216,7 @@ fn call_controls(app: &App) -> Element<'_, Message> {
     };
     let mic_action = (ready && !speaking_blocked).then_some(Message::Call(Event::Mute));
     let when = |message: Message| ready.then_some(message);
-    let more = Message::Call(Event::Open(Popup::DmOptions));
-    let dm_options = dm_stage(app) && super::details::region_room(app.ctx()).is_some();
+    let more = Message::Call(Event::Open(Popup::MoreOptions));
     // A gel theme's call buttons are glossy gel buttons (as asked):
     // plain at rest, lit while on, the danger gel while muted and to leave.
     if crate::theme_art::has_gel(app.ctx()) {
@@ -1280,13 +1282,9 @@ fn call_controls(app: &App) -> Element<'_, Message> {
         let sharing = voice.sharing.is_some();
         if (can_share(ctx) || sharing)
             && let Some(button) = gel(
+                Icon::ScreenShare,
                 if sharing {
-                    Icon::ScreenShareOff
-                } else {
-                    Icon::ScreenShare
-                },
-                if sharing {
-                    "Stop sharing"
+                    "Stream Settings"
                 } else {
                     "Share your screen"
                 },
@@ -1296,7 +1294,7 @@ fn call_controls(app: &App) -> Element<'_, Message> {
                     GelTone::Plain
                 },
                 when(Message::Call(if sharing {
-                    Event::StopSharing
+                    Event::StreamSettings
                 } else {
                     Event::Open(Popup::Share)
                 })),
@@ -1304,14 +1302,7 @@ fn call_controls(app: &App) -> Element<'_, Message> {
         {
             row_of = row_of.push(ctx.spot(button));
         }
-        if dm_options
-            && let Some(button) = gel(
-                Icon::Ellipsis,
-                "More call options",
-                GelTone::Plain,
-                when(more),
-            )
-        {
+        if let Some(button) = gel(Icon::Ellipsis, "More Options", GelTone::Plain, when(more)) {
             row_of = row_of.push(ctx.spot(button));
         }
         let leaving = voice.phase == voice::Phase::Leaving;
@@ -1408,13 +1399,9 @@ fn call_controls(app: &App) -> Element<'_, Message> {
     let sharing = voice.sharing.is_some();
     if can_share(app.ctx()) || sharing {
         let share = controls::round_button(
-            face(if sharing {
-                Icon::ScreenShareOff
-            } else {
-                Icon::ScreenShare
-            }),
+            face(Icon::ScreenShare),
             if sharing {
-                "Stop sharing"
+                "Stream Settings"
             } else {
                 "Share your screen"
             },
@@ -1425,22 +1412,20 @@ fn call_controls(app: &App) -> Element<'_, Message> {
             },
             theme,
             when(Message::Call(if sharing {
-                Event::StopSharing
+                Event::StreamSettings
             } else {
                 Event::Open(Popup::Share)
             })),
         );
         controls = controls.push(app.ctx().spot(share));
     }
-    if dm_options {
-        controls = controls.push(app.ctx().spot(controls::round_button(
-            face(Icon::Ellipsis),
-            "More call options",
-            theme.raised,
-            theme,
-            when(more),
-        )));
-    }
+    controls = controls.push(app.ctx().spot(controls::round_button(
+        face(Icon::Ellipsis),
+        "More Options",
+        theme.raised,
+        theme,
+        when(more),
+    )));
     let leaving = voice.phase == voice::Phase::Leaving;
     let (danger, danger_hover) = (theme.danger, theme.danger_hover);
     let opacity = if leaving { 0.5 } else { 1.0 };
