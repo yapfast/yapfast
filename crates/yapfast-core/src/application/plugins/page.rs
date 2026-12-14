@@ -101,7 +101,7 @@ pub enum Then {
 }
 
 /// A registry copy older than this is read again before an update goes by it.
-const CATALOG_FRESH: std::time::Duration = std::time::Duration::from_secs(60);
+const CATALOG_FRESH: std::time::Duration = marketplace::FRESH_FOR;
 /// A page the person comes back to reads the registry again past this age.
 const CATALOG_REVISIT: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
@@ -1142,8 +1142,8 @@ impl Application {
                     self.state.notice = Some(warning);
                 }
                 self.plugin_page.catalog = Catalog::Ready(Arc::clone(&registry.listings));
+                self.plugin_page.read_at = std::time::Instant::now().checked_sub(registry.age());
                 self.plugin_page.registry = Some(Arc::from(registry));
-                self.plugin_page.read_at = Some(std::time::Instant::now());
             }
             // Read again and it failed: the list keeps the copy it has, and an
             // update goes by that, as it would have without the second read.
@@ -1179,7 +1179,7 @@ impl Application {
             return false;
         };
         self.plugin_page.refreshing = true;
-        plugins.catalog(marketplace::registry());
+        plugins.catalog(marketplace::registry(), true);
         true
     }
 
@@ -1245,7 +1245,7 @@ impl Application {
         match self.state.plugins.as_mut() {
             Some(plugins) => {
                 self.plugin_page.catalog = Catalog::Loading;
-                plugins.catalog(marketplace::registry());
+                plugins.catalog(marketplace::registry(), forced);
             }
             None => {
                 self.plugin_page.catalog =
@@ -1262,7 +1262,7 @@ impl Application {
     }
 
     /// The page closed: the catalog, its entries and its icons' bytes go, and
-    /// so do the decoded pictures the rows asked for. Nothing keeps a copy.
+    /// so do the decoded pictures the rows asked for. Only the disk snapshot stays.
     fn plugins_catalog_close(&mut self) -> Vec<AppEffect> {
         let held = !matches!(self.plugin_page.catalog, Catalog::Unloaded)
             || self.plugin_page.registry.is_some();

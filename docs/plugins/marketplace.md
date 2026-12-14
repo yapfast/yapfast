@@ -139,13 +139,16 @@ the entry, and taking an entry out of `index.json` delists it.
 ## What Yapfast does with it
 
 **Browsing.** The catalog is read when the page opens, once per time it is open,
-and it is held only while the page is open. `Request::Close` drops it —
-`Catalog::Unloaded` — along with the entries behind the rows and the icons' bytes,
-so a closed page holds nothing of a marketplace it once showed. A registry that
-arrives after the page closed is dropped unread for the same reason, since the
-fetch runs on a thread of its own and the page can close first. Each icon is
-decoded once the catalog is read, for the plugins the tab lists (so a search that
-narrows the list lets go of none, and the page's closing lets go of all): the row
+and it is held in memory only while the page is open. `Request::Close` drops
+the catalog, its entries and icon bytes from memory. The last successful
+snapshot is kept on disk. Opening the same registry within one minute reads
+and validates that snapshot without a Git fetch. An expired, unreadable or
+mismatched snapshot causes a fresh fetch. Explicit retries and refreshes
+always fetch Git, and opening a cached copy preserves its original age. A
+registry that arrives after the page closed can update the disk snapshot and
+is dropped from memory. Each icon is decoded once the catalog is read, for
+the plugins the tab lists (so a search that narrows the list lets go of none,
+and the page's closing lets go of all): the row
 carries an address of `plugin-icon://<id>`, the picture store asks for it like any
 other picture, and the application decodes it from the catalog's own bytes at that
 moment.
