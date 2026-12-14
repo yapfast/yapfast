@@ -183,6 +183,7 @@ const FOLDER_COLOR: u32 = 0x5865f2;
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct RowLook {
     height: f32,
+    align: Alignment,
     /// At most half the height.
     radius: f32,
     gap: f32,
@@ -197,15 +198,22 @@ struct RowLook {
 }
 
 impl RowLook {
-    fn of(rows: &yapfast_core::themes::chrome::RailRows) -> Self {
+    fn of(chrome: &yapfast_core::themes::chrome::Chrome) -> Self {
+        let rows = &chrome.rail_rows;
         let height = rows.height.unwrap_or(22.0);
         Self {
             height,
+            // Stock text rows keep their original top alignment.
+            align: if chrome.rail_hybrid() || rows.height.is_some() {
+                Alignment::Center
+            } else {
+                Alignment::Start
+            },
             radius: rows.radius.unwrap_or(0.0).min(height / 2.0),
             gap: rows.gap.unwrap_or(1.0),
             padding: rows.padding.unwrap_or(4.0),
             spacing: rows.spacing.unwrap_or(4.0),
-            icon: rows.icon.unwrap_or(20.0),
+            icon: rows.icon.unwrap_or(20.0).min(height),
             text: rows.text,
             neutral: rows.selected == Some(yapfast_core::themes::chrome::RailSelected::Neutral),
         }
@@ -1497,7 +1505,7 @@ impl<'a> View<'a> {
                 .font(theme.font(role, MEDIUM))
                 .color(theme.muted)
         };
-        let row_style = self.rows();
+        let row_style = &RowLook::of(chrome);
         let on_selected = row_style.on_selected(theme);
         let mut content = column![]
             .spacing(row_style.gap)
@@ -1524,9 +1532,10 @@ impl<'a> View<'a> {
             } else {
                 theme.accent
             };
-            self.text_rail_glyph(Icon::Logo, ink)
+            self.text_rail_glyph(row_style, Icon::Logo, ink)
         });
         content = content.push(self.tree_button(
+            row_style,
             String::new(),
             if tree_rail {
                 branch(self.s.items.is_empty())
@@ -1617,9 +1626,9 @@ impl<'a> View<'a> {
                 match &item.kind {
                     Kind::Folder { tint, .. } => {
                         let ink = if selected { on_selected } else { hex(*tint) };
-                        self.text_rail_glyph(Icon::Folder, ink)
+                        self.text_rail_glyph(row_style, Icon::Folder, ink)
                     }
-                    _ => self.text_rail_icon(item, lit),
+                    _ => self.text_rail_icon(row_style, item, lit),
                 }
             });
             let line = match (tree_rail, nested) {
@@ -1629,6 +1638,7 @@ impl<'a> View<'a> {
                 (false, false) => String::new(),
             };
             rows = rows.push(self.tree_button(
+                row_style,
                 item.id.clone(),
                 line,
                 icon,
@@ -1647,9 +1657,10 @@ impl<'a> View<'a> {
         if self.cx.state.discord_online || self.cx.state.preview {
             // The hybrid rail draws the plus as the join line's icon.
             content = content.push(self.tree_button(
+                row_style,
                 "+".into(),
                 String::new(),
-                hybrid.then(|| self.text_rail_glyph(Icon::Plus, theme.secondary)),
+                hybrid.then(|| self.text_rail_glyph(row_style, Icon::Plus, theme.secondary)),
                 if hybrid { "join" } else { "+ join" }.into(),
                 false,
                 false,
@@ -1660,6 +1671,7 @@ impl<'a> View<'a> {
                 && self.cx.state.selected.is_none()
                 && self.cx.state.dm_screen == Some(DmScreen::Discover);
             content = content.push(self.tree_button(
+                row_style,
                 DISCOVER.into(),
                 String::new(),
                 hybrid.then(|| {
@@ -1668,7 +1680,7 @@ impl<'a> View<'a> {
                     } else {
                         theme.secondary
                     };
-                    self.text_rail_glyph(Icon::Community, ink)
+                    self.text_rail_glyph(row_style, Icon::Community, ink)
                 }),
                 "discover".into(),
                 discover_selected,
@@ -1796,17 +1808,8 @@ impl<'a> View<'a> {
             .into()
     }
 
-    /// The text rail's rows, as the theme sizes them.
-    fn rows(self) -> RowLook {
-        self.cx.themes.chrome(&self.cx.look.theme.id).map_or_else(
-            || RowLook::of(&yapfast_core::themes::chrome::RailRows::default()),
-            |chrome| RowLook::of(&chrome.rail_rows),
-        )
-    }
-
     /// A glyph in the hybrid text rail's icon column, 0.7 of its side.
-    fn text_rail_glyph(self, icon: Icon, ink: Color) -> Element<'a, Message> {
-        let rows = self.rows();
+    fn text_rail_glyph(self, rows: &RowLook, icon: Icon, ink: Color) -> Element<'a, Message> {
         #[allow(
             clippy::cast_possible_truncation,
             clippy::cast_sign_loss,
@@ -1823,8 +1826,7 @@ impl<'a> View<'a> {
     /// face, else its initials on the raised ground (the accent while lit),
     /// the rows' icon side across with corners 0.3 of it; faded while out of
     /// reach.
-    fn text_rail_icon(self, item: &RailItem, lit: bool) -> Element<'a, Message> {
-        let rows = self.rows();
+    fn text_rail_icon(self, rows: &RowLook, item: &RailItem, lit: bool) -> Element<'a, Message> {
         let (side, px, radius) = (rows.icon, rows.icon_px(), rows.icon * 0.3);
         let theme = self.cx.look.theme;
         let opacity = if item.unavailable { 0.5 } else { 1.0 };
@@ -1854,7 +1856,7 @@ impl<'a> View<'a> {
             (theme.raised, theme.text)
         };
         let letters = tile_initials(item);
-        let size = acronym_size(&letters, side).max(10.0);
+        let size = acronym_size(&letters, side);
         container(
             text(letters)
                 .size(size)
@@ -1873,6 +1875,7 @@ impl<'a> View<'a> {
     )]
     fn tree_button(
         self,
+        rows: &RowLook,
         id: String,
         branch: String,
         icon: Option<Element<'a, Message>>,
@@ -1889,7 +1892,6 @@ impl<'a> View<'a> {
             .chrome(&theme.id)
             .and_then(|chrome| chrome.font)
             .map_or("body", yapfast_core::themes::package::Role::name);
-        let rows = self.rows();
         let on_selected = rows.on_selected(theme);
         let pointed = self.cx.pointed.rail.as_deref() == Some(id.as_str());
         let ink = if selected {
@@ -1954,12 +1956,13 @@ impl<'a> View<'a> {
         } else {
             Color::TRANSPARENT
         };
+        let radius = rows.radius;
         let row = container(line)
             .height(rows.height)
             .width(Length::Fill)
-            .align_y(Alignment::Center)
+            .align_y(rows.align)
             .padding([0.0, rows.padding])
-            .style(move |_| crate::style::rounded(ground, rows.radius));
+            .style(move |_| crate::style::rounded(ground, radius));
         let hit = mouse_area(row)
             .interaction(iced::mouse::Interaction::Pointer)
             .on_enter(Message::Rail(Event::Point(id.clone(), true)))
@@ -3470,6 +3473,27 @@ impl<'a> View<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hybrid_icons_and_corners_fit_the_row_without_moving_stock_text() {
+        use yapfast_core::themes::chrome::{Chrome, RailMode, RailRows};
+        let mut chrome = Chrome {
+            rail: Some(RailMode::Text),
+            ..Chrome::default()
+        };
+        assert_eq!(RowLook::of(&chrome).align, Alignment::Start);
+        chrome.rail = Some(RailMode::Hybrid);
+        chrome.rail_rows = RailRows {
+            height: Some(16.0),
+            radius: Some(24.0),
+            icon: Some(24.0),
+            ..RailRows::default()
+        };
+        let row = RowLook::of(&chrome);
+        assert_eq!(row.align, Alignment::Center);
+        assert_eq!(row.icon, 16.0);
+        assert_eq!(row.radius, 8.0);
+    }
 
     #[test]
     fn a_tiles_letters_shrink_as_discords_acronyms_do() {
