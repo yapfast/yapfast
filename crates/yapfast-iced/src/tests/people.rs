@@ -11,8 +11,11 @@ use iced::{
 };
 use iced_test::{Simulator, simulator::click};
 use yapfast_core::{
-    application::{Action, DmScreen, Navigation, PersonAsk},
-    chat::{ChatMessage, ChatRoom, Friend, FriendRequest, Presence, Reaction, RequestPreview},
+    application::{Action, DiscoverState, DmScreen, Navigation, PersonAsk},
+    chat::{
+        ChatMessage, ChatRoom, DiscoverableServer, Friend, FriendRequest, Picture, Presence,
+        Reaction, RequestPreview,
+    },
     discord,
 };
 
@@ -44,6 +47,49 @@ fn dm_screen(app: &mut App, screen: DmScreen) {
     app.client.dispatch(Action::OpenDmScreen(screen));
     let _ = app.sync();
     assert_eq!(crate::friends::dm_screen(app), Some(screen));
+}
+
+#[test]
+fn discover_releases_pictures_outside_the_viewport_and_on_exit() {
+    let (mut app, _folder) = preview();
+    let icon = |index| format!("https://cdn.discordapp.com/icons/{index}/test.png");
+    app.client.app.state.discover = Some(DiscoverState {
+        guilds: (0..80)
+            .map(|index| DiscoverableServer {
+                id: index.to_string(),
+                icon: Some(icon(index)),
+                ..Default::default()
+            })
+            .collect(),
+        total: 80,
+        ..Default::default()
+    });
+    dm_screen(&mut app, DmScreen::Discover);
+    let mut shown = app.pictures_shown(false);
+    assert!(shown.contains(&icon(0)));
+    assert!(!shown.contains(&icon(79)));
+    let picture = Arc::new(Picture::default());
+    app.client
+        .app
+        .state
+        .pictures
+        .insert(icon(0), picture.clone());
+
+    let _ = app.update(Message::Discover(crate::discover::Event::Scrolled(
+        crate::sync::Scroll {
+            offset: 100_000.0,
+            height: 500.0,
+        },
+    )));
+    shown = app.pictures_shown(false);
+    assert!(!shown.contains(&icon(0)));
+    assert!(shown.contains(&icon(79)));
+    assert!(!app.client.state().pictures.contains_key(&icon(0)));
+    app.client.app.state.pictures.insert(icon(79), picture);
+
+    dm_screen(&mut app, DmScreen::Friends);
+    assert!(!app.client.state().pictures.contains_key(&icon(79)));
+    assert!(app.friends.discover_scroll.is_none());
 }
 
 fn friend(id: &str, name: &str, presence: Presence) -> Friend {

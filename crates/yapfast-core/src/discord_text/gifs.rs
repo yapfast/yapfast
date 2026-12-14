@@ -7,6 +7,8 @@ use crate::chat::{FavoriteGif, Gif, GifCategory};
 /// The largest GIF picture the picker downloads. A favourite from another
 /// client may be a full-size `.gif`.
 const MAX_GIF_BYTES: usize = 8 * 1024 * 1024;
+/// Keep download buffers and blocking decodes bounded during fast scrolling.
+static PICTURE_TURNS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
 
 /// Carries out a GIF picker command, or gives back any other.
 pub(super) fn command(
@@ -279,13 +281,26 @@ pub(super) fn command(
             width,
             height,
             favorite,
+            mut cancelled,
         } => {
             tokio::spawn(async move {
+                // A scroll can cancel a tile before it has a turn. Check it
+                // first even when a permit has just become available.
+                let _turn = tokio::select! {
+                    biased;
+                    _ = cancelled.wait_for(|cancelled| *cancelled) => return,
+                    turn = PICTURE_TURNS.acquire() => turn.expect("GIF semaphore is never closed"),
+                };
                 let picture = if favorite {
                     favorite_picture(&discord, &url, width, height).await
                 } else {
-                    picture(&discord, &url, width, height).await
+                    picture(&discord, &url, width, height, &cancelled).await
                 };
+                // Keep the permit until a blocking decode ends, including
+                // when its tile stopped needing the result in the meantime.
+                if *cancelled.borrow() {
+                    return;
+                }
                 let _ = events.send(Event::GifPicture {
                     url,
                     picture: picture.map(Arc::new),
@@ -298,7 +313,13 @@ pub(super) fn command(
 }
 
 /// The GIF picture at `url`, fit to `width` by `height`.
-async fn picture(discord: &Discord, url: &str, width: u32, height: u32) -> Option<Picture> {
+async fn picture(
+    discord: &Discord,
+    url: &str,
+    width: u32,
+    height: u32,
+    cancelled: &tokio::sync::watch::Receiver<bool>,
+) -> Option<Picture> {
     // The home's pictures are fetched ahead into the home's cache, and its tiles
     // read them from there.
     let lookup = url.to_owned();
@@ -306,6 +327,9 @@ async fn picture(discord: &Discord, url: &str, width: u32, height: u32) -> Optio
         .await
         .ok()
         .flatten();
+    if *cancelled.borrow() {
+        return None;
+    }
     if let Some(kept) = kept {
         return tokio::task::spawn_blocking(move || {
             crate::chat::decode_picture_at(&kept, width, height)
@@ -314,7 +338,11 @@ async fn picture(discord: &Discord, url: &str, width: u32, height: u32) -> Optio
         .ok()
         .flatten();
     }
+    // Let the few downloads already started finish. This preserves the
+    // shared cache and keeps a fast scroll from opening a new connection
+    // every time it cancels a tile before the server responds.
     match discord.download(url, MAX_GIF_BYTES).await {
+        Ok(_) if *cancelled.borrow() => None,
         Ok(data) => {
             tokio::task::spawn_blocking(move || crate::chat::decode_picture(&data, width, height))
                 .await

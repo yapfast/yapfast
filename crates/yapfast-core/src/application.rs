@@ -2368,6 +2368,8 @@ pub enum Action {
     /// Download pictures that show outside the state, such as the emoji
     /// picker's; see [`DiscordCommand::Pictures`].
     LoadPictures(Vec<String>),
+    /// Images requested by Discovery that no visible view needs anymore.
+    ReleasePictures(Vec<String>),
     /// Download pictures the emoji picker shows or is about to, nearest
     /// first, ahead of those it asked for before: one already on its way moves
     /// up rather than going twice. Nothing on screen changes until they come.
@@ -3319,10 +3321,9 @@ pub struct Application {
     reaction_uses: HashMap<String, u32>,
     /// Pictures asked for once; they aren't asked for again.
     requested_pictures: HashSet<String>,
-    /// Custom emoji pictures the picker asked for and let go of before they
-    /// came: their downloads were called off, and one that comes all the same
-    /// isn't kept.
-    let_go_emoji: HashSet<String>,
+    /// Pictures the emoji picker or Discovery let go of before they came.
+    /// Their downloads were called off. Any result already on its way is dropped.
+    let_go_pictures: HashSet<String>,
     /// The profile cards' own large pictures in `AppState::pictures`: their
     /// effects', frames' and moving banners'.
     effect_pictures: Vec<String>,
@@ -4212,7 +4213,7 @@ impl Application {
         for url in pictures_on_screen(state, timeline, false, rooms_changed) {
             if !self.requested_pictures.contains(url) {
                 self.requested_pictures.insert(url.to_owned());
-                self.let_go_emoji.remove(url);
+                self.let_go_pictures.remove(url);
                 wanted.push(url.to_owned());
             }
         }
@@ -4231,7 +4232,7 @@ impl Application {
             for url in pictures_on_screen(state, &aside.messages, false, false) {
                 if !self.requested_pictures.contains(url) {
                     self.requested_pictures.insert(url.to_owned());
-                    self.let_go_emoji.remove(url);
+                    self.let_go_pictures.remove(url);
                     wanted.push(url.to_owned());
                 }
             }
@@ -4354,7 +4355,7 @@ impl Application {
             .cloned()
             .collect();
         self.requested_pictures.retain(|url| kept(url));
-        self.let_go_emoji.extend(called_off.iter().cloned());
+        self.let_go_pictures.extend(called_off.iter().cloned());
         self.emoji_pictures = self
             .state
             .pictures
@@ -4374,6 +4375,22 @@ impl Application {
         ))]
     }
 
+    fn release_pictures(&mut self, urls: Vec<String>) -> Vec<Effect> {
+        let mut called_off = Vec::new();
+        let mut changed = false;
+        for url in urls {
+            let requested = self.requested_pictures.remove(&url);
+            if self.state.pictures.remove(&url).is_some() {
+                changed = true;
+            } else if requested {
+                self.let_go_pictures.insert(url.clone());
+                called_off.push(url);
+            }
+        }
+        self.state.picture_changes += u64::from(changed);
+        Self::call_off_pictures(called_off)
+    }
+
     /// Keeps a picture that arrived, and once more than [`KEPT_PICTURES`]
     /// have, forgets those off screen, which are asked for again when they
     /// show. So that pictures on screen don't make it go through them each
@@ -4382,8 +4399,8 @@ impl Application {
     /// small. They don't count towards when the others go, or the emoji of a
     /// few servers would let thousands of avatars pile up.
     fn keep_picture(&mut self, url: String, picture: Arc<Picture>) {
-        // A late result for a closed picker or avatar viewer shows nowhere.
-        if self.let_go_emoji.remove(&url)
+        // A late result for an evicted picture shows nowhere.
+        if self.let_go_pictures.remove(&url)
             || (url.ends_with(chat::VIEW_AVATAR) && !self.requested_pictures.contains(&url))
         {
             return;
@@ -4828,6 +4845,7 @@ impl Application {
             Action::Later => self.later(),
             Action::JumpToPresent => self.jump_to_present(),
             Action::LoadPictures(urls) => self.load_pictures(urls),
+            Action::ReleasePictures(urls) => self.release_pictures(urls),
             Action::LoadPicturesFirst(urls) => self.load_pictures_first(urls),
             Action::ReleaseAvatarPicture(url) if url.ends_with(chat::VIEW_AVATAR) => {
                 let requested = self.requested_pictures.remove(&url);

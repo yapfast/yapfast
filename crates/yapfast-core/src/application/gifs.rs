@@ -33,6 +33,7 @@ pub enum GifPicture {
 pub struct AskedPicture {
     pub picture: GifPicture,
     size: (u32, u32),
+    cancel: tokio::sync::watch::Sender<bool>,
 }
 
 impl AskedPicture {
@@ -204,7 +205,9 @@ impl Application {
     /// Closes the picker, letting go of its pictures.
     pub(super) fn close_gifs(&mut self) -> Vec<Effect> {
         self.state.gifs.open = false;
-        self.state.gifs.pictures = HashMap::new();
+        for (_, asked) in std::mem::take(&mut self.state.gifs.pictures) {
+            asked.cancel.send_replace(true);
+        }
         vec![]
     }
 
@@ -285,21 +288,37 @@ impl Application {
         if !picker.open {
             return vec![];
         }
-        picker
-            .pictures
-            .retain(|url, _| shown.iter().any(|(shown, _, _)| shown == url));
+        picker.pictures.retain(|url, asked| {
+            let keep = shown.iter().any(|(shown, _, _)| shown == url);
+            if !keep {
+                asked.cancel.send_replace(true);
+            }
+            keep
+        });
         let mut effects = vec![];
         for (url, width, height) in shown {
             if url.is_empty() {
                 continue;
             }
-            match picker.pictures.get_mut(&url) {
-                Some(asked) if asked.outgrown(width, height) => asked.size = (width, height),
-                Some(_) => continue,
+            let asked = picker.pictures.get_mut(&url);
+            if asked
+                .as_ref()
+                .is_some_and(|asked| !asked.outgrown(width, height))
+            {
+                continue;
+            }
+            let (cancel, cancelled) = tokio::sync::watch::channel(false);
+            match asked {
+                Some(asked) => {
+                    asked.size = (width, height);
+                    asked.cancel.send_replace(true);
+                    asked.cancel = cancel;
+                }
                 None => {
                     let asked = AskedPicture {
                         picture: GifPicture::Loading,
                         size: (width, height),
+                        cancel,
                     };
                     picker.pictures.insert(url.clone(), asked);
                 }
@@ -316,6 +335,7 @@ impl Application {
                     width,
                     height,
                     favorite,
+                    cancelled,
                 },
             )));
         }
