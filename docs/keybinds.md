@@ -154,6 +154,8 @@ send, takes it from its virtual key in the focused window's keyboard layout,
 and every code goes through winit's own mapping. Before this the hook missed
 such keys altogether, in other apps and in Yapfast. Windows' made-up Left
 Ctrl that AltGr sends holds nothing.
+Right Shift uses the same scan code as the recorder even when a hook event
+marks it as extended. Held-state checks read the right-hand key specifically.
 
 Windows may never send a key-up: the secure desktop (UAC, the lock screen)
 takes the keys, and Windows keeps input into a program run as administrator,
