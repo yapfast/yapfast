@@ -6,12 +6,12 @@ use iced::{
 };
 
 use super::{AccountEvent, Pref, account_message, pref};
-use crate::settings::{Event, Page, build_tint};
+use crate::settings::{Card, Event, Key, Page, build_tint};
 use crate::{
     app::Message,
     controls::{Kind, action},
     fonts::BOLD,
-    form::{self, switch},
+    form,
     pictures::Icon,
 };
 
@@ -66,36 +66,37 @@ impl<'a> Page<'a> {
                 ),
             ),
         );
-        let mut parts = vec![form::title(theme, "About"), card];
-        parts.extend(self.updates_part());
-        parts.push(
-            switch(
-                "Check for updates",
-                prefs.check_for_updates,
-                Some(pref(Pref::CheckUpdates(!prefs.check_for_updates))),
+        let look = self.cx.look;
+        let updates = self
+            .card(Card::Updates)
+            .push(form::padded(
+                column(self.updates_part()).spacing(form::TIGHT),
+            ))
+            .push(
+                self.switch(
+                    Key::CheckUpdates,
+                    prefs.check_for_updates,
+                    Some(pref(Pref::CheckUpdates(!prefs.check_for_updates))),
+                )
+                .view(look),
             )
-            .description("Checks for new versions every 6 hours.")
-            .fresh(self.fresh("check-updates"))
-            .view(self.cx.look),
-        );
-        parts.push(
-            switch(
-                "Include nightly builds",
-                prefs.update_nightlies,
-                prefs
-                    .check_for_updates
-                    .then(|| pref(Pref::Nightlies(!prefs.update_nightlies))),
+            .push(
+                self.switch(
+                    Key::Nightlies,
+                    prefs.update_nightlies,
+                    prefs
+                        .check_for_updates
+                        .then(|| pref(Pref::Nightlies(!prefs.update_nightlies))),
+                )
+                .off((!prefs.check_for_updates).then_some("Update checks are turned off."))
+                .view(look),
             )
-            .description("Get the newest features before release. Expect some bugs.")
-            .fresh(self.fresh("update-nightlies"))
-            .view(self.cx.look),
-        );
-        parts.push(
-            switch("Install updates automatically", false, None)
-                .description("Not available yet.")
-                .view(self.cx.look),
-        );
-        parts.push(form::heading(theme, "LINKS"));
+            .push(
+                form::setting("Install updates automatically")
+                    .off(Some("Not available yet."))
+                    .switch(theme, false, None)
+                    .view(look),
+            );
         let ink = crate::theme::rgb(theme.text);
         let link = |label, icon, page| -> Element<'a, Message> {
             action(
@@ -104,14 +105,24 @@ impl<'a> Page<'a> {
                 Kind::Plain,
                 Some(account_message(AccountEvent::Open(page))),
             )
-            .icon(self.cx.look.icon(icon, 18, ink))
+            .icon(look.icon(icon, 18, ink))
             .into()
         };
-        parts.push(form::buttons([
+        let links = form::section("Links").push(form::padded(form::buttons([
             link("Website", Icon::Logo, WEBSITE),
             link("GitHub", Icon::GitHub, GITHUB),
             link("Discord", Icon::Discord, DISCORD),
-        ]));
-        form::page(parts)
+        ])));
+        let credits = text(
+            "Icons from Solar by 480 Design (CC BY 4.0), many of them adapted, and from Lucide (ISC).",
+        )
+        .size(12)
+        .color(theme.faint);
+        form::sections(
+            std::iter::once(card)
+                .chain(updates.view(look))
+                .chain(links.view(look))
+                .chain(std::iter::once(credits.into())),
+        )
     }
 }

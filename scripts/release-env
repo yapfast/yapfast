@@ -34,6 +34,11 @@ yapfast_target_flags=${yapfast_release_target//-/_}
 if [[ "$yapfast_release_target" == *-windows-msvc ]]; then
   yapfast_xwin_env=$(cargo xwin env --target "$yapfast_release_target") || return
   eval "$yapfast_xwin_env"
+  if [[ "$yapfast_release_target" == aarch64-pc-windows-msvc ]]; then
+    # ring overrides clang-cl with clang on Windows ARM64. Keep clang in
+    # CL mode so it understands xwin's /imsvc and our /clang: path maps.
+    export CFLAGS_aarch64_pc_windows_msvc="--driver-mode=cl $CFLAGS_aarch64_pc_windows_msvc"
+  fi
   # thorvg-sys tells bindgen's libclang `--target=x86_64-none-elf` on every
   # cross build, which can't read the MSVC headers. bindgen adds these
   # arguments after a build script's, and Clang takes the last target.

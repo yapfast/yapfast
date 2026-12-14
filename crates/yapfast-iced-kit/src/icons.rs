@@ -202,6 +202,11 @@ pub enum Icon {
     Gamepad,
     Music,
     Tv,
+    PlatformDesktop,
+    PlatformWeb,
+    PlatformMobile,
+    PlatformConsole,
+    PlatformVr,
     Video,
     Trophy,
     Logo,
@@ -249,6 +254,8 @@ pub enum Icon {
     Mic,
     MicOff,
     Keyboard,
+    /// The Plugins settings page, and a plugin's own.
+    Plugins,
     Headphones,
     HeadphoneOff,
     Settings,
@@ -282,6 +289,8 @@ pub enum Icon {
     ZoomOut,
     /// Up and down arrows: a Sort menu.
     ArrowsUpDown,
+    /// Left and right arrows: split view's Swap sides.
+    ArrowsLeftRight,
     /// Two sliders: a Filter menu, as the inbox's Mentions tab has.
     FiltersHorizontal,
     /// Two ticks: the inbox's Mark All as Read.
@@ -301,6 +310,13 @@ pub enum Icon {
     PlayMark,
     Play,
     Pause,
+    /// To the previous and the next song: a plugin's media buttons.
+    SkipBack,
+    SkipForward,
+    /// A media player's shuffle and repeat (all, and the one song).
+    Shuffle,
+    Repeat,
+    RepeatOne,
     Volume,
     VolumeOff,
     Link,
@@ -374,11 +390,96 @@ pub enum Icon {
     UserCircle,
     FolderPlus,
     CopyPlus,
+    Globe,
+    Translate,
+    Bold,
+    Italic,
+    Strikethrough,
+    Code,
+    PencilOff,
+    TextCase,
+    Bot,
+    Sparkles,
     /// A window with an arrow into it: a pop-out's Return.
     WindowReturn,
+    Connection(ConnectionIcon),
+}
+
+macro_rules! connection_icons {
+    ($($variant:ident: $kind:literal $(| $alias:literal)?),+ $(,)?) => {
+        #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+        pub enum ConnectionIcon {
+            $($variant),+
+        }
+
+        impl ConnectionIcon {
+            fn svg(self) -> &'static str {
+                match self {
+                    $(Self::$variant => include_str!(concat!(
+                        "../../../assets/icons/connections/", $kind, ".svg"
+                    ))),+
+                }
+            }
+        }
+
+        impl Icon {
+            /// The service mark for a Discord profile connection, or a chain link.
+            pub fn for_connection(kind: &str) -> Self {
+                match kind {
+                    "github" => Self::GitHub,
+                    $($kind $(| $alias)? => Self::Connection(ConnectionIcon::$variant),)+
+                    _ => Self::Chain,
+                }
+            }
+        }
+    };
+}
+
+connection_icons! {
+    AmazonMusic: "amazon-music",
+    BattleNet: "battlenet",
+    Bluesky: "bluesky",
+    Bungie: "bungie",
+    Crunchyroll: "crunchyroll",
+    Domain: "domain",
+    Ebay: "ebay",
+    EpicGames: "epicgames",
+    Facebook: "facebook",
+    LeagueOfLegends: "leagueoflegends",
+    Letterboxd: "letterboxd",
+    Mastodon: "mastodon",
+    PayPal: "paypal",
+    PlayStation: "playstation" | "playstation-stg",
+    Reddit: "reddit",
+    RiotGames: "riotgames",
+    Roblox: "roblox",
+    SoundCloud: "soundcloud",
+    Spotify: "spotify",
+    Steam: "steam",
+    TikTok: "tiktok",
+    Twitch: "twitch",
+    X: "twitter" | "x",
+    Xbox: "xbox",
+    YouTube: "youtube",
 }
 
 impl Icon {
+    /// The side of the square a platform mark is drawn in, as Vencord's
+    /// PlatformIndicators draws it: 20 for a desktop, web, console or VR mark,
+    /// 17 for the phone (its picture is 2:3 and sits centred in the square),
+    /// each 3 less in a member list (`small`). `None` for any other icon.
+    pub fn platform_side(self, small: bool) -> Option<u32> {
+        let side = match self {
+            Self::PlatformDesktop
+            | Self::PlatformWeb
+            | Self::PlatformConsole
+            | Self::PlatformVr => 20,
+            Self::PlatformMobile => 17,
+            _ => return None,
+        };
+        Some(if small { side - 3 } else { side })
+    }
+
     /// The public theme-icon name for this glyph. The two kit-only drawings
     /// have no package replacement.
     fn name(self) -> Option<Cow<'static, str>> {
@@ -411,7 +512,7 @@ impl Icon {
             Self::Refresh => "refresh-cw",
             Self::Send => "send-horizontal",
             Self::GitHub => "github",
-            Self::ChevronUp | Self::ReplySpine => return None,
+            Self::ChevronUp | Self::ReplySpine | Self::Connection(_) => return None,
             _ => return Some(Cow::Owned(kebab(&format!("{self:?}")))),
         };
         Some(Cow::Borrowed(special))
@@ -424,6 +525,7 @@ impl Icon {
             };
         }
         match self {
+            Icon::Connection(service) => service.svg(),
             Icon::History => icon!("history.svg"),
             Icon::File => icon!("file.svg"),
             Icon::Download => icon!("download.svg"),
@@ -432,6 +534,11 @@ impl Icon {
             }
             Icon::Play => icon!("play.svg"),
             Icon::Pause => icon!("pause.svg"),
+            Icon::SkipBack => icon!("skip-back.svg"),
+            Icon::Shuffle => icon!("shuffle.svg"),
+            Icon::Repeat => icon!("repeat.svg"),
+            Icon::RepeatOne => icon!("repeat-one.svg"),
+            Icon::SkipForward => icon!("skip-forward.svg"),
             Icon::Volume => icon!("volume-2.svg"),
             Icon::VolumeOff => icon!("volume-x.svg"),
             Icon::Link => icon!("external-link.svg"),
@@ -461,6 +568,7 @@ impl Icon {
             Icon::ZoomIn => icon!("zoom-in.svg"),
             Icon::ZoomOut => icon!("zoom-out.svg"),
             Icon::ArrowsUpDown => icon!("arrows-up-down.svg"),
+            Icon::ArrowsLeftRight => icon!("arrows-left-right.svg"),
             Icon::FiltersHorizontal => icon!("filters-horizontal.svg"),
             Icon::CheckDouble => icon!("check-double.svg"),
             Icon::ForumPost => icon!("message-square-text.svg"),
@@ -483,6 +591,11 @@ impl Icon {
             Icon::Gamepad => icon!("gamepad.svg"),
             Icon::Music => icon!("music.svg"),
             Icon::Tv => icon!("tv.svg"),
+            Icon::PlatformDesktop => icon!("platform-desktop.svg"),
+            Icon::PlatformWeb => icon!("platform-web.svg"),
+            Icon::PlatformMobile => icon!("platform-mobile.svg"),
+            Icon::PlatformConsole => icon!("platform-console.svg"),
+            Icon::PlatformVr => icon!("platform-vr.svg"),
             Icon::Video => icon!("video.svg"),
             Icon::Trophy => icon!("trophy.svg"),
             Icon::Logo => icon!("logo.svg"),
@@ -544,6 +657,7 @@ impl Icon {
             Icon::Mic => icon!("mic.svg"),
             Icon::MicOff => icon!("mic-off.svg"),
             Icon::Keyboard => icon!("keyboard.svg"),
+            Icon::Plugins => icon!("plugins.svg"),
             Icon::Headphones => icon!("headphones.svg"),
             Icon::HeadphoneOff => icon!("headphone-off.svg"),
             Icon::Settings => icon!("settings.svg"),
@@ -594,6 +708,16 @@ impl Icon {
             Icon::UserCircle => icon!("user-circle.svg"),
             Icon::FolderPlus => icon!("folder-plus.svg"),
             Icon::CopyPlus => icon!("copy-plus.svg"),
+            Icon::Globe => icon!("globe.svg"),
+            Icon::Translate => icon!("translate.svg"),
+            Icon::Bold => icon!("bold.svg"),
+            Icon::Italic => icon!("italic.svg"),
+            Icon::Strikethrough => icon!("strikethrough.svg"),
+            Icon::Code => icon!("code.svg"),
+            Icon::PencilOff => icon!("pencil-off.svg"),
+            Icon::TextCase => icon!("text-case.svg"),
+            Icon::Bot => icon!("bot.svg"),
+            Icon::Sparkles => icon!("sparkles.svg"),
             Icon::WindowReturn => icon!("window-return.svg"),
             Icon::VideoOff => icon!("video-off.svg"),
             Icon::Maximize => icon!("maximize.svg"),
@@ -637,11 +761,42 @@ mod tests {
 
     use super::{Icon, Icons};
 
+    #[test]
+    fn platform_marks_have_vencords_sizes() {
+        assert_eq!(Icon::PlatformDesktop.platform_side(false), Some(20));
+        assert_eq!(Icon::PlatformWeb.platform_side(true), Some(17));
+        assert_eq!(Icon::PlatformConsole.platform_side(false), Some(20));
+        assert_eq!(Icon::PlatformVr.platform_side(true), Some(17));
+        assert_eq!(Icon::PlatformMobile.platform_side(false), Some(17));
+        assert_eq!(Icon::PlatformMobile.platform_side(true), Some(14));
+        assert_eq!(Icon::Gamepad.platform_side(false), None);
+    }
+
     fn pixels(handle: &Handle) -> (u32, u32) {
         match handle {
             Handle::Rgba { width, height, .. } => (*width, *height),
             _ => panic!("icons are drawn as pixels"),
         }
+    }
+
+    #[test]
+    fn connection_icons_use_the_chain_for_unknown_or_retired_services() {
+        let spotify = Icon::for_connection("spotify");
+        assert_ne!(spotify, Icon::Chain);
+        let canvas = crate::canvas::svg_icon(spotify.svg(), 24, 0xffffff);
+        assert!(
+            canvas
+                .pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|pixel| pixel[3] != 0)
+        );
+
+        for kind in ["future-service", "instagram", "samsung", "skype"] {
+            assert_eq!(Icon::for_connection(kind), Icon::Chain, "{kind}");
+        }
+        assert_eq!(Icon::for_connection("twitter"), Icon::for_connection("x"));
     }
 
     #[test]

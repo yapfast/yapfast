@@ -85,6 +85,9 @@ and the worker captures the one picked by its id; see the
 read the X server, and Yapfast's own windows are listed too. Libwebrtc
 composites the X11 cursor into the video when it is over the shared source.
 On Wayland, the PipeWire capturer includes the cursor from the portal stream.
+With Hide cursor when sharing enabled in Settings → Voice & Video, the
+worker asks libwebrtc to omit the pointer instead. The worker takes this
+setting when the stream starts and keeps it across source switches.
 `stream_worker::portal_picks` makes the choice as libwebrtc does:
 `XDG_SESSION_TYPE` starting with `wayland` and `WAYLAND_DISPLAY` set. The
 ignored `glances_at_the_listed_screens` and `shares_a_listed_screen_and_window`
@@ -116,8 +119,8 @@ there (`yapfast_discord::stream_connection`). The connection is a call's
 heartbeats acknowledge the last sequence number, and binary DAVE messages start
 with one. It identifies with the stream's RTC server and `video: true`,
 discovers its address, then uses `aead_aes256_gcm_rtpsize` transport
-encryption. Yapfast offers H264, and AV1 then H265 before it where the GPU
-encodes them ([Encoding on the GPU](#encoding-on-the-gpu)), and announces its
+encryption. Yapfast offers H264 and puts available advanced codecs before it
+([Encoding on the GPU](#encoding-on-the-gpu)). It announces its
 size with op 12, again whenever someone connects. H264 frames come from x264 (`vendor/x264-src`,
 built from source) through `native/h264.c`, with a keyframe at least every 3 s
 and whenever RTCP asks for one, at most one a half second: every viewer who
@@ -177,11 +180,17 @@ resent, half of it at most, set with each frame. The
 camera in a call still resends at once. An RTCP sender report goes out every
 second.
 
-Before sharing, the share button's menu picks a resolution and a frame rate, as
-Discord's client asks for them: 720p, 1080p, 1440p or the screen's own size
+The share button's menu picks a resolution and a frame rate before sharing.
+While live, Stream Quality changes both on the existing stream. The worker
+keeps the capture and its audio, and reopens the encoder at the new format
+when needed. The stream connection announces the new size, frame rate and
+bitrate cap with its next frame in that format.
+
+The quality presets are 720p, 1080p, 1440p or the screen's own size
 (Source, up to 4K), at 15, 30 or 60 fps. It adds 480p, which Discord's client
-keeps for its mobile performance preset. A resolution taller than the screen
-picked is disabled, as scaling never enlarges, and a remembered one that is
+keeps for its mobile performance preset. A plugin's `voice.go_live` takes any
+frame rate from 1 to 120, and the worker shares at the one asked. A resolution
+taller than the screen picked is disabled, as scaling never enlarges, and a remembered one that is
 shares at Source for that stream. Its "Higher quality" checkbox, which
 Discord's client doesn't have, has the encoder work harder on each frame: x264
 with "Encode streams with the GPU" off, and with it on the GPU's encoder, or
@@ -202,7 +211,7 @@ trials 1080p30 at 3.5 or 5 Mbit/s for them. The worker converts captured
 frames to I420 with libyuv, scales them with libyuv's filtering scaler, and
 encodes those; the preview is the same picture scaled down to the size the
 window draws it, at most 720p and 30 fps, or up to the stream's size and frame
-rate with "Enhanced live preview quality" in Settings, Advanced. The window
+rate with "Enhanced live preview quality" in Settings, Voice & Video. The window
 takes preview frames only while the preview is on screen, and once one has
 waited untaken for a quarter of a second the worker makes no more until it's
 taken, so a share hidden behind a game costs no preview. The window also
@@ -374,8 +383,12 @@ video with op 15. It also offers H265 on macOS and builds with FFmpeg's
 HEVC assembly. On macOS, VideoToolbox decodes both H264 and H265. The worker
 learns the streamer's SSRCs and codec from op 12 and op 14, taking the RTX
 SSRC from the entry in `streams` that matches the advertised video SSRC.
-It then puts RTP
-packets back in order (`rtp::Reorder`) and together into frames
+The first media packet starts the sequence. Padding can't start it, and
+retransmissions only count within the range already seen. Until the first
+whole frame, if two consecutive media packets precede that start, the
+viewer starts again from the pair. This keeps a stray first packet from
+making the rest of the stream look late. The viewer puts RTP packets back
+in order (`rtp::Reorder`) and together into frames
 (`rtp::Assembler`: VP8 descriptors, H264 single units, STAP-A and FU-A, and
 H265 single units, aggregation and fragmentation units, as Annex B; AV1's
 OBU elements as OBUs, the last without its size, as DAVE's decryptor needs
@@ -413,7 +426,9 @@ policed path sends the streamer its estimate as a REMB: down to 85% of what
 the viewer received when more than 10% is lost or the one-way delay climbs
 60 ms over its lowest, and otherwise up 8% a second. Through a policer at 1 and
 2 Mbit/s the stream comes under it and the viewer gets a picture. The connection asks for a keyframe with a picture loss
-indication, at most every 500 ms. It sends a receiver report every second
+indication, at most every 500 ms. It asks on joining and keeps asking at
+that interval until the worker shows its first picture, even when the
+decoder accepts frames without producing a picture. It sends a receiver report every second
 (packets lost, the highest received, and the streamer's last sender report
 echoed). A packet that comes after the frames went on without it, or a second
 time, is counted received once (the 2048 sequence numbers below the highest
@@ -483,7 +498,7 @@ buffer starved keyframes. Capped CRF ran past Discord's cap.
 
 ## Encoding on the GPU
 
-With "Encode streams with the GPU" in Settings, Advanced, on unless turned off,
+With "Encode streams with the GPU" in Settings, Voice & Video, on unless turned off,
 a stream's H264 goes to the graphics card's encoder where it has one:
 `native/hwenc.c` opens FFmpeg's NVENC encoder, then on Windows its AMF one
 (AMD) and on Linux its VA-API one (AMD and Intel), and x264 when none opens.
@@ -536,13 +551,16 @@ quality preset and VA-API for compression level 1, and opens the usual preset
 where that fails. NVENC's slowest preset looked no better than p4; p5 hasn't
 been compared.
 
-Where the GPU's encoder encodes AV1 or H265, the stream offers them too,
-first, AV1 before H265, as Discord's client orders them: each looks better
-than the one after it at the same bitrate. When the stream starts, the
-worker opens each to see that it opens, and keeps the first: an encoder
-FFmpeg has isn't enough, the GPU and its driver must encode the codec. There
-is no AV1 encoder on the processor, so with "Encode streams with the GPU"
-off, the stream offers H264 alone. Discord picks the codec Yapfast offers
+On Linux and Windows, the stream offers hardware AV1 before hardware H265
+when available. The worker probes the advanced codecs in the platform's
+order, closes each encoder before probing the next, and opens the first
+working codec again. One GPU encoder is open at a time, here and when the
+codec or the size changes, where the running one closes before the next
+opens: NVIDIA's driver (595.104) keeps a thread that reads the process's
+first encoding session every ten seconds, and goes on reading it once it's
+closed while a later one is open, which ended the worker with a
+segmentation fault some seconds after a switch. With "Encode streams with
+the GPU" off, the stream offers H264 alone. Discord picks the codec Yapfast offers
 first that every viewer's client decodes (op 4's `video_codec`), and when
 someone who can't decode it starts watching, switches the stream with op
 14; Yapfast then opens the other encoder and starts it with a keyframe,

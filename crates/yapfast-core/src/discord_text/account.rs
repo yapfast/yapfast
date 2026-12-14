@@ -173,6 +173,12 @@ pub(super) fn command(
         }
         return None;
     }
+    if let Command::Discord(DiscordCommand::MemberRows { room, first, last }) = command {
+        if let (Ok(discord), Some((guild, channel))) = (discord, discord::parse_room(&room)) {
+            discord.member_rows(guild, channel, first, last);
+        }
+        return None;
+    }
     if let Command::Discord(DiscordCommand::ActivityFeed) = command {
         match discord {
             Ok(discord) => {
@@ -439,9 +445,14 @@ pub(super) fn command(
         }
         return None;
     }
-    if let Command::Discord(DiscordCommand::Inactive { since, show_idle }) = command {
+    if let Command::Discord(DiscordCommand::Inactive {
+        since,
+        show_idle,
+        idle_after_ms,
+    }) = command
+    {
         if let Ok(discord) = discord {
-            discord.set_inactive(since, show_idle);
+            discord.set_inactive(since, show_idle, idle_after_ms);
         }
         return None;
     }
@@ -889,11 +900,7 @@ pub(super) fn command(
                     let result = async {
                         let mut read = Vec::with_capacity(files.len());
                         for file in files {
-                            let name = file
-                                .path
-                                .file_name()
-                                .map(|name| name.to_string_lossy().into_owned())
-                                .unwrap_or_default();
+                            let name = file.name;
                             let data = tokio::fs::read(&file.path)
                                 .await
                                 .map_err(|_| format!("Yapfast could not read {name}."))?;
@@ -1091,6 +1098,55 @@ pub(super) fn command(
                 }
             });
             let _ = events.send(Event::GroupChanged(result));
+        });
+        return None;
+    }
+    if let Command::Discord(DiscordCommand::ReadGroupIcon(path)) = command {
+        let events = events.clone();
+        tokio::spawn(async move {
+            let result = tokio::task::spawn_blocking(move || {
+                super::own_profile::read_shaped(&path, (512, 512), (128, 128), "a group icon")
+            })
+            .await
+            .map_err(|_| "Could not read the group icon.".to_owned())
+            .and_then(|res| res);
+            let _ = events.send(Event::GroupIconRead(result));
+        });
+        return None;
+    }
+    if let Command::Discord(DiscordCommand::EditGroupDm { room, name, icon }) = command {
+        let discord = match discord {
+            Ok(discord) => discord.clone(),
+            Err(why) => {
+                let _ = events.send(Event::GroupEdited(Err(why.into())));
+                return None;
+            }
+        };
+        let events = events.clone();
+        tokio::spawn(async move {
+            let channel = discord::parse_room(&room).map(|(_, channel)| channel.to_owned());
+            let result = match channel {
+                Some(channel) => {
+                    let encoded = icon.map(|picked| {
+                        super::own_profile::picture(&picked)
+                            .as_str()
+                            .map(str::to_owned)
+                    });
+                    discord
+                        .edit_group_dm(
+                            &channel,
+                            name.as_deref(),
+                            encoded.as_ref().map(|opt| opt.as_deref()),
+                        )
+                        .await
+                        .map_err(|error| {
+                            tracing::warn!(error = format!("{error:#}"), "could not edit group DM");
+                            format!("Could not update the group: {error}")
+                        })
+                }
+                None => Err(NOT_DISCORD.to_owned()),
+            };
+            let _ = events.send(Event::GroupEdited(result));
         });
         return None;
     }
@@ -1813,6 +1869,7 @@ pub(super) fn command(
     if let Command::Discord(
         command @ (DiscordCommand::CreateChannel { .. }
         | DiscordCommand::ChannelSettings { .. }
+        | DiscordCommand::EditThread { .. }
         | DiscordCommand::EditChannel { .. }
         | DiscordCommand::DeleteChannel { .. }),
     ) = command
@@ -1827,6 +1884,7 @@ pub(super) fn command(
         | DiscordCommand::SetNickname { .. }
         | DiscordCommand::CloseDm { .. }
         | DiscordCommand::Mute { .. }
+        | DiscordCommand::ThreadNotifications { .. }
         | DiscordCommand::Notifications { .. }
         | DiscordCommand::FolderNotifications { .. }
         | DiscordCommand::PinChannel { .. }
@@ -2047,6 +2105,22 @@ fn manage_channel(
                     .await
                     .map(|id| Some(discord::room_id(&guild, &id)));
                 (made, "make the channel")
+            }
+            DiscordCommand::EditThread { room, edit } => {
+                use crate::chat::ThreadEdit;
+                let body = match edit {
+                    ThreadEdit::Name(name) => serde_json::json!({"name": name}),
+                    ThreadEdit::Tags(tags) => serde_json::json!({"applied_tags": tags}),
+                    ThreadEdit::Archived(archived) => serde_json::json!({"archived": archived}),
+                };
+                let result = match channel(&room) {
+                    Some(id) => discord
+                        .stepping_up(|| discord.edit_thread(&id, &body))
+                        .await
+                        .map(|()| None),
+                    None => Err(anyhow::anyhow!(NOT_DISCORD)),
+                };
+                (result, "update the thread")
             }
             DiscordCommand::EditChannel {
                 room,
@@ -2300,6 +2374,17 @@ fn change_person(
                     .change_notifications(guild, channel, notification_change(change))
                     .await;
                 (result, "change the notification settings")
+            }
+            DiscordCommand::ThreadNotifications { room, change } => {
+                let result = match discord::parse_room(&room) {
+                    Some((_, channel)) => {
+                        discord
+                            .change_thread_notifications(channel, notification_change(change))
+                            .await
+                    }
+                    None => Err(anyhow::anyhow!(NOT_DISCORD)),
+                };
+                (result, "change the thread's notification settings")
             }
             DiscordCommand::FolderNotifications { servers, change } => {
                 let guilds: Vec<&str> = servers

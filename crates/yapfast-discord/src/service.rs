@@ -18,7 +18,7 @@ use crate::{
     api::{self, Api, PAGE, Span},
     cache, commands, forum, gift, guild, interactions, invite, limits,
     marked::MarkedServer,
-    member_list::{ListedMember, Presence},
+    member_list::{ListedMember, Presence, Rows},
     message::{self, Message, Names, Page, Reply},
     mfa,
     notifications::Change,
@@ -36,6 +36,7 @@ mod live;
 mod marks;
 mod member_lists;
 mod member_search;
+mod plugin_rest;
 mod publisher;
 mod read_acks;
 mod session;
@@ -51,8 +52,15 @@ pub enum Status {
     #[default]
     Connecting,
     Online,
-    /// Disconnected, with a reason a person can act on.
+    /// Disconnected, with a reason a person can act on; Yapfast reconnects.
     Offline(String),
+    /// Disconnected for good, as reconnecting can't help, with what to do.
+    /// `relink`: Discord refused the saved login, so only linking the
+    /// account again brings it back.
+    Stopped {
+        reason: String,
+        relink: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -156,6 +164,10 @@ pub struct Conversation {
     #[serde(default)]
     pub style: Option<crate::collectibles::Style>,
     pub group: bool,
+    /// A group DM given a name of its own, which `name` is; without one,
+    /// `name` lists its members.
+    #[serde(default)]
+    pub named: bool,
     /// The server tag the other person in a DM wears by their name.
     #[serde(default)]
     pub tag: Option<crate::message::Tag>,
@@ -168,6 +180,9 @@ pub struct Conversation {
     pub empty: bool,
     /// Everyone in it, this account included.
     pub people: usize,
+    /// Everyone else in a group DM, by user id, as Discord lists them.
+    #[serde(default)]
+    pub members: Vec<String>,
     /// Who made a group DM; its member list crowns them.
     #[serde(default)]
     pub owner: Option<String>,
@@ -323,6 +338,28 @@ pub struct Found {
     /// The threads its messages are in, as Discord sends them with it: each
     /// one's id, name and channel.
     pub threads: Vec<(String, String, Option<String>)>,
+}
+
+/// Which of Discord's affinity lists to read (docs.discord.food,
+/// resources/user).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Affinities {
+    /// `GET /users/@me/affinities/users`: `{ user_id, affinity }` each.
+    Users,
+    /// `GET /users/@me/affinities/v2/users`: the probabilities and ranks.
+    UsersDetailed,
+    /// `GET /users/@me/affinities/guilds`: `{ guild_id, affinity }` each.
+    Servers,
+}
+
+impl Affinities {
+    pub(crate) fn path(self) -> &'static str {
+        match self {
+            Affinities::Users => "/users/@me/affinities/users",
+            Affinities::UsersDetailed => "/users/@me/affinities/v2/users",
+            Affinities::Servers => "/users/@me/affinities/guilds",
+        }
+    }
 }
 
 /// What a search came to: messages, or Discord still indexing what it
@@ -583,6 +620,8 @@ pub enum Live {
         animated: bool,
         me: bool,
         added: bool,
+        /// Who reacted, or took theirs back, by id.
+        user: String,
     },
     /// Someone voted for an answer of a poll, or took their vote back.
     Vote {
@@ -607,10 +646,13 @@ pub enum Live {
     },
     /// Names were learned, so mentions and authors may render differently.
     Names,
-    /// The member list of the channel last viewed, as it stands now.
+    /// The member list of the channel last viewed, as it stands now, and
+    /// for a server's, where its members fall in it, sized to its full
+    /// count.
     Members {
         channel: String,
         members: Vec<ListedMember>,
+        rows: Option<Rows>,
     },
     /// The account's favourite GIFs, all of them, as another client or this
     /// one changed them.
@@ -799,6 +841,13 @@ enum Request {
         guild: String,
         channel: Option<String>,
     },
+    /// The rows of the member list on screen in view.
+    MemberRows {
+        guild: String,
+        channel: String,
+        first: usize,
+        last: usize,
+    },
     /// Asks for someone's presence in a server; `reply` hears it, or none.
     Presence {
         guild: String,
@@ -856,9 +905,14 @@ enum Request {
     Status(String),
     /// Sharing the game played changed in the settings.
     ShowGame(bool),
+    /// The activity a plugin shows beside the game and the song, as the
+    /// gateway takes it, or none.
+    PluginActivity(Option<Arc<Value>>),
+    /// What the session asks before it publishes activities, or none.
+    PresenceFilter(Option<crate::presence_filter::Filter>),
     /// Nobody has used Yapfast since then, in Unix milliseconds, or someone
     /// is using it again; and whether it may show idle.
-    Inactive(Option<u64>, bool),
+    Inactive(Option<u64>, bool, Option<u64>),
     /// This gateway session's id, from READY.
     Session(oneshot::Sender<Option<String>>),
     /// Asks for these servers' soundboard sounds.
@@ -963,8 +1017,34 @@ pub struct Discord {
     /// Changes to the status settings on their way; see
     /// [`Self::change_status_settings`].
     status_writes: Arc<StatusWrites>,
+    /// A slow artwork lookup must never publish over a later change or clear.
+    activity_writes: Arc<Mutex<ActivityWrites>>,
+    /// The linked Spotify's player, for a plugin's controls.
+    spotify_control: Arc<crate::spotify::Control>,
+    /// The song the session shares, for a plugin's `spotify_state`.
+    shared_music: watch::Receiver<Option<Arc<Value>>>,
     folder_writes: Arc<tokio::sync::Mutex<()>>,
     favorite_writes: Arc<tokio::sync::Mutex<()>>,
+}
+
+impl Discord {
+    /// The same account, its HTTP requests made for `asker` (a plugin): they
+    /// count against the same limits, and each tells the asker how it met
+    /// them. What goes through the gateway is the session's, and isn't told.
+    pub fn asking_for(&self, asker: crate::limits::Asker) -> Discord {
+        Discord {
+            api: Arc::new(self.api.asking_for(asker)),
+            ..self.clone()
+        }
+    }
+}
+
+/// Only the newest request may publish after resolving Discord artwork.
+/// A plugin can stop while a different plugin still owns the visible activity.
+#[derive(Default)]
+struct ActivityWrites {
+    pending: Option<Arc<str>>,
+    shown: Option<Arc<str>>,
 }
 
 /// This account's changes to the settings' `status` on their way.
@@ -1071,6 +1151,8 @@ impl Discord {
             snapshot: cached,
             names,
             lists,
+            client_state,
+            unreads: saved_unreads,
         } = cache::load(&token, key);
         let presence = settings::presence(
             if cached.presence.is_empty() {
@@ -1092,7 +1174,9 @@ impl Discord {
         let activity = crate::own_activity::start(api.clone(), watcher.clone(), shown);
         // Nothing is known of a linked Spotify until READY.
         let (spotify, accounts) = watch::channel(crate::spotify::Accounts::default());
+        let spotify_control = Arc::new(crate::spotify::Control::new(api.clone(), accounts.clone()));
         let music = crate::spotify::start(api.clone(), accounts);
+        let shared_music = music.clone();
         tokio::spawn(cache::keep(watcher.clone(), names.clone()));
         tokio::spawn(session::run(
             token,
@@ -1114,10 +1198,14 @@ impl Discord {
                 show_game,
                 music,
                 spotify,
+                plugin_activity: None,
+                presence_filter: None,
                 inactive: None,
                 viewing: None,
                 beside: None,
                 heard: None,
+                client_state,
+                saved_unreads,
             },
         ));
         let kept_commands = commands::Kept::watching(live.subscribe());
@@ -1141,9 +1229,59 @@ impl Discord {
             commands: kept_commands,
             autocompletes: interactions::Autocompletes::default(),
             status_writes: Arc::default(),
+            activity_writes: Arc::default(),
+            spotify_control,
+            shared_music,
             folder_writes: Arc::default(),
             favorite_writes: Arc::default(),
         })
+    }
+
+    /// Asks the linked Spotify's player something, or tells it to do
+    /// something, with the token Discord lends: the token stays here.
+    pub async fn spotify(
+        &self,
+        command: crate::spotify::Command,
+    ) -> Result<Value, crate::spotify::Refusal> {
+        self.spotify_control.run(&command).await
+    }
+
+    /// The song this session shares as "Listening to Spotify", as it changes.
+    pub fn shared_music(&self) -> watch::Receiver<Option<Arc<Value>>> {
+        self.shared_music.clone()
+    }
+
+    /// The devices signed in to this account, as Discord's Devices page lists
+    /// them: `GET /auth/sessions` (docs.discord.food, authentication, Get
+    /// Auth Sessions), `{ user_sessions: [...] }`.
+    pub async fn auth_sessions(&self) -> Result<Value> {
+        self.api.auth_sessions().await
+    }
+
+    /// Discord's affinity scores for this account, read-only: who it is most
+    /// likely to talk to, or which servers it uses most (docs.discord.food,
+    /// resources/user). `{ user_affinities: [...] }` or `{ guild_affinities:
+    /// [...] }`, as Discord answers.
+    pub async fn affinities(&self, which: Affinities) -> Result<Value> {
+        self.api.affinities(which.path()).await
+    }
+
+    /// Changes this account's bio and pronouns, as the profile editor does:
+    /// `PATCH /users/@me/profile` (docs.discord.food, resources/user, Modify
+    /// User Profile).
+    pub async fn set_bio_and_pronouns(
+        &self,
+        bio: Option<&str>,
+        pronouns: Option<&str>,
+    ) -> Result<()> {
+        let mut body = serde_json::json!({});
+        if let Some(bio) = bio {
+            body["bio"] = serde_json::json!(bio);
+        }
+        if let Some(pronouns) = pronouns {
+            body["pronouns"] = serde_json::json!(pronouns);
+        }
+        self.api.modify_profile_me(&body).await.map(drop)
     }
 
     pub fn snapshots(&self) -> watch::Receiver<Arc<Snapshot>> {
@@ -1224,6 +1362,18 @@ impl Discord {
         let _ = self.requests.send(Request::View {
             guild: guild.into(),
             channel: channel.map(str::to_owned),
+        });
+    }
+
+    /// Says which rows of the channel's member list on screen are in view,
+    /// `first` to `last` of [`Rows`], so Discord sends them and those near,
+    /// as [`Live::Members`].
+    pub fn member_rows(&self, guild: &str, channel: &str, first: usize, last: usize) {
+        let _ = self.requests.send(Request::MemberRows {
+            guild: guild.into(),
+            channel: channel.into(),
+            first,
+            last,
         });
     }
 
@@ -1849,6 +1999,36 @@ impl Discord {
         Ok(())
     }
 
+    /// Renames a group DM and/or changes its icon (`None` leaves a field
+    /// unchanged; `Some("")` clears the custom name; `Some(None)` removes the
+    /// custom icon).
+    pub async fn edit_group_dm(
+        &self,
+        channel: &str,
+        name: Option<&str>,
+        icon: Option<Option<&str>>,
+    ) -> Result<()> {
+        let mut body = serde_json::Map::new();
+        if let Some(name) = name {
+            body.insert("name".into(), serde_json::Value::String(name.to_owned()));
+        }
+        if let Some(icon) = icon {
+            body.insert(
+                "icon".into(),
+                match icon {
+                    Some(data_uri) => serde_json::Value::String(data_uri.to_owned()),
+                    None => serde_json::Value::Null,
+                },
+            );
+        }
+        if body.is_empty() {
+            return Ok(());
+        }
+        self.api
+            .edit_channel(channel, &serde_json::Value::Object(body))
+            .await
+    }
+
     /// Removes `user` from a group DM owned by this account.
     pub async fn remove_from_group(&self, channel: &str, user: &str) -> Result<()> {
         self.api.remove_recipient(channel, user).await
@@ -2094,6 +2274,12 @@ impl Discord {
 
     pub async fn edit(&self, channel: &str, id: &str, content: &str) -> Result<Message> {
         let value = self.api.edit(channel, id, content).await?;
+        message::parse(&value).ok_or_else(|| anyhow!("could not understand Discord's answer"))
+    }
+
+    /// Suppresses every embed on a message for everyone in `channel`.
+    pub async fn suppress_embeds(&self, channel: &str, id: &str, flags: u64) -> Result<Message> {
+        let value = self.api.suppress_embeds(channel, id, flags).await?;
         message::parse(&value).ok_or_else(|| anyhow!("could not understand Discord's answer"))
     }
 
@@ -3117,6 +3303,16 @@ impl Discord {
         Ok(())
     }
 
+    /// Writes the whole server list, its folders with their names and
+    /// colours, as Discord's settings keep it, everywhere the account is
+    /// signed in; the list here follows Discord's update of the settings.
+    pub async fn arrange_servers(&self, entries: &[settings::Folder]) -> Result<()> {
+        let _turn = self.folder_writes.lock().await;
+        self.api
+            .set_user_settings(&settings::write_server_list(entries)?)
+            .await
+    }
+
     /// Moves a server beside or into the target, or moves a whole folder.
     pub async fn file_server(
         &self,
@@ -3144,6 +3340,57 @@ impl Discord {
             let _ = self.requests.send(Request::RestoreServerList(change));
         }
         result
+    }
+
+    /// Reserve the plugin's change in command order, before scheduling artwork lookup.
+    pub fn set_plugin_activity(
+        &self,
+        plugin: &str,
+        activity: Option<crate::plugin_activity::PluginActivity>,
+    ) -> impl Future<Output = Result<()>> + Send + 'static + use<> {
+        let owner: Arc<str> = plugin.into();
+        let writes = self.activity_writes.clone();
+        writes.lock().unwrap().pending = Some(owner.clone());
+        let api = self.api.clone();
+        let requests = self.requests.clone();
+        async move {
+            let resolved = match activity {
+                Some(activity) => activity
+                    .resolve(&api)
+                    .await
+                    .map(|value| Some(Arc::new(value))),
+                None => Ok(None),
+            };
+            let mut writes = writes.lock().unwrap();
+            // The same plugin can issue two changes, each with its own reservation.
+            anyhow::ensure!(
+                writes
+                    .pending
+                    .as_ref()
+                    .is_some_and(|p| Arc::ptr_eq(p, &owner)),
+                "activity was superseded"
+            );
+            writes.pending = None;
+            let shown = resolved?;
+            let next = shown.is_some().then_some(owner);
+            requests
+                .send(Request::PluginActivity(shown))
+                .map_err(|_| anyhow::anyhow!("Discord's session has ended"))?;
+            writes.shown = next;
+            Ok(())
+        }
+    }
+
+    /// Retire only the departing plugin's work, including any unresolved pictures.
+    pub fn remove_plugin_activity(&self, plugin: &str) {
+        let mut writes = self.activity_writes.lock().unwrap();
+        if writes.pending.as_deref() == Some(plugin) {
+            writes.pending = None;
+        }
+        if writes.shown.as_deref() == Some(plugin) {
+            writes.shown = None;
+            let _ = self.requests.send(Request::PluginActivity(None));
+        }
     }
 
     /// Sets the status, `online`, `idle`, `dnd` or `invisible`, everywhere
@@ -3240,8 +3487,10 @@ impl Discord {
     /// sends notifications to the phone, and shows idle after 10 minutes
     /// if `show_idle`. Only this session's presence changes, not the status
     /// setting.
-    pub fn set_inactive(&self, since: Option<u64>, show_idle: bool) {
-        let _ = self.requests.send(Request::Inactive(since, show_idle));
+    pub fn set_inactive(&self, since: Option<u64>, show_idle: bool, idle_after_ms: Option<u64>) {
+        let _ = self
+            .requests
+            .send(Request::Inactive(since, show_idle, idle_after_ms));
     }
 
     /// The GIF picker's home: trending terms with a GIF each.
@@ -3630,6 +3879,22 @@ impl Discord {
         self.api.guild_settings(guild, &body).await
     }
 
+    /// Changes this account's own settings in a joined thread.
+    pub async fn change_thread_notifications(&self, thread: &str, change: Change) -> Result<()> {
+        use crate::notifications::Level;
+        let body = match change {
+            Change::Mute { .. } => change.body(None).expect("mute fields"),
+            Change::Level(level) => json!({"flags": match level {
+                None => 0,
+                Some(Level::All) => 2,
+                Some(Level::Mentions) => 4,
+                Some(Level::Nothing) => 8,
+            }}),
+            _ => anyhow::bail!("Only a server has that setting."),
+        };
+        self.api.thread_settings(thread, &body).await
+    }
+
     /// Makes the same change to this account's notification settings for
     /// each server of `guilds`, in one request, as a rail folder's menu
     /// does; see [`crate::notifications::servers_body`]. Snapshots show it
@@ -3981,6 +4246,11 @@ impl Discord {
         }
         regions.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(regions)
+    }
+
+    /// Edits a thread, which Discord syncs with THREAD_UPDATE.
+    pub async fn edit_thread(&self, channel: &str, body: &serde_json::Value) -> Result<()> {
+        self.api.edit_channel(channel, body).await
     }
 
     /// Renames a channel or category, and for a text channel sets its
@@ -4616,6 +4886,12 @@ impl Discord {
     /// A user's name in a server: their nickname, display name or username.
     pub fn name(&self, guild: &str, user: &str) -> Option<String> {
         self.read_names().name(guild, user).map(str::to_owned)
+    }
+
+    /// Where a user is signed in, as the last presence Discord sent about
+    /// them said.
+    pub fn platforms(&self, user: &str) -> Option<crate::message::Platforms> {
+        self.read_names().platforms(user)
     }
 
     /// A user's username, such as `ann`.

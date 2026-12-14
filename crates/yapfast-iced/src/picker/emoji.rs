@@ -266,7 +266,13 @@ impl Picker {
             Target::React(item, _) => app.state.room_of(item).map(String::as_str),
             _ => app.state.selected.as_deref(),
         };
-        let sets = app.emoji_sets_for(room);
+        #[cfg_attr(
+            not(feature = "plugins"),
+            allow(unused_mut, reason = "only a plugin narrows the sets")
+        )]
+        let mut sets = app.emoji_sets_for(room);
+        #[cfg(feature = "plugins")]
+        crate::plugin_slots::filter_emoji(&app.state, &mut sets, false);
         let (favorites, frequent) = if query.is_empty() {
             let by_id: HashMap<&str, &CustomEmoji> = sets
                 .iter()

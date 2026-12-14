@@ -153,7 +153,7 @@ async fn online(discord: &Discord) -> Result<Arc<Snapshot>> {
         let snapshot = snapshots.borrow_and_update().clone();
         match &snapshot.status {
             Status::Online => return Ok(snapshot),
-            Status::Offline(reason) => bail!("{reason}"),
+            Status::Offline(reason) | Status::Stopped { reason, .. } => bail!("{reason}"),
             Status::Connecting => {}
         }
     }

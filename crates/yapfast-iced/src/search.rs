@@ -45,7 +45,7 @@ const BOX_HEIGHT: f32 = 32.0;
 const HEAD: f32 = 48.0;
 pub const FIELD: &str = "header-search";
 /// The results' list, which a new page or order scrolls to the top.
-const RESULTS: &str = "search-results";
+pub const RESULTS: &str = "search-results";
 
 /// The results' list scrolled to its top.
 pub fn to_top() -> Task<Message> {

@@ -104,6 +104,10 @@ pub fn command(
     let Some(command) = super::connected_apps::command(command, discord, events) else {
         return;
     };
+    #[cfg(feature = "plugins")]
+    let Some(command) = super::plugin_asks::command(command, discord, events) else {
+        return;
+    };
     let Some(command) = gifs::command(command, discord, events) else {
         return;
     };
@@ -152,6 +156,7 @@ pub fn command(
         | Command::RemoveReactor { room, .. }
         | Command::Delete { room, .. }
         | Command::Pin { room, .. }
+        | Command::SuppressEmbeds { room, .. }
         | Command::Retry { room, .. }
         | Command::Cancel { room, .. }
         | Command::SaveAttachment { room, .. }
@@ -340,6 +345,7 @@ pub fn command(
         } => channel.remove_reactor(discord, done, &item, &key, user),
         Command::Delete { item, .. } => channel.delete(discord, done, &item),
         Command::Pin { item, pinned, .. } => channel.pin(discord, done, &item, pinned),
+        Command::SuppressEmbeds { item, .. } => channel.suppress_embeds(discord, done, &item),
         Command::Retry { item, .. } => {
             channel.retry(discord, done, &item);
             publish(channel, discord, done, events);
@@ -490,6 +496,7 @@ pub fn finished(
         | Done::Edited { room, .. }
         | Done::Deleted { room, .. }
         | Done::Pinned { room, .. }
+        | Done::EmbedsSuppressed { room, .. }
         | Done::Picture { room, .. }
         | Done::Image { room, .. }
         | Done::Saved { room, .. }
@@ -651,6 +658,18 @@ pub fn finished(
                 });
             }
         },
+        (Done::EmbedsSuppressed { result, .. }, Some(channel)) => match result {
+            Ok(message) => {
+                channel.edited(message);
+                changed = true;
+            }
+            Err(error) => {
+                let _ = events.send(Event::RoomError {
+                    room,
+                    message: error,
+                });
+            }
+        },
         (Done::Original { id, result, .. }, Some(channel)) => {
             channel.original(&id, result);
             changed = true;
@@ -697,6 +716,12 @@ pub fn live(
     done: &UnboundedSender<Done>,
     events: &UnboundedSender<Event>,
 ) {
+    // A plugin that subscribed hears of it here, where the gateway's own
+    // messages become this conversation's: one relaxed load while none did.
+    #[cfg(feature = "plugins")]
+    super::plugins_observed(&event, discord, channels, events);
+    // An app's answer to a command is its own event, and the interaction layer
+    // takes it before the rest of the gateway's do.
     let event = match event.map(|live| super::interactions::live(live, events)) {
         Ok(Some(live)) => Ok(live),
         Ok(None) => return,
@@ -851,11 +876,25 @@ pub fn live(
         Ok(Live::Members {
             channel: id,
             members,
+            rows,
         }) => {
             if id == channel.channel || id == channel.members_of {
-                let _ = events.send(Event::Members {
-                    room: channel.room.clone(),
-                    members: Ok(members.into_iter().map(chat_member).collect()),
+                let room = channel.room.clone();
+                let members = members.into_iter().map(chat_member).collect();
+                let _ = events.send(match rows {
+                    Some(rows) => Event::MemberRows {
+                        room,
+                        members,
+                        rows: crate::chat::MemberRows {
+                            total: rows.total,
+                            headings: rows.headings,
+                            members: rows.members,
+                        },
+                    },
+                    None => Event::Members {
+                        room,
+                        members: Ok(members),
+                    },
                 });
             }
             // The list taught Names its members' roles and nicknames, which

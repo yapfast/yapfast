@@ -473,31 +473,20 @@ fn inviting_someone_sends_them_a_link_to_the_first_channel_by_position() {
 const LOUNGE: &str = "discord:10:12";
 
 #[test]
-fn in_a_voice_channel_the_menu_adds_what_the_call_offers_in_discords_order() {
+fn the_compact_voice_menu_keeps_call_controls_and_permitted_moderation() {
     let app = staff();
     assert_eq!(
         app.voice_person_choices(LOUNGE, "4"),
         [
             Profile,
-            Mention,
             Message,
-            Call,
-            AddNote,
-            AddNickname,
             LocalMute,
             SoundboardMute,
-            ServerNickname,
-            Unfriend,
-            Ignore,
-            Block,
-            Roles,
+            DisableVideo,
             MoveTo,
             ServerMute,
             ServerDeafen,
             Disconnect,
-            Timeout,
-            Kick,
-            Ban,
             CopyId
         ]
     );
@@ -505,15 +494,7 @@ fn in_a_voice_channel_the_menu_adds_what_the_call_offers_in_discords_order() {
     // and she moves by joining, so not disconnecting.
     assert_eq!(
         app.voice_person_choices(LOUNGE, "1"),
-        [
-            Profile,
-            EditServerProfile,
-            Roles,
-            MoveTo,
-            ServerMute,
-            ServerDeafen,
-            CopyId
-        ]
+        [Profile, MoveTo, ServerMute, ServerDeafen, CopyId]
     );
     // Without the voice permissions, and for someone not in the call.
     let crew = server(&["20"]);

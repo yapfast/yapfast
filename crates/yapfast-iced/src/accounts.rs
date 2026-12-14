@@ -40,6 +40,10 @@ pub enum Event {
     LogOut(String),
     /// Open Add Account's step, and leave it for the accounts again.
     Add,
+    /// Discord refused the active account's saved login: open the dialog
+    /// on Add Account's step, where linking the same account again gives
+    /// it the new login.
+    Relink,
     Back,
     Close,
 }
@@ -71,6 +75,22 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             app.client.dispatch(Action::OpenAccountMenu(String::new()));
             app.accounts.adding = true;
             app.accounts.linked = app.client.state().discord_accounts.len();
+        }
+        Event::Relink => {
+            app.client.dispatch(Action::OpenManageAccounts);
+            let open = app.client.state().manage_accounts.is_some();
+            let linked = app.client.state().discord_accounts.len();
+            let accounts = &mut app.accounts;
+            // Opened here, so the sync after leaves the step showing.
+            if open && !accounts.shown {
+                accounts.shown = true;
+                accounts.adding = true;
+                accounts.linked = linked;
+                return Task::batch([
+                    app.sync(),
+                    iced::widget::operation::focus(crate::app::NOBODY),
+                ]);
+            }
         }
         Event::Back => back(app),
         Event::Close => {

@@ -142,18 +142,20 @@ fn tile<'a>(kind: &str, side: f32) -> Element<'a, Message> {
 }
 
 impl<'a> Page<'a> {
+    /// Two cards: Connections, with what they're for, the services to
+    /// link and the accounts linked, a row each; and the authorized apps
+    /// under their search.
     pub(in crate::settings) fn connected_apps_page(self) -> Element<'a, Message> {
-        let theme = self.cx.look.theme;
+        let look = self.cx.look;
+        let theme = look.theme;
         let page = &self.cx.state.connected_apps;
-        let mut parts = vec![
-            form::title(theme, "Connections"),
-            form::note(
-                theme,
-                "These are accounts from other platforms. Connecting them here can unlock new features on Discord, like the ability to share what you're currently listening to, get paid safely and securely, and more.",
-            ),
-        ];
+        let mut about = column![form::note(
+            theme,
+            "These are accounts from other platforms. Connecting them here can unlock new features on Discord, like the ability to share what you're currently listening to, get paid safely and securely, and more.",
+        )]
+        .spacing(form::TIGHT);
         if let Some(error) = page.error.as_deref() {
-            parts.push(
+            about = about.push(
                 row![
                     container(form::error(theme, error)).width(Length::Fill),
                     action(
@@ -165,14 +167,19 @@ impl<'a> Page<'a> {
                     .small()
                 ]
                 .spacing(12)
-                .align_y(Alignment::Center)
-                .into(),
+                .align_y(Alignment::Center),
             );
         }
-        parts.push(form::heading(theme, "Add a new connection"));
-        parts.push(self.service_grid());
+        let mut add = column![
+            text("Add a new connection")
+                .size(14)
+                .font(SEMIBOLD)
+                .color(theme.text),
+            self.service_grid(),
+        ]
+        .spacing(form::TIGHT);
         if let Some(kind) = page.linked_in_browser.as_deref() {
-            parts.push(form::note(
+            add = add.push(form::note(
                 theme,
                 format!(
                     "Finish linking {} in your browser, signed in to Discord there. It shows here once Discord has it.",
@@ -180,15 +187,18 @@ impl<'a> Page<'a> {
                 ),
             ));
         }
+        let mut connections = form::section("Connections")
+            .push(form::padded(about))
+            .push(form::padded(add));
         if page.loading && page.accounts.is_empty() && page.apps.is_empty() {
-            parts.push(form::note(theme, "Loading..."));
-            return form::page(parts);
+            connections = connections.push(form::padded(form::note(theme, "Loading...")));
+            return form::sections(connections.view(look));
         }
         if page.accounts.is_empty() {
-            parts.push(
+            connections = connections.push(form::padded(
                 column![
                     text("No Connections")
-                        .size(16)
+                        .size(15)
                         .font(SEMIBOLD)
                         .color(theme.text),
                     form::note(
@@ -196,40 +206,23 @@ impl<'a> Page<'a> {
                         "Connect your accounts to unlock special Discord integrations"
                     ),
                 ]
-                .spacing(4)
-                .into(),
-            );
-        } else {
-            let count = page.accounts.len();
-            parts.push(
-                text(format!(
-                    "{count} {}",
-                    if count == 1 {
-                        "connection"
-                    } else {
-                        "connections"
-                    }
-                ))
-                .size(16)
-                .font(SEMIBOLD)
-                .color(theme.text)
-                .into(),
-            );
-            for account in &page.accounts {
-                parts.push(self.account_card(account));
-            }
+                .spacing(4),
+            ));
         }
-        parts.push(form::rule(theme));
-        parts.push(form::title(theme, "Authorized Apps"));
-        parts.push(form::note(
-            theme,
-            "These include third-party services you've given permission to access your Discord account. You can review what each app can do and revoke access anytime.",
+        for account in &page.accounts {
+            connections = connections.push(self.account_card(account));
+        }
+        let mut apps_card = form::section("Authorized apps").push(form::padded(
+            column![
+                form::note(
+                    theme,
+                    "These include third-party services you've given permission to access your Discord account. You can review what each app can do and revoke access anytime.",
+                ),
+                form::field(theme, SEARCH, "Search installed apps", &self.s.apps.search)
+                    .on_input(|search| message(AppsEvent::Search(search))),
+            ]
+            .spacing(form::GAP),
         ));
-        parts.push(
-            form::field(theme, SEARCH, "Search installed apps", &self.s.apps.search)
-                .on_input(|search| message(AppsEvent::Search(search)))
-                .into(),
-        );
         let search = self.s.apps.search.trim().to_lowercase();
         let apps: Vec<&AuthorizedApp> = page
             .apps
@@ -237,19 +230,24 @@ impl<'a> Page<'a> {
             .filter(|app| search.is_empty() || app.name.to_lowercase().contains(&search))
             .collect();
         if apps.is_empty() {
-            parts.push(form::note(
+            apps_card = apps_card.push(form::padded(form::note(
                 theme,
                 if page.apps.is_empty() {
                     "You haven't authorized any apps."
                 } else {
                     "No apps match your search."
                 },
-            ));
+            )));
         }
         for app in apps {
-            parts.push(self.app_card(app));
+            apps_card = apps_card.push(self.app_card(app));
         }
-        form::page(parts)
+        form::sections(
+            connections
+                .view(look)
+                .into_iter()
+                .chain(apps_card.view(look)),
+        )
     }
 
     /// The services to link, as Discord's client lays them out, those
@@ -362,7 +360,7 @@ impl<'a> Page<'a> {
                 .view(self.cx.look),
             );
         }
-        form::card(theme, body)
+        form::padded(body)
     }
 
     fn app_card(self, app: &'a AuthorizedApp) -> Element<'a, Message> {
@@ -478,7 +476,7 @@ impl<'a> Page<'a> {
                 ));
             }
         }
-        form::card(theme, body)
+        form::padded(body)
     }
 
     /// The question Discord's client asks before unlinking or

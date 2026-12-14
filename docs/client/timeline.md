@@ -23,8 +23,11 @@ headings, older ones loading as a scroll nears the end, Enter in its
 search finding threads by name, Create starting one, and a thread clicked
 opening in its place (with Shift beside the channel). Select Friends
 picks friends to add to a DM, saying how many more the group can take,
-Create Group DM or Add to Group adding them. A thread open in its place
-has the header's More, its menu as the sidebar's.
+Create Group DM or Add to Group adding them. A Discord group DM's icon
+and name in the header are one button, as Discord's are, which opens
+Edit Group, a dialog (see [dialogs](dialogs.md)) rather than a popover.
+A thread open in its place has the header's More, its menu as the
+sidebar's.
 
 The search box (`search.rs`, `header_search`) is Discord's 244 by 32 px, in the
 dark theme's measured inks; it names where it looks, widens
@@ -60,9 +63,10 @@ start, or Discord's welcome at a server channel's start. Until a
 conversation's first messages come, rows the shape of messages hold its
 place in the main timeline and the thread beside it. The skeleton fades
 out as the history appears. A short history is held down over the composer
-using the row heights from the current layout. A view within the 8 px padding below the
-last message follows the bottom as messages arrive; scrolling above that
-keeps the earlier messages in place. While the "New" divider is
+using the row heights from the current layout. A view within the 8 px
+padding below the last message follows the bottom as messages arrive.
+The timeline reports leaving that padding immediately, so a new message
+or a read marker update can't pull the view back down. While the "New" divider is
 out of view a bar jumps to it, saying how many messages are new; a window
 of older messages has the bar back to the present, and its last row ends
 with "Newer messages" (loading, or failed with a retry); a reply's line
@@ -75,15 +79,21 @@ A message shows the line above it (the reply it quotes, or who used the
 command it answers), the author line, its text, `(edited)`, its pictures,
 a file's card (its name and size), link previews and bots' cards (a bar of
 their colour, site, author, title, description, fields, pictures,
-thumbnail and footer; as wide as what's in it, up to 432 px, and a theme's
-ground, art and outline under the card stop at its edge too), stickers, a poll, a voice message, an app's
-components, and reactions. The author line has the name (in its role
+thumbnail and footer), stickers, a poll, a voice message, an app's
+components, and reactions. Cards are up to 432 px wide. When you can remove
+a preview, the × takes 20 px beside the card. The description can use the
+card's full text width even under a short title. A theme's ground, art and
+outline stop at the card's edge.
+
+The author line has the name (in its role
 colour, else the brightest white), the server tag, a green star for an
 author who joined the server in the last week (`new_member`; not a bot, not
 one who left and came back, and not in a server itself under a week old, as
 Discord's client marks them), and, in a forum post, an "OP" tag for the
 post's author unless the APP tag is there; a reply's line quotes the
-author's tag a little smaller. Before the name, a red clock marks an
+author's tag a little smaller. If the quoted message has an image
+attachment, an image icon follows the author, before any caption.
+Before the name, a red clock marks an
 author who is timed out, only for an account that may time them out
 (`author_timed_out_until`, which the core sets; see
 [servers](../discord/servers.md#a-server-members-menu)); its tooltip reads "This is
@@ -94,6 +104,19 @@ and its words in Discord's wording. An app's answer still to come says
 "{app} is thinking…", and "The application did not respond" once it's 15
 minutes old.
 
+Accessibility's Compact display (`message/compact.rs`, as Discord's
+`.compact` CSS) puts every message on its own line, grouped or not: the
+clock alone at 0.6875 of the text size, the avatar at the text size if
+Messages' Show user avatars is on, the name and its tags, then the text,
+whose first line runs on after the name (the shared text widget's lead,
+em spaces before its first line that its links, selection and copying
+skip) and whose wrapped lines, pictures, embeds and reactions keep to a
+column 5rem in. A first part that isn't a line of words (code, a quote)
+starts under the name. A reply's quote sits over the line from where the
+name starts, its spine reaching down over the time. Groups have no gap
+until Space between message groups gives one (`timeline::row_spacing`,
+which also sets Default's). A theme with its own message layout keeps it.
+
 The author's avatar and name open their card, and a right click on either
 opens their menu, not the message's; the name is underlined under the
 pointer, drawn by the widget with no message sent. On the line over an
@@ -102,7 +125,10 @@ slash command, where one may write, is written in the composer
 (`Action::SlashQuery`) with the keys there.
 
 - Pictures (`media.rs`): one shows at its own size, several as square
-  tiles two to a row, scaled down to the room there is. A picture's corners are 4 px round. A moving picture the star
+  tiles two to a row, scaled down to the room there is. A tile has a
+  placeholder until the picture or its fitted still is ready. The message
+  then shows through transparent pixels and around smaller pictures.
+  A picture's corners are 4 px round. A moving picture the star
   could favourite wears a "GIF" badge in its top left while it isn't
   playing (Accessibility's animations off, or the window not in front) and isn't
   pointed at, covered or loading, as Discord's does, the star taking its place

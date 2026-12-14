@@ -261,7 +261,18 @@ impl PrivateCall {
 }
 
 impl Tracker {
+    #[cfg(test)]
     pub(super) fn from_ready(me: String, ready: &Value, names: Arc<RwLock<Names>>) -> Self {
+        Self::from_ready_with_cache(me, ready, names, &[], None)
+    }
+
+    pub(super) fn from_ready_with_cache(
+        me: String,
+        ready: &Value,
+        names: Arc<RwLock<Names>>,
+        cached_servers: &[MarkedServer],
+        cached_unreads: Option<&crate::unread::SavedUnreads>,
+    ) -> Self {
         let mut tracker = Self {
             me,
             session: ready["session_id"].as_str().map(str::to_owned),
@@ -270,7 +281,10 @@ impl Tracker {
             email: ready["user"]["email"].is_string(),
             nsfw_allowed: ready["user"]["nsfw_allowed"].as_bool().unwrap_or_default(),
             nsfw_commands_in_dms: false,
-            servers: ready::servers(ready).into_iter().map(Arc::new).collect(),
+            servers: ready::servers_with_cache(ready, cached_servers)
+                .into_iter()
+                .map(Arc::new)
+                .collect(),
             published: HashMap::new(),
             emptied: HashMap::new(),
             kept: Kept::default(),
@@ -282,7 +296,7 @@ impl Tracker {
             my_roles: HashMap::new(),
             my_pending: HashMap::new(),
             my_member_flags: HashMap::new(),
-            unreads: Unreads::from_ready(ready),
+            unreads: Unreads::from_ready_with_cache(ready, cached_unreads),
             private: Vec::new(),
             presences: HashMap::new(),
             friends: Vec::new(),
@@ -800,6 +814,9 @@ impl Tracker {
             Event::PresenceUpdate => {
                 let user = data["user"]["id"].as_str();
                 if !data["guild_id"].is_null() && !user.is_some_and(|user| self.in_private(user)) {
+                    if let Some(user) = user {
+                        self.platforms(user, data);
+                    }
                     return false;
                 }
                 self.presence(user, data) && self.shows_presence(user)
@@ -816,6 +833,9 @@ impl Tracker {
                         .map(|item| &item["member"])
                     {
                         let user = member["user"]["id"].as_str();
+                        if let (Some(user), true) = (user, member["presence"].is_object()) {
+                            self.platforms(user, &member["presence"]);
+                        }
                         if member["presence"].is_object()
                             && user.is_some_and(|user| self.in_private(user))
                         {
@@ -1457,12 +1477,23 @@ impl Tracker {
         let Some(user) = user else {
             return false;
         };
+        self.platforms(user, data);
         let presence = Known {
             presence: Presence::parse(data),
             activity: member_list::activity(&data["activities"]),
             activities: activity::activities(&data["activities"]),
         };
         self.presences.insert(user.to_owned(), presence.clone()) != Some(presence)
+    }
+
+    /// Learns where someone is signed in from a presence, writing the names
+    /// only when it moved: a big server sends presences all the time.
+    fn platforms(&self, user: &str, presence: &Value) {
+        let platforms = crate::message::Platforms::parse(&presence["client_status"]);
+        if self.read_names().platforms(user).unwrap_or_default() != platforms {
+            self.write_names()
+                .learn_platforms(user, &presence["client_status"]);
+        }
     }
 
     /// A group DM's members by name, as Discord lists them.
@@ -2099,6 +2130,7 @@ impl Tracker {
         Conversation {
             id: private.id.clone(),
             name: title,
+            named: private.group && private.name.is_some(),
             avatar,
             group_avatars,
             decoration: (!private.group)
@@ -2126,6 +2158,11 @@ impl Tracker {
                 && !private.request
                 && self.unreads.last_message(&private.id) == 0,
             group: private.group,
+            members: if private.group {
+                private.recipients.clone()
+            } else {
+                Vec::new()
+            },
             people: private.recipients.len() + 1,
             owner: private.owner.clone(),
             request: private.request,

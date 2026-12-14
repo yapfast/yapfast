@@ -2,7 +2,7 @@
 //! bar, author, title, text, fields, pictures and footer.
 
 use iced::{
-    Color, Element, Length, Padding, Point, Size,
+    Alignment, Color, Element, Length, Padding, Point, Size,
     widget::{button, column, container, row, text},
 };
 use yapfast_core::chat::{self, ChatMessage, Placement};
@@ -13,11 +13,54 @@ use crate::{
     fonts::{MEDIUM, REGULAR, SEMIBOLD},
     markdown::Look,
     media::{self, Fit, Gallery, Shot},
+    pictures::Icon,
     style::{hex, rounded},
     timeline::EmbedText,
 };
 
 use super::{EMBED_BAR, EMBED_PADDING, EMBED_PARTS, EMBED_WIDTH, PICTURE_RADIUS, THUMBNAIL};
+
+/// A card whose embeds this account may remove, with Discord's `×` past its
+/// top right corner while the pointer is on the card, `width` the room it
+/// has. Discord's client hangs
+/// the button 20 px outside the card, in the message's right padding, and
+/// shows it on the card's hover only; here it takes 20 px beside the card,
+/// which narrows only a card that would fill the message's width. Discord's
+/// pictures and GIFs shown on their own, without a card, have no button.
+pub(super) fn with_suppress<'a>(
+    ctx: crate::ctx::Ctx<'a>,
+    index: usize,
+    card: Element<'a, Message>,
+    width: f32,
+) -> Element<'a, Message> {
+    let theme = ctx.look.theme;
+    let button: Element<'a, Message> = ctx
+        .look
+        .icon_button(
+            Icon::X,
+            "",
+            Message::Timeline(crate::timeline::Event::SuppressEmbeds(ctx.row_item(index))),
+        )
+        .size(SUPPRESS_BUTTON, 16)
+        .ink(theme.secondary)
+        .into();
+    // Reserve the button's room without forcing the card to shrink. A
+    // shrinking row sizes the card from its title before laying out the
+    // description, which fills only the width the title took.
+    let base = container(card)
+        .max_width(width.min(EMBED_WIDTH + SUPPRESS_BUTTON))
+        .padding(Padding::ZERO.right(SUPPRESS_BUTTON));
+    // 2 px over the card's top, as Discord's `top: -2px`; the card starts
+    // 4 px down.
+    let over = container(button)
+        .padding(Padding::ZERO.top(2))
+        .width(Length::Fill)
+        .align_x(Alignment::End);
+    crate::widgets::Hover::new(base, over).into()
+}
+
+/// The suppress button's side: Discord's 16 px icon with 2 px round it.
+const SUPPRESS_BUTTON: f32 = 20.0;
 
 /// What a message whose only content is a card says while link previews are
 /// off.
@@ -187,22 +230,42 @@ pub(crate) fn embed<'a>(
             Shot::new(attachment.preview.as_ref(), size)
                 .fit(Fit::Contain)
                 .radius(PICTURE_RADIUS)
-                .covered(crate::message::attachments::covered(ctx, message, at)),
+                .covered(crate::message::attachments::covered(ctx, message, at))
+                .worded(crate::message::attachments::cover_words(ctx, message)),
         );
         beside = beside.push(crate::message::attachments::pressed(
             ctx, index, message, at, shot,
         ));
     }
+    card_frame(ctx, beside.into(), embed.color)
+}
+
+/// An embed's card round `content`: the bar at its left in `colour` (the
+/// card's own grey without one, the accent in a theme that styles embeds),
+/// its ground, the 1 px line a dark card has, its padding (10 above, 16
+/// below and at its end, 12 after the bar), a theme's embed art and
+/// outline, at most `EMBED_WIDTH` wide. A plugin's card under a message is
+/// drawn in it too.
+pub(crate) fn card_frame<'a>(
+    ctx: crate::ctx::Ctx<'a>,
+    beside: Element<'a, Message>,
+    colour: Option<u32>,
+) -> Element<'a, Message> {
+    let theme = ctx.look.theme;
+    let theme_embeds = ctx
+        .themes
+        .content(&theme.id, ctx.layout.theme_content.contains(&theme.id))
+        .is_some_and(|c| c.embeds == yapfast_core::themes::content::Follow::Theme);
     // Discord's dark card has a 1px line round it, in a step above its
     // ground, that its bar covers on the left.
     let (stock_bar, stock_ground, line) = if theme.bonfire {
         (
-            embed.color.map_or(hex(0x3a3a40), hex),
+            colour.map_or(hex(0x3a3a40), hex),
             hex(0x242429),
             Some(hex(0x313137)),
         )
     } else {
-        (embed.color.map_or(theme.edge, hex), theme.sidebar, None)
+        (colour.map_or(theme.edge, hex), theme.sidebar, None)
     };
     let bar_ink = if theme_embeds {
         theme.accent

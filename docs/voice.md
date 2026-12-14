@@ -57,9 +57,12 @@ it plays it as it's sent, in stereo for a stereo microphone.
 Tests open no device.
 
 As in Discord's client, a meter of notches lights to the microphone's
-level while it plays, under "Playing back your beautiful voice"; after two
+level, over "Playing back your beautiful voice" while it plays; after two
 seconds with nothing at all from the device it says it isn't detecting
-any input from your mic. Before it starts in a connected call, a note
+any input from your mic. Unlike Discord's, the notches light before the
+test too: the meter runs without playback for as long as Voice & video
+shows, in push to talk and without a linked account as well, so the
+microphone is open while that page is. Before it starts in a connected call, a note
 says the call will be muted and deafened. Started in a connected call
 that isn't deafened, it deafens it (and so mutes it), and as it ends it
 undeafens it and puts its mute back as it was. A call still joining is
@@ -241,8 +244,9 @@ own audio goes through WebRTC's device module, which these don't cover.
 
 Right-clicking someone in a call, in the sidebar or on their tile, sets how
 loud they sound from 0% to 400%, and their stream's sound too while they're
-live. A drag snaps to 100% near it. The sliders follow Discord's, read from its
-web client: below 100% the gain is `(slider / 100)^2.8`, so 50% is about −17 dB
+live. The left half of the track covers 0–100% and the right half covers
+100–400%. A drag snaps to 100% at the center. The gain follows Discord's
+web client. Below 100% the gain is `(slider / 100)^2.8`, so 50% is about −17 dB
 and 40% a gain of 0.077; above it each 100% adds 6 dB (`volume::from_slider`).
 A linear slider had a music bot at 4% to sound as Discord's 40% did. A
 stream's sound plays at Discord's default gain of 0.18, about 54% on the
@@ -256,7 +260,7 @@ track's volume through WebRTC's `SetVolume` by track id.
 Settings › Voice & video has a volume under each device, as Discord's
 does: "Microphone volume" sets how loud every call sends you, and "Speaker
 volume" how loud every call plays, both from 0% to 400% on the same curve
-as a person's volume, with 100% marked. Dragging plays each step at once,
+as a person's volume, with 100% at the center. Dragging plays each step at once,
 and letting go saves the value in `layout.json` (`microphone_volume`,
 `speaker_volume`). Everyone in a call, and their stream's sound, plays at
 their own volume times the speakers' (`volume::heard`), so Yapfast calls

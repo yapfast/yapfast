@@ -1,0 +1,19 @@
+[package]
+name = "{{crate_name}}"
+version = "0.1.0"
+edition = "2024"
+# Edition 2024's floor. The PDK asks for no more than this.
+rust-version = "1.85"
+description = "{{project-name}} for Yapfast"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+# A plugin is only ever a WebAssembly module, and a cdylib is the crate type
+# that produces one.
+crate-type = ["cdylib"]
+
+[dependencies]
+yapfast-pdk = { path = ".." }
+
+[workspace]
