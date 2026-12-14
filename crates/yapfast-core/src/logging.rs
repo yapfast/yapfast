@@ -249,6 +249,15 @@ pub fn set_desktop_level(level: LogLevel) {
     }
 }
 
+#[cfg(feature = "plugins")]
+pub fn log_file() -> Option<File> {
+    let log = DESKTOP_LOG.get()?.lock().ok()?;
+    if log.level == Some(LogLevel::Off) {
+        return None;
+    }
+    log.file.as_ref()?.append.try_clone().ok()
+}
+
 /// Route desktop worker output through the parent's current level.
 pub fn configure_worker(command: &mut Command) {
     if let Some(desktop) = DESKTOP_LOG.get() {

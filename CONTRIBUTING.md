@@ -195,18 +195,24 @@ quality, default to the cheaper setting and put the heavier one behind a switch.
 
 ## Pull requests
 
-Pull requests to `main` run CI directly on Ubuntu, without Nix, using the Rust
-toolchain in `rust-toolchain.toml`. Strict Clippy and `cargo nextest` run in
-parallel, each with its own cache. The tests job checks the packaging font
-notices first and runs `scripts/test-fake-discord` after the workspace tests.
-The formatting job runs prek, including rustfmt, on every file. The dependency
-job runs `cargo audit --deny warnings`, which skips the advisories listed with
-their reasons in `.cargo/audit.toml`, and `cargo machete`.
+[CI](.github/workflows/ci.yml) checks documentation links and plugin fixture
+hashes on every pull request and push to `main`. Changes confined to docs,
+Markdown or the listed media types skip the build when the base commit is
+available. Starting CI manually runs all jobs.
 
-CI also runs on pushes to `main` and can be started manually; documentation-only
-and listed media-only changes do not trigger automatic runs. Documentation links
-are checked locally by `scripts/check-doc-links`, not by the current workflow.
-Run the Matrix checks above locally when your change needs them.
+Linux jobs use Ubuntu and the toolchain in `rust-toolchain.toml`. Two runners
+share the work, each with its own compiler cache.
+
+- The Clippy job checks the workspace, then lints and links the tests for
+  `yapfast-core` with only the `plugins` feature and its dependencies.
+- The tests job checks packaging font notices, runs the workspace with
+  `cargo nextest` and runs `scripts/test-fake-discord`. It then builds the
+  default workspace binaries and runs `yapfast --smoke-test`.
+
+The other jobs run prek (including rustfmt), `cargo audit --deny warnings`
+with the exceptions in `.cargo/audit.toml`, and `cargo machete`. Use
+**Actions → Matrix and plugin DNS → Run workflow** for the extended checks.
+That workflow needs network access for the live DNS test.
 
 - Describe the problem and the resulting behavior. Link each GitHub issue the
   PR addresses. Use `Fixes #123` when merging completes the issue, or

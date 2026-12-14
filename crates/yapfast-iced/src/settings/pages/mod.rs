@@ -35,7 +35,25 @@ pub use games::{block_game, open_detected_games_menu};
 mod language_time;
 mod messages;
 mod notifications;
+mod plugins;
 pub(super) mod profiles;
+mod streamer;
+#[cfg(all(test, feature = "plugins"))]
+pub use plugins::BringEvent;
+#[cfg(all(test, feature = "plugins"))]
+pub use plugins::DevTab;
+#[cfg(all(test, feature = "plugins"))]
+pub use plugins::MarketSort;
+pub use plugins::PluginEvent;
+pub(super) use plugins::PluginPage;
+#[cfg(feature = "plugins")]
+pub use plugins::Tab;
+#[cfg(feature = "plugins")]
+pub(in crate::settings) use plugins::plugin_dialog;
+#[cfg(feature = "plugins")]
+pub use plugins::{INSTALLED_SEARCH as PLUGIN_SEARCH, marketplace_pictures, searches_installed};
+#[cfg(feature = "plugins")]
+pub use plugins::{found_row, found_settings, reveal as reveal_setting};
 pub(super) mod sounds;
 mod window;
 pub use sounds::entrance_pictures;
@@ -78,6 +96,7 @@ pub enum Pref {
     DmSearchSwitcher(bool),
     BoostGems(bool),
     BoostGoal(bool),
+    PlainFolderIcons(bool),
     ShareTyping(bool),
     ReplyPing(bool),
     StripTracking(bool),
@@ -91,6 +110,7 @@ pub enum Pref {
     GpuRendering(bool),
     GpuEncoding(bool),
     EnhancedLivePreview(bool),
+    HideShareCursor(bool),
     CloseToTray(bool),
     MultipleWindows(bool),
     LogLevel(yapfast_core::logging::LogLevel),
@@ -343,6 +363,11 @@ impl Settings {
                 cx.keep("boost_goal", on);
                 cx.request(Request::Changed(Shown::Sidebar));
             }
+            Pref::PlainFolderIcons(on) => {
+                prefs.plain_folder_icons = on;
+                cx.keep("plain_folder_icons", on);
+                cx.request(Request::Changed(Shown::Sidebar));
+            }
             Pref::ShareTyping(on) => {
                 prefs.share_typing = Some(on);
                 cx.client.share_typing = on;
@@ -421,6 +446,11 @@ impl Settings {
                 cx.layout.voice.enhanced_live_preview = on;
                 yapfast_core::stream_worker::set_enhanced_preview(on);
                 cx.keep("enhanced_live_preview", on);
+            }
+            Pref::HideShareCursor(on) => {
+                cx.layout.voice.hide_share_cursor = on;
+                yapfast_core::stream_worker::set_hide_cursor(on);
+                cx.keep("hide_share_cursor", on);
             }
             Pref::CloseToTray(on) => {
                 prefs.close_to_tray = Some(on);
@@ -676,7 +706,7 @@ impl<'a> Page<'a> {
     }
 
     /// A setting's row with a switch that flips a preference.
-    fn flip(self, key: Key, on: bool, make: fn(bool) -> Pref) -> Element<'a, Message> {
+    pub(super) fn flip(self, key: Key, on: bool, make: fn(bool) -> Pref) -> Element<'a, Message> {
         self.switch(key, on, Some(pref(make(!on))))
             .view(self.cx.look)
     }

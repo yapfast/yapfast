@@ -33,7 +33,7 @@ use crate::{
     rail::{Kind, RailItem},
     style::scrollbar,
     sync::MARGIN,
-    widgets::{RightPress, Rows, scroll_view},
+    widgets::{RightPress, Rows},
 };
 
 use super::{Event, GAP, LIST, SideRow};
@@ -248,6 +248,7 @@ pub fn follow_place(app: &mut App) {
             app.layout.collapsed.remove(server);
         }
         crate::layout::store(app.client.root(), "collapsed", &app.layout.collapsed);
+        app.report_folds();
     }
 }
 
@@ -622,6 +623,7 @@ fn toggle_row(app: &mut App, key: &str) -> Task<Message> {
                 app.layout.collapsed.remove(&server);
             }
             crate::layout::store(app.client.root(), "collapsed", &app.layout.collapsed);
+            app.report_folds();
         }
         _ => return Task::none(),
     }
@@ -826,9 +828,9 @@ impl<'a> super::View<'a> {
             }
             list.push(key(&row.key), at, height, self.tree_row(row, height));
         }
-        let list = scroll_view(list)
-            .id(LIST)
-            .on_vertical_viewport(super::scrolled)
+        let list = self
+            .s
+            .scroll_list(LIST, list)
             .height(Length::Fill)
             .style(scrollbar(theme));
         let mut top = column![];

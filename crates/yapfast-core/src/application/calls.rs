@@ -280,6 +280,17 @@ impl Application {
             .collect()
     }
 
+    /// The person leaves the call, by its button or a plugin's
+    /// `voice.leave`, as Discord's `disconnect()`: the plugins with
+    /// `voice_pre_leave` are asked first, and it closes once they answered.
+    pub(super) fn leave_voice(&mut self) -> Vec<Effect> {
+        #[cfg(feature = "plugins")]
+        if let Some(effects) = self.plugins_hold_leave() {
+            return effects;
+        }
+        self.voice_command(voice::Command::Leave)
+    }
+
     /// A call command, with the sound of muting or deafening in a call.
     pub(super) fn voice_command(&mut self, command: voice::Command) -> Vec<Effect> {
         let connected = self.state.voice.phase == Phase::Connected;

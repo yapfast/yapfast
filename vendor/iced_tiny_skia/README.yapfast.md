@@ -327,5 +327,11 @@ change spans several places):
     The layer retains the padded rectangle so it can clear those pixels
     when the paragraph moves or is removed.
 
+47. `window/exposure.rs` and `window/compositor.rs`: each Linux X11 surface
+    watches for Expose on its own connection. On the next presentation it
+    sends the entire softbuffer image, including unchanged pixels that X11
+    may have discarded. At buffer age one the draw and presentation share
+    one layer diff and one set of grouped regions.
+
 Unmarked lines are iced's. Updating iced means taking the new
 iced_tiny_skia and carrying each marked change over.

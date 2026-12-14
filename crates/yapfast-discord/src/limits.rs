@@ -16,6 +16,45 @@ use std::{
 use reqwest::{Method, StatusCode, header::HeaderMap};
 use serde_json::Value;
 
+/// Who requests are made for, when it isn't the person: a plugin. Each
+/// request it makes tells `tell` how it met the limits, which is how the
+/// plugin's page and a warning know a plugin is near Discord's limits.
+#[derive(Clone)]
+pub struct Asker {
+    pub name: std::sync::Arc<str>,
+    pub tell: std::sync::Arc<dyn Fn(RateNote) + Send + Sync>,
+}
+
+/// How one request made for an [`Asker`] met Discord's limits.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RateNote {
+    /// As [`route`] names it.
+    pub route: String,
+    /// How long Yapfast held it before it went, to stay inside a limit.
+    pub held: Duration,
+    /// What Discord said is left of the route's bucket, and its size.
+    pub remaining: Option<u64>,
+    pub limit: Option<u64>,
+    /// Discord refused it as too many, asking for this long a wait.
+    pub refused: Option<Duration>,
+    /// The limit was the account's, across every route.
+    pub global: bool,
+}
+
+impl RateNote {
+    /// The bucket Discord's answer names in its headers.
+    pub fn bucket(&mut self, headers: &HeaderMap) {
+        let number = |name: &str| {
+            headers
+                .get(name)
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.parse::<u64>().ok())
+        };
+        self.remaining = number("x-ratelimit-remaining");
+        self.limit = number("x-ratelimit-limit");
+    }
+}
+
 /// The longest Yapfast waits on a limit before giving up on the request.
 pub const MAX_WAIT: Duration = Duration::from_secs(60);
 

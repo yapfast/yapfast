@@ -510,7 +510,11 @@ pub fn call_view(app: &App) -> Element<'_, Message> {
         &box_name,
         None,
     );
-    column![crate::header::view(app.ctx()), line]
+    let mut stage = column![];
+    if !app.plugin_hides_pane(crate::app::HiddenPane::Header) {
+        stage = stage.push(crate::header::view(app.ctx())).push(line);
+    }
+    stage
         .push(below)
         .width(Length::Fill)
         .height(Length::Fill)
@@ -913,12 +917,14 @@ fn stage_tile(
                 .align_x(Alignment::Center);
                 container(column).center(Length::Fill).into()
             };
-            Tile::new(size, content, Some(Color::BLACK)).chip(tile::chip(
+            Tile::new(size, content, Some(Color::BLACK)).chip(tile::chip_in(
                 app.look(),
                 vec![(Icon::ScreenShare, Color::WHITE)],
                 &person.user,
+                crate::fonts::BOLD,
                 true,
                 None,
+                (full && speaking(person)).then_some(theme.live),
             ))
         }
         Slot::Person(index) => {
@@ -987,8 +993,10 @@ fn stage_tile(
                 (!matches!(said, "Muted" | "Deafened" | "Speaking" | "Listening")).then_some(said);
             // A stream with a tile of its own is LIVE there.
             let live = person.streaming && (person.local || person.video.is_none());
+            let ring = speaking(person).then_some(theme.live);
+            let full_stream = full && streams_here;
             let mut tile = Tile::new(size, content, Some(ground))
-                .ring(speaking(person).then_some(theme.live))
+                .ring(ring.filter(|_| !full_stream))
                 .chip(tile::chip_in(
                     app.look(),
                     marks,
@@ -996,6 +1004,7 @@ fn stage_tile(
                     call_name_font(app, &person.person),
                     live,
                     note,
+                    ring.filter(|_| full_stream),
                 ));
             if person.local && voice.camera_phase == voice::CameraPhase::Starting {
                 tile = tile.top_left(tile::pill("Starting camera...", GLASS, Color::WHITE));
@@ -1067,7 +1076,7 @@ fn stage_tile(
         on_press = Message::Nothing;
         tile = tile.on_double(Message::Call(Event::Full(!full)));
     }
-    // Its menu, the person's voice menu with the tile's Pop Out.
+    // The tile determines which menu opens and what Pop Out shows.
     if let (Some(user), Some(room)) = (right, voice.room.clone()) {
         let popped = stage.tile_of(slot);
         tile = tile.on_right(move |at| {
@@ -1462,6 +1471,23 @@ fn call_controls(app: &App) -> Element<'_, Message> {
         iced::widget::tooltip::Position::Top,
     )
     .gap(6);
+    // The buttons plugins add to a call, apart from Yapfast's own controls
+    // and before Leave, each naming its plugin (`call.actions`).
+    #[cfg(feature = "plugins")]
+    if let Some(plugins) = crate::plugin_slots::buttons(
+        app.ctx(),
+        yapfast_core::plugins::slots::Slot::CallActions,
+        voice.room.as_deref().unwrap_or_default(),
+    ) {
+        let line = theme.line;
+        controls = controls.push(
+            iced::widget::container(iced::widget::Space::new())
+                .width(1)
+                .height(24)
+                .style(move |_| crate::style::fill(line)),
+        );
+        controls = controls.push(plugins);
+    }
     container(controls.push(leave))
         .padding(Padding {
             top: 8.0,
