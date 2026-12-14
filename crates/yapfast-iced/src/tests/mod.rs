@@ -438,6 +438,7 @@ mod editor;
 mod header;
 mod link_dialogs;
 mod media;
+mod mention_colours;
 mod menus;
 mod navigation;
 mod paging;

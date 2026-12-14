@@ -20,6 +20,7 @@ use crate::{
     cache, commands, forum, gift, guild, interactions, invite, limits,
     marked::MarkedServer,
     member_list::{ListedMember, Presence, Rows},
+    mention_kind::MentionKinds,
     message::{self, Message, Names, Page, Reply},
     mfa,
     notifications::Change,
@@ -892,7 +893,7 @@ enum Request {
     MarkUnread {
         channel: String,
         last: u64,
-        mentions: u64,
+        mentions: MentionKinds,
         sync: bool,
     },
     GoLive {
@@ -1483,7 +1484,7 @@ impl Discord {
     /// Marks a channel unread in Yapfast after the message `last`, with
     /// `mentions` of those after it calling on this account, and on Discord
     /// too with `sync`, as Mark Unread in Discord's client does.
-    pub fn mark_unread(&self, channel: &str, last: u64, mentions: u64, sync: bool) {
+    pub fn mark_unread(&self, channel: &str, last: u64, mentions: MentionKinds, sync: bool) {
         let _ = self.requests.send(Request::MarkUnread {
             channel: channel.into(),
             last,

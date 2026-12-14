@@ -89,6 +89,7 @@ mod markdown;
 mod media;
 mod media_zoom;
 mod members;
+mod mention_badge;
 mod menus;
 mod message;
 mod mfa;

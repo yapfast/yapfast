@@ -194,7 +194,7 @@ pub struct Inbox {
     pub read: std::collections::HashMap<String, Option<String>>,
     /// The rooms marked read here, the last last, for Ctrl+Z: each room,
     /// the item it was read up to before, and its mentions.
-    pub undo: Vec<(String, String, u64)>,
+    pub undo: Vec<(String, String, yapfast_core::mention::MentionKinds)>,
 }
 
 /// The tabs' lists' scrollables.
@@ -871,7 +871,7 @@ fn mark_read(app: &mut App, room: &str) {
     else {
         return;
     };
-    let (last_read, mentions) = (listed.last_read.clone(), listed.mentions);
+    let (last_read, mentions) = (listed.last_read.clone(), listed.mention_kinds());
     app.client.dispatch(Action::MarkRead(room.to_owned()));
     if let Some(inbox) = &mut app.inbox {
         inbox.read.insert(room.to_owned(), last_read.clone());
