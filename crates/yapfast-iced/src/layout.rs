@@ -839,9 +839,6 @@ impl Voice {
         for person in &self.soundboard_muted_people {
             volume::mute_soundboard(person, true);
         }
-        for person in &self.video_disabled_people {
-            volume::disable_video(person, true);
-        }
         yapfast_core::stream_worker::set_hardware_encoding(self.gpu_encoding.unwrap_or(true));
         yapfast_core::stream_worker::set_enhanced_preview(self.enhanced_live_preview);
         yapfast_core::stream_worker::set_hide_cursor(self.hide_share_cursor);

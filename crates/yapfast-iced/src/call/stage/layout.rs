@@ -2,6 +2,8 @@
 //! in what order, where each goes at a size, which the corner shows, the
 //! pixels a tile's frames are made at, and the words under a tile.
 
+use std::collections::BTreeSet;
+
 use iced::{Point, Rectangle, Size};
 use yapfast_core::voice::{self, Participant, SharePhase};
 
@@ -54,16 +56,17 @@ pub struct Stage<'a> {
     pub sharing: bool,
     pub hide_own_camera: bool,
     pub hide_non_video: bool,
+    /// Whose camera this account has disabled, by user id across devices.
+    pub disabled: Option<&'a BTreeSet<String>>,
     /// The tiles popped out into windows of their own, which the stage
     /// and the corner leave out, as Discord's client does.
     pub out: &'a [Focus],
 }
 
-/// Whether `person`'s camera video should be shown and received: they have a
-/// feed and this account hasn't disabled their video.
-pub fn camera_shown(person: &Participant) -> bool {
+/// A camera disabled here shows the participant's picture instead.
+pub(super) fn camera_shown(person: &Participant, disabled: Option<&BTreeSet<String>>) -> bool {
     person.video.is_some()
-        && (person.local || !yapfast_core::volume::video_disabled(&person.person))
+        && (person.local || disabled.is_none_or(|ids| !ids.contains(&person.person)))
 }
 
 impl<'a> Stage<'a> {
@@ -77,6 +80,7 @@ impl<'a> Stage<'a> {
             sharing: voice.sharing.is_some(),
             hide_own_camera: false,
             hide_non_video: false,
+            disabled: None,
             out: &[],
         }
     }
@@ -87,12 +91,13 @@ impl<'a> Stage<'a> {
     }
 
     /// Those whose streams take tiles of their own: others who share and
-    /// film, as their camera takes their own tile.
+    /// film. Disabling a camera leaves the stream in its own tile, even
+    /// when the participant's tile is popped out.
     pub fn streams(&self) -> impl Iterator<Item = usize> + '_ {
         self.participants
             .iter()
             .enumerate()
-            .filter(|(_, person)| person.streaming && camera_shown(person) && !person.local)
+            .filter(|(_, person)| person.streaming && person.video.is_some() && !person.local)
             .map(|(index, _)| index)
     }
 
@@ -101,7 +106,7 @@ impl<'a> Stage<'a> {
     pub fn stream_in_tile(&self, person: &Participant) -> bool {
         person.streaming
             && !person.local
-            && !camera_shown(person)
+            && person.video.is_none()
             && !self
                 .out
                 .iter()
@@ -129,7 +134,7 @@ impl<'a> Stage<'a> {
     }
 
     fn person_visible(&self, person: &Participant) -> bool {
-        if camera_shown(person) {
+        if camera_shown(person, self.disabled) {
             return !(person.local && self.hide_own_camera);
         }
         !self.hide_non_video || self.stream_in_tile(person)
@@ -224,8 +229,8 @@ impl<'a> Stage<'a> {
         let shared = self.sharing && !self.out.contains(&Focus::OwnScreen);
         let camera = |person: usize| {
             let person = &self.participants[person];
-            self.person_visible(person)
-                && camera_shown(person)
+            camera_shown(person, self.disabled)
+                && !(person.local && self.hide_own_camera)
                 && !self.out.contains(&Focus::Person(person.id.clone()))
         };
         match focus {
@@ -586,6 +591,7 @@ mod tests {
             sharing: true,
             hide_own_camera: false,
             hide_non_video: false,
+            disabled: None,
             out: &[],
         };
         assert_eq!(stage.streams().collect::<Vec<_>>(), [2]);
@@ -629,6 +635,7 @@ mod tests {
             sharing: true,
             hide_own_camera: true,
             hide_non_video: true,
+            disabled: None,
             out: &[],
         };
 
@@ -654,6 +661,7 @@ mod tests {
             sharing: false,
             hide_own_camera: false,
             hide_non_video: false,
+            disabled: None,
             out: &[],
         };
         let cy = Focus::Person("cy".into());
@@ -669,6 +677,21 @@ mod tests {
             stage.pip(None, &[]),
             Pip::Camera(2),
             "not this account's own"
+        );
+        let disabled = BTreeSet::from(["cy".to_owned()]);
+        let hidden = Stage {
+            disabled: Some(&disabled),
+            ..stage
+        };
+        assert_eq!(hidden.pip(Some(&cy), &[]), Pip::None);
+        assert!(hidden.slot(&cy).is_some(), "the avatar stays");
+        assert_eq!(
+            Stage {
+                hide_non_video: true,
+                ..hidden
+            }
+            .slot(&cy),
+            None
         );
         let sharing = Stage {
             sharing: true,
@@ -691,6 +714,7 @@ mod tests {
             sharing: true,
             hide_own_camera: false,
             hide_non_video: false,
+            disabled: None,
             out: &[],
         };
         // Bo's stream, Cy's camera and the screen shared, each popped out.

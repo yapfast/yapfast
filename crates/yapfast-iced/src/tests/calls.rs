@@ -1596,75 +1596,70 @@ fn the_voice_menu_keeps_moderation_in_reach_and_places_the_slider_by_mute() {
 }
 
 #[test]
-fn disabling_someones_video_stops_their_camera_feed_and_re_enabling_resumes_it() {
-    use yapfast_core::application::MenuChoice;
-
-    let (mut app, _folder, room) = in_call();
-    let bob_id = "bob-disable-video-test";
-    yapfast_core::volume::disable_video(bob_id, false);
-    let bob_feed = yapfast_core::picture::Feed::new();
-    let bob_camera = bob_feed.clone();
+fn disabling_a_popped_out_camera_keeps_the_screen_share_and_remembers_the_choice() {
+    use crate::{
+        app::Message,
+        call::stage::{Focus, stream_key},
+        controls::Check,
+    };
+    let (mut app, folder, room) = in_call();
+    let feed = with_bob(&mut app);
+    let device = "preview-bob";
     super::change(&mut app, move |state| {
-        let mut bob = state.voice.participants[0].clone();
-        bob.id = bob_id.into();
-        bob.person = bob_id.into();
-        bob.user = "Bob".into();
-        bob.local = false;
-        bob.video = Some(bob_camera);
-        state.voice.participants.push(bob);
+        state.voice.participants[1].streaming = true;
+        state.voice.watching.push(voice::Watching {
+            user: device.into(),
+            name: "Bob".into(),
+            opening: false,
+            frames: Some(std::sync::Arc::new(
+                yapfast_core::frames::Frames::create(16, 16).unwrap(),
+            )),
+            viewers: vec![],
+        });
     });
-    app.shell.frame = Size::new(1400.0, 760.0);
-    crate::window_bar::fit_window(&mut app);
-    crate::call::stage::place_videos(&mut app);
+    let tile = Focus::Person(device.into());
+    let _ = crate::call::update(&mut app, Event::PopOut(tile.clone()));
+    let id = app.call.popouts[0].id;
+    let saved = || {
+        crate::layout::Layout::read(folder.path())
+            .voice
+            .video_disabled_people
+    };
+    let toggle = |app: &mut App, checked| {
+        let _ = crate::call::update(
+            app,
+            Event::PopoutMenu(id, room.clone(), device.into(), Point::new(40.0, 40.0)),
+        );
+        let menu = app.win.menu.as_ref().expect("Bob's menu");
+        let row = menu
+            .rows
+            .iter()
+            .position(|row| row.label == "Disable Video")
+            .expect("camera toggle");
+        assert_eq!(menu.rows[row].check, Check::Box(checked));
+        let _ = app.update(Message::Menu(crate::menus::Event::Choose(row)));
+    };
+    assert!(feed.shown_at().is_some() && feed.shown_large());
+    assert!(app.video.looks_at(&stream_key(device)));
+    toggle(&mut app, false);
     assert!(
-        bob_feed.shown_at().is_some(),
-        "visible camera is requested before disabling"
+        saved().contains("bob"),
+        "saved under the user id across devices"
     );
-
-    // Right-clicking Bob in the active call offers Disable Video.
-    let _ = crate::call::update(
-        &mut app,
-        Event::Person(room.clone(), bob_id.into(), Point::new(400.0, 300.0)),
-    );
-    let menu = app.win.menu.as_ref().expect("Bob's voice menu");
-    assert!(
-        menu.rows.iter().any(|row| row.label == "Disable Video"),
-        "Disable Video is offered in the voice menu"
-    );
-
-    // Ticking Disable Video stops requesting and decoding their camera immediately.
-    let _ = crate::call::popups::person::choose_voice(
-        &mut app,
-        room.clone(),
-        bob_id.into(),
-        MenuChoice::DisableVideo,
-        Some(true),
-    );
-    assert!(yapfast_core::volume::video_disabled(bob_id));
-    assert!(app.layout.voice.video_disabled_people.contains(bob_id));
-    assert!(
-        bob_feed.shown_at().is_none(),
-        "disabled camera is no longer requested from the call"
+    assert_eq!(feed.shown_at(), None);
+    assert!(!feed.shown_large() && !app.video.looks_at(device));
+    assert_eq!(
+        crate::call::popout::pop_out_label(&app, &tile),
+        "Pop Out User"
     );
     assert!(
-        !crate::call::stage::camera_shown(&app.client.state().voice.participants[1]),
-        "disabled camera is hidden on the stage"
+        app.video.looks_at(&stream_key(device)),
+        "still watching Bob's stream"
     );
-
-    // Unticking Disable Video resumes receiving their camera feed.
-    let _ = crate::call::popups::person::choose_voice(
-        &mut app,
-        room,
-        bob_id.into(),
-        MenuChoice::DisableVideo,
-        Some(false),
-    );
-    assert!(!yapfast_core::volume::video_disabled(bob_id));
-    assert!(!app.layout.voice.video_disabled_people.contains(bob_id));
-    assert!(
-        bob_feed.shown_at().is_some(),
-        "re-enabled camera is requested again"
-    );
+    toggle(&mut app, true);
+    assert!(saved().is_empty());
+    assert!(feed.shown_at().is_some() && feed.shown_large());
+    assert!(app.video.looks_at(device) && app.video.looks_at(&stream_key(device)));
 }
 
 #[test]
@@ -2034,6 +2029,19 @@ fn a_tile_popped_out_shows_alone_in_its_window_and_returns_to_the_call() {
         ),
     );
     assert!(shows(&app, "Pop Out Video"));
+    let disable = app
+        .win
+        .menu
+        .as_ref()
+        .expect("his menu")
+        .rows
+        .iter()
+        .position(|row| row.label == "Disable Video")
+        .expect("camera toggle");
+    let _ = app.update(Message::Menu(crate::menus::Event::Choose(disable)));
+    assert!(shows(&app, "Pop Out User") && feed.shown_at().is_none());
+    let _ = app.update(Message::Menu(crate::menus::Event::Choose(disable)));
+    assert!(shows(&app, "Pop Out Video") && feed.shown_at().is_some());
     let rows = &app.win.menu.as_ref().expect("his menu").rows;
     let row = rows
         .iter()
