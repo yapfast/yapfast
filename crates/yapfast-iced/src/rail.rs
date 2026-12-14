@@ -921,27 +921,34 @@ pub fn drag_subscription(app: &App) -> Option<iced::Subscription<Message>> {
     }))
 }
 
-/// Sets the slider the theme's rail edge drags to `value`, which the
-/// theme's own range and steps then hold; null gives it its default.
-fn set_resize(app: &mut App, value: serde_json::Value) {
-    let id = app.theme.id.clone();
-    let Some(option) = app.themes.rail_resize(&id).map(str::to_owned) else {
-        return;
+/// Commit the same theme option as Settings. Null restores its default.
+fn set_resize(app: &mut App, value: serde_json::Value) -> Task<Message> {
+    let id = &app.theme.id;
+    let Some(option) = app.themes.rail_resize(id).map(str::to_owned) else {
+        return Task::none();
     };
     let Some(choices) = app.themes.set_option(
-        &id,
+        id,
         &option,
         value,
         app.layout.theme_performance,
         app.layout.reduced_motion(),
     ) else {
-        return;
+        return Task::none();
     };
     if choices.is_empty() {
-        app.layout.theme_options.remove(&id);
+        app.layout.theme_options.remove(id);
     } else {
-        app.layout.theme_options.insert(id, choices);
+        app.layout.theme_options.insert(id.clone(), choices);
     }
+    crate::layout::store(
+        app.client.root(),
+        "theme_options",
+        &app.layout.theme_options,
+    );
+    app.requests
+        .push(crate::ctx::Request::Changed(crate::ctx::Pref::Theme));
+    app.ask()
 }
 
 fn scrolled(offset: f32, height: f32) -> Message {
@@ -988,31 +995,21 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             } else {
                 by
             };
-            set_resize(app, serde_json::json!(from + by));
+            app.themes.preview_rail_width(&app.theme.id, from + by);
             return Task::none();
         }
         Event::Resized => {
-            app.rail.resize_from = None;
-            crate::layout::store(
-                app.client.root(),
-                "theme_options",
-                &app.layout.theme_options,
-            );
-            app.requests
-                .push(crate::ctx::Request::Changed(crate::ctx::Pref::Theme));
-            return app.ask();
+            if let Some(from) = app.rail.resize_from.take()
+                && let Some(width) = app.themes.preview_rail_width(&app.theme.id, from)
+                && width != from
+            {
+                return set_resize(app, width.into());
+            }
+            return Task::none();
         }
         Event::ResetWidth => {
             app.rail.resize_from = None;
-            set_resize(app, serde_json::Value::Null);
-            crate::layout::store(
-                app.client.root(),
-                "theme_options",
-                &app.layout.theme_options,
-            );
-            app.requests
-                .push(crate::ctx::Request::Changed(crate::ctx::Pref::Theme));
-            return app.ask();
+            return set_resize(app, serde_json::Value::Null);
         }
         Event::Drag(server, at, grab) => {
             app.rail.dragging = Some(Drag { server, at, grab });

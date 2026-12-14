@@ -87,6 +87,31 @@ pub struct Installed {
 }
 
 impl Installed {
+    fn rail_slider(&self, system_mode: Mode) -> Option<&options::ThemeOption> {
+        let id = self.chrome.rail_resize.as_deref()?;
+        if !self.chrome.rail_text() {
+            return None;
+        }
+        let option = self.options.iter().find(|option| option.id == id)?;
+        let options::Kind::Slider {
+            paths, min, max, ..
+        } = &option.kind
+        else {
+            return None;
+        };
+        if *min < 96.0 || *max > 320.0 || !option.active(&self.options, &self.choices) {
+            return None;
+        }
+        let variant = match selected_mode(&self.package, &self.choices, system_mode) {
+            Mode::Dark => "variants.dark.chrome.rail.width",
+            Mode::Light => "variants.light.chrome.rail.width",
+        };
+        paths
+            .iter()
+            .any(|path| path == "chrome.rail.width" || path == variant)
+            .then_some(option)
+    }
+
     /// Gives its theme the metrics as they are now.
     fn metrics_changed(&mut self) {
         self.shown.set_metrics(Some(Arc::new(self.metrics.clone())));
@@ -2229,22 +2254,24 @@ impl Themes {
         self.package_layout(id)?.member_rows.as_ref()
     }
 
-    /// The theme's slider that its text rail's edge drags, as
-    /// `chrome.rail.resize` names it; none when it names no slider.
+    /// The text rail only gets an edge for a slider that can change its width.
     pub fn rail_resize(&self, id: &str) -> Option<&str> {
-        let installed = self.package(id)?;
-        let option_id = installed
-            .chrome
-            .rail_resize
-            .as_deref()
-            .filter(|_| installed.chrome.rail_text())?;
-        installed
-            .options
-            .iter()
-            .any(|option| {
-                option.id == option_id && matches!(option.kind, options::Kind::Slider { .. })
-            })
-            .then_some(option_id)
+        self.package(id)?
+            .rail_slider(self.system_mode)
+            .map(|option| option.id.as_str())
+    }
+
+    /// Preview just the width while dragging, leaving the theme's fonts,
+    /// pictures and sounds alone. Returns the previous width so release can
+    /// take the preview back before applying the option through Settings.
+    pub fn preview_rail_width(&mut self, id: &str, width: f32) -> Option<f32> {
+        let mode = self.system_mode;
+        let installed = self.package_mut(id)?;
+        let options::Kind::Slider { min, max, step, .. } = installed.rail_slider(mode)?.kind else {
+            return None;
+        };
+        let width = options::snap(f64::from(width), min, max, step) as f32;
+        installed.chrome.rail_width.replace(width)
     }
 
     /// Changes one installed theme option and resolves the package again.

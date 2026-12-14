@@ -2084,38 +2084,32 @@ fn favorites_keep_saved_category_order_and_open_real_conversations() {
     )));
 }
 
+fn rail_theme(side: &str, resize: &str) -> (App, tempfile::TempDir) {
+    super::themed_with_options(
+        serde_json::json!({
+            "layout": { "rail": side },
+            "chrome": { "rail": { "mode": "text", "resize": resize } },
+        }),
+        serde_json::json!([
+            { "id": "width", "label": "Rail width", "kind": "slider",
+              "min": 160, "max": 320, "step": 10, "default": 220,
+              "paths": ["chrome.rail.width"] },
+            { "id": "nick", "label": "Nick width", "kind": "slider",
+              "min": 120, "max": 220, "step": 10, "default": 140,
+              "paths": ["layout.irc.nick_width"] },
+            { "id": "custom", "label": "Custom", "kind": "toggle",
+              "default": false, "on": { "chrome.rail.mode": "text" } },
+            { "id": "hidden", "label": "Hidden width", "kind": "slider",
+              "when": { "custom": true }, "min": 160, "max": 320,
+              "paths": ["chrome.rail.width"] },
+        ]),
+        &[],
+    )
+}
+
 #[test]
 fn a_text_rails_edge_drags_the_themes_own_width_slider() {
-    let folder = tempfile::tempdir_in(super::local()).expect("test folder");
-    let source = folder.path().join("rail-theme");
-    std::fs::create_dir_all(&source).expect("theme source");
-    let manifest = serde_json::json!({
-        "theme_api": 1,
-        "id": "dev.example.rail",
-        "name": "Rail",
-        "version": "1.0.0",
-        "variants": { "dark": { "base": "yap" } },
-        "chrome": { "rail": { "mode": "text", "width": 220, "resize": "width" } },
-        "options": [{ "id": "width", "label": "Rail width", "kind": "slider",
-                      "min": 160, "max": 320, "step": 10, "default": 220,
-                      "paths": ["chrome.rail.width"] }]
-    });
-    std::fs::write(
-        source.join(yapfast_core::themes::MANIFEST),
-        serde_json::to_vec(&manifest).expect("manifest JSON"),
-    )
-    .expect("theme manifest");
-    let fetched = yapfast_core::themes::install::Fetched::local(&source).expect("local package");
-    yapfast_core::themes::install::Themes::open(folder.path())
-        .install(&fetched)
-        .expect("installed package");
-    std::fs::write(
-        folder.path().join("layout.json"),
-        br#"{"theme":"installed:dev.example.rail"}"#,
-    )
-    .expect("chosen theme");
-    let mut app = super::start(&folder, true);
-    let _ = app.sync();
+    let (mut app, folder) = rail_theme("left", "width");
     let rail = |app: &mut App, event| {
         let _ = app.update(Message::Rail(event));
     };
@@ -2137,6 +2131,7 @@ fn a_text_rails_edge_drags_the_themes_own_width_slider() {
     rail(&mut app, crate::rail::Event::Resize(-1000.0));
     assert_eq!(width(&app), 160.0);
     rail(&mut app, crate::rail::Event::Resize(-30.0));
+    assert!(!app.layout.theme_options.contains_key(&app.theme.id));
     rail(&mut app, crate::rail::Event::Resized);
     assert_eq!(width(&app), 190.0);
     // The next start has it, as the theme's option.
@@ -2147,10 +2142,26 @@ fn a_text_rails_edge_drags_the_themes_own_width_slider() {
     // A double click gives the slider its default back.
     rail(&mut next, crate::rail::Event::ResetWidth);
     assert_eq!(width(&next), 220.0);
+    assert!(!next.layout.theme_options.contains_key(&next.theme.id));
+}
+
+#[test]
+fn a_right_hand_rail_grows_to_the_left() {
+    let (mut app, _folder) = rail_theme("right", "width");
+    let _ = app.update(Message::Rail(crate::rail::Event::Resize(-30.0)));
+    let _ = app.update(Message::Rail(crate::rail::Event::Resized));
+    assert_eq!(
+        app.layout.theme_options[&app.theme.id]["width"].as_f64(),
+        Some(250.0)
+    );
 }
 
 #[test]
 fn a_rail_without_a_named_slider_has_no_edge_to_drag() {
     let (app, _folder) = preview();
     assert_eq!(app.themes.rail_resize(&app.theme.id), None);
+    for id in ["nick", "custom", "hidden", "unknown"] {
+        let (app, _folder) = rail_theme("left", id);
+        assert_eq!(app.themes.rail_resize(&app.theme.id), None, "{id}");
+    }
 }

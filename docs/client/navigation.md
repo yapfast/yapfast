@@ -89,6 +89,14 @@ a double click unsets it. Everything that places itself by either panel
 reads `sidebar::width`, `members::width` or `conversation::navigation`,
 never the panels' own widths.
 
+A theme can make a vertical text rail resizable. Set `chrome.rail.resize`
+to the id of an active slider that sets `chrome.rail.width` within 96–320 px.
+For example, a slider with `"id": "width"` and
+`"paths": ["chrome.rail.width"]` pairs with `"resize": "width"`.
+Dragging the rail's inner edge previews the width in the slider's steps.
+Releasing it saves the same option as Settings. Double-clicking the edge
+restores the slider's default.
+
 The sidebar builds rows near the visible area using the scroll position
 reported on redraw. When the list shrinks, it limits that position to the
 new scroll range before choosing which rows to build. A list that fits
