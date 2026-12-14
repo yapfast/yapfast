@@ -1,6 +1,7 @@
 //! Emoji, stickers and GIFs.
 
 use super::*;
+use yapfast_discord::gif_provider::Provider::Klipy;
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "starts testing/fake_discord.ts with bun; run scripts/test-fake-discord"]
@@ -310,10 +311,10 @@ async fn finds_gifs_as_discords_client_does() {
     let server = fixture.server;
     let guild = fixture.guild.as_str();
     let general = fixture.general.as_str();
-    let trending = discord.gifs_trending().await.unwrap();
+    let trending = discord.gifs_trending(Klipy).await.unwrap();
     assert_eq!(trending.categories[0].name, "happy");
     assert!(trending.preview.is_some());
-    let found = discord.gifs_search("dance").await.unwrap();
+    let found = discord.gifs_search(Klipy, "dance").await.unwrap();
     let names: Vec<&str> = found.iter().map(|gif| gif.url.as_str()).collect();
     assert_eq!(
         names,
@@ -323,9 +324,18 @@ async fn finds_gifs_as_discords_client_does() {
             "https://klipy.com/gifs/spin-9109"
         ]
     );
-    assert!(discord.gifs_search("nothing").await.unwrap().is_empty());
-    assert_eq!(discord.gifs_trending_gifs().await.unwrap().len(), 10);
-    assert_eq!(discord.gifs_suggest("dance", 5).await.unwrap().len(), 5);
+    assert!(
+        discord
+            .gifs_search(Klipy, "nothing")
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(discord.gifs_trending_gifs(Klipy).await.unwrap().len(), 10);
+    assert_eq!(
+        discord.gifs_suggest(Klipy, "dance", 5).await.unwrap().len(),
+        5
+    );
     // The picture, which the picker animates.
     let picture = discord.download(&found[0].src, 1 << 20).await.unwrap();
     assert_eq!(&picture[8..12], b"WEBP");

@@ -1,4 +1,5 @@
-//! The GIFs tab: a search over Klipy after a quarter second's pause in
+//! The GIFs tab: a search over Klipy, or Tenor or Giphy as its dropdown
+//! chooses, after a quarter second's pause in
 //! typing; a home of the Favorites tile, "Trending GIFs" and the trending
 //! terms; the GIFs found, in Discord's masonry of columns about 200 px wide.
 //! A click sends a GIF, Shift and a click puts it in the composer, and its
@@ -12,7 +13,10 @@ use iced::{
     Alignment, Color, Element, Length, Padding, Rectangle, Size, Task,
     widget::{Space, button, column, container, mouse_area, row, stack, text, tooltip},
 };
-use yapfast_core::application::{Action, GifPicture, GifView};
+use yapfast_core::{
+    application::{Action, GifPicture, GifView},
+    chat::GifProvider,
+};
 
 use super::{
     Event, Picker, View,
@@ -37,6 +41,9 @@ const GROUNDS: [Color; 3] = [
     Color::from_rgb8(0x4a, 0x3b, 0x63),
     Color::from_rgb8(0x3b, 0x52, 0x63),
 ];
+/// The provider dropdown's width, beside the search field.
+const PROVIDER_WIDTH: f32 = 96.0;
+
 /// How long typing pauses before it searches.
 const PAUSE: std::time::Duration = std::time::Duration::from_millis(250);
 /// Discord's client suggests other terms within this of the grid's end.
@@ -336,6 +343,20 @@ impl Picker {
         self.scroll_grid(0.0)
     }
 
+    /// Another provider chosen in the dropdown: kept for the next start, and
+    /// searched from now on.
+    pub(super) fn gif_provider(&mut self, index: usize, cx: &mut Cx<'_>) -> Task<Message> {
+        self.provider_open = false;
+        let Some(&provider) = GifProvider::ALL.get(index) else {
+            return Task::none();
+        };
+        cx.layout.gif_provider = Some(provider);
+        cx.keep("gif_provider", provider);
+        cx.dispatch(Action::SetGifProvider(provider));
+        cx.touch();
+        self.scroll_grid(0.0)
+    }
+
     /// A trending term, or one suggested: search for it at once.
     pub(super) fn gif_term(&mut self, term: String, cx: &mut Cx<'_>) -> Task<Message> {
         cx.dispatch(Action::SearchGifCategory(term));
@@ -368,10 +389,12 @@ impl<'a> View<'a> {
                     .size(34.0, 20),
             );
         }
-        let placeholder = if view == GifView::Favorites {
-            "Search Favorites"
-        } else {
-            "Search Klipy"
+        let provider = state.gifs.provider;
+        let placeholder = match (view, provider) {
+            (GifView::Favorites, _) => "Search Favorites",
+            (_, GifProvider::Klipy) => "Search Klipy",
+            (_, GifProvider::Tenor) => "Search Tenor",
+            (_, GifProvider::Giphy) => "Search Giphy",
         };
         let field = kit::search_field(&picker.field, placeholder, theme);
         if view == GifView::Trending {
@@ -395,6 +418,21 @@ impl<'a> View<'a> {
         } else {
             header = header.push(field);
         }
+        // Where it searches, as Vencord's GifProviderSwitcher offers.
+        let providers = crate::form::dropdown(
+            GifProvider::ALL
+                .iter()
+                .map(|provider| provider.name().to_owned())
+                .collect(),
+            GifProvider::ALL.iter().position(|known| *known == provider),
+            picker.provider_open,
+            Message::Picker(Event::ProviderToggle),
+            |index| Message::Picker(Event::Provider(index)),
+        )
+        .width(PROVIDER_WIDTH)
+        .height(34.0)
+        .view(self.cx.look);
+        header = header.push(providers);
         let header = container(header).padding(Padding::ZERO.left(16).right(16).bottom(12));
         let pictures = &state.gifs.pictures;
         let rows = tab

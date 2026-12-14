@@ -24,6 +24,7 @@ pub mod forum;
 pub mod frecency;
 pub mod game_detection;
 pub mod gateway;
+pub mod gif_provider;
 pub mod gifs;
 pub mod gift;
 pub mod guild;

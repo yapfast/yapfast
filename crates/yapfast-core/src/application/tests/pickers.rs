@@ -1,6 +1,7 @@
 //! The emoji, GIF and sticker pickers.
 
 use super::*;
+use crate::chat::GifProvider;
 
 #[test]
 #[cfg(feature = "discord")]
@@ -75,7 +76,7 @@ fn a_start_asks_for_the_gif_pickers_home_and_favourites_once() {
                 matches!(
                     effect,
                     Effect::Backend(Command::Discord(
-                        DiscordCommand::GifCategories | DiscordCommand::FavoriteGifs
+                        DiscordCommand::GifCategories(_) | DiscordCommand::FavoriteGifs
                     ))
                 )
             })
@@ -86,7 +87,7 @@ fn a_start_asks_for_the_gif_pickers_home_and_favourites_once() {
     assert_eq!(asks(&app.apply(snapshot())), 2);
     // Discord failing doesn't make every later snapshot ask again; opening the
     // picker does.
-    app.apply(Event::GifCategories(Err("down".into())));
+    app.apply(Event::GifCategories(GifProvider::Klipy, Err("down".into())));
     app.apply(Event::FavoriteGifs(Err("down".into())));
     assert_eq!(asks(&app.apply(snapshot())), 0);
 }
@@ -298,13 +299,16 @@ fn the_gif_picker_searches_sends_and_keeps_favorites() {
         asked.is_empty(),
         "the start asked for the home and the favourites"
     );
-    app.apply(Event::GifCategories(Ok((
-        vec![GifCategory {
-            name: "happy".into(),
-            src: "https://static.klipy.com/happy.webp".into(),
-        }],
-        Some(gif("trend")),
-    ))));
+    app.apply(Event::GifCategories(
+        GifProvider::Klipy,
+        Ok((
+            vec![GifCategory {
+                name: "happy".into(),
+                src: "https://static.klipy.com/happy.webp".into(),
+            }],
+            Some(gif("trend")),
+        )),
+    ));
     app.apply(Event::FavoriteGifs(Ok(vec![])));
     app.dispatch(Action::CloseGifs);
     assert!(backend(app.dispatch(Action::OpenGifs)).is_empty());
@@ -314,10 +318,11 @@ fn the_gif_picker_searches_sends_and_keeps_favorites() {
     let asked = backend(app.dispatch(Action::SearchGifCategory("happy".into())));
     assert!(matches!(
         asked.as_slice(),
-        [Command::Discord(DiscordCommand::Gifs(Some(query)))] if query == "happy"
+        [Command::Discord(DiscordCommand::Gifs(Some(query), GifProvider::Klipy))] if query == "happy"
     ));
     assert_eq!(app.state.gifs.view, GifView::Search);
     app.apply(Event::Gifs {
+        provider: GifProvider::Klipy,
         query: Some("happy".into()),
         result: Ok(vec![gif("cat"), gif("dog")]),
     });
@@ -336,7 +341,7 @@ fn the_gif_picker_searches_sends_and_keeps_favorites() {
         [
             Command::Discord(DiscordCommand::GifPicture { .. }),
             Command::Discord(DiscordCommand::GifPicture { .. }),
-            Command::Discord(DiscordCommand::GifSuggestions(query)),
+            Command::Discord(DiscordCommand::GifSuggestions(query, GifProvider::Klipy)),
         ] if query == "happy"
     ));
     assert!(
@@ -460,6 +465,97 @@ fn the_gif_picker_searches_sends_and_keeps_favorites() {
         saved.as_slice(),
         [Command::Discord(DiscordCommand::SetFavoriteGifs(favorites))] if favorites.len() == 1
     ));
+}
+
+#[test]
+fn another_gif_provider_asks_again_and_hears_only_its_own_answers() {
+    use crate::chat::Gif;
+    use yapfast_discord::ready::{Channel, Server};
+    let mut app = connected();
+    app.apply(discord_event(yapfast_discord::service::Snapshot {
+        status: yapfast_discord::service::Status::Online,
+        servers: vec![MarkedServer::from(Server {
+            id: "10".into(),
+            name: "Test".into(),
+            text_channels: vec![Channel {
+                id: "21".into(),
+                name: "general".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        })],
+        ..Default::default()
+    }));
+    app.dispatch(Action::Navigate(Navigation::Server("discord:10".into())));
+    app.dispatch(Action::SelectRoom("discord:10:21".into()));
+    app.apply(Event::Timeline {
+        room: "discord:10:21".into(),
+        messages: timeline(vec![]),
+    });
+    let commands = |effects: Vec<Effect>| -> Vec<DiscordCommand> {
+        effects
+            .into_iter()
+            .filter_map(|effect| match effect {
+                Effect::Backend(Command::Discord(command)) => Some(command),
+                _ => None,
+            })
+            .collect()
+    };
+    let tenor = Gif {
+        id: Some("75".into()),
+        url: "https://tenor.com/view/cat-gif-75".into(),
+        src: "https://media.tenor.com/aAAAx/cat.webp".into(),
+        width: 200,
+        height: 100,
+        ..Default::default()
+    };
+    app.dispatch(Action::OpenGifs);
+    app.dispatch(Action::SearchGifs("cat".into()));
+
+    // Switching asks Tenor for its home and the search on screen.
+    let asked = commands(app.dispatch(Action::SetGifProvider(GifProvider::Tenor)));
+    assert!(
+        asked
+            .iter()
+            .any(|command| matches!(command, DiscordCommand::GifCategories(GifProvider::Tenor)))
+    );
+    assert!(asked.iter().any(|command| matches!(
+        command,
+        DiscordCommand::Gifs(Some(query), GifProvider::Tenor) if query == "cat"
+    )));
+    assert!(app.state.gifs.home_loading);
+
+    // Klipy's late answers are left out; Tenor's show.
+    app.apply(Event::Gifs {
+        provider: GifProvider::Klipy,
+        query: Some("cat".into()),
+        result: Ok(vec![Gif::default()]),
+    });
+    assert!(app.state.gifs.results.is_empty());
+    app.apply(Event::Gifs {
+        provider: GifProvider::Tenor,
+        query: Some("cat".into()),
+        result: Ok(vec![tenor.clone()]),
+    });
+    assert_eq!(app.state.gifs.results, std::slice::from_ref(&tenor));
+
+    // A Tenor GIF picked is sent, and Discord's provider isn't told of it.
+    let asked = app.dispatch(Action::PickGif {
+        url: tenor.url.clone(),
+        insert: false,
+    });
+    assert!(asked.iter().any(|effect| matches!(
+        effect,
+        Effect::Backend(Command::Send { body, .. }) if *body == tenor.url
+    )));
+    assert!(
+        !commands(asked)
+            .iter()
+            .any(|command| matches!(command, DiscordCommand::GifPicked { .. }))
+    );
+
+    // The same provider again asks for nothing.
+    assert!(commands(app.dispatch(Action::SetGifProvider(GifProvider::Tenor))).is_empty());
 }
 
 #[test]

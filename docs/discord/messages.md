@@ -999,7 +999,14 @@ The GIF button left of the emoji button, or Ctrl+G, opens a picker with two
 tabs, GIFs and Emoji, as Discord's does; Ctrl+E opens it on Emoji. The two
 share the window: its left edge drags it wider, and each tab fits what it shows
 to that width. Discord finds GIFs through Klipy, and Yapfast asks Discord as
-its desktop client does:
+its desktop client does, unless the dropdown beside the search chose Tenor or
+Giphy. Those it asks directly, as Vencord's GifProviderSwitcher does, with the
+same public keys (`yapfast-discord/src/gif_provider.rs`): Tenor's v1
+`categories`, `search`, `trending` and `search_suggestions`, Giphy's
+`gifs/categories`, `gifs/search`, `gifs/trending` and `gifs/search/tags`,
+read into the same GIFs and home Discord's answers give. A GIF picked from
+them sends its Tenor or Giphy page, which Discord embeds; `/gifs/select` is
+only sent for Klipy's, and only Klipy's home is kept on disk. Klipy's flow:
 
 - The home is `GET /gifs/trending?media_format=tinywebp&locale=en-US`:
   trending terms, each with a picture, and one trending GIF. It shows a
