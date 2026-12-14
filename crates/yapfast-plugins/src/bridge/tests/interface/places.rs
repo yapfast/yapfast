@@ -299,3 +299,57 @@ fn a_place_picture_from_the_web_needs_images_web_and_a_listed_host() {
         "{icons:?}"
     );
 }
+
+#[test]
+fn locked_expressions_need_messages_intercept_and_the_rest_ui_modify() {
+    const NITRO: &str = r#"{"api":1,"id":"com.example.nitro","name":"Nitro",
+        "version":"1.0.0","wasm":"plugin.wasm",
+        "permissions":{"capabilities":["messages.intercept"]}}"#;
+    const PICKY: &str = r#"{"api":1,"id":"com.example.picky","name":"Picky",
+        "version":"1.0.0","wasm":"plugin.wasm",
+        "permissions":{"capabilities":["ui.modify"]}}"#;
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let [nitro, picky] = install_all(directory.path(), &[NITRO, PICKY])
+        .try_into()
+        .expect("two plugins");
+    let (wake, notices) = notice_channel();
+    let shared = shared(directory.path(), wake);
+    let (mut session, _written, _inbound) = session_stub();
+    let yes = HostReturn::Ok(serde_json::Value::Bool(true));
+    let options = |payload: serde_json::Value| {
+        HostCall::new(call::method::UI_PICKER_OPTIONS, payload).expect("a call")
+    };
+    let unlock = serde_json::json!({ "locked_emoji": true, "locked_stickers": true });
+    assert_eq!(
+        session.answer(&shared, &nitro, options(unlock.clone())),
+        yes
+    );
+    session.paint(&shared, Instant::now());
+    let asked = std::iter::from_fn(|| notices.try_recv().ok()).any(|notice| {
+        matches!(notice, Notice::Slot(slots::Output::Pref {
+            pref: crate::prefs::Pref::Picker(Some(options)), ..
+        }) if options.locked_emoji == Some(true) && options.locked_stickers == Some(true))
+    });
+    assert!(asked);
+    let denied = |answer: HostReturn| matches!(answer, HostReturn::Denied { .. });
+    assert!(denied(session.answer(&shared, &picky, options(unlock))));
+    assert!(denied(session.answer(
+        &shared,
+        &nitro,
+        options(serde_json::json!({ "locked_emoji": true, "gif_pick": "insert" }))
+    )));
+    assert!(denied(session.answer(
+        &shared,
+        &nitro,
+        options(serde_json::json!({ "hide_unavailable": true }))
+    )));
+    // `{}` takes back what either asked.
+    assert_eq!(
+        session.answer(&shared, &nitro, options(serde_json::json!({}))),
+        yes
+    );
+    assert_eq!(
+        session.answer(&shared, &picky, options(serde_json::json!({}))),
+        yes
+    );
+}

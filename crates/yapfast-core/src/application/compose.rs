@@ -361,12 +361,25 @@ impl Application {
         candidates.extend(kept);
         let wired = mention::wire(&text, &candidates);
         if Network::of(room) == Network::Discord && wired.contains(':') {
-            let usable: Vec<chat::CustomEmoji> = self
+            let mut usable: Vec<chat::CustomEmoji> = self
                 .emoji_sets_for(Some(room))
                 .into_iter()
                 .flat_map(|set| set.emoji)
                 .filter(|emoji| emoji.usable)
                 .collect();
+            // Those the composer offered that this account can't use, which
+            // a plugin asked for (FakeNitro) and its send hook turns into
+            // links: after the usable ones, so a name both have stays the
+            // usable one's.
+            if self.unlocks_emoji() {
+                let locked: Vec<chat::CustomEmoji> = self
+                    .chat_emoji_sets_for(Some(room))
+                    .into_iter()
+                    .flat_map(|set| set.emoji)
+                    .filter(|emoji| !usable.iter().any(|known| known.id == emoji.id))
+                    .collect();
+                usable.extend(locked);
+            }
             chat::wire_emoji(&wired, &usable)
         } else {
             wired

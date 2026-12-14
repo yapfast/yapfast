@@ -88,6 +88,14 @@ pub struct StickerPicker {
     /// Discord was asked for the packs, so a snapshot doesn't ask again;
     /// opening the picker does, which retries what failed.
     pub(super) asked: bool,
+    /// A plugin asked for the stickers this account can't send here to be
+    /// offered (`ui.picker_options` `locked_stickers`, FakeNitro's): every
+    /// sticker lists as usable, those a server's boosts no longer cover too,
+    /// and one picked goes through the plugin's send hook.
+    pub unlocked: bool,
+    /// The servers' stickers their boosts no longer cover, by id, listed
+    /// only while `unlocked`.
+    pub unavailable: HashSet<String>,
 }
 
 /// A collection the picker lists, its stickers borrowed: what the grid lays
@@ -201,10 +209,14 @@ impl StickerPicker {
                 known.insert(sticker.id.as_str(), sticker);
             }
         }
-        let usable = |sticker: &Sticker| match from.get(sticker.id.as_str()) {
-            Some(None) => true,
-            Some(Some(server)) => here == Some(*server) || (nitro && self.external),
-            None => false,
+        let unlocked = self.unlocked;
+        let usable = |sticker: &Sticker| {
+            unlocked
+                || match from.get(sticker.id.as_str()) {
+                    Some(None) => true,
+                    Some(Some(server)) => here == Some(*server) || (nitro && self.external),
+                    None => false,
+                }
         };
         // The open server's first, then the rest in the order of the server
         // list, as Discord's client and the emoji picker have them.
@@ -215,7 +227,7 @@ impl StickerPicker {
             .collect();
         servers.sort_by_key(|server| here != Some(server.id.as_str()));
         let in_server = |server: &ServerStickers| {
-            let usable = here == Some(server.id.as_str()) || (nitro && self.external);
+            let usable = unlocked || here == Some(server.id.as_str()) || (nitro && self.external);
             move |_: &Sticker| usable
         };
         if !search.is_empty() {
@@ -304,6 +316,22 @@ impl StickerPicker {
             }
         }
         listed
+    }
+
+    /// Where the sticker `id` is from, by its server's id, when this account
+    /// can't send it where the picker looks, whatever `unlocked` offers:
+    /// another server's without Nitro or Use External Stickers there, or one
+    /// its server's boosts no longer cover. `None` for one it may send, a
+    /// pack's among them, or one the picker doesn't know.
+    pub fn locked_server(&self, nitro: bool, id: &str) -> Option<&str> {
+        let here = self.server_for.as_deref();
+        let server = self
+            .servers
+            .iter()
+            .find(|server| server.stickers.iter().any(|sticker| sticker.id == id))?;
+        let usable = !self.unavailable.contains(id)
+            && (here == Some(server.id.as_str()) || (nitro && self.external));
+        (!usable).then_some(server.id.as_str())
     }
 
     /// The stickers Favorites lists: the account's, in the order it
@@ -397,9 +425,11 @@ impl Application {
     pub(super) fn follow_sticker_server(&mut self) {
         self.state.stickers.server_for = self.state.selected.as_deref().and_then(room_server);
         self.state.stickers.external = self.may_use_external(Permission::UseExternalStickers);
+        self.state.stickers.unlocked = self.unlocks_stickers();
         if !self.state.stickers.open {
             return;
         }
+        self.state.stickers.unavailable = self.snapshot_unavailable_stickers();
         self.state.stickers.servers = self
             .snapshot_stickers()
             .into_iter()
@@ -421,7 +451,7 @@ impl Application {
                 let stickers = server
                     .stickers
                     .iter()
-                    .filter(|sticker| !sticker.unavailable)
+                    .filter(|sticker| !sticker.unavailable || self.state.stickers.unlocked)
                     .map(|sticker| Sticker {
                         picture: yapfast_discord::ready::sticker_at(
                             &sticker.id,
@@ -443,6 +473,27 @@ impl Application {
     #[cfg(not(feature = "discord"))]
     fn snapshot_stickers(&self) -> Vec<(String, String, Vec<Sticker>)> {
         vec![]
+    }
+
+    /// The servers' stickers their boosts no longer cover, by id, while a
+    /// plugin has them offered; none otherwise, as none are listed.
+    #[cfg(feature = "discord")]
+    fn snapshot_unavailable_stickers(&self) -> HashSet<String> {
+        match &self.discord {
+            Some(snapshot) if self.state.stickers.unlocked => snapshot
+                .servers
+                .iter()
+                .flat_map(|server| server.stickers.iter())
+                .filter(|sticker| sticker.unavailable)
+                .map(|sticker| sticker.id.clone())
+                .collect(),
+            _ => HashSet::new(),
+        }
+    }
+
+    #[cfg(not(feature = "discord"))]
+    fn snapshot_unavailable_stickers(&self) -> HashSet<String> {
+        HashSet::new()
     }
 
     /// The name of the server `id`, as the snapshot has it.
@@ -666,6 +717,15 @@ impl Application {
         let Some(sticker) = picked else {
             return vec![];
         };
+        // One this account can't send here, offered for a plugin (FakeNitro),
+        // which its send hook sends in its own way.
+        let locked = self
+            .state
+            .stickers
+            .unlocked
+            .then(|| self.state.stickers.locked_server(self.discord_nitro(), &id))
+            .flatten()
+            .map(str::to_owned);
         // The account's own count too, as Discord's client counts a send, so
         // Frequently Used lists it at once; the account's settings aren't
         // written, as an emoji's aren't.
@@ -716,7 +776,19 @@ impl Application {
                 effects.extend(self.set_draft(format!("{draft}{space}{url} ")));
                 return effects;
             }
+            if let Some(server) = locked {
+                let sticker = yapfast_plugin_api::hook::LockedSticker {
+                    id: sticker.id.clone(),
+                    name: sticker.name.clone(),
+                    format: sticker.format,
+                    server,
+                };
+                effects.extend(self.plugins_send_sticker(room, sticker));
+                return effects;
+            }
         }
+        #[cfg(not(feature = "plugins"))]
+        let _ = locked;
         effects.push(Effect::Backend(Command::Discord(
             DiscordCommand::SendSticker {
                 room,
