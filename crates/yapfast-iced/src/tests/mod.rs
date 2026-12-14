@@ -21,14 +21,14 @@ use crate::{
 };
 
 /// The preview at the window's own size, its data in a folder of its own.
-pub(super) fn preview() -> (App, tempfile::TempDir) {
+pub(crate) fn preview() -> (App, tempfile::TempDir) {
     let folder = tempfile::tempdir_in(local()).expect("test folder");
     (start(&folder, true), folder)
 }
 
 /// The window on `folder`'s data: the preview, or else the sign-in screen
 /// of a Yapfast that has no account yet.
-fn start(folder: &tempfile::TempDir, preview: bool) -> App {
+pub(super) fn start(folder: &tempfile::TempDir, preview: bool) -> App {
     install_fonts();
     let runtime = Arc::new(BackgroundRuntime::new().expect("runtime"));
     let mut client = Client::new(runtime, folder.path().into());
@@ -95,7 +95,7 @@ pub(crate) fn twemoji() -> &'static [u8] {
 }
 
 /// The workspace's ignored `.local`, where tests keep their fixtures.
-fn local() -> PathBuf {
+pub(super) fn local() -> PathBuf {
     let local = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.local");
     std::fs::create_dir_all(&local).expect(".local");
     local
@@ -414,6 +414,8 @@ fn redraw(app: &App) {
 mod accounts;
 mod arrange;
 mod away;
+#[cfg(feature = "plugins")]
+mod bring;
 mod calls;
 mod cards;
 mod channel_settings;
@@ -427,8 +429,12 @@ mod navigation;
 mod paging;
 mod people;
 mod pickers;
+#[cfg(feature = "plugins")]
+mod plugins;
 mod polls;
+mod privacy;
 mod rows;
+mod scroll_runaway;
 mod server;
 mod server_dialogs;
 mod settings;

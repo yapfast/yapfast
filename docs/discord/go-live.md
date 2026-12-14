@@ -85,6 +85,9 @@ and the worker captures the one picked by its id; see the
 read the X server, and Yapfast's own windows are listed too. Libwebrtc
 composites the X11 cursor into the video when it is over the shared source.
 On Wayland, the PipeWire capturer includes the cursor from the portal stream.
+With Hide cursor when sharing enabled in Settings → Voice & Video, the
+worker asks libwebrtc to omit the pointer instead. The worker takes this
+setting when the stream starts and keeps it across source switches.
 `stream_worker::portal_picks` makes the choice as libwebrtc does:
 `XDG_SESSION_TYPE` starting with `wayland` and `WAYLAND_DISPLAY` set. The
 ignored `glances_at_the_listed_screens` and `shares_a_listed_screen_and_window`
@@ -180,8 +183,9 @@ second.
 Before sharing, the share button's menu picks a resolution and a frame rate, as
 Discord's client asks for them: 720p, 1080p, 1440p or the screen's own size
 (Source, up to 4K), at 15, 30 or 60 fps. It adds 480p, which Discord's client
-keeps for its mobile performance preset. A resolution taller than the screen
-picked is disabled, as scaling never enlarges, and a remembered one that is
+keeps for its mobile performance preset. A plugin's `voice.go_live` takes any
+frame rate from 1 to 120, and the worker shares at the one asked. A resolution
+taller than the screen picked is disabled, as scaling never enlarges, and a remembered one that is
 shares at Source for that stream. Its "Higher quality" checkbox, which
 Discord's client doesn't have, has the encoder work harder on each frame: x264
 with "Encode streams with the GPU" off, and with it on the GPU's encoder, or
@@ -371,8 +375,12 @@ connects as a viewer, offers AV1, H265, H264 and VP8 for decoding only (H265
 only where it's built with its assembly, on Windows and Linux x86-64), and asks for video with op 15. It
 learns the streamer's SSRCs and codec from op 12 and op 14, taking the RTX
 SSRC from the entry in `streams` that matches the advertised video SSRC.
-It then puts RTP
-packets back in order (`rtp::Reorder`) and together into frames
+The first media packet starts the sequence. Padding can't start it, and
+retransmissions only count within the range already seen. Until the first
+whole frame, if two consecutive media packets precede that start, the
+viewer starts again from the pair. This keeps a stray first packet from
+making the rest of the stream look late. The viewer puts RTP packets back
+in order (`rtp::Reorder`) and together into frames
 (`rtp::Assembler`: VP8 descriptors, H264 single units, STAP-A and FU-A, and
 H265 single units, aggregation and fragmentation units, as Annex B; AV1's
 OBU elements as OBUs, the last without its size, as DAVE's decryptor needs
@@ -410,7 +418,9 @@ policed path sends the streamer its estimate as a REMB: down to 85% of what
 the viewer received when more than 10% is lost or the one-way delay climbs
 60 ms over its lowest, and otherwise up 8% a second. Through a policer at 1 and
 2 Mbit/s the stream comes under it and the viewer gets a picture. The connection asks for a keyframe with a picture loss
-indication, at most every 500 ms. It sends a receiver report every second
+indication, at most every 500 ms. It asks on joining and keeps asking at
+that interval until the worker shows its first picture, even when the
+decoder accepts frames without producing a picture. It sends a receiver report every second
 (packets lost, the highest received, and the streamer's last sender report
 echoed). A packet that comes after the frames went on without it, or a second
 time, is counted received once (the 2048 sequence numbers below the highest

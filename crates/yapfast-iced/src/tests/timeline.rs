@@ -607,7 +607,7 @@ fn the_history_edge_offers_earlier_messages_then_shows_them_loading() {
         older.id = "older".into();
         older.item = "older".into();
         older.body = "From long ago".into();
-        older.timestamp -= 3600;
+        older.timestamp = older.timestamp.saturating_sub(3600);
         assert!(older.timestamp < moved[0].timestamp);
         let mut messages = vec![Arc::new(older)];
         messages.extend(moved);
@@ -1700,7 +1700,7 @@ fn shift_on_the_hover_bar_offers_create_thread_where_one_may_start() {
     let _ = app.update(Message::Modifiers(keyboard::Modifiers::SHIFT));
     let starts = |app: &crate::app::App| {
         hover_bar_acts(app, "d:50").iter().any(|message| {
-            matches!(message, Message::Menu(Event::Act(MenuAct::NewThread, item, _)) if item == "d:50")
+            matches!(message, Message::Menu(Event::Act(act, item, _)) if matches!(**act, MenuAct::NewThread) && item == "d:50")
         })
     };
     assert!(starts(&app), "Create Thread under Shift");
@@ -2419,6 +2419,33 @@ fn a_threads_card_shows_its_count_and_newest_message_as_discords_does() {
         count.x < left + 480.0,
         "{count:?} past the card's 480 from {left}"
     );
+}
+
+#[test]
+fn a_removable_embeds_description_can_be_wider_than_its_title() {
+    let (mut app, _folder) = preview();
+    let description = "A modern Rust-based DAW and plugins for recording, MIDI editing, \
+                       automation, and music production. Open source, transparent, and community-driven.";
+    change(&mut app, |state| {
+        state.messages = Arc::new(vec![Arc::new(yapfast_core::chat::ChatMessage {
+            item: "card".into(),
+            author: "Sam".into(),
+            body: "https://maolan.rs/".into(),
+            can_suppress_embeds: true,
+            embeds: vec![yapfast_core::chat::Embed {
+                provider: "Maolan".into(),
+                title: "Maolan".into(),
+                url: "https://maolan.rs/".into(),
+                description: description.into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        })]);
+    });
+    interact(&mut app, |ui| {
+        let bounds = ui.find(description).expect("description").bounds();
+        assert!(bounds.width > 250.0 && bounds.height < 120.0, "{bounds:?}");
+    });
 }
 
 /// A link's card in a packaged theme is at most as wide as Discord's, the

@@ -786,21 +786,25 @@ impl OpenChannel {
         }
         let files = files
             .into_iter()
-            .map(|OutgoingFile { path, spoiler }| {
-                let metadata =
-                    std::fs::metadata(&path).map_err(|_| "Yapfast could not read a file.")?;
-                let name = path
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .filter(|_| metadata.is_file())
-                    .ok_or("Choose a file to send.")?;
-                Ok(PendingFile {
-                    path,
-                    name,
-                    size: metadata.len(),
-                    spoiler,
-                })
-            })
+            .map(
+                |OutgoingFile {
+                     path,
+                     name,
+                     spoiler,
+                 }| {
+                    let metadata =
+                        std::fs::metadata(&path).map_err(|_| "Yapfast could not read a file.")?;
+                    if !metadata.is_file() || name.is_empty() {
+                        return Err("Choose a file to send.");
+                    }
+                    Ok(PendingFile {
+                        path,
+                        name,
+                        size: metadata.len(),
+                        spoiler,
+                    })
+                },
+            )
             .collect::<Result<Vec<_>, &'static str>>()?;
         let reply = match reply {
             Some(item) => Some(
@@ -1755,6 +1759,7 @@ impl OpenChannel {
                         author: name(&original.author_id, &original.author),
                         avatar: Some(discord.avatar(Some(&self.guild), &original.author_id)),
                         body,
+                        has_image: original.has_image(),
                         emoji,
                         item: Some(format!("d:{id}")),
                         color: server.and_then(|server| discord.color(server, &original.author_id)),
@@ -1896,12 +1901,14 @@ impl OpenChannel {
                 author_id,
                 author,
                 content,
+                has_image,
             } => {
                 let (body, emoji) = reply_snippet(discord, server, content);
                 Reply {
                     author: name(author_id, author),
                     avatar: Some(discord.avatar(Some(&self.guild), author_id)),
                     body,
+                    has_image: *has_image,
                     emoji,
                     item: Some(format!("d:{id}")),
                     color: server.and_then(|server| discord.color(server, author_id)),
@@ -1909,27 +1916,18 @@ impl OpenChannel {
                 }
             }
             DiscordReply::Deleted => Reply {
-                author: String::new(),
-                avatar: None,
                 body: "The original message was deleted.".into(),
-                emoji: Vec::new(),
-                item: None,
-                color: None,
-                tag: None,
+                ..Default::default()
             },
             DiscordReply::Unknown { id } => Reply {
-                author: String::new(),
-                avatar: None,
                 body: if id.is_empty() || self.originals.get(id) == Some(&true) {
                     "The original message couldn't be loaded."
                 } else {
                     "Loading the original message..."
                 }
                 .into(),
-                emoji: Vec::new(),
                 item: (!id.is_empty()).then(|| format!("d:{id}")),
-                color: None,
-                tag: None,
+                ..Default::default()
             },
         });
         let timestamp = message.timestamp();
@@ -1978,6 +1976,7 @@ impl OpenChannel {
             color: server.and_then(|server| discord.color(server, &message.author_id)),
             color_end: server.and_then(|server| discord.gradient(server, &message.author_id)),
             bot: message.bot,
+            webhook: message.webhook_id.is_some(),
             tag: discord::server_tag(discord.server_tag(&message.author_id)),
             // Discord's client marks a person, not a bot, who joined in the
             // last week, unless the server itself is that new.
@@ -2031,6 +2030,8 @@ impl OpenChannel {
             cards,
             mentions,
             emoji: custom_emoji(message),
+            left_out: message.left_out.clone().unwrap_or_default(),
+            linked: message.linked.clone(),
             can_reply: ordinary && shared,
             can_edit: own && message.editable,
             can_delete: shared && self.rendered_with.deletes.allow(message, me),
@@ -2288,6 +2289,7 @@ fn change(messages: &mut BTreeMap<u64, Message>, channel: &str, event: &Live) ->
             animated,
             me,
             added,
+            ..
         } if id == channel => {
             let order = message.parse().unwrap_or_default();
             messages

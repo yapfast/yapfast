@@ -265,6 +265,57 @@ async fn plays_through_rpc(discord: &Discord, server: &str, directory: &std::pat
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "starts testing/fake_discord.ts with bun; run scripts/test-fake-discord"]
+async fn plugin_activity_changes_follow_request_order_and_ownership() {
+    use yapfast_discord::plugin_activity::PluginActivity;
+    let Fixture {
+        _fake,
+        discord,
+        server,
+        ..
+    } = Fixture::start("plugin_activity_changes_follow_request_order_and_ownership").await;
+    snapshot_where(&discord, |snapshot| snapshot.custom_status.is_some()).await;
+    let set = |owner: &str, name: &str| {
+        discord.set_plugin_activity(
+            owner,
+            Some(PluginActivity {
+                name: name.into(),
+                ..Default::default()
+            }),
+        )
+    };
+    let slow = set("first", "Old");
+    let current = set("first", "Current");
+    current.await.unwrap();
+    assert!(slow.await.is_err());
+    let cancelled = set("second", "Cancelled");
+    discord.remove_plugin_activity("second");
+    assert!(cancelled.await.is_err());
+    presence_where(server, |p| {
+        p["activities"]
+            .as_array()
+            .is_some_and(|a| a.iter().any(|a| a["name"] == "Current"))
+    })
+    .await;
+    let next = set("second", "Next");
+    discord.remove_plugin_activity("first");
+    next.await.unwrap();
+    presence_where(server, |p| {
+        p["activities"]
+            .as_array()
+            .is_some_and(|a| a.iter().any(|a| a["name"] == "Next"))
+    })
+    .await;
+    discord.remove_plugin_activity("second");
+    presence_where(server, |p| {
+        p["activities"]
+            .as_array()
+            .is_some_and(|a| a.iter().all(|a| a["name"] != "Next"))
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "starts testing/fake_discord.ts with bun; run scripts/test-fake-discord"]
 async fn shows_status_and_games() {
     let Fixture {
         _fake,

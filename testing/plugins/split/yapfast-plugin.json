@@ -1,0 +1,24 @@
+{
+  "api": 1,
+  "id": "com.example.split",
+  "name": "Split",
+  "version": "1.0.0",
+  "description": "A sample of the channel list's marks, clicks a plugin takes on its rows, the panel beside the conversation and joining a call.",
+  "license": "GPL-3.0-or-later",
+  "wasm": "plugin.wasm",
+  "activation": {
+    "on": [
+      "startup"
+    ]
+  },
+  "row_clicks": [
+    "ctrl",
+    "middle"
+  ],
+  "permissions": {
+    "capabilities": [
+      "channels.decorate",
+      "voice.control"
+    ]
+  }
+}

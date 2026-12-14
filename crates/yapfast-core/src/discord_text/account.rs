@@ -445,9 +445,14 @@ pub(super) fn command(
         }
         return None;
     }
-    if let Command::Discord(DiscordCommand::Inactive { since, show_idle }) = command {
+    if let Command::Discord(DiscordCommand::Inactive {
+        since,
+        show_idle,
+        idle_after_ms,
+    }) = command
+    {
         if let Ok(discord) = discord {
-            discord.set_inactive(since, show_idle);
+            discord.set_inactive(since, show_idle, idle_after_ms);
         }
         return None;
     }
@@ -895,11 +900,7 @@ pub(super) fn command(
                     let result = async {
                         let mut read = Vec::with_capacity(files.len());
                         for file in files {
-                            let name = file
-                                .path
-                                .file_name()
-                                .map(|name| name.to_string_lossy().into_owned())
-                                .unwrap_or_default();
+                            let name = file.name;
                             let data = tokio::fs::read(&file.path)
                                 .await
                                 .map_err(|_| format!("Yapfast could not read {name}."))?;
