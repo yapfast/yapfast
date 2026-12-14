@@ -94,31 +94,40 @@ pub(super) fn live_quality_rows(voice: &yapfast_core::voice::State) -> Vec<crate
         ..MenuRow::plain(act, label)
     };
     let mut rows = vec![heading("Frame rate", false)];
+    let current = voice.quality.fps;
     rows.extend(FRAME_RATES.map(|fps| {
         choice(
             MenuAct::StreamFps(fps),
             format!("{fps} FPS").into(),
-            fps == voice.quality.fps,
+            fps == current,
         )
     }));
+    // A plugin can start a stream at a rate outside the menu's presets.
+    if !FRAME_RATES.contains(&current) {
+        rows.push(MenuRow {
+            disabled: true,
+            ..choice(MenuAct::Event, format!("{current} FPS").into(), true)
+        });
+    }
     rows.push(heading("Resolution", true));
-    rows.extend(
-        RESOLUTIONS
-            .into_iter()
-            .filter(|(resolution, _)| {
-                *resolution == Resolution::Source
-                    || sharing
-                        .source_size
-                        .is_none_or(|(_, height)| resolution.bounds().1 <= height)
-            })
-            .map(|(resolution, label)| {
-                choice(
+    for (resolution, label) in RESOLUTIONS {
+        let supported = resolution == Resolution::Source
+            || sharing
+                .source_size
+                .is_none_or(|(_, height)| resolution.bounds().1 <= height);
+        let selected = resolution == sharing.resolution;
+        // A window can shrink below the selected limit and grow back.
+        if supported || selected {
+            rows.push(MenuRow {
+                disabled: !supported,
+                ..choice(
                     MenuAct::StreamResolution(resolution),
                     label.into(),
-                    resolution == sharing.resolution,
+                    selected,
                 )
-            }),
-    );
+            });
+        }
+    }
     rows
 }
 

@@ -95,10 +95,10 @@ The call's views and what they do are in `call/`.
   worker exits when it finishes or the menu closes. Under them, always in
   view, each setting is one row that names what's chosen (Audio,
   Resolution, Frame rate), then Higher quality's checkbox and the action
-  button. The pointer on a setting's row, or a click, opens its choices
-  beside the menu, level with the row, the one chosen ticked: a context
-  menu's submenu, placed by the same `Place::beside`, on the right or the
-  left without room. The menu neither moves nor changes size for them.
+  button. Click a row to open its choices, or point at Resolution or
+  Frame rate. The list opens beside its row with the current choice
+  ticked. Like a context submenu, it uses `Place::beside` to fit on the
+  right or the left. The menu stays in place and keeps its size.
   One list shows at a time; a choice is taken and its list closes, as it
   does with the pointer on Higher quality, a source picked, or Escape,
   which closes the menu only after. The audio's list scrolls where many
@@ -118,10 +118,12 @@ The call's views and what they do are in `call/`.
   offers Stop Streaming, Change Stream and Share Stream Audio. Turning
   audio back on restores the last audio source used in this stream, even
   after choosing No audio in Change Stream.
-  The stage's More Options menu contains the view controls and Voice & Video Settings. The selected
-  resolution and frame rate are marked. Changes apply to the running stream
-  and are remembered for the next share. To share another source, pick it
-  in the share menu and select Switch. Audio changes there apply immediately. If the system dialog is the only source while switching,
+  The selected resolution and frame rate stay marked even if the window
+  shrinks below that resolution or a plugin chose a custom frame rate.
+  Those values appear as read-only rows. Changes apply to the running
+  stream and are remembered for the next share. To share another source,
+  pick it in the share menu and select Switch. Audio changes there apply
+  immediately. If the system dialog is the only source while switching,
   it opens directly. Escape, a second click, another popup or leaving the
   call cancels a pending source listing.
 - The soundboard lists the server's sounds and the defaults in rows of
@@ -133,8 +135,9 @@ The call's views and what they do are in `call/`.
   Server mute, Server deafen and Disconnect appear directly below when
   permitted. Your own menu offers mute and deafen.
 - Right-click a stream to watch it, stop watching or pop it out. Your
-  own stream offers Stop sharing. Someone else's stream puts Stream volume
-  first, followed by User volume for their voice. Each slider sits above
+  own stream offers Stop sharing and Stream Quality. Someone else's
+  stream puts Stream volume first, then User volume for their voice.
+  Each slider sits above
   its mute control in the same menu, including in pop-outs. Mute Stream
   appears while watching and affects only that stream. Yapfast remembers
   mutes and volumes per person. Both sliders run from 0% to 400% with
@@ -149,11 +152,12 @@ The call's views and what they do are in `call/`.
   (Yapfast's own list, not Discord's; see `docs/discord/voice.md`);
   while sharing its state with a stop; the soundboard, camera and Go Live
   buttons; an error with Dismiss.
-- More call options (…): in an active Discord DM or group DM call, toggle
-  the local camera tile and the tiles of participants without video. Both
-  are shown by default. Hiding those tiles only affects this window.
-  The menu opens Voice & Video settings and provides the call’s Region
-  picker, which displays Automatic until a region is chosen.
+- More Options (…) switches between Grid View and a large tile, opens
+  Voice & Video Settings and toggles the local camera tile and the tiles
+  of participants without video. Both are shown by default. Hiding those
+  tiles only affects this window. Server calls offer Invite to Voice
+  where permitted. Discord DM and group DM calls have a Region picker
+  that displays Automatic until a region is chosen.
 - The connection's details (`call/details.rs`): once the call measures
   its connection, the dock's signal shows the last ping as its tooltip. A
   click on the signal or the dock's status opens the details above the dock.

@@ -1618,6 +1618,18 @@ fn both_live_stream_quality_menus_mark_the_current_format_and_filter_presets() {
     );
     assert!(app.client.state().voice.sharing.is_some());
 
+    super::change(&mut app, |state| {
+        state.voice.sharing.as_mut().unwrap().source_size = Some((640, 360));
+        state.voice.quality.fps = 24;
+    });
+    let _ = crate::call::update(&mut app, Event::StreamQuality);
+    let menu = app.win.menu.as_ref().unwrap();
+    for label in ["720p", "24 FPS"] {
+        let current = menu.rows.iter().find(|row| row.label == label).unwrap();
+        assert_eq!(current.check, Check::Radio(true));
+        assert!(current.disabled);
+    }
+
     app.win.menu = None;
     let _ = crate::call::update(&mut app, Event::Open(Popup::MoreOptions));
     assert!(shows(&app, "Grid View"));
