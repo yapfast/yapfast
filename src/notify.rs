@@ -462,6 +462,9 @@ mod tests {
             picture: None,
             call: false,
             mention: false,
+            quiet: false,
+            volume: None,
+            plugin: None,
         };
         assert_eq!(
             super::body(&alert, super::Style { text: false }),

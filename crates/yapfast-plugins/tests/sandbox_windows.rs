@@ -54,7 +54,7 @@ fn contained_check(program: &Path, root: &Path) -> (BTreeMap<String, String>, Ve
         OsString::from("sandbox-check"),
         confine.store.clone().into_os_string(),
         confine.cache.clone().into_os_string(),
-        outside.clone().into_os_string(),
+        outside.into_os_string(),
         OsString::from(listener.local_addr().unwrap().to_string()),
         module.into_os_string(),
     ]

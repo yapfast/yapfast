@@ -18,7 +18,7 @@ fn read() -> bool {
         fn GetLocaleInfoW(locale: u32, kind: u32, buffer: *mut u16, length: i32) -> i32;
     }
     let mut pattern = [0; 128];
-    // The result is written as a NUL-terminated UTF-16 time pattern.
+    // SAFETY: pattern is writable for the supplied number of UTF-16 units.
     let count = unsafe {
         GetLocaleInfoW(
             LOCALE_USER_DEFAULT,

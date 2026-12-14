@@ -590,6 +590,10 @@ fn selftest(program: &Path, confine: &Confine, start: Start) -> Result<SelfTestR
     std::thread::spawn(move || {
         let mut bytes = Vec::new();
         let mut stdout = stdout;
+        #[allow(
+            clippy::verbose_file_reads,
+            reason = "helper stdout is a pipe with no path"
+        )]
         let _ = stdout.read_to_end(&mut bytes);
         let _ = sender.send(String::from_utf8_lossy(&bytes).into_owned());
     });
