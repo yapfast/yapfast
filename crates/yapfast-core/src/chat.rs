@@ -3489,6 +3489,7 @@ pub enum DiscordCommand {
         width: u32,
         height: u32,
         favorite: bool,
+        cancelled: tokio::sync::watch::Receiver<bool>,
     },
     /// Discord's default sticker packs, as its own client offers them;
     /// [`Event::StickerPacks`] follows, and [`Event::KeptStickerPacks`] first

@@ -931,8 +931,7 @@ impl Closes for Settings {
             self.leave_profiles(cx);
         }
         // Closing Settings closes the plugin page too, as another section
-        // does: the marketplace's registry goes, so the next time the page
-        // opens it is read again rather than shown as it was.
+        // does: the marketplace's registry and pictures go from memory.
         #[cfg(feature = "plugins")]
         if self.section == Some(Section::Plugins) {
             self.plugin(pages::PluginEvent::Opened(false), cx);

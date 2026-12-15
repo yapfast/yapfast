@@ -320,6 +320,7 @@ impl App {
                 Task::none()
             }
             Event::Resized(size) => {
+                let columns = crate::discover::columns(self.window.width);
                 self.shell.frame = size;
                 // Glass shows its old blur stretched, and bakes the new one
                 // off the window's thread once the size rests.
@@ -340,10 +341,21 @@ impl App {
                 let fitted = crate::active_now::active_now_fits(self.ctx());
                 crate::window_bar::fit_window(self);
                 crate::playback::resize_full_clip(self);
-                if crate::active_now::active_now_fits(self.ctx()) == fitted {
+                // Changing the number of cards per row can change the visible
+                // servers without changing the list's height or scroll offset.
+                let reflow = columns != crate::discover::columns(self.window.width)
+                    && crate::friends::dm_screen(self)
+                        == Some(yapfast_core::application::DmScreen::Discover);
+                let active_changed = crate::active_now::active_now_fits(self.ctx()) != fitted;
+                if !active_changed && !reflow {
                     return Task::batch([glass, crate::window_bar::read_window_state(self)]);
                 }
-                crate::active_now::active_now_sync(self);
+                if active_changed {
+                    crate::active_now::active_now_sync(self);
+                }
+                if reflow {
+                    crate::discover::sync_pictures(self);
+                }
                 Task::batch([
                     glass,
                     crate::window_bar::read_window_state(self),

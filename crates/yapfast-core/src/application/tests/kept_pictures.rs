@@ -3,6 +3,31 @@
 use super::*;
 
 #[test]
+fn released_discover_pictures_ignore_late_results_until_requested_again() {
+    let mut app = Application::default();
+    let icon = |i| format!("https://cdn.discordapp.com/icons/{i}/test.png");
+    for i in 0..100 {
+        app.dispatch(Action::LoadPictures(vec![icon(i)]));
+        let effects = app.dispatch(Action::ReleasePictures(vec![icon(i)]));
+        assert!(matches!(effects.as_slice(),
+            [Effect::Backend(Command::Discord(DiscordCommand::CancelPictures(urls)))]
+                if *urls == [icon(i)]
+        ));
+    }
+    assert!(app.requested_pictures.is_empty());
+    let late = || Event::Picture {
+        url: icon(0),
+        picture: Arc::new(Picture::default()),
+    };
+    app.apply(late());
+    app.apply(late());
+    assert!(app.state.pictures.is_empty());
+    app.dispatch(Action::LoadPictures(vec![icon(0)]));
+    app.apply(late());
+    assert!(app.state.pictures.contains_key(&icon(0)));
+}
+
+#[test]
 fn custom_emoji_are_requested_only_for_nearby_messages_and_stale_views_are_ignored() {
     let asked = |effects: Vec<Effect>| -> Vec<String> {
         effects
@@ -104,6 +129,7 @@ fn pictures_off_screen_go_once_many_have_arrived() {
             picture: Arc::new(Picture::default()),
         });
     };
+    app.dispatch(Action::LoadPictures(vec!["ann.png".into()]));
     arrive(&mut app, "ann.png".into());
     // The emoji picker asks for a server's custom emoji all at once.
     let emoji = "https://cdn.discordapp.com/emojis/5.png?size=64";

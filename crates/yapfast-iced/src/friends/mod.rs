@@ -61,6 +61,8 @@ pub struct Friends {
     pub tab: Tab,
     pub filter: String,
     pub scroll: Option<Scroll>,
+    pub discover_scroll: Option<Scroll>,
+    pub discover_pictures: std::collections::HashSet<String>,
     pub spam_open: bool,
     /// The add dialog's username, and whether its last request went.
     pub add_name: String,
@@ -235,12 +237,7 @@ pub fn friends_pictures(app: &App) -> Vec<String> {
             }
         }
         Some(DmScreen::Discover) => {
-            if let Some(discover) = &app.client.state().discover {
-                for guild in &discover.guilds {
-                    urls.extend(guild.icon.clone());
-                    urls.extend(guild.splash.clone());
-                }
-            }
+            urls.extend(crate::discover::pictures(app.ctx()).map(str::to_owned));
         }
         None => {}
     }

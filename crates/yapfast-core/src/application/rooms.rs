@@ -894,9 +894,6 @@ impl Application {
             .into_iter()
             .filter(|url| self.requested_pictures.insert(url.clone()))
             .collect();
-        for url in &wanted {
-            self.let_go_emoji.remove(url);
-        }
         if wanted.is_empty() || self.state.preview {
             vec![]
         } else {
@@ -915,9 +912,6 @@ impl Application {
             .collect();
         if wanted.is_empty() || self.state.preview {
             return vec![];
-        }
-        for url in &wanted {
-            self.let_go_emoji.remove(url);
         }
         self.requested_pictures.extend(wanted.iter().cloned());
         vec![Effect::Backend(Command::Discord(DiscordCommand::Pictures(
