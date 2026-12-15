@@ -5,7 +5,8 @@ with Yapfast's changes, patched in through `[patch.crates-io]`; the crate
 pins iced to 0.14.0 to match. Their `README.yapfast.md` files list the
 changes, and each is marked `Yapfast port` in the source. The tiny-skia
 ones draw pictures from the app's own pixels, copy pictures and glyphs onto
-the frame directly, clip by rectangles instead of masks, merge damage,
+the frame directly, share glyph coverage across text colours, save small
+clipped strips before falling back to a full mask, merge damage,
 draw video frames through the app's hook, keep each saved frame's
 background with it so a theme switch repaints regions an older frame
 painted in the old colour, count a shadow in its quad's damage so a

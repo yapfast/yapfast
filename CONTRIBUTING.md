@@ -195,26 +195,29 @@ quality, default to the cheaper setting and put the heavier one behind a switch.
 
 ## Pull requests
 
-Pull request CI runs strict Clippy and `cargo nextest` in the Nix dev shell
-on Ubuntu x86_64 in parallel, each with its own cache. The tests job checks
-the packaging font notices first and runs `scripts/test-fake-discord` after
-the workspace tests. Linux ARM64 runs `cargo check --locked --profile fast`
-in the same Nix dev shell on a native runner. Windows and macOS run
-`cargo check --locked --profile fast` on native x86_64 and ARM64 runners.
-Windows CI uses the LLVM version pinned in Nix with the runner's Visual
-Studio and Windows SDK. macOS CI uses Xcode's SDK and Clang.
+[CI](.github/workflows/ci.yml) checks documentation links and plugin fixture
+hashes on every pull request and push to `main`. Changes confined to docs,
+Markdown or the listed media types skip the build when the base commit is
+available. Starting CI manually runs all jobs.
 
-The formatting job runs the hooks in `prek.toml`, including rustfmt, across
-the checkout with the configured exclusions. Separate dependency checks
-run `cargo audit --deny warnings` and `cargo machete`. The audit uses the
-exceptions documented in `.cargo/audit.toml`.
+Linux x86_64 jobs use the pinned Nix dev shell on Ubuntu. Two runners
+share the work, each with its own compiler cache.
 
-Every pull request runs CI, including documentation-only changes. CI can
-also be started manually or by a push to `main`. The path filter applies
-only to pushes to `main` and skips the run when all changed files match the
-ignored Markdown, documentation, or media paths. Check documentation links
-locally with `scripts/check-doc-links`.
-Run the Matrix checks above locally when your change needs them.
+- The Clippy job checks the workspace, then lints and links the tests for
+  `yapfast-core` with only the `plugins` feature and its dependencies.
+- The tests job checks packaging font notices, runs the workspace with
+  `cargo nextest` and runs `scripts/test-fake-discord`. It then builds the
+  default workspace binaries and runs `yapfast --smoke-test`.
+
+Linux ARM64 runs `cargo check --locked --profile fast` in the same Nix dev
+shell on a native runner. Windows and macOS run that check on native x86_64 and
+ARM64 runners. Windows CI uses the LLVM version pinned in Nix with the runner's
+Visual Studio and Windows SDK. macOS CI uses Xcode's SDK and Clang.
+
+The other jobs run prek (including rustfmt), `cargo audit --deny warnings`
+with the exceptions in `.cargo/audit.toml`, and `cargo machete`. Use
+**Actions → Matrix and plugin DNS → Run workflow** for the extended checks.
+That workflow needs network access for the live DNS test.
 
 - Describe the problem and the resulting behavior. Link each GitHub issue the
   PR addresses. Use `Fixes #123` when merging completes the issue, or

@@ -235,10 +235,13 @@ pub(super) fn request_item<'a>(
     };
     let bold = request.unread || request.friend == Some(true);
     let mut words = column![
-        crate::elide::elide(request.name)
-            .size(16)
-            .font(if bold { BOLD } else { MEDIUM })
-            .color(theme.text),
+        ctx.cover(
+            crate::privacy::Detail::DisplayNames,
+            crate::elide::elide(request.name)
+                .size(16)
+                .font(if bold { BOLD } else { MEDIUM })
+                .color(theme.text)
+        ),
         text(about)
             .size(13)
             .color(if spam { theme.loud } else { theme.muted })
@@ -361,10 +364,13 @@ pub(super) fn request_message<'a>(
             top: 2.0,
             ..Padding::ZERO
         }),
-        container(text(words).size(14).color(ink))
-            .max_height(40)
-            .clip(true)
-            .width(Length::Fill),
+        container(ctx.cover(
+            crate::privacy::Detail::DmPreviews,
+            ctx.cover_preview(words, text(words).size(14).color(ink))
+        ))
+        .max_height(40)
+        .clip(true)
+        .width(Length::Fill),
         end,
     ]
     .spacing(10)

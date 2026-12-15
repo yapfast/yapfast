@@ -40,6 +40,10 @@ pub enum Event {
     LogOut(String),
     /// Open Add Account's step, and leave it for the accounts again.
     Add,
+    /// Discord refused the active account's saved login: open the dialog
+    /// on Add Account's step, where linking the same account again gives
+    /// it the new login.
+    Relink,
     Back,
     Close,
 }
@@ -71,6 +75,22 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             app.client.dispatch(Action::OpenAccountMenu(String::new()));
             app.accounts.adding = true;
             app.accounts.linked = app.client.state().discord_accounts.len();
+        }
+        Event::Relink => {
+            app.client.dispatch(Action::OpenManageAccounts);
+            let open = app.client.state().manage_accounts.is_some();
+            let linked = app.client.state().discord_accounts.len();
+            let accounts = &mut app.accounts;
+            // Opened here, so the sync after leaves the step showing.
+            if open && !accounts.shown {
+                accounts.shown = true;
+                accounts.adding = true;
+                accounts.linked = linked;
+                return Task::batch([
+                    app.sync(),
+                    iced::widget::operation::focus(crate::app::NOBODY),
+                ]);
+            }
         }
         Event::Back => back(app),
         Event::Close => {
@@ -200,10 +220,16 @@ fn card<'a>(cx: Ctx<'a>, account: &'a DiscordAccount, menu: bool) -> Element<'a,
     let theme = cx.look.theme;
     let active = account.id == cx.state.discord_active;
     let mut names = column![
-        crate::elide::elide(account.label())
-            .size(16)
-            .font(BOLD)
-            .color(theme.text)
+        cx.cover_any(
+            &[
+                crate::privacy::Detail::Usernames,
+                crate::privacy::Detail::Account
+            ],
+            crate::elide::elide(account.label())
+                .size(16)
+                .font(BOLD)
+                .color(theme.text)
+        )
     ]
     .width(Length::Fill);
     if active {
@@ -218,7 +244,13 @@ fn card<'a>(cx: Ctx<'a>, account: &'a DiscordAccount, menu: bool) -> Element<'a,
         .look
         .icon_button(
             Icon::Ellipsis,
-            format!("More options for {}", account.label()),
+            if cx.privacy.covers(crate::privacy::Detail::Usernames)
+                || cx.privacy.covers(crate::privacy::Detail::Account)
+            {
+                "More options".to_owned()
+            } else {
+                format!("More options for {}", account.label())
+            },
             Message::Accounts(Event::Menu(account.id.clone())),
         )
         .size(32.0, 20);

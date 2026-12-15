@@ -1,0 +1,56 @@
+[package]
+name = "yapfast-plugins"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license = "GPL-3.0-or-later"
+description = "The plugin system's own half: manifests, the store and marketplace, permissions, the network gate and what the Plugins page shows"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+futures-util.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "io-util", "net", "time"] }
+# `fs.thumbnail` decodes a picture in the plugin's folder, off every thread a
+# person waits on, under a size limit.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+# A grant and a setting are written beside their file and renamed over it, so a
+# crash leaves the old one whole.
+tempfile.workspace = true
+uuid.workspace = true
+# The wire types shared with a plugin and with the helper.
+yapfast-plugin-api = { path = "../yapfast-plugin-api" }
+# A plugin's own HTTP, through the gate: the same TLS stack Discord's client
+# uses, and no cookie jar, because nothing is kept between a plugin's requests.
+reqwest = { version = "0.13", default-features = false, features = ["http2", "rustls-no-provider", "stream"] }
+# What a manifest may say is checked against a grammar, and a registry entry
+# against the SHA-256 of the module it lists.
+regex = "1"
+sha2.workspace = true
+# `net.socket`: raw TCP, TLS over it and WebSockets, with the same TLS stack
+# and the same system roots as Discord's own WebSockets.
+rustls.workspace = true
+rustls-platform-verifier = "0.7"
+tokio-rustls = { version = "0.26", default-features = false }
+tokio-tungstenite = { version = "0.26", default-features = false, features = ["handshake", "__rustls-tls"] }
+# A guest's call carries a picture or a sound as base64.
+base64 = "0.22"
+
+# The walls the parent builds around the helper on Windows (spawn/windows.rs):
+# the AppContainer profile and its file grants, the job object, the raw launch
+# with inherited pipes. The same version and crate the app already builds with.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Isolation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_JobObjects", "Win32_System_Pipes", "Win32_System_Threading"] }
+
+[dev-dependencies]
+# A test reads what a refusal writes to the log.
+tracing-subscriber.workspace = true

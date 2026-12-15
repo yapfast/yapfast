@@ -80,15 +80,18 @@ impl<'a> super::View<'a> {
             // title, 16 px bold in the window's face.
             // Over a banner it's white, as the name with a menu is.
             Some(_) if !head.menu => container(
-                text(head.name.as_str())
-                    .size(16)
-                    .font(theme.font("small", crate::fonts::BOLD))
-                    .color(if head.banner.is_some() {
-                        Color::WHITE
-                    } else {
-                        theme.text
-                    })
-                    .wrapping(iced::widget::text::Wrapping::None),
+                self.cx.cover(
+                    crate::privacy::Detail::Servers,
+                    text(head.name.as_str())
+                        .size(16)
+                        .font(theme.font("small", crate::fonts::BOLD))
+                        .color(if head.banner.is_some() {
+                            Color::WHITE
+                        } else {
+                            theme.text
+                        })
+                        .wrapping(iced::widget::text::Wrapping::None),
+                ),
             )
             .padding(iced::Padding::ZERO.left(8))
             .height(Length::Fill)
@@ -121,11 +124,36 @@ impl<'a> super::View<'a> {
             return column![bar_, bar(theme.outline, Length::Fill, 1)].into();
         };
         let height = HEADER + BANNER;
+        if self.cx.privacy.covers(crate::privacy::Detail::Servers) {
+            return container(bar_).height(height).into();
+        }
         let mut layers = stack![];
         let width = super::width(self.cx.layout, self.cx.look.theme);
-        if let Some(picture) = self.cx.picture(banner, width as u32, height as u32, true) {
-            // At the room the header really has: a theme's frame round the
-            // list (Phosphor's box lines) leaves it narrower than the list.
+        // A plugin that replaces the banner draws in its place, in the same
+        // box, under the header's own line.
+        #[cfg(feature = "plugins")]
+        let replaced = crate::plugin_slots::replaced(
+            self.cx,
+            yapfast_core::plugins::slots::Slot::SidebarBanner,
+            head.server.as_deref().unwrap_or_default(),
+            true,
+        );
+        #[cfg(not(feature = "plugins"))]
+        let replaced: Option<Element<'a, Message>> = None;
+        if let Some(drawn) = replaced {
+            layers = layers.push(
+                container(drawn)
+                    .padding(Padding {
+                        top: HEADER,
+                        right: 8.0,
+                        bottom: 4.0,
+                        left: 8.0,
+                    })
+                    .width(Length::Fill)
+                    .height(height)
+                    .clip(true),
+            );
+        } else if let Some(picture) = self.cx.picture(banner, width as u32, height as u32, true) {
             layers = layers.push(iced::widget::responsive(move |size| {
                 Pic::new(
                     picture.clone(),
@@ -349,14 +377,17 @@ impl<'a> super::View<'a> {
         }
         face = face.push(
             row![
-                crate::theme_effects::slot(
-                    elide(theme.heading(&head.name).into_owned())
-                        .size(theme.header_size(15.0))
-                        .font(theme.header_font(BOLD))
-                        .color(ink),
-                    self.cx,
-                    yapfast_core::themes::package::Slot::ServerName,
-                    None,
+                self.cx.cover(
+                    crate::privacy::Detail::Servers,
+                    crate::theme_effects::slot(
+                        elide(theme.heading(&head.name).into_owned())
+                            .size(theme.header_size(15.0))
+                            .font(theme.header_font(BOLD))
+                            .color(ink),
+                        self.cx,
+                        yapfast_core::themes::package::Slot::ServerName,
+                        None,
+                    )
                 ),
                 self.cx.look.glyph(
                     if open {

@@ -1,7 +1,9 @@
 //! Noise suppression for Discord voice's microphone, and the voice gate's
 //! sensitivity. DeepFilterNet 3 takes out noise by default, keyboard clicks
 //! included; RNNoise stays available to compare. Both work on 10 ms blocks at
-//! 48 kHz, as the microphone does, two at a time: a call sends 20 ms.
+//! 48 kHz, as the microphone does, two at a time: a call sends 20 ms. A quiet
+//! microphone is lifted for DeepFilterNet, which hears speech best at a usual
+//! level, and comes out at the level it had.
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
 use serde::{Deserialize, Serialize};
@@ -59,6 +61,8 @@ static LIMIT: AtomicU32 = AtomicU32::new(Strength::Medium.limit().to_bits());
 static SENSITIVITY: AtomicU32 = AtomicU32::new(DEFAULT_SENSITIVITY.to_bits());
 static DEREVERB: AtomicBool = AtomicBool::new(false);
 static DECLICK: AtomicBool = AtomicBool::new(true);
+static LIFTING: AtomicBool = AtomicBool::new(true);
+static LIFT: AtomicU32 = AtomicU32::new(0);
 
 /// Chooses the suppressor for every call; a call going on switches at its
 /// next block.
@@ -125,6 +129,31 @@ pub(crate) fn declick() -> bool {
     DECLICK.load(Ordering::Relaxed)
 }
 
+/// Lifts a quiet microphone to the level DeepFilterNet hears speech best at,
+/// before the network, and lowers its output as much; on unless this says
+/// otherwise. A call going on lets its lift go, 10 dB a second.
+pub fn set_lifting(on: bool) {
+    LIFTING.store(on, Ordering::Relaxed);
+}
+
+#[cfg(feature = "discord")]
+pub(crate) fn lifting() -> bool {
+    LIFTING.load(Ordering::Relaxed)
+}
+
+/// The lift a call's microphone last had, in dB: 0 for a microphone that's
+/// loud enough. The next call starts from it.
+pub fn lift() -> f32 {
+    f32::from_bits(LIFT.load(Ordering::Relaxed))
+}
+
+/// Sets the lift the next call's microphone starts from, in dB; a call going
+/// on keeps its own.
+pub fn set_lift(decibels: f32) {
+    let decibels = if decibels.is_finite() { decibels } else { 0.0 };
+    LIFT.store(decibels.max(0.0).to_bits(), Ordering::Relaxed);
+}
+
 #[cfg(feature = "discord")]
 pub(crate) use denoise::{BLOCK, Denoiser, PAIR, Sent};
 
@@ -169,6 +198,141 @@ mod denoise {
     /// RNNoise's probability from which a block counts as speech.
     const SPEECH_PROBABILITY: f32 = 0.6;
 
+    /// Where the lift puts the loudest tenth of the blocks DeepFilterNet
+    /// takes for speech, in RMS dBFS. Over the comparison's mixes, whose
+    /// speech is at -26 dBFS, that tenth starts between -21 and -19, whatever
+    /// the noise; the mean of the same blocks runs from -26 to -23 and their
+    /// median from -33 to -25.
+    const LIFT_TO: f32 = -20.0;
+    /// The most a microphone is lifted, in dB. DeepFilterNet takes no block
+    /// for speech once speech is at -50 dBFS over typing, so nothing tells a
+    /// quieter microphone's level.
+    const MOST_LIFT: f32 = 24.0;
+    /// The least: a microphone that wants less stays as it is, to the bit.
+    const LEAST_LIFT: f32 = 3.0;
+    /// How far the lift moves in a block at most, in dB: 10 dB a second.
+    /// Swinging between 0 and 14 dB at 48 dB a second cost no PESQ against
+    /// a lift halfway.
+    const LIFT_STEP: f32 = 0.1;
+    /// The blocks of speech the lift goes by, the last 5 s of them, and how
+    /// many it waits for before it leaves the lift it started from.
+    const LIFT_OVER: usize = 500;
+    const LIFT_AFTER: usize = 100;
+    /// A block quieter than this isn't speech to go by, in RMS dBFS: libDF's
+    /// own digital silence.
+    const LIFT_FLOOR: f32 = -70.0;
+
+    /// Blocks inside DeepFilterNet: those that have gone in and not come
+    /// out.
+    const INSIDE: usize = DEEP_FILTER_NET_LAG / BLOCK;
+
+    /// Brings a quiet microphone up to the level DeepFilterNet hears speech
+    /// best at, on its way into the network, and back down on its way out,
+    /// so what follows gets the level the microphone had. DeepFilterNet
+    /// depends on the level itself, not only on how far speech is above the
+    /// noise: with speech at -40 dBFS it took the first words after 3 s or
+    /// more of noise for noise, 662 ms late on average over 384 mixes, and
+    /// 44 ms with all of it 14 dB louder; with speech at -50 dBFS over typing
+    /// it turned the speech down 30 dB. From -32 to -26 dBFS it does best.
+    /// Louder it loses a little, 2 dB of the speech over typing from -14
+    /// dBFS up, so a loud microphone stays as it is.
+    struct Lift {
+        /// The levels of the last blocks taken for speech, in RMS dBFS, and
+        /// where the next goes once there are [`LIFT_OVER`].
+        levels: Vec<f32>,
+        next: usize,
+        scratch: Vec<f32>,
+        /// The lift the levels ask for, in dB: the one it started from until
+        /// there are [`LIFT_AFTER`] of them.
+        wanted: f32,
+        /// The lift at the end of the last block in, in dB and as a gain.
+        decibels: f32,
+        gain: f32,
+        /// The gain at the start and end of each block inside the network,
+        /// oldest first, then of the pair going in.
+        inside: [[f32; 2]; INSIDE + PAIR],
+    }
+
+    impl Lift {
+        /// Starts from a lift in dB, as the last call's microphone had.
+        fn new(decibels: f32) -> Self {
+            let decibels = decibels.clamp(0.0, MOST_LIFT);
+            let gain = 10f32.powf(decibels / 20.0);
+            Self {
+                levels: Vec::new(),
+                next: 0,
+                scratch: Vec::new(),
+                wanted: decibels,
+                decibels,
+                gain,
+                inside: [[gain; 2]; INSIDE + PAIR],
+            }
+        }
+
+        /// Raises a pair in full scale on its way into the network, moving
+        /// toward the lift wanted, and returns each block's level before.
+        fn raise(&mut self, pair: &mut [f32]) -> [f32; PAIR] {
+            let wanted = if super::lifting() { self.wanted } else { 0.0 };
+            let mut levels = [f32::NEG_INFINITY; PAIR];
+            let entering = &mut self.inside[INSIDE..];
+            let blocks = pair.as_chunks_mut::<BLOCK>().0;
+            for ((block, level), gains) in blocks.iter_mut().zip(&mut levels).zip(entering) {
+                let power = block.iter().map(|sample| sample * sample).sum::<f32>() / BLOCK as f32;
+                *level = 10.0 * power.max(1e-12).log10();
+                let start = self.gain;
+                if self.decibels != wanted {
+                    self.decibels += (wanted - self.decibels).clamp(-LIFT_STEP, LIFT_STEP);
+                    self.gain = 10f32.powf(self.decibels / 20.0);
+                }
+                let step = (self.gain - start) / BLOCK as f32;
+                for (index, sample) in block.iter_mut().enumerate() {
+                    *sample *= start + step * index as f32;
+                }
+                *gains = [start, self.gain];
+            }
+            // Tests run side by side, and each starts from no lift.
+            #[cfg(not(test))]
+            super::set_lift(self.decibels);
+            levels
+        }
+
+        /// Lowers the pair coming out of the network, [`INSIDE`] blocks
+        /// after it went in, by what each of its samples was raised by.
+        fn lower(&mut self, pair: &mut [f32]) {
+            let blocks = pair.as_chunks_mut::<BLOCK>().0;
+            for (block, [start, end]) in blocks.iter_mut().zip(self.inside) {
+                let step = (end - start) / BLOCK as f32;
+                for (index, sample) in block.iter_mut().enumerate() {
+                    *sample /= start + step * index as f32;
+                }
+            }
+            self.inside.copy_within(PAIR.., 0);
+        }
+
+        /// Takes the level of a block DeepFilterNet took for speech, as it
+        /// was before the lift.
+        fn speech(&mut self, level: f32) {
+            if level < LIFT_FLOOR {
+                return;
+            }
+            if self.levels.len() < LIFT_OVER {
+                self.levels.push(level);
+            } else {
+                self.levels[self.next] = level;
+                self.next = (self.next + 1) % LIFT_OVER;
+            }
+            if self.levels.len() < LIFT_AFTER {
+                return;
+            }
+            self.scratch.clear();
+            self.scratch.extend_from_slice(&self.levels);
+            let tenth = self.scratch.len() - 1 - self.scratch.len() / 10;
+            let (_, loud, _) = self.scratch.select_nth_unstable_by(tenth, f32::total_cmp);
+            let wanted = (LIFT_TO - *loud).min(MOST_LIFT);
+            self.wanted = if wanted < LEAST_LIFT { 0.0 } else { wanted };
+        }
+    }
+
     /// Takes out a microphone's noise, a pair of blocks at a time, and tells
     /// which blocks are speech.
     pub(crate) struct Denoiser {
@@ -188,6 +352,8 @@ mod denoise {
         declicker: Option<crate::declick::Declicker>,
         /// How many blocks in a row DeepFilterNet took for noise alone.
         noise: u32,
+        /// Brings a quiet microphone up for DeepFilterNet.
+        lift: Lift,
     }
 
     /// What becomes of the blocks the denoiser puts out.
@@ -219,6 +385,11 @@ mod denoise {
         /// DeepFilterNet takes about 60 ms to load. If it doesn't, RNNoise
         /// stands in.
         pub(crate) fn new(suppressor: Suppressor, limit: f32) -> Self {
+            Self::lifted_by(suppressor, limit, super::lift())
+        }
+
+        /// The same, its microphone lifted by `lift` dB to begin with.
+        pub(crate) fn lifted_by(suppressor: Suppressor, limit: f32, lift: f32) -> Self {
             let network = match suppressor {
                 Suppressor::DeepFilterNet => match deep_filter_net() {
                     Ok(network) => Network::DeepFilterNet(Box::new(network)),
@@ -240,6 +411,7 @@ mod denoise {
                 previous: vec![0.0; BLOCK],
                 declicker: None,
                 noise: 0,
+                lift: Lift::new(lift),
             };
             denoiser.limit(limit);
             denoiser
@@ -269,6 +441,12 @@ mod denoise {
         /// The suppressor asked for, whichever stands in.
         pub(crate) fn suppressor(&self) -> Suppressor {
             self.suppressor
+        }
+
+        /// How far the microphone is lifted for DeepFilterNet now, in dB.
+        #[cfg(test)]
+        pub(crate) fn lifted(&self) -> f32 {
+            self.lift.decibels
         }
 
         /// Takes the noise out of two 10 ms blocks of mono, in 16-bit range,
@@ -302,6 +480,7 @@ mod denoise {
                     for (value, sample) in self.noisy.iter_mut().zip(pair.as_flattened()) {
                         *value = sample / FULL_SCALE;
                     }
+                    let levels = self.lift.raise(&mut self.noisy);
                     let noisy = ArrayView2::from_shape((1, PAIR * BLOCK), &self.noisy).unwrap();
                     let clean =
                         ArrayViewMut2::from_shape((1, PAIR * BLOCK), &mut self.clean).unwrap();
@@ -324,6 +503,12 @@ mod denoise {
                         tracing::warn!(%error, "DeepFilterNet failed on a pair of blocks");
                         self.clean.copy_from_slice(&self.noisy);
                         snr = [f32::MIN; PAIR];
+                    }
+                    self.lift.lower(&mut self.clean);
+                    for (level, snr) in levels.into_iter().zip(snr) {
+                        if snr >= SPEECH_SNR {
+                            self.lift.speech(level);
+                        }
                     }
                     for (sample, value) in pair.as_flattened_mut().iter_mut().zip(&self.clean) {
                         *sample = value * FULL_SCALE;
@@ -371,6 +556,165 @@ mod denoise {
             .with_thresholds(-15.0, GAINS_UP_TO, GAINS_UP_TO)
             .with_frames(PAIR);
         DfTract::new(DfParams::default(), &settings)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        /// A sine at `level` RMS dBFS, in full scale, `blocks` long.
+        fn tone(level: f32, blocks: usize) -> Vec<f32> {
+            let peak = 10f32.powf(level / 20.0) * std::f32::consts::SQRT_2;
+            (0..blocks * BLOCK)
+                .map(|index| peak * (index as f32 * 0.05).sin())
+                .collect()
+        }
+
+        /// Puts `input` through the lift as the network's delay would: in
+        /// raised, out three blocks later lowered.
+        fn through(lift: &mut Lift, input: &[f32]) -> (Vec<f32>, Vec<f32>) {
+            let mut inside = std::collections::VecDeque::from(vec![0.0; DEEP_FILTER_NET_LAG]);
+            let (mut raised, mut output) = (Vec::new(), Vec::new());
+            for pair in input.as_chunks::<{ PAIR * BLOCK }>().0 {
+                let mut pair = pair.to_vec();
+                lift.raise(&mut pair);
+                raised.extend_from_slice(&pair);
+                inside.extend(pair);
+                let mut out: Vec<f32> = inside.drain(..PAIR * BLOCK).collect();
+                lift.lower(&mut out);
+                output.extend(out);
+            }
+            (raised, output)
+        }
+
+        #[test]
+        fn a_quiet_microphone_is_lifted_by_its_loudest_tenth_of_speech() {
+            let mut lift = Lift::new(0.0);
+            // Under a second of speech says nothing yet.
+            for _ in 0..LIFT_AFTER - 1 {
+                lift.speech(-34.0);
+            }
+            assert_eq!(lift.wanted, 0.0);
+            lift.speech(-34.0);
+            assert_eq!(lift.wanted, 14.0);
+            // The quiet ends of words don't count, nor does near silence.
+            for _ in 0..LIFT_OVER * 4 / 5 {
+                lift.speech(-55.0);
+                lift.speech(-90.0);
+            }
+            assert_eq!(lift.wanted, 14.0);
+            // Louder speech brings it down once it's over a tenth of the
+            // last 5 s.
+            for _ in 0..LIFT_OVER / 10 {
+                lift.speech(-26.0);
+            }
+            assert_eq!(lift.wanted, 14.0);
+            lift.speech(-26.0);
+            assert_eq!(lift.wanted, 6.0);
+            // A microphone too quiet to tell gets the most.
+            let mut lift = Lift::new(0.0);
+            for _ in 0..LIFT_AFTER {
+                lift.speech(-60.0);
+            }
+            assert_eq!(lift.wanted, MOST_LIFT);
+        }
+
+        #[test]
+        fn a_microphone_loud_enough_stays_as_it_is_to_the_bit() {
+            let mut lift = Lift::new(0.0);
+            for _ in 0..LIFT_OVER {
+                lift.speech(LIFT_TO - LEAST_LIFT + 0.5);
+            }
+            assert_eq!(lift.wanted, 0.0);
+            let input = tone(-22.0, 20);
+            let (raised, output) = through(&mut lift, &input);
+            assert_eq!(raised, input);
+            assert_eq!(output[DEEP_FILTER_NET_LAG..], input[..17 * BLOCK]);
+        }
+
+        #[test]
+        fn what_goes_in_lifted_comes_out_at_its_level() {
+            let mut lift = Lift::new(0.0);
+            for _ in 0..LIFT_AFTER {
+                lift.speech(-34.0);
+            }
+            let input = tone(-40.0, 200);
+            let (raised, output) = through(&mut lift, &input);
+            assert!((lift.decibels - 14.0).abs() < 1e-3, "{} dB", lift.decibels);
+            let level = |samples: &[f32]| {
+                10.0 * (samples.iter().map(|sample| sample * sample).sum::<f32>()
+                    / samples.len() as f32)
+                    .log10()
+            };
+            // A second in, it's 10 dB up; from 1.4 s, 14.
+            let second = level(&raised[99 * BLOCK..101 * BLOCK]);
+            assert!((second + 30.0).abs() < 0.2, "{second} dBFS a second in");
+            let end = level(&raised[150 * BLOCK..]);
+            assert!((end + 26.0).abs() < 0.1, "{end} dBFS at the end");
+            for (at, (out, came)) in output[DEEP_FILTER_NET_LAG..].iter().zip(&input).enumerate() {
+                assert!(
+                    (out - came).abs() <= came.abs() * 1e-5,
+                    "sample {at}: {out} for {came}"
+                );
+            }
+        }
+
+        /// A lift on its way down goes through DeepFilterNet itself and
+        /// comes out at the level the microphone had: run lightly, which
+        /// passes the microphone through the network's frames as it came,
+        /// the output is the input, as late as ever. A block out of step
+        /// would leave it 0.1 dB off, 38 dB under the signal.
+        #[test]
+        fn a_moving_lift_comes_out_of_deep_filter_net_at_its_level() {
+            let mut denoiser = Denoiser::lifted_by(Suppressor::DeepFilterNet, 30.0, 14.0);
+            assert_eq!(denoiser.lifted(), 14.0);
+            denoiser.lift.wanted = 0.0;
+            let mut seed = 5u32;
+            // About -40 dBFS.
+            let input: Vec<f32> = (0..160 * BLOCK)
+                .map(|index| {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    let noise = (seed >> 16) as f32 / 65536.0 * 100.0 - 50.0;
+                    noise + 450.0 * (index as f32 * 0.037).sin()
+                })
+                .collect();
+            let mut output = Vec::with_capacity(input.len());
+            for noisy in input.as_chunks::<{ PAIR * BLOCK }>().0 {
+                let mut pair = [[0.0; BLOCK]; PAIR];
+                pair.as_flattened_mut().copy_from_slice(noisy);
+                denoiser.pair(&mut pair, Sent::Always, true);
+                output.extend_from_slice(pair.as_flattened());
+            }
+            assert_eq!(denoiser.lifted(), 0.0);
+            let lag = DEEP_FILTER_NET_LAG
+                + if crate::noise::declick() {
+                    crate::declick::DELAY
+                } else {
+                    0
+                };
+            // While it moved, the first 1.4 s.
+            let (mut signal, mut error) = (0.0, 0.0);
+            for at in 10 * BLOCK..140 * BLOCK {
+                let came = input[at - lag];
+                signal += came * came;
+                error += (output[at] - came).powi(2);
+            }
+            let below = 10.0 * (signal / error).log10();
+            assert!(below > 50.0, "passed {below} dB above the error");
+        }
+
+        #[test]
+        fn a_call_starts_from_the_lift_the_last_had() {
+            let mut lift = Lift::new(14.0);
+            let input = tone(-40.0, 4);
+            let (raised, _) = through(&mut lift, &input);
+            for (raised, came) in raised.iter().zip(&input) {
+                assert!((raised / came - 5.011_872).abs() < 1e-4 || *came == 0.0);
+            }
+            // Past the most, it's the most.
+            assert_eq!(Lift::new(60.0).decibels, MOST_LIFT);
+            assert_eq!(Lift::new(-3.0).decibels, 0.0);
+        }
     }
 }
 
@@ -522,9 +866,15 @@ mod tests {
     /// `YAPFAST_NOISE_IN`, written to `YAPFAST_NOISE_OUT` + `deepfilternet.f32` and
     /// `rnnoise.f32`, with a CSV beside each of every block's microseconds
     /// (half its pair's),
-    /// DeepFilterNet's SNR estimate and RNNoise's speech probability. It
+    /// DeepFilterNet's SNR estimate and RNNoise's speech probability, each
+    /// on the recording as it is, whether the suppressor took the block for
+    /// speech, and the lift it had, in dB. It
     /// prints how long DeepFilterNet took to load and the memory it took.
     /// `YAPFAST_NOISE_LIMIT` limits the attenuation, in dB.
+    /// `YAPFAST_NOISE_LIFT=off` leaves a quiet microphone as it is for
+    /// DeepFilterNet; a number is the lift in dB it starts from.
+    /// `YAPFAST_NOISE_ONLY=deepfilternet` runs it alone, without the two
+    /// estimates.
     #[test]
     #[ignore = "needs YAPFAST_NOISE_IN and YAPFAST_NOISE_OUT"]
     fn compares_suppressors() {
@@ -555,13 +905,24 @@ mod tests {
         if std::env::var("YAPFAST_DECLICK").is_ok_and(|value| value == "off") {
             set_declick(false);
         }
-        let mut denoisers = vec![Denoiser::new(Suppressor::DeepFilterNet, limit)];
+        let lift = match std::env::var("YAPFAST_NOISE_LIFT").as_deref() {
+            Ok("off") => {
+                set_lifting(false);
+                0.0
+            }
+            Ok(lift) => lift.parse().unwrap(),
+            Err(_) => 0.0,
+        };
+        let mut denoisers = vec![Denoiser::lifted_by(Suppressor::DeepFilterNet, limit, lift)];
         println!(
             "DeepFilterNet loaded in {:?}, taking {:.1} MiB",
             started.elapsed(),
             resident() - before
         );
-        denoisers.push(Denoiser::new(Suppressor::RNNoise, limit));
+        let alone = std::env::var("YAPFAST_NOISE_ONLY").is_ok_and(|only| only == "deepfilternet");
+        if !alone {
+            denoisers.push(Denoiser::new(Suppressor::RNNoise, limit));
+        }
         let mut snr = df::tract::DfTract::new(
             df::tract::DfParams::default(),
             &df::tract::RuntimeParams::default(),
@@ -571,26 +932,38 @@ mod tests {
         let mut scratch = vec![0.0; BLOCK];
         for mut denoiser in denoisers {
             let suppressor = denoiser.suppressor();
-            let (mut samples, mut rows) = (Vec::new(), String::from("us,snr,vad\n"));
+            let (mut samples, mut rows) = (Vec::new(), String::from("us,snr,vad,speech,lift\n"));
             let mut times = Vec::new();
             for noisy in input.as_chunks::<{ PAIR * BLOCK }>().0 {
                 let mut pair = [[0.0; BLOCK]; PAIR];
                 pair.as_flattened_mut().copy_from_slice(noisy);
                 let started = Instant::now();
-                denoiser.pair(&mut pair, Sent::Gated, false);
+                let speech = denoiser.pair(&mut pair, Sent::Gated, false);
                 // Each block of the pair takes half its time.
                 let took = started.elapsed().as_secs_f64() * 1e6 / PAIR as f64;
-                for (noisy, block) in noisy.as_chunks::<BLOCK>().0.iter().zip(&pair) {
+                let lifted = denoiser.lifted();
+                for ((noisy, block), speech) in
+                    noisy.as_chunks::<BLOCK>().0.iter().zip(&pair).zip(speech)
+                {
                     times.push(took);
-                    let scaled: Vec<f32> = noisy.iter().map(|sample| sample / 32768.0).collect();
-                    let estimate = snr
-                        .process(
-                            ndarray::ArrayView2::from_shape((1, BLOCK), &scaled).unwrap(),
-                            ndarray::ArrayViewMut2::from_shape((1, BLOCK), &mut scratch).unwrap(),
-                        )
-                        .unwrap();
-                    let probability = vad.process_frame(&mut scratch, noisy);
-                    let _ = writeln!(rows, "{took:.1},{estimate:.2},{probability:.3}");
+                    let (mut estimate, mut probability) = (f32::NAN, f32::NAN);
+                    if !alone {
+                        let scaled: Vec<f32> =
+                            noisy.iter().map(|sample| sample / 32768.0).collect();
+                        estimate = snr
+                            .process(
+                                ndarray::ArrayView2::from_shape((1, BLOCK), &scaled).unwrap(),
+                                ndarray::ArrayViewMut2::from_shape((1, BLOCK), &mut scratch)
+                                    .unwrap(),
+                            )
+                            .unwrap();
+                        probability = vad.process_frame(&mut scratch, noisy);
+                    }
+                    let _ = writeln!(
+                        rows,
+                        "{took:.1},{estimate:.2},{probability:.3},{},{lifted:.2}",
+                        u8::from(speech)
+                    );
                     samples.extend(
                         block
                             .iter()

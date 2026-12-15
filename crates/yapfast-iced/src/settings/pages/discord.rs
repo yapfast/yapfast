@@ -24,7 +24,7 @@ impl<'a> Page<'a> {
             return form::sections([
                 form::note(
                     theme,
-                    "Link your Discord account to see its servers and DMs in Yapfast, and join its calls. The login stays on this computer, in the system's credential store.",
+                    "Link your Discord account to see its servers and DMs in Yapfast, and join its calls. The login stays on this computer.",
                 ),
                 crate::signin::link_panel(self.cx),
             ]);
@@ -148,19 +148,26 @@ impl<'a> Page<'a> {
         let mut people = column![];
         for person in people_list.iter().take(shown) {
             let mut names = column![
-                text(person.name.as_str())
-                    .size(16)
-                    .font(crate::fonts::SEMIBOLD)
-                    .color(theme.text)
-                    .wrapping(text::Wrapping::None)
+                self.cx.cover_name(
+                    &person.name,
+                    person.username.as_deref(),
+                    text(person.name.as_str())
+                        .size(16)
+                        .font(crate::fonts::SEMIBOLD)
+                        .color(theme.text)
+                        .wrapping(text::Wrapping::None)
+                )
             ]
             .spacing(2);
             if let Some(username) = person.username.as_deref() {
                 names = names.push(
-                    text(username)
-                        .size(14)
-                        .color(theme.secondary)
-                        .wrapping(text::Wrapping::None),
+                    self.cx.cover(
+                        crate::privacy::Detail::Usernames,
+                        text(username)
+                            .size(14)
+                            .color(theme.secondary)
+                            .wrapping(text::Wrapping::None),
+                    ),
                 );
             }
             people = people.push(

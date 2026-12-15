@@ -11,8 +11,11 @@ use iced::{
 };
 use iced_test::{Simulator, simulator::click};
 use yapfast_core::{
-    application::{Action, DmScreen, Navigation, PersonAsk},
-    chat::{ChatMessage, ChatRoom, Friend, FriendRequest, Presence, Reaction, RequestPreview},
+    application::{Action, DiscoverState, DmScreen, Navigation, PersonAsk},
+    chat::{
+        ChatMessage, ChatRoom, DiscoverableServer, Friend, FriendRequest, Picture, Presence,
+        Reaction, RequestPreview,
+    },
     discord,
 };
 
@@ -44,6 +47,104 @@ fn dm_screen(app: &mut App, screen: DmScreen) {
     app.client.dispatch(Action::OpenDmScreen(screen));
     let _ = app.sync();
     assert_eq!(crate::friends::dm_screen(app), Some(screen));
+}
+
+fn icon(index: usize) -> String {
+    format!("https://cdn.discordapp.com/icons/{index}/test.png")
+}
+
+fn discover(app: &mut App, count: usize) {
+    app.client.app.state.discover = Some(DiscoverState {
+        guilds: (0..count)
+            .map(|index| DiscoverableServer {
+                id: index.to_string(),
+                name: format!("Server {index}"),
+                icon: Some(icon(index)),
+                ..Default::default()
+            })
+            .collect(),
+        total: count as u64,
+        ..Default::default()
+    });
+    dm_screen(app, DmScreen::Discover);
+}
+
+#[test]
+fn discover_shows_the_first_row_again_when_every_card_fits() {
+    let (mut app, _folder) = preview();
+    discover(&mut app, 10);
+    let mut rt = super::scroll_runaway::Runtime::new(app);
+    rt.frame(vec![]);
+    let [bottom, _] = crate::widgets::swipe(-10_000.0);
+    rt.frame(vec![bottom]);
+    assert!(!rt.app.friends.discover_pictures.contains(&icon(0)));
+    assert!(rt.app.friends.discover_pictures.contains(&icon(9)));
+
+    rt.apply(Message::Shell(crate::shell::Event::Resized(
+        iced::Size::new(1200., 1600.),
+    )));
+    rt.frame(vec![]);
+    assert_eq!(rt.app.friends.discover_pictures.len(), 10);
+    assert!(shows(&rt.app, "Server 0"));
+}
+
+#[test]
+fn discover_updates_picture_requests_when_only_the_column_count_changes() {
+    let (mut app, _folder) = preview();
+    discover(&mut app, 80);
+    let mut rt = super::scroll_runaway::Runtime::new(app);
+    rt.frame(vec![]);
+    let wide = rt.app.friends.discover_pictures.len();
+    rt.apply(Message::Shell(crate::shell::Event::Resized(
+        iced::Size::new(960., 760.),
+    )));
+    rt.frame(vec![]);
+    assert_eq!(rt.app.friends.discover_pictures.len() * 2, wide);
+    rt.apply(Message::Shell(crate::shell::Event::Resized(
+        iced::Size::new(1120., 760.),
+    )));
+    rt.frame(vec![]);
+    assert_eq!(rt.app.friends.discover_pictures.len(), wide);
+}
+
+#[test]
+fn discover_releases_pictures_outside_the_viewport_and_on_exit() {
+    let (mut app, _folder) = preview();
+    // The second server is also visible on the rail.
+    Arc::make_mut(&mut app.client.app.state.servers[0]).icon = Some(icon(1));
+    app.client.app.state.list_changes += 1;
+    discover(&mut app, 80);
+    let mut shown = app.pictures_shown(false);
+    assert!(shown.contains(&icon(0)));
+    assert!(!shown.contains(&icon(79)));
+    let picture = Arc::new(Picture::default());
+    app.client
+        .app
+        .state
+        .pictures
+        .insert(icon(1), picture.clone());
+    app.client
+        .app
+        .state
+        .pictures
+        .insert(icon(0), picture.clone());
+
+    let _ = app.update(Message::Discover(crate::discover::Event::Scrolled(
+        crate::sync::Scroll {
+            offset: 100_000.0,
+            height: 500.0,
+        },
+    )));
+    shown = app.pictures_shown(false);
+    assert!(!shown.contains(&icon(0)));
+    assert!(shown.contains(&icon(79)));
+    assert!(!app.client.state().pictures.contains_key(&icon(0)));
+    app.client.app.state.pictures.insert(icon(79), picture);
+
+    dm_screen(&mut app, DmScreen::Friends);
+    assert!(!app.client.state().pictures.contains_key(&icon(79)));
+    assert!(app.client.state().pictures.contains_key(&icon(1)));
+    assert!(app.friends.discover_scroll.is_none());
 }
 
 fn friend(id: &str, name: &str, presence: Presence) -> Friend {
@@ -1558,6 +1659,59 @@ fn repeated_left_clicks_select_a_word_or_line_in_the_timeline() {
             Some(expected)
         );
     }
+}
+
+/// In the Compact display a message's first line runs on after the name:
+/// a double click on its first word, just past the name, selects that
+/// word, the blanks before it being no part of the text.
+#[test]
+fn a_double_click_in_a_compact_line_selects_the_word_under_it() {
+    use iced::mouse::{Button, Event as Mouse};
+
+    let (mut app, _folder) = preview();
+    let _ = app.update(crate::app::settings(crate::settings::Event::Open(
+        crate::settings::Section::Accessibility,
+    )));
+    let _ = app.update(crate::settings::pref_message(
+        crate::settings::Pref::CompactDisplay(true),
+    ));
+    let _ = app.update(crate::app::settings(crate::settings::Event::Close));
+    let body = text_bounds(&app, RILEYS);
+    // The name on the text's line, which the text starts after.
+    let mut name = None;
+    {
+        let mut ui = Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+        let _ = ui.find(|candidate: iced_test::selector::Candidate<'_>| {
+            if let iced_test::selector::Candidate::Text {
+                content,
+                visible_bounds: Some(bounds),
+                ..
+            } = candidate
+                && content == "Riley"
+                && (bounds.center_y() - body.y - 11.0).abs() < 8.0
+            {
+                name = Some(bounds);
+            }
+            None::<()>
+        });
+    }
+    let name = name.expect("Riley's name on the line");
+    interact(&mut app, |ui| {
+        ui.point_at(Point::new(name.x + name.width + 4.0 + 8.0, body.y + 11.0));
+        ui.simulate((0..2).flat_map(|_| {
+            [
+                iced::Event::Mouse(Mouse::ButtonPressed(Button::Left)),
+                iced::Event::Mouse(Mouse::ButtonReleased(Button::Left)),
+            ]
+        }));
+    });
+    interact(&mut app, |ui| {
+        ui.simulate([iced::Event::Mouse(Mouse::ButtonReleased(Button::Left))]);
+    });
+    assert_eq!(
+        crate::timeline::selection::copied_selection(&app).as_deref(),
+        Some("Yep")
+    );
 }
 
 #[test]

@@ -206,12 +206,9 @@ fn a_bio_too_long_says_so_and_cant_be_saved() {
     assert!(shows(&app, "Too long by 3"));
     assert!(shows(&app, BAR));
     // Save Changes shows and does nothing while it's too long.
-    {
-        let mut ui =
-            iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+    interact(&mut app, |ui| {
         ui.click("Save Changes").expect("Save Changes shows");
-        assert!(ui.into_messages().next().is_none(), "a press sends nothing");
-    }
+    });
     assert!(
         !app.client
             .state()

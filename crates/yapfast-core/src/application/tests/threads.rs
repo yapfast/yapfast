@@ -324,7 +324,7 @@ fn discord_threads_show_beside_their_channel() {
         effects.as_slice(),
         [Effect::Backend(Command::Send { room, files, .. })]
             if room == "discord:10:30"
-                && matches!(files.as_slice(), [chat::OutgoingFile { path, spoiler: true }] if *path == picture)
+                && matches!(files.as_slice(), [chat::OutgoingFile { path, spoiler: true, .. }] if *path == picture)
     ));
     app.apply(Event::SendResult {
         room: "discord:10:30".into(),
@@ -333,8 +333,11 @@ fn discord_threads_show_beside_their_channel() {
     });
     assert!(app.state.aside_staged().is_empty(), "sent with the message");
 
-    // Expanding it shows it in place of its channel.
+    // Expanding it shows it in place of its channel. The check for new
+    // pictures mustn't hold on to the closed side panel's timeline.
+    let rows = Arc::downgrade(&app.state.aside.as_ref().unwrap().messages);
     let effects = app.dispatch(Action::ExpandAside);
+    assert!(rows.upgrade().is_none());
     assert!(app.state.aside.is_none());
     assert_eq!(app.state.selected.as_deref(), Some("discord:10:30"));
     assert!(matches!(
@@ -772,7 +775,7 @@ fn a_thread_starts_from_discords_new_thread_form() {
         Effect::Backend(Command::Send { room, body, files, .. })
             if *room == maps
                 && body.is_empty()
-                && matches!(files.as_slice(), [chat::OutgoingFile { path, spoiler: true }] if *path == picture)
+                && matches!(files.as_slice(), [chat::OutgoingFile { path, spoiler: true, .. }] if *path == picture)
     )));
     app.dispatch(Action::CloseAside);
 
@@ -795,6 +798,165 @@ fn a_thread_starts_from_discords_new_thread_form() {
     assert!(form.only_private && form.private);
     app.dispatch(Action::SetThreadPrivate(false));
     assert!(app.state.new_thread().unwrap().private);
+}
+
+#[test]
+#[cfg(feature = "discord")]
+fn forum_post_edits_validate_permissions_and_only_change_the_selected_field() {
+    use chat::ThreadEdit;
+    use yapfast_discord::{
+        ready,
+        service::{Snapshot, Status},
+    };
+    const POST: &str = "discord:10:45";
+    let mut app = connected();
+    let snapshot = |user: &str, archived: bool| {
+        discord_event(Snapshot {
+            status: Status::Online,
+            user_id: Some(user.into()),
+            servers: vec![MarkedServer::from(ready::server(&serde_json::json!({
+            "id": "10", "owner_id": "99", "properties": {"name": "Test"},
+            "roles": [{"id": "10", "name": "@everyone", "position": 0, "permissions":
+                (ready::permission::VIEW_CHANNEL | ready::permission::SEND_MESSAGES).to_string()}],
+            "channels": [{"id": "15", "type": 15, "name": "ideas", "flags": 16,
+                "available_tags": [
+                    {"id": "7", "name": "Bug"}, {"id": "8", "name": "Idea"},
+                    {"id": "9", "name": "Done", "moderated": true}
+                ]}],
+            "threads": [{"id": "45", "type": 11, "name": "Old title", "parent_id": "15",
+                "guild_id": "10", "owner_id": "1", "applied_tags": ["7", "9"],
+                "member": {"flags": 1, "join_timestamp": "2026-12-13T00:00:00Z"},
+                "thread_metadata": {"archived": archived, "locked": false}}]
+        })).unwrap())],
+            ..Default::default()
+        })
+    };
+    let ask = |ask| Action::AskChannel(ask);
+    app.apply(snapshot("1", false));
+    app.dispatch(Action::Navigate(Navigation::Server("discord:10".into())));
+    app.dispatch(Action::SelectRoom("discord:10:15".into()));
+    app.dispatch(Action::SearchPosts("Old".into()));
+    app.apply(Event::Threads {
+        room: "discord:10:15".into(),
+        query: Some("Old".into()),
+        tags: vec![],
+        offset: 0,
+        result: Ok((
+            vec![chat::ListedThread {
+                room: POST.into(),
+                ..Default::default()
+            }],
+            false,
+        )),
+        starters: vec![],
+    });
+    app.dispatch(ask(ChannelAsk::EditThread(POST.into())));
+    assert_eq!(app.state.channel_dialog.as_ref().unwrap().name, "Old title");
+    assert!(matches!(
+        app.dispatch(Action::SaveChannel {
+            kind: chat::ChannelKind::Text,
+            settings: chat::ChannelSettings { name: "  Keep My Case  ".into(), ..Default::default() },
+        }).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::EditThread {
+            room, edit: ThreadEdit::Name(name),
+        }))] if room == POST && name == "Keep My Case"
+    ));
+    let effects = app.apply(Event::ChannelSaved(Ok(None)));
+    assert!(effects.iter().any(|effect| matches!(
+        effect,
+        Effect::Backend(Command::Discord(DiscordCommand::Threads {
+            query: Some(query), ..
+        })) if query == "Old"
+    )));
+    app.dispatch(ask(ChannelAsk::EditThreadTags(POST.into())));
+    assert!(matches!(
+        app.dispatch(Action::SaveThreadTags(vec!["8".into(), "8".into()])).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::EditThread {
+            room, edit: ThreadEdit::Tags(tags),
+        }))] if room == POST && tags == &["8", "9"]
+    ));
+    app.apply(Event::ChannelSaved(Ok(None)));
+    assert!(app.menu_choices(POST).contains(&MenuChoice::CloseThread));
+    assert!(!app.menu_choices(POST).contains(&MenuChoice::DeleteChannel));
+    app.apply(snapshot("2", false));
+    assert!(!app.menu_choices(POST).contains(&MenuChoice::EditThreadTags));
+    app.apply(snapshot("2", true));
+    let choices = app.menu_choices(POST);
+    assert!(!choices.contains(&MenuChoice::LeaveThread));
+    assert!(!choices.contains(&MenuChoice::ReopenThread));
+    assert!(choices.contains(&MenuChoice::ChannelNotifications));
+    assert_eq!(app.thread_followed(POST), None);
+    app.apply(snapshot("99", true));
+    let choices = app.menu_choices(POST);
+    assert!(choices.contains(&MenuChoice::ReopenThread));
+    assert!(choices.contains(&MenuChoice::DeleteChannel));
+    assert!(!choices.contains(&MenuChoice::EditThread));
+
+    let forum = app.state.forum.as_mut().unwrap();
+    forum.list.archived.push(chat::ListedThread {
+        room: POST.into(),
+        archived: true,
+        ..Default::default()
+    });
+    forum.starters.insert(POST.into(), None);
+    app.dispatch(ask(ChannelAsk::Delete(POST.into())));
+    app.dispatch(Action::SaveChannel {
+        kind: chat::ChannelKind::Text,
+        settings: chat::ChannelSettings::default(),
+    });
+    app.apply(Event::ChannelSaved(Ok(None)));
+    let forum = app.state.forum.as_ref().unwrap();
+    assert!(forum.list.archived.is_empty());
+    assert!(!forum.starters.contains_key(POST));
+}
+
+#[test]
+#[cfg(feature = "discord")]
+fn reopening_a_public_thread_checks_send_permissions_and_lock_instead_of_membership() {
+    use yapfast_discord::{
+        ready::{
+            self,
+            permission::{SEND_MESSAGES, SEND_MESSAGES_IN_THREADS, VIEW_CHANNEL},
+        },
+        service::{Snapshot, Status},
+    };
+    let mut app = connected();
+    let snapshot = |locked: bool, send: u64| {
+        let mut server = ready::server(&serde_json::json!({
+            "id": "10", "properties": {"name": "Test"},
+            "roles": [{"id": "10", "name": "@everyone", "position": 0,
+                       "permissions": (VIEW_CHANNEL | send).to_string()}],
+            "channels": [{"id": "15", "type": 0, "name": "chat"}],
+        }))
+        .unwrap();
+        // An archived thread opened separately, outside READY's joined threads.
+        server.put_thread(&serde_json::json!({
+            "id": "45", "type": 11, "name": "Plans", "parent_id": "15",
+            "guild_id": "10", "thread_metadata": {"archived": true, "locked": locked}
+        }));
+        discord_event(Snapshot {
+            status: Status::Online,
+            user_id: Some("12".into()),
+            servers: vec![MarkedServer::from(server)],
+            ..Default::default()
+        })
+    };
+    let send = SEND_MESSAGES | SEND_MESSAGES_IN_THREADS;
+    app.apply(snapshot(false, send));
+    assert_eq!(app.thread_state("discord:10:45"), Some((false, true)));
+    let choices = app.menu_choices("discord:10:45");
+    assert!(choices.contains(&MenuChoice::ReopenThread));
+    assert!(!choices.contains(&MenuChoice::JoinThread));
+    app.apply(snapshot(true, send));
+    assert!(
+        !app.menu_choices("discord:10:45")
+            .contains(&MenuChoice::ReopenThread)
+    );
+    app.apply(snapshot(false, SEND_MESSAGES_IN_THREADS));
+    assert!(
+        !app.menu_choices("discord:10:45")
+            .contains(&MenuChoice::ReopenThread)
+    );
 }
 
 #[test]

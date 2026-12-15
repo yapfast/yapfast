@@ -3,7 +3,7 @@
 //! Activity; and what their preferences do when changed.
 
 use iced::{
-    Alignment, Element, Length,
+    Alignment, Element, Length, Padding,
     widget::{column, container, row, text},
 };
 use yapfast_core::{
@@ -35,7 +35,25 @@ pub use games::{block_game, open_detected_games_menu};
 mod language_time;
 mod messages;
 mod notifications;
+mod plugins;
 pub(super) mod profiles;
+mod streamer;
+#[cfg(all(test, feature = "plugins"))]
+pub use plugins::BringEvent;
+#[cfg(all(test, feature = "plugins"))]
+pub use plugins::DevTab;
+#[cfg(all(test, feature = "plugins"))]
+pub use plugins::MarketSort;
+pub use plugins::PluginEvent;
+pub(super) use plugins::PluginPage;
+#[cfg(feature = "plugins")]
+pub use plugins::Tab;
+#[cfg(feature = "plugins")]
+pub(in crate::settings) use plugins::plugin_dialog;
+#[cfg(feature = "plugins")]
+pub use plugins::{INSTALLED_SEARCH as PLUGIN_SEARCH, marketplace_pictures, searches_installed};
+#[cfg(feature = "plugins")]
+pub use plugins::{found_row, found_settings, reveal as reveal_setting};
 pub(super) mod sounds;
 mod window;
 pub use sounds::entrance_pictures;
@@ -63,6 +81,13 @@ pub enum Pref {
     AnimateKind(AnimationKind, bool),
     ReducedMotion(bool),
     ScrollSpeed(usize),
+    /// Accessibility's Chat Message Display: Compact, or Default.
+    CompactDisplay(bool),
+    /// Space Between Message Groups, in pixels, as its slider moves;
+    /// none, the display's own again.
+    GroupSpacing(Option<u8>),
+    /// Messages' Show user avatars, in Compact.
+    CompactAvatars(bool),
     SyncReducedMotion(bool),
     LinkPreviews(bool),
     CollapseLong(bool),
@@ -70,6 +95,8 @@ pub enum Pref {
     ReactionDigits(bool),
     DmSearchSwitcher(bool),
     BoostGems(bool),
+    BoostGoal(bool),
+    PlainFolderIcons(bool),
     ShareTyping(bool),
     ReplyPing(bool),
     StripTracking(bool),
@@ -83,6 +110,7 @@ pub enum Pref {
     GpuRendering(bool),
     GpuEncoding(bool),
     EnhancedLivePreview(bool),
+    HideShareCursor(bool),
     CloseToTray(bool),
     MultipleWindows(bool),
     LogLevel(yapfast_core::logging::LogLevel),
@@ -274,6 +302,33 @@ impl Settings {
                     cx.keep("scroll_speed", speed);
                 }
             }
+            // A display chosen takes its own spacing again, as Discord's
+            // client sets the spacing back to unset with it.
+            Pref::CompactDisplay(on) => {
+                let spaced = prefs.message_group_spacing.take().is_some();
+                if prefs.message_display_compact != on || spaced {
+                    prefs.message_display_compact = on;
+                    cx.keep("message_display_compact", on);
+                    if spaced {
+                        cx.keep("message_group_spacing", serde_json::Value::Null);
+                    }
+                    cx.request(Request::Changed(Shown::Rows));
+                }
+            }
+            Pref::GroupSpacing(px) => {
+                if px.is_none_or(|px| crate::layout::GROUP_SPACINGS.contains(&px))
+                    && prefs.group_spacing() != px
+                {
+                    prefs.message_group_spacing = px;
+                    cx.keep("message_group_spacing", px);
+                    cx.request(Request::Changed(Shown::Rows));
+                }
+            }
+            Pref::CompactAvatars(on) => {
+                prefs.display_compact_avatars = on;
+                cx.keep("display_compact_avatars", on);
+                cx.request(Request::Changed(Shown::Rows));
+            }
             Pref::ReducedMotion(on) => accessibility::choose_reduced_motion(cx, on),
             Pref::SyncReducedMotion(on) => accessibility::sync_reduced_motion(cx, on),
             Pref::LinkPreviews(on) => {
@@ -302,6 +357,16 @@ impl Settings {
                 prefs.boost_gems = Some(on);
                 cx.keep("boost_gems", on);
                 cx.request(Request::Changed(Shown::Roster));
+            }
+            Pref::BoostGoal(on) => {
+                prefs.boost_goal = Some(on);
+                cx.keep("boost_goal", on);
+                cx.request(Request::Changed(Shown::Sidebar));
+            }
+            Pref::PlainFolderIcons(on) => {
+                prefs.plain_folder_icons = on;
+                cx.keep("plain_folder_icons", on);
+                cx.request(Request::Changed(Shown::Sidebar));
             }
             Pref::ShareTyping(on) => {
                 prefs.share_typing = Some(on);
@@ -381,6 +446,11 @@ impl Settings {
                 cx.layout.voice.enhanced_live_preview = on;
                 yapfast_core::stream_worker::set_enhanced_preview(on);
                 cx.keep("enhanced_live_preview", on);
+            }
+            Pref::HideShareCursor(on) => {
+                cx.layout.voice.hide_share_cursor = on;
+                yapfast_core::stream_worker::set_hide_cursor(on);
+                cx.keep("hide_share_cursor", on);
             }
             Pref::CloseToTray(on) => {
                 prefs.close_to_tray = Some(on);
@@ -574,6 +644,43 @@ impl<'a> Page<'a> {
             if twelve { " PM" } else { "" }
         );
         let edge = theme.line;
+        let framed = move |inside: Element<'a, Message>| -> Element<'a, Message> {
+            container(inside)
+                .padding(16)
+                .width(Length::Fill)
+                .style(move |_| iced::widget::container::Style {
+                    border: crate::style::edge(edge, 8.0),
+                    ..Default::default()
+                })
+                .into()
+        };
+        // In Compact, as its messages: the time, the avatar if shown, the
+        // name, then the words on its line, the rest under the text column.
+        if prefs.message_display_compact {
+            let mut lines = lines.into_iter();
+            let mut first = row![
+                text(clock)
+                    .size(size * 0.6875)
+                    .color(theme.muted)
+                    .wrapping(iced::widget::text::Wrapping::None)
+            ]
+            .spacing(4)
+            .align_y(Alignment::Center);
+            if prefs.display_compact_avatars {
+                first =
+                    first.push(
+                        self.cx
+                            .avatar(None, "Sam", size.round(), size.round() / 2.0, 1.0),
+                    );
+            }
+            first = first
+                .push(text("Sam").size(size).font(BOLD).color(theme.text))
+                .push(lines.next());
+            let rest = column(lines)
+                .spacing(3)
+                .padding(Padding::ZERO.left(crate::message::COMPACT_INDENT));
+            return framed(column![first, rest].spacing(3).into());
+        }
         let name = row![
             text("Sam").size(size).font(BOLD).color(theme.text),
             text(clock).size(size - 3.0).color(theme.muted)
@@ -599,7 +706,7 @@ impl<'a> Page<'a> {
     }
 
     /// A setting's row with a switch that flips a preference.
-    fn flip(self, key: Key, on: bool, make: fn(bool) -> Pref) -> Element<'a, Message> {
+    pub(super) fn flip(self, key: Key, on: bool, make: fn(bool) -> Pref) -> Element<'a, Message> {
         self.switch(key, on, Some(pref(make(!on))))
             .view(self.cx.look)
     }

@@ -46,6 +46,11 @@ Session secrets use Windows Credential Manager. Encrypted SDK stores live under
 the user's application-data directory. Keep the first verified session while
 device verification and recovery are being tested.
 
+The executable's application manifest requests the
+[Windows segment heap](https://learn.microsoft.com/en-us/windows/win32/sbscs/application-manifests#heaptype).
+Windows 10 version 2004 and later support this setting. Older builds use
+their default heap.
+
 In Task Manager's **Processes** tab, the process row uses Yapfast's name and
 the icon embedded in the executable. The window listed under it can show the
 application icon chosen in Settings → Window.

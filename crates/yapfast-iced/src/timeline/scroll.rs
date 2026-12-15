@@ -286,6 +286,15 @@ pub fn go_to_end(app: &mut App) -> Task<Message> {
     task
 }
 
+/// Page Up or Down: the list moved by [`crate::paging::PAGE`] of its
+/// height; moved down to its end, it follows the newest again.
+pub fn page(app: &mut App, up: bool) -> Task<Message> {
+    let by = crate::paging::PAGE * app.timeline.height;
+    let task = shift(app, Move::By(if up { by } else { -by }));
+    app.timeline.at_end = app.timeline.from_end <= super::TAIL;
+    task
+}
+
 /// Brings row `index` into view: its top at the view's top, or a third
 /// of the way down.
 pub fn scroll_to_row(app: &mut App, index: usize, third: bool) -> Task<Message> {
