@@ -73,9 +73,13 @@ recently used eviction. Only messages in or near the timeline viewport
 request previews, and previews show as loading until then; evicted previews
 can be decoded again from the disk cache. The UI drops decoded preview
 handles when closing a channel, so remembered UI timelines do not pin pixels
-outside the shared cache. Closing to the tray or keeping the window
-minimized for three seconds empties that cache. Visible rows still own
-their previews, so they can be shown again immediately.
+outside the shared cache. After two minutes without a cache hit or insertion,
+the next periodic save keeps previews on the open channel and thread rows
+plus the most recent 2 MiB of other previews. The window drops unused
+handles on its next sync. A quick scroll back uses the full cache. Closing
+to the tray or keeping the window minimized for three seconds empties that
+cache. Visible rows still own their previews, so they can be shown again
+immediately.
 
 The open channel renders each message for the timeline once, with its
 author's name, colour and avatar and its mentions as names, and keeps it. A
@@ -242,7 +246,11 @@ Yapfast is back, rather than showing an error.
   Yapfast asks for each one once it shows: in the rail, beside people in a
   voice channel of the open server, in the call, or beside a message. A
   member's server avatar wins over their own. Yapfast decodes them at 128px
-  before the UI sees them. Once more than 400 have arrived, those off
+  before the UI sees them. For a still 128 × 128 PNG under 48 KiB the
+  window can trade the original decoded pixels for the first fitted copy
+  and keep the PNG in memory. A second size or a request for the original
+  restores the full pixels once and releases the PNG. Neither step needs
+  another download. Once more than 400 have arrived, those off
   screen go, and Yapfast asks for them again, from disk, when they show.
   Custom emoji stay, since the picker asks for hundreds at once.
   Initials show until a picture arrives or when it fails. A download that

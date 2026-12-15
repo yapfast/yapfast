@@ -341,5 +341,14 @@ change spans several places):
     sets its own rectangle, including a picture's narrower clip. Once the
     full mask is needed, it replaces the saved pixels for small quads.
 
+49. `engine.rs` counts only the pixels outside a quad's clip when choosing
+    between saving those pixels and making the mask. A thin strip of a
+    large panel fits in the same scratch space as a small clipped quad.
+    The saved spans take at most 1.5 MiB and half a mask.
+50. `text.rs` and `blit.rs` keep grayscale glyphs as one byte of coverage
+    per pixel and apply text colour at draw time. A glyph of any kind
+    has one cache entry across colours. A flag in the entry tracks use
+    over the same interval as the former set of recently used keys.
+
 Unmarked lines are iced's. Updating iced means taking the new
 iced_tiny_skia and carrying each marked change over.

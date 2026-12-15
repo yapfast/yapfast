@@ -923,7 +923,13 @@ impl<'a> crate::ctx::Ctx<'a> {
                 .entry((width, height, cover))
                 .or_default()
                 .get(picture, |picture| {
-                    let pixels = themed_native(picture, media);
+                    let first = (media.media == Media::Normal)
+                        .then(|| picture.rgba.take_for_fit())
+                        .flatten();
+                    let pixels = match &first {
+                        Some(source) => std::borrow::Cow::Borrowed(&source[..]),
+                        None => themed_native(picture, media),
+                    };
                     let pixels = fitted(
                         &pixels,
                         (picture.width, picture.height),

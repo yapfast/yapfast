@@ -95,9 +95,6 @@ const MAX_PICTURE_BYTES: usize = 4 * 1024 * 1024;
 /// Profile banners, at the full profile's width; Discord's are 5:2.
 #[cfg(feature = "discord")]
 const BANNER_SIZE: (u32, u32) = (600, 240);
-/// The size Discord serves them at; a larger one is shrunk to it.
-#[cfg(feature = "discord")]
-const PICTURE_SIZE: u32 = 128;
 /// Decorations and nameplates. A decoration is 288 pixels square, shrunk to
 /// show on the card's 96 pixels as sharply as an avatar on its 80. A nameplate,
 /// 448x84 or 672x126, is shrunk to the smaller, twice a row's height.
@@ -1874,7 +1871,7 @@ impl PictureLoads {
         } else if pending.url.contains("/badge-icons/") {
             (BADGE_SIZE, BADGE_SIZE)
         } else {
-            (PICTURE_SIZE, PICTURE_SIZE)
+            (chat::ICON_SIDE, chat::ICON_SIDE)
         };
         let Some(decoding) = self.decodes.take(&pending.batch).await else {
             return;
@@ -1884,12 +1881,16 @@ impl PictureLoads {
             // Blocking work cannot be stopped by aborting the async task.
             // Keep both bounds in force until that work actually finishes.
             let (_buffer, _decoding) = (buffer, decoding);
-            let decode = if yapfast_discord::ready::is_asset_svg(&address) {
-                chat::decode_svg
+            let picture = if yapfast_discord::ready::is_asset_svg(&address) {
+                chat::decode_svg(data.bytes(), width, height)
+            } else if (width, height) == (chat::ICON_SIDE, chat::ICON_SIDE)
+                && let Encoded::Bytes(bytes) = data
+            {
+                chat::decode_icon(bytes)
             } else {
-                chat::decode_picture
+                chat::decode_picture(data.bytes(), width, height)
             };
-            decode(data.bytes(), width, height).map(|picture| read_kept(&address, picture))
+            picture.map(|picture| read_kept(&address, picture))
         })
         .await;
         match decoded {

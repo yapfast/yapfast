@@ -1743,7 +1743,45 @@ pub struct Picture {
 /// ([`set_pixel_buffers`]), they're made in one, in its format, which it shows
 /// without a copy; until then, and without a UI, they're a plain vector of
 /// straight RGBA. Anything leaving Yapfast takes [`Pixels::straight_rgba`].
-pub struct Pixels(Box<dyn PixelBuffer>);
+pub struct Pixels(Storage);
+
+enum Storage {
+    Ready(Box<dyn PixelBuffer>),
+    #[cfg(feature = "discord")]
+    Icon(Box<Icon>),
+}
+
+/// A small icon usually needs just one fitted copy in the window. Give
+/// its first fit the decoded pixels. A second size, a profile colour or
+/// a full-size view promotes it to a permanent full-size buffer instead.
+#[cfg(feature = "discord")]
+struct Icon {
+    source: std::sync::Mutex<IconSource>,
+    full: std::sync::OnceLock<Pixels>,
+}
+
+#[cfg(feature = "discord")]
+struct IconSource {
+    first: Option<Pixels>,
+    png: Box<[u8]>,
+}
+
+#[cfg(feature = "discord")]
+impl Icon {
+    fn full(&self) -> &Pixels {
+        self.full.get_or_init(|| {
+            let mut source = self.source.lock().unwrap();
+            let png = std::mem::take(&mut source.png);
+            source.first.take().unwrap_or_else(|| {
+                // The very same immutable, size-checked 128 px PNG already
+                // decoded on the worker. No disk or network access here.
+                decode_picture(&png, ICON_SIDE, ICON_SIDE)
+                    .expect("previously decoded icon")
+                    .rgba
+            })
+        })
+    }
+}
 
 /// Memory a picture's pixels live in.
 pub trait PixelBuffer: std::any::Any + Send + Sync {
@@ -1773,27 +1811,44 @@ pub fn set_pixel_buffers(make: MakePixels) {
 
 impl Pixels {
     pub fn new(width: u32, height: u32, rgba: Vec<u8>) -> Self {
-        match MAKE_PIXELS.get() {
-            Some(make) => Self(make(width, height, rgba)),
-            None => Self(Box::new(rgba)),
+        Self(Storage::Ready(match MAKE_PIXELS.get() {
+            Some(make) => make(width, height, rgba),
+            None => Box::new(rgba),
+        }))
+    }
+
+    fn inner(&self) -> &dyn PixelBuffer {
+        match &self.0 {
+            Storage::Ready(pixels) => pixels.as_ref(),
+            #[cfg(feature = "discord")]
+            Storage::Icon(icon) => icon.full().inner(),
         }
+    }
+
+    /// The decoded source of a scaled copy. Call only on a cache miss.
+    pub fn take_for_fit(&self) -> Option<Self> {
+        #[cfg(feature = "discord")]
+        if let Storage::Icon(icon) = &self.0 {
+            return icon.source.lock().unwrap().first.take();
+        }
+        None
     }
 
     /// The buffer the pixels are in, when it's a `T`.
     pub fn buffer<T: PixelBuffer>(&self) -> Option<&T> {
-        (self.0.as_ref() as &dyn std::any::Any).downcast_ref()
+        (self.inner() as &dyn std::any::Any).downcast_ref()
     }
 
     /// A copy as straight RGBA, as files, the clipboard and notifications
     /// take pictures: the UI's own buffers may keep another byte order.
     pub fn straight_rgba(&self) -> Vec<u8> {
-        self.0.straight_rgba()
+        self.inner().straight_rgba()
     }
 }
 
 impl Default for Pixels {
     fn default() -> Self {
-        Self(Box::new(Vec::new()))
+        Self(Storage::Ready(Box::new(Vec::new())))
     }
 }
 
@@ -1801,7 +1856,7 @@ impl std::ops::Deref for Pixels {
     type Target = [u8];
 
     fn deref(&self) -> &[u8] {
-        self.0.bytes()
+        self.inner().bytes()
     }
 }
 
@@ -5939,7 +5994,7 @@ pub(crate) fn decode_view(data: &[u8]) -> Option<Picture> {
 /// by `height`. A smaller image keeps its size: enlarging it would blur it
 /// and cost memory, and the viewer sizes images from their own dimensions.
 pub fn decode_picture(data: &[u8], width: u32, height: u32) -> Option<Picture> {
-    decode_kept_picture(data, width, height, None)
+    decode_kept_picture(data.into(), width, height, None)
 }
 
 /// The picture in `file`, as [`decode_picture`] decodes one, read where it
@@ -5949,7 +6004,7 @@ pub fn decode_picture_at(file: &std::path::Path, width: u32, height: u32) -> Opt
     let opened = std::fs::File::open(file).ok()?;
     // SAFETY: Yapfast's own files, which nothing changes while they're read.
     let data = unsafe { memmap2::Mmap::map(&opened) }.ok()?;
-    decode_kept_picture(&data, width, height, Some(file))
+    decode_kept_picture((&data[..]).into(), width, height, Some(file))
 }
 
 /// A Lottie sticker's JSON, decoded as [`decode_picture`] decodes a picture.
@@ -5987,14 +6042,25 @@ fn decode_kept_lottie(
     })
 }
 
+/// Discord serves ordinary icons and avatars at this size.
+#[cfg(feature = "discord")]
+pub(crate) const ICON_SIDE: u32 = 128;
+
+/// An owned input lets the first fitted copy replace the source pixels.
+#[cfg(feature = "discord")]
+pub(crate) fn decode_icon(data: Vec<u8>) -> Option<Picture> {
+    decode_kept_picture(data.into(), ICON_SIDE, ICON_SIDE, None)
+}
+
 /// [`decode_picture`], with an animation reading its frames from `kept`
 /// when it's `data`'s file, rather than from a copy of `data`.
 fn decode_kept_picture(
-    data: &[u8],
+    input: std::borrow::Cow<'_, [u8]>,
     width: u32,
     height: u32,
     kept: Option<&std::path::Path>,
 ) -> Option<Picture> {
+    let data = input.as_ref();
     #[cfg(feature = "discord")]
     if crate::video::is_video(data) {
         return crate::video::decode_kept_animation(data, width, height, kept);
@@ -6002,13 +6068,33 @@ fn decode_kept_picture(
     let mut reader = image::ImageReader::new(std::io::Cursor::new(data))
         .with_guessed_format()
         .ok()?;
-    if let Some(format) = reader.format()
-        && let Some(animation) = decode_animation(data, format, width, height, kept)
-    {
+    let format = reader.format()?;
+    if let Some(animation) = decode_animation(data, format, width, height, kept) {
         return Some(animation);
     }
     reader.limits(picture_limits());
-    Some(still_picture(reader.decode().ok()?, width, height))
+    let decoded = reader.decode().ok()?;
+    // Only keep an icon's source when it saves at least a quarter of the
+    // pixels and restoring it never involves a large decode or resize.
+    #[cfg(feature = "discord")]
+    if format == image::ImageFormat::Png
+        && decoded.width() == ICON_SIDE
+        && decoded.height() == ICON_SIDE
+        && input.len() < (ICON_SIDE * ICON_SIDE * 3) as usize
+        && let std::borrow::Cow::Owned(png) = input
+    {
+        let mut picture = still_picture(decoded, width, height);
+        let source = IconSource {
+            first: Some(picture.rgba),
+            png: png.into_boxed_slice(),
+        };
+        picture.rgba = Pixels(Storage::Icon(Box::new(Icon {
+            source: std::sync::Mutex::new(source),
+            full: std::sync::OnceLock::new(),
+        })));
+        return Some(picture);
+    }
+    Some(still_picture(decoded, width, height))
 }
 
 fn picture_limits() -> image::Limits {
@@ -6041,7 +6127,9 @@ pub(crate) fn read_still(
         image::DynamicImage::from_decoder(decoder).ok()
     }
 
-    let mut reader = image::ImageReader::new(&mut input).with_guessed_format().ok()?;
+    let mut reader = image::ImageReader::new(&mut input)
+        .with_guessed_format()
+        .ok()?;
     let decoded = match reader.format()? {
         ImageFormat::Jpeg => {
             reader.limits(picture_limits());
@@ -7258,6 +7346,30 @@ mod tests {
             )
             .unwrap();
         data
+    }
+
+    #[cfg(feature = "discord")]
+    #[test]
+    fn a_fitted_icon_can_restore_the_exact_original_once() {
+        let mut data = Vec::new();
+        image::RgbaImage::from_fn(128, 128, |x, y| image::Rgba([x as u8, y as u8, 201, 188]))
+            .write_to(
+                &mut std::io::Cursor::new(&mut data),
+                image::ImageFormat::Png,
+            )
+            .unwrap();
+        let icon = decode_icon(data.clone()).unwrap();
+        let first = icon.rgba.take_for_fit().unwrap();
+        assert!(icon.rgba.take_for_fit().is_none());
+        assert_eq!(first, icon.rgba);
+        assert_eq!(first.straight_rgba(), icon.rgba.straight_rgba());
+        let original = decode_icon(data).unwrap();
+        assert_eq!(original.rgba, first);
+        assert!(original.rgba.take_for_fit().is_none());
+        for size in [64, 256] {
+            let other = decode_icon(png(size, size)).unwrap();
+            assert!(other.rgba.take_for_fit().is_none());
+        }
     }
 
     #[test]

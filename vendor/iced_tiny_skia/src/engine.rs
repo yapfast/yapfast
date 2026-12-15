@@ -374,9 +374,10 @@ impl Engine {
         let clip_mask = if physical_bounds.is_within(&clip) {
             None
         } else if clip_mask.width() == 1
-            && let Some(spans) = outside_clip(pixels, physical_bounds, clip, scale)
+            && let Some((bytes, spans)) = outside_clip(pixels, physical_bounds, clip, scale)
         {
             self.clipped.clear();
+            self.clipped.reserve_exact(bytes);
             let frame = pixels.data_mut();
             for span in spans.clone() {
                 self.clipped.extend_from_slice(&frame[span]);
@@ -1183,7 +1184,7 @@ fn outside_clip(
     bounds: Rectangle,
     clip: Rectangle,
     scale: f32,
-) -> Option<impl Iterator<Item = std::ops::Range<usize>> + Clone + use<>> {
+) -> Option<(usize, impl Iterator<Item = std::ops::Range<usize>> + Clone + use<>)> {
     let width = pixels.width() as usize;
     let height = pixels.height() as usize;
     let pad = 1.0 + scale.ceil();
@@ -1191,14 +1192,17 @@ fn outside_clip(
     let top = ((bounds.y - pad) as usize).min(height);
     let right = ((bounds.x + bounds.width + pad).ceil() as usize).min(width);
     let bottom = ((bounds.y + bounds.height + pad).ceil() as usize).min(height);
-    let area = (right - left) * (bottom - top);
-    if area > (96 * 1024).min(width * height / 4) {
-        return None;
-    }
     let x0 = (clip.x as usize).clamp(left, right);
     let x1 = ((clip.x + clip.width) as usize).clamp(x0, right);
     let rows = clip.y as usize..(clip.y + clip.height) as usize;
-    Some((top..bottom).flat_map(move |y| {
+    // Patch 49: a large panel can lose only a thin strip to the clip.
+    // Charge just the spans we copy, including the anti-aliasing fringe.
+    let inside = rows.end.min(bottom).saturating_sub(rows.start.max(top));
+    let excluded = (right - left) * (bottom - top) - (x1 - x0) * inside;
+    if excluded > (384 * 1024).min(width * height / 8) {
+        return None;
+    }
+    let spans = (top..bottom).flat_map(move |y| {
         let start = y * width;
         let span = |a, b| (start + a) * 4..(start + b) * 4;
         if rows.contains(&y) {
@@ -1206,7 +1210,8 @@ fn outside_clip(
         } else {
             [span(left, right), 0..0]
         }
-    }).filter(|span| !span.is_empty()))
+    }).filter(|span| !span.is_empty());
+    Some((excluded * 4, spans))
 }
 
 pub fn adjust_clip_mask(clip_mask: &mut tiny_skia::Mask, bounds: Rectangle) {
@@ -1729,6 +1734,19 @@ mod tests {
         engine.draw_quad(&quad, &Background::Color(Color::WHITE), Transformation::IDENTITY,
             &mut frame.as_mut(), &mut mask, bounds.shrink(2.0));
         assert_eq!(engine.clipped.capacity(), 0);
+    }
+
+    #[test]
+    fn a_large_panel_clipped_by_a_sliver_saves_only_the_excluded_pixels() {
+        let mut frame = tiny_skia::Pixmap::new(1200, 800).unwrap();
+        let pixels = frame.as_mut();
+        let panel = Rectangle { x: 10.0, y: 10.0, width: 1100.0, height: 700.0 };
+        let narrow = Rectangle { x: 20.0, ..panel };
+        let (saved, spans) = outside_clip(&pixels, panel, narrow, 1.0).expect("a thin clip");
+        assert_eq!(saved, spans.map(|span| span.len()).sum::<usize>());
+        assert_eq!(saved, (1104 * 704 - 1092 * 700) * 4);
+        let wide = Rectangle { x: 600.0, ..panel };
+        assert!(outside_clip(&pixels, panel, wide, 1.0).is_none());
     }
 
     #[test]
