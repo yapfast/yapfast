@@ -53,7 +53,7 @@ pub(super) fn command(
     }
 }
 
-/// Sends `interaction`, with the files a form carries read in, then says if
+/// Sends `interaction`, streaming any files a form carries, then says if
 /// Discord refused it, or if the gateway never answered it. The answer
 /// itself comes as a live event; see [`live`].
 fn interact(
@@ -73,30 +73,12 @@ fn interact(
         }
     };
     let events = events.clone();
-    let paths = match interaction.as_ref() {
-        Interaction::Modal { files, .. } => files.clone(),
-        Interaction::Component { .. } => Vec::new(),
-    };
     tokio::spawn(async move {
-        let interaction = for_discord(*interaction);
+        let (interaction, paths) = for_discord(*interaction);
         let sent = if paths.is_empty() {
             discord.interact(&interaction).await
         } else {
-            let mut files = Vec::with_capacity(paths.len());
-            for path in &paths {
-                match tokio::fs::read(path).await {
-                    Ok(data) => files.push(data),
-                    Err(_) => {
-                        let name = path.file_name().unwrap_or_default().to_string_lossy();
-                        let _ = events.send(Event::InteractionFailed {
-                            nonce,
-                            reason: format!("Yapfast could not read {name}."),
-                        });
-                        return;
-                    }
-                }
-            }
-            discord.submit_form(&interaction, files).await
+            discord.submit_form(&interaction, paths).await
         };
         match sent {
             Ok(true) => {}
@@ -113,9 +95,8 @@ fn interact(
     });
 }
 
-/// Runs an app's command: reads its files, sends them with it in one
-/// request, then says, as [`interact`] does, if Discord refused it or never
-/// answered.
+/// Streams the command's files before sending it, then reports a refusal
+/// or missing answer as [`interact`] does.
 fn run_command(run: CommandRun, discord: Result<&Discord, &str>, events: &UnboundedSender<Event>) {
     let nonce = run.nonce.clone();
     let failed = |reason: String| Event::InteractionFailed {
@@ -138,21 +119,7 @@ fn run_command(run: CommandRun, discord: Result<&Discord, &str>, events: &Unboun
     };
     let events = events.clone();
     tokio::spawn(async move {
-        let mut files = Vec::with_capacity(paths.len());
-        for path in &paths {
-            match tokio::fs::read(path).await {
-                Ok(data) => files.push(data),
-                Err(_) => {
-                    let name = path.file_name().unwrap_or_default().to_string_lossy();
-                    let _ = events.send(Event::InteractionFailed {
-                        nonce,
-                        reason: format!("Yapfast could not read {name}."),
-                    });
-                    return;
-                }
-            }
-        }
-        match discord.run_command(command, files).await {
+        match discord.run_command(command, paths).await {
             Ok(true) => {}
             Ok(false) => {
                 let _ = events.send(Event::InteractionSettled(nonce));
@@ -232,8 +199,9 @@ fn command_use(
 /// The most files one interaction carries, as docs.discord.food gives it.
 const MAX_COMMAND_FILES: usize = 25;
 
-fn for_discord(interaction: Interaction) -> DiscordInteraction {
-    match interaction {
+fn for_discord(interaction: Interaction) -> (DiscordInteraction, Vec<PathBuf>) {
+    let mut paths = Vec::new();
+    let wire = match interaction {
         Interaction::Component {
             nonce,
             guild,
@@ -264,24 +232,28 @@ fn for_discord(interaction: Interaction) -> DiscordInteraction {
             custom_id,
             components,
             files,
-        } => DiscordInteraction::Modal {
-            nonce,
-            guild,
-            channel,
-            application,
-            id,
-            custom_id,
-            components,
-            files: files
-                .iter()
-                .map(|path| {
-                    path.file_name()
-                        .map(|name| name.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| "file".into())
-                })
-                .collect(),
-        },
-    }
+        } => {
+            paths = files;
+            DiscordInteraction::Modal {
+                nonce,
+                guild,
+                channel,
+                application,
+                id,
+                custom_id,
+                components,
+                files: paths
+                    .iter()
+                    .map(|path| {
+                        path.file_name()
+                            .map(|name| name.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| "file".into())
+                    })
+                    .collect(),
+            }
+        }
+    };
+    (wire, paths)
 }
 
 /// Turns the gateway's word on an interaction, or on app commands, into its

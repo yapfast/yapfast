@@ -158,7 +158,57 @@ fn a_registry_is_browsed_installed_and_checked_against_its_entry() {
     // Browsing: the helper reads the registry, and the catalog holds the row,
     // the entry behind it and the icon's bytes.
     let address = format!("file://{}", registry.path().display());
-    let catalog = marketplace::load(&address).expect("the registry reads");
+    let cache_dir = tempfile::tempdir().expect("a cache directory");
+    let cache = cache_dir.path().join("marketplace.json");
+    let catalog = marketplace::load_cached(&address, &cache, false).expect("the registry reads");
+    let read_from_disk =
+        marketplace::load_cached(&address, &cache, false).expect("the cached registry reads");
+    assert_eq!(read_from_disk, catalog);
+    assert_eq!(
+        read_from_disk.icon(&marketplace::icon_url(ID)).as_deref(),
+        Some(icon().as_slice())
+    );
+
+    let index = registry.path().join("index.json");
+    let original_index = std::fs::read_to_string(&index).expect("the index");
+    std::fs::write(&index, r#"{"api":1,"plugins":[]}"#).expect("delist the entries");
+    let new_rev = git::commit(registry.path());
+    assert_eq!(
+        marketplace::load_cached(&address, &cache, false)
+            .unwrap()
+            .rev,
+        catalog.rev
+    );
+    let refreshed = marketplace::load_cached(&address, &cache, true).expect("refresh fetches Git");
+    assert_eq!(refreshed.rev, new_rev);
+    assert!(refreshed.listings.is_empty());
+    let next = marketplace::load_cached(&address, &cache, false).expect("the refresh was cached");
+    assert_eq!(next.rev, new_rev);
+
+    std::fs::write(&index, original_index).expect("restore the original listings");
+    let restored = git::commit(registry.path());
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&cache)
+        .expect("the snapshot");
+    let old =
+        std::time::SystemTime::now() - marketplace::FRESH_FOR - std::time::Duration::from_secs(1);
+    file.set_times(std::fs::FileTimes::new().set_modified(old))
+        .expect("expire the snapshot");
+    drop(file);
+    assert_eq!(
+        marketplace::load_cached(&address, &cache, false)
+            .unwrap()
+            .rev,
+        restored
+    );
+    std::fs::write(&cache, b"truncated").expect("damage the cached snapshot");
+    assert_eq!(
+        marketplace::load_cached(&address, &cache, false)
+            .unwrap()
+            .rev,
+        restored
+    );
     assert!(catalog.refused.is_empty(), "{:?}", catalog.refused);
     assert_eq!(catalog.listings.len(), 2, "a row each");
     assert_eq!(catalog.listings[0].id, ID);

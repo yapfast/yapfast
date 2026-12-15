@@ -333,8 +333,11 @@ fn discord_threads_show_beside_their_channel() {
     });
     assert!(app.state.aside_staged().is_empty(), "sent with the message");
 
-    // Expanding it shows it in place of its channel.
+    // Expanding it shows it in place of its channel. The check for new
+    // pictures mustn't hold on to the closed side panel's timeline.
+    let rows = Arc::downgrade(&app.state.aside.as_ref().unwrap().messages);
     let effects = app.dispatch(Action::ExpandAside);
+    assert!(rows.upgrade().is_none());
     assert!(app.state.aside.is_none());
     assert_eq!(app.state.selected.as_deref(), Some("discord:10:30"));
     assert!(matches!(
