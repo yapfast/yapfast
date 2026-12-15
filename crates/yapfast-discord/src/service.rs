@@ -1922,7 +1922,7 @@ impl Discord {
                     .text_channels
                     .iter()
                     .chain(&server.voice_channels)
-                    .chain(&server.threads);
+                    .chain(server.threads.iter());
                 Some(
                     channels
                         .map(|channel| (channel.name.clone(), channel.id.clone()))
