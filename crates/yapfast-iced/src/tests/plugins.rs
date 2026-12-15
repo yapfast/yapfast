@@ -1249,6 +1249,25 @@ fn a_discord_cdn_picture_in_a_cell_comes_through_the_picture_store() {
         !app.plugin_kept.images.contains_key(&key),
         "and lets go of it with the store"
     );
+    // The other order: a drawing disappears before its source is evicted.
+    super::change(&mut app, |state| {
+        state.pictures.insert(
+            AVATAR.to_owned(),
+            std::sync::Arc::new(yapfast_core::chat::Picture {
+                width: 4,
+                height: 4,
+                rgba: yapfast_core::chat::Pixels::new(4, 4, vec![200; 64]),
+                ..Default::default()
+            }),
+        );
+    });
+    assert!(app.plugin_kept.images.contains_key(&key));
+    draw(
+        &mut app,
+        Slot::Banner,
+        r#"{ "rows": [{ "cells": [{ "kind":"text","text":"done" }] }] }"#,
+    );
+    assert!(!app.plugin_kept.images.contains_key(&key));
 }
 
 /// A decoration's `hide` takes its row out of the timeline, and `hide_media`

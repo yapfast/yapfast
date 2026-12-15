@@ -95,9 +95,10 @@ impl Kept {
 
     /// Brings the pictures from the web the drawings show up to what the core
     /// holds of them, and answers the ones nobody has asked for yet.
-    fn web_pictures(
+    fn web_pictures<'a>(
         &mut self,
-        slots: &Slots,
+        slots: &'a Slots,
+        mut live: std::collections::HashSet<(&'a str, &'a str)>,
         plugins: Option<&yapfast_core::plugins::PluginState>,
         store: &std::collections::HashMap<String, Arc<yapfast_core::chat::Picture>>,
     ) -> Vec<(String, String)> {
@@ -107,6 +108,7 @@ impl Kept {
         };
         let mut wanted = Vec::new();
         for (plugin, src) in web_sources(slots) {
+            live.insert((&plugin.id, src));
             let Some(source @ Source::Web { url, .. }) = ui::source(src) else {
                 continue;
             };
@@ -161,6 +163,10 @@ impl Kept {
                 }
             }
         }
+        self.images.retain(|key, _| {
+            key.split_once('\u{1f}')
+                .is_some_and(|source| live.contains(&source))
+        });
         wanted.sort();
         wanted.dedup();
         wanted
@@ -444,6 +450,7 @@ pub fn follow(app: &mut App) {
         app.dirty = true;
     }
     let Some(slots) = app.client.app.state.plugin_slots.as_deref() else {
+        app.plugin_kept.images.clear();
         // No plugin left to give the clock patterns.
         if TIME_PATTERNS
             .with(|applied| applied.borrow_mut().take())
@@ -504,9 +511,11 @@ pub fn follow(app: &mut App) {
             .map(iced::widget::image::Handle::from_bytes)
             .or_else(|| folders.get(id).and_then(|root| read_picture(root, name)))
     };
+    let mut live = std::collections::HashSet::new();
     // The pictures overlays show, read once each from the plugin's assets.
     for (plugin, layer) in &app.client.app.state.plugin_overlays {
         for sprite in &layer.sprites {
+            live.insert((plugin.as_str(), sprite.image.as_str()));
             let at = plugin_tree::image_key(plugin, &sprite.image);
             app.plugin_kept
                 .images
@@ -519,6 +528,7 @@ pub fn follow(app: &mut App) {
     // and shown as they arrive; a cell shows its placeholder meanwhile.
     let wanted = app.plugin_kept.web_pictures(
         slots,
+        live,
         plugins.map(|plugins| &**plugins),
         &app.client.app.state.pictures,
     );
