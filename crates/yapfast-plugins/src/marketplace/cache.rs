@@ -2,7 +2,7 @@
 
 use std::{
     fs::File,
-    io::{BufReader, Read},
+    io::{self, BufReader, BufWriter, Read, Write},
     path::Path,
     sync::Mutex,
     time::Duration,
@@ -40,19 +40,26 @@ impl Snapshot {
         )
         .map_err(|refusal| refusal.text())
     }
+}
 
-    fn fits(&self) -> bool {
-        let metadata: usize = self
-            .entries
-            .iter()
-            .map(|(path, text)| path.len() + text.len())
-            .sum();
-        let icons: usize = self
-            .icons
-            .iter()
-            .map(|(path, bytes)| path.len() + bytes.len())
-            .sum();
-        self.source.len() + self.rev.len() + self.index.len() + metadata + icons < MAX_BYTES
+/// Count the serialized bytes, including JSON escapes and Base64 expansion.
+struct LimitedFile<'a> {
+    file: &'a mut File,
+    remaining: usize,
+}
+
+impl Write for LimitedFile<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if bytes.len() > self.remaining {
+            return Err(io::Error::other("marketplace snapshot exceeds cache limit"));
+        }
+        let written = self.file.write(bytes)?;
+        self.remaining -= written;
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
     }
 }
 
@@ -74,24 +81,31 @@ pub fn load_cached(url: &str, path: &Path, refresh: bool) -> Result<Catalog, Str
 
     let snapshot = fetch(url)?;
     let result = snapshot.catalog()?;
-    if snapshot.fits() {
-        let cached = Cached {
-            url: url.to_owned(),
-            snapshot,
-        };
-        if let Ok(bytes) = serde_json::to_vec(&cached)
-            && bytes.len() <= MAX_BYTES
-        {
-            match crate::json_file::write_atomically(path, &bytes) {
-                Ok(()) => return Ok(result),
-                Err(error) => tracing::debug!(%error, "could not save the marketplace snapshot"),
-            }
-        }
+    let cached = Cached {
+        url: url.to_owned(),
+        snapshot,
+    };
+    if let Err(error) = cached.save(path, MAX_BYTES) {
+        tracing::debug!(%error, "could not save the marketplace snapshot");
+        // A successful refresh supersedes the old snapshot even if the new
+        // catalog is too large for the cache.
+        let _ = std::fs::remove_file(path);
     }
-    // A successful refresh supersedes the old snapshot even if the new
-    // catalog is too large for the cache.
-    let _ = std::fs::remove_file(path);
     Ok(result)
+}
+
+impl Cached {
+    fn save(&self, path: &Path, limit: usize) -> anyhow::Result<()> {
+        crate::json_file::write_with(path, |file| {
+            let mut writer = BufWriter::new(LimitedFile {
+                file,
+                remaining: limit,
+            });
+            serde_json::to_writer(&mut writer, self)?;
+            writer.flush()?;
+            Ok(())
+        })
+    }
 }
 
 fn from_disk(url: &str, path: &Path) -> Option<Catalog> {
@@ -117,8 +131,16 @@ fn from_disk(url: &str, path: &Path) -> Option<Catalog> {
 }
 
 mod disk_icons {
-    use base64::{Engine, engine::general_purpose::STANDARD};
-    use serde::{Deserialize, Deserializer, Serializer, de::Error, ser::SerializeSeq};
+    use base64::{Engine, display::Base64Display, engine::general_purpose::STANDARD};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error, ser::SerializeSeq};
+
+    struct Encoded<'a>(&'a [u8]);
+
+    impl Serialize for Encoded<'_> {
+        fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            serializer.collect_str(&Base64Display::new(self.0, &STANDARD))
+        }
+    }
 
     pub fn serialize<S: Serializer>(
         icons: &[(String, Vec<u8>)],
@@ -126,7 +148,7 @@ mod disk_icons {
     ) -> Result<S::Ok, S::Error> {
         let mut output = serializer.serialize_seq(Some(icons.len()))?;
         for (path, bytes) in icons {
-            output.serialize_element(&(path, STANDARD.encode(bytes)))?;
+            output.serialize_element(&(path, Encoded(bytes)))?;
         }
         output.end()
     }
@@ -147,5 +169,33 @@ mod disk_icons {
     fn decode<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
         let encoded = String::deserialize(deserializer)?;
         STANDARD.decode(encoded).map_err(D::Error::custom)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_limit_applies_to_the_complete_encoded_snapshot() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("catalog.json");
+        let cached = Cached {
+            url: "registry".into(),
+            snapshot: Snapshot {
+                source: "source".into(),
+                rev: "rev".into(),
+                index: r#"{"api":1,"plugins":[]}"#.into(),
+                entries: vec![],
+                icons: vec![("icon".into(), vec![123; 10_000])],
+            },
+        };
+        let size = serde_json::to_vec(&cached).unwrap().len();
+        assert!(cached.save(&path, size - 1).is_err());
+        assert!(!path.exists());
+        cached.save(&path, size).unwrap();
+        assert_eq!(path.metadata().unwrap().len(), size as u64);
+        assert!(from_disk("registry", &path).is_some());
+        assert!(from_disk("another", &path).is_none());
     }
 }

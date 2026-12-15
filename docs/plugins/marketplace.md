@@ -141,10 +141,11 @@ the entry, and taking an entry out of `index.json` delists it.
 **Browsing.** The catalog is read when the page opens, once per time it is open,
 and it is held in memory only while the page is open. `Request::Close` drops
 the catalog, its entries and icon bytes from memory. The last successful
-snapshot is kept on disk. Opening the same registry within one minute reads
-and validates that snapshot without a Git fetch. An expired, unreadable or
-mismatched snapshot causes a fresh fetch. Explicit retries and refreshes
-always fetch Git, and opening a cached copy preserves its original age. A
+snapshot is streamed to disk if it fits within 8 MiB. Opening the same
+registry within one minute reads and validates that snapshot without a
+Git fetch. An expired, unreadable or mismatched snapshot causes a fresh
+fetch. Explicit retries and refreshes always fetch Git, and opening a
+cached copy preserves its original age. A
 registry that arrives after the page closed can update the disk snapshot and
 is dropped from memory. Each icon is decoded once the catalog is read, for
 the plugins the tab lists (so a search that narrows the list lets go of none,
@@ -183,10 +184,8 @@ an update. A listing for a different source or folder cannot redirect it.
 
 ## What is not there yet
 
-- Browsing fetches the registry each time the page is opened. Fetching only when
-  `HEAD` changed needs a remote-refs query, which neither side has yet; the
-  registry is small, so this is a fetch of seconds per page open rather than a
-  problem, but it is a fetch.
+- After the snapshot expires, browsing fetches the registry even if its
+  `HEAD` is unchanged. The helper has no remote-refs query yet.
 - URL installs have no daily remote-ref check, so an update there is asked for
   rather than offered: the row has no *Update* until the person asks for one.
 - **Updates.** A plugin installed from the marketplace whose entry now pins another
