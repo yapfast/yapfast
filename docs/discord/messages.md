@@ -3,6 +3,11 @@
 Yapfast shows Discord live from its own Discord connection. Every server, channel
 and DM is visible without copying anything into Matrix.
 
+Discord REST requests have a 60-second timeout per attempt. JSON responses
+are limited to 16 MiB, including when the length is unknown. Media downloads
+have separate limits. Each session sends read acknowledgements one batch
+at a time and cancels outstanding acknowledgements when it ends.
+
 Yapfast lists the linked account's Discord servers in the rail with their
 channels. Channels the account's roles and channel overwrites keep it out of
 show greyed out with a lock, as in Discord; channels hidden from it appear the

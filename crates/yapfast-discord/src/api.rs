@@ -882,10 +882,7 @@ impl Api {
         if response.status() == StatusCode::NO_CONTENT {
             return Ok(None);
         }
-        let body = response
-            .bytes()
-            .await
-            .context("could not read Discord's answer")?;
+        let body = json_bytes(response, JSON_LIMIT).await?;
         serde_json::from_slice(&body)
             .map(Some)
             .context("could not understand Discord's answer")
@@ -942,10 +939,7 @@ impl Api {
         if response.status() == StatusCode::ACCEPTED {
             return Ok(None);
         }
-        let body = response
-            .bytes()
-            .await
-            .context("could not read Discord's answer")?;
+        let body = json_bytes(response, JSON_LIMIT).await?;
         Ok(Some(
             serde_json::from_slice(&body).context("could not understand Discord's answer")?,
         ))
@@ -1476,10 +1470,7 @@ impl Api {
                 });
             return Ok(Searched::Indexing(seconds));
         }
-        let body = response
-            .bytes()
-            .await
-            .context("could not read Discord's answer")?;
+        let body = json_bytes(response, JSON_LIMIT).await?;
         let page =
             serde_json::from_slice(&body).context("could not understand Discord's answer")?;
         Ok(Searched::Page(page))
@@ -2050,10 +2041,7 @@ impl Api {
             .execute(with_json(self.request(Method::POST, &path), body))
             .await?;
         let indexing = response.status() == StatusCode::ACCEPTED;
-        let body = response
-            .bytes()
-            .await
-            .context("could not read Discord's answer")?;
+        let body = json_bytes(response, JSON_LIMIT).await?;
         let body: Value =
             serde_json::from_slice(&body).context("could not understand Discord's answer")?;
         Ok(if indexing {
@@ -2417,13 +2405,8 @@ impl Api {
         if response.status() == StatusCode::NO_CONTENT {
             bail!("This server has paused invites.");
         }
-        let invite: Value = serde_json::from_slice(
-            &response
-                .bytes()
-                .await
-                .context("could not read Discord's answer")?,
-        )
-        .context("could not understand Discord's answer")?;
+        let invite: Value = serde_json::from_slice(&json_bytes(response, JSON_LIMIT).await?)
+            .context("could not understand Discord's answer")?;
         invite["code"]
             .as_str()
             .map(str::to_owned)
@@ -2927,10 +2910,7 @@ impl Api {
 
     async fn json(&self, request: RequestBuilder) -> Result<Value> {
         let response = self.execute(request).await?;
-        let body = response
-            .bytes()
-            .await
-            .context("could not read Discord's answer")?;
+        let body = json_bytes(response, JSON_LIMIT).await?;
         serde_json::from_slice(&body).context("could not understand Discord's answer")
     }
 
@@ -2938,10 +2918,7 @@ impl Api {
     /// own captcha flow (`remote_auth_login`, `accept_invite`).
     async fn json_without_captcha(&self, request: RequestBuilder) -> Result<Value> {
         let response = self.send_request(request, true, false).await?;
-        let body = response
-            .bytes()
-            .await
-            .context("could not read Discord's answer")?;
+        let body = json_bytes(response, JSON_LIMIT).await?;
         serde_json::from_slice(&body).context("could not understand Discord's answer")
     }
 
@@ -2965,7 +2942,9 @@ impl Api {
         again: bool,
         solve_captcha: bool,
     ) -> Result<Response> {
-        let (client, request) = request.build_split();
+        let (client, request) = request
+            .timeout(std::time::Duration::from_secs(60))
+            .build_split();
         let mut request = request.context("could not build the request")?;
         let route = limits::route(request.method(), request.url().path());
         let mut retried = !again;
@@ -3102,9 +3081,31 @@ pub(crate) enum GameList {
     Written(Option<String>),
 }
 
+// REST only. Media downloads have their own streaming and stall limits.
+const JSON_LIMIT: usize = 16 * 1024 * 1024;
+
+async fn json_bytes(mut response: Response, limit: usize) -> Result<Vec<u8>> {
+    let size = response.content_length().unwrap_or(0);
+    if size > limit as u64 {
+        bail!("Discord's JSON answer is too large");
+    }
+    let mut bytes = Vec::with_capacity(size.min(64 * 1024) as usize);
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .context("could not read Discord's answer")?
+    {
+        if chunk.len() > limit - bytes.len() {
+            bail!("Discord's JSON answer is too large");
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}
+
 /// An answer's JSON body, or null.
 async fn body(response: Response) -> Value {
-    match response.bytes().await {
+    match json_bytes(response, JSON_LIMIT).await {
         Ok(body) => serde_json::from_slice(&body).unwrap_or_default(),
         Err(_) => Value::Null,
     }
@@ -3485,6 +3486,43 @@ fn search_threads_path(
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn bounds_json_with_and_without_content_length() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        for body in [
+            "Content-Length: 5\r\n\r\n12345",
+            "Transfer-Encoding: chunked\r\n\r\n2\r\n12\r\n3\r\n345\r\n0\r\n\r\n",
+        ] {
+            for limit in [4, 5] {
+                let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+                let addr = listener.local_addr().unwrap();
+                let server = tokio::spawn(async move {
+                    let (mut stream, _) = listener.accept().await.unwrap();
+                    let _ = stream.read(&mut [0; 1024]).await.unwrap();
+                    stream
+                        .write_all(format!("HTTP/1.1 200 OK\r\n{body}").as_bytes())
+                        .await
+                        .unwrap();
+                });
+                let response = reqwest::Client::builder()
+                    .no_proxy()
+                    .build()
+                    .unwrap()
+                    .get(format!("http://{addr}"))
+                    .send()
+                    .await
+                    .unwrap();
+                let result = super::json_bytes(response, limit).await;
+                if limit == 5 {
+                    assert_eq!(result.unwrap(), b"12345");
+                } else {
+                    assert!(result.unwrap_err().to_string().contains("too large"));
+                }
+                server.await.unwrap();
+            }
+        }
+    }
+
     #[test]
     fn a_poll_goes_as_discords_client_sends_it() {
         use super::{NewAnswer, NewPoll};
