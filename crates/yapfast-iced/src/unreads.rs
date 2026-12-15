@@ -376,6 +376,11 @@ fn header<'a>(app: &'a App, block: &'a Block, folded: bool, focused: bool) -> El
             1.0,
         ),
     };
+    let picture = if block.direct {
+        picture
+    } else {
+        ctx.private_shape(crate::privacy::Detail::Servers, picture, 8.0)
+    };
     let picture = button(picture)
         .padding(0)
         .on_press(open.clone())
@@ -385,10 +390,13 @@ fn header<'a>(app: &'a App, block: &'a Block, folded: bool, focused: bool) -> El
         name = name.push(ctx.look.glyph(glyph, 16, theme.secondary));
     }
     name = name.push(
-        elide(block.name.as_str())
-            .size(theme.type_size("names", 16.0))
-            .font(theme.font("names", SEMIBOLD))
-            .color(theme.text),
+        ctx.cover_dm(
+            block.direct,
+            elide(block.name.as_str())
+                .size(theme.type_size("names", 16.0))
+                .font(theme.font("names", SEMIBOLD))
+                .color(theme.text),
+        ),
     );
     if block.mentions > 0 {
         name = name.push(
@@ -403,7 +411,10 @@ fn header<'a>(app: &'a App, block: &'a Block, folded: bool, focused: bool) -> El
     }
     let mut words = column![name].spacing(2);
     if !block.place.is_empty() {
-        words = words.push(elide(block.place.as_str()).size(12).color(theme.secondary));
+        words = words.push(ctx.cover_server(
+            !block.direct,
+            elide(block.place.as_str()).size(12).color(theme.secondary),
+        ));
     }
     let words = button(words)
         .padding(0)
@@ -581,7 +592,7 @@ fn message_line<'a>(app: &'a App, block: &'a Block, line: &'a Line) -> Element<'
             words = words.push(
                 row![
                     ctx.look.glyph(Icon::Link, 14, theme.muted),
-                    elide(title.as_str()).size(13).color(theme.secondary),
+                    ctx.cover_preview(title, elide(title.as_str()).size(13).color(theme.secondary)),
                 ]
                 .spacing(6)
                 .align_y(Alignment::Center),

@@ -751,6 +751,7 @@ fn friend_row<'a>(
             .color(theme.muted)
             .into(),
     };
+    let sub = ctx.cover(crate::privacy::Detail::Statuses, sub);
     let message = Message::Friends(Event::Message(friend.id.clone()));
     // Discord's buttons have no ground at rest, sit 10 px apart and 2 px
     // lower, the second the friend's menu behind a kebab.
@@ -1038,11 +1039,13 @@ fn blocked_row<'a>(ctx: crate::ctx::Ctx<'a>, person: &'a Blocked) -> Element<'a,
         crate::people::NameInk::new(16.0, 700, theme.text),
     );
     let sub_text = person.username.as_deref().unwrap_or("Blocked");
-    let sub: Element<'a, Message> = text(sub_text)
-        .size(theme.type_size("small", 13.0))
-        .font(theme.font("small", crate::fonts::REGULAR))
-        .color(theme.muted)
-        .into();
+    let sub = ctx.cover(
+        crate::privacy::Detail::Usernames,
+        text(sub_text)
+            .size(theme.type_size("small", 13.0))
+            .font(theme.font("small", crate::fonts::REGULAR))
+            .color(theme.muted),
+    );
     let unblock = action(
         theme,
         "Unblock",
