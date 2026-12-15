@@ -139,9 +139,9 @@ its layout while it shows and lets go of it, and of the pictures it made,
 when another shows or the picker closes, and the GIFs' and stickers'
 pictures are asked of the core only for the tiles in sight. GIF preview
 loads run four at a time. Scrolling past a tile or closing the picker cancels
-its waiting work. Downloads already started may finish, and obsolete
-results are discarded. The custom emoji's pictures are the core's:
-as the emoji grid scrolls into other
+its waiting work, including a favourite waiting for a thumbnail encoder.
+Downloads already started may finish, and obsolete results are discarded.
+The core keeps the custom emoji pictures. As the grid scrolls into other
 rows (`emoji_reach`), those within three screens are asked for with
 `Action::LoadPicturesFirst`, those in sight first, and the rest let go of
 with `Action::KeepEmojiPictures`, which the root sends with every
