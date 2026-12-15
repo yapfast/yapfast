@@ -1702,12 +1702,14 @@ impl OpenChannel {
                 // A thread it leads to changes apart from the message.
                 Some(row)
                     if row.id.strip_prefix(prefix) == Some(key.as_str())
-                        && row.thread
-                            == self.thread_link(
-                                &snapshot.names,
-                                server.map(|server| &**server),
-                                message,
-                            ) =>
+                        && row.thread.as_deref()
+                            == self
+                                .thread_link(
+                                    &snapshot.names,
+                                    server.map(|server| &**server),
+                                    message,
+                                )
+                                .as_ref() =>
                 {
                     row
                 }
@@ -1967,7 +1969,7 @@ impl OpenChannel {
                 .interaction
                 .as_ref()
                 .map(|interaction| interaction.id.clone()),
-            used: used_command(discord, Some(&self.guild), server, message),
+            used: used_command(discord, Some(&self.guild), server, message).map(Box::new),
             flags: message.flags,
             author,
             sender: discord::sender_id(&message.author_id),
@@ -2049,7 +2051,9 @@ impl OpenChannel {
                 && keeps_more
                 && message.flags & yapfast_discord::message::SUPPRESS_EMBEDS == 0
                 && may_suppress,
-            thread: self.thread_link(&snapshot.names, server, message),
+            thread: self
+                .thread_link(&snapshot.names, server, message)
+                .map(Box::new),
             poll: message.poll.as_ref().map(|poll| chat_poll(poll, own)),
             voice: chat_voice(message),
             notice,
@@ -2098,7 +2102,8 @@ impl OpenChannel {
         self.rendered.iter().any(|(order, row)| {
             row.thread.is_some()
                 && self.shown.messages.get(order).is_some_and(|message| {
-                    row.thread != self.thread_link(&snapshot.names, server, message)
+                    row.thread.as_deref()
+                        != self.thread_link(&snapshot.names, server, message).as_ref()
                 })
         })
     }

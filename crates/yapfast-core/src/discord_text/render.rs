@@ -175,7 +175,7 @@ pub(super) fn found(
         poll: message.poll.as_ref().map(|poll| chat_poll(poll, false)),
         voice: chat_voice(message),
         notice,
-        used: used_command(discord, guild, server, message),
+        used: used_command(discord, guild, server, message).map(Box::new),
         ..Default::default()
     }
 }

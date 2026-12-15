@@ -2279,7 +2279,7 @@ pub struct ChatMessage {
     pub interaction: Option<String>,
     /// The command whose answer it is, which shows above it as Discord's
     /// "{user} used /{name}", when it doesn't quote a message instead.
-    pub used: Option<UsedCommand>,
+    pub used: Option<Box<UsedCommand>>,
     pub flags: u64,
     pub author: String,
     /// The author's Matrix user ID, which tells apart people sharing a display name.
@@ -2372,7 +2372,7 @@ pub struct ChatMessage {
     /// everyone in the channel: [`Command::SuppressEmbeds`].
     pub can_suppress_embeds: bool,
     /// The Discord thread it started, or that it tells of.
-    pub thread: Option<ThreadLink>,
+    pub thread: Option<Box<ThreadLink>>,
     /// The Discord poll it asks.
     pub poll: Option<Poll>,
     /// A Discord voice message's recording, its first attachment, which

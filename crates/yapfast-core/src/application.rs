@@ -3322,8 +3322,7 @@ pub struct Application {
     /// Pictures still wanted, including downloads in flight. A late result
     /// for a released URL can be discarded without remembering cancellations.
     requested_pictures: HashSet<String>,
-    /// The profile cards' own large pictures in `AppState::pictures`: their
-    /// effects', frames' and moving banners'.
+    /// Large pictures requested for profile cards: effects, frames and banners.
     effect_pictures: Vec<String>,
     viewer_request: u64,
     /// Forwards sent, until each conversation they went to answers.
@@ -3460,8 +3459,8 @@ pub struct Application {
     aside_visible: Vec<String>,
     /// The newest side-thread message confirmed visible by the viewport.
     aside_latest_visible: Option<String>,
-    /// The thread beside's timeline as its pictures were last asked for.
-    pictured_aside: Arc<Vec<Arc<ChatMessage>>>,
+    /// Compare timeline identities without keeping a closed thread's previews alive.
+    pictured_aside: std::sync::Weak<Vec<Arc<ChatMessage>>>,
     /// [`AppState::list_changes`], the navigation and the selected room
     /// when the pictures of the rooms in scope were last asked for: those
     /// rooms are the same until one of them changes.
@@ -4143,41 +4142,67 @@ impl Application {
         effects
     }
 
-    /// Lets a profile effect's, frame's or moving banner's pictures go with
-    /// its card, rather than with the next trim: each is about the size of
-    /// the card, as much as a few hundred avatars.
+    /// Track the card's still banner from the request onwards, so a late
+    /// download can't put it back after the card closes. Server banners use
+    /// the same CDN path, but have their own lifetime.
     fn let_go_of_effect_pictures(&mut self) {
+        let state = &mut self.state;
+        let views = || state.profile.iter().chain(&state.panel_profile);
+        let banners = || {
+            views().filter_map(|view| state.cosmetics.background(view.profile.banner.as_deref()))
+        };
+        for banner in banners() {
+            if !self.effect_pictures.iter().any(|url| url == banner) {
+                self.effect_pictures.push(banner.to_owned());
+            }
+        }
         if self.effect_pictures.is_empty() {
             return;
         }
-        let state = &self.state;
-        let views = || state.profile.iter().chain(&state.panel_profile);
-        let mut shown: Vec<&str> = views()
-            .filter_map(|view| view.profile.effect.as_deref())
-            .filter_map(|sku| {
-                state
-                    .profile_effects
-                    .iter()
-                    .find(|effect| effect.sku == sku)
-            })
-            .flat_map(|effect| effect.pictures())
-            .collect();
-        shown.extend(
-            views().flat_map(|view| view.profile.frame.iter().map(|layer| layer.src.as_str())),
-        );
-        let banners: Vec<String> = views()
-            .filter_map(|view| view.profile.banner.as_deref())
-            .filter_map(chat::moving_banner)
-            .collect();
-        let (kept, gone): (Vec<String>, Vec<String>) = std::mem::take(&mut self.effect_pictures)
-            .into_iter()
-            .partition(|url| shown.contains(&url.as_str()) || banners.contains(url));
-        self.effect_pictures = kept;
-        for url in &gone {
-            self.state.pictures.remove(url);
-            self.requested_pictures.remove(url);
-        }
-        if !gone.is_empty() {
+        let before = state.pictures.len();
+        self.effect_pictures.retain(|url| {
+            let shown = views().any(|view| {
+                let profile = &view.profile;
+                let banner = state.cosmetics.background(profile.banner.as_deref());
+                banner == Some(url.as_str())
+                    || (url.contains(".gif?")
+                        && banner.and_then(chat::moving_banner).as_ref() == Some(url))
+                    || profile.frame.iter().any(|layer| layer.src == *url)
+                    || profile
+                        .effect
+                        .as_deref()
+                        .and_then(|sku| {
+                            state
+                                .profile_effects
+                                .iter()
+                                .find(|effect| effect.sku == sku)
+                        })
+                        .is_some_and(|effect| effect.pictures().any(|src| src == url))
+            });
+            if shown {
+                return true;
+            }
+            // The account and its editor may still show the same banner.
+            let shared = state
+                .account_profile
+                .as_ref()
+                .and_then(|profile| profile.banner.as_ref())
+                == Some(url)
+                || state
+                    .profile_editor
+                    .as_ref()
+                    .and_then(|editor| editor.profile.as_ref())
+                    .is_some_and(|profile| {
+                        profile.banner.as_ref() == Some(url)
+                            || profile.fallback.banner.as_ref() == Some(url)
+                    });
+            if !shared {
+                state.pictures.remove(url);
+                self.requested_pictures.remove(url);
+            }
+            false
+        });
+        if self.state.pictures.len() != before {
             self.state.picture_changes += 1;
         }
     }
@@ -4224,7 +4249,7 @@ impl Application {
         }
         // The thread beside is short, and shows its custom emoji whole.
         if let Some(aside) = &self.state.aside
-            && !Arc::ptr_eq(&self.pictured_aside, &aside.messages)
+            && self.pictured_aside.as_ptr() != Arc::as_ptr(&aside.messages)
         {
             for url in pictures_on_screen(state, &aside.messages, false, false) {
                 if !self.requested_pictures.contains(url) {
@@ -4232,7 +4257,7 @@ impl Application {
                     wanted.push(url.to_owned());
                 }
             }
-            self.pictured_aside = aside.messages.clone();
+            self.pictured_aside = Arc::downgrade(&aside.messages);
         }
         (!wanted.is_empty()).then_some(Effect::Backend(Command::Discord(DiscordCommand::Pictures(
             wanted,
