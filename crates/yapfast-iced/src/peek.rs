@@ -210,7 +210,10 @@ pub fn view<'a>(app: &'a App, ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Me
         container(
             row![
                 ctx.look.glyph(Icon::Eye, 20, theme.secondary),
-                elide(name).size(16).font(BOLD).color(theme.text),
+                ctx.cover_dm(
+                    room.direct,
+                    elide(name).size(16).font(BOLD).color(theme.text)
+                ),
             ]
             .spacing(10)
             .align_y(Alignment::Center),
