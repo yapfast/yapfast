@@ -72,6 +72,7 @@ pub fn init(reports: Sender<FromHelper>) {
     let subscriber = tracing_subscriber::registry()
         .with(
             tracing_subscriber::fmt::layer()
+                .with_ansi(false)
                 .with_writer(std::io::stderr)
                 .with_filter(filter()),
         )
@@ -111,6 +112,9 @@ static REPORTS: Mutex<Option<Sender<FromHelper>>> = Mutex::new(None);
 /// The level this helper logs at.
 fn filter() -> Targets {
     let level = match std::env::var("YAPFAST_LOG").as_deref() {
+        Ok("off" | "none") => LevelFilter::OFF,
+        Ok("error") => LevelFilter::ERROR,
+        Ok("warn") => LevelFilter::WARN,
         Ok("trace") => LevelFilter::TRACE,
         Ok("debug") => LevelFilter::DEBUG,
         _ => LevelFilter::INFO,

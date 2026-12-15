@@ -52,7 +52,7 @@ impl ReadAcks {
             let (api, channel, message) = (self.api.clone(), channel.clone(), message.clone());
             tokio::spawn(async move {
                 if let Err(error) = api.ack(&channel, &message).await {
-                    tracing::warn!(%error, "could not mark a Discord channel read");
+                    tracing::debug!(failure = ?crate::api::request_failure(&error), "could not mark a Discord channel read");
                 }
             });
             return;
@@ -61,7 +61,7 @@ impl ReadAcks {
             let (api, batch) = (self.api.clone(), batch.to_vec());
             tokio::spawn(async move {
                 if let Err(error) = api.ack_bulk(&batch).await {
-                    tracing::warn!(%error, "could not mark Discord channels read");
+                    tracing::debug!(failure = ?crate::api::request_failure(&error), channels = batch.len(), "could not mark Discord channels read");
                 }
             });
         }

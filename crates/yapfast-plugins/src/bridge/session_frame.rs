@@ -224,7 +224,7 @@ impl Session {
                 None
             }
             FromHelper::Bye { reason } => {
-                tracing::info!(%reason, "the plugin helper is exiting");
+                tracing::debug!("helper exiting");
                 self.bye = Some(reason.clone());
                 Some(self.ending(Some(reason)))
             }
@@ -233,7 +233,7 @@ impl Session {
 
     /// Records a fault and stops routing work to a plugin that failed.
     pub(super) fn on_fault(&mut self, shared: &Arc<Shared>, plugin: PluginId, fault: Fault) {
-        tracing::warn!(%plugin, reason = %fault.reason, kind = ?fault.kind, "a plugin faulted");
+        tracing::warn!(%plugin, kind = ?fault.kind, "plugin fault");
         self.active.remove(&plugin);
         if matches!(
             fault.kind,

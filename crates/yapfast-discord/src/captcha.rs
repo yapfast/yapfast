@@ -180,7 +180,7 @@ impl Page {
                     Some(answer) = requests.next() => match answer {
                         Ok(Some(solution)) => return Ok(solution),
                         Ok(None) => {}
-                        Err(error) => tracing::debug!(%error, "a captcha page request failed"),
+                        Err(error) => tracing::debug!(failure = ?crate::api::request_failure(&error), "a captcha page request failed"),
                     },
                 }
             }
@@ -305,8 +305,7 @@ async fn relay(
             respond(stream, status.trim_end(), &kind, &body).await
         }
         Err(error) => {
-            let error = error.without_url();
-            tracing::debug!(%error, %name, "hCaptcha didn't answer through the proxy");
+            tracing::debug!(failure = ?crate::api::request_failure(&error.into()), "hCaptcha did not answer through the proxy");
             respond(stream, "502 Bad Gateway", "text/plain", b"").await
         }
     }

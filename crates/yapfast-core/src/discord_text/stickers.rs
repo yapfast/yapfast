@@ -128,7 +128,7 @@ async fn sticker_picture(discord: &Discord, url: &str) -> Option<Picture> {
     let data = match discord.download(url, MAX_STICKER_BYTES).await {
         Ok(data) => data,
         Err(error) => {
-            tracing::debug!(%error, %url, "could not download a sticker");
+            tracing::debug!(failure = ?yapfast_discord::api::request_failure(&error), "could not download a sticker");
             return None;
         }
     };

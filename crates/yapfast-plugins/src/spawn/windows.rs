@@ -1523,6 +1523,7 @@ mod live {
         match stderr {
             Stderr::Null => null_device(),
             Stderr::File(file) => inheritable_copy(file.as_raw_handle()),
+            Stderr::Pipe(pipe) => inheritable_copy(pipe.as_raw_handle()),
             Stderr::Inherit => {
                 // SAFETY: a query for the process's own standard handle.
                 let own = unsafe { GetStdHandle(STD_ERROR_HANDLE) };

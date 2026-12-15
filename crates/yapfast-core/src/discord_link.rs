@@ -43,13 +43,25 @@ fn failed(error: &anyhow::Error) -> Progress {
     }
 }
 
+fn store_login(login: &str, origin: token::Origin) -> Progress {
+    match token::store_as(login, origin) {
+        Ok(()) => Progress::Linked,
+        Err(error) => {
+            if token::kept_in_file() {
+                tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "login file update failed");
+            }
+            failed(&error)
+        }
+    }
+}
+
 /// Keeps the Discord logins in a file only the person's user reads from now
 /// on, as they chose where linking said no keyring is running. If it can't,
 /// the link that follows says there's no keyring again.
 pub fn keep_login_in_file() {
     if let Err(error) = token::keep_in_file() {
         tracing::warn!(
-            error = format!("{error:#}"),
+            failure = ?yapfast_discord::api::request_failure(&error),
             "could not keep the Discord login in a file"
         );
     }
@@ -88,23 +100,24 @@ async fn with_token(token: String, progress: impl Fn(Progress)) {
         Ok(token) => token,
         Err(error) => return progress(Progress::Failed(error.to_string())),
     };
+    if let Err(error) = token::check() {
+        return progress(failed(&error));
+    }
     let checked = async {
-        token::check()?;
         let api = Api::new(token.clone())?;
         api.learn_build_number().await;
-        api.me().await?;
-        token::store_as(&token, token::Origin::Pasted)
+        api.me().await
     };
     progress(match checked.await {
-        Ok(()) => Progress::Linked,
+        Ok(_) => store_login(&token, token::Origin::Pasted),
         Err(error) => match error.downcast_ref::<Refused>() {
             Some(Refused(status)) if status.as_u16() == 401 => {
                 Progress::Failed("Discord didn't accept that token.".into())
             }
             _ => {
                 tracing::warn!(
-                    error = format!("{error:#}"),
-                    "could not link Discord by token"
+                    failure = ?yapfast_discord::api::request_failure(&error),
+                    "token verification failed"
                 );
                 failed(&error)
             }
@@ -117,7 +130,6 @@ async fn run(progress: impl Fn(Progress)) {
     // Before a code shows: one confirmed starts a session on Discord that
     // would be lost with a login that can't be kept.
     if let Err(error) = token::check() {
-        tracing::warn!(error = format!("{error:#}"), "could not link Discord");
         return progress(failed(&error));
     }
     let linked = remote_auth::link(|step| {
@@ -128,17 +140,15 @@ async fn run(progress: impl Fn(Progress)) {
         });
     })
     .await;
-    progress(
-        match linked.and_then(|login| token::store_as(&login, token::Origin::Qr)) {
-            Ok(()) => Progress::Linked,
-            Err(error) => match error.downcast_ref::<Stopped>() {
-                Some(Stopped::Expired) => Progress::Expired,
-                Some(stopped) => Progress::Failed(stopped.to_string()),
-                None => {
-                    tracing::warn!(error = format!("{error:#}"), "could not link Discord");
-                    failed(&error)
-                }
-            },
+    progress(match linked {
+        Ok(login) => store_login(&login, token::Origin::Qr),
+        Err(error) => match error.downcast_ref::<Stopped>() {
+            Some(Stopped::Expired) => Progress::Expired,
+            Some(stopped) => Progress::Failed(stopped.to_string()),
+            None => {
+                tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "QR login failed");
+                failed(&error)
+            }
         },
-    );
+    });
 }

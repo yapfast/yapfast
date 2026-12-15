@@ -9,7 +9,10 @@ use std::{
     num::NonZeroU16,
 };
 
-use davey::{Codec, DaveSession, MediaType, ProposalsOperationType, SessionStatus};
+use davey::{
+    Codec, DaveSession, MediaType, ProposalsOperationType, SessionStatus,
+    errors::{DecryptError, DecryptorDecryptError},
+};
 
 use crate::rtp;
 use serenity_voice_model::{
@@ -37,7 +40,7 @@ pub struct Dave {
     /// Who the voice server says is connected, which proposals must match.
     users: HashSet<u64>,
     /// Why the last encrypted frame couldn't be read, for the stream's log.
-    pub unreadable: Option<String>,
+    pub unreadable: Option<&'static str>,
 }
 
 impl Dave {
@@ -88,7 +91,7 @@ impl Dave {
             return match session.encrypt(MediaType::VIDEO, codec, frame) {
                 Ok(encrypted) => Some(encrypted.into_owned()),
                 Err(error) => {
-                    tracing::warn!(?error, "could not end-to-end encrypt a frame");
+                    tracing::trace!(?error, ?codec, "video encryption failed");
                     None
                 }
             };
@@ -109,7 +112,7 @@ impl Dave {
             return match session.encrypt_opus(frame) {
                 Ok(encrypted) => Some(encrypted),
                 Err(error) => {
-                    tracing::warn!(?error, "could not end-to-end encrypt sound");
+                    tracing::trace!(?error, "Opus encryption failed");
                     None
                 }
             };
@@ -152,13 +155,21 @@ impl Dave {
             if frame.len() < 11 || !frame.ends_with(&[0xfa, 0xfa]) {
                 return Some(Cow::Borrowed(frame));
             }
-            self.unreadable = Some("not in the group yet".to_owned());
+            self.unreadable = Some("group_not_ready");
             return None;
         };
         match session.decrypt(sender, media, frame) {
             Ok(decrypted) => Some(Cow::Owned(decrypted)),
             Err(error) => {
-                self.unreadable = Some(format!("{error:?}"));
+                self.unreadable = Some(match error {
+                    DecryptError::NoDecryptorForUser => "no_decryptor",
+                    DecryptError::DecryptionFailed(
+                        DecryptorDecryptError::UnencryptedWhenPassthroughDisabled,
+                    ) => "unexpected_plaintext",
+                    DecryptError::DecryptionFailed(
+                        DecryptorDecryptError::NoValidCryptorFound { .. },
+                    ) => "no_valid_cryptor",
+                });
                 None
             }
         }
@@ -245,9 +256,12 @@ impl Dave {
             }
             Event::DaveMlsExternalSender(event) => {
                 if let Some(session) = self.session.as_mut()
-                    && let Err(error) = session.set_external_sender(&event.external_sender)
+                    && session.set_external_sender(&event.external_sender).is_err()
                 {
-                    tracing::warn!(?error, "could not set the MLS external sender");
+                    tracing::warn!(
+                        version = self.version,
+                        "could not set the DAVE external sender"
+                    );
                 }
                 vec![]
             }
@@ -277,16 +291,16 @@ impl Dave {
                     }
                     // Until the welcome arrives, proposals for the group
                     // others are in don't match Yapfast's empty one.
-                    Some(Err(error))
+                    Some(Err(_))
                         if self
                             .session
                             .as_ref()
                             .is_some_and(|session| session.status() != SessionStatus::ACTIVE) =>
                     {
-                        tracing::info!(?error, "DAVE proposals for a group Yapfast isn't in yet");
+                        tracing::debug!("DAVE group pending; proposals ignored");
                     }
-                    Some(Err(error)) => {
-                        tracing::warn!(?error, "could not process MLS proposals");
+                    Some(Err(_)) => {
+                        tracing::warn!(?operation, "could not process DAVE proposals");
                     }
                     _ => {}
                 }
@@ -314,20 +328,14 @@ impl Dave {
                     .session
                     .as_mut()
                     .map(|session| session.process_commit(&event.commit_message));
-                self.joined(
-                    event.transition_id,
-                    result.map(|result| result.map_err(|error| format!("{error:?}"))),
-                )
+                self.joined(event.transition_id, result.map(|result| result.is_ok()))
             }
             Event::DaveMlsWelcome(event) => {
                 let result = self
                     .session
                     .as_mut()
                     .map(|session| session.process_welcome(&event.welcome));
-                self.joined(
-                    event.transition_id,
-                    result.map(|result| result.map_err(|error| format!("{error:?}"))),
-                )
+                self.joined(event.transition_id, result.map(|result| result.is_ok()))
             }
             _ => vec![],
         }
@@ -346,28 +354,28 @@ impl Dave {
         );
         self.channel_id = group;
         if let Some(session) = self.session.as_mut()
-            && let Err(error) = session.set_channel_id(group)
+            && session.set_channel_id(group).is_err()
         {
-            tracing::warn!(?error, "could not move to the stream's DAVE group");
+            tracing::warn!(group, "could not move to the stream's DAVE group");
         }
     }
 
     /// After a commit or welcome: ready for the transition, or start over.
-    fn joined(&mut self, transition_id: u16, result: Option<Result<(), String>>) -> Vec<Out> {
-        if let Some(Ok(())) = result {
+    fn joined(&mut self, transition_id: u16, joined: Option<bool>) -> Vec<Out> {
+        if joined == Some(true) {
             tracing::info!(
                 transition_id,
                 dave = self.status(),
                 "applied a DAVE commit or welcome"
             );
         }
-        match result {
-            Some(Ok(())) if transition_id != 0 => {
+        match joined {
+            Some(true) if transition_id != 0 => {
                 self.pending.insert(transition_id, self.version);
                 vec![self.ready(transition_id, self.version)]
             }
-            Some(Err(error)) => {
-                tracing::warn!(%error, "MLS commit or welcome failed");
+            Some(false) => {
+                tracing::warn!(transition_id, "MLS transition rejected");
                 let mut out = vec![Out::Json(Event::from(DaveMlsInvalidCommitWelcome {
                     transition_id,
                 }))];
@@ -388,8 +396,8 @@ impl Dave {
     fn reinit(&mut self) -> Vec<Out> {
         let Some(version) = NonZeroU16::new(self.version) else {
             if let Some(session) = self.session.as_mut() {
-                if let Err(error) = session.reset() {
-                    tracing::warn!(?error, "could not reset the DAVE session");
+                if session.reset().is_err() {
+                    tracing::warn!("could not reset the DAVE session");
                 }
                 session.set_passthrough_mode(true, Some(10));
             }
@@ -398,18 +406,18 @@ impl Dave {
         let key_package = match self.session.as_mut() {
             Some(session) => session
                 .reinit(version, self.user_id, self.channel_id, None)
-                .map_err(|error| format!("{error:?}"))
+                .map_err(|_| "reinitialize")
                 .and_then(|()| {
                     session
                         .create_key_package()
-                        .map_err(|error| format!("{error:?}"))
+                        .map_err(|_| "create_key_package")
                 }),
             None => DaveSession::new(version, self.user_id, self.channel_id, None)
-                .map_err(|error| format!("{error:?}"))
+                .map_err(|_| "initialize")
                 .and_then(|mut session| {
                     let key_package = session
                         .create_key_package()
-                        .map_err(|error| format!("{error:?}"));
+                        .map_err(|_| "create_key_package");
                     self.session = Some(session);
                     key_package
                 }),
@@ -418,8 +426,12 @@ impl Dave {
             Ok(key_package) => vec![Out::Binary(Event::DaveMlsKeyPackage(DaveMlsKeyPackage {
                 key_package,
             }))],
-            Err(error) => {
-                tracing::warn!(%error, "could not start the DAVE session");
+            Err(stage) => {
+                tracing::warn!(
+                    stage,
+                    version = version.get(),
+                    "could not start the DAVE session"
+                );
                 vec![]
             }
         }

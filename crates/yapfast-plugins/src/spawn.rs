@@ -76,26 +76,22 @@ pub struct Helper {
     pub job: Job,
 }
 
-/// Where the helper's standard error goes: the app's log file when there is
-/// one, else the app's own standard error.
+/// Where the helper's standard error goes.
 pub enum Stderr {
     Inherit,
     Null,
     File(File),
+    Pipe(std::io::PipeWriter),
 }
 
 impl Stderr {
-    /// The log file when Yapfast writes one, else the app's standard error.
-    pub fn from_log(file: Option<File>) -> Self {
-        file.map_or(Stderr::Inherit, Stderr::File)
-    }
-
     /// As a child's standard error, leaving this to try again with.
     fn stdio(&self) -> Stdio {
         match self {
             Stderr::Inherit => Stdio::inherit(),
             Stderr::Null => Stdio::null(),
             Stderr::File(file) => file.try_clone().map_or_else(|_| Stdio::null(), Stdio::from),
+            Stderr::Pipe(pipe) => pipe.try_clone().map_or_else(|_| Stdio::null(), Stdio::from),
         }
     }
 }
@@ -520,11 +516,19 @@ fn choose_start(program: &Path, confine: &Confine) -> Start {
                     break;
                 }
                 let line = failed_start_line(&name, &run);
-                tracing::warn!("the helper's self-test passed over a start: {line}");
+                tracing::debug!(
+                    level = ran.level,
+                    container = ran.container,
+                    "self-test could not read store"
+                );
                 said.push(line);
             }
             Err(error) => {
-                tracing::warn!(level = start.level, container = start.container, %error, "the helper's self-test did not finish");
+                tracing::debug!(
+                    level = start.level,
+                    container = start.container,
+                    "self-test did not finish"
+                );
                 said.push(format!("{name}: {error}"));
             }
         }
@@ -541,8 +545,8 @@ fn choose_start(program: &Path, confine: &Confine) -> Start {
             said.join("\n")
         )),
     };
-    if let Some(note) = &note {
-        tracing::warn!("{note}");
+    if note.is_some() {
+        tracing::warn!(available = chosen.is_some(), "preferred sandbox rejected");
     }
     set_selftest_note(note);
     let chosen = chosen.unwrap_or(START_PLAN[START_PLAN.len() - 1]);

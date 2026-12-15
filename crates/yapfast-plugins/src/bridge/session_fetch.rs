@@ -309,8 +309,8 @@ impl Session {
                 .unwrap_or_else(|_| Err("decoding it stopped".to_owned())),
                 Err(why) => Err(why),
             };
-            if let Err(why) = &picture {
-                tracing::info!(%plugin, %url, %why, "a plugin's picture from the web isn't shown");
+            if picture.is_err() {
+                tracing::debug!(%plugin, "could not load a plugin web picture");
             }
             announce(&shared, plugin, url, picture);
         });

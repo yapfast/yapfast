@@ -37,7 +37,7 @@ pub(super) fn command(
                 let result = change_overwrites(&discord, &channel, change)
                     .await
                     .map_err(|error| {
-                        tracing::warn!(error = format!("{error:#}"), "could not change overwrites");
+                        tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not change overwrites");
                         format!("That didn't work: {error}")
                     });
                 let _ = events.send(Event::OverwritesChanged { room, result });

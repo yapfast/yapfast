@@ -64,7 +64,7 @@ pub(super) fn command(
                     .await
                     .map_err(|error| {
                         tracing::info!(
-                            error = format!("{error:#}"),
+                            failure = ?yapfast_discord::api::request_failure(&error),
                             "Discord refused a 2FA confirmation"
                         );
                         error.to_string()
@@ -201,7 +201,7 @@ pub(super) fn command(
                 };
                 let result = result.map_err(|error| {
                     tracing::warn!(
-                        error = format!("{error:#}"),
+                        failure = ?yapfast_discord::api::request_failure(&error),
                         "could not fetch server settings"
                     );
                     format!("Discord didn't send the server's settings: {error}")
@@ -273,7 +273,7 @@ pub(super) fn command(
                 };
                 let result = result.map_err(|error| {
                     tracing::warn!(
-                        error = format!("{error:#}"),
+                        failure = ?yapfast_discord::api::request_failure(&error),
                         "could not save server settings"
                     );
                     format!("Couldn't save the changes: {error}")
@@ -322,7 +322,7 @@ pub(super) fn command(
                     .await
                     .map_err(|error| {
                         tracing::warn!(
-                            error = format!("{error:#}"),
+                            failure = ?yapfast_discord::api::request_failure(&error),
                             "could not fetch server settings"
                         );
                         format!("Discord didn't send the server's settings: {error}")
@@ -367,7 +367,7 @@ async fn bans(
                 .stepping_up(|| discord.unban(guild, &user))
                 .await
                 .map_err(|error| {
-                    tracing::info!(error = format!("{error:#}"), "Discord kept a ban");
+                    tracing::info!(failure = ?yapfast_discord::api::request_failure(&error), "ban removal failed");
                     format!("Couldn't revoke the ban: {error}")
                 });
             let _ = events.send(Event::Unbanned {
@@ -383,7 +383,7 @@ async fn bans(
     let result = result
         .map(|bans| bans.into_iter().map(ban).collect())
         .map_err(|error| {
-            tracing::warn!(error = format!("{error:#}"), "could not fetch bans");
+            tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not fetch bans");
             format!("Discord didn't send the bans: {error}")
         });
     let _ = events.send(Event::BansLoaded {
@@ -599,7 +599,7 @@ async fn extra(
     }
     .map_err(|error| {
         tracing::warn!(
-            error = format!("{error:#}"),
+            failure = ?yapfast_discord::api::request_failure(&error),
             "server settings action failed"
         );
         format!("Discord refused the change: {error}")

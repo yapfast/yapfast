@@ -64,7 +64,7 @@ pub(super) fn command(
                 let found = match discord.search_members(&guild, &query).await {
                     Ok(found) => found,
                     Err(error) => {
-                        tracing::debug!(%error, "could not search Discord members");
+                        tracing::debug!(failure = ?yapfast_discord::api::request_failure(&error), "could not search Discord members");
                         return;
                     }
                 };
@@ -98,7 +98,7 @@ pub(super) fn command(
         action => {
             tokio::spawn(async move {
                 let result = act(&discord, &guild, action).await.map_err(|error| {
-                    tracing::warn!(error = format!("{error:#}"), "could not change roles");
+                    tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not change roles");
                     format!("That didn't work: {error}")
                 });
                 let _ = events.send(Event::ServerSettingsSaved { server, result });
@@ -298,7 +298,7 @@ fn member(discord: &Discord, guild: &str, user: String) -> RoleMember {
 async fn holders(discord: &Discord, guild: &str, role: &str) -> Result<Vec<RoleMember>, String> {
     let ids = discord.role_members(guild, role).await.map_err(|error| {
         tracing::warn!(
-            error = format!("{error:#}"),
+            failure = ?yapfast_discord::api::request_failure(&error),
             "could not list a role's members"
         );
         format!("Discord didn't send the role's members: {error}")
@@ -323,7 +323,7 @@ async fn changed_holders(
 ) {
     if let Err(error) = changed {
         tracing::warn!(
-            error = format!("{error:#}"),
+            failure = ?yapfast_discord::api::request_failure(&error),
             "could not change a role's members"
         );
         let _ = events.send(Event::RoleHolders {

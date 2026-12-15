@@ -351,8 +351,11 @@ pub fn prime_setting() -> Option<Prime> {
 pub(crate) fn with_proxy(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
     match proxy().map(|proxy| proxy.for_reqwest()) {
         Some(Ok(proxy)) => builder.proxy(proxy),
-        Some(Err(error)) => {
-            tracing::warn!(%error, "the proxy setting can't be used; connecting directly");
+        Some(Err(_)) => {
+            tracing::warn!(
+                kind = "invalid_proxy",
+                "proxy rejected; connecting directly"
+            );
             builder
         }
         None => builder,
