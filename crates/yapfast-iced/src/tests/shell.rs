@@ -66,6 +66,31 @@ fn lists(app: &App, room: &str) -> bool {
 }
 
 #[test]
+fn only_a_continuously_minimized_window_forgets_pictures() {
+    let (mut app, _folder) = preview();
+    with_tray(&mut app, true);
+    change(&mut app, |state| state.discord_linked = true);
+    let _picture = super::a_picture_shown(&mut app);
+    let _ = app.set_minimized(true);
+    let _ = app.set_minimized(false);
+    let _ = app.shell_event(Event::MinimizedFor(1));
+    assert!(!app.win.pictures.is_empty());
+    let _ = app.set_minimized(true);
+    let _ = app.shell_event(Event::MinimizedFor(1));
+    assert!(!app.win.pictures.is_empty());
+    let _ = app.shell_event(Event::MinimizedFor(2));
+    assert!(app.win.pictures.is_empty());
+    assert!(app.shell.window.is_some());
+    use yapfast_core::chat::{Command, DiscordCommand};
+    assert!(
+        app.client
+            .sent
+            .iter()
+            .any(|command| matches!(command, Command::Discord(DiscordCommand::ReleasePreviews)))
+    );
+}
+
+#[test]
 fn closing_with_a_tray_drops_the_window_and_the_tray_brings_it_back() {
     let (mut app, _folder) = preview();
     with_tray(&mut app, true);

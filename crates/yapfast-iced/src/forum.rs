@@ -922,15 +922,20 @@ fn gallery_card<'a>(
             let mut preview = column![].spacing(4);
             if let Some((person, color)) = &card.person {
                 preview = preview.push(
-                    elide(person.as_str())
-                        .size(13)
-                        .font(SEMIBOLD)
-                        .color(color.map_or(ink, hex)),
+                    ctx.cover(
+                        crate::privacy::Detail::DisplayNames,
+                        elide(person.as_str())
+                            .size(13)
+                            .font(SEMIBOLD)
+                            .color(color.map_or(ink, hex)),
+                    ),
                 );
             }
             let snippet = card.text.strip_prefix(": ").unwrap_or(&card.text);
             if !snippet.is_empty() {
-                preview = preview.push(text(snippet).size(13).color(theme.secondary));
+                preview = preview.push(
+                    ctx.cover_preview(snippet, text(snippet).size(13).color(theme.secondary)),
+                );
             }
             container(preview)
                 .padding(12)
@@ -942,11 +947,19 @@ fn gallery_card<'a>(
         }
     };
 
+    let cover = if card.picture.is_some() {
+        ctx.private_shape(crate::privacy::Detail::Messages, cover, 6.0)
+    } else {
+        cover
+    };
     let mut title = row![].spacing(6).align_y(Alignment::Center);
     if card.pinned {
         title = title.push(ctx.look.glyph(Icon::Pin, 14, theme.muted));
     }
-    title = title.push(elide(card.name.as_str()).size(15).font(BOLD).color(ink));
+    title = title.push(ctx.cover_preview(
+        &card.name,
+        elide(card.name.as_str()).size(15).font(BOLD).color(ink),
+    ));
     if card.new {
         let accent = theme.accent;
         title = title.push(
@@ -1093,9 +1106,12 @@ fn post_card<'a>(ctx: crate::ctx::Ctx<'a>, card: &'a Card) -> Element<'a, Messag
         words = words.push(tags);
     }
     let ink = if card.read { theme.muted } else { theme.text };
-    let mut title = row![elide(card.name.as_str()).size(16).font(BOLD).color(ink)]
-        .spacing(8)
-        .align_y(Alignment::Center);
+    let mut title = row![ctx.cover_preview(
+        &card.name,
+        elide(card.name.as_str()).size(16).font(BOLD).color(ink)
+    )]
+    .spacing(8)
+    .align_y(Alignment::Center);
     if card.new {
         let accent = theme.accent;
         title = title.push(
@@ -1110,15 +1126,18 @@ fn post_card<'a>(ctx: crate::ctx::Ctx<'a>, card: &'a Card) -> Element<'a, Messag
     let mut said = row![].height(18).align_y(Alignment::Center);
     if let Some((person, color)) = &card.person {
         said = said.push(
-            elide(person.as_str())
-                .size(14)
-                .font(SEMIBOLD)
-                // Discord's client keeps the role colour on read cards too.
-                .color(color.map_or(ink, hex))
-                .shrink(),
+            ctx.cover(
+                crate::privacy::Detail::DisplayNames,
+                elide(person.as_str())
+                    .size(14)
+                    .font(SEMIBOLD)
+                    // Discord's client keeps the role colour on read cards too.
+                    .color(color.map_or(ink, hex))
+                    .shrink(),
+            ),
         );
     }
-    said = said.push(elide(card.text.as_str()).size(14).color(ink));
+    said = said.push(ctx.cover_preview(&card.text, elide(card.text.as_str()).size(14).color(ink)));
     words = words.push(said);
     let mut foot = row![].spacing(8).height(22).align_y(Alignment::Center);
     if let Some((emoji, count)) = &card.reaction {
@@ -1179,7 +1198,7 @@ fn post_card<'a>(ctx: crate::ctx::Ctx<'a>, card: &'a Card) -> Element<'a, Messag
                     .into()
             }
         };
-        content = content.push(picture);
+        content = content.push(ctx.private_shape(crate::privacy::Detail::Messages, picture, 8.0));
     }
     let (rest, lit, edge, edge_lit) = (theme.hover, theme.raised, theme.line, theme.active);
     let face = button(

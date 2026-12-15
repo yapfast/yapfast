@@ -103,6 +103,9 @@ impl<'a> View<'a> {
             .as_ref()
             .and_then(|id| self.cx.state.servers.iter().find(|server| server.id == *id));
         match server {
+            Some(_) if self.cx.privacy.covers(crate::privacy::Detail::Servers) => {
+                Space::new().into()
+            }
             Some(server) => match server
                 .icon
                 .as_deref()

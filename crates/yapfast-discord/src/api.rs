@@ -994,13 +994,14 @@ impl Api {
         channel: &str,
         filename: &str,
         path: &Path,
-        size: u64,
+        expected: Option<u64>,
         progress: impl Fn(u64) + Send + 'static,
     ) -> Result<Upload> {
         let file = tokio::fs::File::open(path)
             .await
             .with_context(|| format!("Yapfast could not open {filename}."))?;
-        if file.metadata().await?.len() != size {
+        let size = file.metadata().await?.len();
+        if expected.is_some_and(|expected| size != expected) {
             bail!("{filename} changed size. Attach it again to send it.");
         }
         let body = if size == 0 {

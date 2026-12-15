@@ -1602,7 +1602,7 @@ fn who_used_an_apps_command_opens_their_card_and_the_command_is_written_in_the_c
         .sender
         .clone();
     alter(&mut app, text, |message| {
-        message.used = Some(yapfast_core::chat::UsedCommand {
+        message.used = Some(Box::new(yapfast_core::chat::UsedCommand {
             user: "Sam Carter".into(),
             sender: sam.clone(),
             avatar: None,
@@ -1610,7 +1610,7 @@ fn who_used_an_apps_command_opens_their_card_and_the_command_is_written_in_the_c
             name: "/ping".into(),
             slash: Some("ping".into()),
             target: None,
-        });
+        }));
     });
     assert!(shows(&app, "used"));
     interact(&mut app, |ui| {
@@ -1710,14 +1710,16 @@ fn shift_on_the_hover_bar_offers_create_thread_where_one_may_start() {
     // Nor on a message that has a thread already.
     let _ = app.update(Message::Modifiers(keyboard::Modifiers::SHIFT));
     change(&mut app, |state| {
-        state.messages = Arc::new(vec![message(Some(yapfast_core::chat::ThreadLink {
-            room: "discord:10:60".into(),
-            name: "About it".into(),
-            messages: None,
-            archived: false,
-            recent: None,
-            active_ms: 0,
-        }))]);
+        state.messages = Arc::new(vec![message(Some(Box::new(
+            yapfast_core::chat::ThreadLink {
+                room: "discord:10:60".into(),
+                name: "About it".into(),
+                messages: None,
+                archived: false,
+                recent: None,
+                active_ms: 0,
+            },
+        )))]);
     });
     assert!(!starts(&app), "the message has its thread");
 }
@@ -2356,14 +2358,14 @@ fn a_threads_card_shows_its_count_and_newest_message_as_discords_does() {
             author: "Sam".into(),
             body: "Let's talk about it".into(),
             timestamp: 1,
-            thread: Some(ThreadLink {
+            thread: Some(Box::new(ThreadLink {
                 room: "discord:10:1300000000000000000".into(),
                 name: name.into(),
                 messages,
                 archived: false,
                 recent,
                 active_ms: day_ago,
-            }),
+            })),
             ..Default::default()
         })
     };

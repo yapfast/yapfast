@@ -911,9 +911,9 @@ as a card draws it.
 A banner whose hash starts with `a_` moves: the card shows its still PNG and
 plays the GIF at the same address once it has come, while animations play
 (`pictures::plays`), as a moving decoration does. With animations off in
-Settings the GIF isn't asked for. A frame's layers and a moving banner go
-when their card closes, as an effect's pictures do, rather than with the
-next trim.
+Settings the GIF isn't asked for. Closing a card releases its frame, effects
+and both still and moving banner pictures. A banner shared with the DM panel,
+the account or the profile editor stays while that view needs it.
 
 ## Animated avatars
 

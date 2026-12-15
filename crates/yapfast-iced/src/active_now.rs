@@ -589,16 +589,22 @@ fn active_card<'a>(ctx: crate::ctx::Ctx<'a>, card: &'a Card, now: u64) -> Elemen
     let mut head = row![
         face,
         column![
-            text(card.title.as_str())
-                .size(theme.type_size("names", 15.0))
-                .font(theme.font("names", BOLD))
-                .color(theme.text)
-                .wrapping(text::Wrapping::None),
-            text(format!("{}{since}", card.doing))
-                .size(theme.type_size("small", 13.0))
-                .font(theme.font("small", crate::fonts::REGULAR))
-                .color(theme.muted)
-                .wrapping(text::Wrapping::None),
+            ctx.cover(
+                crate::privacy::Detail::DisplayNames,
+                text(card.title.as_str())
+                    .size(theme.type_size("names", 15.0))
+                    .font(theme.font("names", BOLD))
+                    .color(theme.text)
+                    .wrapping(text::Wrapping::None)
+            ),
+            ctx.cover(
+                crate::privacy::Detail::Statuses,
+                text(format!("{}{since}", card.doing))
+                    .size(theme.type_size("small", 13.0))
+                    .font(theme.font("small", crate::fonts::REGULAR))
+                    .color(theme.muted)
+                    .wrapping(text::Wrapping::None)
+            ),
         ]
         .width(Length::Fill),
     ]
@@ -607,7 +613,10 @@ fn active_card<'a>(ctx: crate::ctx::Ctx<'a>, card: &'a Card, now: u64) -> Elemen
     .height(69)
     .align_y(Alignment::Center);
     if let Some(icon) = &card.icon {
-        head = head.push(row_icon(ctx, Some(icon), "", false, 24.0));
+        head = head.push(ctx.cover(
+            crate::privacy::Detail::Statuses,
+            row_icon(ctx, Some(icon), "", false, 24.0),
+        ));
     }
     let hover = theme.hover;
     let head = button(head)
@@ -623,7 +632,8 @@ fn active_card<'a>(ctx: crate::ctx::Ctx<'a>, card: &'a Card, now: u64) -> Elemen
         ));
     let mut body = column![head];
     for entry in &card.rows {
-        body = body.push(active_row(ctx, entry));
+        let row = ctx.cover_server(entry.kind == RowKind::Voice, active_row(ctx, entry));
+        body = body.push(ctx.cover(crate::privacy::Detail::Statuses, row));
     }
     let activity_themed = ctx
         .themes

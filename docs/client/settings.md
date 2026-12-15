@@ -24,6 +24,29 @@ recording. Each change is kept at once in
 `layout.json` under its own key (`layout::Prefs` and
 `layout::Voice` read them) and handed to the core.
 
+## Streamer mode
+
+Screen sharing turns streamer mode on by default. When detection of capture
+programs is enabled, the window checks the configured process names before
+its first frame and every three seconds after that. To cover the time
+between checks, turn streamer mode on by hand before starting a recording.
+
+Messages, display names, avatars, statuses and servers stay visible by
+default. Each has its own switch. **Messages** covers both chat layouts,
+including quotes, the reply bar, edits, deletion confirmations, polls,
+embeds, files and media. It also covers copies in search, pins, the inbox,
+message requests, forums and thread previews. The input for a new draft
+stays visible. **Invite links** works even with Messages off. Where a
+preview or edit has only plain text, an invite covers the whole snippet
+or field. **Display names** covers the author separately from the message,
+as well as names in people lists and calls. Plain previews containing
+`@` are covered in full because they no longer distinguish mentions from
+other text.
+
+Resting the pointer on covered content reveals it by default, except at
+Redacted. For opaque covers that stay in place, choose Redacted and leave
+pointer reveal for Redacted off.
+
 ## Cards and rows
 
 A page is a column of cards (`form::section`, 24 px apart): a title in
