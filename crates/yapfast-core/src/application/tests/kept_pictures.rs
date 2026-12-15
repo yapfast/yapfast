@@ -3,6 +3,31 @@
 use super::*;
 
 #[test]
+fn released_discover_pictures_ignore_late_results_until_requested_again() {
+    let mut app = Application::default();
+    let icon = |i| format!("https://cdn.discordapp.com/icons/{i}/test.png");
+    for i in 0..100 {
+        app.dispatch(Action::LoadPictures(vec![icon(i)]));
+        let effects = app.dispatch(Action::ReleasePictures(vec![icon(i)]));
+        assert!(matches!(effects.as_slice(),
+            [Effect::Backend(Command::Discord(DiscordCommand::CancelPictures(urls)))]
+                if *urls == [icon(i)]
+        ));
+    }
+    assert!(app.requested_pictures.is_empty());
+    let late = || Event::Picture {
+        url: icon(0),
+        picture: Arc::new(Picture::default()),
+    };
+    app.apply(late());
+    app.apply(late());
+    assert!(app.state.pictures.is_empty());
+    app.dispatch(Action::LoadPictures(vec![icon(0)]));
+    app.apply(late());
+    assert!(app.state.pictures.contains_key(&icon(0)));
+}
+
+#[test]
 fn custom_emoji_are_requested_only_for_nearby_messages_and_stale_views_are_ignored() {
     let asked = |effects: Vec<Effect>| -> Vec<String> {
         effects
@@ -104,6 +129,7 @@ fn pictures_off_screen_go_once_many_have_arrived() {
             picture: Arc::new(Picture::default()),
         });
     };
+    app.dispatch(Action::LoadPictures(vec!["ann.png".into()]));
     arrive(&mut app, "ann.png".into());
     // The emoji picker asks for a server's custom emoji all at once.
     let emoji = "https://cdn.discordapp.com/emojis/5.png?size=64";
@@ -284,7 +310,7 @@ fn profile_effects_are_kept_a_few_at_a_time_and_their_pictures_go_with_the_card(
 }
 
 #[test]
-fn a_cards_frame_and_moving_banner_go_with_it() {
+fn a_cards_frame_and_both_banner_pictures_go_with_it() {
     let mut app = connected();
     let layer = "https://cdn.discordapp.com/media/v1/collectibles-shop/9/a/static";
     let banner = "https://cdn.discordapp.com/banners/1/a_77.png?size=600";
@@ -304,7 +330,7 @@ fn a_cards_frame_and_moving_banner_go_with_it() {
         },
         ..Default::default()
     }));
-    for url in [layer, moving].into_iter().map(String::from) {
+    for url in [layer, banner, moving].into_iter().map(String::from) {
         app.requested_pictures.insert(url.clone());
         app.apply(Event::Picture {
             url,
@@ -314,14 +340,45 @@ fn a_cards_frame_and_moving_banner_go_with_it() {
     // They stay while the card shows, and go as it closes, though the trim
     // is far off: each is about the card's size.
     app.dispatch(Action::CloseAside);
-    for shown in [layer, moving] {
+    for shown in [layer, banner, moving] {
         assert!(app.state.pictures.contains_key(shown), "{shown} stays");
     }
     app.dispatch(Action::CloseProfile);
-    for gone in [layer, moving] {
+    for gone in [layer, banner, moving] {
         assert!(!app.state.pictures.contains_key(gone), "{gone} goes");
         assert!(!app.requested_pictures.contains(gone), "{gone} goes");
     }
+}
+
+#[test]
+fn closing_a_card_forgets_a_pending_banner_but_keeps_the_accounts() {
+    let mut app = connected();
+    let banner = "https://cdn.discordapp.com/banners/1/hash.png?size=600";
+    let profile = Profile {
+        banner: Some(banner.into()),
+        ..Default::default()
+    };
+    let card = Arc::new(ProfileView {
+        profile: profile.clone(),
+        ..Default::default()
+    });
+    let arrival = || Event::Picture {
+        url: banner.into(),
+        picture: Arc::new(Picture::default()),
+    };
+    app.state.profile = Some(card.clone());
+    app.request_pictures();
+    assert!(app.picture_requested(banner));
+    app.dispatch(Action::CloseProfile);
+    app.apply(arrival());
+    assert!(!app.state.pictures.contains_key(banner));
+
+    app.state.account_profile = Some(Arc::new(profile));
+    app.state.profile = Some(card);
+    app.request_pictures();
+    app.apply(arrival());
+    app.dispatch(Action::CloseProfile);
+    assert!(app.state.pictures.contains_key(banner));
 }
 
 #[test]

@@ -3,10 +3,26 @@
 
 use super::*;
 use crate::chat::{FavoriteGif, Gif, GifCategory};
+use tokio::sync::{Semaphore, SemaphorePermit, watch};
 
 /// The largest GIF picture the picker downloads. A favourite from another
 /// client may be a full-size `.gif`.
 const MAX_GIF_BYTES: usize = 8 * 1024 * 1024;
+/// Keep download buffers and blocking decodes bounded during fast scrolling.
+static PICTURE_TURNS: Semaphore = Semaphore::const_new(4);
+
+/// A tile can leave while waiting for either a preview or a thumbnail
+/// encoder. Cancellation wins even if a slot has just opened.
+async fn turn<'a>(
+    slots: &'a Semaphore,
+    cancelled: &mut watch::Receiver<bool>,
+) -> Option<SemaphorePermit<'a>> {
+    tokio::select! {
+        biased;
+        _ = cancelled.wait_for(|cancelled| *cancelled) => None,
+        permit = slots.acquire() => permit.ok(),
+    }
+}
 
 /// Carries out a GIF picker command, or gives back any other.
 pub(super) fn command(
@@ -279,13 +295,22 @@ pub(super) fn command(
             width,
             height,
             favorite,
+            mut cancelled,
         } => {
             tokio::spawn(async move {
-                let picture = if favorite {
-                    favorite_picture(&discord, &url, width, height).await
-                } else {
-                    picture(&discord, &url, width, height).await
+                let Some(_turn) = turn(&PICTURE_TURNS, &mut cancelled).await else {
+                    return;
                 };
+                let picture = if favorite {
+                    favorite_picture(&discord, &url, width, height, &mut cancelled).await
+                } else {
+                    picture(&discord, &url, width, height, &cancelled).await
+                };
+                // Keep the permit until a blocking decode ends, including
+                // when its tile stopped needing the result in the meantime.
+                if *cancelled.borrow() {
+                    return;
+                }
                 let _ = events.send(Event::GifPicture {
                     url,
                     picture: picture.map(Arc::new),
@@ -298,7 +323,13 @@ pub(super) fn command(
 }
 
 /// The GIF picture at `url`, fit to `width` by `height`.
-async fn picture(discord: &Discord, url: &str, width: u32, height: u32) -> Option<Picture> {
+async fn picture(
+    discord: &Discord,
+    url: &str,
+    width: u32,
+    height: u32,
+    cancelled: &watch::Receiver<bool>,
+) -> Option<Picture> {
     // The home's pictures are fetched ahead into the home's cache, and its tiles
     // read them from there.
     let lookup = url.to_owned();
@@ -306,6 +337,9 @@ async fn picture(discord: &Discord, url: &str, width: u32, height: u32) -> Optio
         .await
         .ok()
         .flatten();
+    if *cancelled.borrow() {
+        return None;
+    }
     if let Some(kept) = kept {
         return tokio::task::spawn_blocking(move || {
             crate::chat::decode_picture_at(&kept, width, height)
@@ -314,7 +348,11 @@ async fn picture(discord: &Discord, url: &str, width: u32, height: u32) -> Optio
         .ok()
         .flatten();
     }
+    // Let the few downloads already started finish. This preserves the
+    // shared cache and keeps a fast scroll from opening a new connection
+    // every time it cancels a tile before the server responds.
     match discord.download(url, MAX_GIF_BYTES).await {
+        Ok(_) if *cancelled.borrow() => None,
         Ok(data) => {
             tokio::task::spawn_blocking(move || crate::chat::decode_picture(&data, width, height))
                 .await
@@ -335,19 +373,34 @@ async fn favorite_picture(
     url: &str,
     width: u32,
     height: u32,
+    cancelled: &mut watch::Receiver<bool>,
 ) -> Option<Picture> {
     let lookup = url.to_owned();
+    let tile = cancelled.clone();
     let kept = tokio::task::spawn_blocking(move || {
-        yapfast_discord::cache::kept_gif(&lookup)
-            .map(|kept| crate::chat::decode_picture_at(&kept, width, height))
+        yapfast_discord::cache::kept_gif(&lookup).map(|path| {
+            if *tile.borrow() {
+                return None;
+            }
+            crate::chat::decode_picture_at(&path, width, height)
+        })
     })
     .await
     .ok()?;
     if let Some(picture) = kept {
         return picture;
     }
-    let made = make_thumbnail(discord, url, width).await?;
-    tokio::task::spawn_blocking(move || crate::chat::decode_picture_at(&made, width, height))
+    if *cancelled.borrow() {
+        return None;
+    }
+    let download = download_gif(discord, url, MAX_FAVORITE_BYTES, MAX_FAVORITE_BYTES)
+        .await
+        .ok()?;
+    let path = make_thumbnail(url, download, width, cancelled).await?;
+    if *cancelled.borrow() {
+        return None;
+    }
+    tokio::task::spawn_blocking(move || crate::chat::decode_picture_at(&path, width, height))
         .await
         .ok()?
 }
@@ -428,20 +481,20 @@ async fn download_gif(
 
 /// At most two favourite thumbnails are encoded at once, so opening the picker
 /// doesn't saturate every CPU core.
-static THUMBNAIL_TURNS: std::sync::LazyLock<tokio::sync::Semaphore> =
-    std::sync::LazyLock::new(|| tokio::sync::Semaphore::new(2));
+static THUMBNAIL_TURNS: Semaphore = Semaphore::const_new(2);
 
 /// Makes the thumbnail of the favourite whose picture is at `url`, for tiles
 /// `width` wide, from what [`download_gif`] downloads.
-async fn make_thumbnail(discord: &Discord, url: &str, width: u32) -> Option<PathBuf> {
-    let download = download_gif(discord, url, MAX_FAVORITE_BYTES, MAX_FAVORITE_BYTES)
-        .await
-        .ok()?;
-    // Only the encoding waits its turn; downloads go on meanwhile.
-    let _turn = THUMBNAIL_TURNS.acquire().await.ok()?;
+async fn make_thumbnail(
+    url: &str,
+    download: PathBuf,
+    width: u32,
+    cancelled: &mut watch::Receiver<bool>,
+) -> Option<PathBuf> {
+    let permit = turn(&THUMBNAIL_TURNS, cancelled).await;
     let url = url.to_owned();
     tokio::task::spawn_blocking(move || {
-        let made = thumbnail(&url, &download, width);
+        let made = permit.and_then(|_turn| thumbnail(&url, &download, width));
         let _ = std::fs::remove_file(&download);
         made
     })
@@ -783,6 +836,27 @@ fn favorite(favorite: yapfast_discord::gifs::Favorite) -> FavoriteGif {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_cancelled_favourite_discards_its_download_before_encoding() {
+        let folder = tempfile::tempdir().unwrap();
+        let download = folder.path().join("tile.download");
+        std::fs::write(&download, noisy_gif(2)).unwrap();
+        let (cancel, mut cancelled) = watch::channel(false);
+        let busy = THUMBNAIL_TURNS.acquire_many(2).await.unwrap();
+        let make = make_thumbnail("cancelled", download.clone(), 32, &mut cancelled);
+        tokio::pin!(make);
+        assert!(futures_util::poll!(&mut make).is_pending());
+        cancel.send_replace(true);
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_secs(5), make)
+                .await
+                .expect("cancellation does not wait for an encoder")
+                .is_none()
+        );
+        assert!(!download.exists());
+        drop(busy);
+    }
 
     /// A GIF of noise, which compresses badly, so `frames` frames make a
     /// large file.

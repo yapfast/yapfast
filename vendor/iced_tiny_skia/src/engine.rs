@@ -12,6 +12,8 @@ pub struct Engine {
     /// Yapfast port (patches 17 and 18): shadows worked out lately, by
     /// their shape, each as its nine slices.
     shadows: Vec<(ShadowKey, Sliced)>,
+    // Patch 48: the pixels outside a small quad's clip.
+    clipped: Vec<u8>,
 
     #[cfg(feature = "image")]
     pub(crate) raster_pipeline: crate::raster::Pipeline,
@@ -24,11 +26,29 @@ impl Engine {
         Self {
             text_pipeline: text::Pipeline::new(),
             shadows: Vec::new(),
+            clipped: Vec::new(),
             #[cfg(feature = "image")]
             raster_pipeline: crate::raster::Pipeline::new(),
             #[cfg(feature = "svg")]
             vector_pipeline: crate::vector::Pipeline::new(),
         }
+    }
+
+    /// Yapfast port (patch 48): materialize a rectangle only for a draw
+    /// through tiny-skia that crosses it. Text, direct blits and the fast
+    /// quad paths clip themselves. Every mask user asks for its own clip.
+    fn mask_for<'a>(
+        &mut self,
+        mask: &'a mut tiny_skia::Mask,
+        pixels: &tiny_skia::PixmapMut<'_>,
+        bounds: Rectangle,
+    ) -> &'a tiny_skia::Mask {
+        if (mask.width(), mask.height()) != (pixels.width(), pixels.height()) {
+            self.clipped = Vec::new();
+            *mask = tiny_skia::Mask::new(pixels.width(), pixels.height()).expect("Create clip mask");
+        }
+        adjust_clip_mask(mask, bounds);
+        mask
     }
 
     pub fn draw_quad(
@@ -342,10 +362,31 @@ impl Engine {
         // Yapfast port (patch 44): test containment against the same whole
         // pixels as the clip mask and damage clear. A fractional stroke at
         // the clip edge can otherwise paint pixels that aren't cleared.
-        let clip_mask = clip_bounds
-            .snap()
-            .is_none_or(|clip| !physical_bounds.is_within(&Rectangle::from(clip)))
-            .then_some(clip_mask as &_);
+        let Some(clip) = clip_bounds.snap() else { return };
+        let clip = Rectangle::from(clip);
+        if !physical_bounds.intersects(&clip) {
+            return;
+        }
+        // Patch 48: keep the original device coordinates, including
+        // fractional edges. Translating a clipped path into a small
+        // pixmap would change tiny-skia's anti-aliasing along its edges.
+        let mut saved = None;
+        let clip_mask = if physical_bounds.is_within(&clip) {
+            None
+        } else if clip_mask.width() == 1
+            && let Some((bytes, spans)) = outside_clip(pixels, physical_bounds, clip, scale)
+        {
+            self.clipped.clear();
+            self.clipped.reserve_exact(bytes);
+            let frame = pixels.data_mut();
+            for span in spans.clone() {
+                self.clipped.extend_from_slice(&frame[span]);
+            }
+            saved = Some(spans);
+            None
+        } else {
+            Some(self.mask_for(clip_mask, pixels, clip))
+        };
 
         // Yapfast port (patch 21): a quad of no colour (an outline drawn over
         // a card, `controls::edged`) fills nothing; stock, its whole area
@@ -523,6 +564,15 @@ impl Engine {
                 );
             }
         }
+        if let Some(spans) = saved {
+            let frame = pixels.data_mut();
+            let mut saved = self.clipped.as_slice();
+            for span in spans {
+                let (row, rest) = saved.split_at(span.len());
+                frame[span].copy_from_slice(row);
+                saved = rest;
+            }
+        }
     }
 
     pub fn draw_text(
@@ -684,7 +734,7 @@ impl Engine {
                 }
 
                 let clip_mask = (!physical_bounds.is_within(&clip_bounds))
-                    .then_some(clip_mask as &_);
+                    .then(|| self.mask_for(clip_mask, pixels, clip_bounds));
 
                 pixels.fill_path(
                     path,
@@ -715,7 +765,7 @@ impl Engine {
                 }
 
                 let clip_mask = (!physical_bounds.is_within(&clip_bounds))
-                    .then_some(clip_mask as &_);
+                    .then(|| self.mask_for(clip_mask, pixels, clip_bounds));
 
                 pixels.stroke_path(
                     path,
@@ -765,21 +815,10 @@ impl Engine {
                     center.y,
                 );
 
-                // Yapfast port (patch 30): only the direct copy (unrotated,
-                // `raster.rs`) cuts by `clip_bounds`; a turned picture (a
-                // Zine card's lean) or one filled through tiny-skia goes
-                // by the mask, which is set to the narrowed clip while it
-                // draws and put back to the layer's after.
-                // Turned, it reaches past its unturned bounds.
-                let reach = bounds.rotate(image.rotation) * _transformation;
-                let narrowed = narrowed_mask(
-                    _clip_mask,
-                    &reach,
-                    clip_bounds,
-                    _clip_bounds,
-                    !is_direct(transform),
-                );
-                let clip_mask = (!reach.is_within(&clip_bounds)).then_some(_clip_mask as &_);
+                // Yapfast port (patch 48): the direct blit clips by rectangle.
+                let clip_mask = (!is_direct(transform)
+                    && !(bounds.rotate(image.rotation) * _transformation).is_within(&clip_bounds))
+                    .then(|| self.mask_for(_clip_mask, _pixels, clip_bounds));
 
                 self.raster_pipeline.draw(
                     &image.handle,
@@ -805,10 +844,6 @@ impl Engine {
                         .map(|radius| radius * _transformation.scale_factor())
                     },
                 );
-
-                if narrowed {
-                    adjust_clip_mask(_clip_mask, _clip_bounds);
-                }
             }
             #[cfg(feature = "svg")]
             Image::Vector {
@@ -829,8 +864,8 @@ impl Engine {
                 }
 
                 let reach = bounds.rotate(svg.rotation) * _transformation;
-                let narrowed = narrowed_mask(_clip_mask, &reach, clip_bounds, _clip_bounds, true);
-                let clip_mask = (!reach.is_within(&clip_bounds)).then_some(_clip_mask as &_);
+                let clip_mask = (!reach.is_within(&clip_bounds))
+                    .then(|| self.mask_for(_clip_mask, _pixels, clip_bounds));
 
                 let center = physical_bounds.center();
                 let radians = f32::from(svg.rotation);
@@ -850,10 +885,6 @@ impl Engine {
                     transform,
                     clip_mask,
                 );
-
-                if narrowed {
-                    adjust_clip_mask(_clip_mask, _clip_bounds);
-                }
             }
             #[cfg(not(feature = "image"))]
             Image::Raster { .. } => {
@@ -1145,36 +1176,54 @@ fn is_direct(transform: tiny_skia::Transform) -> bool {
     transform.kx == 0.0 && transform.ky == 0.0 && transform.sx > 0.0 && transform.sy > 0.0
 }
 
-/// Yapfast port (patch 30): sets the mask to a picture's own `clip` when it
-/// draws through the mask (`masked`), spills out of that clip, and the clip
-/// is narrower than the layer's (`layer`, what the mask holds now). Returns
-/// whether it did, so the caller puts the layer's back after drawing.
-#[cfg(any(feature = "image", feature = "svg"))]
-fn narrowed_mask(
-    clip_mask: &mut tiny_skia::Mask,
-    physical_bounds: &Rectangle,
+/// Patch 48: for a small quad, save and restore just the pixels the
+/// clip excludes. A large one is cheaper to mask. Include the fringe of
+/// anti-aliased paths and the integer origin of a border pixmap.
+fn outside_clip(
+    pixels: &tiny_skia::PixmapMut<'_>,
+    bounds: Rectangle,
     clip: Rectangle,
-    layer: Rectangle,
-    masked: bool,
-) -> bool {
-    let narrowed = masked && clip != layer && !physical_bounds.is_within(&clip);
-    if narrowed {
-        adjust_clip_mask(clip_mask, clip);
+    scale: f32,
+) -> Option<(usize, impl Iterator<Item = std::ops::Range<usize>> + Clone + use<>)> {
+    let width = pixels.width() as usize;
+    let height = pixels.height() as usize;
+    let pad = 1.0 + scale.ceil();
+    let left = ((bounds.x - pad) as usize).min(width);
+    let top = ((bounds.y - pad) as usize).min(height);
+    let right = ((bounds.x + bounds.width + pad).ceil() as usize).min(width);
+    let bottom = ((bounds.y + bounds.height + pad).ceil() as usize).min(height);
+    let x0 = (clip.x as usize).clamp(left, right);
+    let x1 = ((clip.x + clip.width) as usize).clamp(x0, right);
+    let rows = clip.y as usize..(clip.y + clip.height) as usize;
+    // Patch 49: a large panel can lose only a thin strip to the clip.
+    // Charge just the spans we copy, including the anti-aliasing fringe.
+    let inside = rows.end.min(bottom).saturating_sub(rows.start.max(top));
+    let excluded = (right - left) * (bottom - top) - (x1 - x0) * inside;
+    if excluded > (384 * 1024).min(width * height / 8) {
+        return None;
     }
-    narrowed
+    let spans = (top..bottom).flat_map(move |y| {
+        let start = y * width;
+        let span = |a, b| (start + a) * 4..(start + b) * 4;
+        if rows.contains(&y) {
+            [span(left, x0), span(x1, right)]
+        } else {
+            [span(left, right), 0..0]
+        }
+    }).filter(|span| !span.is_empty());
+    Some((excluded * 4, spans))
 }
 
 pub fn adjust_clip_mask(clip_mask: &mut tiny_skia::Mask, bounds: Rectangle) {
-    // Yapfast port: clip masks here are only ever rectangles, set many times
-    // a frame (each layer, each partly clipped text); clearing and refilling
-    // the whole window-sized mask each time cost a memset of it every time.
+    // Yapfast port: clip masks here are only ever rectangles. Several
+    // paths in a frame can use the same one.
     // Only the rows of the previous rectangle are cleared and the new one's
     // filled, and setting the same rectangle again does nothing.
     use std::cell::Cell;
 
     thread_local! {
         /// The mask last set (its pixels' address and size) and its rectangle.
-        static LAST: Cell<Option<(usize, usize, [usize; 4])>> = const { Cell::new(None) };
+        static LAST: Cell<Option<(usize, (usize, usize), [usize; 4])>> = const { Cell::new(None) };
     }
 
     let width = clip_mask.width() as usize;
@@ -1187,7 +1236,8 @@ pub fn adjust_clip_mask(clip_mask: &mut tiny_skia::Mask, bounds: Rectangle) {
         edge(bounds.y + bounds.height, height),
     ];
     let data = clip_mask.data_mut();
-    let identity = (data.as_ptr() as usize, data.len());
+    // The same allocation size can have a different row stride after resize.
+    let identity = (data.as_ptr() as usize, (width, height));
     let last = LAST.get();
 
     // A new mask can take a freed one's place in memory, at the same size
@@ -1197,7 +1247,7 @@ pub fn adjust_clip_mask(clip_mask: &mut tiny_skia::Mask, bounds: Rectangle) {
     let set = |[x0, y0, x1, y1]: [usize; 4]| x0 >= x1 || y0 >= y1 || data[y0 * width + x0] == 255;
 
     match last {
-        Some((address, length, last)) if (address, length) == identity && set(last) => {
+        Some((address, size, last)) if (address, size) == identity && set(last) => {
             if last == rect {
                 return;
             }
@@ -1639,6 +1689,67 @@ mod tests {
     }
 
     #[test]
+    fn a_clipped_badge_matches_a_whole_draw_and_leaves_every_other_pixel_alone() {
+        let size = (640, 480);
+        let ground = 0xff20_1d1c_u32;
+        let mut engine = Engine::new();
+        let bounds = Rectangle { x: 82.3, y: 170.5, width: 40.12, height: 20.0 };
+        let quad = Quad {
+            bounds,
+            border: crate::core::Border {
+                color: Color::from_rgba(0.9, 0.3, 0.1, 0.22),
+                width: 1.0,
+                radius: 5.0.into(),
+            },
+            ..Quad::default()
+        };
+        let full = Rectangle::with_size(Size::new(size.0 as f32, size.1 as f32));
+        let mut mask = tiny_skia::Mask::new(1, 1).unwrap();
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let mut draw = |clip| {
+                let mut frame = vec![ground; (size.0 * size.1) as usize];
+                let mut pixels = tiny_skia::PixmapMut::from_bytes(
+                    bytemuck::cast_slice_mut(&mut frame), size.0, size.1,
+                ).unwrap();
+                engine.draw_quad(&quad, &Background::Color(Color::from_rgba(0.1, 0.6, 0.3, 0.5)),
+                    Transformation::scale(scale), &mut pixels, &mut mask, clip);
+                frame
+            };
+            let clip = Rectangle { x: 83.1, y: 174.5, width: 36.0, height: 15.0 } * scale;
+            let whole = draw(full);
+            let clipped = draw(clip);
+            let clip = clip.snap().unwrap();
+            for (i, &pixel) in clipped.iter().enumerate() {
+                let (x, y) = (i as u32 % size.0, i as u32 / size.0);
+                let inside = (clip.x..clip.x + clip.width).contains(&x)
+                    && (clip.y..clip.y + clip.height).contains(&y);
+                assert_eq!(pixel, if inside { whole[i] } else { ground }, "at {x},{y} ({scale})");
+            }
+        }
+        assert_eq!(mask.width(), 1);
+        assert!(engine.clipped.capacity() > 0);
+        let mut frame = tiny_skia::Pixmap::new(size.0, size.1).unwrap();
+        assert_eq!(engine.mask_for(&mut mask, &frame.as_mut(), full).width(), size.0);
+        assert_eq!(engine.clipped.capacity(), 0);
+        engine.draw_quad(&quad, &Background::Color(Color::WHITE), Transformation::IDENTITY,
+            &mut frame.as_mut(), &mut mask, bounds.shrink(2.0));
+        assert_eq!(engine.clipped.capacity(), 0);
+    }
+
+    #[test]
+    fn a_large_panel_clipped_by_a_sliver_saves_only_the_excluded_pixels() {
+        let mut frame = tiny_skia::Pixmap::new(1200, 800).unwrap();
+        let pixels = frame.as_mut();
+        let panel = Rectangle { x: 10.0, y: 10.0, width: 1100.0, height: 700.0 };
+        let narrow = Rectangle { x: 20.0, ..panel };
+        let (saved, spans) = outside_clip(&pixels, panel, narrow, 1.0).expect("a thin clip");
+        assert_eq!(saved, spans.map(|span| span.len()).sum::<usize>());
+        assert_eq!(saved, (1104 * 704 - 1092 * 700) * 4);
+        let wide = Rectangle { x: 600.0, ..panel };
+        assert!(outside_clip(&pixels, panel, wide, 1.0).is_none());
+    }
+
+    #[test]
     fn an_outline_of_no_fill_draws_its_edge_and_leaves_what_it_rounds() {
         let mut engine = Engine::new();
         let ground = 0xff20_1d1c_u32;
@@ -1672,20 +1783,18 @@ mod tests {
         let size = 100u32;
         let mut frame = vec![ground; (size * size) as usize];
         let mut pixmap = tiny_skia::PixmapMut::from_bytes(bytemuck::cast_slice_mut(&mut frame), size, size).expect("pixmap");
-        let mut mask = tiny_skia::Mask::new(size, size).expect("mask");
+        let mut mask = tiny_skia::Mask::new(1, 1).expect("mask");
         let layer = Rectangle::new(crate::core::Point::ORIGIN, Size::new(size as f32, size as f32));
-        adjust_clip_mask(&mut mask, layer);
         engine.draw_image(image, Transformation::IDENTITY, &mut pixmap, &mut mask, layer);
+        #[cfg(feature = "image")]
+        if let Image::Raster { image, .. } = image {
+            assert_eq!(mask.width(), if image.rotation.0 == 0.0 { 1 } else { size });
+        }
         let own = |x: u32, y: u32| (30..70).contains(&x) && (30..70).contains(&y);
         let changed = |inside: bool| {
             (0..size).any(|y| (0..size).any(|x| own(x, y) == inside && frame[(y * size + x) as usize] != ground))
         };
-        let result = (changed(false), changed(true));
-        // The mask is the layer's again for what draws after.
-        let mut whole = tiny_skia::Mask::new(size, size).expect("mask");
-        whole.data_mut().fill(255);
-        assert_eq!(mask.data(), whole.data(), "the layer's clip put back");
-        result
+        (changed(false), changed(true))
     }
 
     #[cfg(feature = "image")]

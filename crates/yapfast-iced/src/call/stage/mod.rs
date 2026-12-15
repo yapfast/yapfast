@@ -623,6 +623,14 @@ pub fn voice_description(app: &App) -> String {
         return "Your roles on this Discord server don't let you join this channel.".into();
     }
     if let Some(room) = crate::call::dm::dm_call(app).filter(|_| voice_here(app)) {
+        if !room.ringing.is_empty()
+            && app
+                .ctx()
+                .privacy
+                .covers(crate::privacy::Detail::DisplayNames)
+        {
+            return "Calling...".into();
+        }
         let ringing: Vec<&str> = room
             .ringing
             .iter()
@@ -648,7 +656,12 @@ pub fn voice_description(app: &App) -> String {
     } else {
         "Join and hang out."
     };
-    if present.is_empty() {
+    if present.is_empty()
+        || app
+            .ctx()
+            .privacy
+            .covers(crate::privacy::Detail::DisplayNames)
+    {
         format!("{join} The channel stays here when empty.")
     } else {
         format!("{} here. {join}", super::who_is_here(present))
@@ -671,11 +684,14 @@ fn join_view(app: &App) -> Element<'_, Message> {
         .style(move |_| rounded(raised, 40));
     let mut panel = column![
         badge,
-        text(app.header.name.as_str())
-            .size(26)
-            .font(crate::fonts::BOLD)
-            .color(theme.text)
-            .wrapping(text::Wrapping::None),
+        app.ctx().cover_dm(
+            app.header.direct,
+            text(app.header.name.as_str())
+                .size(26)
+                .font(crate::fonts::BOLD)
+                .color(theme.text)
+                .wrapping(text::Wrapping::None)
+        ),
         text(voice_description(app))
             .color(theme.secondary)
             .align_x(Alignment::Center),
@@ -905,7 +921,7 @@ fn stage_tile(
                 stop = Some(person.id.clone());
                 let framed = stream_frame(app, &stream_key(&person.id), corners, large);
                 zooms = framed.is_some();
-                framed.unwrap_or_else(|| tile::note(app.look(), None, watch_status(watching)))
+                framed.unwrap_or_else(|| tile::note(app.look(), None, watch_status(app, watching)))
             } else {
                 on_press = Message::Call(Event::Watch(person.id.clone()));
                 let column = column![
@@ -916,14 +932,17 @@ fn stage_tile(
                 .align_x(Alignment::Center);
                 container(column).center(Length::Fill).into()
             };
-            Tile::new(size, content, Some(Color::BLACK)).chip(tile::chip_in(
-                app.look(),
-                vec![(Icon::ScreenShare, Color::WHITE)],
-                &person.user,
-                crate::fonts::BOLD,
-                true,
-                None,
-                (full && speaking(person)).then_some(theme.live),
+            Tile::new(size, content, Some(Color::BLACK)).chip(app.ctx().cover(
+                crate::privacy::Detail::DisplayNames,
+                tile::chip_in(
+                    app.look(),
+                    vec![(Icon::ScreenShare, Color::WHITE)],
+                    &person.user,
+                    crate::fonts::BOLD,
+                    true,
+                    None,
+                    (full && speaking(person)).then_some(theme.live),
+                ),
             ))
         }
         Slot::Person(index) => {
@@ -945,8 +964,8 @@ fn stage_tile(
                 stop = Some(person.id.clone());
                 let framed = stream_frame(app, &stream_key(&person.id), corners, large);
                 zooms = framed.is_some();
-                let content =
-                    framed.unwrap_or_else(|| tile::note(app.look(), None, watch_status(watching)));
+                let content = framed
+                    .unwrap_or_else(|| tile::note(app.look(), None, watch_status(app, watching)));
                 (content, Color::BLACK)
             } else {
                 // Their picture until their camera's first frame, as
@@ -995,14 +1014,17 @@ fn stage_tile(
             let full_stream = full && streams_here;
             let mut tile = Tile::new(size, content, Some(ground))
                 .ring(ring.filter(|_| !full_stream))
-                .chip(tile::chip_in(
-                    app.look(),
-                    marks,
-                    &person.user,
-                    call_name_font(app, &person.person),
-                    live,
-                    note,
-                    ring.filter(|_| full_stream),
+                .chip(app.ctx().cover(
+                    crate::privacy::Detail::DisplayNames,
+                    tile::chip_in(
+                        app.look(),
+                        marks,
+                        &person.user,
+                        call_name_font(app, &person.person),
+                        live,
+                        note,
+                        ring.filter(|_| full_stream),
+                    ),
                 ));
             if person.local && voice.camera_phase == voice::CameraPhase::Starting {
                 tile = tile.top_left(tile::pill("Starting camera...", GLASS, Color::WHITE));
@@ -1172,7 +1194,14 @@ pub fn stream_key(user: &str) -> String {
 }
 
 /// What a watched stream's tile says until its first picture.
-pub fn watch_status(watching: &voice::Watching) -> String {
+pub fn watch_status(app: &App, watching: &voice::Watching) -> String {
+    if app
+        .ctx()
+        .privacy
+        .covers(crate::privacy::Detail::DisplayNames)
+    {
+        return "Waiting for stream...".to_owned();
+    }
     if watching.frames.is_none() {
         format!("Connecting to {}'s stream...", watching.name)
     } else {
@@ -1530,6 +1559,9 @@ pub fn viewers<'a>(
         .height(30)
         .align_y(Alignment::Center)
         .style(|_| rounded(GLASS, 15));
+    if ctx.privacy.covers(crate::privacy::Detail::DisplayNames) {
+        return Some(stack.into());
+    }
     Some(
         iced::widget::tooltip(
             stack,

@@ -897,31 +897,26 @@ pub(super) fn command(
             (Ok(discord), Some((guild, forum))) => {
                 let (discord, events) = (discord.clone(), events.clone());
                 tokio::spawn(async move {
-                    let result = async {
-                        let mut read = Vec::with_capacity(files.len());
-                        for file in files {
-                            let name = file.name;
-                            let data = tokio::fs::read(&file.path)
-                                .await
-                                .map_err(|_| format!("Yapfast could not read {name}."))?;
-                            read.push((
-                                super::open_channel::upload_name(&name, file.spoiler),
-                                data,
-                            ));
-                        }
-                        discord
-                            .post_in_forum(&guild, &forum, &title, &tags, &body, read)
-                            .await
-                            .map(|post| discord::room_id(&guild, &post))
-                            .map_err(|error| {
-                                tracing::warn!(
-                                    error = format!("{error:#}"),
-                                    "could not post in a forum"
-                                );
-                                format!("Couldn't create the post: {error}")
-                            })
-                    }
-                    .await;
+                    let files = files
+                        .into_iter()
+                        .map(|file| {
+                            (
+                                super::open_channel::upload_name(&file.name, file.spoiler),
+                                file.path,
+                            )
+                        })
+                        .collect();
+                    let result = discord
+                        .post_in_forum(&guild, &forum, &title, &tags, &body, files)
+                        .await
+                        .map(|post| discord::room_id(&guild, &post))
+                        .map_err(|error| {
+                            tracing::warn!(
+                                error = format!("{error:#}"),
+                                "could not post in a forum"
+                            );
+                            format!("Couldn't create the post: {error}")
+                        });
                     let _ = events.send(Event::ForumPosted { room, result });
                 });
             }

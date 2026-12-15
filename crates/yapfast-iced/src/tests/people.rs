@@ -11,8 +11,11 @@ use iced::{
 };
 use iced_test::{Simulator, simulator::click};
 use yapfast_core::{
-    application::{Action, DmScreen, Navigation, PersonAsk},
-    chat::{ChatMessage, ChatRoom, Friend, FriendRequest, Presence, Reaction, RequestPreview},
+    application::{Action, DiscoverState, DmScreen, Navigation, PersonAsk},
+    chat::{
+        ChatMessage, ChatRoom, DiscoverableServer, Friend, FriendRequest, Picture, Presence,
+        Reaction, RequestPreview,
+    },
     discord,
 };
 
@@ -44,6 +47,104 @@ fn dm_screen(app: &mut App, screen: DmScreen) {
     app.client.dispatch(Action::OpenDmScreen(screen));
     let _ = app.sync();
     assert_eq!(crate::friends::dm_screen(app), Some(screen));
+}
+
+fn icon(index: usize) -> String {
+    format!("https://cdn.discordapp.com/icons/{index}/test.png")
+}
+
+fn discover(app: &mut App, count: usize) {
+    app.client.app.state.discover = Some(DiscoverState {
+        guilds: (0..count)
+            .map(|index| DiscoverableServer {
+                id: index.to_string(),
+                name: format!("Server {index}"),
+                icon: Some(icon(index)),
+                ..Default::default()
+            })
+            .collect(),
+        total: count as u64,
+        ..Default::default()
+    });
+    dm_screen(app, DmScreen::Discover);
+}
+
+#[test]
+fn discover_shows_the_first_row_again_when_every_card_fits() {
+    let (mut app, _folder) = preview();
+    discover(&mut app, 10);
+    let mut rt = super::scroll_runaway::Runtime::new(app);
+    rt.frame(vec![]);
+    let [bottom, _] = crate::widgets::swipe(-10_000.0);
+    rt.frame(vec![bottom]);
+    assert!(!rt.app.friends.discover_pictures.contains(&icon(0)));
+    assert!(rt.app.friends.discover_pictures.contains(&icon(9)));
+
+    rt.apply(Message::Shell(crate::shell::Event::Resized(
+        iced::Size::new(1200., 1600.),
+    )));
+    rt.frame(vec![]);
+    assert_eq!(rt.app.friends.discover_pictures.len(), 10);
+    assert!(shows(&rt.app, "Server 0"));
+}
+
+#[test]
+fn discover_updates_picture_requests_when_only_the_column_count_changes() {
+    let (mut app, _folder) = preview();
+    discover(&mut app, 80);
+    let mut rt = super::scroll_runaway::Runtime::new(app);
+    rt.frame(vec![]);
+    let wide = rt.app.friends.discover_pictures.len();
+    rt.apply(Message::Shell(crate::shell::Event::Resized(
+        iced::Size::new(960., 760.),
+    )));
+    rt.frame(vec![]);
+    assert_eq!(rt.app.friends.discover_pictures.len() * 2, wide);
+    rt.apply(Message::Shell(crate::shell::Event::Resized(
+        iced::Size::new(1120., 760.),
+    )));
+    rt.frame(vec![]);
+    assert_eq!(rt.app.friends.discover_pictures.len(), wide);
+}
+
+#[test]
+fn discover_releases_pictures_outside_the_viewport_and_on_exit() {
+    let (mut app, _folder) = preview();
+    // The second server is also visible on the rail.
+    Arc::make_mut(&mut app.client.app.state.servers[0]).icon = Some(icon(1));
+    app.client.app.state.list_changes += 1;
+    discover(&mut app, 80);
+    let mut shown = app.pictures_shown(false);
+    assert!(shown.contains(&icon(0)));
+    assert!(!shown.contains(&icon(79)));
+    let picture = Arc::new(Picture::default());
+    app.client
+        .app
+        .state
+        .pictures
+        .insert(icon(1), picture.clone());
+    app.client
+        .app
+        .state
+        .pictures
+        .insert(icon(0), picture.clone());
+
+    let _ = app.update(Message::Discover(crate::discover::Event::Scrolled(
+        crate::sync::Scroll {
+            offset: 100_000.0,
+            height: 500.0,
+        },
+    )));
+    shown = app.pictures_shown(false);
+    assert!(!shown.contains(&icon(0)));
+    assert!(shown.contains(&icon(79)));
+    assert!(!app.client.state().pictures.contains_key(&icon(0)));
+    app.client.app.state.pictures.insert(icon(79), picture);
+
+    dm_screen(&mut app, DmScreen::Friends);
+    assert!(!app.client.state().pictures.contains_key(&icon(79)));
+    assert!(app.client.state().pictures.contains_key(&icon(1)));
+    assert!(app.friends.discover_scroll.is_none());
 }
 
 fn friend(id: &str, name: &str, presence: Presence) -> Friend {

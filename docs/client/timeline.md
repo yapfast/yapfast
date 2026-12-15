@@ -160,7 +160,9 @@ slash command, where one may write, is written in the composer
   Copy Link and Open Link, after the message's own rows
   (alone when the message has none).
   Saving, from there or a file's card, asks where with the system's
-  dialog, offering only the file's own name.
+  dialog, offering only the file's own name. Discord downloads stream to a
+  temporary file in the chosen folder, up to 100 MiB. The download replaces
+  the destination only after it finishes.
 - A video (`playback.rs`) shows its poster with a play mark; clicked, it
   plays in its cell, its frames coming through the stream worker's shared
   mapping as a watched stream's do (`video::Sources::clip`). While the
