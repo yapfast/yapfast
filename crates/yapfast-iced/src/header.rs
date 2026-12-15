@@ -462,6 +462,9 @@ fn topic_line<'a>(ctx: crate::ctx::Ctx<'a>, topic: &'a Body) -> Element<'a, Mess
             yapfast_core::themes::package::art::TextRole::Body,
         ))
         .starts(false)
+        // Too long for the room beside the buttons, as Discord's, it ends
+        // in an ellipsis.
+        .ellipsis()
         .into()
 }
 
