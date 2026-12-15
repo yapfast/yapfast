@@ -260,7 +260,8 @@ Yapfast is back, rather than showing an error.
   then `PUT`s itself there, all files at once; if one fails, the others
   are deleted. In server channels and DMs, the pending message shows a
   progress bar based on the total attachment bytes passed to the HTTP client.
-  Files stream from disk in chunks. Once the bar fills, the row shows
+  Files stream from disk in 64 KiB chunks, including those in forum posts,
+  app commands and forms. Once the bar fills, the row shows
   "Processing...", as Discord's client words it, while Discord finishes
   the uploads and creates the message. Each file is limited as
   Discord limits it: 20 MB without Nitro, 50 MB with

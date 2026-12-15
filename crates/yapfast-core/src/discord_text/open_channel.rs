@@ -1504,12 +1504,16 @@ impl OpenChannel {
         };
         let (discord, done) = (discord.clone(), done.clone());
         tokio::spawn(async move {
-            let result = match discord.download_now(&url, MAX_SAVE_BYTES).await {
-                Ok(data) => tokio::fs::write(&path, data)
-                    .await
-                    .map_err(|_| "Could not write the file. Choose another folder."),
-                Err(_) => Err("Could not download the file from Discord. Try again."),
-            };
+            let result = discord
+                .save_attachment(&url, &path, MAX_SAVE_BYTES)
+                .await
+                .map_err(|error| {
+                    if error.is::<std::io::Error>() {
+                        "Could not write the file. Choose another folder."
+                    } else {
+                        "Could not download the file from Discord. Try again."
+                    }
+                });
             let _ = done.send(Done::Saved { room, name, result });
         });
     }
