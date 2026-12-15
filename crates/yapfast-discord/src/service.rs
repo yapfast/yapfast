@@ -3879,6 +3879,22 @@ impl Discord {
         self.api.guild_settings(guild, &body).await
     }
 
+    /// Changes this account's own settings in a joined thread.
+    pub async fn change_thread_notifications(&self, thread: &str, change: Change) -> Result<()> {
+        use crate::notifications::Level;
+        let body = match change {
+            Change::Mute { .. } => change.body(None).expect("mute fields"),
+            Change::Level(level) => json!({"flags": match level {
+                None => 0,
+                Some(Level::All) => 2,
+                Some(Level::Mentions) => 4,
+                Some(Level::Nothing) => 8,
+            }}),
+            _ => anyhow::bail!("Only a server has that setting."),
+        };
+        self.api.thread_settings(thread, &body).await
+    }
+
     /// Makes the same change to this account's notification settings for
     /// each server of `guilds`, in one request, as a rail folder's menu
     /// does; see [`crate::notifications::servers_body`]. Snapshots show it
@@ -4230,6 +4246,11 @@ impl Discord {
         }
         regions.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(regions)
+    }
+
+    /// Edits a thread, which Discord syncs with THREAD_UPDATE.
+    pub async fn edit_thread(&self, channel: &str, body: &serde_json::Value) -> Result<()> {
+        self.api.edit_channel(channel, body).await
     }
 
     /// Renames a channel or category, and for a text channel sets its

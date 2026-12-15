@@ -57,17 +57,25 @@ pub(super) fn themed(
     variant: serde_json::Value,
     files: &[(&str, &[u8])],
 ) -> (App, tempfile::TempDir) {
+    themed_with_options(variant, serde_json::json!([]), files)
+}
+
+fn themed_with_options(
+    mut variant: serde_json::Value,
+    options: serde_json::Value,
+    files: &[(&str, &[u8])],
+) -> (App, tempfile::TempDir) {
     let folder = tempfile::tempdir_in(local()).expect("test folder");
     let source = folder.path().join("variant-theme");
     std::fs::create_dir_all(&source).expect("theme source");
-    let mut variant = variant;
     variant["base"] = "yap".into();
     let manifest = serde_json::json!({
         "theme_api": 1,
         "id": "dev.example.variant",
         "name": "Variant",
         "version": "1.0.0",
-        "variants": { "dark": variant }
+        "variants": { "dark": variant },
+        "options": options
     });
     std::fs::write(
         source.join(yapfast_core::themes::MANIFEST),

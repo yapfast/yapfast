@@ -70,6 +70,10 @@ pub struct Participant {
 #[derive(Clone, Debug)]
 pub struct Sharing {
     pub phase: SharePhase,
+    pub resolution: Resolution,
+    pub source_size: Option<(u32, u32)>,
+    /// The source confirmed by the capture worker.
+    pub source_title: Option<Arc<str>>,
     /// The stream is using CPU H264 after GPU encoding failed.
     pub gpu_encoding_fallback: bool,
     /// What's being shared, as the UI previews it.
@@ -475,6 +479,9 @@ pub enum Command {
     /// Change outgoing audio without restarting the video. The choice is
     /// remembered for next time.
     StreamAudio(StreamAudio),
+    /// Change one quality setting on an active stream.
+    StreamResolution(Resolution),
+    StreamFps(u32),
     /// Share the screen or window picked last in place of the one shared,
     /// keeping the stream; in a Wayland session, what the system's dialog picks.
     SwitchLive,

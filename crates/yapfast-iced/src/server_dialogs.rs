@@ -90,6 +90,7 @@ struct InviteChoice {
 struct ChannelDraft {
     name: String,
     voice: bool,
+    tags: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -115,6 +116,7 @@ pub enum Event {
     CloseCreate,
     ChannelName(String),
     ChannelVoice(bool),
+    ThreadTag(String),
     SaveChannel,
     CloseChannel,
     Leave,
@@ -179,7 +181,8 @@ impl Dialogs {
     /// (a copy's name from its channel, Join's field empty) and goes when it
     /// closes. An opening dialog's field takes the keys, else nothing under
     /// it does.
-    pub fn sync(&mut self, state: &AppState) -> Task<Message> {
+    pub fn sync(&mut self, app: &yapfast_core::application::Application) -> Task<Message> {
+        let state = &app.state;
         let local = &mut *self;
         let mut focus = None;
         match &state.invite {
@@ -214,8 +217,20 @@ impl Dialogs {
                         .map(|settings| settings.name.clone())
                         .unwrap_or_default(),
                     voice: asked.kind == ChannelKind::Voice,
+                    tags: match &asked.ask {
+                        ChannelAsk::EditThreadTags(room) => app
+                            .thread_tags(room)
+                            .map(|(_, tags)| tags)
+                            .unwrap_or_default(),
+                        _ => vec![],
+                    },
                 });
-                let named = !matches!(asked.ask, ChannelAsk::Delete(_));
+                let named = matches!(
+                    asked.ask,
+                    ChannelAsk::Create { .. }
+                        | ChannelAsk::Duplicate(_)
+                        | ChannelAsk::EditThread(_)
+                );
                 focus = Some(if named { CHANNEL_FIELD } else { NOBODY });
             }
             Some(_) => {}
@@ -336,6 +351,17 @@ impl Dialogs {
                 }
                 return Task::none();
             }
+            Event::ThreadTag(tag) => {
+                if let Some(draft) = &mut local.channel {
+                    if let Some(at) = draft.tags.iter().position(|picked| picked == &tag) {
+                        draft.tags.remove(at);
+                    } else if draft.tags.len() < yapfast_core::application::POST_TAGS {
+                        draft.tags.push(tag);
+                    }
+                }
+                *cx.dirty = true;
+                return Task::none();
+            }
             Event::SaveChannel => {
                 let saving = cx
                     .state()
@@ -346,6 +372,15 @@ impl Dialogs {
                     return Task::none();
                 };
                 if saving {
+                    return Task::none();
+                }
+                if cx
+                    .state()
+                    .channel_dialog
+                    .as_ref()
+                    .is_some_and(|asked| matches!(asked.ask, ChannelAsk::EditThreadTags(_)))
+                {
+                    cx.dispatch(Action::SaveThreadTags(draft.tags.clone()));
                     return Task::none();
                 }
                 Action::SaveChannel {
@@ -976,13 +1011,25 @@ impl<'a> View<'a> {
         let draft = self.s.channel.as_ref()?;
         let theme = self.cx.look.theme;
         let category = asked.kind == ChannelKind::Category;
-        let thing = if category {
+        let room = match &asked.ask {
+            ChannelAsk::EditThread(room)
+            | ChannelAsk::EditThreadTags(room)
+            | ChannelAsk::ArchiveThread { room, .. }
+            | ChannelAsk::Delete(room) => Some(room.as_str()),
+            _ => None,
+        };
+        let thread = room.is_some_and(|room| self.cx.app.is_thread(room));
+        let thing = if room.is_some_and(|room| thread && self.cx.app.is_forum_post(room)) {
+            tr("post")
+        } else if thread {
+            tr("thread")
+        } else if category {
             tr("category")
         } else {
             tr("channel")
         };
         let named = |name: &str| {
-            if asked.kind == ChannelKind::Text {
+            if asked.kind == ChannelKind::Text && !thread {
                 format!("#{name}")
             } else {
                 name.to_owned()
@@ -1006,6 +1053,28 @@ impl<'a> View<'a> {
                 ),
                 tr("Create channel").to_owned(),
             ),
+            ChannelAsk::EditThread(_) => (
+                i18n::fill(tr("Edit {}"), &[&thing]),
+                String::new(),
+                tr("Save").to_owned(),
+            ),
+            ChannelAsk::EditThreadTags(_) => (
+                tr("Edit tags").to_owned(),
+                String::new(),
+                tr("Save").to_owned(),
+            ),
+            ChannelAsk::ArchiveThread { archived, .. } => {
+                let verb = if *archived {
+                    tr("Close {}")
+                } else {
+                    tr("Reopen {}")
+                };
+                (
+                    i18n::fill(verb, &[&thing]),
+                    asked.name.clone(),
+                    i18n::fill(verb, &[&thing]),
+                )
+            }
             ChannelAsk::Delete(_) => (
                 i18n::fill(tr("Delete {}"), &[&thing]),
                 i18n::fill(
@@ -1021,8 +1090,10 @@ impl<'a> View<'a> {
             self.cx
                 .look
                 .dialog_head(title, message(Event::CloseChannel)),
-            form::note(theme, detail),
         ];
+        if !detail.is_empty() {
+            body.push(form::note(theme, detail));
+        }
         if matches!(asked.ask, ChannelAsk::Create { .. }) && !category {
             body.extend([
                 form::heading(theme, tr("CHANNEL TYPE")),
@@ -1034,8 +1105,38 @@ impl<'a> View<'a> {
                 ),
             ]);
         }
-        if !deleting {
-            let (field, placeholder) = if category {
+        if let ChannelAsk::EditThreadTags(room) = &asked.ask
+            && let Some((info, _)) = self.cx.app.thread_tags(room)
+        {
+            let manages = self
+                .cx
+                .app
+                .may(room, yapfast_core::chat::Permission::ManageThreads);
+            let tags = info.tags.into_iter().map(|tag| {
+                let selected = draft.tags.contains(&tag.id);
+                let enabled = ready
+                    && (manages || !tag.moderated)
+                    && (selected || draft.tags.len() < yapfast_core::application::POST_TAGS);
+                iced::widget::checkbox(selected)
+                    .label(tag.name)
+                    .on_toggle_maybe(
+                        enabled.then_some(move |_| message(Event::ThreadTag(tag.id.clone()))),
+                    )
+                    .into()
+            });
+            body.push(
+                container(iced::widget::scrollable(column(tags).spacing(8)))
+                    .max_height(280)
+                    .into(),
+            );
+        }
+        if matches!(
+            asked.ask,
+            ChannelAsk::Create { .. } | ChannelAsk::Duplicate(_) | ChannelAsk::EditThread(_)
+        ) {
+            let (field, placeholder) = if thread {
+                (tr("TITLE"), tr("Title"))
+            } else if category {
                 (tr("CATEGORY NAME"), tr("New Category"))
             } else {
                 (tr("CHANNEL NAME"), "new-channel")

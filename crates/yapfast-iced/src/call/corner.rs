@@ -8,7 +8,7 @@
 
 use iced::{
     Alignment, Background, Color, Element, Length, Padding, Point, Rectangle, Size, gradient,
-    widget::{Space, column, container, mouse_area, pin, stack, text},
+    widget::{Space, column, container, mouse_area, pin, row, stack, text},
 };
 use yapfast_core::voice::SharePhase;
 
@@ -201,7 +201,11 @@ pub fn corner_view(app: &App) -> Option<Element<'_, Message>> {
         Pip::Shared => {
             let sharing = voice.sharing.as_ref()?;
             (
-                tr("Your screen").to_owned(),
+                sharing
+                    .source_title
+                    .as_deref()
+                    .unwrap_or(tr("Your screen"))
+                    .to_owned(),
                 share_status(voice).to_owned(),
                 OWN_SCREEN.to_owned(),
                 sharing.phase == SharePhase::Live,
@@ -265,6 +269,7 @@ pub fn corner_view(app: &App) -> Option<Element<'_, Message>> {
             .add_stop(1.0, tile::SHADE)
             .into(),
     );
+    let quality = pip == Pip::Shared && live;
     let mut over = stack![
         pin(container(
             text(title)
@@ -273,7 +278,7 @@ pub fn corner_view(app: &App) -> Option<Element<'_, Message>> {
                 .color(Color::WHITE)
                 .wrapping(text::Wrapping::None),
         )
-        .width(size.width - 72.0)
+        .width(size.width - if quality { 96.0 } else { 72.0 })
         .height(24)
         .clip(true)
         .align_y(Alignment::Center))
@@ -282,18 +287,28 @@ pub fn corner_view(app: &App) -> Option<Element<'_, Message>> {
     ];
     over = over.width(size.width).height(size.height);
     if let Some((icon, label, event)) = stop {
-        over = over.push(
-            container(tile::glass_button(
+        let mut actions = row![].spacing(6);
+        if quality {
+            actions = actions.push(app.ctx().spot(tile::glass_button(
                 app.look(),
-                icon,
-                label,
-                Message::Call(event),
-            ))
-            .padding(8)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .align_x(Alignment::End)
-            .align_y(Alignment::End),
+                Icon::Ellipsis,
+                "Stream Quality",
+                Message::Call(Event::StreamQuality),
+            )));
+        }
+        actions = actions.push(tile::glass_button(
+            app.look(),
+            icon,
+            label,
+            Message::Call(event),
+        ));
+        over = over.push(
+            container(actions)
+                .padding(8)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .align_x(Alignment::End)
+                .align_y(Alignment::End),
         );
     }
     let dragging = app.call.drag.is_some() || app.call.resize.is_some();

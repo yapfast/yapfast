@@ -291,10 +291,13 @@ impl Receiving {
         for (&ssrc, incoming) in &mut self.incoming {
             let (quality, shown) = self.wants.get(&incoming.user).copied().unwrap_or((0, 0));
             asked.insert(ssrc.to_string(), json!(quality));
+            // The decoder starts from a keyframe.
+            incoming.assembler = None;
             if quality > 0 {
                 pixels.insert(ssrc.to_string(), json!(shown));
-                // The decoder starts from a keyframe.
-                incoming.assembler = None;
+            } else {
+                // A hidden camera needs no buffered packets or repairs.
+                incoming.reorder = rtp::Reorder::default();
             }
         }
         asked.insert("pixelCounts".into(), Value::Object(pixels));
@@ -307,22 +310,29 @@ impl Receiving {
         connection: &Connection,
         packet: &rtp::Packet<'_>,
     ) -> Result<bool> {
-        let held = if let Some((&video, _)) = self
+        let video = self
             .incoming
             .iter()
-            .find(|(_, incoming)| incoming.rtx == Some(packet.ssrc))
-        {
-            match rtp::Held::unwrap_rtx(packet, video) {
-                Some(held) => held,
-                None => return Ok(true),
-            }
-        } else if self.incoming.contains_key(&packet.ssrc) {
-            rtp::Held::new(packet)
-        } else {
+            .find_map(|(&video, incoming)| (incoming.rtx == Some(packet.ssrc)).then_some(video))
+            .unwrap_or(packet.ssrc);
+        let Some(incoming) = self.incoming.get_mut(&video) else {
             return Ok(false);
         };
-        let Some(incoming) = self.incoming.get_mut(&held.ssrc) else {
+        // Ignore stray packets before copying their payload.
+        if self
+            .wants
+            .get(&incoming.user)
+            .is_none_or(|&(quality, _)| quality == 0)
+        {
             return Ok(true);
+        }
+        let held = if video == packet.ssrc {
+            rtp::Held::new(packet)
+        } else {
+            let Some(held) = rtp::Held::unwrap_rtx(packet, video) else {
+                return Ok(true);
+            };
+            held
         };
         let Some(codec) = Codec::from_payload_type(held.packet().payload_type)
             .or(connection.codec)

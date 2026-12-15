@@ -178,6 +178,8 @@ impl App {
     /// again, keeping each that comes out the same.
     fn make_lists(&mut self) {
         let tree = crate::sidebar::tree::on(self);
+        self.sidebar
+            .follow_scroll(&self.client.state().navigation, tree);
         if tree {
             crate::sidebar::tree::follow_place(self);
         }
@@ -520,7 +522,7 @@ impl App {
         crate::suggest::mentions_sync(self);
         self.person.sync(self.client.state());
         tasks.push(self.server_settings_sync());
-        tasks.push(self.server_dialogs.sync(self.client.state()));
+        tasks.push(self.server_dialogs.sync(&self.client.app));
         tasks.push(self.channel_settings_sync());
         tasks.push(self.ask());
         tasks.push(self.sign_in.sync(self.client.state(), self.client.root()));

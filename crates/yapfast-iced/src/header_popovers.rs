@@ -308,7 +308,7 @@ impl Popovers {
 }
 
 /// Whether the open conversation's pins show.
-fn pins_open(state: &AppState) -> bool {
+pub(crate) fn pins_open(state: &AppState) -> bool {
     state
         .pins
         .as_ref()

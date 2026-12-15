@@ -1466,7 +1466,7 @@ impl Form {
         let Some(current) = self.values.get(&key).cloned() else {
             return Vec::new();
         };
-        let next = match (edit, &setting.kind, current.clone()) {
+        let next = match (edit, &setting.kind, current) {
             (Edit::Set { value, .. }, kind, _) => {
                 let place = address(&key, None);
                 match kind.parse(value) {
@@ -1543,7 +1543,7 @@ impl Form {
             }
             _ => return Vec::new(),
         };
-        if next == current {
+        if self.values.get(&key) == Some(&next) {
             return Vec::new();
         }
         self.values.0.insert(key.clone(), next);

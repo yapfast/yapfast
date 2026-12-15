@@ -21,6 +21,9 @@ fn share(app: &mut App, sharing: bool) {
     change(app, |state| {
         state.voice.sharing = sharing.then(|| yapfast_core::voice::Sharing {
             gpu_encoding_fallback: false,
+            resolution: Default::default(),
+            source_size: None,
+            source_title: None,
             phase: yapfast_core::voice::SharePhase::Live,
             frames: Arc::new(yapfast_core::frames::Frames::create(16, 16).expect("frames")),
             viewers: vec![],
