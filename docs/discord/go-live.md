@@ -354,6 +354,9 @@ davey's `set_channel_id` keeps the key package already sent, so the streamer's
 welcome still opens. Yapfast accepts the people op 11 names into the group, and
 also those named in video attributes (op 12) or in the stream key.
 
+Only debug logging builds the RTCP descriptions. NACK summaries count every
+requested packet and list up to twelve sequence numbers.
+
 With `YAPFAST_LOG=debug`, Yapfast logs every 5 s while sharing what it sent and the
 RTCP that came back (`stream sent`): receiver reports with the highest
 sequence number Discord's server got and its echo of our sender reports
