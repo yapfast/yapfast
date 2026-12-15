@@ -144,6 +144,45 @@ const LAST_WAIT: Duration = Duration::from_secs(5 * 60);
 /// The server part of a DM's room id.
 pub const DM_GUILD: &str = "@me";
 
+/// Encoded bytes held until a decoder takes its turn. Public pictures
+/// above one cache chunk can be read in place. Small files stay cheaper
+/// to read directly, and private pictures stay encrypted on disk.
+#[cfg(feature = "discord")]
+enum Encoded {
+    Bytes(Vec<u8>),
+    Mapped(memmap2::Mmap),
+}
+
+#[cfg(feature = "discord")]
+impl Encoded {
+    fn cached(url: &str) -> Option<Self> {
+        use std::io::Read;
+        use yapfast_discord::cache::{KeptReader, open_picture};
+
+        let mut reader = open_picture(url, MAX_PICTURE_BYTES)?;
+        let size = reader.length()? as usize;
+        if size >= 64 * 1024
+            && let KeptReader::Plain(file) = &reader
+        {
+            // SAFETY: the public picture cache publishes a new file
+            // by rename. Neither replacement nor eviction edits this one.
+            if let Ok(mapped) = unsafe { memmap2::Mmap::map(file) } {
+                return Some(Self::Mapped(mapped));
+            }
+        }
+        let mut data = Vec::with_capacity(size);
+        reader.read_to_end(&mut data).ok()?;
+        Some(Self::Bytes(data))
+    }
+
+    fn bytes(&self) -> &[u8] {
+        match self {
+            Self::Bytes(data) => data,
+            Self::Mapped(data) => data,
+        }
+    }
+}
+
 /// A picture decoded from what was downloaded from `url`. When it's an
 /// animation and Yapfast keeps the file on disk, its frames read from there
 /// rather than from a copy in memory.
@@ -1778,9 +1817,14 @@ impl PictureLoads {
         let Some(reading) = self.buffers.take(&pending.batch).await else {
             return;
         };
-        let (data, buffer) = match discord.kept_picture(&pending.url, MAX_PICTURE_BYTES).await {
+        let url = pending.url.clone();
+        let cached = tokio::task::spawn_blocking(move || Encoded::cached(&url))
+            .await
+            .ok()
+            .flatten();
+        let (data, buffer) = match cached {
             Some(kept) => {
-                tracing::trace!(url = %pending.url, bytes = kept.len(), "read a Discord picture from cache");
+                tracing::trace!(url = %pending.url, bytes = kept.bytes().len(), "read a Discord picture from cache");
                 (kept, Some(reading))
             }
             None => {
@@ -1794,7 +1838,7 @@ impl PictureLoads {
                 )
                 .await
                 {
-                    Ok(data) => (data, None),
+                    Ok(data) => (Encoded::Bytes(data), None),
                     Err(for_good) => {
                         // Cache-only failures must not blacklist a picture
                         // before the foreground has ever tried to show it.
@@ -1807,7 +1851,7 @@ impl PictureLoads {
             }
         };
         if pending.events().is_none() {
-            tracing::debug!(url = %pending.url, bytes = data.len(), "prefetched a picture");
+            tracing::debug!(url = %pending.url, bytes = data.bytes().len(), "prefetched a picture");
             return;
         }
         let buffer = match buffer {
@@ -1845,7 +1889,7 @@ impl PictureLoads {
             } else {
                 chat::decode_picture
             };
-            decode(&data, width, height).map(|picture| read_kept(&address, picture))
+            decode(data.bytes(), width, height).map(|picture| read_kept(&address, picture))
         })
         .await;
         match decoded {

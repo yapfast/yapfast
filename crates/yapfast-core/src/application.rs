@@ -2370,6 +2370,8 @@ pub enum Action {
     LoadPictures(Vec<String>),
     /// Images requested by Discovery that no visible view needs anymore.
     ReleasePictures(Vec<String>),
+    /// The window is away. Offscreen previews may be decoded again.
+    ReleasePreviews,
     /// Download pictures the emoji picker shows or is about to, nearest
     /// first, ahead of those it asked for before: one already on its way moves
     /// up rather than going twice. Nothing on screen changes until they come.
@@ -4854,6 +4856,15 @@ impl Application {
             Action::JumpToPresent => self.jump_to_present(),
             Action::LoadPictures(urls) => self.load_pictures(urls),
             Action::ReleasePictures(urls) => self.release_pictures(urls),
+            Action::ReleasePreviews => {
+                if self.state.discord_linked {
+                    vec![Effect::Backend(Command::Discord(
+                        DiscordCommand::ReleasePreviews,
+                    ))]
+                } else {
+                    vec![]
+                }
+            }
             Action::LoadPicturesFirst(urls) | Action::WantedPictures(urls) => {
                 self.load_pictures_first(urls)
             }

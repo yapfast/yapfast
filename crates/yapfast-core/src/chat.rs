@@ -1762,7 +1762,7 @@ impl PixelBuffer for Vec<u8> {
 }
 
 /// Makes a buffer for a `width` by `height` picture holding `rgba`.
-pub type MakePixels = fn(u32, u32, &[u8]) -> Box<dyn PixelBuffer>;
+pub type MakePixels = fn(u32, u32, Vec<u8>) -> Box<dyn PixelBuffer>;
 
 static MAKE_PIXELS: std::sync::OnceLock<MakePixels> = std::sync::OnceLock::new();
 
@@ -1774,7 +1774,7 @@ pub fn set_pixel_buffers(make: MakePixels) {
 impl Pixels {
     pub fn new(width: u32, height: u32, rgba: Vec<u8>) -> Self {
         match MAKE_PIXELS.get() {
-            Some(make) => Self(make(width, height, &rgba)),
+            Some(make) => Self(make(width, height, rgba)),
             None => Self(Box::new(rgba)),
         }
     }
@@ -4087,6 +4087,9 @@ pub enum DiscordCommand {
     /// [`DiscordCommand::Pictures`], that haven't come yet: nothing will show
     /// them.
     CancelPictures(Vec<String>),
+    /// Drop the cache's references to decoded previews. Rows still on
+    /// screen keep their own pictures.
+    ReleasePreviews,
     /// A Discord wishlist by its id; [`Event::Wishlist`] follows.
     Wishlist {
         id: String,
@@ -6004,24 +6007,81 @@ fn decode_kept_picture(
     {
         return Some(animation);
     }
+    reader.limits(picture_limits());
+    Some(still_picture(reader.decode().ok()?, width, height))
+}
+
+fn picture_limits() -> image::Limits {
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(8192);
     limits.max_image_height = Some(8192);
     limits.max_alloc = Some(256 * 1024 * 1024);
-    reader.limits(limits);
-    let decoded = reader.decode().ok()?;
+    limits
+}
+
+/// Read a still directly from the encrypted cache's seekable reader.
+/// Animations and videos need the frame index built by decode_picture.
+#[cfg(feature = "discord")]
+pub(crate) fn read_still(
+    mut input: impl std::io::BufRead + std::io::Seek,
+    width: u32,
+    height: u32,
+) -> Option<Picture> {
+    use image::{
+        ImageFormat,
+        codecs::{png::PngDecoder, webp::WebPDecoder},
+    };
+
+    // As ImageReader::decode does, reserve the output before handing
+    // the decoder the remaining budget.
+    fn decode(mut decoder: impl image::ImageDecoder) -> Option<image::DynamicImage> {
+        let mut limits = picture_limits();
+        limits.reserve(decoder.total_bytes()).ok()?;
+        decoder.set_limits(limits).ok()?;
+        image::DynamicImage::from_decoder(decoder).ok()
+    }
+
+    let mut reader = image::ImageReader::new(&mut input).with_guessed_format().ok()?;
+    let decoded = match reader.format()? {
+        ImageFormat::Jpeg => {
+            reader.limits(picture_limits());
+            reader.decode().ok()?
+        }
+        ImageFormat::Png => {
+            let png = PngDecoder::with_limits(reader.into_inner(), picture_limits()).ok()?;
+            if png.is_apng().ok()? {
+                return None;
+            }
+            decode(png)?
+        }
+        ImageFormat::WebP => {
+            let webp = WebPDecoder::new(reader.into_inner()).ok()?;
+            if webp.has_animation() {
+                return None;
+            }
+            decode(webp)?
+        }
+        _ => return None,
+    };
+    // A decoder may stop at the last pixel. Read through the end so
+    // the encrypted cache also authenticates the final chunk.
+    std::io::copy(&mut input, &mut std::io::sink()).ok()?;
+    Some(still_picture(decoded, width, height))
+}
+
+fn still_picture(decoded: image::DynamicImage, width: u32, height: u32) -> Picture {
     let picture = if decoded.width() > width || decoded.height() > height {
         decoded.thumbnail(width, height)
     } else {
         decoded
     }
     .into_rgba8();
-    Some(Picture {
+    Picture {
         width: picture.width(),
         height: picture.height(),
         rgba: Pixels::new(picture.width(), picture.height(), picture.into_raw()),
         animation: None,
-    })
+    }
 }
 
 /// An SVG drawn to fit `width` by `height`, keeping its shape. Only for Discord's
@@ -7209,6 +7269,26 @@ mod tests {
         let long = "word ".repeat(100);
         let text = notification_text(&long);
         assert!(text.ends_with('…') && text.chars().count() <= 301);
+    }
+
+    #[cfg(feature = "discord")]
+    #[test]
+    fn a_streamed_still_matches_a_download_and_leaves_animations_to_the_player() {
+        use image::ImageFormat::{Jpeg, Png, WebP};
+        use std::io::Cursor;
+        let pixels = image::RgbImage::from_fn(256, 183, |x, y| {
+            image::Rgb([x as u8, y as u8, (x ^ y) as u8])
+        });
+        for format in [Png, Jpeg, WebP] {
+            let mut data = Cursor::new(Vec::new());
+            pixels.write_to(&mut data, format).unwrap();
+            let data = data.into_inner();
+            let read = read_still(Cursor::new(&data), 150, 100).unwrap();
+            assert_eq!(read, decode_picture(&data, 150, 100).unwrap());
+        }
+        assert!(read_still(Cursor::new(gif(4, 3)), 10, 10).is_none());
+        assert!(read_still(Cursor::new(png(8193, 1)), 10, 10).is_none());
+        assert!(read_still(Cursor::new(b"not an image"), 10, 10).is_none());
     }
 
     #[test]

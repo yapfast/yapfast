@@ -73,6 +73,11 @@ fn publish_typing(room: &str, mut names: Vec<String>, events: &UnboundedSender<E
 }
 
 impl Channels {
+    pub(super) fn release_previews(&self) {
+        let cached = std::mem::take(&mut *self.previews.lock().unwrap_or_else(|p| p.into_inner()));
+        drop(cached);
+    }
+
     pub(super) fn started_typing(
         &mut self,
         room: &str,
@@ -236,6 +241,22 @@ mod tests {
             rgba: crate::chat::Pixels::new(0, 0, vec![0; bytes]),
             ..Default::default()
         })
+    }
+
+    #[test]
+    fn dropping_the_cache_keeps_only_the_rows_own_previews() {
+        let channels = Channels::default();
+        let visible = picture(12);
+        let cached = picture(24);
+        let weak = Arc::downgrade(&cached);
+        let mut cache = channels.previews.lock().unwrap();
+        cache.insert("visible".into(), visible.clone());
+        cache.insert("cached".into(), cached);
+        drop(cache);
+        channels.release_previews();
+        assert_eq!(channels.previews.lock().unwrap().bytes, 0);
+        assert!(weak.upgrade().is_none());
+        assert_eq!(Arc::strong_count(&visible), 1);
     }
 
     #[test]

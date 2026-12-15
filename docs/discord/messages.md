@@ -73,7 +73,9 @@ recently used eviction. Only messages in or near the timeline viewport
 request previews, and previews show as loading until then; evicted previews
 can be decoded again from the disk cache. The UI drops decoded preview
 handles when closing a channel, so remembered UI timelines do not pin pixels
-outside the shared cache.
+outside the shared cache. Closing to the tray or keeping the window
+minimized for three seconds empties that cache. Visible rows still own
+their previews, so they can be shown again immediately.
 
 The open channel renders each message for the timeline once, with its
 author's name, colour and avatar and its mentions as names, and keeps it. A
@@ -180,23 +182,28 @@ Yapfast starts from Discord as it last saw it, kept in the data directory by
   the 40 kept in memory, and when Yapfast closes. The 300 channels used last are
   kept. Opening a channel shows its saved messages, and the latest page fits
   in as it does for a channel kept in memory.
-- `discord-pictures/` holds avatars, server icons, emoji and stickers, and the
-  media proxy's previews of attachments and links, up to 8 MiB each. Discord
-  gives each version of a picture its own address, so a kept one is never
-  stale; the proxy's signature (`ex`, `is` and `hm`) isn't part of the key,
-  so a picture signed again is found. Past 256 MiB the least recently shown
-  go. Attachments' own files aren't kept.
+- `discord-pictures/` holds public avatars, server icons, emoji and stickers.
+  Discord gives each version its own address. The decoder maps public
+  pictures of 64 KiB or more into memory when loading avatars and icons.
+  The folder is pruned past 64 MiB.
+- `discord-previews/` holds the media proxy's encrypted previews of
+  attachments and links. The proxy's signature (`ex`, `is` and `hm`)
+  isn't part of the key, so a picture signed again is found. Still images
+  can be decoded through a reader that decrypts one chunk at a time.
+  The folder is pruned past 192 MiB. Both folders keep pictures up to
+  8 MiB each and drop the least recently shown first.
 - `discord-build-number` holds the web client's build number as its page
   last gave it, which Yapfast sends with every request and the gateway's
   identify, as the web client does. A start with it kept connects at once
   and reads the page meanwhile, keeping what it finds for the next start;
   without it, the page is read before connecting.
 
-The files are readable only by the user and aren't encrypted. Each names its
-login by a SHA-256 hash of the token, so another linked account starts empty,
-and unlinking deletes them all. A file is written beside its own and then
-swapped in; when its folder is gone, as when a cleaner deletes the data folder
-while Yapfast runs, the write makes the folder again. While Discord is
+Yapfast encrypts the account, messages, profiles, favourite GIFs and
+previews with a key kept beside the token in the system credential store.
+The encrypted files identify their login by a hash of the token. Another
+linked account starts empty, and unlinking deletes the files. Each write
+creates a file beside the old one and swaps it in. If the folder has gone,
+the write creates it again. While Discord is
 unreachable, an open channel shows what was saved, waits, and loads once
 Yapfast is back, rather than showing an error.
 

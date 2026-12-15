@@ -56,6 +56,8 @@ pub struct Shell {
     pub(crate) launcher_unread: Option<(u64, i64)>,
     pub focused: bool,
     pub minimized: bool,
+    /// Distinguishes a new minimization from an earlier timer still pending.
+    pub(crate) minimize_count: u64,
     pub maximized: bool,
     pub full_screen: bool,
     /// The size the window had while it wasn't maximized, which one made
@@ -132,6 +134,8 @@ pub enum Event {
     Closed(window::Id),
     /// The window's memory is due to be given back.
     Release,
+    /// Still minimized after a pause.
+    MinimizedFor(u64),
     /// The zoom level's note is due to go.
     ZoomNoted(u64),
     /// The display's scale factor, as the window opened or moved to
@@ -275,7 +279,17 @@ impl App {
                 Task::none()
             }
             Event::Release => {
-                desktop::desktop().release_memory();
+                if self.shell.window.is_none() {
+                    desktop::desktop().release_memory();
+                }
+                Task::none()
+            }
+            Event::MinimizedFor(count) => {
+                if self.shell.minimized && self.shell.minimize_count == count {
+                    self.win.pictures.forget();
+                    self.win.icons.forget();
+                    self.client.dispatch(Action::ReleasePreviews);
+                }
                 Task::none()
             }
             Event::DismissGpuNotice => {
@@ -385,6 +399,18 @@ impl App {
             Event::Zoom(key, physical) => self.zoom_key(&key, physical).unwrap_or_else(Task::none),
             Event::ZoomStep(step) => self.zoom_step(step),
         }
+    }
+
+    /// Brief switches back and forth keep the renderer's caches warm.
+    pub(crate) fn set_minimized(&mut self, minimized: bool) -> Task<Message> {
+        if std::mem::replace(&mut self.shell.minimized, minimized) || !minimized {
+            return Task::none();
+        }
+        self.shell.minimize_count += 1;
+        after(
+            Duration::from_secs(3),
+            Message::Shell(Event::MinimizedFor(self.shell.minimize_count)),
+        )
     }
 
     /// The window took the focus or lost it, or there's no window to have
@@ -848,6 +874,7 @@ impl App {
         if self.shell.window.is_none() {
             return Task::none();
         }
+        self.client.dispatch(Action::ReleasePreviews);
         Task::batch([
             self.drop_window(),
             after(RELEASE_AFTER, Message::Shell(Event::Release)),
@@ -893,7 +920,9 @@ impl App {
         self.shell.full_screen = false;
         crate::call::popups::close_popup(self);
         self.call.details.pointed = false;
-        self.profiles.card = None;
+        if self.profiles.card.take().is_some() {
+            self.client.dispatch(Action::CloseProfile);
+        }
         let mut cx = crate::ctx::cx!(self);
         let crate::app::Window {
             menu,

@@ -179,11 +179,11 @@ change spans several places):
     see-through row clear of round corners is laid over without looking
     for corners at each pixel. Scrolling Settings → Themes under Daydream
     went from 82 ms a frame to 21. A test in `blit.rs`.
-30. `engine.rs` `draw_image`, `narrowed_mask`: a picture or SVG is cut to
+30. `engine.rs` `draw_image`, `mask_for`: a picture or SVG is cut to
     its own clip (the box iced passes with it) as well as the layer's.
     The direct copy cuts by the rectangle; a turned picture, one filled
     through tiny-skia, and an SVG go by the mask, set to the narrower clip
-    while it draws and put back after. Stock ignored it, so a
+    for the draw. Stock ignored it, so a
     `ContentFit::Cover` picture spilled out of its box over its neighbours
     (the creator's suggested pictures, a Zine card's leaning print). Tests
     in `engine.rs` (the SVG one runs with the `svg` feature).
@@ -332,6 +332,14 @@ change spans several places):
     sends the entire softbuffer image, including unchanged pixels that X11
     may have discarded. At buffer age one the draw and presentation share
     one layer diff and one set of grouped regions.
+
+48. `engine.rs`, `lib.rs` and `window/compositor.rs`: a clip stays a
+    rectangle until a tiny-skia path, stroke or rotated picture needs a
+    mask. The direct drawing paths clip themselves. For a small clipped
+    quad the renderer saves and restores the excluded pixels so paths
+    keep the same device coordinates as a full redraw. Each masked draw
+    sets its own rectangle, including a picture's narrower clip. Once the
+    full mask is needed, it replaces the saved pixels for small quads.
 
 Unmarked lines are iced's. Updating iced means taking the new
 iced_tiny_skia and carrying each marked change over.

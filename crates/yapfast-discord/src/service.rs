@@ -4809,12 +4809,6 @@ impl Discord {
         self.fetch(url, limit, false).await
     }
 
-    /// The picture at `url` as it was kept on disk, if it was and it's
-    /// within `limit`: what [`Self::download`] finds without downloading.
-    pub async fn kept_picture(&self, url: &str, limit: usize) -> Option<Vec<u8>> {
-        cache::picture(url).await.filter(|kept| kept.len() <= limit)
-    }
-
     async fn fetch(&self, url: &str, limit: usize, queued: bool) -> Result<Vec<u8>> {
         // An activity names a game's icon by the game until Discord says
         // which picture it is.

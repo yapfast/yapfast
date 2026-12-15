@@ -1577,34 +1577,33 @@ impl OpenChannel {
         };
         let (discord, done) = (discord.clone(), done.clone());
         self.tasks.spawn(async move {
-            let picture = match discord.download_now(&url, MAX_PREVIEW_DOWNLOAD_BYTES).await {
-                Ok(data) => tokio::task::spawn_blocking({
-                    let url = url.clone();
-                    move || {
-                        super::render::decode(
-                            &url,
-                            &data,
-                            (crate::chat::VIEW_WIDTH, crate::chat::VIEW_HEIGHT),
-                        )
-                    }
-                })
-                .await
-                .ok()
-                .flatten()
-                .map(Arc::new)
-                .ok_or("Yapfast can't show this image. Save it to open it elsewhere."),
-                Err(error) => {
-                    // The address stays out of the log: it names the attachment.
-                    let status = error
-                        .downcast_ref::<Refused>()
-                        .map(|Refused(status)| status.as_u16());
-                    let stalled = error.is::<Stalled>();
-                    tracing::warn!(?status, stalled, "could not download an image to view");
-                    Err(if stalled {
-                        "Discord stopped sending this image. Try again."
-                    } else {
-                        "Yapfast couldn't download this image from Discord. Try again."
+            let size = (crate::chat::VIEW_WIDTH, crate::chat::VIEW_HEIGHT);
+            let picture = if let Some(kept) = super::render::cached_still(&url, size).await {
+                Ok(kept)
+            } else {
+                match discord.download_now(&url, MAX_PREVIEW_DOWNLOAD_BYTES).await {
+                    Ok(data) => tokio::task::spawn_blocking({
+                        let url = url.clone();
+                        move || super::render::decode(&url, &data, size)
                     })
+                    .await
+                    .ok()
+                    .flatten()
+                    .map(Arc::new)
+                    .ok_or("Yapfast can't show this image. Save it to open it elsewhere."),
+                    Err(error) => {
+                        // The address stays out of the log: it names the attachment.
+                        let status = error
+                            .downcast_ref::<Refused>()
+                            .map(|Refused(status)| status.as_u16());
+                        let stalled = error.is::<Stalled>();
+                        tracing::warn!(?status, stalled, "could not download an image to view");
+                        Err(if stalled {
+                            "Discord stopped sending this image. Try again."
+                        } else {
+                            "Yapfast couldn't download this image from Discord. Try again."
+                        })
+                    }
                 }
             };
             let _ = done.send(Done::Image {

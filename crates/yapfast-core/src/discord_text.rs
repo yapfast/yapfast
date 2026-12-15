@@ -312,6 +312,10 @@ impl Chat {
                 self.pictures.cancel(&urls);
                 return;
             }
+            Command::Discord(DiscordCommand::ReleasePreviews) => {
+                self.channels.release_previews();
+                return;
+            }
             Command::Discord(DiscordCommand::Reconnect) => {
                 self.discord.reconnect();
                 return;
