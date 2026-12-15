@@ -88,13 +88,13 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
     app.sync()
 }
 
+pub fn columns(width: f32) -> usize {
+    if width >= 1040.0 { 2 } else { 1 }
+}
+
 /// Use the same range for building rows and asking for their pictures.
 fn visible_rows(ctx: Ctx<'_>, count: usize) -> (usize, std::ops::Range<usize>) {
-    let columns = if ctx.look.window.width >= 1040.0 {
-        2
-    } else {
-        1
-    };
+    let columns = columns(ctx.look.window.width);
     let rows = count.div_ceil(columns);
     let scroll = ctx
         .friends
@@ -265,7 +265,9 @@ pub fn view<'a>(ctx: Ctx<'a>) -> Element<'a, Message> {
 
     let list = scroll_view(list)
         .id(iced::widget::Id::new(LIST))
-        .on_scroll(|viewport| Message::Discover(Event::Scrolled(Scroll::of(viewport))))
+        .on_vertical_viewport(|offset, height| {
+            Message::Discover(Event::Scrolled(Scroll { offset, height }))
+        })
         .width(Length::Fill)
         .height(Length::Fill)
         .style(scrollbar(theme));

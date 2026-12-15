@@ -3319,11 +3319,9 @@ pub struct Application {
     samples: HashMap<String, Vec<Arc<ChatMessage>>>,
     /// How often this device added each reaction.
     reaction_uses: HashMap<String, u32>,
-    /// Pictures asked for once; they aren't asked for again.
+    /// Pictures still wanted, including downloads in flight. A late result
+    /// for a released URL can be discarded without remembering cancellations.
     requested_pictures: HashSet<String>,
-    /// Pictures the emoji picker or Discovery let go of before they came.
-    /// Their downloads were called off. Any result already on its way is dropped.
-    let_go_pictures: HashSet<String>,
     /// The profile cards' own large pictures in `AppState::pictures`: their
     /// effects', frames' and moving banners'.
     effect_pictures: Vec<String>,
@@ -4213,7 +4211,6 @@ impl Application {
         for url in pictures_on_screen(state, timeline, false, rooms_changed) {
             if !self.requested_pictures.contains(url) {
                 self.requested_pictures.insert(url.to_owned());
-                self.let_go_pictures.remove(url);
                 wanted.push(url.to_owned());
             }
         }
@@ -4232,7 +4229,6 @@ impl Application {
             for url in pictures_on_screen(state, &aside.messages, false, false) {
                 if !self.requested_pictures.contains(url) {
                     self.requested_pictures.insert(url.to_owned());
-                    self.let_go_pictures.remove(url);
                     wanted.push(url.to_owned());
                 }
             }
@@ -4355,7 +4351,6 @@ impl Application {
             .cloned()
             .collect();
         self.requested_pictures.retain(|url| kept(url));
-        self.let_go_pictures.extend(called_off.iter().cloned());
         self.emoji_pictures = self
             .state
             .pictures
@@ -4375,20 +4370,14 @@ impl Application {
         ))]
     }
 
-    fn release_pictures(&mut self, urls: Vec<String>) -> Vec<Effect> {
-        let mut called_off = Vec::new();
-        let mut changed = false;
-        for url in urls {
-            let requested = self.requested_pictures.remove(&url);
-            if self.state.pictures.remove(&url).is_some() {
-                changed = true;
-            } else if requested {
-                self.let_go_pictures.insert(url.clone());
-                called_off.push(url);
-            }
-        }
-        self.state.picture_changes += u64::from(changed);
-        Self::call_off_pictures(called_off)
+    fn release_pictures(&mut self, mut urls: Vec<String>) -> Vec<Effect> {
+        let before = self.state.pictures.len();
+        urls.retain(|url| {
+            let requested = self.requested_pictures.remove(url);
+            self.state.pictures.remove(url).is_none() && requested
+        });
+        self.state.picture_changes += u64::from(self.state.pictures.len() != before);
+        Self::call_off_pictures(urls)
     }
 
     /// Keeps a picture that arrived, and once more than [`KEPT_PICTURES`]
@@ -4399,12 +4388,6 @@ impl Application {
     /// small. They don't count towards when the others go, or the emoji of a
     /// few servers would let thousands of avatars pile up.
     fn keep_picture(&mut self, url: String, picture: Arc<Picture>) {
-        // A late result for an evicted picture shows nowhere.
-        if self.let_go_pictures.remove(&url)
-            || (url.ends_with(chat::VIEW_AVATAR) && !self.requested_pictures.contains(&url))
-        {
-            return;
-        }
         let emoji = is_custom_emoji(&url);
         // A card's own large pictures go with it.
         if url.ends_with(chat::EFFECT_PICTURE)
@@ -4846,17 +4829,11 @@ impl Application {
             Action::JumpToPresent => self.jump_to_present(),
             Action::LoadPictures(urls) => self.load_pictures(urls),
             Action::ReleasePictures(urls) => self.release_pictures(urls),
-            Action::LoadPicturesFirst(urls) => self.load_pictures_first(urls),
+            Action::LoadPicturesFirst(urls) | Action::WantedPictures(urls) => {
+                self.load_pictures_first(urls)
+            }
             Action::ReleaseAvatarPicture(url) if url.ends_with(chat::VIEW_AVATAR) => {
-                let requested = self.requested_pictures.remove(&url);
-                if self.state.pictures.remove(&url).is_some() {
-                    self.state.picture_changes += 1;
-                    vec![]
-                } else if requested {
-                    Self::call_off_pictures(vec![url])
-                } else {
-                    vec![]
-                }
+                self.release_pictures(vec![url])
             }
             Action::ReleaseAvatarPicture(_) => vec![],
             Action::UnloadEmojiPictures => self.unload_emoji_pictures(),
@@ -4988,7 +4965,6 @@ impl Application {
             Action::PickSticker(id) => self.pick_sticker(id),
             Action::FavoriteSticker(id) => self.favorite_sticker(id),
             Action::FavoriteEmoji(key) => self.favorite_emoji(key),
-            Action::WantedPictures(urls) => self.wanted_pictures(urls),
             Action::CloseGifs => self.close_gifs(),
             Action::SearchGifs(query) => self.search_gifs(query),
             Action::ShowGifs(view) => self.show_gifs(view),
@@ -5936,7 +5912,11 @@ impl Application {
                     viewer.pictures.insert(index, Some(picture));
                 }
             }
-            Event::Picture { url, picture } => self.keep_picture(url, picture),
+            Event::Picture { url, picture } => {
+                if self.requested_pictures.contains(&url) {
+                    self.keep_picture(url, picture);
+                }
+            }
             Event::Video(video) => {
                 self.state.video = video.filter(|video| self.state.shows_room(&video.room));
             }
@@ -7014,23 +6994,6 @@ impl Application {
             }
         }
         frequent
-    }
-
-    /// Asks for the pictures a picker draws that are not on screen.
-    fn wanted_pictures(&self, urls: Vec<String>) -> Vec<Effect> {
-        // What the window has needs no asking; one that failed is asked for
-        // again the next time a picker lays its rail out, rather than staying
-        // missing for the session.
-        let urls: Vec<String> = urls
-            .into_iter()
-            .filter(|url| !url.is_empty() && !self.state.pictures.contains_key(url))
-            .collect();
-        if urls.is_empty() {
-            return vec![];
-        }
-        vec![Effect::Backend(Command::Discord(DiscordCommand::Pictures(
-            urls,
-        )))]
     }
 
     /// An emoji's star: puts it among the Discord account's favourites, last,
