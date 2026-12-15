@@ -89,15 +89,12 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
     } else {
         ctx.look.glyph(Icon::Volume, 24, tone)
     };
-    let mut head = row![
-        text(status)
-            .size(15)
-            .font(BOLD)
-            .color(tone)
-            .wrapping(text::Wrapping::None)
-    ]
-    .spacing(6)
-    .align_y(Alignment::Center);
+    // In a narrow sidebar the status gives way to the clock, ending in an
+    // ellipsis, rather than the clock being cut off the row's end.
+    let mut head = row![crate::elide::elide(status).size(15).font(BOLD).color(tone)]
+        .width(Length::Fill)
+        .spacing(6)
+        .align_y(Alignment::Center);
     // The clock moves by itself, each second: no message, no view.
     if let Some((_, since)) = &ctx.call.since {
         head = head.push(
