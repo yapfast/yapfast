@@ -5,6 +5,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, RwLock},
     time::{Duration, Instant},
 };
@@ -1541,8 +1542,8 @@ impl Discord {
         self.interact_with_files(interaction, Vec::new()).await
     }
 
-    /// Runs an app's command as the person just sent it, with the contents
-    /// of its files, in the order its `files` names them, uploaded first
+    /// Runs an app's command as the person just sent it, with the paths
+    /// to its files, in the order its `files` names them, uploaded first
     /// as Discord's client does. Like [`Self::interact`], this waits for
     /// the app's answer; the answer's message then comes as any other,
     /// naming the [`Live::InteractionCreated`] id in its
@@ -1550,7 +1551,7 @@ impl Discord {
     pub async fn run_command(
         &self,
         run: interactions::CommandUse,
-        files: Vec<Vec<u8>>,
+        files: Vec<PathBuf>,
     ) -> Result<bool> {
         if files.len() != run.files.len() {
             bail!("Yapfast lost a file of this command. Choose it again.");
@@ -1560,14 +1561,14 @@ impl Discord {
             .await
     }
 
-    /// Submits a bot's form as the person just did, with the contents of
+    /// Submits a bot's form as the person just did, with the paths to
     /// the files its file uploads carry, in the order its `files` names
     /// them, uploaded first. Like [`Self::interact`], this waits for the
     /// app's answer.
     pub async fn submit_form(
         &self,
         form: &interactions::Interaction,
-        files: Vec<Vec<u8>>,
+        files: Vec<PathBuf>,
     ) -> Result<bool> {
         let interactions::Interaction::Modal { files: names, .. } = form else {
             bail!("Only a form carries files.");
@@ -1648,10 +1649,10 @@ impl Discord {
     async fn interact_with_files(
         &self,
         interaction: &interactions::Interaction,
-        files: Vec<(String, Vec<u8>)>,
+        files: Vec<(String, PathBuf)>,
     ) -> Result<bool> {
         let session = self.session().await?;
-        let uploads = self.upload(interaction.channel(), files).await?;
+        let uploads = self.upload_paths(interaction.channel(), files).await?;
         // Listening before sending, so an answer that comes first is heard.
         let mut live = self.live.subscribe();
         let body = interaction.body(&session, &uploads);
@@ -2072,7 +2073,9 @@ impl Discord {
                 let progress = progress.clone();
                 async move {
                     self.api
-                        .upload_file(channel, &name, &path, size, move |bytes| progress(bytes))
+                        .upload_file(channel, &name, &path, Some(size), move |bytes| {
+                            progress(bytes);
+                        })
                         .await
                 }
             }))
@@ -2154,6 +2157,20 @@ impl Discord {
         .await
     }
 
+    /// A forum post or interaction carries local paths without a progress total.
+    async fn upload_paths(
+        &self,
+        channel: &str,
+        files: Vec<(String, PathBuf)>,
+    ) -> Result<Vec<crate::api::Upload>> {
+        self.finish_uploads(files.into_iter().map(|(name, path)| async move {
+            self.api
+                .upload_file(channel, &name, &path, None, |_| {})
+                .await
+        }))
+        .await
+    }
+
     /// Keeps attachment order and cleans up partial success.
     async fn finish_uploads(
         &self,
@@ -2185,7 +2202,7 @@ impl Discord {
     /// Posts in a server's forum, as Discord's client does: a post named
     /// `title` with the forum's tags by id, archiving after the forum's
     /// default quiet, or three days, and a first message of `content` and
-    /// files, given as their names and contents, uploaded to the forum.
+    /// files, given as their names and paths, uploaded to the forum.
     /// Returns the post's id; it lists once Discord's THREAD_CREATE comes.
     pub async fn post_in_forum(
         &self,
@@ -2194,7 +2211,7 @@ impl Discord {
         title: &str,
         tags: &[String],
         content: &str,
-        files: Vec<(String, Vec<u8>)>,
+        files: Vec<(String, PathBuf)>,
     ) -> Result<String> {
         let archive_after = {
             let snapshot = self.snapshots.borrow();
@@ -2209,7 +2226,7 @@ impl Discord {
                 minutes => minutes,
             }
         };
-        let uploads = self.upload(forum, files).await?;
+        let uploads = self.upload_paths(forum, files).await?;
         let posted = self
             .api
             .create_post(forum, title, archive_after, tags, content, &uploads)
@@ -4792,12 +4809,6 @@ impl Discord {
         self.fetch(url, limit, false).await
     }
 
-    /// The picture at `url` as it was kept on disk, if it was and it's
-    /// within `limit`: what [`Self::download`] finds without downloading.
-    pub async fn kept_picture(&self, url: &str, limit: usize) -> Option<Vec<u8>> {
-        cache::picture(url).await.filter(|kept| kept.len() <= limit)
-    }
-
     async fn fetch(&self, url: &str, limit: usize, queued: bool) -> Result<Vec<u8>> {
         // An activity names a game's icon by the game until Discord says
         // which picture it is.
@@ -4846,6 +4857,16 @@ impl Discord {
             .and_then(activity::icon_url);
         lock().insert(application.to_owned(), icon.clone());
         Ok(icon)
+    }
+
+    /// Stream to a sibling file so a failed or cancelled save leaves the
+    /// chosen destination untouched, including when replacing an older copy.
+    pub async fn save_attachment(&self, url: &str, path: &Path, limit: u64) -> Result<()> {
+        let folder = path.parent().unwrap_or(Path::new("."));
+        let mut file = tempfile::NamedTempFile::new_in(folder)?;
+        self.download_into(url, file.as_file_mut(), limit).await?;
+        file.persist(path).map_err(|error| error.error)?;
+        Ok(())
     }
 
     /// Downloads a file from Discord's CDN into `file` as it arrives,

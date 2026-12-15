@@ -286,26 +286,23 @@ restarts, and nothing is kept for an instance that isn't running: the next one
 reads the values with `settings.get`, which answers what the person set.
 Uninstalling with *delete its data* removes the file with the plugin's storage.
 
-On the page, the form is the `PluginPage.form` model: one row per setting
-that shows, and for a list its heading, a row per record and a foot with
-Add. `src/ui/plugin_settings.rs` keeps that model, and each list row's
-fields, while the plugin's page is open and changes only the rows that
-changed, so a field keeps its focus and what was typed as the form changes
-around it. A refusal shows under its field, and the field keeps the text
-that was refused. Each control has its label as its accessible name, a list
-row's fields name their row (*Word, row 2*), and its buttons say what they
-do (*Move row 2 up*). Reset to defaults asks first, as a list's rows go with
-it. The form's rows exist only while the plugin's page is open.
+In the [window](../../crates/yapfast-iced/src/settings/pages/plugins.rs),
+each list entry has a numbered row with **Move up**, **Move down** and
+**Remove** where available. Labels stay above the fields, with switches
+grouped below. The two columns stack when space is tight. **Add** puts a
+new row at the end. **Reset to defaults** asks first, as it resets all rows.
 
-A `bool`, `string`, `select`, `slider`, `number`, `integer` and `list` setting is
-drawn, and its change takes effect at once. A `widget` setting is drawn by the
-plugin as well: the page hands what it has to `PluginWidgets`, the same
-component a slot's tree goes to, and a widget the person uses comes back as
-`Request::SettingWidget` and on to the plugin the way a change is
+Single-line fields, including those in a list, save after a pause in typing.
+Pressing Enter, editing another field, using a button or switch in the form,
+or leaving the page saves the current edit immediately. A row moves with
+its edits. A refused value stays in the field with the reason below it,
+and the plugin keeps the last valid value. Multi-line text has a **Save**
+button. Switches, sliders and drop-downs take effect immediately.
+
+The plugin draws a `widget` setting with the same widgets it uses in a slot.
+The page sends interactions back to the plugin as `Request::SettingWidget`
 ([the ABI](abi.md#the-payloads)). Until the plugin has drawn one, the form says
-*The plugin draws this while it runs.* Those eight are the types
-[`settings.rs`](../../crates/yapfast-plugins/src/settings.rs) checks, and a
-manifest that names another is refused.
+*The plugin hasn't drawn this yet.*
 
 `--preview`'s Word Filter has a setting of every type, from
 [`testing/plugins/word-filter`](../../testing/plugins/word-filter), and starts

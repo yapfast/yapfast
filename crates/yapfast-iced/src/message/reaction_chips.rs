@@ -356,7 +356,11 @@ pub(super) fn reaction_tip<'a>(
         return None;
     }
     let theme = ctx.look.theme;
-    let names = tip_of.names.as_deref().unwrap_or_default();
+    let names = tip_of
+        .names
+        .as_deref()
+        .filter(|_| !ctx.privacy.covers(crate::privacy::Detail::DisplayNames))
+        .unwrap_or_default();
     let words = reaction_words(&shortcode(key), names, reaction.count);
     let picture =
         yapfast_core::emoji::unicode_glyph(key).and_then(|key| ctx.emoji_picture(key, 32));

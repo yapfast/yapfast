@@ -217,10 +217,10 @@ pub struct Message {
     pub invoker: Option<String>,
     /// The interaction it answers: whose, and the command they used.
     #[serde(default)]
-    pub interaction: Option<Interaction>,
+    pub interaction: Option<Box<Interaction>>,
     /// The poll it asks, if it's one.
     #[serde(default)]
-    pub poll: Option<Poll>,
+    pub poll: Option<Box<Poll>>,
     /// An app's answer only this account sees ([`EPHEMERAL`]): it isn't in
     /// the channel's history, and it's never kept on disk.
     #[serde(default)]
@@ -1142,8 +1142,8 @@ pub fn parse(value: &Value) -> Option<Message> {
             CALL | RECIPIENT_ADD | RECIPIENT_REMOVE | CHANNEL_NAME_CHANGE | CHANNEL_ICON_CHANGE
         ),
         invoker: invoker(&value["interaction_metadata"]),
-        interaction,
-        poll: Poll::of(&shown["poll"]),
+        interaction: interaction.map(Box::new),
+        poll: Poll::of(&shown["poll"]).map(Box::new),
         ephemeral: value["flags"].as_u64().unwrap_or_default() & EPHEMERAL != 0,
         loading: value["flags"].as_u64().unwrap_or_default() & LOADING != 0,
         voice: VoiceMessage::of(shown),
