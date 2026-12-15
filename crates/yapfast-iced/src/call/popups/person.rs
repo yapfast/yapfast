@@ -101,6 +101,7 @@ pub(in crate::call) fn open_voice_menu(
             C::LocalMute => Some(volume::muted(Kind::Voice, &person)),
             C::StreamMute => Some(volume::muted(Kind::Stream, &person)),
             C::SoundboardMute => Some(volume::soundboard_muted(&person)),
+            C::DisableVideo => Some(app.layout.voice.video_disabled_people.contains(&person)),
             C::SelfMute => Some(voice.muted),
             C::SelfDeafen => Some(voice.deafened),
             C::ServerMute => Some(listed.is_some_and(|p| p.server_muted)),
@@ -142,6 +143,13 @@ pub(in crate::call) fn open_voice_menu(
                 "Stop sharing",
                 Icon::ScreenShareOff,
             ));
+            let submenu = super::share::live_quality_rows(voice);
+            if !submenu.is_empty() {
+                rows.push(MenuRow {
+                    submenu,
+                    ..MenuRow::plain(MenuAct::Event, "Stream Quality")
+                });
+            }
         }
         Some(Focus::Stream(id)) => {
             let action = if watching {
@@ -190,8 +198,10 @@ pub(in crate::call) fn open_voice_menu(
                         mute.label = "Mute Voice".into();
                     }
                     rows.push(mute);
-                    if choices.contains(&C::SoundboardMute) {
-                        rows.push(choice_row(C::SoundboardMute));
+                    for choice in [C::SoundboardMute, C::DisableVideo] {
+                        if choices.contains(&choice) {
+                            rows.push(choice_row(choice));
+                        }
                     }
                 }
             }
@@ -210,7 +220,7 @@ pub(in crate::call) fn open_voice_menu(
     for choice in choices {
         if matches!(
             choice,
-            C::Profile | C::Message | C::LocalMute | C::SoundboardMute
+            C::Profile | C::Message | C::LocalMute | C::SoundboardMute | C::DisableVideo
         ) || (choice == C::CopyId && !app.layout.developer_mode)
         {
             continue;
@@ -274,6 +284,40 @@ pub fn choose_voice(
                 user,
                 muted,
             );
+            None
+        }
+        (MenuChoice::DisableVideo, Some(disabled)) => {
+            // The camera may have no stage slot after this change. Stop
+            // every device for this person, including popped-out cameras.
+            if disabled {
+                for person in &app.client.state().voice.participants {
+                    if !person.local
+                        && person.person == user
+                        && let Some(feed) = &person.video
+                    {
+                        feed.show_at(None);
+                        feed.show_large(false);
+                    }
+                }
+            }
+            keep(
+                "video_disabled_people",
+                &mut voice.video_disabled_people,
+                user,
+                disabled,
+            );
+            // Checkbox clicks leave the menu open. Its Pop Out row now
+            // refers to the avatar or the camera, whichever the tile shows.
+            if let Some(mut menu) = app.win.menu.take() {
+                if let Some(row) = menu.rows.iter_mut().find(|row| row.act == MenuAct::PopOut)
+                    && let Some(tile) = popout::tile_of_key(&row.key)
+                {
+                    row.label = popout::pop_out_label(app, &tile).into();
+                }
+                app.win.menu = Some(menu);
+            }
+            crate::call::stage::keep_focus(app);
+            crate::call::stage::place_videos(app);
             None
         }
         (MenuChoice::SelfMute, Some(muted)) => Some(Action::Voice(Command::Mute(muted))),

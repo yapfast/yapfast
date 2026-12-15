@@ -482,6 +482,7 @@ fn the_compact_voice_menu_keeps_call_controls_and_permitted_moderation() {
             Message,
             LocalMute,
             SoundboardMute,
+            DisableVideo,
             MoveTo,
             ServerMute,
             ServerDeafen,

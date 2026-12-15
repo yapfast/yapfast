@@ -82,6 +82,9 @@ pub enum MenuChoice {
     /// Mute the soundboard sounds someone plays, for this account alone,
     /// as a box to tick.
     SoundboardMute,
+    /// Disable receiving someone's camera video for this account alone,
+    /// as a box to tick.
+    DisableVideo,
     /// This account's own mute and deafen in the call it's in here.
     SelfMute,
     SelfDeafen,
@@ -142,6 +145,13 @@ pub enum MenuChoice {
     /// Join a Discord thread this account isn't in, or leave one it is.
     JoinThread,
     LeaveThread,
+    EditThread,
+    EditThreadTags,
+    CloseThread,
+    ReopenThread,
+    ExpandThread,
+    SearchThread,
+    ThreadPins,
     /// Change this account's nickname in a Discord server, through a
     /// member's nickname dialog.
     EditServerProfile,

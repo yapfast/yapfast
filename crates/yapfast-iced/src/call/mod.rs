@@ -115,6 +115,7 @@ pub struct Call {
     pub members_hidden: HashSet<String>,
     pub hide_own_camera: bool,
     pub hide_non_video: bool,
+    last_stream_audio: Option<voice::StreamAudio>,
     /// How far the stage is scrolled, and the tile the pointer is on, by its
     /// place.
     pub scrolled: f32,
@@ -188,7 +189,7 @@ pub enum Popup {
     Share,
     Soundboard,
     SoundboardVolume,
-    DmOptions,
+    MoreOptions,
     /// The connection's details, from the signal.
     Link,
 }
@@ -207,6 +208,9 @@ pub enum Event {
     /// The dock's noise suppression, off or back on.
     Noise,
     StopSharing,
+    StreamQuality,
+    StreamSettings,
+    InviteToVoice,
     Watch(String),
     /// Start watching multiple streams on someone's tile: theirs beside
     /// those watched, leaving what's large.
@@ -352,6 +356,15 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             return Task::none();
         }
         Event::StopSharing => Action::Voice(Command::StopLive),
+        Event::StreamQuality => return popups::share::open_quality(app),
+        Event::StreamSettings => return popups::share::open_stream_settings(app),
+        Event::InviteToVoice => {
+            let Some(room) = voice.room.clone() else {
+                return Task::none();
+            };
+            popups::close_popup(app);
+            Action::OpenInvite(room)
+        }
         // A click on a stream's tile shows it large; with Shift it's
         // watched beside those watched, as in Discord's client.
         Event::Watch(user) => {
@@ -661,11 +674,11 @@ pub fn call_sync(app: &mut App) -> Task<Message> {
     if app.call.region_picker.is_some()
         && (!voice.active()
             || app.call.region_picker != voice.room
-            || app.call.popup != Some(Popup::DmOptions))
+            || app.call.popup != Some(Popup::MoreOptions))
     {
         app.call.region_picker = None;
     }
-    if app.call.popup == Some(Popup::DmOptions) && !stage::dm_stage(app) {
+    if app.call.popup == Some(Popup::MoreOptions) && !stage::stage_shown(app) {
         popups::close_popup(app);
     }
     let voice = &app.client.state().voice;
@@ -676,11 +689,18 @@ pub fn call_sync(app: &mut App) -> Task<Message> {
     {
         app.call.ptt_sounded = false;
     }
+    // Change Stream and the audio switch can both mute a stream. Either
+    // way, turning sound back on must keep the same application's audio.
+    if voice.sharing.is_none() {
+        app.call.last_stream_audio = None;
+    } else if voice.stream_audio != voice::StreamAudio::Off {
+        app.call.last_stream_audio = Some(voice.stream_audio);
+    }
     if !voice.active() {
         app.call.full = false;
         if matches!(
             app.call.popup,
-            Some(Popup::Share | Popup::Soundboard | Popup::SoundboardVolume)
+            Some(Popup::Share | Popup::Soundboard | Popup::SoundboardVolume | Popup::MoreOptions)
         ) || app.call.share_listing.is_some()
         {
             crate::call::popups::close_popup(app);

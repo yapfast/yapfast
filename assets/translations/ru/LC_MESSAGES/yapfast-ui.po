@@ -1961,6 +1961,10 @@ msgstr "Закрыть все папки"
 msgid "Close DM"
 msgstr "Закрыть переписку"
 
+#: crates/yapfast-iced/src/place_menus.rs
+msgid "Close post"
+msgstr ""
+
 #: crates/yapfast-iced/src/search.rs
 msgid "Close search"
 msgstr ""
@@ -1969,7 +1973,7 @@ msgstr ""
 msgid "Close Settings"
 msgstr "Закрыть настройки"
 
-#: crates/yapfast-iced/src/thread.rs
+#: crates/yapfast-iced/src/place_menus.rs crates/yapfast-iced/src/thread.rs
 msgid "Close thread"
 msgstr ""
 
@@ -1977,7 +1981,7 @@ msgstr ""
 msgid "Close to tray"
 msgstr "Сворачивать в область уведомлений"
 
-#: crates/yapfast-iced-kit/src/sheet.rs
+#: crates/yapfast-iced/src/server_dialogs.rs crates/yapfast-iced-kit/src/sheet.rs
 msgid "Close {}"
 msgstr ""
 
@@ -2124,6 +2128,10 @@ msgstr "Копировать выделенное"
 #: crates/yapfast-iced/src/menus.rs
 msgid "Copy text"
 msgstr "Копировать текст"
+
+#: crates/yapfast-iced/src/place_menus.rs
+msgid "Copy thread ID"
+msgstr ""
 
 #: crates/yapfast-iced/src/profile/editor/card.rs crates/yapfast-iced/src/status.rs
 msgid "Copy User ID"
@@ -2577,6 +2585,10 @@ msgstr "Удаление сообщений"
 msgid "Delete Permission Settings"
 msgstr "Удалить настройки прав"
 
+#: crates/yapfast-iced/src/place_menus.rs
+msgid "Delete post"
+msgstr ""
+
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-iced/src/server_settings/roles/mod.rs
 msgid "Delete Role"
 msgstr "Удаление роли"
@@ -2604,6 +2616,10 @@ msgstr ""
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "Delete Thread"
 msgstr "Удаление ветки"
+
+#: crates/yapfast-iced/src/place_menus.rs
+msgid "Delete thread"
+msgstr ""
 
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "Delete Voice Channel Status"
@@ -2667,6 +2683,10 @@ msgstr "Личные сообщения"
 
 #: crates/yapfast-iced/src/rail.rs
 msgid "Direct messages"
+msgstr ""
+
+#: crates/yapfast-iced/src/place_menus.rs
+msgid "Disable Video"
 msgstr ""
 
 #: crates/yapfast-iced/src/server_dialogs.rs
@@ -2893,6 +2913,10 @@ msgstr ""
 msgid "Edit message"
 msgstr "Редактировать сообщение"
 
+#: crates/yapfast-iced/src/place_menus.rs
+msgid "Edit post"
+msgstr ""
+
 #: crates/yapfast-iced/src/profile/body.rs crates/yapfast-iced/src/settings/mod.rs crates/yapfast-iced/src/status.rs
 msgid "Edit Profile"
 msgstr "Редактировать профиль"
@@ -2915,6 +2939,18 @@ msgstr "Изменить звук"
 
 #: crates/yapfast-iced/src/server_settings/expressions.rs
 msgid "Edit Sticker"
+msgstr ""
+
+#: crates/yapfast-iced/src/place_menus.rs crates/yapfast-iced/src/server_dialogs.rs
+msgid "Edit tags"
+msgstr ""
+
+#: crates/yapfast-iced/src/place_menus.rs
+msgid "Edit thread"
+msgstr ""
+
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "Edit {}"
 msgstr ""
 
 #: crates/yapfast-iced/src/discover.rs
@@ -3303,6 +3339,10 @@ msgstr ""
 msgid "Follow category"
 msgstr "Подписаться на категорию"
 
+#: crates/yapfast-iced/src/place_menus.rs
+msgid "Follow post"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Follow the theme"
 msgstr ""
@@ -3579,6 +3619,10 @@ msgstr ""
 msgid "Grayscale smooths letter edges with shades of gray. Subpixel uses the display's color channels for sharper edges. None turns smoothing off."
 msgstr ""
 
+#: crates/yapfast-iced/src/call/popups/mod.rs
+msgid "Grid View"
+msgstr ""
+
 #: crates/yapfast-iced/src/server_dialogs.rs
 msgid "group"
 msgstr ""
@@ -3613,6 +3657,10 @@ msgstr "вот ссылка "
 
 #: crates/yapfast-iced/src/members.rs
 msgid "Hide Activity Cards"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Hide cursor when sharing"
 msgstr ""
 
 #: crates/yapfast-iced/src/header.rs
@@ -3943,6 +3991,10 @@ msgstr "Пригласить в канал"
 msgid "Invite to server"
 msgstr "Пригласить на сервер"
 
+#: crates/yapfast-iced/src/call/popups/mod.rs
+msgid "Invite to Voice"
+msgstr ""
+
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "INVITER"
 msgstr ""
@@ -4109,6 +4161,10 @@ msgstr ""
 
 #: crates/yapfast-iced/src/signin.rs
 msgid "Keep it in a file"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Keeps your mouse pointer out of shared screens and windows. Applies to your next stream."
 msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
@@ -4819,15 +4875,11 @@ msgstr "Ещё"
 msgid "More actions"
 msgstr ""
 
-#: crates/yapfast-iced/src/call/stage/mod.rs
-msgid "More call options"
-msgstr ""
-
 #: crates/yapfast-iced/src/window_bar.rs
 msgid "More channels with mentions"
 msgstr "Другие каналы с упоминаниями"
 
-#: crates/yapfast-iced/src/server_settings/people.rs
+#: crates/yapfast-iced/src/call/stage/mod.rs crates/yapfast-iced/src/server_settings/people.rs
 msgid "More Options"
 msgstr ""
 
@@ -4920,12 +4972,24 @@ msgid "Mute Members"
 msgstr "Отключение микрофонов участников"
 
 #: crates/yapfast-iced/src/place_menus.rs
+msgid "Mute post"
+msgstr ""
+
+#: crates/yapfast-iced/src/place_menus.rs
 msgid "Mute server"
 msgstr "Выключить уведомления сервера"
 
 #: crates/yapfast-iced/src/place_menus.rs
 msgid "Mute Soundboard"
 msgstr "Выключить звуковую панель"
+
+#: crates/yapfast-iced/src/place_menus.rs
+msgid "Mute Stream"
+msgstr ""
+
+#: crates/yapfast-iced/src/place_menus.rs
+msgid "Mute thread"
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Mute, deafen or talk from any app."
@@ -5639,7 +5703,7 @@ msgstr "Открыть выбор GIF"
 msgid "Open in Discord"
 msgstr ""
 
-#: crates/yapfast-iced/src/thread.rs
+#: crates/yapfast-iced/src/place_menus.rs crates/yapfast-iced/src/thread.rs
 msgid "Open in full view"
 msgstr ""
 
@@ -5882,6 +5946,10 @@ msgstr "Закреплённые сообщения"
 msgid "pinned messages"
 msgstr ""
 
+#: crates/yapfast-iced/src/place_menus.rs
+msgid "Pins"
+msgstr ""
+
 #: crates/yapfast-iced/src/playback.rs crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Play"
 msgstr "Воспроизвести"
@@ -5948,6 +6016,10 @@ msgstr ""
 
 #: crates/yapfast-iced/src/forum.rs crates/yapfast-iced/src/switcher.rs
 msgid "Post"
+msgstr ""
+
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "post"
 msgstr ""
 
 #: crates/yapfast-iced/src/forum.rs
@@ -6394,9 +6466,25 @@ msgstr "Удалить {} из друзей?"
 msgid "Render with the GPU"
 msgstr "Использовать видеокарту для отрисовки"
 
+#: crates/yapfast-iced/src/place_menus.rs
+msgid "Reopen post"
+msgstr ""
+
+#: crates/yapfast-iced/src/place_menus.rs
+msgid "Reopen thread"
+msgstr ""
+
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "Reopen {}"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/desktop_icons.rs
 msgid "Replace"
 msgstr "Заменить"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Replace server previews in closed folders with a single coloured icon."
+msgstr ""
 
 #: crates/yapfast-iced/src/menus.rs crates/yapfast-iced/src/message/hover_bar.rs
 msgid "Reply"
@@ -6626,7 +6714,7 @@ msgstr ""
 msgid "Scroll speed"
 msgstr ""
 
-#: crates/yapfast-iced/src/bot_select.rs crates/yapfast-iced/src/discover.rs crates/yapfast-iced/src/forward.rs crates/yapfast-iced/src/friends/mod.rs crates/yapfast-iced/src/profile/editor/menus.rs crates/yapfast-iced/src/server_settings/moderation.rs
+#: crates/yapfast-iced/src/bot_select.rs crates/yapfast-iced/src/discover.rs crates/yapfast-iced/src/forward.rs crates/yapfast-iced/src/friends/mod.rs crates/yapfast-iced/src/place_menus.rs crates/yapfast-iced/src/profile/editor/menus.rs crates/yapfast-iced/src/server_settings/moderation.rs
 msgid "Search"
 msgstr "Поиск"
 
@@ -7534,7 +7622,7 @@ msgstr "Перестать игнорировать"
 msgid "Stop recording"
 msgstr ""
 
-#: crates/yapfast-iced/src/call/corner.rs crates/yapfast-iced/src/call/dock.rs crates/yapfast-iced/src/call/stage/mod.rs
+#: crates/yapfast-iced/src/call/corner.rs crates/yapfast-iced/src/call/dock.rs
 msgid "Stop sharing"
 msgstr "Остановить демонстрацию"
 
@@ -7552,6 +7640,10 @@ msgstr ""
 
 #: crates/yapfast-iced/src/call/details.rs
 msgid "Stream"
+msgstr ""
+
+#: crates/yapfast-iced/src/call/dock.rs crates/yapfast-iced/src/call/stage/mod.rs
+msgid "Stream Settings"
 msgstr ""
 
 #: crates/yapfast-iced/src/call/popups/person.rs
@@ -7625,10 +7717,6 @@ msgstr "Переключить аккаунт"
 #: crates/yapfast-iced/src/call/dm.rs
 msgid "Switch channel"
 msgstr ""
-
-#: crates/yapfast-iced/src/call/dock.rs
-msgid "Switch screen or window"
-msgstr "Сменить экран или окно"
 
 #: crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Switch voice channel"
@@ -8230,6 +8318,10 @@ msgstr ""
 msgid "This wishlist is private."
 msgstr ""
 
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "thread"
+msgstr ""
+
 #: crates/yapfast-iced/src/thread.rs
 msgid "THREAD NAME"
 msgstr ""
@@ -8266,7 +8358,11 @@ msgstr ""
 msgid "Timeout Members"
 msgstr "Ограничение общения участников"
 
-#: crates/yapfast-iced/src/forum.rs
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "TITLE"
+msgstr ""
+
+#: crates/yapfast-iced/src/forum.rs crates/yapfast-iced/src/server_dialogs.rs
 msgid "Title"
 msgstr ""
 
@@ -8442,6 +8538,10 @@ msgstr "Комната без шифрования. В этой сборке е�
 msgid "Unfollow channel category"
 msgstr "Отписаться от категории каналов"
 
+#: crates/yapfast-iced/src/place_menus.rs
+msgid "Unfollow post"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/pages/discord.rs
 msgid "Unignore"
 msgstr ""
@@ -8503,8 +8603,16 @@ msgid "Unmute folder"
 msgstr "Включить уведомления папки"
 
 #: crates/yapfast-iced/src/place_menus.rs
+msgid "Unmute post"
+msgstr ""
+
+#: crates/yapfast-iced/src/place_menus.rs
 msgid "Unmute server"
 msgstr "Включить уведомления сервера"
+
+#: crates/yapfast-iced/src/place_menus.rs
+msgid "Unmute thread"
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Unmuting"
@@ -8750,6 +8858,10 @@ msgstr "Использование команд приложений"
 msgid "Use category default"
 msgstr "Как в категории"
 
+#: crates/yapfast-iced/src/place_menus.rs
+msgid "Use channel default"
+msgstr ""
+
 #: crates/yapfast-iced/src/server_settings/roles/editor.rs
 msgid "Use Emoji"
 msgstr "Использовать эмодзи"
@@ -8777,6 +8889,10 @@ msgstr "Настройте действия, доступные участник
 #: crates/yapfast-iced/src/channel_settings.rs
 msgid "Use permissions to customize who can do what in this channel."
 msgstr "Настройте действия, доступные участникам в этом канале."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Use plain folder icons"
+msgstr ""
 
 #: crates/yapfast-iced/src/server_settings/roles/list.rs
 msgid "Use roles to group your server members and assign permissions."
