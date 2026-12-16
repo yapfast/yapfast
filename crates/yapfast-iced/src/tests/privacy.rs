@@ -87,6 +87,23 @@ fn sharing_turns_it_on_and_a_hand_turns_it_off_until_the_share_ends() {
     assert!(!on(&app));
 }
 
+#[test]
+fn capture_names_keep_the_separator_while_typing() {
+    let (mut app, folder) = preview();
+    super::settings::open(&mut app, Section::StreamerMode);
+    set(&mut app, Change::WhileCapturing(true));
+    for typed in ["obs", "obs,", "obs, ", "obs, rec"] {
+        set(&mut app, Change::CaptureApps(typed.into()));
+        assert!(shows(&app, typed), "field lost {typed:?}");
+    }
+    assert_eq!(app.layout.streamer_mode.capture_apps, ["obs", "rec"]);
+    set(&mut app, Change::CaptureApps("obs,  rec, ".into()));
+    assert_eq!(
+        super::settings::stored(&folder)["streamer_mode"]["capture_apps"],
+        serde_json::json!(["obs", "rec"])
+    );
+}
+
 /// Settings > Streamer Mode: the four levels as cards, choosing one by a
 /// click, the surfaces' switches, and what's chosen kept in layout.json.
 #[test]

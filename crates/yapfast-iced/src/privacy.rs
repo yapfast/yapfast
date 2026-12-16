@@ -790,6 +790,9 @@ fn set(app: &mut App, change: Change) {
                 .filter(|name| !name.is_empty())
                 .map(str::to_owned)
                 .collect();
+            if let Some(settings) = app.win.settings.get_mut() {
+                settings.capture_names = typed;
+            }
         }
         Change::Level(level) => prefs.level = level.number(),
         Change::Each(on) => prefs.each = on,
