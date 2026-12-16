@@ -380,10 +380,12 @@ impl Tracker {
             if let Some(details) = thread.thread.as_deref_mut() {
                 details.leave();
             }
-            server.threads.push(thread);
-            server
+            // READY keeps newest first. Preserve the old stable order for equal keys.
+            let id = thread.id.parse::<u64>().unwrap_or(0);
+            let at = server
                 .threads
-                .sort_by_key(|thread| std::cmp::Reverse(thread.id.parse::<u64>().unwrap_or(0)));
+                .partition_point(|known| known.id.parse::<u64>().unwrap_or(0) >= id);
+            server.threads.insert(at, thread);
         }
     }
 
@@ -3897,6 +3899,26 @@ mod tests {
         assert_eq!(server.my_timeout, None);
         assert_eq!(access(server), [ready::Access::Join; 2]);
         assert_eq!(tracker.next_quiet(now), None);
+    }
+
+    #[test]
+    fn restoring_threads_keeps_numeric_order_without_duplicates() {
+        let ready = json!({
+            "user": {"id": "1"},
+            "guilds": [{"id": "10", "properties": {"name": "Test", "owner_id": "1"},
+                "threads": [{"id":"9","type":11},{"id":"100","type":11},{"id":"20","type":11}]}]
+        });
+        let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
+        let earlier = tracker.snapshot();
+        tracker.server_mut("10").unwrap().threads.clear();
+        for id in ["9", "100", "20", "20"] {
+            tracker.keep_thread(&earlier.servers, "10", id);
+        }
+        let threads = &tracker.servers[0].threads;
+        assert_eq!(
+            threads.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+            ["100", "20", "9"]
+        );
     }
 
     #[test]
