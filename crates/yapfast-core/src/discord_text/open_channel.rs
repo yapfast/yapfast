@@ -1942,6 +1942,7 @@ impl OpenChannel {
         // or delete.
         let shared = !message.ephemeral;
         let has_embeds = !message.embeds.is_empty()
+            || message.components.iter().any(|card| card.from_embed)
             || message
                 .attachments
                 .iter()
@@ -1949,7 +1950,7 @@ impl OpenChannel {
         // Discord's client offers to remove embeds only from a message that
         // keeps something else: its text, stickers, components or a poll.
         let keeps_more = !message.content.is_empty()
-            || !message.components.is_empty()
+            || message.components.iter().any(|card| !card.from_embed)
             || message.poll.is_some()
             || message
                 .attachments

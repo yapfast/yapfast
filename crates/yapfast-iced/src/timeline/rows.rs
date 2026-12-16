@@ -367,6 +367,8 @@ pub fn body_of(
     let cards = message
         .cards
         .iter()
+        // The parser appends link previews after the message's own cards.
+        .take_while(|card| !marks.hide_embeds || !card.from_embed)
         .map(|card| {
             crate::components::laid(card, |text| {
                 let mut body = markdown::parse(text, &[], mention, &message.item, |_| true);

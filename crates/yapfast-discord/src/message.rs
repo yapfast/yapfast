@@ -1004,10 +1004,11 @@ pub fn parse(value: &Value) -> Option<Message> {
         })
         .collect();
     let mut content = shown["content"].as_str().unwrap_or_default().to_owned();
-    let embeds = if shown["flags"].as_u64().unwrap_or_default() & SUPPRESS_EMBEDS == 0 {
-        embed::parse(&shown["embeds"])
-    } else {
+    let suppress_embeds = shown["flags"].as_u64().unwrap_or_default() & SUPPRESS_EMBEDS != 0;
+    let embeds = if suppress_embeds {
         embed::parse(&Value::Null)
+    } else {
+        embed::parse(&shown["embeds"])
     };
     let mut left_out = None;
     if embeds.hides.iter().any(|link| link == content.trim()) {
@@ -1015,7 +1016,14 @@ pub fn parse(value: &Value) -> Option<Message> {
     }
     // A message of components alone shows its files only where its
     // components place them.
-    let components = components::parse(&shown["components"]);
+    let mut components = components::parse(&shown["components"]);
+    if !suppress_embeds {
+        for embed in shown["embeds"].as_array().into_iter().flatten() {
+            if embed["type"].as_str() == Some("components") {
+                components.append(&embed["components"], true);
+            }
+        }
+    }
     let mut attachments =
         if shown["flags"].as_u64().unwrap_or_default() & components::IS_COMPONENTS_V2 == 0 {
             attachments
@@ -1058,6 +1066,13 @@ pub fn parse(value: &Value) -> Option<Message> {
             spoiler: false,
             description: None,
         });
+    }
+    // Cover a component preview as one unit. Individual media spoilers
+    // inside it stay covered when the link preview is revealed.
+    if spoiled {
+        for card in &mut components.cards {
+            card.spoiler = card.from_embed;
+        }
     }
     attachments.extend(components.media);
     Some(Message {
@@ -4191,6 +4206,113 @@ mod tests {
             Reply::quoting(&original),
             Reply::Message { content, .. } if content == "<:AMkiss:123> and <a:party:7>"
         ));
+    }
+
+    #[test]
+    fn component_embeds_parse_as_embed_cards_and_respect_suppression_and_spoilers() {
+        let embed = json!({
+            "type": "components",
+            "url": "https://www.oginstagram.com/reel/DgtpzXKAnrs/",
+            "components": [{
+                "type": 17,
+                "accent_color": 16711785,
+                "components": [
+                    {
+                        "type": 9,
+                        "components": [{"type": 10, "content": "**udn.com**\n[@myudn](https://www.instagram.com/myudn/)"}],
+                        "accessory": {
+                            "type": 11,
+                            "media": {
+                                "url": "https://www.oginstagram.com/offload/avatar",
+                                "proxy_url": "https://images-ext-1.discordapp.net/external/a/https/www.oginstagram.com/offload/avatar",
+                                "width": 150,
+                                "height": 150,
+                            },
+                        },
+                    },
+                    {
+                        "type": 12,
+                        "items": [{
+                            "media": {
+                                "url": "https://www.oginstagram.com/offload/1",
+                                "proxy_url": "https://images-ext-1.discordapp.net/external/b/https/www.oginstagram.com/offload/1",
+                                "width": 720,
+                                "height": 1280,
+                                "content_type": "video/mp4",
+                            },
+                        }],
+                    },
+                    {
+                        "type": 9,
+                        "components": [{"type": 10, "content": "-# OGInstagram"}],
+                        "accessory": {
+                            "type": 2,
+                            "style": 5,
+                            "url": "https://www.instagram.com/reel/DgtpzXKAnrs/",
+                            "label": "Instagram",
+                        },
+                    },
+                ],
+            }],
+        });
+
+        let message = parse(&json!({
+            "id": "1300000000000000020",
+            "channel_id": "11",
+            "type": 0,
+            "content": "https://www.oginstagram.com/reel/DgtpzXKAnrs/",
+            "author": {"id": "1", "username": "ermiana"},
+            "embeds": [embed],
+        }))
+        .unwrap();
+        assert_eq!(message.components.len(), 1);
+        assert!(message.components[0].framed);
+        assert!(message.components[0].from_embed);
+        assert_eq!(message.components[0].color, Some(16711785));
+        assert_eq!(message.components[0].rows.len(), 3);
+        assert_eq!(message.attachments.len(), 2);
+        assert!(
+            message
+                .attachments
+                .iter()
+                .all(|a| a.from_embed && !a.spoiler)
+        );
+        assert!(
+            message.attachments[0]
+                .url
+                .starts_with("https://images-ext-1.discordapp.net/")
+        );
+        assert_eq!(
+            message.attachments[1].video_url.as_deref(),
+            Some(
+                "https://images-ext-1.discordapp.net/external/b/https/www.oginstagram.com/offload/1"
+            )
+        );
+
+        let spoiled = parse(&json!({
+            "id": "1300000000000000021",
+            "channel_id": "11",
+            "type": 0,
+            "content": "||https://www.oginstagram.com/reel/DgtpzXKAnrs/||",
+            "author": {"id": "1", "username": "ermiana"},
+            "embeds": [embed],
+        }))
+        .unwrap();
+        assert!(spoiled.components[0].spoiler);
+        assert!(spoiled.attachments.iter().all(|a| !a.spoiler));
+
+        let suppressed = parse(&json!({
+            "id": "1300000000000000022",
+            "channel_id": "11",
+            "type": 0,
+            "flags": SUPPRESS_EMBEDS,
+            "content": "https://www.oginstagram.com/reel/DgtpzXKAnrs/",
+            "author": {"id": "1", "username": "ermiana"},
+            "embeds": [embed],
+        }))
+        .unwrap();
+        assert!(suppressed.components.is_empty());
+        assert!(suppressed.attachments.is_empty());
     }
 
     /// A presence's `client_status` is kept per person, an empty one forgets
