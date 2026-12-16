@@ -48,7 +48,9 @@ and six faces each, with how many more. Discord's card puts everyone in
 one row; by channel, it says who is together. A muted server still lists
 them.
 Click a folder to show its servers on a strip of the folder's colour.
-Click again to close it. A closed folder shows its first four servers'
+Click again to close it. In a combined server tree, the same click
+shows or hides the folder's servers immediately, even when the selected
+channel stays open. A closed folder shows its first four servers'
 icons by default. With **Use plain folder icons** on in Appearance, it
 shows the same coloured folder icon as an open folder. In either case,
 a closed folder shows the speaker only for the call this account is in.
