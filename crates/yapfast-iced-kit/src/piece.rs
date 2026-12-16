@@ -1602,6 +1602,16 @@ mod ellipsis_tests {
     }
 
     #[test]
+    fn a_right_to_left_topic_keeps_its_start() {
+        let (width, kept) = laid_out(
+            vec![Span::new("שלום עולם שלום עולם שלום עולם שלום עולם")],
+            90.0,
+        );
+        assert_eq!(kept, Some(1));
+        assert!(width > 45.0 && width <= 90.0, "{width}");
+    }
+
+    #[test]
     fn the_cut_ends_in_an_ellipsis_that_links_nowhere() {
         let spans = words();
         // In the middle of the link.
