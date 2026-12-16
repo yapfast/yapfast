@@ -84,7 +84,7 @@ and the worker captures the one picked by its id; see the
 [Windows guide](../windows-beta.md#go-live-on-windows). On X11 the capturers
 read the X server, and Yapfast's own windows are listed too. Libwebrtc
 composites the X11 cursor into the video when it is over the shared source.
-On Wayland, the PipeWire capturer includes the cursor from the portal stream.
+On Wayland, libwebrtc composites the cursor from PipeWire stream metadata.
 With Hide cursor when sharing enabled in Settings → Voice & Video, the
 worker asks libwebrtc to omit the pointer instead. The worker takes this
 setting when the stream starts and keeps it across source switches.
