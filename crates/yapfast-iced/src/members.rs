@@ -2844,7 +2844,10 @@ impl<'a> View<'a> {
         // unless the theme inks names itself.
         let name: Element<'a, Message> = match look
             .color_end
-            .filter(|_| look.color.is_some())
+            .filter(|_| {
+                look.color.is_some()
+                    && !self.cx.privacy.covers(crate::privacy::Detail::DisplayNames)
+            })
             .filter(|_| themed_ink.is_none() && self.cx.theme_content().is_none())
         {
             Some(end) => {
@@ -2885,24 +2888,23 @@ impl<'a> View<'a> {
         };
         // A theme's ransom-note names, for someone with no name style of
         // their own (as Slint).
-        let name: Element<'a, Message> = match look
-            .style
-            .is_none()
-            .then(|| {
-                crate::theme_chrome::name_ransom(
-                    self.cx,
-                    &look.name,
-                    // As Slint's member rows: the rows' own size, else the
-                    // names' (Zine's 22 px), whole.
-                    match themed {
-                        Some(rows) => rows
-                            .size
-                            .unwrap_or_else(|| theme.type_size(name_role, 16.0)),
-                        None => theme.type_size(name_role, 16.0) * 0.9,
-                    },
-                )
-            })
-            .flatten()
+        let name: Element<'a, Message> = match (look.style.is_none()
+            && !self.cx.privacy.covers(crate::privacy::Detail::DisplayNames))
+        .then(|| {
+            crate::theme_chrome::name_ransom(
+                self.cx,
+                &look.name,
+                // As Slint's member rows: the rows' own size, else the
+                // names' (Zine's 22 px), whole.
+                match themed {
+                    Some(rows) => rows
+                        .size
+                        .unwrap_or_else(|| theme.type_size(name_role, 16.0)),
+                    None => theme.type_size(name_role, 16.0) * 0.9,
+                },
+            )
+        })
+        .flatten()
         {
             Some(ransom) => ransom,
             None => name,
@@ -3038,11 +3040,14 @@ impl<'a> View<'a> {
                     theme.font(role.name(), REGULAR)
                 });
                 person = person.sub(
-                    text(words)
-                        .size(11)
-                        .font(font)
-                        .color(faded(theme.muted, opacity))
-                        .wrapping(text::Wrapping::None),
+                    self.cx.cover(
+                        crate::privacy::Detail::Statuses,
+                        text(words)
+                            .size(11)
+                            .font(font)
+                            .color(faded(theme.muted, opacity))
+                            .wrapping(text::Wrapping::None),
+                    ),
                 );
             }
         } else if !look.status.is_empty()
@@ -3120,7 +3125,7 @@ impl<'a> View<'a> {
                 if rows.meta.max_width > 0.0 {
                     words = words.max_width(rows.meta.max_width);
                 }
-                person = person.push(words);
+                person = person.push(self.cx.cover(crate::privacy::Detail::Statuses, words));
             }
             if let Some(badge) = &rows.badge
                 && (!badge.online_only || !offline)
@@ -3394,34 +3399,46 @@ impl<'a> View<'a> {
         let who = row![
             self.cx
                 .avatar(card.avatar.as_deref(), &card.name, 16.0, 8.0, 1.0),
-            crate::elide::elide(card.name.as_str())
-                .size(theme.type_size("names", 14.0))
-                .font(theme.font("names", MEDIUM))
-                .color(theme.secondary),
+            self.cx.cover(
+                crate::privacy::Detail::DisplayNames,
+                crate::elide::elide(card.name.as_str())
+                    .size(theme.type_size("names", 14.0))
+                    .font(theme.font("names", MEDIUM))
+                    .color(theme.secondary)
+            ),
         ]
         .spacing(6)
         .align_y(Alignment::Center);
         let words = column![
             who,
-            crate::elide::elide(card.game.as_str())
-                .size(theme.type_size("body", 14.0))
-                .font(theme.font("body", SEMIBOLD))
-                .color(theme.text),
-            when,
+            self.cx.cover(
+                crate::privacy::Detail::Statuses,
+                crate::elide::elide(card.game.as_str())
+                    .size(theme.type_size("body", 14.0))
+                    .font(theme.font("body", SEMIBOLD))
+                    .color(theme.text)
+            ),
+            self.cx.cover(crate::privacy::Detail::Statuses, when),
         ]
         .spacing(2)
         .width(Length::Fill);
         let mut body = row![words].spacing(8).align_y(Alignment::Center);
         if let Some(thumb) = &card.thumb {
             let raised = theme.raised;
-            body = body.push(match self.cx.picture(thumb, 48, 48, true) {
-                Some(picture) => Element::from(Pic::square(picture, 48.0).radius(8.0)),
-                None => container(Space::new())
-                    .width(48)
-                    .height(48)
-                    .style(move |_| rounded(raised, 8))
-                    .into(),
-            });
+            body = body.push(
+                self.cx.private_shape(
+                    crate::privacy::Detail::Statuses,
+                    match self.cx.picture(thumb, 48, 48, true) {
+                        Some(picture) => Element::from(Pic::square(picture, 48.0).radius(8.0)),
+                        None => container(Space::new())
+                            .width(48)
+                            .height(48)
+                            .style(move |_| rounded(raised, 8))
+                            .into(),
+                    },
+                    8.0,
+                ),
+            );
         }
         let activity_themed = self
             .cx

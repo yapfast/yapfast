@@ -73,12 +73,17 @@ pub fn install() {
     if crate::renderer::gpu() {
         return;
     }
-    yapfast_core::chat::set_pixel_buffers(|width, height, rgba| {
-        let mut pixels = rgba.to_vec();
-        debug_assert_eq!(pixels.len(), width as usize * height as usize * 4);
-        paint::to_native(&mut pixels);
-        Box::new(NativePixels(pixels))
-    });
+    yapfast_core::chat::set_pixel_buffers(native_pixels);
+}
+
+fn native_pixels(
+    width: u32,
+    height: u32,
+    mut pixels: Vec<u8>,
+) -> Box<dyn yapfast_core::chat::PixelBuffer> {
+    debug_assert_eq!(pixels.len(), width as usize * height as usize * 4);
+    paint::to_native(&mut pixels);
+    Box::new(NativePixels(pixels))
 }
 
 /// The order of a picture's bytes: tiny-skia's where [`install`] made its
@@ -918,7 +923,13 @@ impl<'a> crate::ctx::Ctx<'a> {
                 .entry((width, height, cover))
                 .or_default()
                 .get(picture, |picture| {
-                    let pixels = themed_native(picture, media);
+                    let first = (media.media == Media::Normal)
+                        .then(|| picture.rgba.take_for_fit())
+                        .flatten();
+                    let pixels = match &first {
+                        Some(source) => std::borrow::Cow::Borrowed(&source[..]),
+                        None => themed_native(picture, media),
+                    };
                     let pixels = fitted(
                         &pixels,
                         (picture.width, picture.height),
@@ -1519,6 +1530,15 @@ mod tests {
     use yapfast_core::themes::content::{Dither, Media};
 
     use super::{MediaLook, NativePixels, Player, apply_media};
+
+    #[test]
+    fn the_renderer_reuses_the_decoders_allocation() {
+        let rgba = vec![200, 40, 10, 255];
+        let allocation = rgba.as_ptr();
+        let pixels = super::native_pixels(1, 1, rgba);
+        assert_eq!(pixels.bytes().as_ptr(), allocation);
+        assert_eq!(pixels.bytes(), [10, 40, 200, 255]);
+    }
 
     #[test]
     fn native_pixels_leave_as_straight_rgba() {

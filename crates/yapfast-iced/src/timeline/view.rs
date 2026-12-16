@@ -636,11 +636,13 @@ pub fn edge_line<'a>(
                 &[("channel", edge.name.as_str())],
             )
         };
-        text(words)
-            .size(theme.type_size("body", 14.0))
-            .font(theme.font("body", REGULAR))
-            .color(theme.muted)
-            .into()
+        ctx.cover_dm(
+            edge.direct,
+            text(words)
+                .size(theme.type_size("body", 14.0))
+                .font(theme.font("body", REGULAR))
+                .color(theme.muted),
+        )
     } else {
         edge_button(ctx, edge.loading, edge.failed, false, earlier)
     };
@@ -832,18 +834,25 @@ fn direct_welcome<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         .as_ref()
         .map(|shown| &shown.look)
         .filter(|look| Some(look.profile().id.as_str()) == person);
+    let name_detail = ctx.name_detail(
+        &edge.name,
+        look.map(|shown| shown.profile().handle.as_str()),
+    );
     let mut block = column![
         ctx.face(
             Face::new(ctx.header.avatar.as_deref(), &edge.name, 80.0)
                 .group(ctx.header.group_icon.as_ref().map(GroupIcon::as_face)),
         ),
         Space::new().height(8),
-        text(edge.name.as_str())
-            .size(32)
-            .font(BOLD)
-            .color(bright)
-            .height(40)
-            .wrapping(text::Wrapping::None),
+        ctx.cover(
+            name_detail,
+            text(edge.name.as_str())
+                .size(32)
+                .font(BOLD)
+                .color(bright)
+                .height(40)
+                .wrapping(text::Wrapping::None)
+        ),
     ]
     .width(Length::Fill)
     .padding(Padding {
@@ -854,23 +863,34 @@ fn direct_welcome<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     });
     if let Some(look) = look {
         block = block.push(Space::new().height(8)).push(
-            text(look.profile().handle.as_str())
-                .size(24)
-                .font(MEDIUM)
-                .color(bright)
-                .height(32)
-                .wrapping(text::Wrapping::None),
+            ctx.cover(
+                crate::privacy::Detail::Usernames,
+                text(look.profile().handle.as_str())
+                    .size(24)
+                    .font(MEDIUM)
+                    .color(bright)
+                    .height(32)
+                    .wrapping(text::Wrapping::None),
+            ),
         );
     }
     // One sentence, which wraps as one where the timeline is narrow.
-    let spans: Vec<iced::advanced::text::Span<'a, (), iced::Font>> = vec![
-        iced::widget::span("This is the beginning of your direct message history with ")
-            .color(theme.text),
-        iced::widget::span(edge.name.as_str())
-            .font(BOLD)
-            .color(bright),
-        iced::widget::span(".").color(theme.text),
-    ];
+    let spans: Vec<iced::advanced::text::Span<'a, (), iced::Font>> =
+        if ctx.privacy.covers(name_detail) {
+            vec![
+                iced::widget::span("This is the beginning of your direct message history.")
+                    .color(theme.text),
+            ]
+        } else {
+            vec![
+                iced::widget::span("This is the beginning of your direct message history with ")
+                    .color(theme.text),
+                iced::widget::span(edge.name.as_str())
+                    .font(BOLD)
+                    .color(bright),
+                iced::widget::span(".").color(theme.text),
+            ]
+        };
     block = block
         .push(Space::new().height(18))
         .push(iced::widget::rich_text(spans).size(16).line_height(1.5));
@@ -882,6 +902,8 @@ fn direct_welcome<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     };
     if let Some(look) = look
         && let Some(server) = look.profile().servers.first()
+        && !ctx.privacy.covers(crate::privacy::Detail::Profiles)
+        && !ctx.privacy.covers(crate::privacy::Detail::Servers)
     {
         line = line
             .push(
@@ -1060,10 +1082,13 @@ pub(super) fn conversation_start<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Me
         (format!("Welcome to #{}", edge.name), 28)
     };
     start = start.push(
-        text(theme.heading(&title).into_owned())
-            .size(theme.title_size(size as f32))
-            .font(theme.font("headings", BOLD))
-            .color(theme.text),
+        ctx.cover_dm(
+            edge.direct,
+            text(theme.heading(&title).into_owned())
+                .size(theme.title_size(size as f32))
+                .font(theme.font("headings", BOLD))
+                .color(theme.text),
+        ),
     );
     if edge.ready {
         let words = if edge.direct {
@@ -1077,10 +1102,13 @@ pub(super) fn conversation_start<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Me
             format!("This is the start of #{}. No messages here yet.", edge.name)
         };
         start = start.push(
-            text(words)
-                .size(theme.type_size("body", 16.0))
-                .font(theme.font("body", crate::fonts::REGULAR))
-                .color(theme.secondary),
+            ctx.cover_dm(
+                edge.direct,
+                text(words)
+                    .size(theme.type_size("body", 16.0))
+                    .font(theme.font("body", crate::fonts::REGULAR))
+                    .color(theme.secondary),
+            ),
         );
     }
     container(start)

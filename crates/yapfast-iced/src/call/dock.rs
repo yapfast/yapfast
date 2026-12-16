@@ -362,12 +362,15 @@ fn detail_line<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     };
     let (muted, lit) = (theme.muted, theme.text);
     let line = button(
-        text(detail)
-            .size(13)
-            .height(Length::Fill)
-            .align_y(Alignment::Center)
-            .wrapping(text::Wrapping::None)
-            .shaping(text::Shaping::Advanced),
+        ctx.cover(
+            crate::privacy::Detail::DisplayNames,
+            text(detail)
+                .size(13)
+                .height(Length::Fill)
+                .align_y(Alignment::Center)
+                .wrapping(text::Wrapping::None)
+                .shaping(text::Shaping::Advanced),
+        ),
     )
     .padding(0)
     .height(18)
@@ -438,10 +441,13 @@ fn sharing_line<'a>(
             )
             .width(Length::Fill)
             .clip(true),
-            text(words)
-                .size(13)
-                .color(theme.muted)
-                .wrapping(text::Wrapping::None),
+            ctx.cover(
+                crate::privacy::Detail::DisplayNames,
+                text(words)
+                    .size(13)
+                    .color(theme.muted)
+                    .wrapping(text::Wrapping::None)
+            ),
         ]
         .width(Length::Fill),
         dock_icon(
@@ -532,10 +538,13 @@ fn person_row<'a>(
             },
             ..Default::default()
         });
-    let name = elide(person.user.as_str())
-        .size(14)
-        .font(if speaking { BOLD } else { MEDIUM })
-        .color(faded(ink, opacity));
+    let name = ctx.cover(
+        crate::privacy::Detail::DisplayNames,
+        elide(person.user.as_str())
+            .size(14)
+            .font(if speaking { BOLD } else { MEDIUM })
+            .color(faded(ink, opacity)),
+    );
     let mut line = row![avatar, container(name).width(Length::Fill)]
         .spacing(6)
         .height(28)

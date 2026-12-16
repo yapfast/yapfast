@@ -278,11 +278,14 @@ impl<'a> View<'a> {
         }
         if let Some(name) = name {
             face = face.push(
-                text(name)
-                    .size(14)
-                    .color(theme.text)
-                    .wrapping(text::Wrapping::None)
-                    .width(Length::Fill),
+                self.cx.cover_preview(
+                    name,
+                    text(name)
+                        .size(14)
+                        .color(theme.text)
+                        .wrapping(text::Wrapping::None)
+                        .width(Length::Fill),
+                ),
             );
         }
         let count_words = count.to_string();

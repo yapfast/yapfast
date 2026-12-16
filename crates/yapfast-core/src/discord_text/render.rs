@@ -175,7 +175,7 @@ pub(super) fn found(
         poll: message.poll.as_ref().map(|poll| chat_poll(poll, false)),
         voice: chat_voice(message),
         notice,
-        used: used_command(discord, guild, server, message),
+        used: used_command(discord, guild, server, message).map(Box::new),
         ..Default::default()
     }
 }
@@ -404,24 +404,43 @@ pub(super) async fn with_previews(
 
 /// A picture downloaded and decoded at the timeline's preview size.
 pub(super) async fn preview(discord: &Discord, url: &str) -> Option<Arc<Picture>> {
-    let data = discord
-        .download(url, MAX_PREVIEW_DOWNLOAD_BYTES)
-        .await
-        .ok()?;
-    let url = url.to_owned();
     // A sticker is decoded at the size a message shows it, as Discord draws
     // it, whatever the timeline's preview size is.
-    let size = if yapfast_discord::ready::is_sticker(url.as_str()) {
+    let size = if yapfast_discord::ready::is_sticker(url) {
         let side = yapfast_discord::stickers::MESSAGE_SIZE;
         (side, side)
     } else {
         (crate::chat::PREVIEW_WIDTH, crate::chat::PREVIEW_HEIGHT)
     };
+    if let Some(picture) = cached_still(url, size).await {
+        return Some(picture);
+    }
+    let data = discord
+        .download(url, MAX_PREVIEW_DOWNLOAD_BYTES)
+        .await
+        .ok()?;
+    let url = url.to_owned();
     tokio::task::spawn_blocking(move || decode(&url, &data, size))
         .await
         .ok()
         .flatten()
         .map(Arc::new)
+}
+
+/// Private previews have a seekable encrypted cache. The decoder only
+/// needs one decrypted chunk at a time. On a miss or an animation, the
+/// regular download path handles the file, including its frame index.
+pub(super) async fn cached_still(url: &str, (width, height): (u32, u32)) -> Option<Arc<Picture>> {
+    if yapfast_discord::ready::is_sticker(url) {
+        return None;
+    }
+    let url = url.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let reader = yapfast_discord::cache::open_picture(&url, MAX_PREVIEW_DOWNLOAD_BYTES)?;
+        crate::chat::read_still(std::io::BufReader::new(reader), width, height).map(Arc::new)
+    })
+    .await
+    .ok()?
 }
 
 /// A picture downloaded from `url`, decoded to fit `width` by `height`: as

@@ -46,7 +46,7 @@ impl<'a> Page<'a> {
                 Some(set(Change::WhileCapturing(!prefs.while_capturing))),
             )
             .description(
-                "As Discord finds OBS and XSplit: Yapfast looks every few seconds for the programs listed below, by their process names.",
+                "Yapfast checks for the listed process names before showing the window and every three seconds after that.",
             )
             .view(self.cx.look),
         ]));

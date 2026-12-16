@@ -220,10 +220,16 @@ fn card<'a>(cx: Ctx<'a>, account: &'a DiscordAccount, menu: bool) -> Element<'a,
     let theme = cx.look.theme;
     let active = account.id == cx.state.discord_active;
     let mut names = column![
-        crate::elide::elide(account.label())
-            .size(16)
-            .font(BOLD)
-            .color(theme.text)
+        cx.cover_any(
+            &[
+                crate::privacy::Detail::Usernames,
+                crate::privacy::Detail::Account
+            ],
+            crate::elide::elide(account.label())
+                .size(16)
+                .font(BOLD)
+                .color(theme.text)
+        )
     ]
     .width(Length::Fill);
     if active {
@@ -238,7 +244,13 @@ fn card<'a>(cx: Ctx<'a>, account: &'a DiscordAccount, menu: bool) -> Element<'a,
         .look
         .icon_button(
             Icon::Ellipsis,
-            format!("More options for {}", account.label()),
+            if cx.privacy.covers(crate::privacy::Detail::Usernames)
+                || cx.privacy.covers(crate::privacy::Detail::Account)
+            {
+                "More options".to_owned()
+            } else {
+                format!("More options for {}", account.label())
+            },
             Message::Accounts(Event::Menu(account.id.clone())),
         )
         .size(32.0, 20);
