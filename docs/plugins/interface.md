@@ -437,6 +437,8 @@ section is open and whether a drop-down is. A field shows what was typed at
 once, and the plugin is told each keystroke; when the plugin draws again with
 its own text for that field, its text shows from then on. Choosing a tab,
 folding a section or opening a drop-down tells the plugin nothing.
+The window releases a picture once no drawing or overlay uses it. A toast
+keeps its pictures until it finishes fading out.
 
 ## Colours of a plugin's own
 
