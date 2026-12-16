@@ -882,13 +882,7 @@ impl Api {
         if response.status() == StatusCode::NO_CONTENT {
             return Ok(None);
         }
-        let body = response
-            .bytes()
-            .await
-            .context("could not read Discord's answer")?;
-        serde_json::from_slice(&body)
-            .map(Some)
-            .context("could not understand Discord's answer")
+        read_json(response, JSON_LIMIT).await.map(Some)
     }
 
     /// A shop product, such as the profile effect of a SKU, as the client
@@ -942,13 +936,7 @@ impl Api {
         if response.status() == StatusCode::ACCEPTED {
             return Ok(None);
         }
-        let body = response
-            .bytes()
-            .await
-            .context("could not read Discord's answer")?;
-        Ok(Some(
-            serde_json::from_slice(&body).context("could not understand Discord's answer")?,
-        ))
+        read_json(response, JSON_LIMIT).await.map(Some)
     }
 
     /// The message that each of up to 25 message requests is waiting with,
@@ -1476,13 +1464,7 @@ impl Api {
                 });
             return Ok(Searched::Indexing(seconds));
         }
-        let body = response
-            .bytes()
-            .await
-            .context("could not read Discord's answer")?;
-        let page =
-            serde_json::from_slice(&body).context("could not understand Discord's answer")?;
-        Ok(Searched::Page(page))
+        read_json(response, JSON_LIMIT).await.map(Searched::Page)
     }
 
     /// Discord's answer to a search of a channel's threads, as its client's
@@ -2050,12 +2032,7 @@ impl Api {
             .execute(with_json(self.request(Method::POST, &path), body))
             .await?;
         let indexing = response.status() == StatusCode::ACCEPTED;
-        let body = response
-            .bytes()
-            .await
-            .context("could not read Discord's answer")?;
-        let body: Value =
-            serde_json::from_slice(&body).context("could not understand Discord's answer")?;
+        let body = read_json(response, JSON_LIMIT).await?;
         Ok(if indexing {
             MembersSearch::Indexing(body["retry_after"].as_f64().unwrap_or(5.0))
         } else {
@@ -2417,13 +2394,7 @@ impl Api {
         if response.status() == StatusCode::NO_CONTENT {
             bail!("This server has paused invites.");
         }
-        let invite: Value = serde_json::from_slice(
-            &response
-                .bytes()
-                .await
-                .context("could not read Discord's answer")?,
-        )
-        .context("could not understand Discord's answer")?;
+        let invite = read_json(response, JSON_LIMIT).await?;
         invite["code"]
             .as_str()
             .map(str::to_owned)
@@ -2927,22 +2898,14 @@ impl Api {
 
     async fn json(&self, request: RequestBuilder) -> Result<Value> {
         let response = self.execute(request).await?;
-        let body = response
-            .bytes()
-            .await
-            .context("could not read Discord's answer")?;
-        serde_json::from_slice(&body).context("could not understand Discord's answer")
+        read_json(response, JSON_LIMIT).await
     }
 
     /// Like [`Self::json`], returning [`Captcha`] to callers that drive their
     /// own captcha flow (`remote_auth_login`, `accept_invite`).
     async fn json_without_captcha(&self, request: RequestBuilder) -> Result<Value> {
         let response = self.send_request(request, true, false).await?;
-        let body = response
-            .bytes()
-            .await
-            .context("could not read Discord's answer")?;
-        serde_json::from_slice(&body).context("could not understand Discord's answer")
+        read_json(response, JSON_LIMIT).await
     }
 
     async fn empty(&self, request: RequestBuilder) -> Result<()> {
@@ -2965,7 +2928,9 @@ impl Api {
         again: bool,
         solve_captcha: bool,
     ) -> Result<Response> {
-        let (client, request) = request.build_split();
+        let (client, request) = request
+            .timeout(std::time::Duration::from_secs(60))
+            .build_split();
         let mut request = request.context("could not build the request")?;
         let route = limits::route(request.method(), request.url().path());
         let mut retried = !again;
@@ -3102,12 +3067,44 @@ pub(crate) enum GameList {
     Written(Option<String>),
 }
 
+// REST only. Media downloads have their own streaming and stall limits.
+const JSON_LIMIT: usize = 16 * 1024 * 1024;
+
+async fn read_json(mut response: Response, limit: usize) -> Result<Value> {
+    let size = response.content_length().unwrap_or(0);
+    if size > limit as u64 {
+        bail!("Discord's JSON answer is too large");
+    }
+    // Parse a single chunk in place. Only assemble a buffer when a second arrives.
+    let mut first = None;
+    let mut bytes = Vec::new();
+    let mut remaining = limit;
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .context("could not read Discord's answer")?
+    {
+        if chunk.len() > remaining {
+            bail!("Discord's JSON answer is too large");
+        }
+        remaining -= chunk.len();
+        if first.is_none() && bytes.is_empty() {
+            first = Some(chunk);
+            continue;
+        }
+        if let Some(head) = first.take() {
+            bytes.reserve((size.min(64 * 1024) as usize).max(head.len() + chunk.len()));
+            bytes.extend_from_slice(&head);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(first.as_deref().unwrap_or(&bytes))
+        .context("could not understand Discord's answer")
+}
+
 /// An answer's JSON body, or null.
 async fn body(response: Response) -> Value {
-    match response.bytes().await {
-        Ok(body) => serde_json::from_slice(&body).unwrap_or_default(),
-        Err(_) => Value::Null,
-    }
+    read_json(response, JSON_LIMIT).await.unwrap_or_default()
 }
 
 /// A refusal with this status and body, as an error a person can act on.
@@ -3485,6 +3482,42 @@ fn search_threads_path(
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn bounds_json_with_and_without_content_length() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(std::time::Duration::from_secs(2))
+            .build()
+            .unwrap();
+        for body in [
+            "Content-Length: 5\r\n\r\n12345",
+            "Transfer-Encoding: chunked\r\n\r\n2\r\n12\r\n3\r\n345\r\n0\r\n\r\n",
+        ] {
+            for limit in [4, 5] {
+                let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+                let addr = listener.local_addr().unwrap();
+                let server = tokio::spawn(async move {
+                    let (mut stream, _) = listener.accept().await.unwrap();
+                    let _ = stream.read(&mut [0; 1024]).await.unwrap();
+                    stream
+                        .write_all(format!("HTTP/1.1 200 OK\r\n{body}").as_bytes())
+                        .await
+                        .unwrap();
+                });
+                let response = client.get(format!("http://{addr}")).send().await.unwrap();
+                let result = super::read_json(response, limit).await;
+                if limit == 5 {
+                    assert_eq!(result.unwrap(), 12345);
+                } else {
+                    assert!(result.unwrap_err().to_string().contains("too large"));
+                }
+                server.await.unwrap();
+            }
+        }
+    }
+
     #[test]
     fn a_poll_goes_as_discords_client_sends_it() {
         use super::{NewAnswer, NewPoll};
