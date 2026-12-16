@@ -1262,7 +1262,7 @@ async fn a_thread_beside_the_open_channel_loads_its_page_and_owns_its_video() {
         .borrow()
         .servers
         .iter()
-        .flat_map(|server| &server.threads)
+        .flat_map(|server| server.threads.iter())
         .find(|thread| thread.name == "Plans")
         .map(|thread| (discord::room_id(FAKE_GUILD, &thread.id), thread.id.clone()))
         .expect("the fake's Plans thread");

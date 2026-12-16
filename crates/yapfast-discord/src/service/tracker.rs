@@ -380,10 +380,9 @@ impl Tracker {
             if let Some(details) = thread.thread.as_deref_mut() {
                 details.leave();
             }
-            server.threads.push(thread);
-            server
-                .threads
-                .sort_by_key(|thread| std::cmp::Reverse(thread.id.parse::<u64>().unwrap_or(0)));
+            let threads = Arc::make_mut(&mut server.threads);
+            threads.push(thread);
+            threads.sort_by_key(|thread| std::cmp::Reverse(thread.id.parse::<u64>().unwrap_or(0)));
         }
     }
 
@@ -2253,7 +2252,7 @@ impl Tracker {
             .filter_map(|server| names.timed_out_until(&server.id, &self.me));
         self.servers
             .iter()
-            .flat_map(|server| &server.threads)
+            .flat_map(|server| server.threads.iter())
             .filter_map(|thread| {
                 let details = thread.thread.as_deref()?;
                 let at = details.quiet_at(&thread.id);
