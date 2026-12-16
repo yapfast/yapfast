@@ -217,10 +217,10 @@ pub struct Message {
     pub invoker: Option<String>,
     /// The interaction it answers: whose, and the command they used.
     #[serde(default)]
-    pub interaction: Option<Interaction>,
+    pub interaction: Option<Box<Interaction>>,
     /// The poll it asks, if it's one.
     #[serde(default)]
-    pub poll: Option<Poll>,
+    pub poll: Option<Box<Poll>>,
     /// An app's answer only this account sees ([`EPHEMERAL`]): it isn't in
     /// the channel's history, and it's never kept on disk.
     #[serde(default)]
@@ -467,6 +467,8 @@ pub enum Reply {
         author_id: String,
         author: String,
         content: String,
+        #[serde(default)]
+        has_image: bool,
     },
     Deleted,
     /// Discord didn't look the original up, as in the MESSAGE_UPDATE that
@@ -486,6 +488,11 @@ impl Reply {
             author_id: original["author"]["id"].as_str().unwrap_or_default().into(),
             author: author_name(original).into(),
             content: original["content"].as_str().unwrap_or_default().into(),
+            has_image: original["attachments"].as_array().is_some_and(|files| {
+                files
+                    .iter()
+                    .any(|file| attachment_type(file).starts_with("image/"))
+            }),
         }
     }
 
@@ -496,8 +503,13 @@ impl Reply {
             author_id: original.author_id.clone(),
             author: original.author.clone(),
             content: original.content.clone(),
+            has_image: original.has_image(),
         }
     }
+}
+
+fn attachment_type(attachment: &Value) -> &str {
+    attachment["content_type"].as_str().unwrap_or_default()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -575,6 +587,13 @@ pub struct Reaction {
 }
 
 impl Message {
+    /// An uploaded picture, excluding stickers and link previews.
+    pub fn has_image(&self) -> bool {
+        self.attachments
+            .iter()
+            .any(|file| file.image && file.shown == Shown::Message && !file.from_embed)
+    }
+
     /// Whether it calls on this account, `me`, as Discord highlights it: by
     /// name, through one of its roles in a server it has `marks` in, or
     /// with @everyone or @here, unless its notification settings there
@@ -931,7 +950,7 @@ pub fn parse(value: &Value) -> Option<Message> {
         .into_iter()
         .flatten()
         .filter_map(|attachment| {
-            let kind = attachment["content_type"].as_str().unwrap_or_default();
+            let kind = attachment_type(attachment);
             let image = kind.starts_with("image/");
             // The media proxy makes a video's poster from its first frame.
             let video = kind.starts_with("video/");
@@ -1123,8 +1142,8 @@ pub fn parse(value: &Value) -> Option<Message> {
             CALL | RECIPIENT_ADD | RECIPIENT_REMOVE | CHANNEL_NAME_CHANGE | CHANNEL_ICON_CHANGE
         ),
         invoker: invoker(&value["interaction_metadata"]),
-        interaction,
-        poll: Poll::of(&shown["poll"]),
+        interaction: interaction.map(Box::new),
+        poll: Poll::of(&shown["poll"]).map(Box::new),
         ephemeral: value["flags"].as_u64().unwrap_or_default() & EPHEMERAL != 0,
         loading: value["flags"].as_u64().unwrap_or_default() & LOADING != 0,
         voice: VoiceMessage::of(shown),
@@ -3052,7 +3071,8 @@ mod tests {
                 id: "9".into(),
                 author_id: "2".into(),
                 author: "ann".into(),
-                content: "hello".into()
+                content: "hello".into(),
+                has_image: false,
             })
         );
         assert!(message.attachments[0].image);
@@ -4100,6 +4120,30 @@ mod tests {
         assert_eq!(ago(-90 * day), "in 3 months");
         assert_eq!(ago(320 * day), "a year ago");
         assert_eq!(ago(3 * 365 * day), "3 years ago");
+    }
+
+    #[test]
+    fn replies_mark_image_uploads_from_the_reference_or_the_loaded_message() {
+        for (caption, kind, has_image) in [
+            ("", "image/png", true),
+            ("garden", "image/jpeg", true),
+            ("", "video/mp4", false),
+        ] {
+            let original = json!({
+                "id": "42", "channel_id": "11", "author": {"id": "2", "username": "ann"},
+                "content": caption,
+                "attachments": [
+                    {"filename": "notes.txt", "url": "https://cdn/notes.txt", "content_type": "text/plain"},
+                    {"filename": "media", "url": "https://cdn/media", "content_type": kind}
+                ]
+            });
+            let reply = Reply::of(&original);
+            assert_eq!(reply, Reply::quoting(&parse(&original).unwrap()));
+            assert!(
+                matches!(reply, Reply::Message { content, has_image: image, .. }
+                if content == caption && image == has_image)
+            );
+        }
     }
 
     #[test]

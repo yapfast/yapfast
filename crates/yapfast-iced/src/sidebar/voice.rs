@@ -51,10 +51,13 @@ impl<'a> super::View<'a> {
             let mut line = row![
                 self.cx
                     .avatar(person.avatar.as_deref(), &person.name, 20.0, 10.0, opacity),
-                elide(person.name.as_str())
-                    .size(theme.type_size("names", 14.0))
-                    .font(theme.font("names", MEDIUM))
-                    .color(faded(theme.text, opacity)),
+                self.cx.cover(
+                    crate::privacy::Detail::DisplayNames,
+                    elide(person.name.as_str())
+                        .size(theme.type_size("names", 14.0))
+                        .font(theme.font("names", MEDIUM))
+                        .color(faded(theme.text, opacity))
+                ),
             ]
             .spacing(8)
             .height(26)
@@ -388,9 +391,11 @@ pub(crate) fn person_name<'a>(
         None if speaking => BOLD,
         None => MEDIUM,
     };
-    elide(crate::fonts::shown_name(&person.name, own))
-        .size(NAME_SIZE)
-        .font(font)
-        .color(ink)
-        .into()
+    cx.cover(
+        crate::privacy::Detail::DisplayNames,
+        elide(crate::fonts::shown_name(&person.name, own))
+            .size(NAME_SIZE)
+            .font(font)
+            .color(ink),
+    )
 }

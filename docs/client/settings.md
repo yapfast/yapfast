@@ -24,6 +24,29 @@ recording. Each change is kept at once in
 `layout.json` under its own key (`layout::Prefs` and
 `layout::Voice` read them) and handed to the core.
 
+## Streamer mode
+
+Screen sharing turns streamer mode on by default. When detection of capture
+programs is enabled, the window checks the configured process names before
+its first frame and every three seconds after that. To cover the time
+between checks, turn streamer mode on by hand before starting a recording.
+
+Messages, display names, avatars, statuses and servers stay visible by
+default. Each has its own switch. **Messages** covers both chat layouts,
+including quotes, the reply bar, edits, deletion confirmations, polls,
+embeds, files and media. It also covers copies in search, pins, the inbox,
+message requests, forums and thread previews. The input for a new draft
+stays visible. **Invite links** works even with Messages off. Where a
+preview or edit has only plain text, an invite covers the whole snippet
+or field. **Display names** covers the author separately from the message,
+as well as names in people lists and calls. Plain previews containing
+`@` are covered in full because they no longer distinguish mentions from
+other text.
+
+Resting the pointer on covered content reveals it by default, except at
+Redacted. For opaque covers that stay in place, choose Redacted and leave
+pointer reveal for Redacted off.
+
 ## Cards and rows
 
 A page is a column of cards (`form::section`, 24 px apart): a title in
@@ -134,7 +157,9 @@ place leads to the page and no further.
   among the window's video sources, at 400 by 225), Encode streams with
   the GPU and Enhanced live preview quality, which lifts the local
   preview's 720p and 30 fps caps for the next stream, up to its own size
-  and frame rate. Advanced, folded: the voice modules (raw, stereo,
+  and frame rate. Hide cursor when sharing leaves the pointer out of
+  shared screens and windows from the next stream on. It's off by default.
+  Advanced, folded: the voice modules (raw, stereo,
   bitrate, constant bitrate and boost; see
   [Voice modules](../discord/voice.md#voice-modules)), high packet
   priority and, on Windows, Windows' own effects. Where no global key works
@@ -309,6 +334,10 @@ place leads to the page and no further.
   activity cards, which keeps `activity_cards_hidden`, the pref the
   panel's eye writes. Off, the panel keeps its "Activity — N" heading and
   its eye, as Discord's does, and a click there shows the cards again.
+  Turn on **Use plain folder icons** in the same card to replace the
+  server previews in closed folders with a single icon in each folder's
+  colour. This setting applies to the [server rail](navigation.md) on
+  this device.
   Other people's profiles lists the profile switches, which the core is
   told of. The last, "Show connections on profile cards" (off by
   default), is the window's alone: the floating card lists the

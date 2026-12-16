@@ -95,7 +95,7 @@ pub fn pop_out_label(app: &App, tile: &Focus) -> &'static str {
                 .voice
                 .participants
                 .iter()
-                .any(|person| &person.id == id && person.video.is_some());
+                .any(|person| &person.id == id && stage::camera_shown(app, person));
             if filming {
                 "Pop Out Video"
             } else {
@@ -229,6 +229,13 @@ pub(super) fn on_top(app: &mut App, id: window::Id) -> Task<Message> {
 
 /// The window's title, as Discord's: their name, or their stream's.
 pub fn title(app: &App, id: window::Id) -> String {
+    if app
+        .ctx()
+        .privacy
+        .covers(crate::privacy::Detail::DisplayNames)
+    {
+        return "Yapfast".to_owned();
+    }
     let voice = &app.client.state().voice;
     let name_of =
         |found: Option<&yapfast_core::voice::Participant>| found.map(|person| person.user.clone());
@@ -326,7 +333,9 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
                     viewers = stage::stream_viewers(app, &watching.viewers, Some(&watching.user));
                     let framed = stream(&stage::stream_key(user));
                     zooms = framed.is_some();
-                    framed.unwrap_or_else(|| tile::note(look, None, stage::watch_status(watching)))
+                    framed.unwrap_or_else(|| {
+                        tile::note(look, None, stage::watch_status(app, watching))
+                    })
                 }
                 // Not watched (stopped elsewhere): a click watches it, as
                 // Discord's pop-out does.
@@ -345,12 +354,15 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
                 }
             };
             (
-                Tile::new(size, content, Some(Color::BLACK)).chip(tile::chip(
-                    look,
-                    vec![(Icon::ScreenShare, Color::WHITE)],
-                    name,
-                    true,
-                    None,
+                Tile::new(size, content, Some(Color::BLACK)).chip(app.ctx().cover(
+                    crate::privacy::Detail::DisplayNames,
+                    tile::chip(
+                        look,
+                        vec![(Icon::ScreenShare, Color::WHITE)],
+                        name,
+                        true,
+                        None,
+                    ),
                 )),
                 Some(user.clone()),
             )
@@ -359,10 +371,9 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
             let Some(person) = person_of(user) else {
                 return Space::new().into();
             };
-            let filmed = person
-                .video
-                .as_ref()
-                .and_then(|_| stage::frame(app, &person.id, None));
+            let filmed = stage::camera_shown(app, person)
+                .then(|| stage::frame(app, &person.id, None))
+                .flatten();
             let (content, ground) = match filmed {
                 Some(filmed) => (filmed, Color::BLACK),
                 None => {
@@ -391,13 +402,17 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
             (
                 Tile::new(size, content, Some(ground))
                     .ring(stage::speaking(person).then_some(theme.live))
-                    .chip(tile::chip_in(
-                        look,
-                        marks,
-                        &person.user,
-                        stage::call_name_font(app, &person.person),
-                        false,
-                        note,
+                    .chip(app.ctx().cover(
+                        crate::privacy::Detail::DisplayNames,
+                        tile::chip_in(
+                            look,
+                            marks,
+                            &person.user,
+                            stage::call_name_font(app, &person.person),
+                            false,
+                            note,
+                            None,
+                        ),
                     )),
                 Some(person.id.clone()),
             )

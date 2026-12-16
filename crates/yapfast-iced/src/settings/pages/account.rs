@@ -155,7 +155,13 @@ impl<'a> Page<'a> {
             form::note(theme, "Enter a new username and your existing password."),
             column![
                 form::heading(theme, "USERNAME"),
-                username,
+                self.cx.cover_any(
+                    &[
+                        crate::privacy::Detail::Usernames,
+                        crate::privacy::Detail::Account
+                    ],
+                    username
+                ),
                 form::note(
                     theme,
                     "Please only use numbers, letters, underscores _ , or periods."
@@ -209,13 +215,20 @@ impl<'a> Page<'a> {
         let identity = row![
             account.viewable_avatar(avatar),
             column![
-                text(account.name.as_str())
-                    .size(20)
-                    .font(BOLD)
-                    .color(theme.text)
-                    .wrapping(text::Wrapping::None),
-                self.cx
-                    .status_line(&account.status, StatusInk::under_name(theme, 1.0))
+                self.cx.cover_name(
+                    &account.name,
+                    Some(&account.username),
+                    text(account.name.as_str())
+                        .size(20)
+                        .font(BOLD)
+                        .color(theme.text)
+                        .wrapping(text::Wrapping::None)
+                ),
+                self.cx.cover(
+                    crate::privacy::Detail::Statuses,
+                    self.cx
+                        .status_line(&account.status, StatusInk::under_name(theme, 1.0))
+                )
             ]
             .spacing(2)
             .width(Length::Fill)
@@ -238,7 +251,15 @@ impl<'a> Page<'a> {
         if linked && !state.preview {
             card = card.push(
                 form::setting("Username")
-                    .hint(state.account_username.as_deref().unwrap_or("Not set"))
+                    .hint(
+                        if self.cx.privacy.covers(crate::privacy::Detail::Usernames)
+                            || self.cx.privacy.covers(crate::privacy::Detail::Account)
+                        {
+                            "Hidden by streamer mode"
+                        } else {
+                            state.account_username.as_deref().unwrap_or("Not set")
+                        },
+                    )
                     .end(
                         action(
                             theme,

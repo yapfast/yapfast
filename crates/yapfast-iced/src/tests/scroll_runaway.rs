@@ -26,11 +26,11 @@ use super::{long_history, start};
 use crate::app::{App, Message};
 
 /// The window's frames, one after another, with no desktop.
-struct Runtime {
-    app: App,
+pub(super) struct Runtime {
+    pub(super) app: App,
     cache: Option<Cache>,
     renderer: iced::Renderer,
-    pointer: Point,
+    pub(super) pointer: Point,
     clock: Instant,
     frames: usize,
     /// What a task that waits (a glass baked after a resize rests) polls in.
@@ -38,7 +38,7 @@ struct Runtime {
 }
 
 impl Runtime {
-    fn new(app: App) -> Self {
+    pub(super) fn new(app: App) -> Self {
         use iced::advanced::renderer::Headless as _;
         let renderer = iced::futures::executor::block_on(iced::Renderer::new(
             iced::Font::with_name("Fira Sans"),
@@ -101,7 +101,7 @@ impl Runtime {
     }
 
     /// Applies one message and what it asks.
-    fn apply(&mut self, message: Message) {
+    pub(super) fn apply(&mut self, message: Message) {
         let mut queue = VecDeque::from([message]);
         let mut handled = 0;
         while let Some(message) = queue.pop_front() {
@@ -113,9 +113,9 @@ impl Runtime {
         }
     }
 
-    /// One frame, 16 ms after the last: `events`, then the redraw. Whether
-    /// the frame leaves something to do: a redraw asked for, or messages.
-    fn frame(&mut self, mut events: Vec<Event>) -> bool {
+    /// One frame, 16 ms after the last. Keep the messages so a test can
+    /// deliver a viewport report after the window has changed lists.
+    pub(super) fn redraw(&mut self, mut events: Vec<Event>) -> (bool, Vec<Message>) {
         self.clock += Duration::from_millis(16);
         events.push(Event::Window(window::Event::RedrawRequested(self.clock)));
         let mut messages = Vec::new();
@@ -134,15 +134,21 @@ impl Runtime {
         );
         self.cache = Some(ui.into_cache());
         self.frames += 1;
-        let mut again = !matches!(
+        let again = !matches!(
             state,
             State::Updated {
                 redraw_request: window::RedrawRequest::Wait,
                 ..
             }
         );
+        (again, messages)
+    }
+
+    /// Whether the frame leaves something to do: a redraw asked for, or messages.
+    pub(super) fn frame(&mut self, events: Vec<Event>) -> bool {
+        let (redraw, messages) = self.redraw(events);
+        let again = redraw || !messages.is_empty();
         for message in messages {
-            again = true;
             self.apply(message);
         }
         again
@@ -262,6 +268,30 @@ fn assert_stops(rt: &mut Runtime, what: &str) {
         "{what}: the view moved on its own, from {rested} to {}",
         rt.app.timeline.from_end
     );
+}
+
+#[test]
+fn a_read_marker_update_does_not_undo_a_scroll_past_the_bottom_padding() {
+    let (mut app, _folder) = super::preview();
+    let items = long_history(&mut app, 80);
+    let mut rt = Runtime::new(app);
+    rt.settle(50);
+
+    // Two frames of one gesture, first inside the padding, then well
+    // outside it, before the next regular scroll report is due.
+    for pixels in [4.0, 60.0] {
+        rt.frame(vec![Event::Mouse(mouse::Event::WheelScrolled {
+            delta: mouse::ScrollDelta::Pixels {
+                x: 0.0,
+                y: pixels * crate::widgets::pixel_scale(),
+            },
+        })]);
+    }
+    rt.app.client.app.state.seen = items.last().cloned();
+    rt.apply(Message::Events(Default::default()));
+    rt.settle(50);
+    assert_eq!(rt.app.timeline.from_end, 64.0);
+    assert!(!rt.app.timeline.at_end);
 }
 
 #[test]

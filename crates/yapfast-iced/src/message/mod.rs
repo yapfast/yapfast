@@ -285,10 +285,13 @@ pub fn message_content<'a>(
                 body
             }
         };
-        first = parts.next().map(|part| (fold(part), lead.clone()));
+        first = parts
+            .next()
+            .map(|part| (ctx.cover_message(fold(part)), lead.clone()));
         let rest: Vec<_> = parts.collect();
         if !rest.is_empty() {
-            content = content.push(fold(column(rest).width(Length::Fill).into()));
+            content =
+                content.push(ctx.cover_message(fold(column(rest).width(Length::Fill).into())));
         }
     } else if !look.body.is_empty() {
         // A kept deleted row the plugin asked struck through is, every word.
@@ -305,7 +308,7 @@ pub fn message_content<'a>(
             body
         };
         // Streamer mode's Messages switch covers what's said.
-        content = content.push(ctx.cover(crate::privacy::Detail::Messages, body));
+        content = content.push(ctx.cover_message(body));
     }
     // A message a plugin sent says which, whatever the plugin draws.
     #[cfg(feature = "plugins")]
@@ -337,7 +340,8 @@ pub fn message_content<'a>(
     if ctx.layout.prefs.link_previews.unwrap_or(true) {
         for code in &look.body.invites {
             if let Some(card) = invite_card(ctx, message.own, code) {
-                content = content.push(container(card).padding(Padding::ZERO.top(4)));
+                content =
+                    content.push(container(ctx.cover_message(card)).padding(Padding::ZERO.top(4)));
             }
         }
     }
@@ -354,8 +358,10 @@ pub fn message_content<'a>(
     );
     if media && !gallery.is_empty() {
         content = content.push(
-            container(crate::message::attachments::gallery(
-                ctx, index, message, &gallery,
+            container(ctx.private_shape(
+                crate::privacy::Detail::Messages,
+                crate::message::attachments::gallery(ctx, index, message, &gallery),
+                PICTURE_RADIUS,
             ))
             // Discord leaves 3px under a picture, measured against its next
             // message.
@@ -365,7 +371,14 @@ pub fn message_content<'a>(
     if media
         && let Some(stickers) = crate::message::attachments::stickers(ctx, message, attachments)
     {
-        content = content.push(container(stickers).padding(Padding::ZERO.top(4)));
+        content = content.push(
+            container(ctx.private_shape(
+                crate::privacy::Detail::Messages,
+                stickers,
+                PICTURE_RADIUS,
+            ))
+            .padding(Padding::ZERO.top(4)),
+        );
     }
     for (at, (index, attachment)) in files(message, Placement::Message)
         .enumerate()
@@ -375,23 +388,26 @@ pub fn message_content<'a>(
         if at == 0
             && let Some(voice) = &message.voice
         {
-            content = content.push(crate::playback::voice_card(ctx, message, voice));
+            content =
+                content.push(ctx.cover_message(crate::playback::voice_card(ctx, message, voice)));
             continue;
         }
         if attachment.audio {
             content = content.push(
-                container(crate::playback::audio_card(ctx, message, index, attachment))
-                    .padding(Padding::ZERO.top(4)),
+                container(
+                    ctx.cover_message(crate::playback::audio_card(ctx, message, index, attachment)),
+                )
+                .padding(Padding::ZERO.top(4)),
             );
             continue;
         }
         content = content.push(
-            container(crate::message::attachments::file_card(
+            container(ctx.cover_message(crate::message::attachments::file_card(
                 ctx,
                 &message.item,
                 index,
                 attachment,
-            ))
+            )))
             .padding(Padding::ZERO.top(4)),
         );
     }
@@ -404,26 +420,28 @@ pub fn message_content<'a>(
                 let width = content_width_of(ctx, index);
                 let card =
                     crate::message::embed::embed(ctx, index, message, place, embed, laid, width);
-                content = content.push(if message.can_suppress_embeds {
+                content = content.push(ctx.cover_message(if message.can_suppress_embeds {
                     embed::with_suppress(ctx, index, card, width)
                 } else {
                     card
-                });
+                }));
             }
         }
     } else if let Some(hidden) = embed::hidden_card(message) {
         // A bot's card can be the whole message: say it's there.
         content = content.push(
-            text(hidden)
-                .size(text_size(ctx))
-                .color(ctx.look.theme.muted),
+            ctx.cover_message(
+                text(hidden)
+                    .size(text_size(ctx))
+                    .color(ctx.look.theme.muted),
+            ),
         );
     }
     for (place, card) in message.cards.iter().enumerate() {
         if let Some(bodies) = look.body.cards.get(place) {
-            content = content.push(crate::components::app_card(
+            content = content.push(ctx.cover_message(crate::components::app_card(
                 ctx, index, message, card, bodies,
-            ));
+            )));
         }
     }
     if let Some(failed) = crate::components::bot_failed(ctx, message) {
@@ -1256,18 +1274,24 @@ fn reply_line<'a>(
             ));
         }
     }
+    if reply.has_image {
+        line = line.push(ctx.look.glyph(Icon::Image, 16, theme.secondary));
+    }
     line = line.push(
-        container(ctx.inline_emoji_line(
-            &[],
+        container(ctx.cover_preview(
             &look.body.reply,
-            &reply.emoji,
-            Look {
-                size: theme.type_size("small", 13.0),
-                line_height: 18.0,
-                ink: theme.text,
-            },
-            REPLY_EMOJI,
-            true,
+            ctx.inline_emoji_line(
+                &[],
+                &look.body.reply,
+                &reply.emoji,
+                Look {
+                    size: theme.type_size("small", 13.0),
+                    line_height: 18.0,
+                    ink: theme.text,
+                },
+                REPLY_EMOJI,
+                true,
+            ),
         ))
         .width(Length::Fill)
         .clip(true),
@@ -1906,10 +1930,13 @@ fn invite_card<'a>(
                 detail = detail.push(text(channel).size(13).color(theme.muted));
             }
             let info = column![
-                crate::elide::elide(preview.name.as_str())
-                    .size(15)
-                    .font(SEMIBOLD)
-                    .color(theme.text),
+                ctx.cover(
+                    crate::privacy::Detail::Servers,
+                    crate::elide::elide(preview.name.as_str())
+                        .size(15)
+                        .font(SEMIBOLD)
+                        .color(theme.text)
+                ),
                 detail,
             ]
             .spacing(3)
@@ -1930,10 +1957,14 @@ fn invite_card<'a>(
             };
             (
                 heading,
-                row![icon, info, join]
-                    .spacing(12)
-                    .align_y(Alignment::Center)
-                    .into(),
+                row![
+                    ctx.private_shape(crate::privacy::Detail::Servers, icon, 12.0),
+                    info,
+                    join
+                ]
+                .spacing(12)
+                .align_y(Alignment::Center)
+                .into(),
             )
         }
     };
@@ -2044,11 +2075,14 @@ fn thread_card<'a>(
                     .padding(Padding::ZERO.right(4)),
                 )
                 .push(
-                    text(author.name.as_str())
-                        .size(14)
-                        .line_height(text::LineHeight::Absolute(18.into()))
-                        .color(author.color.map_or(theme.text, hex).scale_alpha(0.64))
-                        .wrapping(text::Wrapping::None),
+                    ctx.cover(
+                        crate::privacy::Detail::DisplayNames,
+                        text(author.name.as_str())
+                            .size(14)
+                            .line_height(text::LineHeight::Absolute(18.into()))
+                            .color(author.color.map_or(theme.text, hex).scale_alpha(0.64))
+                            .wrapping(text::Wrapping::None),
+                    ),
                 );
             if let Some(tag) = ctx.state.cosmetics.tag(recent.tag.as_ref()) {
                 let size = 12.0 * 0.9;
@@ -2067,7 +2101,8 @@ fn thread_card<'a>(
                     1.0,
                 ));
             }
-            bottom = bottom.push(words(recent.text.as_str(), theme.text));
+            bottom = bottom
+                .push(ctx.cover_preview(&recent.text, words(recent.text.as_str(), theme.text)));
         }
     }
     if !thread.archived && thread.messages.unwrap_or_default() > 0 {

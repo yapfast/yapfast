@@ -178,11 +178,12 @@ impl App {
     /// again, keeping each that comes out the same.
     fn make_lists(&mut self) {
         let tree = crate::sidebar::tree::on(self);
+        self.sidebar
+            .follow_scroll(&self.client.state().navigation, tree);
         if tree {
             crate::sidebar::tree::follow_place(self);
         }
-        let state = self.client.state();
-        let rail = rail(state, &crate::rail::open_folders(self));
+        let rail = rail(self, &crate::rail::open_folders(self));
         if self.rail.items != rail {
             self.rail.items = rail;
         }
@@ -360,6 +361,7 @@ impl App {
         ];
         self.cards.sync(&self.client.app, &self.profiles);
         crate::friends::friends_sync(self);
+        crate::discover::sync_pictures(self);
         self.quick.sync(self.client.state());
         crate::active_now::active_now_sync(self);
         {
@@ -528,7 +530,7 @@ impl App {
         crate::suggest::mentions_sync(self);
         self.person.sync(self.client.state());
         tasks.push(self.server_settings_sync());
-        tasks.push(self.server_dialogs.sync(self.client.state()));
+        tasks.push(self.server_dialogs.sync(&self.client.app));
         tasks.push(self.channel_settings_sync());
         tasks.push(self.ask());
         tasks.push(self.sign_in.sync(self.client.state(), self.client.root()));
@@ -1159,12 +1161,7 @@ impl App {
                     want(Some(&member.avatar));
                 }
             }
-            if let crate::rail::Kind::Folder {
-                open: false,
-                preview,
-                ..
-            } = &item.kind
-            {
+            if let crate::rail::Kind::Folder { preview, .. } = &item.kind {
                 for (_, icon) in preview {
                     want(icon.as_deref());
                 }

@@ -53,8 +53,17 @@ comes from Discord's sync of a server's active threads and the messages
 that follow; without it, as for an archived thread, the card says there
 are no recent messages. Its head is the
 thread's icon and name, More (the thread's own menu: Leave thread, Copy
-link and the rest, as the sidebar's), Open in full view and Close. Its
-messages are the channel's timeline's rows numbered from
+link and the rest, as the sidebar's), Open in full view and Close. Closing
+the panel releases its timeline and its references to image previews.
+The thread menu offers editing its title and closing or reopening it when
+allowed. A forum post also offers Edit Tags when it has editable tags.
+The tag picker starts with the applied tags, preserves moderated tags for
+members without Manage Threads, and allows up to five. The More menu
+also opens the thread in full view, searches it, or shows its pins.
+Members can mute the thread or pick its notification level there.
+Saving changes to a post in the forum's search results refreshes that
+search. Deleting a post also drops its card from loaded archive pages.
+A thread's messages are the channel's timeline's rows numbered from
 `timeline::ASIDE`, so a message's look, menu, hover bar (two quick
 reactions here), spoilers and selection work the same on either side;
 selecting stays on one side. It loads earlier messages as its top comes

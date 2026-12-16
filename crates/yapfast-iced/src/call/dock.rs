@@ -177,20 +177,21 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
             (voice.phase != Phase::Leaving).then_some(Message::Call(Event::Leave)),
         ));
     }
-    let mut dock = column![top].spacing(6).padding(Padding {
+    let mut dock = column![].spacing(6).padding(Padding {
         top: 10.0,
         bottom: 8.0,
         right: 8.0,
         left: 0.0,
     });
+    if active && let Some(sharing) = &voice.sharing {
+        dock = dock.push(sharing_line(ctx, voice, sharing));
+    }
+    dock = dock.push(top);
     if active
         && ctx.layout.dock_people
         && let Some(people) = people(ctx, voice)
     {
         dock = dock.push(people);
-    }
-    if active && let Some(sharing) = &voice.sharing {
-        dock = dock.push(sharing_line(ctx, voice, sharing));
     }
     let can_share = crate::call::stage::can_share(ctx);
     let sharing = voice.sharing.is_some();
@@ -250,19 +251,13 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
                     controls::dock_button(face(icon), label, on, theme, message)
                 }));
         }
-        // Stopping is beside "Your screen"; while the system's dialog
-        // first picks what to share, there's nothing to switch yet.
         if can_share || sharing {
-            let live = voice
-                .sharing
-                .as_ref()
-                .is_none_or(|sharing| sharing.phase == voice::SharePhase::Live);
-            let label = if sharing {
-                "Switch screen or window"
+            let (label, action) = if sharing {
+                ("Stream Settings", Event::StreamSettings)
             } else {
-                "Share your screen"
+                ("Share your screen", Event::Open(Popup::Share))
             };
-            let message = (ready && live).then_some(Message::Call(Event::Open(Popup::Share)));
+            let message = ready.then_some(Message::Call(action));
             buttons = buttons.push(ctx.spot(
                 gel(Icon::ScreenShare, label, sharing, message.clone()).unwrap_or_else(|| {
                     controls::dock_button(face(Icon::ScreenShare), label, sharing, theme, message)
@@ -370,12 +365,15 @@ fn detail_line<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     };
     let (muted, lit) = (theme.muted, theme.text);
     let line = button(
-        text(detail)
-            .size(13)
-            .height(Length::Fill)
-            .align_y(Alignment::Center)
-            .wrapping(text::Wrapping::None)
-            .shaping(text::Shaping::Advanced),
+        ctx.cover(
+            crate::privacy::Detail::DisplayNames,
+            text(detail)
+                .size(13)
+                .height(Length::Fill)
+                .align_y(Alignment::Center)
+                .wrapping(text::Wrapping::None)
+                .shaping(text::Shaping::Advanced),
+        ),
     )
     .padding(0)
     .height(18)
@@ -437,15 +435,22 @@ fn sharing_line<'a>(
     row![
         container(lead).width(LEAD).align_y(Alignment::Center),
         column![
-            text("Your screen")
-                .size(14)
-                .font(BOLD)
-                .color(theme.text)
-                .wrapping(text::Wrapping::None),
-            text(words)
-                .size(13)
-                .color(theme.muted)
-                .wrapping(text::Wrapping::None),
+            container(
+                text(sharing.source_title.as_deref().unwrap_or("Your screen"))
+                    .size(14)
+                    .font(BOLD)
+                    .color(theme.text)
+                    .wrapping(text::Wrapping::None),
+            )
+            .width(Length::Fill)
+            .clip(true),
+            ctx.cover(
+                crate::privacy::Detail::DisplayNames,
+                text(words)
+                    .size(13)
+                    .color(theme.muted)
+                    .wrapping(text::Wrapping::None)
+            ),
         ]
         .width(Length::Fill),
         dock_icon(
@@ -536,10 +541,13 @@ fn person_row<'a>(
             },
             ..Default::default()
         });
-    let name = elide(person.user.as_str())
-        .size(14)
-        .font(if speaking { BOLD } else { MEDIUM })
-        .color(faded(ink, opacity));
+    let name = ctx.cover(
+        crate::privacy::Detail::DisplayNames,
+        elide(person.user.as_str())
+            .size(14)
+            .font(if speaking { BOLD } else { MEDIUM })
+            .color(faded(ink, opacity)),
+    );
     let mut line = row![avatar, container(name).width(Length::Fill)]
         .spacing(6)
         .height(28)

@@ -77,9 +77,14 @@ pub enum MenuChoice {
     // A member's in a voice channel, as its menu there offers them.
     /// Mute someone for this account alone, as a box to tick.
     LocalMute,
+    /// Mute just the audio of a stream this account is watching.
+    StreamMute,
     /// Mute the soundboard sounds someone plays, for this account alone,
     /// as a box to tick.
     SoundboardMute,
+    /// Disable receiving someone's camera video for this account alone,
+    /// as a box to tick.
+    DisableVideo,
     /// This account's own mute and deafen in the call it's in here.
     SelfMute,
     SelfDeafen,
@@ -140,6 +145,13 @@ pub enum MenuChoice {
     /// Join a Discord thread this account isn't in, or leave one it is.
     JoinThread,
     LeaveThread,
+    EditThread,
+    EditThreadTags,
+    CloseThread,
+    ReopenThread,
+    ExpandThread,
+    SearchThread,
+    ThreadPins,
     /// Change this account's nickname in a Discord server, through a
     /// member's nickname dialog.
     EditServerProfile,
@@ -882,9 +894,6 @@ impl Application {
             .into_iter()
             .filter(|url| self.requested_pictures.insert(url.clone()))
             .collect();
-        for url in &wanted {
-            self.let_go_emoji.remove(url);
-        }
         if wanted.is_empty() || self.state.preview {
             vec![]
         } else {
@@ -903,9 +912,6 @@ impl Application {
             .collect();
         if wanted.is_empty() || self.state.preview {
             return vec![];
-        }
-        for url in &wanted {
-            self.let_go_emoji.remove(url);
         }
         self.requested_pictures.extend(wanted.iter().cloned());
         vec![Effect::Backend(Command::Discord(DiscordCommand::Pictures(

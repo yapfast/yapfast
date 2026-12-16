@@ -171,12 +171,18 @@ fn status_line(app: &App) -> Option<(Element<'_, Message>, bool)> {
         yapfast_core::clock::now_ms() / 1000,
         app.layout.prefs.twelve_hour(),
     );
+    let hide_names = ctx.privacy.covers(crate::privacy::Detail::DisplayNames);
+    let hide_own = ctx
+        .privacy
+        .covers(ctx.name_detail(&ctx.account.name, Some(&ctx.account.username)));
     let unread = app
         .sidebar
         .rows
         .iter()
         .filter_map(|row| match row {
-            crate::sidebar::SideRow::Room(room) if room.unread && !room.selected => {
+            crate::sidebar::SideRow::Room(room)
+                if room.unread && !room.selected && !(room.direct && hide_names) =>
+            {
                 Some(room.name.as_str())
             }
             _ => None,
@@ -187,9 +193,30 @@ fn status_line(app: &App) -> Option<(Element<'_, Message>, bool)> {
         &line.text,
         &[
             ("time", time.as_str()),
-            ("name", ctx.account.name.as_str()),
-            ("channel", ctx.header.name.as_str()),
-            ("server", app.sidebar.header.name.as_str()),
+            (
+                "name",
+                if hide_own {
+                    ""
+                } else {
+                    ctx.account.name.as_str()
+                },
+            ),
+            (
+                "channel",
+                if hide_names && ctx.header.direct {
+                    ""
+                } else {
+                    ctx.header.name.as_str()
+                },
+            ),
+            (
+                "server",
+                if ctx.privacy.covers(crate::privacy::Detail::Servers) {
+                    ""
+                } else {
+                    app.sidebar.header.name.as_str()
+                },
+            ),
             ("typing", ""),
             ("unread_channels", unread.as_str()),
         ],

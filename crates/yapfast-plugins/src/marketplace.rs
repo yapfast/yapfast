@@ -28,10 +28,15 @@
 //! contacts one repository and no plugin author's image host, and no address is
 //! leaked to them. The bytes are kept here, and the page asks for them by
 //! [`icon_url`], which is what makes a picture decode only when its row is on
-//! screen (see `application::plugin_page`). Nothing here is kept once the page
-//! closes: the catalog is dropped, the icons with it.
+//! screen (see `application::plugin_page`). The catalog and decoded icons go
+//! with the page. A recent repository snapshot can be reopened from disk.
+
+mod cache;
 
 use std::collections::BTreeMap;
+use std::time::Duration;
+
+pub use cache::{FRESH_FOR, load_cached};
 use std::sync::Arc;
 
 use serde::Deserialize;
@@ -583,6 +588,7 @@ pub struct Catalog {
     /// the log. They aren't shown: a listing is a promise, and a broken one
     /// keeps nothing.
     pub refused: Vec<String>,
+    age: Duration,
 }
 
 impl PartialEq for Catalog {
@@ -651,7 +657,13 @@ impl Catalog {
             delisted: index.delisted,
             icons: bytes,
             refused,
+            age: Duration::ZERO,
         })
+    }
+
+    /// How old a disk snapshot already was when it was opened.
+    pub fn age(&self) -> Duration {
+        self.age
     }
 
     /// What installing reads: the entry for `id`.
@@ -791,7 +803,7 @@ struct FileIcon {
 
 /// Fetches a registry and reads it: the helper does the git work, in a process
 /// that ends with it, and everything after that is JSON and bytes.
-pub fn load(url: &str) -> Result<Catalog, String> {
+fn fetch(url: &str) -> Result<cache::Snapshot, String> {
     let program = super::spawn::program().map_err(|error| format!("{error:#}"))?;
     let output = super::spawn::command(&program)
         .arg("catalog")
@@ -833,7 +845,13 @@ pub fn load(url: &str) -> Result<Catalog, String> {
         .into_iter()
         .map(|file| (file.path, file.text))
         .collect();
-    Catalog::read(&source, &rev, &index, &entries, &read).map_err(|refusal| refusal.text())
+    Ok(cache::Snapshot {
+        source,
+        rev,
+        index,
+        entries,
+        icons: read,
+    })
 }
 
 #[cfg(test)]

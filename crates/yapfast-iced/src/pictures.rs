@@ -73,12 +73,17 @@ pub fn install() {
     if crate::renderer::gpu() {
         return;
     }
-    yapfast_core::chat::set_pixel_buffers(|width, height, rgba| {
-        let mut pixels = rgba.to_vec();
-        debug_assert_eq!(pixels.len(), width as usize * height as usize * 4);
-        paint::to_native(&mut pixels);
-        Box::new(NativePixels(pixels))
-    });
+    yapfast_core::chat::set_pixel_buffers(native_pixels);
+}
+
+fn native_pixels(
+    width: u32,
+    height: u32,
+    mut pixels: Vec<u8>,
+) -> Box<dyn yapfast_core::chat::PixelBuffer> {
+    debug_assert_eq!(pixels.len(), width as usize * height as usize * 4);
+    paint::to_native(&mut pixels);
+    Box::new(NativePixels(pixels))
 }
 
 /// The order of a picture's bytes: tiny-skia's where [`install`] made its
@@ -220,9 +225,6 @@ pub struct Pictures {
     pub players: Players,
     /// Copies of pictures at the sizes messages show them at.
     pub fitter: RefCell<Fitter>,
-    /// Whether each picture shown in a box is opaque all over, looked at
-    /// once: one that is hides the box's ground, which isn't drawn then.
-    opaque: RefCell<Converted<bool>>,
 }
 
 impl Pictures {
@@ -236,20 +238,7 @@ impl Pictures {
             emoji: Default::default(),
             players: Players::default(),
             fitter: RefCell::new(fitter),
-            opaque: Default::default(),
         }
-    }
-
-    /// Whether `picture` is opaque all over.
-    pub fn opaque(&self, picture: &Arc<Picture>) -> bool {
-        self.opaque.borrow_mut().get(picture, |picture| {
-            picture
-                .rgba
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .all(|pixel| pixel[3] == 255)
-        })
     }
 
     /// A view is being built until the guard drops: what it shows is noted
@@ -278,7 +267,6 @@ impl Pictures {
     /// too, and the sizes no picture is drawn at any more.
     pub fn prune(&self) {
         self.previews.borrow_mut().prune(1);
-        self.opaque.borrow_mut().prune(0);
         self.scaled.borrow_mut().retain(|_, converted| {
             converted.prune(0);
             !converted.is_empty()
@@ -292,7 +280,6 @@ impl Pictures {
     /// The window went: every picture made for it goes.
     pub fn forget(&self) {
         *self.previews.borrow_mut() = Default::default();
-        *self.opaque.borrow_mut() = Default::default();
         self.scaled.borrow_mut().clear();
         self.group_backs.borrow_mut().clear();
         self.group_fallback_backs.borrow_mut().clear();
@@ -306,7 +293,6 @@ impl Pictures {
     #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.previews.borrow().is_empty()
-            && self.opaque.borrow().is_empty()
             && self.scaled.borrow().is_empty()
             && self.group_backs.borrow().is_empty()
             && self.group_fallback_backs.borrow().is_empty()
@@ -937,7 +923,13 @@ impl<'a> crate::ctx::Ctx<'a> {
                 .entry((width, height, cover))
                 .or_default()
                 .get(picture, |picture| {
-                    let pixels = themed_native(picture, media);
+                    let first = (media.media == Media::Normal)
+                        .then(|| picture.rgba.take_for_fit())
+                        .flatten();
+                    let pixels = match &first {
+                        Some(source) => std::borrow::Cow::Borrowed(&source[..]),
+                        None => themed_native(picture, media),
+                    };
                     let pixels = fitted(
                         &pixels,
                         (picture.width, picture.height),
@@ -1538,6 +1530,15 @@ mod tests {
     use yapfast_core::themes::content::{Dither, Media};
 
     use super::{MediaLook, NativePixels, Player, apply_media};
+
+    #[test]
+    fn the_renderer_reuses_the_decoders_allocation() {
+        let rgba = vec![200, 40, 10, 255];
+        let allocation = rgba.as_ptr();
+        let pixels = super::native_pixels(1, 1, rgba);
+        assert_eq!(pixels.bytes().as_ptr(), allocation);
+        assert_eq!(pixels.bytes(), [10, 40, 200, 255]);
+    }
 
     #[test]
     fn native_pixels_leave_as_straight_rgba() {

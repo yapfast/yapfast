@@ -64,9 +64,8 @@ pub fn items(app: &App) -> Vec<RailItem> {
     let Some((_, column)) = column(app) else {
         return Vec::new();
     };
-    let state = app.client.state();
     let open: BTreeSet<String> = column.folders().map(str::to_owned).collect();
-    let full = crate::rail::rail(state, &open);
+    let full = crate::rail::rail(app, &open);
     let mut items: Vec<RailItem> = Vec::new();
     for entry in &column.entries {
         match entry.kind {

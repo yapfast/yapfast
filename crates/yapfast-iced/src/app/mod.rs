@@ -407,6 +407,7 @@ impl App {
             announce_updates: false,
             win: Window::new(crate::pictures::Pictures::new(fitter), theme_icons),
             pointed: Pointed::default(),
+            privacy: crate::privacy::Privacy::at_start(&layout.streamer_mode),
             layout,
             #[cfg(feature = "plugins")]
             plugin_ui: None,
@@ -481,7 +482,6 @@ impl App {
             server_dialogs: Default::default(),
             link_dialogs: Default::default(),
             away: Default::default(),
-            privacy: Default::default(),
             channel_screen: Default::default(),
             status: Default::default(),
             quick: Default::default(),

@@ -1086,13 +1086,14 @@ impl Api {
         channel: &str,
         filename: &str,
         path: &Path,
-        size: u64,
+        expected: Option<u64>,
         progress: impl Fn(u64) + Send + 'static,
     ) -> Result<Upload> {
         let file = tokio::fs::File::open(path)
             .await
             .with_context(|| format!("Yapfast could not open {filename}."))?;
-        if file.metadata().await?.len() != size {
+        let size = file.metadata().await?.len();
+        if expected.is_some_and(|expected| size != expected) {
             bail!("{filename} changed size. Attach it again to send it.");
         }
         let body = if size == 0 {
@@ -2662,6 +2663,13 @@ impl Api {
     pub async fn create_channel(&self, guild: &str, body: &Value) -> Result<Value> {
         let path = format!("/guilds/{guild}/channels");
         self.json(with_json(self.request(Method::POST, &path), body))
+            .await
+    }
+
+    /// Applies notification settings and accepts a thread member or 204.
+    pub async fn thread_settings(&self, thread: &str, body: &Value) -> Result<()> {
+        let path = format!("/channels/{thread}/thread-members/@me/settings");
+        self.empty(with_json(self.request(Method::PATCH, &path), body))
             .await
     }
 

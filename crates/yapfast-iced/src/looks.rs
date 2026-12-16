@@ -672,12 +672,17 @@ impl<'a> crate::ctx::Ctx<'a> {
                 .color(faded(chip.ink, opacity)),
         );
         let fill = faded(chip.fill, opacity);
-        container(line)
-            .padding([0.0, chip.pad])
-            .height(chip.height)
-            .align_y(Alignment::Center)
-            .style(move |_| rounded(fill, chip.radius))
-            .into()
+        self.cover_any(
+            &[
+                crate::privacy::Detail::DisplayNames,
+                crate::privacy::Detail::Servers,
+            ],
+            container(line)
+                .padding([0.0, chip.pad])
+                .height(chip.height)
+                .align_y(Alignment::Center)
+                .style(move |_| rounded(fill, chip.radius)),
+        )
     }
 
     /// The APP tag a bot's name wears.

@@ -1504,12 +1504,16 @@ impl OpenChannel {
         };
         let (discord, done) = (discord.clone(), done.clone());
         tokio::spawn(async move {
-            let result = match discord.download_now(&url, MAX_SAVE_BYTES).await {
-                Ok(data) => tokio::fs::write(&path, data)
-                    .await
-                    .map_err(|_| "Could not write the file. Choose another folder."),
-                Err(_) => Err("Could not download the file from Discord. Try again."),
-            };
+            let result = discord
+                .save_attachment(&url, &path, MAX_SAVE_BYTES)
+                .await
+                .map_err(|error| {
+                    if error.is::<std::io::Error>() {
+                        "Could not write the file. Choose another folder."
+                    } else {
+                        "Could not download the file from Discord. Try again."
+                    }
+                });
             let _ = done.send(Done::Saved { room, name, result });
         });
     }
@@ -1573,34 +1577,33 @@ impl OpenChannel {
         };
         let (discord, done) = (discord.clone(), done.clone());
         self.tasks.spawn(async move {
-            let picture = match discord.download_now(&url, MAX_PREVIEW_DOWNLOAD_BYTES).await {
-                Ok(data) => tokio::task::spawn_blocking({
-                    let url = url.clone();
-                    move || {
-                        super::render::decode(
-                            &url,
-                            &data,
-                            (crate::chat::VIEW_WIDTH, crate::chat::VIEW_HEIGHT),
-                        )
-                    }
-                })
-                .await
-                .ok()
-                .flatten()
-                .map(Arc::new)
-                .ok_or("Yapfast can't show this image. Save it to open it elsewhere."),
-                Err(error) => {
-                    // The address stays out of the log: it names the attachment.
-                    let status = error
-                        .downcast_ref::<Refused>()
-                        .map(|Refused(status)| status.as_u16());
-                    let stalled = error.is::<Stalled>();
-                    tracing::warn!(?status, stalled, "could not download an image to view");
-                    Err(if stalled {
-                        "Discord stopped sending this image. Try again."
-                    } else {
-                        "Yapfast couldn't download this image from Discord. Try again."
+            let size = (crate::chat::VIEW_WIDTH, crate::chat::VIEW_HEIGHT);
+            let picture = if let Some(kept) = super::render::cached_still(&url, size).await {
+                Ok(kept)
+            } else {
+                match discord.download_now(&url, MAX_PREVIEW_DOWNLOAD_BYTES).await {
+                    Ok(data) => tokio::task::spawn_blocking({
+                        let url = url.clone();
+                        move || super::render::decode(&url, &data, size)
                     })
+                    .await
+                    .ok()
+                    .flatten()
+                    .map(Arc::new)
+                    .ok_or("Yapfast can't show this image. Save it to open it elsewhere."),
+                    Err(error) => {
+                        // The address stays out of the log: it names the attachment.
+                        let status = error
+                            .downcast_ref::<Refused>()
+                            .map(|Refused(status)| status.as_u16());
+                        let stalled = error.is::<Stalled>();
+                        tracing::warn!(?status, stalled, "could not download an image to view");
+                        Err(if stalled {
+                            "Discord stopped sending this image. Try again."
+                        } else {
+                            "Yapfast couldn't download this image from Discord. Try again."
+                        })
+                    }
                 }
             };
             let _ = done.send(Done::Image {
@@ -1698,12 +1701,14 @@ impl OpenChannel {
                 // A thread it leads to changes apart from the message.
                 Some(row)
                     if row.id.strip_prefix(prefix) == Some(key.as_str())
-                        && row.thread
-                            == self.thread_link(
-                                &snapshot.names,
-                                server.map(|server| &**server),
-                                message,
-                            ) =>
+                        && row.thread.as_deref()
+                            == self
+                                .thread_link(
+                                    &snapshot.names,
+                                    server.map(|server| &**server),
+                                    message,
+                                )
+                                .as_ref() =>
                 {
                     row
                 }
@@ -1759,6 +1764,7 @@ impl OpenChannel {
                         author: name(&original.author_id, &original.author),
                         avatar: Some(discord.avatar(Some(&self.guild), &original.author_id)),
                         body,
+                        has_image: original.has_image(),
                         emoji,
                         item: Some(format!("d:{id}")),
                         color: server.and_then(|server| discord.color(server, &original.author_id)),
@@ -1900,12 +1906,14 @@ impl OpenChannel {
                 author_id,
                 author,
                 content,
+                has_image,
             } => {
                 let (body, emoji) = reply_snippet(discord, server, content);
                 Reply {
                     author: name(author_id, author),
                     avatar: Some(discord.avatar(Some(&self.guild), author_id)),
                     body,
+                    has_image: *has_image,
                     emoji,
                     item: Some(format!("d:{id}")),
                     color: server.and_then(|server| discord.color(server, author_id)),
@@ -1913,27 +1921,18 @@ impl OpenChannel {
                 }
             }
             DiscordReply::Deleted => Reply {
-                author: String::new(),
-                avatar: None,
                 body: "The original message was deleted.".into(),
-                emoji: Vec::new(),
-                item: None,
-                color: None,
-                tag: None,
+                ..Default::default()
             },
             DiscordReply::Unknown { id } => Reply {
-                author: String::new(),
-                avatar: None,
                 body: if id.is_empty() || self.originals.get(id) == Some(&true) {
                     "The original message couldn't be loaded."
                 } else {
                     "Loading the original message..."
                 }
                 .into(),
-                emoji: Vec::new(),
                 item: (!id.is_empty()).then(|| format!("d:{id}")),
-                color: None,
-                tag: None,
+                ..Default::default()
             },
         });
         let timestamp = message.timestamp();
@@ -1969,7 +1968,7 @@ impl OpenChannel {
                 .interaction
                 .as_ref()
                 .map(|interaction| interaction.id.clone()),
-            used: used_command(discord, Some(&self.guild), server, message),
+            used: used_command(discord, Some(&self.guild), server, message).map(Box::new),
             flags: message.flags,
             author,
             sender: discord::sender_id(&message.author_id),
@@ -2051,7 +2050,9 @@ impl OpenChannel {
                 && keeps_more
                 && message.flags & yapfast_discord::message::SUPPRESS_EMBEDS == 0
                 && may_suppress,
-            thread: self.thread_link(&snapshot.names, server, message),
+            thread: self
+                .thread_link(&snapshot.names, server, message)
+                .map(Box::new),
             poll: message.poll.as_ref().map(|poll| chat_poll(poll, own)),
             voice: chat_voice(message),
             notice,
@@ -2100,7 +2101,8 @@ impl OpenChannel {
         self.rendered.iter().any(|(order, row)| {
             row.thread.is_some()
                 && self.shown.messages.get(order).is_some_and(|message| {
-                    row.thread != self.thread_link(&snapshot.names, server, message)
+                    row.thread.as_deref()
+                        != self.thread_link(&snapshot.names, server, message).as_ref()
                 })
         })
     }

@@ -218,6 +218,7 @@ impl Tab {
 /// One line of the inbox: a channel or conversation with something waiting.
 #[derive(Clone, Debug, PartialEq)]
 pub struct InboxRow {
+    pub direct: bool,
     pub id: String,
     /// As the row shows it (a channel's with its `#`), and the name its
     /// avatar's initial and tint are taken from.
@@ -341,6 +342,7 @@ pub fn open_server(app: &App) -> Option<String> {
 /// One ping the Mentions tab shows: its message's card, and where it came
 /// from. The card is laid out once, when the tab's rows are made.
 pub struct MentionRow {
+    pub direct: bool,
     pub room: String,
     pub message: Arc<ChatMessage>,
     /// The channel, with its `#`, and its server.
@@ -602,15 +604,12 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             app.bar_drag.armed = None;
             id.map_or_else(Task::none, window::toggle_maximize)
         }
-        Event::Minimize => {
-            app.shell.minimized = true;
-            id.map_or_else(Task::none, |id| window::minimize(id, true))
-        }
+        Event::Minimize => Task::batch([
+            app.set_minimized(true),
+            id.map_or_else(Task::none, |id| window::minimize(id, true)),
+        ]),
         Event::Minimized(minimized) => {
-            if let Some(minimized) = minimized {
-                app.shell.minimized = minimized;
-            }
-            Task::none()
+            minimized.map_or_else(Task::none, |min| app.set_minimized(min))
         }
         // As the desktop's close button: to the tray, or quit.
         Event::Close => app.close_requested(),
@@ -1128,6 +1127,7 @@ pub fn inbox_sync(app: &mut App) {
         .map(|room| (room.id.as_str(), room.as_ref()))
         .collect();
     let row_of = |room: &yapfast_core::chat::ChatRoom| InboxRow {
+        direct: room.direct,
         id: room.id.clone(),
         name: if room.direct {
             room.name.clone()
@@ -1153,7 +1153,7 @@ pub fn inbox_sync(app: &mut App) {
     // The Mentions tab's pings: those the open rooms brought and those
     // Discord's Mentions inbox sent, once each, the newest first, under its
     // filter, and where each came from.
-    let mut pinged: Vec<(String, Arc<ChatMessage>, String, String)> = Vec::new();
+    let mut pinged = Vec::new();
     let mut covered: std::collections::HashSet<&str> = Default::default();
     if mentions_only {
         // The open rooms' first, as they may hold a newer edit.
@@ -1192,7 +1192,7 @@ pub fn inbox_sync(app: &mut App) {
                 continue;
             };
             let row = row_of(listed);
-            pinged.push((room.clone(), Arc::clone(message), row.name, row.place));
+            pinged.push((row.id, Arc::clone(message), row.name, row.place, row.direct));
         }
     }
     // Rooms with mentions but no message kept open below the pings, as
@@ -1208,7 +1208,7 @@ pub fn inbox_sync(app: &mut App) {
     // The pings' cards, laid out once rather than every frame or sync: one
     // already laid out for the same message stays.
     let mut mentions: Vec<MentionRow> = Vec::with_capacity(pinged.len());
-    for (room, message, name, place) in pinged {
+    for (room, message, name, place, direct) in pinged {
         let card = match laid
             .iter()
             .position(|kept| kept.room == room && Arc::ptr_eq(&kept.message, &message))
@@ -1217,6 +1217,7 @@ pub fn inbox_sync(app: &mut App) {
             None => crate::found::found(app, Arc::clone(&message)),
         };
         mentions.push(MentionRow {
+            direct,
             room,
             message,
             name,
@@ -1255,6 +1256,8 @@ pub fn window_bar(app: &App) -> Option<Element<'_, Message>> {
         "Yapfast".to_owned()
     } else if app.sidebar.header.server.is_none() {
         "Direct Messages".to_owned()
+    } else if app.ctx().privacy.covers(crate::privacy::Detail::Servers) {
+        "Server".to_owned()
     } else {
         app.sidebar.header.name.clone()
     };
@@ -1878,12 +1881,19 @@ pub fn inbox_view(app: &App) -> Option<Element<'_, Message>> {
 /// A ping's message as the Mentions tab shows it: where it came from over
 /// its card; a click jumps to it.
 fn mention_card<'a>(app: &'a App, ping: &'a MentionRow) -> Element<'a, Message> {
+    let ctx = app.ctx();
     let theme = &app.theme;
-    let mut where_ = row![elide(ping.name.as_str()).size(12).color(theme.secondary)];
+    let mut where_ = row![ctx.cover_dm(
+        ping.direct,
+        elide(ping.name.as_str()).size(12).color(theme.secondary)
+    )];
     if !ping.place.is_empty() {
         where_ = where_
             .push(text("·").size(12).color(theme.muted))
-            .push(elide(ping.place.as_str()).size(12).color(theme.muted));
+            .push(ctx.cover(
+                crate::privacy::Detail::Servers,
+                elide(ping.place.as_str()).size(12).color(theme.muted),
+            ));
     }
     let jump = Message::Bar(Event::InboxOpenMessage {
         room: ping.room.clone(),
@@ -1896,28 +1906,35 @@ fn mention_card<'a>(app: &'a App, ping: &'a MentionRow) -> Element<'a, Message> 
             top: 0.0,
             bottom: 0.0,
         }),
-        crate::found::found_view(app.ctx(), &ping.card, jump),
+        crate::found::found_view(ctx, &ping.card, jump),
     ]
     .spacing(2)
     .into()
 }
 
 fn inbox_line<'a>(app: &'a App, entry: &'a InboxRow) -> Element<'a, Message> {
+    let ctx = app.ctx();
     let theme = &app.theme;
     let mut names = column![
-        elide(entry.name.as_str())
-            .size(14)
-            .font(BOLD)
-            .color(theme.text)
+        ctx.cover_dm(
+            entry.direct,
+            elide(entry.name.as_str())
+                .size(14)
+                .font(BOLD)
+                .color(theme.text)
+        )
     ];
     if !entry.place.is_empty() {
-        names = names.push(elide(entry.place.as_str()).size(12).color(theme.muted));
+        names = names.push(ctx.cover(
+            crate::privacy::Detail::Servers,
+            elide(entry.place.as_str()).size(12).color(theme.muted),
+        ));
     }
     let avatar = match &entry.group_icon {
-        Some(group) => app
-            .ctx()
-            .face(Face::new(None, &entry.avatar_name, 32.0).group(Some(group.as_face()))),
-        None => app.ctx().avatar_tinted(
+        Some(group) => {
+            ctx.face(Face::new(None, &entry.avatar_name, 32.0).group(Some(group.as_face())))
+        }
+        None => ctx.avatar_tinted(
             entry.picture.as_deref(),
             &entry.avatar_name,
             &entry.id,

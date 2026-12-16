@@ -131,6 +131,20 @@ pub enum Arrival {
 }
 
 impl Reorder {
+    /// Does this packet precede the one we started with, even across a wrap?
+    pub(crate) fn before_start(&self, sequence: u16) -> bool {
+        self.first
+            .is_some_and(|first| self.extend(sequence) < first)
+    }
+
+    /// A retransmission can fill a hole or arrive late, but cannot tell us
+    /// where a stream starts or advance its sequence numbers.
+    pub(crate) fn can_repair(&self, sequence: u16) -> bool {
+        let sequence = self.extend(sequence);
+        self.first.is_some_and(|first| sequence >= first)
+            && self.highest.is_some_and(|highest| sequence <= highest)
+    }
+
     /// `sequence` extended to 64 bits, nearest the highest seen so far.
     fn extend(&self, sequence: u16) -> u64 {
         match self.highest {
