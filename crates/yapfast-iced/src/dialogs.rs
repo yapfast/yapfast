@@ -495,9 +495,12 @@ impl DeletePreview {
         let mut content = column![header];
         if let Some(message) = cx.state.message(item) {
             let heading = row![
-                text(message.author.as_str())
-                    .font(MEDIUM)
-                    .color(message.color.map_or(theme.text, crate::style::hex)),
+                cx.cover(
+                    crate::privacy::Detail::DisplayNames,
+                    text(message.author.as_str())
+                        .font(MEDIUM)
+                        .color(message.color.map_or(theme.text, crate::style::hex))
+                ),
                 text(message.time.as_str()).size(12).color(theme.secondary),
             ]
             .spacing(8)
@@ -505,33 +508,37 @@ impl DeletePreview {
             let mut preview = column![heading].spacing(4).width(Length::Fill);
             if let Some(body) = &self.body {
                 preview = preview.push(
-                    cx.body_view(
-                        body,
-                        usize::MAX,
-                        crate::markdown::FIRST_PART,
-                        crate::markdown::Look {
-                            size: crate::message::text_size(cx),
-                            line_height: crate::message::line_height(cx),
-                            ink: theme.text,
-                        },
-                    )
-                    .map(|_| Message::Nothing),
+                    cx.cover_message(
+                        cx.body_view(
+                            body,
+                            usize::MAX,
+                            crate::markdown::FIRST_PART,
+                            crate::markdown::Look {
+                                size: crate::message::text_size(cx),
+                                line_height: crate::message::line_height(cx),
+                                ink: theme.text,
+                            },
+                        )
+                        .map(|_| Message::Nothing),
+                    ),
                 );
             }
             if cx.layout.prefs.link_previews.unwrap_or(true) {
                 let width = WIDTH.min(cx.look.window.width - 48.0) - 116.0;
                 for (place, (embed, laid)) in message.embeds.iter().zip(&self.embeds).enumerate() {
                     preview = preview.push(
-                        crate::message::embed::embed(
-                            cx,
-                            usize::MAX,
-                            message,
-                            place,
-                            embed,
-                            laid,
-                            width,
-                        )
-                        .map(|_| Message::Nothing),
+                        cx.cover_message(
+                            crate::message::embed::embed(
+                                cx,
+                                usize::MAX,
+                                message,
+                                place,
+                                embed,
+                                laid,
+                                width,
+                            )
+                            .map(|_| Message::Nothing),
+                        ),
                     );
                 }
             }

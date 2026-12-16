@@ -285,11 +285,14 @@ impl<'a> Page<'a> {
         let confirming = self.s.apps.confirming.as_deref() == Some(key.as_str());
         let remove = (!busy && !confirming).then(|| message(AppsEvent::Confirm(Some(key))));
         let mut name = row![
-            text(account.name.as_str())
-                .size(16)
-                .font(SEMIBOLD)
-                .color(theme.text)
-                .wrapping(text::Wrapping::None)
+            self.cx.cover(
+                crate::privacy::Detail::Profiles,
+                text(account.name.as_str())
+                    .size(16)
+                    .font(SEMIBOLD)
+                    .color(theme.text)
+                    .wrapping(text::Wrapping::None)
+            )
         ]
         .spacing(6)
         .align_y(Alignment::Center);

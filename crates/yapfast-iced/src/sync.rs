@@ -354,6 +354,7 @@ impl App {
         ];
         self.cards.sync(&self.client.app, &self.profiles);
         crate::friends::friends_sync(self);
+        crate::discover::sync_pictures(self);
         self.quick.sync(self.client.state());
         crate::active_now::active_now_sync(self);
         {
