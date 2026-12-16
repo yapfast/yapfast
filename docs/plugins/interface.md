@@ -694,8 +694,10 @@ list's or all of them.
 suggestions behave while the plugin runs; each field left out stays as
 Yapfast has it, the first plugin to set one wins, and the servers they hide add
 up. `locked_emoji` and `locked_stickers` need `messages.intercept` instead,
-since what they offer reaches Discord only as the plugin's send hook rewrites
-it:
+so the plugin can replace them before sending. If the hook leaves one
+unchanged, Yapfast tries the original and Discord may reject it. While a
+message or edit is pending, picking a locked sticker to send leaves the
+picker open to try again.
 
 | Field | Values | What it does |
 | --- | --- | --- |

@@ -27,7 +27,9 @@ enum PendingKind {
     },
     /// A picked sticker's own draft ([`Application::plugins_send_sticker`]):
     /// the composer's text and files were never taken, so nothing goes back.
-    Sticker,
+    Sticker {
+        compose: Option<Compose>,
+    },
 }
 
 impl Application {
@@ -305,8 +307,9 @@ impl Application {
         room: String,
         decision: PreSend,
     ) -> Vec<AppEffect> {
+        let compose = self.state.compose.get(&room).cloned();
         match decision {
-            PreSend::Send(draft) => self.plugins_sticker_answer(draft),
+            PreSend::Send(draft) => self.plugins_sticker_answer(room, draft, compose),
             // The answer comes as [`Notice::SendReady`] under this id;
             // `sending` keeps the room's next message behind it, and nothing
             // of the composer's is taken.
@@ -314,7 +317,7 @@ impl Application {
                 self.pending_send = Some(Box::new(PendingSend {
                     id,
                     room: room.clone(),
-                    kind: PendingKind::Sticker,
+                    kind: PendingKind::Sticker { compose },
                 }));
                 self.state.sending = Some(room);
                 self.state.notice = None;
@@ -326,30 +329,32 @@ impl Application {
     /// Sends what the chain made of a picked sticker: the sticker, if the
     /// answer kept it, and the text it answered with, the link in its place,
     /// as a message of its own; the composer's text and files stay.
-    pub(super) fn plugins_sticker_answer(&mut self, draft: Draft) -> Vec<AppEffect> {
-        let room = draft.room.clone();
+    fn plugins_sticker_answer(
+        &mut self,
+        room: String,
+        draft: Draft,
+        mut compose: Option<Compose>,
+    ) -> Vec<AppEffect> {
+        if let (Some(answered), Some(Compose::Reply { ping, .. })) =
+            (draft.reply_ping, &mut compose)
+        {
+            *ping = answered;
+        }
+        let (reply, quiet_reply) = match &compose {
+            Some(Compose::Reply { item, ping, .. }) => (Some(item.clone()), !ping),
+            _ => (None, false),
+        };
         let mut effects = Vec::new();
         if !draft.body.trim().is_empty() {
-            self.plugins_reply_ping(&room, &draft);
-            let typed = self.state.drafts.insert(room.clone(), draft.body.clone());
-            let staged = self.state.staged.remove(&room);
-            effects.extend(self.send_composed_in(room.clone()));
-            match typed {
-                Some(typed) => self.state.drafts.insert(room.clone(), typed),
-                None => self.state.drafts.remove(&room),
-            };
-            if let Some(staged) = staged {
-                self.state.staged.insert(room.clone(), staged);
+            effects = self.send_composed(room.clone(), draft.body, compose, Vec::new());
+            if self.state.sending.is_some() {
+                self.sent_draft = Some(crate::application::SentDraft::Separate);
             }
         }
-        for id in draft.stickers.unwrap_or_default() {
-            let (reply, quiet_reply) = match self.state.compose.get(&room) {
-                Some(Compose::Reply { item, ping, .. }) => (Some(item.clone()), !ping),
-                _ => (None, false),
-            };
+        if let Some(id) = draft.stickers.and_then(|mut ids| ids.pop()) {
             effects.push(AppEffect::Backend(Command::Discord(
                 crate::chat::DiscordCommand::SendSticker {
-                    room: room.clone(),
+                    room,
                     id,
                     reply,
                     quiet_reply,
@@ -659,10 +664,9 @@ impl Application {
                 }
                 effects
             }
-            PendingKind::Sticker => match answer {
-                Ok(mut draft) if self.state.can_write_in(&room) => {
-                    draft.room = room;
-                    self.plugins_sticker_answer(draft)
+            PendingKind::Sticker { compose } => match answer {
+                Ok(draft) if self.state.can_write_in(&room) => {
+                    self.plugins_sticker_answer(room, draft, compose)
                 }
                 Ok(_) => vec![],
                 Err(reason) => {

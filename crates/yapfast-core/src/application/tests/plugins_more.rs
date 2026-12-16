@@ -516,6 +516,9 @@ fn a_plugin_has_locked_emoji_and_stickers_offered_and_named_to_its_hook() {
     app.dispatch(Action::SetDraft("hi :wave: :pog:".into()));
     let sent = backend(app.dispatch(Action::Send));
     assert_eq!(text_sent(&sent), ["hi <:wave:5> <:pog:4>"]);
+    app.dispatch(Action::OpenStickers);
+    assert!(backend(app.dispatch(Action::PickSticker("7".into()))).is_empty());
+    assert!(app.state.stickers.open, "the pending send keeps its slot");
     app.apply(Event::SendResult {
         room: "discord:10:21".into(),
         body: "hi <:wave:5> <:pog:4>".into(),
@@ -545,6 +548,9 @@ fn a_plugin_has_locked_emoji_and_stickers_offered_and_named_to_its_hook() {
         crate::plugins::state::PreSend::Held { id: 1 },
     );
     assert_eq!(app.state.draft(), "still typing");
+    app.dispatch(Action::OpenStickers);
+    assert!(backend(app.dispatch(Action::PickSticker("7".into()))).is_empty());
+    assert!(app.state.stickers.open, "the pending send keeps its slot");
     let sent = backend(
         app.apply(Event::Plugin(crate::application::plugins::News::Notice(
             crate::plugins::state::Notice::SendReady {
@@ -556,11 +562,14 @@ fn a_plugin_has_locked_emoji_and_stickers_offered_and_named_to_its_hook() {
     assert_eq!(text_sent(&sent), [link]);
     assert!(stickers_sent(&sent).is_empty());
     assert_eq!(app.state.draft(), "still typing");
+    app.dispatch(Action::SetDraft(link.into()));
     app.apply(Event::SendResult {
         room: "discord:10:21".into(),
         body: link.into(),
         result: Ok(()),
     });
+    assert_eq!(app.state.draft(), link, "even an identical draft stays");
+    app.dispatch(Action::SetDraft("still typing".into()));
     // One that keeps the sticker sends it.
     app.plugins_sticker_decided(
         "discord:10:21".into(),

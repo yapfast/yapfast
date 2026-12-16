@@ -210,13 +210,10 @@ impl StickerPicker {
             }
         }
         let unlocked = self.unlocked;
-        let usable = |sticker: &Sticker| {
-            unlocked
-                || match from.get(sticker.id.as_str()) {
-                    Some(None) => true,
-                    Some(Some(server)) => here == Some(*server) || (nitro && self.external),
-                    None => false,
-                }
+        let usable = |sticker: &Sticker| match from.get(sticker.id.as_str()) {
+            Some(None) => true,
+            Some(Some(server)) => unlocked || here == Some(*server) || (nitro && self.external),
+            None => false,
         };
         // The open server's first, then the rest in the order of the server
         // list, as Discord's client and the emoji picker have them.
@@ -417,6 +414,8 @@ impl Application {
         picker.open = false;
         picker.pictures = HashMap::new();
         picker.servers = Vec::new();
+        picker.unavailable = HashSet::new();
+        picker.unlocked = false;
         vec![]
     }
 
@@ -425,10 +424,10 @@ impl Application {
     pub(super) fn follow_sticker_server(&mut self) {
         self.state.stickers.server_for = self.state.selected.as_deref().and_then(room_server);
         self.state.stickers.external = self.may_use_external(Permission::UseExternalStickers);
-        self.state.stickers.unlocked = self.unlocks_stickers();
         if !self.state.stickers.open {
             return;
         }
+        self.state.stickers.unlocked = self.unlocks_stickers();
         self.state.stickers.unavailable = self.snapshot_unavailable_stickers();
         self.state.stickers.servers = self
             .snapshot_stickers()
@@ -726,6 +725,14 @@ impl Application {
             .then(|| self.state.stickers.locked_server(self.discord_nitro(), &id))
             .flatten()
             .map(str::to_owned);
+        #[cfg(feature = "plugins")]
+        let insert = self.plugin_picker().sticker_insert == Some(true);
+        // A locked sticker uses the same pending send as a message or edit.
+        // Leave the picker open for a retry before counting or announcing it.
+        #[cfg(feature = "plugins")]
+        if locked.is_some() && !insert && self.state.sending.is_some() {
+            return vec![];
+        }
         // The account's own count too, as Discord's client counts a send, so
         // Frequently Used lists it at once; the account's settings aren't
         // written, as an emoji's aren't.
@@ -760,7 +767,6 @@ impl Application {
         // A plugin may have a pick go into the composer as its link.
         #[cfg(feature = "plugins")]
         {
-            let insert = self.plugin_picker().sticker_insert == Some(true);
             let url = format!(
                 "https://media.discordapp.net/stickers/{}.webp?size=160",
                 sticker.id

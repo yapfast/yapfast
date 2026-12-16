@@ -3510,6 +3510,9 @@ pub struct Application {
 enum SentDraft {
     /// Clear the composer on acknowledgement only if it still has this text.
     Visible(String),
+    /// A sticker's replacement text was never in the composer.
+    #[cfg(feature = "plugins")]
+    Separate,
     /// A hold already emptied the composer. Recover the original on failure.
     #[cfg(feature = "plugins")]
     Cleared(String),
