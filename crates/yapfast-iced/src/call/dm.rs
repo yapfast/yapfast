@@ -105,6 +105,17 @@ fn call_invite<'a>(app: &'a App, room: &'a ChatRoom) -> Element<'a, Message> {
     }
     let incoming = room.incoming;
     let note = match (incoming, room.people.is_empty()) {
+        _ if app
+            .ctx()
+            .privacy
+            .covers(crate::privacy::Detail::DisplayNames) =>
+        {
+            if incoming {
+                "Incoming call.".into()
+            } else {
+                "Call in progress.".into()
+            }
+        }
         (true, true) => "Incoming call.".to_owned(),
         (true, false) => format!("{} calling you.", who_is_here(&room.people)),
         (false, _) => format!("{} in the call.", who_is_here(&room.people)),
@@ -151,7 +162,13 @@ pub fn incoming_view(app: &App) -> Option<Element<'_, Message>> {
     // The open DM's own call answers in its panel.
     let room = ringing(state).find(|room| state.selected.as_ref() != Some(&room.id))?;
     let theme = &app.theme;
-    let detail = if room.person.is_some() || room.people.is_empty() {
+    let detail = if room.person.is_some()
+        || room.people.is_empty()
+        || app
+            .ctx()
+            .privacy
+            .covers(crate::privacy::Detail::DisplayNames)
+    {
         "Incoming call".to_owned()
     } else {
         format!("{} calling", who_is_here(&room.people))
@@ -171,13 +188,16 @@ pub fn incoming_view(app: &App) -> Option<Element<'_, Message>> {
     let answer = |accept: bool| Message::Call(Event::Answer(room.id.clone(), accept));
     let card = column![
         container(ring).center_x(Length::Fill),
-        text(room.name.as_str())
-            .size(18)
-            .font(BOLD)
-            .color(theme.text)
-            .wrapping(text::Wrapping::None)
-            .width(Length::Fill)
-            .align_x(Alignment::Center),
+        app.ctx().cover(
+            crate::privacy::Detail::DisplayNames,
+            text(room.name.as_str())
+                .size(18)
+                .font(BOLD)
+                .color(theme.text)
+                .wrapping(text::Wrapping::None)
+                .width(Length::Fill)
+                .align_x(Alignment::Center)
+        ),
         text(detail)
             .size(15)
             .color(theme.secondary)
@@ -291,7 +311,10 @@ pub fn switch_view(app: &App) -> Option<Element<'_, Message>> {
                 .size(18)
                 .font(BOLD)
                 .color(theme.text),
-                text(prompt).size(15).color(theme.secondary),
+                app.ctx().cover(
+                    crate::privacy::Detail::DisplayNames,
+                    text(prompt).size(15).color(theme.secondary)
+                ),
             ]
             .spacing(6)
             .width(Length::Fill),

@@ -331,17 +331,18 @@ fn card<'a>(
     } else {
         found_footer(ctx, closed, total)
     });
-    container(
-        container(card.width(Length::Fill))
-            .padding(16)
-            .max_width(WIDTH)
-            .style({
-                let (ground, line) = (theme.sidebar, theme.line);
-                move |_| crate::style::outlined(ground, line, 8.0)
-            }),
+    ctx.cover_message(
+        container(
+            container(card.width(Length::Fill))
+                .padding(16)
+                .max_width(WIDTH)
+                .style({
+                    let (ground, line) = (theme.sidebar, theme.line);
+                    move |_| crate::style::outlined(ground, line, 8.0)
+                }),
+        )
+        .padding(Padding::ZERO.top(4)),
     )
-    .padding(Padding::ZERO.top(4))
-    .into()
 }
 
 /// The votes so far, the time left, and the card's buttons.

@@ -439,7 +439,7 @@ fn votes_count_live_and_last_through_an_update_without_them() {
         ..Default::default()
     };
     let asked = |poll| Message {
-        poll: Some(poll),
+        poll: Some(Box::new(poll)),
         ..message("5", None)
     };
     let votes = |open: &OpenChannel| -> Vec<(usize, bool)> {
@@ -1262,7 +1262,7 @@ async fn a_thread_beside_the_open_channel_loads_its_page_and_owns_its_video() {
         .borrow()
         .servers
         .iter()
-        .flat_map(|server| &server.threads)
+        .flat_map(|server| server.threads.iter())
         .find(|thread| thread.name == "Plans")
         .map(|thread| (discord::room_id(FAKE_GUILD, &thread.id), thread.id.clone()))
         .expect("the fake's Plans thread");
@@ -2424,7 +2424,7 @@ async fn an_apps_answer_says_who_used_which_command() {
         .find(|server| server.id == FAKE_GUILD)
         .map(|server| &*server.server);
     let answer = |interaction: Interaction| Message {
-        interaction: Some(interaction),
+        interaction: Some(Box::new(interaction)),
         ..message("9", None)
     };
     // Names come from the server, not the interaction's own copy.

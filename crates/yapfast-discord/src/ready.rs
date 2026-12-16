@@ -159,7 +159,7 @@ pub struct Server {
     /// which Discord sends, and others it opened. Each has
     /// [`Channel::thread`], and its channel for [`Channel::parent`].
     #[serde(default)]
-    pub threads: Vec<Channel>,
+    pub threads: Arc<Vec<Channel>>,
     // The categories, roles and emoji are shared, as the channels' overwrites
     // are: a change to the server copies it while a snapshot holds it, and
     // they're most of a large server.
@@ -371,7 +371,7 @@ pub fn emojis(list: &Value) -> Vec<Emoji> {
             })
         })
         .collect();
-    emojis.sort_by_key(|emoji| emoji.name.to_lowercase());
+    emojis.sort_by_cached_key(|emoji| emoji.name.to_lowercase());
     emojis
 }
 
@@ -1005,7 +1005,14 @@ impl Server {
     /// threads.
     pub fn remove_channel(&mut self, id: &str) {
         self.forget(id);
-        self.threads
+        if !self
+            .threads
+            .iter()
+            .any(|thread| thread.id == id || thread.parent.as_deref() == Some(id))
+        {
+            return;
+        }
+        Arc::make_mut(&mut self.threads)
             .retain(|thread| thread.id != id && thread.parent.as_deref() != Some(id));
     }
 
@@ -1027,7 +1034,7 @@ impl Server {
             return;
         };
         let known = self.threads.iter().position(|known| known.id == thread.id);
-        if let Some(known) = known.map(|at| self.threads.remove(at))
+        if let Some(known) = known.map(|at| Arc::make_mut(&mut self.threads).remove(at))
             && let Some(was) = known.thread
             && let Some(details) = thread.thread.as_deref_mut()
         {
@@ -1057,16 +1064,13 @@ impl Server {
         let at = self
             .threads
             .partition_point(|known| order(known) < order(&thread));
-        self.threads.insert(at, thread);
+        Arc::make_mut(&mut self.threads).insert(at, thread);
     }
 
     /// A known thread, to change.
     pub fn thread_mut(&mut self, id: &str) -> Option<&mut Thread> {
-        self.threads
-            .iter_mut()
-            .find(|thread| thread.id == id)?
-            .thread
-            .as_deref_mut()
+        let at = self.threads.iter().position(|thread| thread.id == id)?;
+        Arc::make_mut(&mut self.threads)[at].thread.as_deref_mut()
     }
 
     /// A text or voice channel, or a thread, by id.
@@ -1074,7 +1078,7 @@ impl Server {
         self.text_channels
             .iter()
             .chain(&self.voice_channels)
-            .chain(&self.threads)
+            .chain(self.threads.iter())
             .find(|channel| channel.id == id)
     }
 
@@ -1724,7 +1728,7 @@ fn apply_partial_server(known: &Server, guild: &Value) -> Server {
                     list.push(emoji);
                 }
             }
-            list.sort_by_key(|emoji| emoji.name.to_lowercase());
+            list.sort_by_cached_key(|emoji| emoji.name.to_lowercase());
         }
         let deleted_stickers: HashSet<&str> = updates["deleted_sticker_ids"]
             .as_array()
@@ -1763,7 +1767,7 @@ fn apply_partial_server(known: &Server, guild: &Value) -> Server {
         threads
             .sort_by_cached_key(|thread| std::cmp::Reverse(thread.id.parse::<u64>().unwrap_or(0)));
         threads.dedup_by(|later, earlier| later.id == earlier.id);
-        server.threads = threads;
+        server.threads = Arc::new(threads);
     }
     server.sort_channels();
     server
@@ -2000,10 +2004,10 @@ pub fn server(guild: &Value) -> Option<Server> {
     {
         details.joined = true;
     }
-    threads.append(&mut server.threads);
+    threads.append(Arc::make_mut(&mut server.threads));
     threads.sort_by_cached_key(|thread| std::cmp::Reverse(thread.id.parse::<u64>().unwrap_or(0)));
     threads.dedup_by(|later, earlier| later.id == earlier.id);
-    server.threads = threads;
+    server.threads = Arc::new(threads);
     Some(server)
 }
 
@@ -2346,6 +2350,29 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn channel_changes_share_threads_until_a_thread_changes() {
+        let mut server = Server::default();
+        server.put_thread(&serde_json::json!({"id":"123","type":11,"parent_id":"1","name":"thread","thread_metadata":{}}));
+        let old = server.clone();
+        server.put_channel(&serde_json::json!({"id":"1","type":0,"name":"renamed"}));
+        assert!(Arc::ptr_eq(&old.threads, &server.threads));
+        server.remove_channel("123");
+        assert_eq!(old.threads.len(), 1);
+        assert!(server.threads.is_empty());
+    }
+
+    #[test]
+    fn emoji_names_keep_their_order_on_case_insensitive_ties() {
+        let list = emojis(
+            &serde_json::json!([{"name":"Z","id":"1"},{"name":"a","id":"2"},{"name":"A","id":"3"}]),
+        );
+        assert_eq!(
+            list.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
+            ["2", "3", "1"]
+        );
+    }
 
     #[test]
     fn preserves_exact_channel_types_for_component_filters() {

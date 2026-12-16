@@ -820,4 +820,9 @@ and `limit`. As Discord's client does, the directory takes the category as
 answers with `total_count`. Load more and the category buttons keep to the
 query last searched, not what the field holds since. Clicking a card either opens
 the server if the account is already a member or opens its public invite/server
-page in the system browser. State is dropped on sign-out.
+page in the system browser. Discover builds cards and loads their images
+only near the viewport, including after a resize changes the number of
+columns or makes the whole list fit. It releases images that scroll away
+or when leaving the screen, unless another visible view uses them. Search and
+category controls stay above the scrolling list. Hovering a description
+shows its full text. State is dropped on sign-out.

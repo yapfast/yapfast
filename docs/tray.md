@@ -145,6 +145,12 @@ the working set. Task Manager's Memory column is the private working set,
 which the window's pages would otherwise stay in; they come back from the
 standby list if touched.
 
+Closing to the tray also drops the shared cache of decoded Discord
+previews and dismisses an open profile card. After three seconds minimized,
+the window releases its converted pictures, icons and shared preview cache.
+Restoring it before the timer expires keeps them. Minimizing leaves the
+window and the call running.
+
 The core's state stays, and so does each area's own (the rail, the sidebar,
 the timeline, the composer), so a new window shows them without asking the
 core again.
