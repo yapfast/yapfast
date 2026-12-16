@@ -382,10 +382,9 @@ impl Tracker {
             }
             // READY keeps newest first. Preserve the old stable order for equal keys.
             let id = thread.id.parse::<u64>().unwrap_or(0);
-            let at = server
-                .threads
-                .partition_point(|known| known.id.parse::<u64>().unwrap_or(0) >= id);
-            server.threads.insert(at, thread);
+            let threads = Arc::make_mut(&mut server.threads);
+            let at = threads.partition_point(|known| known.id.parse::<u64>().unwrap_or(0) >= id);
+            threads.insert(at, thread);
         }
     }
 
@@ -2255,7 +2254,7 @@ impl Tracker {
             .filter_map(|server| names.timed_out_until(&server.id, &self.me));
         self.servers
             .iter()
-            .flat_map(|server| &server.threads)
+            .flat_map(|server| server.threads.iter())
             .filter_map(|thread| {
                 let details = thread.thread.as_deref()?;
                 let at = details.quiet_at(&thread.id);
@@ -3910,7 +3909,7 @@ mod tests {
         });
         let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
         let earlier = tracker.snapshot();
-        tracker.server_mut("10").unwrap().threads.clear();
+        tracker.server_mut("10").unwrap().threads = Arc::default();
         for id in ["9", "100", "20", "20"] {
             tracker.keep_thread(&earlier.servers, "10", id);
         }
