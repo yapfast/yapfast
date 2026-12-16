@@ -912,10 +912,12 @@ async fn send(
                                 sent.unopened += 1;
                                 continue;
                             };
-                            for (kind, said) in rtp::rtcp_kinds(rtcp) {
-                                *sent.rtcp.entry(kind.clone()).or_default() += 1;
-                                if !said.is_empty() {
-                                    sent.said.insert(kind, said);
+                            if tracing::enabled!(tracing::Level::DEBUG) {
+                                for (kind, said) in rtp::rtcp_kinds(rtcp) {
+                                    *sent.rtcp.entry(kind.clone()).or_default() += 1;
+                                    if !said.is_empty() {
+                                        sent.said.insert(kind, said);
+                                    }
                                 }
                             }
                             if rtp::wants_keyframe(rtcp) {
