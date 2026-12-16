@@ -759,7 +759,8 @@ fn the_docks_clock_stays_whole_in_a_narrow_sidebar() {
             {
                 clock = Some((bounds, visible_bounds));
             }
-            if content.starts_with("Reconnecting") {
+            // Elide may cut the first word short, depending on the font.
+            if content.starts_with("Reco") {
                 status = Some(bounds);
             }
         }

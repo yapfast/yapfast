@@ -91,7 +91,7 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
     };
     // In a narrow sidebar the status gives way to the clock, ending in an
     // ellipsis, rather than the clock being cut off the row's end.
-    let mut head = row![crate::elide::elide(status).size(15).font(BOLD).color(tone)]
+    let mut head = row![elide(status).size(15).font(BOLD).color(tone)]
         .width(Length::Fill)
         .spacing(6)
         .align_y(Alignment::Center);
