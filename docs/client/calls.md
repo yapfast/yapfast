@@ -108,7 +108,12 @@ The call's views and what they do are in `call/`.
   Higher quality controls the encoder selected in Advanced. CPU and GPU
   quality preferences are remembered independently.
   Click Audio to open or close its choices. The audio chosen is the call's at once
-  and is kept for the next start; on Windows an application is kept by its program
+  and is kept for the next start. On Linux the menu lists applications playing
+  through PulseAudio or PipeWire's PulseAudio server when the menu opens.
+  Open the menu again after starting playback to refresh the list. If the
+  chosen application stops, the stream stays silent until that application
+  plays again or you choose another source.
+  On Windows an application is kept by its program
   and found again by a window it has as the menu opens, and everything
   is shared while it isn't running
   ([Go Live](../discord/go-live.md)). During a stream, open Stream Quality

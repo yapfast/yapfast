@@ -198,7 +198,10 @@ fn listed(count: u64) -> Event {
     }];
     Event::Share(ShareEvent::Listed(
         count,
-        std::sync::Arc::new(Listing(listed)),
+        std::sync::Arc::new(Listing {
+            sources: listed,
+            ..Default::default()
+        }),
     ))
 }
 
@@ -278,7 +281,10 @@ fn the_share_menu_fits_a_short_window_and_keeps_its_button() {
         &mut app,
         Event::Share(ShareEvent::Listed(
             count,
-            std::sync::Arc::new(Listing(listed)),
+            std::sync::Arc::new(Listing {
+                sources: listed,
+                ..Default::default()
+            }),
         )),
     );
     assert_eq!(app.call.popup, Some(Popup::Share));
@@ -350,7 +356,10 @@ fn open_share_menu(
     let _ = crate::call::update(app, Event::Close);
     let _ = crate::call::update(app, Event::Open(Popup::Share));
     let count = app.call.share_listing.expect("listing");
-    let listing = crate::call::Listing(listed);
+    let listing = crate::call::Listing {
+        sources: listed,
+        ..Default::default()
+    };
     let _ = crate::call::popups::share::list(app, count, &listing, applications);
     assert_eq!(app.call.popup, Some(Popup::Share));
 }
@@ -604,6 +613,41 @@ fn the_share_menus_audio_is_an_application_picked_beside_its_row() {
 }
 
 #[test]
+fn the_share_menu_can_pick_playback_without_a_window() {
+    use crate::call::{Listing, ShareEvent};
+    use std::sync::Arc;
+    let size = Size::new(1200.0, 720.0);
+    let spot = Point::new(300.0, 640.0);
+    let (mut app, _folder) = share_menu(size, spot, sources(0), false);
+    let _ = crate::call::update(&mut app, Event::Close);
+    let _ = crate::call::update(&mut app, Event::Open(Popup::Share));
+    let count = app.call.share_listing.unwrap();
+    let music = Arc::new(voice::PlaybackApp {
+        name: "Music".into(),
+        program: Some("player".into()),
+    });
+    let listing = Listing {
+        sources: sources(0),
+        playback: vec![music.clone()],
+    };
+    let _ = crate::call::update(
+        &mut app,
+        Event::Share(ShareEvent::Listed(count, Arc::new(listing))),
+    );
+    interact(&mut app, |ui| {
+        ui.click("Audio").unwrap();
+    });
+    interact(&mut app, |ui| {
+        ui.click("Music").unwrap();
+    });
+    let audio = voice::StreamAudio::Playback(music);
+    assert_eq!(app.client.state().voice.stream_audio, audio);
+    open_share_menu(&mut app, size, spot, sources(0), false);
+    assert!(shows(&app, "Unavailable application"));
+    assert_eq!(app.client.state().voice.stream_audio, audio);
+}
+
+#[test]
 fn an_application_chosen_for_the_audio_is_found_again_or_everything_is_shared() {
     let size = Size::new(1200.0, 720.0);
     let spot = Point::new(300.0, 640.0);
@@ -613,7 +657,7 @@ fn an_application_chosen_for_the_audio_is_found_again_or_everything_is_shared() 
             state.voice.stream_app = Some("app2.exe".into());
         });
     };
-    let audio = |app: &App| app.client.state().voice.stream_audio;
+    let audio = |app: &App| app.client.state().voice.stream_audio.clone();
     let named = |app: &App, title: &str| {
         let named = places(app, &["Audio", title]);
         (named[0].y - named[1].y).abs() < 3.0

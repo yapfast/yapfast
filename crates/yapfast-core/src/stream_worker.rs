@@ -781,7 +781,7 @@ impl Sink {
             let (offers, encoder) = self.offers(width, height)?;
             let sender = StreamSender::start(server, width, height, self.fps, offers)?;
             let sound = if self.sound != StreamAudio::Off {
-                stream_audio::Capture::start(sender.sound(), self.sound)
+                stream_audio::Capture::start(sender.sound(), self.sound.clone())
                     .inspect_err(|error| {
                         self.audio_error = Some(format!("Could not share stream audio: {error:#}"));
                         tracing::warn!(error = format!("{error:#}"), "sharing without sound");
@@ -956,7 +956,7 @@ impl Sink {
                     }
                 }
                 Control::Audio(audio) => {
-                    self.sound = audio;
+                    self.sound.clone_from(&audio);
                     if let Some(video) = self.video.as_mut() {
                         // Stop capture and discard its buffered samples before switching.
                         video.sound = None;
@@ -2576,7 +2576,7 @@ mod tests {
             captured: None,
         };
         for audio in [StreamAudio::Off, StreamAudio::Window(42), StreamAudio::All] {
-            controls.send(Control::Audio(audio)).unwrap();
+            controls.send(Control::Audio(audio.clone())).unwrap();
             assert_eq!(
                 sink.check(&mut |_| {}).unwrap(),
                 None,

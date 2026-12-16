@@ -123,9 +123,18 @@ impl Resolution {
     }
 }
 
+/// A Linux playback application as the sound server identifies it. Several
+/// programs can use the same binary (for example Electron), and several
+/// playback streams can belong to one application.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Deserialize, serde::Serialize)]
+pub struct PlaybackApp {
+    pub name: String,
+    pub program: Option<String>,
+}
+
 /// Audio shared with Go Live. A window's id means nothing after a restart,
 /// so its application is remembered by its program ([`State::stream_app`]).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StreamAudio {
     Off,
@@ -133,6 +142,8 @@ pub enum StreamAudio {
     All,
     /// The application owning this window, including its child processes.
     Window(u64),
+    /// Matching playback streams, even when they start after going live.
+    Playback(Arc<PlaybackApp>),
 }
 
 /// How a screen is shared: chosen before going live, and remembered.
@@ -422,7 +433,7 @@ impl State {
     /// is remembered by its program, where the system names it.
     pub(crate) fn share_audio(&mut self, audio: StreamAudio) {
         self.stream_audio = audio;
-        self.stream_app = match audio {
+        self.stream_app = match self.stream_audio {
             StreamAudio::Window(window) => {
                 crate::audio_io::window_programs(&[window]).pop().flatten()
             }
@@ -755,8 +766,8 @@ pub(crate) struct Chosen {
     audio: ChosenAudio,
 }
 
-/// The stream's audio as it's kept: an application by its program's name,
-/// as a window's id means nothing after a restart.
+/// Keep Linux playback identities and Windows program names across restarts.
+/// A window's id is valid only for the life of that window.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 enum ChosenAudio {
@@ -764,11 +775,13 @@ enum ChosenAudio {
     #[default]
     All,
     Application(String),
+    Playback(Arc<PlaybackApp>),
 }
 
 impl ChosenAudio {
     fn of(state: &State) -> Self {
-        match (state.stream_audio, &state.stream_app) {
+        match (&state.stream_audio, &state.stream_app) {
+            (StreamAudio::Playback(app), _) => Self::Playback(app.clone()),
             (StreamAudio::Off, _) => Self::Off,
             (_, Some(program)) => Self::Application(program.clone()),
             _ => Self::All,
@@ -783,6 +796,7 @@ impl ChosenAudio {
             Self::Off => (StreamAudio::Off, None),
             Self::All => (StreamAudio::All, None),
             Self::Application(program) => (StreamAudio::All, Some(program)),
+            Self::Playback(app) => (StreamAudio::Playback(app), None),
         }
     }
 }
@@ -1034,6 +1048,13 @@ mod tests {
         assert_eq!(kept(&state), (StreamAudio::All, None));
         state.share_audio(StreamAudio::Off);
         assert_eq!(kept(&state), (StreamAudio::Off, None));
+        let music = StreamAudio::Playback(Arc::new(PlaybackApp {
+            name: "Music".into(),
+            program: Some("player".into()),
+        }));
+        state.share_audio(music.clone());
+        assert_eq!(kept(&state), (music, None));
+
         // A window's id isn't kept: its application is, and until the share
         // menu finds a window of it everything is shared.
         state.stream_audio = StreamAudio::Window(42);
