@@ -248,6 +248,32 @@ fn the_friends_list_shows_those_around_or_all_and_its_search_narrows_it() {
 }
 
 #[test]
+fn blocked_notice_stays_closed_for_just_the_account_that_dismissed_it() {
+    let (mut app, folder) = preview();
+    let show_friends = |app: &mut App, id: &str| {
+        change(app, |state| {
+            state.preview = false;
+            state.account = Some(id.into());
+            state.discord_user = Some(id.into());
+            state.friends = vec![friend("3", "Ann", Presence::Online)];
+            state.discord_ignored = Arc::from(["20".into()]);
+        });
+        dm_screen(app, DmScreen::Friends);
+    };
+    let note = "Looking for accounts you've blocked or ignored?";
+    show_friends(&mut app, "1");
+    assert!(shows(&app, note));
+    let _ = app.update(Message::Friends(friends::Event::DismissNote));
+    assert!(!shows(&app, note));
+    drop(app);
+    let mut app = super::start(&folder, true);
+    show_friends(&mut app, "1");
+    assert!(!shows(&app, note));
+    show_friends(&mut app, "2");
+    assert!(shows(&app, note));
+}
+
+#[test]
 fn friends_blocked_tab_lists_filters_and_unblocks_accounts() {
     use yapfast_core::chat::{Blocked, Command, DiscordCommand, RelationshipChange};
 

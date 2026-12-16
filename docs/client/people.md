@@ -186,7 +186,9 @@ member list, the DMs, and the lists still to come build on it.
   takes the list's place with Discord's Add Friend page (below), and at its end a button for a
   new group DM, which opens the same chooser as a new message; under it,
   once some account is blocked or ignored, a note that they are in the
-  settings ("Go to Settings"; closed by its x for the session), a search box with a magnifier, a heading
+  settings ("Go to Settings"). Dismissing the note hides it for this
+  Discord account on this device across restarts. Below it are a search
+  box with a magnifier, a heading
   ("Online" or "All Friends", an em dash and the count), and each friend
   with their presence, voice channel (a click goes to it) and status,
   their avatar decoration (animated while pointed at), ruled apart from 6 px in to
