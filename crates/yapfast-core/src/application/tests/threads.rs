@@ -78,7 +78,8 @@ fn discord_threads_open_once_listed() {
                     })),
                     ..Default::default()
                 })
-                .collect(),
+                .collect::<Vec<_>>()
+                .into(),
             ..Default::default()
         })],
         viewing: viewing.into_iter().map(Into::into).collect(),
@@ -203,7 +204,8 @@ fn discord_threads_show_beside_their_channel() {
                     })),
                     ..Default::default()
                 })
-                .collect(),
+                .collect::<Vec<_>>()
+                .into(),
             ..Default::default()
         })],
         viewing: viewing.iter().map(|id| (*id).into()).collect(),
@@ -411,7 +413,7 @@ fn a_channels_threads_list_as_discords_client_lists_them() {
     .unwrap();
     // READY lists only those she's in; the rest came with THREAD_LIST_SYNC.
     // As the service publishes them, a private one she isn't in is hidden.
-    for channel in &mut server.threads {
+    for channel in std::sync::Arc::make_mut(&mut server.threads) {
         channel.thread.as_mut().unwrap().joined = channel.id == "30";
     }
     let server = marked(
@@ -588,7 +590,7 @@ fn a_thread_starts_from_discords_new_thread_form() {
             "threads": threads,
         }))
         .unwrap();
-        for channel in &mut server.threads {
+        for channel in std::sync::Arc::make_mut(&mut server.threads) {
             channel.thread.as_mut().unwrap().joined = true;
         }
         Event::Discord(Arc::new(Snapshot {
@@ -1008,7 +1010,7 @@ fn a_forum_shows_its_posts_as_discords_client_does() {
         .unwrap();
         // Read up to the joined post, which she opened; the newest she never
         // opened.
-        for channel in &mut server.threads {
+        for channel in std::sync::Arc::make_mut(&mut server.threads) {
             if let Some(thread) = channel.thread.as_deref_mut() {
                 thread.joined = channel.id == "45";
             }
