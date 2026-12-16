@@ -46,6 +46,14 @@ fn a_folder_installs_once_and_reloads_when_its_module_changes() {
     );
     let (wake, _notices) = notice_channel();
     let mut bridge = bridge(directory.path(), wake);
+    // Capture the watch for the stub session. A real supervisor can suspend
+    // the plugin before we check its status when the helper isn't installed.
+    let (commands, mut requests) = tokio::sync::mpsc::unbounded_channel();
+    bridge.supervisor = Some(Supervisor {
+        commands,
+        shared: Arc::clone(&bridge.shared),
+        task: bridge.tasks().spawn(Box::pin(async {})).unwrap(),
+    });
     let plugin = bridge.load_folder(folder.path()).expect("a plugin");
     assert_eq!(plugin.as_str(), "dev.local.base");
     assert!(
@@ -64,7 +72,11 @@ fn a_folder_installs_once_and_reloads_when_its_module_changes() {
     let shared = shared(directory.path(), wake);
     let (mut session, written, _inbound) = session_stub();
     session.active.insert(plugin.clone());
-    session.watch(plugin.clone(), folder.path().to_owned());
+    while let Ok(request) = requests.try_recv() {
+        if let Request::Watch { plugin, folder } = request {
+            session.watch(plugin, folder);
+        }
+    }
     assert!(
         written.try_recv().is_err(),
         "watching a folder writes nothing"
@@ -72,9 +84,9 @@ fn a_folder_installs_once_and_reloads_when_its_module_changes() {
 
     // A save: a new module, and the poll that comes a second later.
     std::fs::write(folder.path().join("plugin.wasm"), b"\0asm second, longer").expect("a save");
-    if let Some(watch) = session.dev.get_mut(&plugin) {
-        watch.due = Instant::now() - Duration::from_millis(1);
-    }
+    let watch = session.dev.get_mut(&plugin).expect("a folder watch");
+    assert_eq!(watch.folder, folder.path());
+    watch.due = Instant::now() - Duration::from_millis(1);
     session.on_tick(&shared);
 
     // The running instance says goodbye, and the replacement carries the new
