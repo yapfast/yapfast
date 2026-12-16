@@ -1254,6 +1254,37 @@ fn a_hidden_member_list_keeps_no_lines_and_builds_them_again_when_shown() {
 }
 
 #[test]
+fn a_narrow_window_opens_the_member_list_over_the_chat() {
+    let (mut app, _folder) = preview();
+    let resize = |app: &mut App, width| {
+        let size = iced::Size::new(width, 1536.0);
+        let _ = app.update(Message::Shell(crate::shell::Event::Resized(size)));
+    };
+    // A 1080 px portrait screen at 125% scale.
+    resize(&mut app, 864.0);
+    assert!(!crate::header::members_shown(&app));
+    assert!(app.roster.lines.is_empty());
+    let right = crate::conversation::chat_right(&app);
+    let _ = app.update(Message::Members(crate::members::Event::Toggle));
+    assert!(crate::header::members_shown(&app));
+    assert_eq!(crate::conversation::chat_right(&app), right);
+    interact(&mut app, |ui| {
+        assert!(last(ui, "Riley").x > right - crate::members::WIDTH);
+    });
+    resize(&mut app, 1200.0);
+    assert_eq!(
+        crate::conversation::chat_right(&app),
+        1200.0 - crate::members::WIDTH
+    );
+    resize(&mut app, 864.0);
+    let _ = app.update(Message::Members(crate::members::Event::Toggle));
+    assert!(!crate::header::members_shown(&app));
+    assert!(app.roster.lines.is_empty());
+    resize(&mut app, 1200.0);
+    assert!(!crate::header::members_shown(&app), "closed by choice");
+}
+
+#[test]
 fn a_group_dm_lists_its_members() {
     let (mut app, _folder) = preview();
     change(&mut app, |state| {
@@ -1282,6 +1313,14 @@ fn a_group_dm_lists_its_members() {
         "and lists its members"
     );
     assert!(shows(&app, "Riley"));
+
+    let size = iced::Size::new(864.0, 1536.0);
+    let _ = app.update(Message::Shell(crate::shell::Event::Resized(size)));
+    assert!(!crate::header::members_shown(&app));
+    interact(&mut app, |ui| {
+        ui.click("3 members").expect("the group toggle");
+    });
+    assert!(crate::header::members_shown(&app));
 }
 
 #[test]

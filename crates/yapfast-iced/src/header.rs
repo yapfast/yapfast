@@ -214,17 +214,16 @@ fn one_line(topic: &Topic, link: u32) -> Body {
     body
 }
 
-/// The narrowest window that shows the member list beside the timeline.
-pub const MEMBERS_MIN_WINDOW: f32 = 1000.0;
+/// A narrow window opens the member list over the chat, leaving the
+/// timeline and composer their full width.
+pub fn members_fit(app: &App) -> bool {
+    app.window.width >= 1000.0
+}
 
-/// Whether the member list shows beside the timeline.
+/// Until the first toggle, show the list only where it fits beside the chat.
 pub fn members_shown(app: &App) -> bool {
     app.header.members_available
-        && !app.roster.hidden
-        // As Discord: a window too narrow to keep the conversation a
-        // usable width hides the list (the header's button still opens
-        // it once the window is wider).
-        && app.window.width >= MEMBERS_MIN_WINDOW
+        && app.roster.open.unwrap_or_else(|| members_fit(app))
         && !crate::thread::aside_shown(app)
         && !crate::search::search_shown(app)
         // A plugin may hide the pane (`ui.hide_parts` `members`).
