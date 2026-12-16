@@ -10,9 +10,12 @@ on:
         required: true
       version:
         type: string
-        required: true
+      nightly:
+        type: boolean
+        default: false
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
@@ -22,6 +25,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         arch: [x86_64, arm64]
     steps:
@@ -35,10 +39,18 @@ jobs:
           echo "LIBCLANG_PATH=$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib" >> "$GITHUB_ENV"
           echo "SDKROOT=$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
       - name: Set nightly version
-        if: inputs.version != ''
+        if: inputs.nightly || inputs.version != ''
         env:
+          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
         run: |
+          if [ -z "$VERSION" ]; then
+            # Both runners use the same UTC date even if they start on different days.
+            run_date=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq '.created_at[:10]')
+            current=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+            IFS=. read -r major minor _ <<< "${current%%-*}"
+            VERSION="$major.$((minor + 1)).0-nightly.${run_date//-/}.$GITHUB_RUN_NUMBER"
+          fi
           brew install gnu-sed
           PATH="$(brew --prefix gnu-sed)/libexec/gnubin:$PATH" scripts/set-version "$VERSION"
       - name: Verify release tag
