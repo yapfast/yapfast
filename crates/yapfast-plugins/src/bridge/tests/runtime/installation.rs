@@ -46,14 +46,7 @@ fn a_folder_installs_once_and_reloads_when_its_module_changes() {
     );
     let (wake, _notices) = notice_channel();
     let mut bridge = bridge(directory.path(), wake);
-    // Capture the watch for the stub session. A real supervisor can suspend
-    // the plugin before we check its status when the helper isn't installed.
-    let (commands, mut requests) = tokio::sync::mpsc::unbounded_channel();
-    bridge.supervisor = Some(Supervisor {
-        commands,
-        shared: Arc::clone(&bridge.shared),
-        task: bridge.tasks().spawn(Box::pin(async {})).unwrap(),
-    });
+    let mut requests = capture_requests(&mut bridge);
     let plugin = bridge.load_folder(folder.path()).expect("a plugin");
     assert_eq!(plugin.as_str(), "dev.local.base");
     assert!(
@@ -131,6 +124,18 @@ fn a_folder_installs_once_and_reloads_when_its_module_changes() {
     );
 }
 
+/// Capture commands without starting a helper that can suspend the plugin
+/// before the test inspects the bridge or its network permissions.
+fn capture_requests(bridge: &mut Bridge) -> tokio::sync::mpsc::UnboundedReceiver<Request> {
+    let (commands, requests) = tokio::sync::mpsc::unbounded_channel();
+    bridge.supervisor = Some(Supervisor {
+        commands,
+        shared: Arc::clone(&bridge.shared),
+        task: bridge.tasks().spawn(Box::pin(async {})).unwrap(),
+    });
+    requests
+}
+
 /// A plugin that may reach one host, which it declares.
 const FOLDER_FETCHER: &str = r#"{"api":1,"id":"dev.local.fetcher","name":"Fetcher","version":"0.1.0",
         "wasm":"plugin.wasm","permissions":{"capabilities":["network"],"network":["api.example.com"]}}"#;
@@ -144,6 +149,7 @@ fn a_plugin_loaded_from_a_folder_may_reach_its_hosts_at_once() {
     let folder = plugin_folder(FOLDER_FETCHER, b"\0asm");
     let (wake, _notices) = notice_channel();
     let mut bridge = bridge(directory.path(), wake);
+    let _requests = capture_requests(&mut bridge);
     // As the application does when the plugin system opens, before any folder
     // is loaded.
     let grants =
