@@ -421,6 +421,32 @@ fn animated_custom_emoji_reactions_keep_animated_url_without_appearing_in_text()
     );
 }
 
+/// An embed's description and its fields carry custom emoji in Discord's
+/// markup, as the message's own text does, so they are collected with its own
+/// and drawn as pictures rather than left as `:name:` text.
+#[test]
+fn custom_emoji_in_an_embeds_text_are_collected() {
+    let msg = Message {
+        content: "plain text".into(),
+        embeds: vec![yapfast_discord::embed::Embed {
+            description: Some("you got <:kakera:123> kakera".into()),
+            fields: vec![yapfast_discord::embed::Field {
+                name: "<a:party:7>".into(),
+                value: "and <:kakera:123> again".into(),
+                inline: true,
+            }],
+            ..Default::default()
+        }],
+        ..message("5", None)
+    };
+    let emojis = super::render::custom_emoji(&msg);
+    let names: Vec<&str> = emojis.iter().map(|emoji| emoji.text.as_str()).collect();
+    assert_eq!(names, [":kakera:", ":party:"], "each once, in order");
+    assert!(emojis[0].picture.contains("/emojis/123.png"));
+    assert!(emojis[1].animated);
+    assert!(emojis[1].picture.contains("/emojis/7.gif"));
+}
+
 #[test]
 fn votes_count_live_and_last_through_an_update_without_them() {
     use yapfast_discord::message::{Poll, PollAnswer};

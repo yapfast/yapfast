@@ -534,16 +534,24 @@ pub(super) fn hits_in(
         .collect()
 }
 
-/// The custom emoji in a message's text and reactions.
+/// The custom emoji in a message's text, embeds and reactions.
 pub(super) fn custom_emoji(message: &Message) -> Vec<CustomEmoji> {
     let mut found = emoji_in(&message.content);
     for card in &message.components {
         for text in card.texts().chain(card.rows.iter().flat_map(button_emoji)) {
-            for emoji in emoji_in(text) {
-                if !found.iter().any(|known| known.id == emoji.id) {
-                    found.push(emoji);
-                }
-            }
+            add_emoji(&mut found, text);
+        }
+    }
+    // An embed's Markdown draws them too: its description and each field's name
+    // and value, which [`chat_embed`] renders as text like the message's own.
+    for embed in &message.embeds {
+        for text in embed.description.iter().chain(
+            embed
+                .fields
+                .iter()
+                .flat_map(|field| [&field.name, &field.value]),
+        ) {
+            add_emoji(&mut found, text);
         }
     }
     let reactions = message.reactions.iter().filter_map(|reaction| {
@@ -594,6 +602,15 @@ fn reply_snippet_with(
 ) -> (String, Vec<CustomEmoji>) {
     let hidden = crate::spoiler::hide(content);
     crate::chat::reply_snippet(&render(&hidden), emoji_in(&hidden))
+}
+
+/// Adds the custom emoji in Discord's markup `text` to `found`, each once.
+fn add_emoji(found: &mut Vec<CustomEmoji>, text: &str) {
+    for emoji in emoji_in(text) {
+        if !found.iter().any(|known| known.id == emoji.id) {
+            found.push(emoji);
+        }
+    }
 }
 
 /// The custom emoji in Discord's markup.
@@ -1061,7 +1078,7 @@ pub(super) fn chat_embed(
             .fields
             .iter()
             .map(|field| EmbedField {
-                name: field.name.clone(),
+                name: discord.render(server, &field.name),
                 value: discord.render(server, &field.value),
                 inline: field.inline,
             })

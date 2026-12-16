@@ -438,7 +438,12 @@ pub fn message_body(
 }
 
 pub fn embed_text(message: &ChatMessage, mention: u32) -> Vec<EmbedText> {
-    let laid = |markdown: &str| markdown::parse(markdown, &[], mention, &message.item, |_| true);
+    let laid = |markdown: &str| {
+        let mut body = markdown::parse(markdown, &[], mention, &message.item, |_| true);
+        // An embed's text draws the message's custom emoji, as its own text does.
+        markdown::with_emoji(&mut body, &message.emoji);
+        body
+    };
     message
         .embeds
         .iter()
@@ -733,6 +738,50 @@ mod tests {
         assert!(continues(&first, &message("ann", 1_000_000 + 6 * 60)));
         assert!(!continues(&first, &message("ann", 1_000_000 + 8 * 60)));
         assert!(!continues(&first, &message("bob", 1_000_010)));
+    }
+
+    /// An embed's description and fields draw the message's custom emoji, as
+    /// its own text does, rather than leaving their `:name:` text.
+    #[test]
+    fn an_embeds_text_draws_custom_emoji() {
+        let picture = "https://cdn.discordapp.com/emojis/123.png?size=48";
+        let message = ChatMessage {
+            item: "d:3".into(),
+            formatted: true,
+            body: "look".into(),
+            emoji: vec![chat::CustomEmoji {
+                text: ":kakera:".into(),
+                id: "123".into(),
+                animated: false,
+                usable: true,
+                picture: picture.into(),
+            }],
+            embeds: vec![chat::Embed {
+                description: "you got :kakera: kakera".into(),
+                fields: vec![chat::EmbedField {
+                    name: ":kakera:".into(),
+                    value: "and :kakera: again".into(),
+                    inline: false,
+                }],
+                ..chat::Embed::default()
+            }],
+            ..ChatMessage::default()
+        };
+        let laid = body_of(
+            &message,
+            0,
+            0,
+            0,
+            |_| true,
+            |_| None,
+            |_| (0, crate::markdown::Decor::default()),
+        );
+        let embed = &laid.embeds[0];
+        assert_eq!(embed.description.pictures().collect::<Vec<_>>(), [picture]);
+        assert!(!embed.description.plain().contains(":kakera:"));
+        assert_eq!(embed.fields[0].0.pictures().collect::<Vec<_>>(), [picture]);
+        assert_eq!(embed.fields[0].1.pictures().collect::<Vec<_>>(), [picture]);
+        assert!(!embed.fields[0].1.plain().contains(":kakera:"));
     }
 
     /// FakeNitro's receiving side: a message that is only an emoji's link
