@@ -250,7 +250,9 @@ pointer), with the account's nameplate filling the card (`PlateRow::account`:
 .4 strong, .6 and playing under the pointer, its palette from .1 to .4), and
 the mic, headphones and Settings. As Discord's, the buttons keep their
 carets at every width and the name and status are cut with "…" to what
-they leave. The avatar and the name open the
+they leave. When Discord is connected and no activity or custom status
+takes the line, it shows the chosen presence, including Invisible.
+The avatar and the name open the
 status's popover once Discord is linked. Right-click the account avatar
 in the dock or click the larger avatar in the popover to open it in the
 image viewer. Without a linked Discord account, clicking the dock avatar
