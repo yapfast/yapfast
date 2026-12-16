@@ -139,7 +139,7 @@ pub enum StreamAudio {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct StreamQuality {
     pub resolution: Resolution,
-    /// Frames a second: 15, 30 or 60.
+    /// Frames a second. Plugins can choose rates outside the menu presets.
     pub fps: u32,
     /// A sharper picture from more of the encoder's work, at about twice
     /// the CPU.
@@ -148,6 +148,11 @@ pub struct StreamQuality {
     /// A quality-oriented preset on the hardware encoder when available.
     #[serde(default)]
     pub gpu_high_quality: bool,
+}
+
+impl StreamQuality {
+    /// Rates offered before going live and when changing a running stream.
+    pub const FRAME_RATES: [u32; 4] = [5, 15, 30, 60];
 }
 
 impl Default for StreamQuality {

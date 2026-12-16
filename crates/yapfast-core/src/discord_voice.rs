@@ -765,7 +765,9 @@ pub(crate) async fn call(
                                     {
                                         (resolution, state.quality.fps)
                                     }
-                                    Command::StreamFps(fps @ (15 | 30 | 60)) => (sharing.resolution, fps),
+                                    Command::StreamFps(fps) if StreamQuality::FRAME_RATES.contains(&fps) => {
+                                        (sharing.resolution, fps)
+                                    }
                                     _ => continue,
                                 };
                                 if (resolution, fps) != (sharing.resolution, state.quality.fps) {

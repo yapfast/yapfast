@@ -104,7 +104,9 @@ The call's views and what they do are in `call/`.
   which closes the menu only after. The audio's list scrolls where many
   windows are open. Source shows the selected screen's dimensions once known.
   Presets above its height are disabled. A saved preset above that height
-  falls back to Source for the current stream.
+  falls back to Source for the current stream. To share text, choose
+  Source and set Frame rate to 5 fps. This keeps the original resolution
+  up to 4K while sending fewer frames.
   Higher quality controls the encoder selected in Advanced. CPU and GPU
   quality preferences are remembered independently.
   Click Audio to open or close its choices. The audio chosen is the call's at once
