@@ -87,7 +87,7 @@ impl ServerMarks {
             .text_channels
             .iter()
             .chain(&server.voice_channels)
-            .chain(&server.threads);
+            .chain(server.threads.iter());
         let at = channels.position(|channel| channel.id == id)?;
         let count = server.text_channels.len() + server.voice_channels.len() + server.threads.len();
         if self.channels.len() < count {
@@ -141,7 +141,7 @@ impl MarkedServer {
             .text_channels
             .iter()
             .chain(&server.voice_channels)
-            .chain(&server.threads)
+            .chain(server.threads.iter())
             .map(channel)
             .collect();
         Self {
@@ -222,7 +222,7 @@ mod tests {
         let server = Server {
             text_channels: vec![channel("11"), channel("12")],
             voice_channels: vec![channel("21")],
-            threads: vec![channel("31")],
+            threads: vec![channel("31")].into(),
             ..Default::default()
         };
         let marked = MarkedServer::marked(server, ServerMarks::default(), |channel| ChannelMarks {

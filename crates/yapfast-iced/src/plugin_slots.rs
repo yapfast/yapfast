@@ -2774,6 +2774,15 @@ pub fn order_friends(
         }
         (hidden, order)
     };
-    shown.retain(|friend| !mark(&friend.id).0);
-    shown.sort_by_key(|friend| mark(&friend.id).1.map_or((1, 0), |order| (0, order)));
+    let mut ranked: Vec<_> = shown
+        .iter()
+        .copied()
+        .filter_map(|friend| {
+            let (hidden, order) = mark(&friend.id);
+            (!hidden).then_some((order.map_or((1, 0), |order| (0, order)), friend))
+        })
+        .collect();
+    ranked.sort_by_key(|(key, _)| *key);
+    shown.clear();
+    shown.extend(ranked.into_iter().map(|(_, friend)| friend));
 }

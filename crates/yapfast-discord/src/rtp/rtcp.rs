@@ -105,21 +105,26 @@ pub(super) fn describe_rtcp(kind: u8, format: u8, packet: &[u8]) -> String {
         // mask adds. A viewer asks for what a gap left it missing, so the run
         // says where and in what shape the path dropped packets.
         (205, 1) => {
-            let mut asked = vec![];
+            let mut asked = Vec::with_capacity(12);
+            let mut count = 0usize;
             for entry in packet.get(12..).unwrap_or_default().as_chunks::<4>().0 {
                 let first = u16::from_be_bytes([entry[0], entry[1]]);
                 let mask = u16::from_be_bytes([entry[2], entry[3]]);
+                count += 1 + mask.count_ones() as usize;
+                if asked.len() == 12 {
+                    continue;
+                }
                 asked.push(first);
+                let remaining = 12 - asked.len();
                 asked.extend(
                     (0..16)
                         .filter(|bit| mask & (1 << bit) != 0)
+                        .take(remaining)
                         .map(|bit| first.wrapping_add(bit + 1)),
                 );
             }
             // A report can name hundreds, and the line is one per five
             // seconds: the count says how many, a dozen says the shape.
-            let count = asked.len();
-            asked.truncate(12);
             let mut shown = format!("{count} packets:");
             for sequence in asked {
                 let _ = write!(shown, " {sequence}");
