@@ -47,6 +47,18 @@ impl ReadAcks {
         !self.waiting.is_empty()
     }
 
+    // Leave later batches here so Mark Unread can still retract a read
+    // while the first request is in flight.
+    fn next_batch(&mut self) -> Vec<(String, String)> {
+        if self.waiting.len() <= ACK_BULK_LIMIT {
+            return self.waiting.drain().collect();
+        }
+        self.waiting
+            .extract_if(|_, _| true)
+            .take(ACK_BULK_LIMIT)
+            .collect()
+    }
+
     /// Sends the batch once it's due.
     pub(super) async fn send_when_due(&mut self) {
         // join_next is cancel safe. Until both waits finish, newer reads
@@ -55,19 +67,15 @@ impl ReadAcks {
             tracing::warn!(%error, "Discord read acknowledgement task failed");
         }
         self.at.as_mut().await;
-        let reads: Vec<_> = self.waiting.drain().collect();
+        let reads = self.next_batch();
         let api = self.api.clone();
         self.sending.spawn(async move {
             if let [(channel, message)] = reads.as_slice() {
                 if let Err(error) = api.ack(channel, message).await {
                     tracing::warn!(%error, "could not mark a Discord channel read");
                 }
-                return;
-            }
-            for batch in reads.chunks(ACK_BULK_LIMIT) {
-                if let Err(error) = api.ack_bulk(batch).await {
-                    tracing::warn!(%error, "could not mark Discord channels read");
-                }
+            } else if let Err(error) = api.ack_bulk(&reads).await {
+                tracing::warn!(%error, "could not mark Discord channels read");
             }
         });
     }
@@ -76,6 +84,18 @@ impl ReadAcks {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn marking_unread_can_retract_a_read_from_a_later_batch() {
+        let mut acks = ReadAcks::new(Arc::new(Api::anonymous().unwrap()));
+        for channel in 0..=ACK_BULK_LIMIT {
+            acks.read(channel.to_string(), "42".into());
+        }
+        assert_eq!(acks.next_batch().len(), ACK_BULK_LIMIT);
+        let pending = acks.waiting.keys().next().unwrap().clone();
+        acks.forget(&pending);
+        assert!(!acks.waiting());
+    }
 
     #[tokio::test]
     async fn busy_sender_preserves_pending_reads_and_stops_with_the_session() {
