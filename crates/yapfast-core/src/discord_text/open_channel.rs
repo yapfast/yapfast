@@ -1677,11 +1677,6 @@ impl OpenChannel {
         }
         self.rendered_with = rendering;
         let server = server.as_ref();
-        let name = |user: &str, fallback: &str| {
-            discord
-                .name(&self.guild, user)
-                .unwrap_or_else(|| fallback.to_owned())
-        };
         let mut wanted = Vec::new();
         // Messages waiting to send show after the newest, not after a window.
         let pending = if self.detached() {
@@ -1720,8 +1715,7 @@ impl OpenChannel {
             self.rendered.insert(*order, Arc::clone(&row));
             rows.push(row);
         }
-        let me_name = name(&me, "You");
-        let me_avatar = discord.avatar(Some(&self.guild), &me);
+        let (me_name, me_avatar) = discord.author(Some(&self.guild), &me, "You", None);
         let me_color = server.and_then(|server| discord.color(server, &me));
         // Dressed as the sent message will be, so nothing pops in on send.
         let me_decoration = discord.decoration(Some(&self.guild), &me);
@@ -1760,9 +1754,10 @@ impl OpenChannel {
                     let original = self.message(id.parse().unwrap_or_default())?;
                     let (body, emoji) =
                         reply_snippet(discord, server.map(|server| &**server), &original.content);
+                    let (author, avatar) = discord.message_author(Some(&self.guild), original);
                     Some(Reply {
-                        author: name(&original.author_id, &original.author),
-                        avatar: Some(discord.avatar(Some(&self.guild), &original.author_id)),
+                        author,
+                        avatar: Some(avatar),
                         body,
                         has_image: original.has_image(),
                         emoji,
@@ -1812,13 +1807,8 @@ impl OpenChannel {
         wanted: &mut Vec<String>,
     ) -> ChatMessage {
         let me = snapshot.user_id.as_deref().unwrap_or_default();
-        let name = |user: &str, fallback: &str| {
-            discord
-                .name(&self.guild, user)
-                .unwrap_or_else(|| fallback.to_owned())
-        };
         let own = message.author_id == me;
-        let author = name(&message.author_id, &message.author);
+        let (author, avatar) = discord.message_author(Some(&self.guild), message);
         let marks = server.map(|server| &*server.marks);
         let server = server.map(|server| &*server.server);
         let (body, mentions) = rendered(discord, server, &message.content);
@@ -1905,13 +1895,16 @@ impl OpenChannel {
                 id,
                 author_id,
                 author,
+                webhook,
                 content,
                 has_image,
             } => {
                 let (body, emoji) = reply_snippet(discord, server, content);
+                let (author, avatar) =
+                    discord.author(Some(&self.guild), author_id, author, webhook.as_deref());
                 Reply {
-                    author: name(author_id, author),
-                    avatar: Some(discord.avatar(Some(&self.guild), author_id)),
+                    author,
+                    avatar: Some(avatar),
                     body,
                     has_image: *has_image,
                     emoji,
@@ -1974,7 +1967,7 @@ impl OpenChannel {
             author,
             sender: discord::sender_id(&message.author_id),
             spoilers: true,
-            avatar: Some(discord.avatar(Some(&self.guild), &message.author_id)),
+            avatar: Some(avatar),
             decoration: discord.decoration(Some(&self.guild), &message.author_id),
             style: discord
                 .style(Some(&self.guild), &message.author_id)
@@ -1982,7 +1975,7 @@ impl OpenChannel {
             color: server.and_then(|server| discord.color(server, &message.author_id)),
             color_end: server.and_then(|server| discord.gradient(server, &message.author_id)),
             bot: message.bot,
-            webhook: message.webhook_id.is_some(),
+            webhook: message.webhook.is_some(),
             tag: discord::server_tag(discord.server_tag(&message.author_id)),
             // Discord's client marks a person, not a bot, who joined in the
             // last week, unless the server itself is that new.

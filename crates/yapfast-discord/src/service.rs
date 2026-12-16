@@ -1463,6 +1463,7 @@ impl Discord {
             for value in values {
                 names.learn_message(server, value);
                 if let (Some(guild), Some(author)) = (server, value["author"]["id"].as_str())
+                    && !value["webhook_id"].is_string()
                     && !names.knows_member(guild, author)
                 {
                     unknown.insert(author.to_owned());
@@ -4907,6 +4908,37 @@ impl Discord {
     /// A user's name in a server: their nickname, display name or username.
     pub fn name(&self, guild: &str, user: &str) -> Option<String> {
         self.read_names().name(guild, user).map(str::to_owned)
+    }
+
+    /// The name and avatar shown together on a post or its reply quote.
+    /// A webhook supplies both with the message, even when its ID is known.
+    pub fn author(
+        &self,
+        guild: Option<&str>,
+        id: &str,
+        name: &str,
+        webhook: Option<&message::Webhook>,
+    ) -> (String, String) {
+        if let Some(webhook) = webhook {
+            return (name.to_owned(), webhook.avatar(id));
+        }
+        let names = self.read_names();
+        (
+            names
+                .name(guild.unwrap_or(PRIVATE), id)
+                .unwrap_or(name)
+                .to_owned(),
+            names.avatar(guild.and_then(server), id),
+        )
+    }
+
+    pub fn message_author(&self, guild: Option<&str>, message: &Message) -> (String, String) {
+        self.author(
+            guild,
+            &message.author_id,
+            &message.author,
+            message.webhook.as_deref(),
+        )
     }
 
     /// Where a user is signed in, as the last presence Discord sent about

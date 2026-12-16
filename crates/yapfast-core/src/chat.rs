@@ -2556,6 +2556,32 @@ impl ChatMessage {
     }
 }
 
+/// Whether `message` continues the group of the one `before` it, as
+/// Discord groups them: the same person within seven minutes (timestamps
+/// are seconds), not replying or answering a command, and no notice.
+/// A webhook can speak for several people under one sender ID.
+pub fn continues_group(before: &ChatMessage, message: &ChatMessage) -> bool {
+    if before.notice.is_some() || message.notice.is_some() {
+        return false;
+    }
+    fn sender(message: &ChatMessage) -> &str {
+        if message.sender.is_empty() {
+            &message.author
+        } else {
+            &message.sender
+        }
+    }
+    if before.webhook != message.webhook
+        || (message.webhook && (before.author != message.author || before.avatar != message.avatar))
+    {
+        return false;
+    }
+    let close = before.timestamp == 0
+        || message.timestamp == 0
+        || message.timestamp.abs_diff(before.timestamp) <= 7 * 60;
+    message.reply.is_none() && message.used.is_none() && sender(before) == sender(message) && close
+}
+
 /// Where a timeline's new messages start: the index of the first after
 /// `seen`, the message last read when it opened or its newest then. A
 /// Discord message is after it by its snowflake, which holds even when

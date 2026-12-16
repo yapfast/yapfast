@@ -484,6 +484,7 @@ fn a_reply_keeps_its_original_through_an_update_that_leaves_it_out() {
         id: "4".into(),
         author_id: "2".into(),
         author: "ann".into(),
+        webhook: None,
         content: "lunch?".into(),
         has_image: true,
     };
@@ -534,6 +535,7 @@ fn a_reply_on_screen_looks_its_original_up_once() {
         id: "1".into(),
         author_id: "2".into(),
         author: "ann".into(),
+        webhook: None,
         content: "lunch?".into(),
         has_image: false,
     };
@@ -1009,6 +1011,46 @@ async fn fake_discord() -> Discord {
     .expect("the fake Discord answers")
     .unwrap();
     discord
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs testing/fake_discord.ts and YAPFAST_DISCORD_TEST_SERVER"]
+async fn one_webhook_can_post_as_different_people() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let discord = fake_discord().await;
+    let server = yapfast_discord::client::test_server().unwrap();
+    let address = server.trim_start_matches("http://").trim_end_matches('/');
+    let mut control = tokio::net::TcpStream::connect(address).await.unwrap();
+    let request = format!(
+        "POST /_control/webhook HTTP/1.1\r\nHost: {address}\r\n\
+         Content-Length: 0\r\nConnection: close\r\n\r\n"
+    );
+    control.write_all(request.as_bytes()).await.unwrap();
+    let mut answer = String::new();
+    control.read_to_string(&mut answer).await.unwrap();
+    assert!(answer.contains("200 OK"), "{answer}");
+
+    let page = discord
+        .history(FAKE_GUILD, FAKE_GENERAL, yapfast_discord::api::Span::Latest)
+        .await
+        .unwrap();
+    let mut open = OpenChannel::new(&discord::room_id(FAKE_GUILD, FAKE_GENERAL)).unwrap();
+    open.loaded(Load::Latest, page);
+    let (done, _) = tokio::sync::mpsc::unbounded_channel();
+    let rows = open.publish(&discord, &done);
+    let [.., robin, sam, again, reply] = rows.as_slice() else {
+        panic!("missing webhook posts");
+    };
+    assert_eq!(robin.sender, sam.sender);
+    assert_eq!(robin.author, "Robin");
+    assert_eq!(sam.author, "Sam");
+    assert!(robin.avatar.as_deref().unwrap().contains("/robin.png"));
+    assert!(sam.avatar.as_deref().unwrap().contains("/sam.png"));
+    assert_eq!(again.avatar, sam.avatar);
+    let quote = reply.reply.as_ref().unwrap();
+    assert_eq!(quote.author, robin.author);
+    assert_eq!(quote.avatar, robin.avatar);
 }
 
 /// Applies finished work until `found` picks an event it led to.
