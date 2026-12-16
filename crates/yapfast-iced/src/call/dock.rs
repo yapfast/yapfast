@@ -467,7 +467,7 @@ fn sharing_line<'a>(
 }
 
 /// How many people the dock lists before "and N more".
-const LISTED: usize = 8;
+pub(crate) const LISTED: usize = 8;
 
 /// Who else is in the call, under the dock's status: the first eight and
 /// how many more. The named list is Yapfast's own (Discord's panel has only
@@ -531,16 +531,23 @@ fn person_row<'a>(
     } else {
         Color::TRANSPARENT
     };
-    let avatar = container(ctx.avatar(person.avatar.as_deref(), &person.user, 20.0, 10.0, opacity))
-        .padding(2)
-        .style(move |_| iced::widget::container::Style {
-            border: iced::Border {
-                color: ring,
-                width: 2.0,
-                radius: 12.0.into(),
-            },
-            ..Default::default()
-        });
+    let avatar = container(ctx.avatar_animated(
+        person.avatar.as_deref(),
+        &person.user,
+        20.0,
+        10.0,
+        opacity,
+        speaking,
+    ))
+    .padding(2)
+    .style(move |_| iced::widget::container::Style {
+        border: iced::Border {
+            color: ring,
+            width: 2.0,
+            radius: 12.0.into(),
+        },
+        ..Default::default()
+    });
     let name = ctx.cover(
         crate::privacy::Detail::DisplayNames,
         elide(person.user.as_str())

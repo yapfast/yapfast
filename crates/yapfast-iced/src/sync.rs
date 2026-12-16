@@ -1211,8 +1211,18 @@ impl App {
                 if self.pointed.side.as_deref() == Some(room.id.as_str()) {
                     want(moving_avatar(room.avatar.as_deref()).as_deref());
                 }
+                let in_call =
+                    state.voice.active() && state.voice.room.as_deref() == Some(room.id.as_str());
                 for person in &room.people {
                     want(person.avatar.as_deref());
+                    if in_call
+                        && state.voice.participants.iter().any(|live| {
+                            (live.person == person.id || live.id == person.id)
+                                && crate::call::speaking(live)
+                        })
+                    {
+                        want(moving_avatar(person.avatar.as_deref()).as_deref());
+                    }
                 }
             }
         }
@@ -1259,6 +1269,9 @@ impl App {
             }
         }
         want(self.account.avatar.as_deref());
+        if self.account.speaking {
+            want(moving_avatar(self.account.avatar.as_deref()).as_deref());
+        }
         // The account card's decoration and nameplate, moving under the
         // pointer.
         let decoration = cosmetics.decoration(state.account_decoration.as_deref());
@@ -1409,9 +1422,25 @@ impl App {
         {
             want(Some(url));
         }
-        if crate::call::stage::stage_shown(self) {
+        if crate::call::stage::stage_shown(self) || !self.call.popouts.is_empty() {
             for person in &state.voice.participants {
                 want(person.avatar.as_deref());
+                if crate::call::speaking(person) {
+                    want(moving_avatar(person.avatar.as_deref()).as_deref());
+                }
+            }
+        } else if state.voice.active() {
+            for person in state
+                .voice
+                .participants
+                .iter()
+                .filter(|person| !person.local)
+                .take(crate::call::dock::LISTED)
+            {
+                want(person.avatar.as_deref());
+                if crate::call::speaking(person) {
+                    want(moving_avatar(person.avatar.as_deref()).as_deref());
+                }
             }
         }
         for url in crate::search_popout::pictures(self)

@@ -1070,6 +1070,25 @@ impl<'a> crate::ctx::Ctx<'a> {
         self.avatar_tinted(url, name, name, size, radius, opacity)
     }
 
+    /// [`Ctx::avatar`], playing a Nitro avatar's GIF while `animate` holds
+    /// (such as while someone speaks in a call) and pictures play.
+    pub fn avatar_animated(
+        self,
+        url: Option<&str>,
+        name: &str,
+        size: f32,
+        radius: f32,
+        opacity: f32,
+        animate: bool,
+    ) -> Element<'a, Message> {
+        let radius = self.look.theme.avatar_radius(size, radius);
+        let drawn = url
+            .filter(|_| animate)
+            .and_then(|url| self.moving_avatar(url, size, radius, opacity))
+            .unwrap_or_else(|| self.avatar_tinted_exact(url, name, name, size, radius, opacity));
+        self.private_shape(crate::privacy::Detail::Avatars, drawn, radius)
+    }
+
     /// [`App::avatar`], its tint picked by `key` rather than the name, as
     /// the inbox tints a room's by its id. Streamer mode's cover takes it
     /// whole, in its own shape.
