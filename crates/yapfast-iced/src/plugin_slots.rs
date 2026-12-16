@@ -96,19 +96,20 @@ impl Kept {
     /// Brings the pictures from the web the drawings show up to what the core
     /// holds of them, and answers the ones nobody has asked for yet.
     fn web_pictures<'a>(
-        &mut self,
+        &'a mut self,
         slots: &'a Slots,
         mut live: std::collections::HashSet<(&'a str, &'a str)>,
         plugins: Option<&yapfast_core::plugins::PluginState>,
         store: &std::collections::HashMap<String, Arc<yapfast_core::chat::Picture>>,
     ) -> Vec<(String, String)> {
         use yapfast_core::plugins::state::WebPictureState;
-        let Some(plugins) = plugins else {
-            return Vec::new();
-        };
         let mut wanted = Vec::new();
         for (plugin, src) in web_sources(slots) {
             live.insert((&plugin.id, src));
+            // A folder preview has local assets even without a plugin store.
+            let Some(plugins) = plugins else {
+                continue;
+            };
             let Some(source @ Source::Web { url, .. }) = ui::source(src) else {
                 continue;
             };
@@ -163,6 +164,7 @@ impl Kept {
                 }
             }
         }
+        live.extend(self.toasts.leaving_pictures());
         self.images.retain(|key, _| {
             key.split_once('\u{1f}')
                 .is_some_and(|source| live.contains(&source))

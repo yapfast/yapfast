@@ -1270,6 +1270,37 @@ fn a_discord_cdn_picture_in_a_cell_comes_through_the_picture_store() {
     assert!(!app.plugin_kept.images.contains_key(&key));
 }
 
+/// A folder preview has no plugin store. Its toast keeps its asset until
+/// the last frame of the closing animation.
+#[test]
+fn a_preview_toast_keeps_its_picture_until_the_fade_ends() {
+    let (mut app, _data) = preview();
+    assert!(app.client.state().plugins.is_none());
+    app.client
+        .app
+        .enable_plugins(vec![yapfast_core::plugins::ui::PluginName {
+            id: PLUGIN.into(),
+            name: "Preview".into(),
+        }]);
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testing/plugins/widgets");
+    app.plugin_kept.folders.insert(PLUGIN.into(), folder);
+    draw(
+        &mut app,
+        Slot::Toast,
+        r#"{ "rows": [{ "cells": [{ "kind": "image", "src": "asset:art/chart.png" }] }] }"#,
+    );
+    let key = crate::plugin_tree::image_key(PLUGIN, "asset:art/chart.png");
+    assert!(matches!(app.plugin_kept.images.get(&key), Some(Some(_))));
+    super::change(&mut app, |state| {
+        let slots = state.plugin_slots.as_mut().expect("preview slots");
+        assert!(slots.clear(PLUGIN, Slot::Toast));
+    });
+    assert!(matches!(app.plugin_kept.images.get(&key), Some(Some(_))));
+    app.plugin_kept.toasts.finish();
+    let _ = app.sync();
+    assert!(!app.plugin_kept.images.contains_key(&key));
+}
+
 /// A decoration's `hide` takes its row out of the timeline, and `hide_media`
 /// takes a row's pictures and files out of it, the text staying; turning the
 /// plugin off brings both back.
