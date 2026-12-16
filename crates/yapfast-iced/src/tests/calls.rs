@@ -728,6 +728,65 @@ fn right_clicking_the_soundboard_opens_its_volume_alone() {
     assert_eq!(app.call.soundboard_volume, None);
 }
 
+/// In a narrow sidebar the dock's status gives way to its clock: the clock
+/// stays whole in the dock, with the status ending before it.
+#[test]
+fn the_docks_clock_stays_whole_in_a_narrow_sidebar() {
+    use iced::Settings;
+    use iced_test::{Simulator, selector::Candidate};
+
+    let (mut app, _folder, _room) = in_call();
+    app.layout.sidebar_width = Some(180.0);
+    // A longer status than "Preview voice", which already fits beside it.
+    super::change(&mut app, |state| {
+        state.voice.phase = voice::Phase::Reconnecting;
+    });
+    // The clock reads "0:00" as the call starts.
+    let mut ui = Simulator::with_size(Settings::default(), app.shell.frame, app.view());
+    let mut clock = None;
+    let mut status = None;
+    let _ = ui.find(|candidate: Candidate<'_>| {
+        if let Candidate::Text {
+            content,
+            bounds,
+            visible_bounds,
+            ..
+        } = candidate
+        {
+            if content.len() <= 5
+                && content.contains(':')
+                && content.chars().all(|c| c.is_ascii_digit() || c == ':')
+            {
+                clock = Some((bounds, visible_bounds));
+            }
+            // Elide may cut the first word short, depending on the font.
+            if content.starts_with("Reco") {
+                status = Some(bounds);
+            }
+        }
+        None::<()>
+    });
+    let (bounds, visible) = clock.expect("the dock's clock");
+    let visible = visible.expect("in view");
+    assert!(
+        (visible.width - bounds.width).abs() < 0.5,
+        "the clock is cut: {visible:?} of {bounds:?}"
+    );
+    // The words' room ends where the leave button and the dock's padding
+    // begin (the preview's call has no noise button).
+    let room = crate::rail::WIDTH + 180.0 - 8.0 - 32.0;
+    assert!(
+        bounds.x + bounds.width <= room,
+        "the clock reaches {} in a room to {room}",
+        bounds.x + bounds.width
+    );
+    let status = status.expect("the dock's status");
+    assert!(
+        status.x + status.width <= bounds.x,
+        "the status {status:?} runs under the clock {bounds:?}"
+    );
+}
+
 #[test]
 fn clicking_the_docks_channel_line_opens_the_call() {
     let (mut app, _folder, room) = in_call();

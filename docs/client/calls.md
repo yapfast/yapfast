@@ -155,7 +155,8 @@ The call's views and what they do are in `call/`.
   each a click from their card and a right click from their voice menu
   (Yapfast's own list, not Discord's; see `docs/discord/voice.md`);
   while sharing its state with a stop; the soundboard, camera and Go Live
-  buttons; an error with Dismiss.
+  buttons; an error with Dismiss. In a narrow sidebar the connection's
+  status ends in an ellipsis so the full call time stays visible.
 - More Options (…) switches between Grid View and a large tile, opens
   Voice & Video Settings and toggles the local camera tile and the tiles
   of participants without video. Both are shown by default. Hiding those
