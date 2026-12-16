@@ -1020,11 +1020,7 @@ pub fn parse(value: &Value) -> Option<Message> {
     if !suppress_embeds {
         for embed in shown["embeds"].as_array().into_iter().flatten() {
             if embed["type"].as_str() == Some("components") {
-                if embed["components"].is_array() {
-                    components.append(&embed["components"], true);
-                } else if embed["component"].is_object() {
-                    components.append(&Value::Array(vec![embed["component"].clone()]), true);
-                }
+                components.append(&embed["components"], true);
             }
         }
     }
@@ -1071,12 +1067,14 @@ pub fn parse(value: &Value) -> Option<Message> {
             description: None,
         });
     }
-    attachments.extend(components.media.into_iter().map(|mut media| {
-        if media.from_embed {
-            media.spoiler |= spoiled;
+    // Cover a component preview as one unit. Individual media spoilers
+    // inside it stay covered when the link preview is revealed.
+    if spoiled {
+        for card in &mut components.cards {
+            card.spoiler = card.from_embed;
         }
-        media
-    }));
+    }
+    attachments.extend(components.media);
     Some(Message {
         id: value["id"].as_str()?.into(),
         channel_id: value["channel_id"].as_str().unwrap_or_default().into(),
@@ -4300,7 +4298,8 @@ mod tests {
             "embeds": [embed],
         }))
         .unwrap();
-        assert!(spoiled.attachments.iter().all(|a| a.spoiler));
+        assert!(spoiled.components[0].spoiler);
+        assert!(spoiled.attachments.iter().all(|a| !a.spoiler));
 
         let suppressed = parse(&json!({
             "id": "1300000000000000022",

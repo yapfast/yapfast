@@ -53,6 +53,9 @@ pub struct Card {
     /// message components, so link-preview settings and suppress-embeds apply.
     #[serde(default)]
     pub from_embed: bool,
+    /// The link was inside a spoiler, which covers the entire card.
+    #[serde(default)]
+    pub spoiler: bool,
 }
 
 impl Card {
@@ -174,21 +177,17 @@ impl Parsed {
     /// embeds never collide. When `from_embed` is true, media loads through
     /// Discord's media proxy (`proxy_url`) and cards/attachments are marked as
     /// coming from an embed.
-    pub fn append(&mut self, components: &Value, from_embed: bool) {
-        let mut loose = Card {
+    pub(crate) fn append(&mut self, components: &Value, from_embed: bool) {
+        let loose_card = || Card {
             from_embed,
             ..Card::default()
         };
+        let mut loose = loose_card();
         for component in components.as_array().into_iter().flatten() {
             if component["type"].as_u64() == Some(CONTAINER) {
                 if !loose.rows.is_empty() {
-                    self.cards.push(std::mem::replace(
-                        &mut loose,
-                        Card {
-                            from_embed,
-                            ..Card::default()
-                        },
-                    ));
+                    self.cards.push(loose);
+                    loose = loose_card();
                 }
                 let spoiler = component["spoiler"].as_bool().unwrap_or(false);
                 let mut card = Card {
@@ -196,8 +195,8 @@ impl Parsed {
                     color: component["accent_color"]
                         .as_u64()
                         .and_then(|color| u32::try_from(color).ok()),
-                    rows: Vec::new(),
                     from_embed,
+                    ..Card::default()
                 };
                 for inner in component["components"].as_array().into_iter().flatten() {
                     self.row(inner, spoiler, from_embed, &mut card.rows);
@@ -250,7 +249,7 @@ impl Parsed {
                             },
                         )
                     }
-                    Some(BUTTON) => button(accessory).map(Beside::Button),
+                    Some(BUTTON) => button(accessory, from_embed).map(Beside::Button),
                     _ => None,
                 };
                 (!text.is_empty() || beside.is_some()).then_some(Row::Text { text, beside })
@@ -295,14 +294,17 @@ impl Parsed {
                 let first = inner.and_then(|inner| inner.first());
                 match first.and_then(|first| first["type"].as_u64()) {
                     Some(BUTTON) => {
-                        let buttons: Vec<_> =
-                            inner.into_iter().flatten().filter_map(button).collect();
+                        let buttons: Vec<_> = inner
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|button_value| button(button_value, from_embed))
+                            .collect();
                         (!buttons.is_empty()).then_some(Row::Buttons(buttons))
                     }
                     Some(
                         STRING_SELECT | USER_SELECT | ROLE_SELECT | MENTIONABLE_SELECT
                         | CHANNEL_SELECT,
-                    ) => first.map(select),
+                    ) => first.map(|value| select(value, from_embed)),
                     _ => None,
                 }
             }
@@ -326,7 +328,7 @@ fn text(component: &Value) -> Option<String> {
 }
 
 /// A button as it shows. Premium buttons name a purchase in Discord's store.
-fn button(component: &Value) -> Option<Button> {
+fn button(component: &Value, from_embed: bool) -> Option<Button> {
     let style = match component["style"].as_u64()? {
         1 => Style::Primary,
         2 => Style::Secondary,
@@ -349,9 +351,18 @@ fn button(component: &Value) -> Option<Button> {
             .as_str()
             .filter(|_| style == Style::Link)
             .map(str::to_owned),
-        custom_id: component["custom_id"].as_str().map(str::to_owned),
-        sku_id: component["sku_id"].as_str().map(str::to_owned),
-        disabled: component["disabled"].as_bool().unwrap_or(false),
+        // Discord disables app interactions in component embeds. Only
+        // link buttons can be used there, and only to open their URL.
+        custom_id: component["custom_id"]
+            .as_str()
+            .filter(|_| !from_embed)
+            .map(str::to_owned),
+        sku_id: component["sku_id"]
+            .as_str()
+            .filter(|_| !from_embed)
+            .map(str::to_owned),
+        disabled: (from_embed && style != Style::Link)
+            || component["disabled"].as_bool().unwrap_or(false),
     })
 }
 
@@ -373,7 +384,7 @@ fn emoji(emoji: &Value) -> Option<String> {
 }
 
 /// A select menu, by the options it picks by default or its placeholder.
-fn select(component: &Value) -> Row {
+fn select(component: &Value, from_embed: bool) -> Row {
     let options: Vec<SelectOption> = component["options"]
         .as_array()
         .into_iter()
@@ -407,7 +418,7 @@ fn select(component: &Value) -> Row {
     };
     Row::Select {
         text,
-        disabled: component["disabled"].as_bool().unwrap_or(false),
+        disabled: from_embed || component["disabled"].as_bool().unwrap_or(false),
         kind: component["type"].as_u64().unwrap_or_default(),
         custom_id: component["custom_id"]
             .as_str()
@@ -478,7 +489,12 @@ fn media(
 
 /// A file component's attachment, which shows as a file card.
 fn file(component: &Value, slot: usize, spoiler: bool, from_embed: bool) -> Option<Attachment> {
-    let url = component["file"]["url"].as_str()?;
+    let file = &component["file"];
+    let url = if from_embed {
+        file["proxy_url"].as_str()?
+    } else {
+        file["url"].as_str()?
+    };
     let name = component["name"]
         .as_str()
         .or_else(|| crate::embed::file_name(url))
@@ -521,6 +537,7 @@ mod tests {
     fn channel_select_preserves_its_type_filter() {
         let row = select(
             &serde_json::json!({"type": 8, "custom_id": "channel", "channel_types": [0, 5]}),
+            false,
         );
         assert!(matches!(row, Row::Select { channel_types, .. } if channel_types == [0, 5]));
     }
@@ -680,6 +697,26 @@ mod tests {
                 .unwrap()
                 .contains("format=webp")
         );
+    }
+
+    #[test]
+    fn only_link_buttons_are_active_in_a_component_embed() {
+        let mut parsed = Parsed::default();
+        parsed.append(&json!([
+            {"type": 1, "components": [
+                {"type": 2, "style": 5, "label": "Link", "url": "https://example.com", "custom_id": "unused"},
+                {"type": 2, "style": 1, "label": "Action", "custom_id": "button"}
+            ]},
+            {"type": 1, "components": [{"type": 3, "custom_id": "select"}]}
+        ]), true);
+        let rows = &parsed.cards[0].rows;
+        let Row::Buttons(buttons) = &rows[0] else {
+            panic!("expected buttons")
+        };
+        assert!(!buttons[0].disabled && buttons[0].custom_id.is_none());
+        assert_eq!(buttons[0].url.as_deref(), Some("https://example.com"));
+        assert!(buttons[1].disabled);
+        assert!(matches!(rows[1], Row::Select { disabled: true, .. }));
     }
 
     #[test]

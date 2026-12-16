@@ -123,9 +123,14 @@ pub fn blocked_key(item: &str) -> String {
 /// its attachment ([`reveal_key`]).
 pub fn is_spoiler_key(key: &str) -> bool {
     key.rsplit_once('/').is_some_and(|(_, index)| {
-        let index = index.strip_prefix('a').unwrap_or(index);
+        let index = index.strip_prefix(['a', 'c']).unwrap_or(index);
         !index.is_empty() && index.bytes().all(|byte| byte.is_ascii_digit())
     })
+}
+
+/// A component preview uncovered by clicking its spoiler.
+pub fn card_key(item: &str, place: usize) -> String {
+    format!("{item}/c{place}")
 }
 
 /// What `revealed` holds for a long message shown whole.
@@ -443,7 +448,28 @@ pub fn message_content<'a>(
             continue;
         }
         if let Some(bodies) = look.body.cards.get(place) {
-            let rendered = crate::components::app_card(ctx, index, message, card, bodies);
+            let rendered = if card.spoiler
+                && !ctx
+                    .lanes
+                    .timeline
+                    .revealed
+                    .contains(&card_key(&message.item, place))
+            {
+                mouse_area(
+                    container(ctx.spoiler_cover(PICTURE_RADIUS, None))
+                        .width(Length::Fill)
+                        .max_width(EMBED_WIDTH)
+                        .height(60),
+                )
+                .on_press(Message::Timeline(crate::timeline::Event::RevealCard(
+                    ctx.row_item(index),
+                    place,
+                )))
+                .interaction(iced::mouse::Interaction::Pointer)
+                .into()
+            } else {
+                crate::components::app_card(ctx, index, message, card, bodies)
+            };
             content = content.push(ctx.cover_message(
                 if card.from_embed && message.can_suppress_embeds {
                     let width = content_width_of(ctx, index);

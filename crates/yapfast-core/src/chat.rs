@@ -2234,6 +2234,8 @@ pub struct Card {
     /// Came from a `type: "components"` link-preview embed rather than top-level
     /// message components.
     pub from_embed: bool,
+    /// The link was inside a spoiler, which covers the entire card.
+    pub spoiler: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
