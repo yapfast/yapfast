@@ -909,7 +909,7 @@ pub struct SwitcherPlace {
 }
 
 /// An outgoing message, as a hook may change it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Draft {
     pub room: String,
     pub body: String,
@@ -921,6 +921,51 @@ pub struct Draft {
     /// sets it either way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply_ping: Option<bool>,
+    /// For a sticker picked in the picker, which goes as a message of its
+    /// own: its id, `body` empty. Answer `Some(vec![])` to send `body`
+    /// alone in its place; `None` keeps it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stickers: Option<Vec<String>>,
+    /// The custom emoji in `body` this account can't use where it goes,
+    /// written there as `<:name:id>` (`<a:name:id>`): only while the plugin
+    /// asked the picker to offer them (`picker::Options::locked_emoji`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub locked_emoji: Vec<LockedEmoji>,
+    /// Of `stickers`, those this account can't send where it goes
+    /// (`picker::Options::locked_stickers`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub locked_stickers: Vec<LockedSticker>,
+    /// With locked emoji or stickers: whether links sent there show their
+    /// previews (Embed Links), and whether files may go (Attach Files).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub embed_links: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attach_files: Option<bool>,
+}
+
+/// A custom emoji a draft carries that this account can't use where it goes.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LockedEmoji {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub animated: bool,
+    /// Its server's Discord id.
+    #[serde(default)]
+    pub server: String,
+}
+
+/// A sticker a draft carries that this account can't send where it goes.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LockedSticker {
+    pub id: String,
+    pub name: String,
+    /// Discord's `format_type`: 1 PNG, 2 APNG, 3 Lottie, 4 GIF.
+    #[serde(default)]
+    pub format: u64,
+    /// Its server's Discord id.
+    #[serde(default)]
+    pub server: String,
 }
 
 /// A typing indicator on its way out. Answering `block` withholds it, which is

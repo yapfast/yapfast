@@ -730,6 +730,10 @@ pub enum Permission {
     UseExternalEmojis,
     /// Sending another server's stickers here.
     UseExternalStickers,
+    /// Links sent here show their previews.
+    EmbedLinks,
+    /// Files may go with a message here.
+    AttachFiles,
     /// Create scheduled events, as Discord's client asks before showing its
     /// Events row: managing them all isn't enough on its own.
     CreateEvents,

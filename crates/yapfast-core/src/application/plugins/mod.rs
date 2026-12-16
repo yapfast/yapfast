@@ -15,7 +15,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use yapfast_plugin_api::PluginId;
 use yapfast_plugin_api::call::{CommandInvocation, HostReturn, ReactionCount};
 use yapfast_plugin_api::event::{EventEnvelope, EventKind, Network as PluginNetwork, RoomView};
-use yapfast_plugin_api::hook::{AttachmentPending, Draft};
+use yapfast_plugin_api::hook::{AttachmentPending, Draft, LockedEmoji, LockedSticker};
 
 use yapfast_plugin_api::manifest::{CommandDecl, OptionKind};
 use yapfast_plugin_api::message::PluginStatus;
@@ -2187,6 +2187,7 @@ mod tests {
             reply_to: None,
             attachments: Vec::new(),
             reply_ping: None,
+            ..Default::default()
         }
     }
 
