@@ -33,6 +33,7 @@ pub enum GifPicture {
 pub struct AskedPicture {
     pub picture: GifPicture,
     size: (u32, u32),
+    cancel: tokio::sync::watch::Sender<bool>,
 }
 
 impl AskedPicture {
@@ -138,6 +139,14 @@ impl Application {
         if !self.state.can_pick_gifs() {
             return vec![];
         }
+        // A plugin may have the tab open on the favourites.
+        #[cfg(feature = "plugins")]
+        if self.plugin_picker().gifs_favourites == Some(true)
+            && !self.state.gifs.open
+            && self.state.gifs.query.is_empty()
+        {
+            self.state.gifs.view = GifView::Favorites;
+        }
         let picker = &mut self.state.gifs;
         picker.open = true;
         let mut effects = vec![];
@@ -196,7 +205,9 @@ impl Application {
     /// Closes the picker, letting go of its pictures.
     pub(super) fn close_gifs(&mut self) -> Vec<Effect> {
         self.state.gifs.open = false;
-        self.state.gifs.pictures = HashMap::new();
+        for (_, asked) in std::mem::take(&mut self.state.gifs.pictures) {
+            asked.cancel.send_replace(true);
+        }
         vec![]
     }
 
@@ -277,21 +288,37 @@ impl Application {
         if !picker.open {
             return vec![];
         }
-        picker
-            .pictures
-            .retain(|url, _| shown.iter().any(|(shown, _, _)| shown == url));
+        picker.pictures.retain(|url, asked| {
+            let keep = shown.iter().any(|(shown, _, _)| shown == url);
+            if !keep {
+                asked.cancel.send_replace(true);
+            }
+            keep
+        });
         let mut effects = vec![];
         for (url, width, height) in shown {
             if url.is_empty() {
                 continue;
             }
-            match picker.pictures.get_mut(&url) {
-                Some(asked) if asked.outgrown(width, height) => asked.size = (width, height),
-                Some(_) => continue,
+            let asked = picker.pictures.get_mut(&url);
+            if asked
+                .as_ref()
+                .is_some_and(|asked| !asked.outgrown(width, height))
+            {
+                continue;
+            }
+            let (cancel, cancelled) = tokio::sync::watch::channel(false);
+            match asked {
+                Some(asked) => {
+                    asked.size = (width, height);
+                    asked.cancel.send_replace(true);
+                    asked.cancel = cancel;
+                }
                 None => {
                     let asked = AskedPicture {
                         picture: GifPicture::Loading,
                         size: (width, height),
+                        cancel,
                     };
                     picker.pictures.insert(url.clone(), asked);
                 }
@@ -308,6 +335,7 @@ impl Application {
                     width,
                     height,
                     favorite,
+                    cancelled,
                 },
             )));
         }
@@ -345,6 +373,17 @@ impl Application {
             .then(|| self.state.gifs.searched().map(str::to_owned))
             .flatten();
         let mut effects = self.close_gifs();
+        // A plugin may have a pick go into the composer, as Shift does.
+        #[cfg(feature = "plugins")]
+        let insert = insert || self.plugin_picker().gif_insert == Some(true);
+        #[cfg(feature = "plugins")]
+        self.plugins_picked(
+            "gif",
+            picked.as_deref().unwrap_or_default(),
+            "",
+            Some(&url),
+            insert,
+        );
         if insert {
             let draft = self.state.draft();
             let space = if draft.is_empty() || draft.ends_with(' ') {

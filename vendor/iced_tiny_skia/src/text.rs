@@ -6,7 +6,7 @@ use crate::graphics::text::editor;
 use crate::graphics::text::font_system;
 use crate::graphics::text::paragraph;
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::hash_map;
@@ -23,7 +23,7 @@ pub struct Pipeline {
 impl Pipeline {
     pub fn new() -> Self {
         Pipeline {
-            glyph_cache: GlyphCache::new(),
+            glyph_cache: GlyphCache::default(),
             cache: RefCell::new(Cache::new()),
             swash: cosmic_text::SwashCache::for_window(true),
         }
@@ -216,7 +216,6 @@ fn draw(
             let glyph_color = glyph.color_opt.map(from_color).unwrap_or(color);
             if let Some((buffer, placement)) = glyph_cache.allocate(
                 physical_glyph.cache_key,
-                glyph_color,
                 font_system,
                 swash,
             ) {
@@ -245,10 +244,11 @@ fn draw(
                         false,
                         pixels,
                     ),
-                    GlyphPixels::Subpixel(mask) => {
+                    GlyphPixels::Mask(mask) | GlyphPixels::Subpixel(mask) => {
                         let [r, g, b, _] = glyph_color.into_rgba8();
-                        crate::blit::subpixel(
+                        crate::blit::glyph(
                             mask,
+                            matches!(buffer, GlyphPixels::Subpixel(_)),
                             placement.width,
                             placement.height,
                             x,
@@ -274,17 +274,23 @@ fn from_color(color: cosmic_text::Color) -> Color {
 #[derive(Debug, Clone)]
 enum GlyphPixels {
     Premultiplied(Vec<u32>),
+    Mask(Vec<u8>),
     Subpixel(Vec<u8>),
+}
+
+// Yapfast port (patch 50): keep one coverage mask across all text
+// colours. The use bit replaces a second hash table of the same keys.
+#[derive(Debug, Clone)]
+struct Glyph {
+    pixels: GlyphPixels,
+    placement: cosmic_text::Placement,
+    used: bool,
 }
 
 #[derive(Debug, Clone, Default)]
 struct GlyphCache {
-    subpixel: bool,
-    entries: FxHashMap<
-        (cosmic_text::CacheKey, [u8; 3]),
-        (GlyphPixels, cosmic_text::Placement),
-    >,
-    recently_used: FxHashSet<(cosmic_text::CacheKey, [u8; 3])>,
+    entries: FxHashMap<cosmic_text::CacheKey, Glyph>,
+    recently_used: usize,
     trim_count: usize,
 }
 
@@ -292,106 +298,47 @@ impl GlyphCache {
     const TRIM_INTERVAL: usize = 300;
     const CAPACITY_LIMIT: usize = 16 * 1024;
 
-    fn new() -> Self {
-        Self {
-            subpixel: cosmic_text::window_font_smoothing() == cosmic_text::FontSmoothing::Subpixel,
-            ..Self::default()
-        }
-    }
-
     fn allocate(
         &mut self,
         cache_key: cosmic_text::CacheKey,
-        color: Color,
         font_system: &mut cosmic_text::FontSystem,
         swash: &mut cosmic_text::SwashCache,
     ) -> Option<(&GlyphPixels, cosmic_text::Placement)> {
-        let [r, g, b, _a] = color.into_rgba8();
-        // In LCD mode, cached masks and color glyphs are independent of text color.
-        let key = (cache_key, if self.subpixel { [0; 3] } else { [r, g, b] });
-
-        if let hash_map::Entry::Vacant(entry) = self.entries.entry(key) {
-            // TODO: Outline support
-            let image = swash.get_image_uncached(font_system, cache_key)?;
-
-            let glyph_size = image.placement.width as usize
-                * image.placement.height as usize;
-
-            if glyph_size == 0 {
-                return None;
+        let glyph = match self.entries.entry(cache_key) {
+            hash_map::Entry::Occupied(entry) => entry.into_mut(),
+            hash_map::Entry::Vacant(entry) => {
+                let image = swash.get_image_uncached(font_system, cache_key)?;
+                if image.placement.width == 0 || image.placement.height == 0 {
+                    return None;
+                }
+                let pixels = match image.content {
+                    cosmic_text::SwashContent::Mask => GlyphPixels::Mask(image.data),
+                    cosmic_text::SwashContent::SubpixelMask => GlyphPixels::Subpixel(image.data),
+                    cosmic_text::SwashContent::Color => {
+                        let buffer = image.data.chunks_exact(4).map(|p| {
+                            bytemuck::cast(tiny_skia::ColorU8::from_rgba(p[2], p[1], p[0], p[3])
+                                .premultiply())
+                        }).collect();
+                        GlyphPixels::Premultiplied(buffer)
+                    }
+                };
+                entry.insert(Glyph { pixels, placement: image.placement, used: false })
             }
-
-            let buffer = match image.content {
-                cosmic_text::SwashContent::Mask => {
-                    let mut buffer = vec![0u32; glyph_size];
-                    let mut i = 0;
-
-                    // TODO: Blend alpha
-
-                    for _y in 0..image.placement.height {
-                        for _x in 0..image.placement.width {
-                            buffer[i] = bytemuck::cast(
-                                tiny_skia::ColorU8::from_rgba(
-                                    b,
-                                    g,
-                                    r,
-                                    image.data[i],
-                                )
-                                .premultiply(),
-                            );
-
-                            i += 1;
-                        }
-                    }
-                    GlyphPixels::Premultiplied(buffer)
-                }
-                cosmic_text::SwashContent::Color => {
-                    let mut buffer = vec![0u32; glyph_size];
-                    let mut i = 0;
-
-                    for _y in 0..image.placement.height {
-                        for _x in 0..image.placement.width {
-                            // TODO: Blend alpha
-                            buffer[i >> 2] = bytemuck::cast(
-                                tiny_skia::ColorU8::from_rgba(
-                                    image.data[i + 2],
-                                    image.data[i + 1],
-                                    image.data[i],
-                                    image.data[i + 3],
-                                )
-                                .premultiply(),
-                            );
-
-                            i += 4;
-                        }
-                    }
-                    GlyphPixels::Premultiplied(buffer)
-                }
-                cosmic_text::SwashContent::SubpixelMask => GlyphPixels::Subpixel(image.data),
-            };
-
-            let _ = entry.insert((buffer, image.placement));
+        };
+        if !glyph.used {
+            glyph.used = true;
+            self.recently_used += 1;
         }
-
-        let _ = self.recently_used.insert(key);
-
-        self.entries.get(&key).map(|(buffer, placement)| {
-            (buffer, *placement)
-        })
+        Some((&glyph.pixels, glyph.placement))
     }
 
     pub fn trim(&mut self) {
         if self.trim_count > Self::TRIM_INTERVAL
-            || self.recently_used.len() >= Self::CAPACITY_LIMIT
+            || self.recently_used >= Self::CAPACITY_LIMIT
         {
-            self.entries
-                .retain(|key, _| self.recently_used.contains(key));
-
-            self.recently_used.clear();
-
+            self.entries.retain(|_, glyph| std::mem::take(&mut glyph.used));
             self.entries.shrink_to(Self::CAPACITY_LIMIT);
-            self.recently_used.shrink_to(Self::CAPACITY_LIMIT);
-
+            self.recently_used = 0;
             self.trim_count = 0;
         } else {
             self.trim_count += 1;

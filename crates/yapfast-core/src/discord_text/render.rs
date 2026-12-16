@@ -57,20 +57,40 @@ pub(super) fn notification(
             "Sent a message".into()
         };
     }
+    // Who the message it replies to is by, by their name where it was sent.
+    let (reply_author_id, reply_author) = match &message.reply {
+        Some(yapfast_discord::message::Reply::Message {
+            author_id, author, ..
+        }) => (
+            author_id.clone(),
+            discord
+                .name(guild.unwrap_or(yapfast_discord::ready::PRIVATE), author_id)
+                .unwrap_or_else(|| author.clone()),
+        ),
+        _ => (String::new(), String::new()),
+    };
     Notification {
         room: crate::discord::room_id(
             guild.unwrap_or(yapfast_discord::ready::PRIVATE),
             &message.channel_id,
         ),
         author,
+        author_id: message.author_id.clone(),
+        message: format!("d:{}", message.id),
         body,
         avatar: Some(discord.avatar(guild, &message.author_id)),
         mention: message.mentions_me(
             snapshot.user_id.as_deref().unwrap_or_default(),
             server.map(|server| &*server.marks),
         ),
+        silent: message.flags & SUPPRESS_NOTIFICATIONS != 0,
+        reply_author_id,
+        reply_author,
     }
 }
+
+/// The message flag of one sent @silent.
+const SUPPRESS_NOTIFICATIONS: u64 = 1 << 12;
 
 /// A message as a pinned message or a search result shows it: who wrote
 /// it, by their name, avatar and role colour in `server`, or for a DM with
@@ -115,6 +135,7 @@ pub(super) fn found(
         color: server.and_then(|server| discord.color(server, &message.author_id)),
         color_end: server.and_then(|server| discord.gradient(server, &message.author_id)),
         bot: message.bot,
+        webhook: message.webhook_id.is_some(),
         body,
         author,
         formatted: ordinary,
@@ -149,11 +170,12 @@ pub(super) fn found(
             .collect(),
         mentions,
         emoji: custom_emoji(message),
+        left_out: message.left_out.clone().unwrap_or_default(),
         // Shown, not voted in: its author can't end it from here either.
         poll: message.poll.as_ref().map(|poll| chat_poll(poll, false)),
         voice: chat_voice(message),
         notice,
-        used: used_command(discord, guild, server, message),
+        used: used_command(discord, guild, server, message).map(Box::new),
         ..Default::default()
     }
 }
@@ -382,24 +404,43 @@ pub(super) async fn with_previews(
 
 /// A picture downloaded and decoded at the timeline's preview size.
 pub(super) async fn preview(discord: &Discord, url: &str) -> Option<Arc<Picture>> {
-    let data = discord
-        .download(url, MAX_PREVIEW_DOWNLOAD_BYTES)
-        .await
-        .ok()?;
-    let url = url.to_owned();
     // A sticker is decoded at the size a message shows it, as Discord draws
     // it, whatever the timeline's preview size is.
-    let size = if yapfast_discord::ready::is_sticker(url.as_str()) {
+    let size = if yapfast_discord::ready::is_sticker(url) {
         let side = yapfast_discord::stickers::MESSAGE_SIZE;
         (side, side)
     } else {
         (crate::chat::PREVIEW_WIDTH, crate::chat::PREVIEW_HEIGHT)
     };
+    if let Some(picture) = cached_still(url, size).await {
+        return Some(picture);
+    }
+    let data = discord
+        .download(url, MAX_PREVIEW_DOWNLOAD_BYTES)
+        .await
+        .ok()?;
+    let url = url.to_owned();
     tokio::task::spawn_blocking(move || decode(&url, &data, size))
         .await
         .ok()
         .flatten()
         .map(Arc::new)
+}
+
+/// Private previews have a seekable encrypted cache. The decoder only
+/// needs one decrypted chunk at a time. On a miss or an animation, the
+/// regular download path handles the file, including its frame index.
+pub(super) async fn cached_still(url: &str, (width, height): (u32, u32)) -> Option<Arc<Picture>> {
+    if yapfast_discord::ready::is_sticker(url) {
+        return None;
+    }
+    let url = url.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let reader = yapfast_discord::cache::open_picture(&url, MAX_PREVIEW_DOWNLOAD_BYTES)?;
+        crate::chat::read_still(std::io::BufReader::new(reader), width, height).map(Arc::new)
+    })
+    .await
+    .ok()?
 }
 
 /// A picture downloaded from `url`, decoded to fit `width` by `height`: as
@@ -517,6 +558,8 @@ pub(super) fn custom_emoji(message: &Message) -> Vec<CustomEmoji> {
             let (key, id) = answer.emoji.as_ref()?;
             Some((key, id.as_deref()?, false))
         });
+    // A reaction's emoji moves as its reaction says, so a plugin's emoji menu
+    // and the chip's picture know it.
     for (key, id, animated) in reactions.chain(answers) {
         if !found.iter().any(|known| known.id == id) {
             found.push(CustomEmoji {
@@ -783,10 +826,10 @@ pub(super) fn chat_profile(
             .map(|bio| discord.render(server, &bio))
             .unwrap_or_default(),
         roles: server
-            .map(|server| server.named_roles(&profile.roles))
+            .map(|server| server.named_roles_with_ids(&profile.roles))
             .unwrap_or_default()
             .into_iter()
-            .map(|(name, color)| ProfileRole { name, color })
+            .map(|(id, name, color)| ProfileRole { id, name, color })
             .collect(),
         created: Some(crate::clock::profile_day(profile.created / 1000)),
         joined: profile

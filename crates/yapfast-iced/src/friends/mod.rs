@@ -61,6 +61,8 @@ pub struct Friends {
     pub tab: Tab,
     pub filter: String,
     pub scroll: Option<Scroll>,
+    pub discover_scroll: Option<Scroll>,
+    pub discover_pictures: std::collections::HashSet<String>,
     pub spam_open: bool,
     /// The add dialog's username, and whether its last request went.
     pub add_name: String,
@@ -235,12 +237,7 @@ pub fn friends_pictures(app: &App) -> Vec<String> {
             }
         }
         Some(DmScreen::Discover) => {
-            if let Some(discover) = &app.client.state().discover {
-                for guild in &discover.guilds {
-                    urls.extend(guild.icon.clone());
-                    urls.extend(guild.splash.clone());
-                }
-            }
+            urls.extend(crate::discover::pictures(app.ctx()).map(str::to_owned));
         }
         None => {}
     }
@@ -662,6 +659,27 @@ fn add_friend_page<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     if !note.is_empty() {
         page = page.push(text(note).size(13).color(ink));
     }
+    // What plugins add under the box (`friends.add`), as Discord's own
+    // sections there; the page scrolls once they outgrow it.
+    #[cfg(feature = "plugins")]
+    {
+        let sections = crate::plugin_slots::friends_add_sections(ctx);
+        if !sections.is_empty() {
+            page = page.push(Space::new().height(13));
+            for section in sections {
+                page = page.push(section);
+            }
+            return scroll_view(page.padding(Padding {
+                top: 20.0,
+                left: 30.0,
+                right: 30.0,
+                bottom: 20.0,
+            }))
+            .height(Length::Fill)
+            .style(scrollbar(theme))
+            .into();
+        }
+    }
     page.height(Length::Fill).into()
 }
 
@@ -690,12 +708,29 @@ fn friend_row<'a>(
         false,
         theme.dark,
     );
+    #[cfg(feature = "plugins")]
+    let marked = crate::plugin_slots::friend_mark(ctx, &friend.id);
+    #[cfg(feature = "plugins")]
+    let shown_name = marked.name.unwrap_or(friend.name.as_str());
+    #[cfg(not(feature = "plugins"))]
+    let shown_name = friend.name.as_str();
     let name = ctx.person_name(
-        &friend.name,
+        shown_name,
         crate::people::NameInk::new(16.0, 700, theme.text)
             .style(style.as_ref())
             .plain(!pointed),
     );
+    // A plugin's badges after the name.
+    #[cfg(feature = "plugins")]
+    let name: Element<'a, Message> = if marked.badges.is_empty() {
+        name
+    } else {
+        let mut line = row![name].spacing(4).align_y(Alignment::Center);
+        for badge in marked.badges {
+            line = line.push(badge);
+        }
+        line.into()
+    };
     let status = Status::of(friend.activity.as_deref());
     let sub: Element<'a, Message> = match (spot, status.is_empty()) {
         (Some(spot), true) => ctx.voice_spot(spot, 13.0, false),
@@ -716,6 +751,7 @@ fn friend_row<'a>(
             .color(theme.muted)
             .into(),
     };
+    let sub = ctx.cover(crate::privacy::Detail::Statuses, sub);
     let message = Message::Friends(Event::Message(friend.id.clone()));
     // Discord's buttons have no ground at rest, sit 10 px apart and 2 px
     // lower, the second the friend's menu behind a kebab.
@@ -779,7 +815,19 @@ fn friend_row<'a>(
             friend.id.clone(),
             false,
         )));
-    RightPress::new(area, move |_| Message::Friends(Event::Menu(id.clone()))).into()
+    let row: Element<'a, Message> =
+        RightPress::new(area, move |_| Message::Friends(Event::Menu(id.clone()))).into();
+    // A plugin's lines on hover.
+    #[cfg(feature = "plugins")]
+    if !marked.tip.is_empty() {
+        return iced::widget::tooltip(
+            row,
+            controls::tip(theme, marked.tip),
+            iced::widget::tooltip::Position::Bottom,
+        )
+        .into();
+    }
+    row
 }
 
 /// The dialog that adds a Discord friend by username.
@@ -854,12 +902,22 @@ pub fn add_friend_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Messa
 fn friends_shown<'a>(ctx: crate::ctx::Ctx<'a>) -> Vec<&'a Friend> {
     let query = ctx.friends.filter.trim().to_lowercase();
     let all = ctx.friends.tab == Tab::All;
-    ctx.state
+    #[cfg_attr(
+        not(feature = "plugins"),
+        allow(unused_mut, reason = "only a plugin orders or hides friends")
+    )]
+    let mut shown: Vec<&'a Friend> = ctx
+        .state
         .friends
         .iter()
         .filter(|friend| all || around(friend))
         .filter(|friend| query.is_empty() || friend.name.to_lowercase().contains(&query))
-        .collect()
+        .collect();
+    // What plugins mark friends with (`ui.mark_place` `friend`): hidden ones
+    // leave the list, and an order sorts the rest, Yapfast's after them.
+    #[cfg(feature = "plugins")]
+    crate::plugin_slots::order_friends(ctx.state, &mut shown);
+    shown
 }
 
 /// The blocked accounts whose display name or username holds the search's text.
@@ -981,11 +1039,13 @@ fn blocked_row<'a>(ctx: crate::ctx::Ctx<'a>, person: &'a Blocked) -> Element<'a,
         crate::people::NameInk::new(16.0, 700, theme.text),
     );
     let sub_text = person.username.as_deref().unwrap_or("Blocked");
-    let sub: Element<'a, Message> = text(sub_text)
-        .size(theme.type_size("small", 13.0))
-        .font(theme.font("small", crate::fonts::REGULAR))
-        .color(theme.muted)
-        .into();
+    let sub = ctx.cover(
+        crate::privacy::Detail::Usernames,
+        text(sub_text)
+            .size(theme.type_size("small", 13.0))
+            .font(theme.font("small", crate::fonts::REGULAR))
+            .color(theme.muted),
+    );
     let unblock = action(
         theme,
         "Unblock",

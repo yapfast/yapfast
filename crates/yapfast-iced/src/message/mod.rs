@@ -33,6 +33,9 @@ mod beside;
 mod compact;
 pub(crate) mod embed;
 pub mod hover_bar;
+
+#[cfg(feature = "plugins")]
+pub(crate) use embed::card_frame;
 mod reaction_chips;
 
 pub use attachments::files;
@@ -213,7 +216,32 @@ pub fn message_content<'a>(
             .align_y(Alignment::Center),
         );
     }
-    let ink = if message.deleted || message.delivery != chat::Delivery::default() {
+    // A deleted row a plugin kept is drawn as that plugin chose: red, faded,
+    // both or neither.
+    #[cfg(feature = "plugins")]
+    let retained = message.deleted.then_some(ctx.state.retained_look);
+    #[cfg(not(feature = "plugins"))]
+    let retained: Option<()> = None;
+    let ink = if let Some(_look) = retained {
+        #[cfg(feature = "plugins")]
+        {
+            let ink = if _look.red_text {
+                theme.danger
+            } else {
+                theme.text
+            };
+            if _look.faded {
+                iced::Color {
+                    a: ink.a * 0.55,
+                    ..ink
+                }
+            } else {
+                ink
+            }
+        }
+        #[cfg(not(feature = "plugins"))]
+        theme.muted
+    } else if message.deleted || message.delivery != chat::Delivery::default() {
         theme.muted
     } else if message.notice.is_some() {
         theme.secondary
@@ -235,7 +263,7 @@ pub fn message_content<'a>(
         && look.body.parts.first().is_some_and(|part| {
             part.shape == crate::markdown::Shape::Text && !part.quoted && part.margin == 0.0
         })
-        && !look.body.plain().is_empty())
+        && !look.body.is_empty())
     .then(yapfast_iced_kit::piece::Lead::default);
     let body_look = Look {
         size: text_size(ctx),
@@ -257,18 +285,44 @@ pub fn message_content<'a>(
                 body
             }
         };
-        first = parts.next().map(|part| (fold(part), lead.clone()));
+        first = parts
+            .next()
+            .map(|part| (ctx.cover_message(fold(part)), lead.clone()));
         let rest: Vec<_> = parts.collect();
         if !rest.is_empty() {
-            content = content.push(fold(column(rest).width(Length::Fill).into()));
+            content =
+                content.push(ctx.cover_message(fold(column(rest).width(Length::Fill).into())));
         }
-    } else if !look.body.parts.is_empty() && !look.body.plain().is_empty() {
-        let body = ctx.body_view(&look.body, index, FIRST_PART, body_look);
-        content = content.push(if ctx.layout.collapse_long {
+    } else if !look.body.is_empty() {
+        // A kept deleted row the plugin asked struck through is, every word.
+        #[cfg(feature = "plugins")]
+        let strike = retained.is_some_and(|look| look.strike);
+        #[cfg(not(feature = "plugins"))]
+        let strike = false;
+        let body = crate::markdown::struck(strike, || {
+            ctx.body_view(&look.body, index, FIRST_PART, body_look)
+        });
+        let body = if ctx.layout.collapse_long {
             folding(ctx, index, body)
         } else {
             body
-        });
+        };
+        // Streamer mode's Messages switch covers what's said.
+        content = content.push(ctx.cover_message(body));
+    }
+    // A message a plugin sent says which, whatever the plugin draws.
+    #[cfg(feature = "plugins")]
+    if let Some(name) = ctx.state.plugin_sent_by.get(&message.item) {
+        content = content.push(crate::plugin_slots::sent_by(theme, name));
+    }
+    // What plugins add under the text: a line, a card, and the word that
+    // they styled it, each under its plugin's name (`plugin_slots.rs`).
+    #[cfg(feature = "plugins")]
+    if !editing
+        && let Some(slots) = ctx.state.plugin_slots.as_deref()
+        && let Some(under) = crate::plugin_slots::under_message(ctx, slots, &message.item)
+    {
+        content = content.push(under);
     }
     if message.flags & LOADING != 0 {
         content = content.push(thinking(ctx, message));
@@ -281,95 +335,123 @@ pub fn message_content<'a>(
                 .color(theme.muted),
         );
     }
+    let link_previews = ctx.layout.prefs.link_previews.unwrap_or(true);
     // Invite cards come before the files and the link previews, as in
     // Discord's client.
-    if ctx.layout.prefs.link_previews.unwrap_or(true) {
+    if link_previews {
         for code in &look.body.invites {
             if let Some(card) = invite_card(ctx, message.own, code) {
-                content = content.push(container(card).padding(Padding::ZERO.top(4)));
+                content =
+                    content.push(container(ctx.cover_message(card)).padding(Padding::ZERO.top(4)));
             }
         }
     }
+    // A plugin that hides the row's media (`hide_media`) takes its pictures,
+    // stickers and files out of it.
+    let media = !look.body.media_hidden;
+    // Pictures a plugin hid or made stickers of (`hide_links`,
+    // `sticker_links`) are placed as it said.
+    let attachments = look.body.attachments(message);
     let gallery = Gallery::of(
-        &message.attachments,
+        attachments,
         Placement::Message,
         content_width_of(ctx, index),
     );
-    if !gallery.is_empty() {
+    if media && !gallery.is_empty() {
         content = content.push(
-            container(crate::message::attachments::gallery(
-                ctx, index, message, &gallery,
+            container(ctx.private_shape(
+                crate::privacy::Detail::Messages,
+                crate::message::attachments::gallery(ctx, index, message, &gallery),
+                PICTURE_RADIUS,
             ))
             // Discord leaves 3px under a picture, measured against its next
             // message.
             .padding(Padding::ZERO.top(4).bottom(3)),
         );
     }
-    if let Some(stickers) = crate::message::attachments::stickers(ctx, message) {
-        content = content.push(container(stickers).padding(Padding::ZERO.top(4)));
+    if media
+        && let Some(stickers) = crate::message::attachments::stickers(ctx, message, attachments)
+    {
+        content = content.push(
+            container(ctx.private_shape(
+                crate::privacy::Detail::Messages,
+                stickers,
+                PICTURE_RADIUS,
+            ))
+            .padding(Padding::ZERO.top(4)),
+        );
     }
-    for (at, (index, attachment)) in files(message, Placement::Message).enumerate() {
+    for (at, (index, attachment)) in files(message, Placement::Message)
+        .enumerate()
+        .filter(|_| media)
+    {
         // A voice message's recording is its first attachment.
         if at == 0
             && let Some(voice) = &message.voice
         {
-            content = content.push(crate::playback::voice_card(ctx, message, voice));
+            content =
+                content.push(ctx.cover_message(crate::playback::voice_card(ctx, message, voice)));
             continue;
         }
         if attachment.audio {
             content = content.push(
-                container(crate::playback::audio_card(ctx, message, index, attachment))
-                    .padding(Padding::ZERO.top(4)),
+                container(
+                    ctx.cover_message(crate::playback::audio_card(ctx, message, index, attachment)),
+                )
+                .padding(Padding::ZERO.top(4)),
             );
             continue;
         }
         content = content.push(
-            container(crate::message::attachments::file_card(
+            container(ctx.cover_message(crate::message::attachments::file_card(
                 ctx,
                 &message.item,
                 index,
                 attachment,
-            ))
+            )))
             .padding(Padding::ZERO.top(4)),
         );
     }
     if let Some(poll) = &message.poll {
         content = content.push(crate::polls::view(ctx, message, poll));
     }
-    if ctx.layout.prefs.link_previews.unwrap_or(true) {
+    if link_previews {
         for (place, embed) in message.embeds.iter().enumerate() {
             if let Some(laid) = look.body.embeds.get(place) {
                 let width = content_width_of(ctx, index);
                 let card =
                     crate::message::embed::embed(ctx, index, message, place, embed, laid, width);
-                content = content.push(if message.can_suppress_embeds {
+                content = content.push(ctx.cover_message(if message.can_suppress_embeds {
                     embed::with_suppress(ctx, index, card, width)
                 } else {
                     card
-                });
+                }));
             }
         }
     } else if let Some(hidden) = embed::hidden_card(message) {
         // A bot's card can be the whole message: say it's there.
         content = content.push(
-            text(hidden)
-                .size(text_size(ctx))
-                .color(ctx.look.theme.muted),
+            ctx.cover_message(
+                text(hidden)
+                    .size(text_size(ctx))
+                    .color(ctx.look.theme.muted),
+            ),
         );
     }
-    let link_previews = ctx.layout.prefs.link_previews.unwrap_or(true);
     for (place, card) in message.cards.iter().enumerate() {
         if card.from_embed && !link_previews {
             continue;
         }
         if let Some(bodies) = look.body.cards.get(place) {
             let rendered = crate::components::app_card(ctx, index, message, card, bodies);
-            content = content.push(if card.from_embed && message.can_suppress_embeds {
-                let width = content_width_of(ctx, index);
-                embed::with_suppress(ctx, index, rendered, width)
-            } else {
-                rendered
-            });
+            content = content.push(ctx.cover_message(
+                if card.from_embed && message.can_suppress_embeds {
+                    let width = content_width_of(ctx, index);
+                    embed::with_suppress(ctx, index, rendered, width)
+                } else {
+                    rendered
+                },
+            ));
         }
     }
     if let Some(failed) = crate::components::bot_failed(ctx, message) {
@@ -1171,11 +1253,14 @@ fn reply_line<'a>(
                 HEADER_AVATAR,
             )))
             .push(
-                text(format!("@{}", reply.author))
-                    .size(theme.type_size("names", 14.0))
-                    .font(theme.font("names", MEDIUM))
-                    .color(reply.color.map_or(theme.secondary, hex))
-                    .wrapping(text::Wrapping::None),
+                ctx.cover(
+                    crate::privacy::Detail::DisplayNames,
+                    text(format!("@{}", reply.author))
+                        .size(theme.type_size("names", 14.0))
+                        .font(theme.font("names", MEDIUM))
+                        .color(reply.color.map_or(theme.secondary, hex))
+                        .wrapping(text::Wrapping::None),
+                ),
             );
         // The tag the author wears, a little smaller than a message's.
         if let Some(tag) = ctx.state.cosmetics.tag(reply.tag.as_ref()) {
@@ -1199,18 +1284,24 @@ fn reply_line<'a>(
             ));
         }
     }
+    if reply.has_image {
+        line = line.push(ctx.look.glyph(Icon::Image, 16, theme.secondary));
+    }
     line = line.push(
-        container(ctx.inline_emoji_line(
-            &[],
+        container(ctx.cover_preview(
             &look.body.reply,
-            &reply.emoji,
-            Look {
-                size: theme.type_size("small", 13.0),
-                line_height: 18.0,
-                ink: theme.text,
-            },
-            REPLY_EMOJI,
-            true,
+            ctx.inline_emoji_line(
+                &[],
+                &look.body.reply,
+                &reply.emoji,
+                Look {
+                    size: theme.type_size("small", 13.0),
+                    line_height: 18.0,
+                    ink: theme.text,
+                },
+                REPLY_EMOJI,
+                true,
+            ),
         ))
         .width(Length::Fill)
         .clip(true),
@@ -1242,10 +1333,18 @@ fn used_line<'a>(
 ) -> Element<'a, Message> {
     use crate::timeline::Event;
     let theme = ctx.look.theme;
-    let user = text(used.user.as_str())
-        .size(theme.type_size("names", 14.0))
-        .font(theme.font("names", MEDIUM))
-        .color(used.color.map_or(theme.secondary, hex));
+    let user = ctx.cover(
+        crate::privacy::Detail::DisplayNames,
+        text(used.user.as_str())
+            .size(theme.type_size("names", 14.0))
+            .font(theme.font("names", MEDIUM))
+            .color(used.color.map_or(theme.secondary, hex)),
+    );
+    // Without plugins the cover hands the text back as it is.
+    #[allow(
+        clippy::useless_conversion,
+        reason = "with the plugin system the cover makes an element, without it the text stays text"
+    )]
     let user: Element<'a, Message> = if used.sender.is_empty() {
         user.into()
     } else {
@@ -1302,6 +1401,14 @@ fn used_line<'a>(
 
 /// Messages' text size, as Accessibility's text size in chat chose it.
 pub fn text_size(ctx: crate::ctx::Ctx<'_>) -> f32 {
+    // A plugin's text size, while one sets it (`text-size`).
+    #[cfg(feature = "plugins")]
+    if let Some(size) = ctx
+        .plugins_ui
+        .and_then(|ui| ui.size(yapfast_core::plugins::ui::Size::TextSize))
+    {
+        return size;
+    }
     ctx.look
         .theme
         .type_size("body", crate::settings::message_size(&ctx.layout.prefs))
@@ -1611,6 +1718,8 @@ fn author_name_line<'a>(
         ];
         crate::widgets::Hover::new(name, under).into()
     };
+    // Streamer mode covers the name with the display names.
+    let name = ctx.cover(crate::privacy::Detail::DisplayNames, name);
     let mut line = row![person_menu(ctx, index, message, name)]
         .spacing(8)
         .align_y(Alignment::Center);
@@ -1637,6 +1746,11 @@ fn author_name_line<'a>(
     if message.new_member {
         line = line.push(ctx.look.glyph(Icon::StarFilled, 14, theme.live));
     }
+    // What plugins badge the author with, after Yapfast's own tags.
+    #[cfg(feature = "plugins")]
+    for chip in crate::plugin_slots::author_badges(ctx, message) {
+        line = line.push(chip);
+    }
     // OP gives way to the APP tag, as in Discord's client.
     if message.bot {
         line = line.push(ctx.bot_tag(1.0));
@@ -1646,6 +1760,42 @@ fn author_name_line<'a>(
     {
         line = line.push(ctx.blurple_tag("OP", 1.0));
     }
+    // A kept deleted row's tag, when its plugin wants one: when it went, on
+    // hover.
+    #[cfg(feature = "plugins")]
+    let line = if message.deleted && ctx.state.retained_look.tag {
+        let tip = match ctx.state.retained_at.get(&message.item) {
+            Some(at) => chrono::DateTime::from_timestamp_millis(*at as i64)
+                .map(|at| {
+                    format!(
+                        "Deleted at {}",
+                        at.with_timezone(&chrono::Local)
+                            .format("%H:%M:%S, %d %b %Y")
+                    )
+                })
+                .unwrap_or_else(|| "Deleted".to_owned()),
+            None => "Deleted".to_owned(),
+        };
+        let danger = theme.danger;
+        line.push(iced::widget::tooltip(
+            container(text("deleted").size(10).font(SEMIBOLD).color(danger))
+                .padding([0, 4])
+                .height(16)
+                .align_y(Alignment::Center)
+                .style(move |_| {
+                    container::Style::default()
+                        .background(iced::Color { a: 0.16, ..danger })
+                        .border(iced::Border {
+                            radius: 4.0.into(),
+                            ..iced::Border::default()
+                        })
+                }),
+            crate::controls::tip(theme, tip),
+            iced::widget::tooltip::Position::Top,
+        ))
+    } else {
+        line
+    };
     line
 }
 
@@ -1790,10 +1940,13 @@ fn invite_card<'a>(
                 detail = detail.push(text(channel).size(13).color(theme.muted));
             }
             let info = column![
-                crate::elide::elide(preview.name.as_str())
-                    .size(15)
-                    .font(SEMIBOLD)
-                    .color(theme.text),
+                ctx.cover(
+                    crate::privacy::Detail::Servers,
+                    crate::elide::elide(preview.name.as_str())
+                        .size(15)
+                        .font(SEMIBOLD)
+                        .color(theme.text)
+                ),
                 detail,
             ]
             .spacing(3)
@@ -1814,10 +1967,14 @@ fn invite_card<'a>(
             };
             (
                 heading,
-                row![icon, info, join]
-                    .spacing(12)
-                    .align_y(Alignment::Center)
-                    .into(),
+                row![
+                    ctx.private_shape(crate::privacy::Detail::Servers, icon, 12.0),
+                    info,
+                    join
+                ]
+                .spacing(12)
+                .align_y(Alignment::Center)
+                .into(),
             )
         }
     };
@@ -1928,11 +2085,14 @@ fn thread_card<'a>(
                     .padding(Padding::ZERO.right(4)),
                 )
                 .push(
-                    text(author.name.as_str())
-                        .size(14)
-                        .line_height(text::LineHeight::Absolute(18.into()))
-                        .color(author.color.map_or(theme.text, hex).scale_alpha(0.64))
-                        .wrapping(text::Wrapping::None),
+                    ctx.cover(
+                        crate::privacy::Detail::DisplayNames,
+                        text(author.name.as_str())
+                            .size(14)
+                            .line_height(text::LineHeight::Absolute(18.into()))
+                            .color(author.color.map_or(theme.text, hex).scale_alpha(0.64))
+                            .wrapping(text::Wrapping::None),
+                    ),
                 );
             if let Some(tag) = ctx.state.cosmetics.tag(recent.tag.as_ref()) {
                 let size = 12.0 * 0.9;
@@ -1951,7 +2111,8 @@ fn thread_card<'a>(
                     1.0,
                 ));
             }
-            bottom = bottom.push(words(recent.text.as_str(), theme.text));
+            bottom = bottom
+                .push(ctx.cover_preview(&recent.text, words(recent.text.as_str(), theme.text)));
         }
     }
     if !thread.archived && thread.messages.unwrap_or_default() > 0 {

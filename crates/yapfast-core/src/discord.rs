@@ -95,9 +95,6 @@ const MAX_PICTURE_BYTES: usize = 4 * 1024 * 1024;
 /// Profile banners, at the full profile's width; Discord's are 5:2.
 #[cfg(feature = "discord")]
 const BANNER_SIZE: (u32, u32) = (600, 240);
-/// The size Discord serves them at; a larger one is shrunk to it.
-#[cfg(feature = "discord")]
-const PICTURE_SIZE: u32 = 128;
 /// Decorations and nameplates. A decoration is 288 pixels square, shrunk to
 /// show on the card's 96 pixels as sharply as an avatar on its 80. A nameplate,
 /// 448x84 or 672x126, is shrunk to the smaller, twice a row's height.
@@ -143,6 +140,45 @@ const LAST_WAIT: Duration = Duration::from_secs(5 * 60);
 
 /// The server part of a DM's room id.
 pub const DM_GUILD: &str = "@me";
+
+/// Encoded bytes held until a decoder takes its turn. Public pictures
+/// above one cache chunk can be read in place. Small files stay cheaper
+/// to read directly, and private pictures stay encrypted on disk.
+#[cfg(feature = "discord")]
+enum Encoded {
+    Bytes(Vec<u8>),
+    Mapped(memmap2::Mmap),
+}
+
+#[cfg(feature = "discord")]
+impl Encoded {
+    fn cached(url: &str) -> Option<Self> {
+        use std::io::Read;
+        use yapfast_discord::cache::{KeptReader, open_picture};
+
+        let mut reader = open_picture(url, MAX_PICTURE_BYTES)?;
+        let size = reader.length()? as usize;
+        if size >= 64 * 1024
+            && let KeptReader::Plain(file) = &reader
+        {
+            // SAFETY: the public picture cache publishes a new file
+            // by rename. Neither replacement nor eviction edits this one.
+            if let Ok(mapped) = unsafe { memmap2::Mmap::map(file) } {
+                return Some(Self::Mapped(mapped));
+            }
+        }
+        let mut data = Vec::with_capacity(size);
+        reader.read_to_end(&mut data).ok()?;
+        Some(Self::Bytes(data))
+    }
+
+    fn bytes(&self) -> &[u8] {
+        match self {
+            Self::Bytes(data) => data,
+            Self::Mapped(data) => data,
+        }
+    }
+}
 
 /// A picture decoded from what was downloaded from `url`. When it's an
 /// animation and Yapfast keeps the file on disk, its frames read from there
@@ -348,6 +384,47 @@ pub fn status_parts(status: &str) -> (Option<String>, &str) {
         return (emoji_picture(&emoji.id), words);
     }
     (None, status)
+}
+
+/// `text` with each custom emoji in Discord's markup (`<:name:id>`,
+/// `<a:name:id>`) written as the timeline writes it, `:name:`, and those
+/// emoji, each once, with their pictures: what a plugin's replacement says
+/// draws as a message's own emoji do. Text without any comes back as it was.
+pub fn emoji_markup(text: &str) -> (String, Vec<crate::chat::CustomEmoji>) {
+    #[cfg(feature = "discord")]
+    {
+        let found = yapfast_discord::message::custom_emoji(text);
+        if found.is_empty() {
+            return (text.to_owned(), Vec::new());
+        }
+        let mut shown = text.to_owned();
+        let emoji = found
+            .into_iter()
+            .map(|emoji| {
+                let named = format!(":{}:", emoji.name);
+                for markup in [
+                    format!("<:{}:{}>", emoji.name, emoji.id),
+                    format!("<a:{}:{}>", emoji.name, emoji.id),
+                ] {
+                    shown = shown.replace(&markup, &named);
+                }
+                chat::CustomEmoji {
+                    text: named,
+                    picture: yapfast_discord::ready::custom_emoji(
+                        &emoji.id,
+                        emoji.animated,
+                        chat::EMOJI_PICTURE_SIZE,
+                    ),
+                    id: emoji.id,
+                    animated: emoji.animated,
+                    usable: true,
+                }
+            })
+            .collect();
+        (shown, emoji)
+    }
+    #[cfg(not(feature = "discord"))]
+    (text.to_owned(), Vec::new())
 }
 
 /// The address of a custom emoji's picture; none in a build without Discord.
@@ -920,6 +997,7 @@ fn dm_room(snapshot: &Snapshot, dm: &Conversation, premium: u8, me: &str) -> Cha
             .map(voice_person)
             .collect(),
         incoming: dm.ringing.iter().any(|person| person.user_id == me),
+        recipients: dm.members.clone(),
         avatar: dm.avatar.clone(),
         named: dm.named,
         group_avatars: dm.group_avatars.as_ref().map(|pair| {
@@ -1081,6 +1159,7 @@ fn server_rooms(
                 people: in_voice(snapshot, &channel.id),
                 voice_started: voice_started(snapshot, &channel.id),
                 ringing: vec![],
+                recipients: Vec::new(),
                 call_region: None,
                 incoming: false,
                 avatar: None,
@@ -1141,6 +1220,7 @@ fn server_rooms(
                 person: None,
                 people: vec![],
                 ringing: vec![],
+                recipients: Vec::new(),
                 call_region: None,
                 incoming: false,
                 avatar: None,
@@ -1324,6 +1404,7 @@ fn thread_room(
         person: None,
         people: vec![],
         ringing: vec![],
+        recipients: Vec::new(),
         call_region: None,
         incoming: false,
         avatar: None,
@@ -1733,9 +1814,14 @@ impl PictureLoads {
         let Some(reading) = self.buffers.take(&pending.batch).await else {
             return;
         };
-        let (data, buffer) = match discord.kept_picture(&pending.url, MAX_PICTURE_BYTES).await {
+        let url = pending.url.clone();
+        let cached = tokio::task::spawn_blocking(move || Encoded::cached(&url))
+            .await
+            .ok()
+            .flatten();
+        let (data, buffer) = match cached {
             Some(kept) => {
-                tracing::trace!(url = %pending.url, bytes = kept.len(), "read a Discord picture from cache");
+                tracing::trace!(url = %pending.url, bytes = kept.bytes().len(), "read a Discord picture from cache");
                 (kept, Some(reading))
             }
             None => {
@@ -1749,7 +1835,7 @@ impl PictureLoads {
                 )
                 .await
                 {
-                    Ok(data) => (data, None),
+                    Ok(data) => (Encoded::Bytes(data), None),
                     Err(for_good) => {
                         // Cache-only failures must not blacklist a picture
                         // before the foreground has ever tried to show it.
@@ -1762,7 +1848,7 @@ impl PictureLoads {
             }
         };
         if pending.events().is_none() {
-            tracing::debug!(url = %pending.url, bytes = data.len(), "prefetched a picture");
+            tracing::debug!(url = %pending.url, bytes = data.bytes().len(), "prefetched a picture");
             return;
         }
         let buffer = match buffer {
@@ -1785,7 +1871,7 @@ impl PictureLoads {
         } else if pending.url.contains("/badge-icons/") {
             (BADGE_SIZE, BADGE_SIZE)
         } else {
-            (PICTURE_SIZE, PICTURE_SIZE)
+            (chat::ICON_SIDE, chat::ICON_SIDE)
         };
         let Some(decoding) = self.decodes.take(&pending.batch).await else {
             return;
@@ -1795,12 +1881,16 @@ impl PictureLoads {
             // Blocking work cannot be stopped by aborting the async task.
             // Keep both bounds in force until that work actually finishes.
             let (_buffer, _decoding) = (buffer, decoding);
-            let decode = if yapfast_discord::ready::is_asset_svg(&address) {
-                chat::decode_svg
+            let picture = if yapfast_discord::ready::is_asset_svg(&address) {
+                chat::decode_svg(data.bytes(), width, height)
+            } else if (width, height) == (chat::ICON_SIDE, chat::ICON_SIDE)
+                && let Encoded::Bytes(bytes) = data
+            {
+                chat::decode_icon(bytes)
             } else {
-                chat::decode_picture
+                chat::decode_picture(data.bytes(), width, height)
             };
-            decode(&data, width, height).map(|picture| read_kept(&address, picture))
+            picture.map(|picture| read_kept(&address, picture))
         })
         .await;
         match decoded {
@@ -2483,7 +2573,7 @@ mod tests {
             .iter()
             .map(|(thread, marks)| (thread.id.clone(), *marks))
             .collect();
-        server.threads = threads.into_iter().map(|(thread, _)| thread).collect();
+        server.threads = Arc::new(threads.into_iter().map(|(thread, _)| thread).collect());
         let marks: Vec<(&str, ChannelMarks)> = marks
             .iter()
             .map(|(id, marks)| (id.as_str(), *marks))

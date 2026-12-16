@@ -18,6 +18,7 @@ use std::{
 };
 
 use serde::Deserialize;
+use yapfast_core::discord_network::Network;
 use yapfast_core::{
     application::{Application, StickerUse},
     chat::Sticker,
@@ -95,6 +96,64 @@ pub struct Layout {
     pub members_hidden: bool,
     /// Copy ID shows in menus, as Discord's Developer Mode.
     pub developer_mode: bool,
+    /// The plugin devtools show on each plugin's page (Settings → Plugins →
+    /// Advanced); off until turned on.
+    pub plugin_devtools: bool,
+    /// The plugins whose changes to Yapfast's own interface (colours, sizes,
+    /// hidden parts) are turned off, by id: each runs, and draws in its
+    /// slots, without them.
+    pub plugin_looks_off: BTreeSet<String>,
+    /// The Installed tab's order: `name` (or nothing), `cpu` (the last ten
+    /// seconds), `memory` or `total` (processor time since Yapfast started).
+    pub plugin_sort: String,
+    /// The marketplace lists plugins as tiles (cards) rather than as rows;
+    /// rows until turned on.
+    pub plugin_market_cards: bool,
+    /// The marketplace's tags switched on, lowercase: a plugin shows when it
+    /// has any of them (its tags, or its category); none shows every one.
+    pub plugin_market_tags: BTreeSet<String>,
+    /// The marketplace's order: `name` (or nothing), `author` or `reach`.
+    pub plugin_market_sort: String,
+    /// What marks a plugin heavy on its row: more than this share of one core
+    /// over the last ten seconds, in percent, or more than this much memory,
+    /// in MiB. Nothing chosen is the default; `u32::MAX` never marks one.
+    pub plugin_heavy_cpu: Option<u32>,
+    pub plugin_heavy_memory: Option<u32>,
+    /// Whether a strip over the conversation says so when a plugin's Discord
+    /// requests come close to Discord's rate limits; on unless turned off. The plugin's page says
+    /// it either way.
+    pub plugin_rate_warnings: Option<bool>,
+    /// Whether what plugins draw says whose it is in a small line over it
+    /// (a card under a message, a notice, a dialog, a picker tab, "Styled by"
+    /// under styled words), as well as on hover. Off by default: plugins'
+    /// drawings look as Yapfast's own, and say whose they are on hover.
+    pub plugin_credits: bool,
+    /// Settings → Plugins' "From another client": its hint on Installed was
+    /// closed, and the whole of it hidden (Advanced). Nothing of another
+    /// client's is kept, only these two choices.
+    pub plugin_bring_hint_closed: bool,
+    pub plugin_bring_hidden: bool,
+    /// A marketplace plugin that asks for nothing risky installs without its
+    /// review (Settings → Plugins → Advanced); reviewed first until turned on.
+    pub plugin_skip_review: bool,
+    /// A plugin installed from the marketplace or a URL turns on once it is
+    /// written, after the review it always shows (Settings → Plugins →
+    /// Advanced); left off until turned on.
+    pub plugin_turn_on_installed: bool,
+    /// How many plugins' rows a menu shows before the rest fold under More
+    /// from plugins (`menus::PLUGIN_ROWS` when nothing's chosen, 0 for all),
+    /// and the rows pinned to show whatever the count, by plugin and words
+    /// (`menus::pin_key`).
+    pub plugin_menu_rows: Option<u32>,
+    /// Where plugins' toasts stack (`plugin_toasts::Corner::id`; bottom
+    /// right when nothing's chosen), whether the newest is on top (else
+    /// nearest the corner's edge), how many show at once and for how many
+    /// seconds each (0 until closed).
+    pub plugin_toast_corner: Option<String>,
+    pub plugin_toast_newest_on_top: Option<bool>,
+    pub plugin_toast_most: Option<u32>,
+    pub plugin_toast_seconds: Option<u32>,
+    pub plugin_menu_pins: Vec<String>,
     /// How calls are joined: unmuted unless turned off, and deafened.
     pub unmute_on_join: Option<bool>,
     pub deafen_on_join: bool,
@@ -135,8 +194,32 @@ pub struct Layout {
     /// has its own width.
     pub sidebar_width: Option<f32>,
     pub members_width: Option<f32>,
+    /// The widths enabled plugins give the two before they are dragged, kept
+    /// here by the window, never read from the file.
+    #[serde(skip)]
+    pub plugin_sidebar_width: Option<f32>,
+    #[serde(skip)]
+    pub plugin_members_width: Option<f32>,
+    /// How wide a plugin's column beside the rail is while one shows
+    /// (`plugin_column`), kept here by the window for the geometry that
+    /// reads the layout alone, never read from the file.
+    #[serde(skip)]
+    pub plugin_column_width: f32,
+    /// The panes a plugin folds (`ui.fold_panes`) as the window draws them
+    /// now, kept here for the geometry that reads the layout alone, never
+    /// read from the file.
+    #[serde(skip)]
+    pub folds: crate::pane_fold::Shown,
+    /// A plugin takes rows dragged beside the conversation (`row_drags`),
+    /// so a row's press arms the drag; kept here for the views, never read
+    /// from the file.
+    #[serde(skip)]
+    pub row_drags: bool,
     /// How wide the thread beside the channel was dragged.
     pub aside_width: Option<f32>,
+    /// How wide a room in split view (`ui.open_beside`) was dragged, apart
+    /// from the thread's; none is half the room beside the sidebar.
+    pub split_width: Option<f32>,
     /// How wide the picture in the window's corner was dragged: the stream
     /// watched, this account's screen or a camera.
     pub corner_width: Option<f32>,
@@ -166,6 +249,9 @@ pub struct Layout {
     pub sticker_favorites: Vec<KeptSticker>,
     /// The Keybinds page's keybinds, in its order.
     pub keybinds: Vec<Binding>,
+    /// The plugin keybind actions whose suggested keys were offered once
+    /// (`keybinds[].default`), so one the person removed isn't bound again.
+    pub plugin_keybind_defaults: Vec<yapfast_core::keybinds::PluginAction>,
     /// Each place's searches, newest first, by server or DM id, as
     /// Discord's box keeps them (`search_popout::HISTORY`).
     pub search_history: HashMap<String, Vec<String>>,
@@ -178,6 +264,8 @@ pub struct Layout {
     /// ([`crate::window_bar::MENTION_FILTER_KEY`]).
     #[serde(rename = "recent_mention_filter")]
     pub mention_filter: crate::window_bar::MentionFilter,
+    /// Streamer mode's choices; see [`crate::privacy::Prefs`].
+    pub streamer_mode: crate::privacy::Prefs,
     /// What calls send and play; see [`Voice`].
     #[serde(flatten)]
     pub voice: Voice,
@@ -286,6 +374,7 @@ pub struct Prefs {
     /// The open server's boost goal over its channels; shown unless
     /// turned off.
     pub boost_goal: Option<bool>,
+    pub plain_folder_icons: bool,
     pub reply_ping: Option<bool>,
     pub strip_tracking: Option<bool>,
     pub share_typing: Option<bool>,
@@ -674,14 +763,18 @@ pub struct Voice {
     /// People's own volumes and their streams', by Discord or Matrix id.
     pub volumes: std::collections::BTreeMap<String, f32>,
     pub stream_volumes: std::collections::BTreeMap<String, f32>,
-    /// Those muted for this account alone, and those whose soundboard
-    /// sounds it doesn't hear.
+    /// Whose voice, stream audio or soundboard this account has muted.
     pub muted_people: BTreeSet<String>,
+    pub muted_streams: BTreeSet<String>,
     pub soundboard_muted_people: BTreeSet<String>,
+    /// Whose camera this account has disabled.
+    pub video_disabled_people: BTreeSet<String>,
     /// Encoding a shared screen on the GPU; on unless turned off.
     pub gpu_encoding: Option<bool>,
     /// Shows the local stream preview at the outgoing resolution.
     pub enhanced_live_preview: bool,
+    /// Omit the mouse pointer from shared screens and windows.
+    pub hide_share_cursor: bool,
     /// Yapfast's sounds: their instrument, how loud as a slider's
     /// percentage, and each one's own volume while adjusted.
     pub sound_set: yapfast_core::sounds::SoundSet,
@@ -718,7 +811,7 @@ impl Voice {
         noise::set_dereverb(self.reduce_room_echo);
         yapfast_core::set_windows_effects(self.windows_microphone_effects);
         yapfast_core::voice_modules::set(self.voice_modules);
-        yapfast_core::yapfast_discord::voice_qos::set_enabled(self.discord_voice_qos);
+        yapfast_core::discord_network::set_voice_priority(self.discord_voice_qos);
         let sensitivity = self
             .input_sensitivity
             .unwrap_or(noise::DEFAULT_SENSITIVITY as i32)
@@ -739,13 +832,17 @@ impl Voice {
             volume::set(volume::Kind::Stream, person, *gain);
         }
         for person in &self.muted_people {
-            volume::mute(person, true);
+            volume::mute(volume::Kind::Voice, person, true);
+        }
+        for person in &self.muted_streams {
+            volume::mute(volume::Kind::Stream, person, true);
         }
         for person in &self.soundboard_muted_people {
             volume::mute_soundboard(person, true);
         }
         yapfast_core::stream_worker::set_hardware_encoding(self.gpu_encoding.unwrap_or(true));
         yapfast_core::stream_worker::set_enhanced_preview(self.enhanced_live_preview);
+        yapfast_core::stream_worker::set_hide_cursor(self.hide_share_cursor);
     }
 
     /// Calls send the microphone and play at the volume sliders' values.
@@ -801,17 +898,51 @@ impl Voice {
 
     /// Plays the user's file for `sound`, else the theme's sound or the set's.
     pub fn play_sound(&self, sound: yapfast_core::sounds::Sound, speaker: Option<&str>) {
+        self.play_sound_at(sound, speaker, 1.0);
+    }
+
+    /// [`Self::play_sound`] at `share` of its loudness.
+    pub fn play_sound_at(
+        &self,
+        sound: yapfast_core::sounds::Sound,
+        speaker: Option<&str>,
+        share: f32,
+    ) {
+        let gain = self.sound_gain(sound) * share.clamp(0.0, 1.0);
+        self.play_sound_with_gain(sound, gain, speaker);
+    }
+
+    /// `sound` as the person set it (their own file for it, else the sound
+    /// set), at `gain` from [`yapfast_core::sounds::gain`]: what another
+    /// event's sound a plugin put in its place plays at.
+    pub fn play_sound_with_gain(
+        &self,
+        sound: yapfast_core::sounds::Sound,
+        gain: f32,
+        speaker: Option<&str>,
+    ) {
         use yapfast_core::sounds;
-        let gain = self.sound_gain(sound);
-        if self.uses_custom_sounds() {
-            let slot = SoundSlot::of_sound(sound);
-            if self.sound_choice(slot) == Choice::File
-                && let Some(samples) = self.custom_sounds.get(&slot)
-            {
-                return sounds::play_decoded(samples.clone(), gain, speaker);
-            }
+        if let Some(samples) = self.custom_file(sound) {
+            return sounds::play_decoded(samples.clone(), gain, speaker);
         }
         sounds::play(self.sound_set, sound, gain, speaker);
+    }
+
+    /// The person's own file for `sound` while the Custom sound set is on
+    /// and that sound plays its file (Settings → Sounds): what plays in
+    /// place of the theme's or the set's sound.
+    pub(crate) fn custom_file(
+        &self,
+        sound: yapfast_core::sounds::Sound,
+    ) -> Option<&std::sync::Arc<[i16]>> {
+        if !self.uses_custom_sounds() {
+            return None;
+        }
+        let slot = SoundSlot::of_sound(sound);
+        if self.sound_choice(slot) != Choice::File {
+            return None;
+        }
+        self.custom_sounds.get(&slot)
     }
 }
 
@@ -1155,89 +1286,5 @@ pub(crate) mod tests {
         let held = Held(lock());
         HOLDING.set(true);
         held
-    }
-}
-
-/// Settings → Advanced → Network, for places where Discord is blocked or
-/// slowed: packets sent before a call's address discovery, as Discord
-/// Drover sends them, and a proxy for Discord's HTTPS and WebSockets. Off
-/// unless turned on; see `yapfast_discord::net`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
-#[serde(default)]
-pub struct Network {
-    pub voice_prime: bool,
-    /// The packets, in hex, each set apart by a comma; none set is
-    /// Drover's `00, 01`.
-    pub prime_packets: Option<String>,
-    /// A packet of the person's own, in hex, sent before those, as
-    /// Drover's `drover-packet.bin`.
-    pub prime_extra: String,
-    /// The pause before discovery, in ms; none set is Drover's 50.
-    pub prime_delay_ms: Option<u32>,
-    /// `http://`, `socks5://` or `socks5h://`, with an optional login;
-    /// empty for none. It takes effect at the next start.
-    pub proxy: String,
-}
-
-impl Network {
-    pub fn packets_text(&self) -> &str {
-        self.prime_packets
-            .as_deref()
-            .unwrap_or(yapfast_core::yapfast_discord::net::DROVER_PACKETS)
-    }
-
-    pub fn delay_ms(&self) -> u32 {
-        let most = yapfast_core::yapfast_discord::net::MOST_DELAY.as_millis() as u32;
-        self.prime_delay_ms
-            .unwrap_or(yapfast_core::yapfast_discord::net::DROVER_DELAY.as_millis() as u32)
-            .min(most)
-    }
-
-    /// What the next call sends before discovery, or why it can't be read.
-    pub fn prime(&self) -> Result<Option<yapfast_core::yapfast_discord::net::Prime>, String> {
-        use yapfast_core::yapfast_discord::net::Prime;
-        if !self.voice_prime {
-            return Ok(None);
-        }
-        let mut packets =
-            Prime::parse_packets(&self.prime_extra).map_err(|error| error.to_string())?;
-        packets
-            .extend(Prime::parse_packets(self.packets_text()).map_err(|error| error.to_string())?);
-        Ok(Some(Prime {
-            packets,
-            delay: Duration::from_millis(u64::from(self.delay_ms())),
-        }))
-    }
-
-    /// The proxy, or why it can't be read; none while the field is empty.
-    pub fn proxy(&self) -> Result<Option<yapfast_core::yapfast_discord::net::Proxy>, String> {
-        if self.proxy.trim().is_empty() {
-            return Ok(None);
-        }
-        yapfast_core::yapfast_discord::net::Proxy::parse(&self.proxy)
-            .map(Some)
-            .map_err(|error| format!("{error:#}"))
-    }
-
-    /// Priming as set now. A setting that can't be read sends nothing.
-    pub fn apply_prime(&self) {
-        let prime = self.prime().unwrap_or_else(|error| {
-            tracing::warn!(%error, "the voice priming packets can't be read; none are sent");
-            None
-        });
-        yapfast_core::yapfast_discord::net::set_prime(prime);
-    }
-
-    /// Both, as Yapfast starts: the proxy before any connection is made.
-    pub fn apply_at_start(&self) {
-        self.apply_prime();
-        let proxy = self.proxy().unwrap_or_else(|error| {
-            tracing::warn!(%error, "the proxy setting can't be read; connecting directly");
-            None
-        });
-        if let Some(proxy) = &proxy {
-            tracing::info!(host = %proxy.host, port = proxy.port, "Discord's connections go through a proxy");
-        }
-        yapfast_core::yapfast_discord::net::set_proxy(proxy);
     }
 }

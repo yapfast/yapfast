@@ -380,10 +380,11 @@ impl Tracker {
             if let Some(details) = thread.thread.as_deref_mut() {
                 details.leave();
             }
-            server.threads.push(thread);
-            server
-                .threads
-                .sort_by_key(|thread| std::cmp::Reverse(thread.id.parse::<u64>().unwrap_or(0)));
+            // READY keeps newest first. Preserve the old stable order for equal keys.
+            let id = thread.id.parse::<u64>().unwrap_or(0);
+            let threads = Arc::make_mut(&mut server.threads);
+            let at = threads.partition_point(|known| known.id.parse::<u64>().unwrap_or(0) >= id);
+            threads.insert(at, thread);
         }
     }
 
@@ -814,6 +815,9 @@ impl Tracker {
             Event::PresenceUpdate => {
                 let user = data["user"]["id"].as_str();
                 if !data["guild_id"].is_null() && !user.is_some_and(|user| self.in_private(user)) {
+                    if let Some(user) = user {
+                        self.platforms(user, data);
+                    }
                     return false;
                 }
                 self.presence(user, data) && self.shows_presence(user)
@@ -830,6 +834,9 @@ impl Tracker {
                         .map(|item| &item["member"])
                     {
                         let user = member["user"]["id"].as_str();
+                        if let (Some(user), true) = (user, member["presence"].is_object()) {
+                            self.platforms(user, &member["presence"]);
+                        }
                         if member["presence"].is_object()
                             && user.is_some_and(|user| self.in_private(user))
                         {
@@ -1471,12 +1478,23 @@ impl Tracker {
         let Some(user) = user else {
             return false;
         };
+        self.platforms(user, data);
         let presence = Known {
             presence: Presence::parse(data),
             activity: member_list::activity(&data["activities"]),
             activities: activity::activities(&data["activities"]),
         };
         self.presences.insert(user.to_owned(), presence.clone()) != Some(presence)
+    }
+
+    /// Learns where someone is signed in from a presence, writing the names
+    /// only when it moved: a big server sends presences all the time.
+    fn platforms(&self, user: &str, presence: &Value) {
+        let platforms = crate::message::Platforms::parse(&presence["client_status"]);
+        if self.read_names().platforms(user).unwrap_or_default() != platforms {
+            self.write_names()
+                .learn_platforms(user, &presence["client_status"]);
+        }
     }
 
     /// A group DM's members by name, as Discord lists them.
@@ -2141,6 +2159,11 @@ impl Tracker {
                 && !private.request
                 && self.unreads.last_message(&private.id) == 0,
             group: private.group,
+            members: if private.group {
+                private.recipients.clone()
+            } else {
+                Vec::new()
+            },
             people: private.recipients.len() + 1,
             owner: private.owner.clone(),
             request: private.request,
@@ -2231,7 +2254,7 @@ impl Tracker {
             .filter_map(|server| names.timed_out_until(&server.id, &self.me));
         self.servers
             .iter()
-            .flat_map(|server| &server.threads)
+            .flat_map(|server| server.threads.iter())
             .filter_map(|thread| {
                 let details = thread.thread.as_deref()?;
                 let at = details.quiet_at(&thread.id);
@@ -3875,6 +3898,26 @@ mod tests {
         assert_eq!(server.my_timeout, None);
         assert_eq!(access(server), [ready::Access::Join; 2]);
         assert_eq!(tracker.next_quiet(now), None);
+    }
+
+    #[test]
+    fn restoring_threads_keeps_numeric_order_without_duplicates() {
+        let ready = json!({
+            "user": {"id": "1"},
+            "guilds": [{"id": "10", "properties": {"name": "Test", "owner_id": "1"},
+                "threads": [{"id":"9","type":11},{"id":"100","type":11},{"id":"20","type":11}]}]
+        });
+        let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
+        let earlier = tracker.snapshot();
+        tracker.server_mut("10").unwrap().threads = Arc::default();
+        for id in ["9", "100", "20", "20"] {
+            tracker.keep_thread(&earlier.servers, "10", id);
+        }
+        let threads = &tracker.servers[0].threads;
+        assert_eq!(
+            threads.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+            ["100", "20", "9"]
+        );
     }
 
     #[test]

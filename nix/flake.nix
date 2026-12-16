@@ -53,6 +53,9 @@
           # (testing/fake_discord_env.ts). A host's own ffprobe can fail under
           # this shell's LD_LIBRARY_PATH, as Ubuntu's does.
           ffmpeg-headless
+          # Commits, and fetches back, the repositories the plugin tests
+          # install from: those tests run it, they don't link it.
+          git
           # Assembles x264's x86-64 code (vendor/x264-src).
           nasm
         ] ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isAarch64 [ llvmPackages.lld ];

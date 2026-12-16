@@ -61,6 +61,8 @@ pub fn found_marked(
         crate::theme::rgb(app.theme.text),
         crate::theme::rgb(app.theme.muted),
         |spoiler| revealed.contains(&format!("{}/{spoiler}", message.item)),
+        |block| crate::code::spans(app.client.state(), block),
+        |item| crate::code::decor(app.client.state(), item),
     );
     crate::markdown::highlight(&mut body.body, words);
     let now = yapfast_core::clock::now_ms() / 1000;
@@ -129,10 +131,13 @@ pub fn found_words<'a>(
         words = words.push(
             container(
                 row![
-                    elide(message.author.clone())
-                        .size(theme.type_size("names", 15.0))
-                        .font(theme.font("names", SEMIBOLD))
-                        .color(name_ink),
+                    ctx.cover(
+                        crate::privacy::Detail::DisplayNames,
+                        elide(message.author.as_str())
+                            .size(theme.type_size("names", 15.0))
+                            .font(theme.font("names", SEMIBOLD))
+                            .color(name_ink)
+                    ),
                     elide(found.when.as_str())
                         .size(theme.type_size("time", 12.0))
                         .font(theme.font("time", crate::fonts::REGULAR))
@@ -155,7 +160,8 @@ pub fn found_words<'a>(
                 ink: theme.text,
             },
         );
-        words = words.push(container(body).max_height(LINE_HEIGHT * lines).clip(true));
+        words = words
+            .push(ctx.cover_message(container(body).max_height(LINE_HEIGHT * lines).clip(true)));
     }
     // Its stickers: each picture, small, when it's already here, or else
     // its name, so a message of a sticker alone isn't an empty card.
@@ -164,18 +170,24 @@ pub fn found_words<'a>(
         .iter()
         .filter(|attachment| attachment.placement == Placement::Sticker)
     {
-        words = words.push(match sticker.preview.as_ref() {
-            Some(picture) => ctx.shot(
-                Shot::new(Some(picture), iced::Size::new(STICKER, STICKER))
-                    .animation_kind(crate::layout::AnimationKind::Sticker)
-                    .fit(crate::media::Fit::Contain)
-                    .bare(),
+        words = words.push(
+            ctx.private_shape(
+                crate::privacy::Detail::Messages,
+                match sticker.preview.as_ref() {
+                    Some(picture) => ctx.shot(
+                        Shot::new(Some(picture), iced::Size::new(STICKER, STICKER))
+                            .animation_kind(crate::layout::AnimationKind::Sticker)
+                            .fit(crate::media::Fit::Contain)
+                            .bare(),
+                    ),
+                    None => elide(format!("Sticker: {}", sticker.name))
+                        .size(14)
+                        .color(theme.secondary)
+                        .into(),
+                },
+                crate::message::PICTURE_RADIUS,
             ),
-            None => elide(format!("Sticker: {}", sticker.name))
-                .size(14)
-                .color(theme.secondary)
-                .into(),
-        });
+        );
     }
     let gallery = Gallery::of(
         &message.attachments[..message.attachments.len().min(FOUND_PICTURES + 4)],
@@ -208,7 +220,14 @@ pub fn found_words<'a>(
             };
             cells = cells.push(controls::placed(shot, cell.x, cell.y));
         }
-        words = words.push(container(cells).padding(Padding::ZERO.top(4)));
+        words = words.push(
+            container(ctx.private_shape(
+                crate::privacy::Detail::Messages,
+                cells,
+                crate::message::PICTURE_RADIUS,
+            ))
+            .padding(Padding::ZERO.top(4)),
+        );
     }
     // Nothing is done in it: a click on it goes to the card.
     if let Some(poll) = &message.poll {
@@ -227,7 +246,7 @@ pub fn found_words<'a>(
         words = words.push(
             row![
                 ctx.look.glyph(Icon::File, 14, theme.muted),
-                elide(files.join(", ")).size(13).color(theme.muted),
+                ctx.cover_message(elide(files.join(", ")).size(13).color(theme.muted)),
             ]
             .spacing(6)
             .align_y(Alignment::Center),

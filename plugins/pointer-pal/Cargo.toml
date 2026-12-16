@@ -1,0 +1,17 @@
+[package]
+name = "pointer-pal"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.85"
+description = "A cat that chases the pointer over the window, drawn on the overlay"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+yapfast-pdk = { path = "../../pdk/rust" }
+
+# Its own workspace: a plugin is not built by Yapfast.
+[workspace]

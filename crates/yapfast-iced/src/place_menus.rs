@@ -35,7 +35,35 @@ pub fn open_place_menu(app: &mut App, id: &str, at: Point, header: bool) -> Task
 /// A thread's header's More, beside its channel or in full view: its
 /// menu without Mark as read.
 pub fn open_thread_more(app: &mut App, room: &str, at: Point) -> Task<Message> {
-    let choices = app.client.app.thread_more_choices(room);
+    let mut choices = app.client.app.thread_more_choices(room);
+    if app
+        .client
+        .state()
+        .aside
+        .as_ref()
+        .is_some_and(|aside| aside.room == room)
+    {
+        choices.insert(0, MenuChoice::ExpandThread);
+    }
+    if app
+        .client
+        .app
+        .may(room, yapfast_core::chat::Permission::ReadHistory)
+    {
+        let at = choices
+            .iter()
+            .position(|choice| {
+                matches!(
+                    choice,
+                    MenuChoice::CloseThread
+                        | MenuChoice::ReopenThread
+                        | MenuChoice::DeleteChannel
+                        | MenuChoice::CopyLink
+                )
+            })
+            .unwrap_or(choices.len());
+        choices.splice(at..at, [MenuChoice::SearchThread, MenuChoice::ThreadPins]);
+    }
     place_menu(app, room, at, false, choices)
 }
 
@@ -50,7 +78,9 @@ fn place_menu(
     let state = &core.state;
     let server = state.servers.iter().any(|server| server.id == id);
     let folder = !server && state.is_folder(id);
-    let category = !server && !folder && state.is_category(id);
+    let thread = core.is_thread(id);
+    let post = thread && core.is_forum_post(id);
+    let category = !server && !folder && !thread && state.is_category(id);
     let voice = state.rooms.iter().any(|room| room.id == id && room.voice);
     // A DM with people in its call offers to join it rather than start one.
     let in_call = state
@@ -79,8 +109,17 @@ fn place_menu(
     let notify = (!server)
         .then(|| core.notifications(id))
         .flatten()
-        .filter(|_| state.rooms.iter().any(|room| room.id == id && !room.direct) || category)
+        .filter(|_| {
+            thread || state.rooms.iter().any(|room| room.id == id && !room.direct) || category
+        })
         .map(|settings| Notify {
+            thread: if post {
+                Some("post")
+            } else if thread {
+                Some("thread")
+            } else {
+                None
+            },
             category,
             in_category: core.category_of(id).is_some(),
             settings,
@@ -110,6 +149,14 @@ fn place_menu(
                 MenuChoice::CreateChannel if voice => "Create voice channel",
                 MenuChoice::EditChannel if category => "Edit category",
                 MenuChoice::DeleteChannel if category => "Delete category",
+                MenuChoice::DeleteChannel if post => "Delete post",
+                MenuChoice::DeleteChannel if thread => "Delete thread",
+                MenuChoice::EditThread if post => "Edit post",
+                MenuChoice::CloseThread if post => "Close post",
+                MenuChoice::ReopenThread if post => "Reopen post",
+                MenuChoice::JoinThread if post => "Follow post",
+                MenuChoice::LeaveThread if post => "Unfollow post",
+                MenuChoice::CopyId if thread => "Copy thread ID",
                 MenuChoice::Call if in_call => "Join call",
                 choice => label(choice),
             };
@@ -206,6 +253,92 @@ fn place_menu(
     if folder && !header {
         rows.extend(folder_rows(app, id, &folder_known, twelve));
     }
+
+    // The rows plugins add to a place's menu, after its own.
+    #[cfg(feature = "plugins")]
+    if !rows.is_empty()
+        && let Some(overrides) = app.plugin_ui.clone()
+    {
+        use yapfast_core::plugins::ui::{NetworkName, Subject, Target};
+        let room = state.rooms.iter().find(|room| room.id == id);
+        let granted = crate::plugins_ui::granted(app, id);
+        let target = if folder {
+            Target::Folder
+        } else if category {
+            Target::Category
+        } else if server {
+            if header {
+                Target::ServerHeader
+            } else {
+                Target::Server
+            }
+        } else if room.is_some_and(|room| room.direct && room.person.is_some()) {
+            Target::Dm
+        } else if room.is_some_and(|room| room.direct) {
+            Target::GroupDm
+        } else if room.is_some_and(|room| room.parent.is_some()) {
+            Target::Thread
+        } else {
+            Target::Channel
+        };
+        let subject = Subject {
+            network: match room.map(|room| room.network) {
+                Some(yapfast_core::network::Network::Discord) => NetworkName::Discord,
+                _ => NetworkName::Matrix,
+            },
+            own: false,
+            // One-to-one, as `when.dm` says: a group DM's menu is `group_dm`.
+            dm: room.is_some_and(|room| room.direct && room.person.is_some()),
+            has_attachment: false,
+            has_embeds: false,
+            voice: room.is_some_and(|room| room.voice),
+            is_bot: false,
+            roles: &[],
+            granted: &granted,
+        };
+        crate::plugins_ui::edit_rows(&overrides, target, &subject, &mut rows);
+        // A server as `servers.list` and `room_selected` name it, the bare
+        // guild, rather than the rail's own `discord:<guild>`.
+        let target_id = match target {
+            Target::Server | Target::ServerHeader => yapfast_plugin_api::shapes::server(id),
+            _ => id,
+        };
+        rows.extend(crate::plugins_ui::rows(
+            &overrides, target, &subject, target_id,
+        ));
+    }
+    // A server's menu, and a DM's, end with Plugins: the plugins that are on
+    // fold open under it, each turned on or off there (any DM's turns it for
+    // every DM).
+    // It's there in a preview too, whose server menus have nothing else.
+    #[cfg(feature = "plugins")]
+    if !header
+        && (server || state.rooms.iter().any(|room| room.id == id && room.direct))
+        && let Some(place) = crate::menus::plugins_place(id)
+    {
+        let here = core.plugins_in_place(&place);
+        if !here.is_empty() {
+            let on = here.iter().filter(|(_, _, on)| *on).count();
+            rows.push(MenuRow {
+                icon: Some(Icon::Plugins),
+                separated: !rows.is_empty(),
+                subtitle: Some(
+                    if server {
+                        format!("{on} of {} on in this server", here.len())
+                    } else {
+                        format!("{on} of {} on in DMs", here.len())
+                    }
+                    .into(),
+                ),
+                check: Check::Fold(false),
+                ..MenuRow::plain(
+                    MenuAct::PluginsHere,
+                    if server { "Plugins" } else { "Plugins in DMs" },
+                )
+                .key(place)
+            });
+        }
+    }
     if rows.is_empty() {
         return Task::none();
     }
@@ -234,6 +367,7 @@ pub fn open_bell_for(app: &mut App, room: String, at: Point) -> Task<Message> {
         return Task::none();
     };
     let notify = Notify {
+        thread: None,
         category: false,
         in_category: core.category_of(&room).is_some(),
         settings,
@@ -301,6 +435,31 @@ pub fn choose_place(app: &mut App, place: String, choice: MenuChoice) -> Task<Me
     if choice == MenuChoice::ServerBoost {
         return crate::sidebar::update(app, crate::sidebar::Event::Boosts(true));
     }
+    if matches!(
+        choice,
+        MenuChoice::ExpandThread | MenuChoice::SearchThread | MenuChoice::ThreadPins
+    ) {
+        if app.client.state().selected.as_deref() != Some(&place) {
+            if !app
+                .client
+                .state()
+                .aside
+                .as_ref()
+                .is_some_and(|aside| aside.room == place)
+            {
+                return Task::none();
+            }
+            app.client.dispatch(Action::ExpandAside);
+        }
+        let followup = match choice {
+            MenuChoice::SearchThread => crate::search::focus(app, true),
+            MenuChoice::ThreadPins if !crate::header_popovers::pins_open(app.client.state()) => {
+                crate::header_popovers::popover_event(app, crate::header_popovers::Event::Pins)
+            }
+            _ => Task::none(),
+        };
+        return Task::batch([app.sync(), followup]);
+    }
     let action = match choice {
         MenuChoice::AddFavorite | MenuChoice::RemoveFavorite => Action::FavoriteChannel {
             room: place,
@@ -351,6 +510,14 @@ pub fn choose_place(app: &mut App, place: String, choice: MenuChoice) -> Task<Me
         },
         MenuChoice::DuplicateChannel => Action::AskChannel(ChannelAsk::Duplicate(place)),
         MenuChoice::DeleteChannel => Action::AskChannel(ChannelAsk::Delete(place)),
+        MenuChoice::EditThread => Action::AskChannel(ChannelAsk::EditThread(place)),
+        MenuChoice::EditThreadTags => Action::AskChannel(ChannelAsk::EditThreadTags(place)),
+        MenuChoice::CloseThread | MenuChoice::ReopenThread => {
+            Action::AskChannel(ChannelAsk::ArchiveThread {
+                room: place,
+                archived: choice == MenuChoice::CloseThread,
+            })
+        }
         MenuChoice::LeaveServer => Action::AskLeaveServer(place),
         MenuChoice::JoinThread | MenuChoice::LeaveThread => Action::JoinThread {
             room: place,
@@ -499,6 +666,7 @@ pub fn sub_act(
 /// A Discord channel's or category's notification choices, which its
 /// menu and the header's bell build alike.
 struct Notify {
+    thread: Option<&'static str>,
     category: bool,
     /// A channel listed under a category, whose default is the category's.
     in_category: bool,
@@ -507,7 +675,8 @@ struct Notify {
 
 impl Notify {
     fn kind(&self) -> &'static str {
-        if self.category { "category" } else { "channel" }
+        self.thread
+            .unwrap_or(if self.category { "category" } else { "channel" })
     }
 
     /// Mute for a time, in a submenu (a click on the row itself mutes
@@ -546,6 +715,7 @@ impl Notify {
         .into_iter()
         .map(|level| {
             let label = match level {
+                None if self.thread.is_some() => "Use channel default",
                 None if self.in_category => "Use category default",
                 None => "Use server default",
                 Some(level) => level_name(level),
@@ -898,7 +1068,9 @@ pub fn group_of(choice: MenuChoice) -> u8 {
         MenuChoice::ServerNickname | MenuChoice::Roles | MenuChoice::MoveTo => 4,
         MenuChoice::Apps => 10,
         MenuChoice::LocalMute
+        | MenuChoice::StreamMute
         | MenuChoice::SoundboardMute
+        | MenuChoice::DisableVideo
         | MenuChoice::SelfMute
         | MenuChoice::SelfDeafen => 8,
         MenuChoice::ServerMute
@@ -970,7 +1142,9 @@ pub fn icon(choice: MenuChoice) -> Icon {
         C::Ban => Icon::Gavel,
         C::TransferOwnership | C::TransferGroupOwnership => Icon::Crown,
         C::LocalMute | C::SelfMute | C::ServerMute => Icon::MicOff,
+        C::StreamMute => Icon::VolumeOff,
         C::SoundboardMute => Icon::Soundboard,
+        C::DisableVideo => Icon::VideoOff,
         C::SelfDeafen | C::ServerDeafen => Icon::HeadphoneOff,
         C::MoveTo => Icon::Forward,
         C::Disconnect => Icon::PhoneOff,
@@ -978,7 +1152,11 @@ pub fn icon(choice: MenuChoice) -> Icon {
         C::CreateCategory => Icon::FolderPlus,
         C::DuplicateChannel => Icon::CopyPlus,
         C::DeleteChannel => Icon::Trash,
-        C::JoinThread => Icon::Thread,
+        C::JoinThread | C::CloseThread | C::ReopenThread => Icon::Thread,
+        C::EditThread | C::EditThreadTags => Icon::Pencil,
+        C::ExpandThread => Icon::Maximize,
+        C::SearchThread => Icon::Search,
+        C::ThreadPins => Icon::Pin,
     }
 }
 
@@ -1024,7 +1202,9 @@ pub fn label(choice: MenuChoice) -> &'static str {
         MenuChoice::RemoveFromGroup => "Remove From Group",
         MenuChoice::TransferGroupOwnership => "Make Group Owner",
         MenuChoice::LocalMute | MenuChoice::SelfMute => "Mute",
+        MenuChoice::StreamMute => "Mute Stream",
         MenuChoice::SoundboardMute => "Mute Soundboard",
+        MenuChoice::DisableVideo => "Disable Video",
         MenuChoice::SelfDeafen => "Deafen",
         MenuChoice::MoveTo => "Move to",
         MenuChoice::ServerMute => "Server mute",
@@ -1058,6 +1238,13 @@ pub fn label(choice: MenuChoice) -> &'static str {
         MenuChoice::LeaveServer => "Leave server",
         MenuChoice::JoinThread => "Join thread",
         MenuChoice::LeaveThread => "Leave thread",
+        MenuChoice::EditThread => "Edit thread",
+        MenuChoice::EditThreadTags => "Edit tags",
+        MenuChoice::CloseThread => "Close thread",
+        MenuChoice::ReopenThread => "Reopen thread",
+        MenuChoice::ExpandThread => "Open in full view",
+        MenuChoice::SearchThread => "Search",
+        MenuChoice::ThreadPins => "Pins",
         MenuChoice::EditServerProfile => "Edit server profile",
         MenuChoice::ServerSettings => "Server settings",
         MenuChoice::ServerBoost => "Server Boost",
