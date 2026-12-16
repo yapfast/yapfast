@@ -40,6 +40,8 @@ pub struct Layout {
     /// the NEW settings they have looked at; see `yapfast_core::new_tags`.
     pub first_version: Option<String>,
     pub seen_new: Vec<String>,
+    /// Discord account IDs that dismissed the notice above Friends.
+    pub blocked_notice_closed: BTreeSet<String>,
     pub theme: Option<String>,
     /// The theme shown before [`theme`](Self::theme), for Settings →
     /// Themes' Back action. Turning a theme off keeps the one it replaced
