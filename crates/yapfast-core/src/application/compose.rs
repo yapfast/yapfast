@@ -361,24 +361,16 @@ impl Application {
         candidates.extend(kept);
         let wired = mention::wire(&text, &candidates);
         if Network::of(room) == Network::Discord && wired.contains(':') {
+            let unlock = self.unlocks_emoji();
             let mut usable: Vec<chat::CustomEmoji> = self
-                .emoji_sets_for(Some(room))
+                .emoji_sets_as(Some(room), unlock)
                 .into_iter()
                 .flat_map(|set| set.emoji)
-                .filter(|emoji| emoji.usable)
+                .filter(|emoji| unlock || emoji.usable)
                 .collect();
-            // Those the composer offered that this account can't use, which
-            // a plugin asked for (FakeNitro) and its send hook turns into
-            // links: after the usable ones, so a name both have stays the
-            // usable one's.
-            if self.unlocks_emoji() {
-                let locked: Vec<chat::CustomEmoji> = self
-                    .chat_emoji_sets_for(Some(room))
-                    .into_iter()
-                    .flat_map(|set| set.emoji)
-                    .filter(|emoji| !usable.iter().any(|known| known.id == emoji.id))
-                    .collect();
-                usable.extend(locked);
+            // The first match wins. Keep the picker's order within each group.
+            if unlock {
+                usable.sort_by_key(|emoji| !emoji.usable);
             }
             chat::wire_emoji(&wired, &usable)
         } else {

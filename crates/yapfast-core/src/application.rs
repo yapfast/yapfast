@@ -6823,7 +6823,14 @@ impl Application {
     /// ([`Self::locked_emoji_in`]). Reactions, a status and a poll keep
     /// [`Self::emoji_sets_for`].
     pub fn chat_emoji_sets_for(&self, room: Option<&str>) -> Vec<chat::EmojiSet> {
-        self.emoji_sets_as(room, self.unlocks_emoji())
+        let unlock = self.unlocks_emoji();
+        let mut sets = self.emoji_sets_as(room, unlock);
+        if unlock {
+            for emoji in sets.iter_mut().flat_map(|set| &mut set.emoji) {
+                emoji.usable = true;
+            }
+        }
+        sets
     }
 
     /// The custom emoji the composer offers in the selected room
@@ -6851,8 +6858,8 @@ impl Application {
         false
     }
 
-    /// Each server's custom emoji, each saying whether it may be used in
-    /// `room`, every one of them when `unlock`.
+    /// Keep Discord's usability flags even when listing unavailable emoji.
+    /// Sending needs them to prefer usable emoji with the same name.
     fn emoji_sets_as(&self, room: Option<&str>, unlock: bool) -> Vec<chat::EmojiSet> {
         #[cfg(feature = "discord")]
         if let Some(snapshot) = &self.discord {
@@ -6874,7 +6881,7 @@ impl Application {
                             text: format!(":{}:", emoji.name),
                             id: emoji.id.clone(),
                             animated: emoji.animated,
-                            usable: unlock || usable(&server.id, emoji),
+                            usable: usable(&server.id, emoji),
                             picture: yapfast_discord::ready::custom_emoji(
                                 &emoji.id,
                                 emoji.animated,

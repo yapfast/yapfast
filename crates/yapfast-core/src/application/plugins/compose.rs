@@ -158,6 +158,9 @@ impl Application {
     /// the same of Discord's message: its `validNonShortcutEmojis` and the
     /// channel's permissions.
     pub(super) fn plugins_locked_facts(&self, draft: &mut Draft) {
+        if !draft.body.contains(':') {
+            return;
+        }
         let (body, locked) = self.locked_emoji_in(&draft.room, &draft.body);
         if locked.is_empty() {
             return;
@@ -205,7 +208,7 @@ impl Application {
                 .filter(|(server, emoji)| usable(&server.id, emoji))
                 .map(|(_, emoji)| emoji.name.as_str())
                 .collect();
-            let locked: Vec<(crate::chat::CustomEmoji, &str)> = servers
+            let (locked, sources): (Vec<crate::chat::CustomEmoji>, Vec<&str>) = servers
                 .iter()
                 .flat_map(|server| server.emojis.iter().map(move |emoji| (server, emoji)))
                 .filter(|(server, emoji)| {
@@ -223,28 +226,26 @@ impl Application {
                         server.id.as_str(),
                     )
                 })
-                .collect();
+                .unzip();
             if locked.is_empty() {
                 return none();
             }
-            let custom: Vec<crate::chat::CustomEmoji> =
-                locked.iter().map(|(emoji, _)| emoji.clone()).collect();
-            let wired = crate::chat::wire_emoji(text, &custom);
+            let wired = crate::chat::wire_emoji(text, &locked);
             if wired == text {
                 return none();
             }
             let mut named: Vec<LockedEmoji> = Vec::new();
-            for (emoji, server) in &locked {
+            for (emoji, server) in locked.into_iter().zip(sources) {
                 let name = emoji.text.trim_matches(':');
                 if named.len() < Draft::MAX_LOCKED
                     && !named.iter().any(|known| known.id == emoji.id)
                     && wired.contains(&format!(":{name}:{}>", emoji.id))
                 {
                     named.push(LockedEmoji {
-                        id: emoji.id.clone(),
+                        id: emoji.id,
                         name: name.to_owned(),
                         animated: emoji.animated,
-                        server: (*server).to_owned(),
+                        server: server.to_owned(),
                     });
                 }
             }
