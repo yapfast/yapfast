@@ -912,10 +912,13 @@ impl<'a> View<'a> {
             name = name.push(self.cx.look.glyph(Icon::Lock, 14, theme.muted));
         }
         name = name.push(
-            elide(entry.name.as_str())
-                .size(15)
-                .font(SEMIBOLD)
-                .color(theme.text),
+            self.cx.cover_preview(
+                &entry.name,
+                elide(entry.name.as_str())
+                    .size(15)
+                    .font(SEMIBOLD)
+                    .color(theme.text),
+            ),
         );
         let mut line = row![].align_y(Alignment::Center);
         if let Some((person, avatar, _)) = &entry.person {
@@ -936,11 +939,14 @@ impl<'a> View<'a> {
         let mut said = row![].align_y(Alignment::Center);
         if let Some((person, _, color)) = &entry.person {
             said = said.push(
-                elide(person.as_str())
-                    .size(13)
-                    .font(SEMIBOLD)
-                    .color(color.map_or(theme.secondary, hex))
-                    .shrink(),
+                self.cx.cover(
+                    crate::privacy::Detail::DisplayNames,
+                    elide(person.as_str())
+                        .size(13)
+                        .font(SEMIBOLD)
+                        .color(color.map_or(theme.secondary, hex))
+                        .shrink(),
+                ),
             );
         }
         let mut words = String::new();
@@ -954,7 +960,10 @@ impl<'a> View<'a> {
             words.push_str(" • ");
         }
         words.push_str(&entry.time);
-        said = said.push(elide(words).size(13).color(theme.muted));
+        said = said.push(
+            self.cx
+                .cover_preview(&entry.text, elide(words).size(13).color(theme.muted)),
+        );
         line = line.push(container(said).width(Length::Fill));
         let mut content = row![column![name, line].spacing(6).width(Length::Fill)]
             .spacing(16)
@@ -1110,12 +1119,15 @@ impl<'a> View<'a> {
         );
         let content = row![
             face,
-            container(elide(person.name.as_str()).size(16).font(MEDIUM).color(
-                if can_choose || person.chosen {
-                    theme.text
-                } else {
-                    theme.faint
-                }
+            container(self.cx.cover(
+                crate::privacy::Detail::DisplayNames,
+                elide(person.name.as_str()).size(16).font(MEDIUM).color(
+                    if can_choose || person.chosen {
+                        theme.text
+                    } else {
+                        theme.faint
+                    }
+                )
             ))
             .width(Length::Fill),
             self.cx.look.checkbox(person.chosen, false),

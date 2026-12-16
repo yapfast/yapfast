@@ -328,7 +328,10 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
                 .map_or("", |(_, words)| words);
             Some((picture, words))
         });
-        ctx.status_line_with_emoji(&account.status, ink, painted)
+        ctx.cover(
+            crate::privacy::Detail::Statuses,
+            ctx.status_line_with_emoji(&account.status, ink, painted),
+        )
     };
     let lit = theme.wash(0.08);
     let open = account

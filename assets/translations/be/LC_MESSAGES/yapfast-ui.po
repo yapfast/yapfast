@@ -1617,6 +1617,10 @@ msgstr "Зрабіўшы канал прыватным, толькі выбра�
 msgid "Bypass Slowmode"
 msgstr "Павольны паход"
 
+#: crates/yapfast-iced/src/call/dm.rs
+msgid "Call in progress."
+msgstr "Ідзе званок."
+
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Call tones and sounds for messages, voice and streams play on the speakers chosen for calls."
 msgstr "Званкі тонаў і гукаў для паведамленняў, голас і струмы гуляць на выбранных для званкаў гукаў."
@@ -1624,6 +1628,10 @@ msgstr "Званкі тонаў і гукаў для паведамленняў,
 #: crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Calling {}..."
 msgstr ""
+
+#: crates/yapfast-iced/src/call/stage/mod.rs
+msgid "Calling..."
+msgstr "Выклік..."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Camera"
@@ -3654,6 +3662,10 @@ msgstr "Даведка"
 #: crates/yapfast-iced/src/settings/pages/accessibility.rs
 msgid "here's a link "
 msgstr "Вось спасылка. "
+
+#: crates/yapfast-iced/src/settings/pages/account.rs
+msgid "Hidden by streamer mode"
+msgstr "Схавана рэжымам стрымера"
 
 #: crates/yapfast-iced/src/members.rs
 msgid "Hide Activity Cards"
@@ -6966,7 +6978,7 @@ msgstr ""
 msgid "SERVER"
 msgstr ""
 
-#: crates/yapfast-iced/src/switcher.rs
+#: crates/yapfast-iced/src/switcher.rs crates/yapfast-iced/src/window_bar.rs
 msgid "Server"
 msgstr ""
 
@@ -9149,6 +9161,10 @@ msgstr ""
 #: crates/yapfast-iced/src/reactions.rs
 msgid "Votes"
 msgstr ""
+
+#: crates/yapfast-iced/src/call/stage/mod.rs
+msgid "Waiting for stream..."
+msgstr "Чаканне трансляцыі..."
 
 #: crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Waiting for {}'s picture..."

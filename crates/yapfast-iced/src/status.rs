@@ -356,25 +356,34 @@ impl<'a> View<'a> {
             } else {
                 StatusInk::under_name(self.cx.look.theme, 1.0)
             };
-            body = body.push(self.cx.status_line(&account.status, ink));
+            body = body.push(self.cx.cover(
+                crate::privacy::Detail::Statuses,
+                self.cx.status_line(&account.status, ink),
+            ));
         }
         if !popover.cards.is_empty() {
             for activity in &popover.cards {
                 let raised = theme.raised;
                 let activity_inks = crate::profile::look::Inks::new(theme, None, raised);
                 body = body.push(
-                    container(crate::profile::activity::account_activity_view(
-                        self.cx,
-                        activity,
-                        &activity_inks,
-                    ))
-                    .padding(12)
-                    .width(Length::Fill)
-                    .style(move |_| rounded(raised, 8)),
+                    self.cx.cover(
+                        crate::privacy::Detail::Statuses,
+                        container(crate::profile::activity::account_activity_view(
+                            self.cx,
+                            activity,
+                            &activity_inks,
+                        ))
+                        .padding(12)
+                        .width(Length::Fill)
+                        .style(move |_| rounded(raised, 8)),
+                    ),
                 );
             }
         } else if let Some(playing) = &state.discord_playing {
-            body = body.push(self.playing_card(playing));
+            body = body.push(
+                self.cx
+                    .cover(crate::privacy::Detail::Statuses, self.playing_card(playing)),
+            );
         }
         let mut first = column![self.popover_row(
             tr("Edit Profile"),
@@ -539,10 +548,16 @@ impl<'a> View<'a> {
         let mut line = row![
             self.cx
                 .avatar(account.avatar.as_deref(), account.label(), 24.0, 12.0, 1.0),
-            crate::elide::elide(account.label())
-                .size(14)
-                .font(crate::fonts::SEMIBOLD)
-                .color(theme.text),
+            self.cx.cover_any(
+                &[
+                    crate::privacy::Detail::Usernames,
+                    crate::privacy::Detail::Account
+                ],
+                crate::elide::elide(account.label())
+                    .size(14)
+                    .font(crate::fonts::SEMIBOLD)
+                    .color(theme.text)
+            ),
         ]
         .spacing(8)
         .align_y(Alignment::Center);
@@ -627,15 +642,22 @@ impl<'a> View<'a> {
         if let Some(dot) = self.cx.mark(Mark::Dot(status.indicator(), rgb(ring))) {
             face = face.push(placed(Pic::square(dot, DOT), 66.0, 65.0));
         }
-        let mut name = row![match card {
-            Some(shown) => crate::profile::body::profile_name(self.cx, shown, 20.0, inks.ink),
-            None => text(account.name.as_str())
-                .size(20)
-                .font(BOLD)
-                .color(inks.ink)
-                .wrapping(text::Wrapping::None)
-                .into(),
-        }]
+        let mut name = row![
+            self.cx.cover_name(
+                &account.name,
+                Some(&account.username),
+                match card {
+                    Some(shown) =>
+                        crate::profile::body::profile_name(self.cx, shown, 20.0, inks.ink),
+                    None => text(account.name.as_str())
+                        .size(20)
+                        .font(BOLD)
+                        .color(inks.ink)
+                        .wrapping(text::Wrapping::None)
+                        .into(),
+                }
+            )
+        ]
         .spacing(6)
         .align_y(Alignment::Center);
         if let Some(tag) = profile.and_then(|profile| state.cosmetics.tag(profile.tag.as_ref())) {

@@ -639,13 +639,16 @@ impl<'a> View<'a> {
                     tr("Paste an invite link or code to join a server you were invited to."),
                 ),
                 form::heading(theme, tr("INVITE LINK")),
-                form::field(theme, JOIN_FIELD, "https://discord.gg/yapfast", typed)
-                    .padding([8.0, 10.0])
-                    .on_input_maybe(
-                        (!join.joining).then_some(|link| message(Event::JoinLink(link))),
-                    )
-                    .on_submit(message(Event::Find))
-                    .into(),
+                self.cx.private_shape(
+                    crate::privacy::Detail::Invites,
+                    form::field(theme, JOIN_FIELD, "https://discord.gg/yapfast", typed)
+                        .padding([8.0, 10.0])
+                        .on_input_maybe(
+                            (!join.joining).then_some(|link| message(Event::JoinLink(link))),
+                        )
+                        .on_submit(message(Event::Find)),
+                    4.0,
+                ),
             ]);
         }
         if let Some(preview) = preview {

@@ -2368,6 +2368,10 @@ pub enum Action {
     /// Download pictures that show outside the state, such as the emoji
     /// picker's; see [`DiscordCommand::Pictures`].
     LoadPictures(Vec<String>),
+    /// Images requested by Discovery that no visible view needs anymore.
+    ReleasePictures(Vec<String>),
+    /// The window is away. Offscreen previews may be decoded again.
+    ReleasePreviews,
     /// Download pictures the emoji picker shows or is about to, nearest
     /// first, ahead of those it asked for before: one already on its way moves
     /// up rather than going twice. Nothing on screen changes until they come.
@@ -3317,14 +3321,10 @@ pub struct Application {
     samples: HashMap<String, Vec<Arc<ChatMessage>>>,
     /// How often this device added each reaction.
     reaction_uses: HashMap<String, u32>,
-    /// Pictures asked for once; they aren't asked for again.
+    /// Pictures still wanted, including downloads in flight. A late result
+    /// for a released URL can be discarded without remembering cancellations.
     requested_pictures: HashSet<String>,
-    /// Custom emoji pictures the picker asked for and let go of before they
-    /// came: their downloads were called off, and one that comes all the same
-    /// isn't kept.
-    let_go_emoji: HashSet<String>,
-    /// The profile cards' own large pictures in `AppState::pictures`: their
-    /// effects', frames' and moving banners'.
+    /// Large pictures requested for profile cards: effects, frames and banners.
     effect_pictures: Vec<String>,
     viewer_request: u64,
     /// Forwards sent, until each conversation they went to answers.
@@ -3461,8 +3461,8 @@ pub struct Application {
     aside_visible: Vec<String>,
     /// The newest side-thread message confirmed visible by the viewport.
     aside_latest_visible: Option<String>,
-    /// The thread beside's timeline as its pictures were last asked for.
-    pictured_aside: Arc<Vec<Arc<ChatMessage>>>,
+    /// Compare timeline identities without keeping a closed thread's previews alive.
+    pictured_aside: std::sync::Weak<Vec<Arc<ChatMessage>>>,
     /// [`AppState::list_changes`], the navigation and the selected room
     /// when the pictures of the rooms in scope were last asked for: those
     /// rooms are the same until one of them changes.
@@ -4144,41 +4144,67 @@ impl Application {
         effects
     }
 
-    /// Lets a profile effect's, frame's or moving banner's pictures go with
-    /// its card, rather than with the next trim: each is about the size of
-    /// the card, as much as a few hundred avatars.
+    /// Track the card's still banner from the request onwards, so a late
+    /// download can't put it back after the card closes. Server banners use
+    /// the same CDN path, but have their own lifetime.
     fn let_go_of_effect_pictures(&mut self) {
+        let state = &mut self.state;
+        let views = || state.profile.iter().chain(&state.panel_profile);
+        let banners = || {
+            views().filter_map(|view| state.cosmetics.background(view.profile.banner.as_deref()))
+        };
+        for banner in banners() {
+            if !self.effect_pictures.iter().any(|url| url == banner) {
+                self.effect_pictures.push(banner.to_owned());
+            }
+        }
         if self.effect_pictures.is_empty() {
             return;
         }
-        let state = &self.state;
-        let views = || state.profile.iter().chain(&state.panel_profile);
-        let mut shown: Vec<&str> = views()
-            .filter_map(|view| view.profile.effect.as_deref())
-            .filter_map(|sku| {
-                state
-                    .profile_effects
-                    .iter()
-                    .find(|effect| effect.sku == sku)
-            })
-            .flat_map(|effect| effect.pictures())
-            .collect();
-        shown.extend(
-            views().flat_map(|view| view.profile.frame.iter().map(|layer| layer.src.as_str())),
-        );
-        let banners: Vec<String> = views()
-            .filter_map(|view| view.profile.banner.as_deref())
-            .filter_map(chat::moving_banner)
-            .collect();
-        let (kept, gone): (Vec<String>, Vec<String>) = std::mem::take(&mut self.effect_pictures)
-            .into_iter()
-            .partition(|url| shown.contains(&url.as_str()) || banners.contains(url));
-        self.effect_pictures = kept;
-        for url in &gone {
-            self.state.pictures.remove(url);
-            self.requested_pictures.remove(url);
-        }
-        if !gone.is_empty() {
+        let before = state.pictures.len();
+        self.effect_pictures.retain(|url| {
+            let shown = views().any(|view| {
+                let profile = &view.profile;
+                let banner = state.cosmetics.background(profile.banner.as_deref());
+                banner == Some(url.as_str())
+                    || (url.contains(".gif?")
+                        && banner.and_then(chat::moving_banner).as_ref() == Some(url))
+                    || profile.frame.iter().any(|layer| layer.src == *url)
+                    || profile
+                        .effect
+                        .as_deref()
+                        .and_then(|sku| {
+                            state
+                                .profile_effects
+                                .iter()
+                                .find(|effect| effect.sku == sku)
+                        })
+                        .is_some_and(|effect| effect.pictures().any(|src| src == url))
+            });
+            if shown {
+                return true;
+            }
+            // The account and its editor may still show the same banner.
+            let shared = state
+                .account_profile
+                .as_ref()
+                .and_then(|profile| profile.banner.as_ref())
+                == Some(url)
+                || state
+                    .profile_editor
+                    .as_ref()
+                    .and_then(|editor| editor.profile.as_ref())
+                    .is_some_and(|profile| {
+                        profile.banner.as_ref() == Some(url)
+                            || profile.fallback.banner.as_ref() == Some(url)
+                    });
+            if !shared {
+                state.pictures.remove(url);
+                self.requested_pictures.remove(url);
+            }
+            false
+        });
+        if self.state.pictures.len() != before {
             self.state.picture_changes += 1;
         }
     }
@@ -4212,7 +4238,6 @@ impl Application {
         for url in pictures_on_screen(state, timeline, false, rooms_changed) {
             if !self.requested_pictures.contains(url) {
                 self.requested_pictures.insert(url.to_owned());
-                self.let_go_emoji.remove(url);
                 wanted.push(url.to_owned());
             }
         }
@@ -4226,16 +4251,15 @@ impl Application {
         }
         // The thread beside is short, and shows its custom emoji whole.
         if let Some(aside) = &self.state.aside
-            && !Arc::ptr_eq(&self.pictured_aside, &aside.messages)
+            && self.pictured_aside.as_ptr() != Arc::as_ptr(&aside.messages)
         {
             for url in pictures_on_screen(state, &aside.messages, false, false) {
                 if !self.requested_pictures.contains(url) {
                     self.requested_pictures.insert(url.to_owned());
-                    self.let_go_emoji.remove(url);
                     wanted.push(url.to_owned());
                 }
             }
-            self.pictured_aside = aside.messages.clone();
+            self.pictured_aside = Arc::downgrade(&aside.messages);
         }
         (!wanted.is_empty()).then_some(Effect::Backend(Command::Discord(DiscordCommand::Pictures(
             wanted,
@@ -4354,7 +4378,6 @@ impl Application {
             .cloned()
             .collect();
         self.requested_pictures.retain(|url| kept(url));
-        self.let_go_emoji.extend(called_off.iter().cloned());
         self.emoji_pictures = self
             .state
             .pictures
@@ -4374,6 +4397,16 @@ impl Application {
         ))]
     }
 
+    fn release_pictures(&mut self, mut urls: Vec<String>) -> Vec<Effect> {
+        let before = self.state.pictures.len();
+        urls.retain(|url| {
+            let requested = self.requested_pictures.remove(url);
+            self.state.pictures.remove(url).is_none() && requested
+        });
+        self.state.picture_changes += u64::from(self.state.pictures.len() != before);
+        Self::call_off_pictures(urls)
+    }
+
     /// Keeps a picture that arrived, and once more than [`KEPT_PICTURES`]
     /// have, forgets those off screen, which are asked for again when they
     /// show. So that pictures on screen don't make it go through them each
@@ -4382,12 +4415,6 @@ impl Application {
     /// small. They don't count towards when the others go, or the emoji of a
     /// few servers would let thousands of avatars pile up.
     fn keep_picture(&mut self, url: String, picture: Arc<Picture>) {
-        // A late result for a closed picker or avatar viewer shows nowhere.
-        if self.let_go_emoji.remove(&url)
-            || (url.ends_with(chat::VIEW_AVATAR) && !self.requested_pictures.contains(&url))
-        {
-            return;
-        }
         let emoji = is_custom_emoji(&url);
         // A card's own large pictures go with it.
         if url.ends_with(chat::EFFECT_PICTURE)
@@ -4828,17 +4855,21 @@ impl Application {
             Action::Later => self.later(),
             Action::JumpToPresent => self.jump_to_present(),
             Action::LoadPictures(urls) => self.load_pictures(urls),
-            Action::LoadPicturesFirst(urls) => self.load_pictures_first(urls),
-            Action::ReleaseAvatarPicture(url) if url.ends_with(chat::VIEW_AVATAR) => {
-                let requested = self.requested_pictures.remove(&url);
-                if self.state.pictures.remove(&url).is_some() {
-                    self.state.picture_changes += 1;
-                    vec![]
-                } else if requested {
-                    Self::call_off_pictures(vec![url])
+            Action::ReleasePictures(urls) => self.release_pictures(urls),
+            Action::ReleasePreviews => {
+                if self.state.discord_linked {
+                    vec![Effect::Backend(Command::Discord(
+                        DiscordCommand::ReleasePreviews,
+                    ))]
                 } else {
                     vec![]
                 }
+            }
+            Action::LoadPicturesFirst(urls) | Action::WantedPictures(urls) => {
+                self.load_pictures_first(urls)
+            }
+            Action::ReleaseAvatarPicture(url) if url.ends_with(chat::VIEW_AVATAR) => {
+                self.release_pictures(vec![url])
             }
             Action::ReleaseAvatarPicture(_) => vec![],
             Action::UnloadEmojiPictures => self.unload_emoji_pictures(),
@@ -4970,7 +5001,6 @@ impl Application {
             Action::PickSticker(id) => self.pick_sticker(id),
             Action::FavoriteSticker(id) => self.favorite_sticker(id),
             Action::FavoriteEmoji(key) => self.favorite_emoji(key),
-            Action::WantedPictures(urls) => self.wanted_pictures(urls),
             Action::CloseGifs => self.close_gifs(),
             Action::SearchGifs(query) => self.search_gifs(query),
             Action::ShowGifs(view) => self.show_gifs(view),
@@ -5918,7 +5948,11 @@ impl Application {
                     viewer.pictures.insert(index, Some(picture));
                 }
             }
-            Event::Picture { url, picture } => self.keep_picture(url, picture),
+            Event::Picture { url, picture } => {
+                if self.requested_pictures.contains(&url) {
+                    self.keep_picture(url, picture);
+                }
+            }
             Event::Video(video) => {
                 self.state.video = video.filter(|video| self.state.shows_room(&video.room));
             }
@@ -6996,23 +7030,6 @@ impl Application {
             }
         }
         frequent
-    }
-
-    /// Asks for the pictures a picker draws that are not on screen.
-    fn wanted_pictures(&self, urls: Vec<String>) -> Vec<Effect> {
-        // What the window has needs no asking; one that failed is asked for
-        // again the next time a picker lays its rail out, rather than staying
-        // missing for the session.
-        let urls: Vec<String> = urls
-            .into_iter()
-            .filter(|url| !url.is_empty() && !self.state.pictures.contains_key(url))
-            .collect();
-        if urls.is_empty() {
-            return vec![];
-        }
-        vec![Effect::Backend(Command::Discord(DiscordCommand::Pictures(
-            urls,
-        )))]
     }
 
     /// An emoji's star: puts it among the Discord account's favourites, last,

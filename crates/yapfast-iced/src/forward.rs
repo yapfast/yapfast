@@ -243,9 +243,12 @@ impl<'a> View<'a> {
             .iter()
             .find(|server| !room.direct && server.channels.contains(&room.id));
         let face: Element<'a, Message> = match server {
-            Some(server) => self
-                .cx
-                .avatar(server.icon.as_deref(), &server.name, 32.0, 10.0, 1.0),
+            Some(server) => self.cx.private_shape(
+                crate::privacy::Detail::Servers,
+                self.cx
+                    .avatar(server.icon.as_deref(), &server.name, 32.0, 10.0, 1.0),
+                10.0,
+            ),
             None if room.direct => self.cx.face(
                 Face::new(room.avatar.as_deref(), &room.name, 32.0)
                     .group(room_group_icon(room).as_ref().map(GroupIcon::as_face)),
@@ -263,9 +266,9 @@ impl<'a> View<'a> {
             }
         };
         let place = match server {
-            _ if room.direct => tr("Direct message").to_owned(),
-            Some(server) => server.name.clone(),
-            None => tr("Channel").to_owned(),
+            _ if room.direct => tr("Direct message"),
+            Some(server) => server.name.as_str(),
+            None => tr("Channel"),
         };
         let (accent, faint) = (theme.accent, theme.faint);
         let tick = container(if ticked {
@@ -286,15 +289,21 @@ impl<'a> View<'a> {
         let line = row![
             face,
             column![
-                text(room.name.clone())
-                    .size(16)
-                    .font(MEDIUM)
-                    .color(theme.text)
-                    .wrapping(text::Wrapping::None),
-                text(place)
-                    .size(13)
-                    .color(theme.muted)
-                    .wrapping(text::Wrapping::None),
+                self.cx.cover_dm(
+                    room.direct,
+                    text(room.name.as_str())
+                        .size(16)
+                        .font(MEDIUM)
+                        .color(theme.text)
+                        .wrapping(text::Wrapping::None)
+                ),
+                self.cx.cover_server(
+                    server.is_some(),
+                    text(place)
+                        .size(13)
+                        .color(theme.muted)
+                        .wrapping(text::Wrapping::None)
+                ),
             ]
             .width(Length::Fill)
             .clip(true),

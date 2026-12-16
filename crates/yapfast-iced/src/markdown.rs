@@ -1661,8 +1661,8 @@ impl<'c> crate::ctx::Ctx<'c> {
         if let Some(look) = self.privacy.look(crate::privacy::Detail::Invites)
             && (run.link.as_deref().is_some_and(|link| {
                 let address = link.strip_prefix(links::LEAVE).unwrap_or(link);
-                crate::privacy::hidden_invite(address).is_some()
-            }) || crate::privacy::hidden_invite(run.text.trim()).is_some())
+                crate::privacy::is_invite(address)
+            }) || crate::privacy::contains_invite(run.text.as_str()))
         {
             let cover = if look.level == crate::privacy::Level::Redacted {
                 look.bar

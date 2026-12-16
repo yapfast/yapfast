@@ -62,6 +62,8 @@ pub struct Friends {
     pub tab: Tab,
     pub filter: String,
     pub scroll: Option<Scroll>,
+    pub discover_scroll: Option<Scroll>,
+    pub discover_pictures: std::collections::HashSet<String>,
     pub spam_open: bool,
     /// The add dialog's username, and whether its last request went.
     pub add_name: String,
@@ -236,12 +238,7 @@ pub fn friends_pictures(app: &App) -> Vec<String> {
             }
         }
         Some(DmScreen::Discover) => {
-            if let Some(discover) = &app.client.state().discover {
-                for guild in &discover.guilds {
-                    urls.extend(guild.icon.clone());
-                    urls.extend(guild.splash.clone());
-                }
-            }
+            urls.extend(crate::discover::pictures(app.ctx()).map(str::to_owned));
         }
         None => {}
     }
@@ -758,6 +755,7 @@ fn friend_row<'a>(
             .color(theme.muted)
             .into(),
     };
+    let sub = ctx.cover(crate::privacy::Detail::Statuses, sub);
     let message = Message::Friends(Event::Message(friend.id.clone()));
     // Discord's buttons have no ground at rest, sit 10 px apart and 2 px
     // lower, the second the friend's menu behind a kebab.
@@ -1050,11 +1048,13 @@ fn blocked_row<'a>(ctx: crate::ctx::Ctx<'a>, person: &'a Blocked) -> Element<'a,
         crate::people::NameInk::new(16.0, 700, theme.text),
     );
     let sub_text = person.username.as_deref().unwrap_or(tr("Blocked"));
-    let sub: Element<'a, Message> = text(sub_text)
-        .size(theme.type_size("small", 13.0))
-        .font(theme.font("small", crate::fonts::REGULAR))
-        .color(theme.muted)
-        .into();
+    let sub = ctx.cover(
+        crate::privacy::Detail::Usernames,
+        text(sub_text)
+            .size(theme.type_size("small", 13.0))
+            .font(theme.font("small", crate::fonts::REGULAR))
+            .color(theme.muted),
+    );
     let unblock = action(
         theme,
         tr("Unblock"),
