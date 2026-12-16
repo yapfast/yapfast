@@ -3489,6 +3489,12 @@ mod tests {
     #[tokio::test]
     async fn bounds_json_with_and_without_content_length() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(std::time::Duration::from_secs(2))
+            .build()
+            .unwrap();
         for body in [
             "Content-Length: 5\r\n\r\n12345",
             "Transfer-Encoding: chunked\r\n\r\n2\r\n12\r\n3\r\n345\r\n0\r\n\r\n",
@@ -3504,14 +3510,7 @@ mod tests {
                         .await
                         .unwrap();
                 });
-                let response = reqwest::Client::builder()
-                    .no_proxy()
-                    .build()
-                    .unwrap()
-                    .get(format!("http://{addr}"))
-                    .send()
-                    .await
-                    .unwrap();
+                let response = client.get(format!("http://{addr}")).send().await.unwrap();
                 let result = super::json_bytes(response, limit).await;
                 if limit == 5 {
                     assert_eq!(result.unwrap(), b"12345");
