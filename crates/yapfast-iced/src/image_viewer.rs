@@ -355,7 +355,18 @@ impl<'a> View<'a> {
                 (_, false, false) => "Loading avatar...",
                 _ => "",
             };
-            let viewer = self.viewer(picture_view, size, room, avatar.title.clone(), vec![]);
+            let viewer = self.viewer(
+                self.cx
+                    .private_shape(crate::privacy::Detail::Avatars, picture_view, 0.0),
+                size,
+                room,
+                if self.cx.privacy.covers(crate::privacy::Detail::DisplayNames) {
+                    String::new()
+                } else {
+                    avatar.title.clone()
+                },
+                vec![],
+            );
             return Some(self.finish(viewer, note));
         }
         let viewer = state.viewer.as_ref()?;
@@ -414,10 +425,15 @@ impl<'a> View<'a> {
             );
         }
         let mut shown = self.viewer(
-            picture.into(),
+            self.cx
+                .private_shape(crate::privacy::Detail::Messages, picture, 0.0),
             viewport,
             room,
-            attachment.name.clone(),
+            if self.cx.privacy.covers(crate::privacy::Detail::Messages) {
+                String::new()
+            } else {
+                attachment.name.clone()
+            },
             buttons,
         );
         if images.len() > 1

@@ -143,7 +143,7 @@ pub fn inline_edit<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         Some(Message::Write(Event::EditEmoji)),
     );
     let line = row![
-        field,
+        ctx.cover_edit(field),
         container(emoji).padding(Padding::ZERO.bottom(BUTTON_INSET))
     ]
     .spacing(6)

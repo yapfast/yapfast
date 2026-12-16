@@ -977,7 +977,18 @@ impl KeptPicture {
     /// Keeps `data` as the picture. Without a key, an encrypted one isn't.
     fn write(&self, data: &[u8]) -> anyhow::Result<()> {
         match self {
-            Self::Plain(file) => write_bytes(file, data),
+            // Decoders can map a kept picture. Concurrent writers must
+            // never share a partial file that's about to be published.
+            Self::Plain(file) => {
+                let folder = file
+                    .parent()
+                    .ok_or_else(|| std::io::Error::other("missing picture directory"))?;
+                std::fs::create_dir_all(folder)?;
+                let mut partial = tempfile::NamedTempFile::new_in(folder)?;
+                partial.write_all(data)?;
+                partial.persist(file)?;
+                Ok(())
+            }
             Self::Sealed(file) => write_sealed_with(file, |sealing| Ok(sealing.write_all(data)?)),
         }
     }
@@ -1035,6 +1046,18 @@ fn unsigned(url: &str) -> String {
     } else {
         format!("{address}?{}", kept.join("&"))
     }
+}
+
+/// Opens a picture for decoding on a blocking worker, checking the
+/// length on the open file before allocating or mapping anything.
+pub fn open_picture(url: &str, limit: usize) -> Option<KeptReader> {
+    let kept = picture_file(url)?;
+    let reader = kept.open().ok()?;
+    if reader.length()? > limit as u64 {
+        return None;
+    }
+    touch(kept.file());
+    Some(reader)
 }
 
 /// The picture at `url`, if it was kept.
@@ -1395,13 +1418,27 @@ mod tests {
             assert_eq!(picture(avatar).await.as_deref(), Some(&b"avatar"[..]));
             assert_eq!(picture(resigned).await.as_deref(), Some(&b"preview"[..]));
             assert_eq!(picture(original).await, None);
+            assert!(open_picture(preview, 6).is_none());
+            assert!(open_picture(original, 100).is_none());
+            let mut reader = open_picture(resigned, 7).unwrap();
+            let mut clear = [0; 7];
+            reader.read_exact(&mut clear).unwrap();
+            assert_eq!(&clear, b"preview");
+            // Replacing a picture publishes a different file, leaving
+            // any reader of the previous version intact.
+            let mut old = open_picture(avatar, 6).unwrap();
+            keep_picture(avatar, b"new".to_vec()).await;
+            let mut first = Vec::new();
+            old.read_to_end(&mut first).unwrap();
+            assert_eq!(first, b"avatar");
+            assert_eq!(picture(avatar).await.as_deref(), Some(&b"new"[..]));
             // The preview is encrypted; the avatar, public, isn't.
             let (Some(KeptPicture::Plain(avatar)), Some(kept)) =
                 (kept_picture(avatar), kept_picture(preview))
             else {
                 panic!("the avatar is plain");
             };
-            assert_eq!(std::fs::read(avatar).unwrap(), b"avatar");
+            assert_eq!(std::fs::read(avatar).unwrap(), b"new");
             assert!(matches!(kept, KeptPicture::Sealed(_)));
             assert!(
                 !std::fs::read(kept.file())

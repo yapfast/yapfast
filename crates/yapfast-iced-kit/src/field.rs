@@ -184,6 +184,17 @@ impl Draft {
         whole(&self.0.borrow().editor)
     }
 
+    /// Inspect individual lines without joining a copy of the draft.
+    pub fn any_line(&self, mut matches: impl FnMut(&str) -> bool) -> bool {
+        self.0
+            .borrow()
+            .editor
+            .buffer()
+            .lines
+            .iter()
+            .any(|line| matches(line.text()))
+    }
+
     /// Whether an input method is composing: its preedit is in the text,
     /// not typed yet.
     pub fn composing(&self) -> bool {

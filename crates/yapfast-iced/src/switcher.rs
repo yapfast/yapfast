@@ -446,6 +446,12 @@ impl<'a> View<'a> {
             }
             Face::Icon(icon) => self.cx.look.glyph(*icon, 20, theme.faint).into(),
         };
+        let face = if matches!(found.face, Face::Server(_)) {
+            self.cx
+                .private_shape(crate::privacy::Detail::Servers, face, 8.0)
+        } else {
+            face
+        };
         let (name, where_, unread, mentions) = (
             found.name.as_str(),
             found.place.as_str(),
@@ -459,16 +465,29 @@ impl<'a> View<'a> {
         };
         let mut line = row![
             container(face).width(24).center_x(24),
-            text(name)
-                .size(16)
-                .font(if unread { BOLD } else { MEDIUM })
-                .color(ink)
-                .wrapping(text::Wrapping::None),
-            text(where_)
-                .size(13)
-                .color(theme.muted)
-                .wrapping(text::Wrapping::None)
-                .width(Length::Fill),
+            {
+                let label: Element<'a, Message> = text(name)
+                    .size(16)
+                    .font(if unread { BOLD } else { MEDIUM })
+                    .color(ink)
+                    .wrapping(text::Wrapping::None)
+                    .into();
+                match found.face {
+                    Face::Avatar(_) | Face::Group(_) => {
+                        self.cx.cover(crate::privacy::Detail::DisplayNames, label)
+                    }
+                    Face::Server(_) => self.cx.cover(crate::privacy::Detail::Servers, label),
+                    Face::Icon(_) => label,
+                }
+            },
+            self.cx.cover_server(
+                matches!(found.face, Face::Icon(_)),
+                text(where_)
+                    .size(13)
+                    .color(theme.muted)
+                    .wrapping(text::Wrapping::None)
+                    .width(Length::Fill)
+            ),
         ]
         .spacing(10)
         .align_y(Alignment::Center);
@@ -597,15 +616,21 @@ impl<'a> View<'a> {
         let line = row![
             container(face).width(36),
             column![
-                text(person.name.as_str())
-                    .size(16)
-                    .font(MEDIUM)
-                    .color(theme.text)
-                    .wrapping(text::Wrapping::None),
-                text(person.detail.as_str())
-                    .size(13)
-                    .color(theme.muted)
-                    .wrapping(text::Wrapping::None),
+                self.cx.cover(
+                    crate::privacy::Detail::DisplayNames,
+                    text(person.name.as_str())
+                        .size(16)
+                        .font(MEDIUM)
+                        .color(theme.text)
+                        .wrapping(text::Wrapping::None)
+                ),
+                self.cx.cover(
+                    crate::privacy::Detail::Usernames,
+                    text(person.detail.as_str())
+                        .size(13)
+                        .color(theme.muted)
+                        .wrapping(text::Wrapping::None)
+                ),
             ]
             .width(Length::Fill)
             .clip(true),

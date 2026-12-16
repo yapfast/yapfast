@@ -863,7 +863,7 @@ pub(crate) fn preview_view(ctx: crate::ctx::Ctx<'_>, which: Writing) -> Element<
         },
     );
     let content = container(
-        crate::widgets::scroll_view(container(body).padding([4, 10]))
+        crate::widgets::scroll_view(container(ctx.cover_message(body)).padding([4, 10]))
             .style(crate::style::scrollbar(theme)),
     )
     .max_height((ctx.look.window.height * 0.25).min(200.0));
@@ -1719,23 +1719,47 @@ pub fn reply_bar_for<'a>(
     } else {
         prefix
     };
+    let look = crate::markdown::Look {
+        size: theme.type_size("small", 14.0),
+        line_height: 20.0,
+        ink: theme.secondary,
+    };
+    let line = |prefix: &str| {
+        ctx.inline_emoji_line(&[prefix], reply.body, reply.emoji, look, 16, false)
+    };
+    // Keep the normal single line unless the author and quote need
+    // separate covers. Each can have its own level and peek setting.
+    let preview = if ctx.privacy.on {
+        let label = |words: &str| {
+            text(words.to_owned())
+                .size(look.size)
+                .color(look.ink)
+                .wrapping(text::Wrapping::None)
+        };
+        // Split the translated sentence around the author so each part
+        // keeps the language's own wording.
+        let template = i18n::fill(tr("Replying to {0}: {1}"), &[&"\u{1}", &"\u{2}"]);
+        let (before, rest) = template.split_once('\u{1}').unwrap_or((&template, ""));
+        let between = rest.split_once('\u{2}').map_or(rest, |(between, _)| between);
+        let between = if reply.body.is_empty() {
+            between.trim_end_matches([':', ' ', '\u{a0}'])
+        } else {
+            between
+        };
+        row![
+            label(before),
+            ctx.cover(crate::privacy::Detail::DisplayNames, label(reply.author)),
+            ctx.cover_preview(reply.body, line(between)),
+        ]
+        .align_y(Alignment::Center)
+        .into()
+    } else {
+        line(&prefix)
+    };
     container(
         row![
             ctx.look.glyph(icon, 16, theme.muted),
-            container(ctx.inline_emoji_line(
-                &[&prefix],
-                reply.body,
-                reply.emoji,
-                crate::markdown::Look {
-                    size: theme.type_size("small", 14.0),
-                    line_height: 20.0,
-                    ink: theme.secondary,
-                },
-                16,
-                false,
-            ))
-            .width(Length::Fill)
-            .clip(true),
+            container(preview).width(Length::Fill).clip(true),
             toggle,
             ctx.look
                 .icon_button(Icon::X, tr("Cancel reply"), cancel)

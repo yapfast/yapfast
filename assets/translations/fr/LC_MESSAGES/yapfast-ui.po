@@ -1011,6 +1011,10 @@ msgstr "Si vous rendez un salon privé, seuls les membres et rôles choisis pour
 msgid "By making a channel private, only select members and roles will have access to view or connect to this channel."
 msgstr "Si vous rendez un salon privé, seuls les membres et rôles choisis pourront le voir ou s'y connecter."
 
+#: crates/yapfast-iced/src/call/dm.rs
+msgid "Call in progress."
+msgstr "Appel en cours."
+
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Call tones and sounds for messages, voice and streams play on the speakers chosen for calls."
 msgstr "Les sonneries et les sons des messages, de la voix et des streams sont joués sur les haut-parleurs choisis pour les appels."
@@ -1018,6 +1022,10 @@ msgstr "Les sonneries et les sons des messages, de la voix et des streams sont j
 #: crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Calling {}..."
 msgstr "Appel de {}..."
+
+#: crates/yapfast-iced/src/call/stage/mod.rs
+msgid "Calling..."
+msgstr "Appel en cours..."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Camera"
@@ -2782,6 +2790,10 @@ msgstr "Headbang"
 #: crates/yapfast-iced/src/header.rs crates/yapfast-iced/src/window_bar.rs
 msgid "Help"
 msgstr "Aide"
+
+#: crates/yapfast-iced/src/settings/pages/account.rs
+msgid "Hidden by streamer mode"
+msgstr "Masqué par le mode streamer"
 
 #: crates/yapfast-iced/src/members.rs
 msgid "Hide Activity Cards"
@@ -5829,7 +5841,7 @@ msgstr "ENVOYÉES : {}"
 msgid "SERVER"
 msgstr "SERVEUR"
 
-#: crates/yapfast-iced/src/switcher.rs
+#: crates/yapfast-iced/src/switcher.rs crates/yapfast-iced/src/window_bar.rs
 msgid "Server"
 msgstr "Serveur"
 
@@ -7784,6 +7796,10 @@ msgstr "Voter"
 #: crates/yapfast-iced/src/reactions.rs
 msgid "Votes"
 msgstr "Votes"
+
+#: crates/yapfast-iced/src/call/stage/mod.rs
+msgid "Waiting for stream..."
+msgstr "En attente du stream..."
 
 #: crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Waiting for {}'s picture..."
