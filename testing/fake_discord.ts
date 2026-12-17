@@ -47,6 +47,7 @@
 // /_control/burst tells how many it has posted. POST /_control/speakers-start
 // makes Bob, Carol and Dave speak a tone without pause in every call Alice is
 // in, and /_control/speakers-stop stops them.
+// POST /_control/webhook posts as two names on one webhook in #general.
 // POST /_control/chat-start makes Bob post in
 // #general every 2 s; POST /_control/chat-stop stops him. POST
 // /_control/activity-stale says the member list's Activity feed is stale, and
@@ -1422,6 +1423,7 @@ type Message = {
   id: string;
   channel: string;
   author: User;
+  webhook?: boolean;
   content: string;
   type: number;
   nonce?: string;
@@ -1535,6 +1537,7 @@ function wireMessage(message: Message, origin: string, nested = false): Record<s
     flags: (threads.has(message.id) && message.channel !== message.id ? 1 << 5 : 0) | (message.flags ?? 0),
     components: message.components?.(origin) ?? [],
   };
+  if (message.webhook) wire.webhook_id = message.author.id;
   if (message.nonce) wire.nonce = message.nonce;
   if (message.interaction) {
     wire.application_id = message.interaction.application;
@@ -1698,6 +1701,7 @@ function previewUpdate(message: Message, origin: string) {
 /** A message as the gateway dispatches it: with the server and the author's member. */
 function dispatched(message: Message, origin: string) {
   if (privates.has(message.channel)) return wireMessage(message, origin);
+  if (message.webhook) return { ...wireMessage(message, origin), ...guildOf(message.channel) };
   const { user: _, ...profile } = memberIn(guildOf(message.channel).guild_id, message.author);
   return { ...wireMessage(message, origin), ...guildOf(message.channel), member: profile };
 }
@@ -10229,6 +10233,20 @@ const server = Bun.serve<SocketData>({
     }
     if (req.method === "POST" && path === "/_control/components") {
       return new Response(`${postComponents(origin)}\n`);
+    }
+    if (req.method === "POST" && path === "/_control/webhook") {
+      const speak = (username: string, avatar: string, text: string) => {
+        const author = { id: "1400000000000000888", username, global_name: null, avatar, bot: true };
+        const message = post(GENERAL, author, text, Date.now(), { webhook: true });
+        dispatch("MESSAGE_CREATE", dispatched(message, origin));
+        return message;
+      };
+      const first = speak("Robin", "robin", "Are we still meeting at the station?");
+      speak("Sam", "sam", "Yes, at six.");
+      speak("Sam", "sam", "I'll bring the tickets.");
+      const reply = post(GENERAL, users.bob, "See you there!", Date.now(), { reply: first.id });
+      dispatch("MESSAGE_CREATE", dispatched(reply, origin));
+      return new Response(first.id);
     }
     if (req.method === "POST" && path === "/_control/unlooked-reply") {
       const channel = url.searchParams.get("channel") ?? GENERAL;

@@ -146,10 +146,9 @@ pub struct Message {
     /// The author is a bot or webhook, which Discord tags.
     #[serde(default)]
     pub bot: bool,
-    /// The webhook that sent it, which Discord names on a webhook's
-    /// messages: their author is the name the webhook gave, not an account.
-    #[serde(default)]
-    pub webhook_id: Option<String>,
+    /// The webhook's identity belongs to this message, not a user profile.
+    #[serde(default, alias = "webhook_id", skip_serializing_if = "Option::is_none")]
+    pub webhook: Option<Arc<Webhook>>,
     /// Discord Markdown with mentions still as `<@id>`.
     pub content: String,
     /// The link Discord leaves out of the text when it's all the text there
@@ -459,6 +458,36 @@ impl ThreadLink {
     }
 }
 
+/// The same webhook can choose a different name and avatar on each post.
+/// Older saved messages kept only its ID.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum Webhook {
+    Id(String),
+    WithAvatar { id: String, avatar: String },
+}
+
+impl Webhook {
+    fn parse(message: &Value) -> Option<Arc<Self>> {
+        let id = message["webhook_id"].as_str()?.to_owned();
+        Some(Arc::new(match message["author"]["avatar"].as_str() {
+            Some(hash) => Self::WithAvatar {
+                id,
+                avatar: hash.to_owned(),
+            },
+            None => Self::Id(id),
+        }))
+    }
+
+    pub fn avatar(&self, author: &str) -> String {
+        let hash = match self {
+            Self::Id(_) => None,
+            Self::WithAvatar { avatar, .. } => Some(avatar.as_str()),
+        };
+        ready::avatar(author, hash)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Reply {
     Message {
@@ -466,6 +495,8 @@ pub enum Reply {
         id: String,
         author_id: String,
         author: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        webhook: Option<Arc<Webhook>>,
         content: String,
         #[serde(default)]
         has_image: bool,
@@ -487,6 +518,7 @@ impl Reply {
             id: original["id"].as_str().unwrap_or_default().into(),
             author_id: original["author"]["id"].as_str().unwrap_or_default().into(),
             author: author_name(original).into(),
+            webhook: Webhook::parse(original),
             content: original["content"].as_str().unwrap_or_default().into(),
             has_image: original["attachments"].as_array().is_some_and(|files| {
                 files
@@ -502,6 +534,7 @@ impl Reply {
             id: original.id.clone(),
             author_id: original.author_id.clone(),
             author: original.author.clone(),
+            webhook: original.webhook.clone(),
             content: original.content.clone(),
             has_image: original.has_image(),
         }
@@ -1089,7 +1122,7 @@ pub fn parse(value: &Value) -> Option<Message> {
         author_id: author["id"].as_str()?.into(),
         author: author_name(value).into(),
         bot: author["bot"].as_bool().unwrap_or(false),
-        webhook_id: value["webhook_id"].as_str().map(str::to_owned),
+        webhook: Webhook::parse(value),
         content,
         left_out,
         linked,
@@ -2195,7 +2228,10 @@ impl Names {
     /// for the first time doesn't change [`Names::version`]: nothing shown
     /// yet named them.
     pub fn learn_message(&mut self, guild: Option<&str>, message: &Value) {
-        self.learn_with_member(guild, &message["author"], &message["member"]);
+        // The next post by this webhook may speak for someone else.
+        if !message["webhook_id"].is_string() {
+            self.learn_with_member(guild, &message["author"], &message["member"]);
+        }
         // Discord doesn't nest a reply's original inside the original.
         if message["referenced_message"].is_object() {
             self.learn_message(guild, &message["referenced_message"]);
@@ -3020,19 +3056,49 @@ mod tests {
     }
 
     #[test]
+    fn webhook_posts_and_quotes_do_not_change_the_user_cache() {
+        let post = json!({
+            "id": "1", "channel_id": "2", "webhook_id": "77",
+            "author": {"id": "77", "username": "Robin", "avatar": "robin", "bot": true},
+            "content": "Hello"
+        });
+        let mut names = Names::default();
+        names.learn_message(
+            Some("10"),
+            &json!({
+                "author": {"id": "3", "username": "ann"},
+                "referenced_message": post,
+            }),
+        );
+        assert_eq!(names.name("10", "3"), Some("ann"));
+        assert_eq!(names.name("10", "77"), None);
+        let message = parse(&post).unwrap();
+        let saved = serde_json::to_value(&message).unwrap();
+        let loaded: Message = serde_json::from_value(saved).unwrap();
+        assert_eq!(Reply::of(&post), Reply::quoting(&loaded));
+        assert_eq!(loaded.webhook, message.webhook);
+
+        let mut old = serde_json::to_value(&message).unwrap();
+        old.as_object_mut().unwrap().remove("webhook");
+        old["webhook_id"] = json!("77");
+        let loaded: Message = serde_json::from_value(old).unwrap();
+        assert_eq!(loaded.webhook.as_deref(), Some(&Webhook::Id("77".into())));
+    }
+
+    #[test]
     fn keeps_the_webhook_a_message_came_from() {
         let message = parse(&json!({
             "id": "1", "channel_id": "2", "webhook_id": "77",
             "author": {"id": "77", "username": "Deploys", "bot": true}, "content": "shipped",
         }))
         .unwrap();
-        assert_eq!(message.webhook_id.as_deref(), Some("77"));
+        assert_eq!(message.webhook.as_deref(), Some(&Webhook::Id("77".into())));
         let message = parse(&json!({
             "id": "1", "channel_id": "2",
             "author": {"id": "3", "username": "ann"}, "content": "hi",
         }))
         .unwrap();
-        assert_eq!(message.webhook_id, None);
+        assert_eq!(message.webhook, None);
     }
 
     #[test]
@@ -3086,6 +3152,7 @@ mod tests {
                 id: "9".into(),
                 author_id: "2".into(),
                 author: "ann".into(),
+                webhook: None,
                 content: "hello".into(),
                 has_image: false,
             })
