@@ -47,6 +47,10 @@ int yapfast_hwenc_set_bitrate(struct Encoder* encoder, unsigned kbps) {
     return number(encoder->session, kVTCompressionPropertyKey_AverageBitRate, (int64_t)kbps * 1000);
 }
 
+void yapfast_hwenc_error(int code, char* report, size_t size) {
+    snprintf(report, size, "VideoToolbox (%d)", code);
+}
+
 void yapfast_hwenc_free(struct Encoder* encoder) {
     if (encoder->session) {
         VTCompressionSessionInvalidate(encoder->session);
@@ -114,7 +118,7 @@ struct Encoder* yapfast_hwenc_new(unsigned codec, unsigned width, unsigned heigh
     if (!status)
         status = VTCompressionSessionPrepareToEncodeFrames(encoder->session);
     if (status) {
-        snprintf(report, report_size, "VideoToolbox (%d)", (int)status);
+        yapfast_hwenc_error((int)status, report, report_size);
         yapfast_hwenc_free(encoder);
         return NULL;
     }

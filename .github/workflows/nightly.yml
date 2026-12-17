@@ -1,5 +1,5 @@
-# A nightly release of main, made on demand: Actions > Nightly > Run workflow.
-# It builds packages for Linux, Windows and macOS, and publishes them as a prerelease of the next minor
+# An on-demand build of the selected ref: Actions > Nightly > Run workflow.
+# It builds packages for Linux, Windows and macOS. Runs from main publish a prerelease of the next minor
 # version, such as v0.2.0-nightly.20261020.5. See docs/packaging.md.
 name: Nightly
 
@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: main
+          ref: ${{ github.sha }}
       - id: version
         run: |
           current=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
@@ -209,6 +209,7 @@ jobs:
           exit (Start-Process $program -ArgumentList '--smoke-test' -Wait -PassThru -WindowStyle Hidden).ExitCode
 
   release:
+    if: github.ref == 'refs/heads/main'
     needs: [version, linux, windows, windows-installer, windows-arm64-smoke, macos]
     runs-on: ubuntu-26.04
     # Holds the nightly signing key, and gives it only to runs from main.

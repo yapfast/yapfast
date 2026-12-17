@@ -171,7 +171,8 @@ In that directory run `sha256sum -- * > SHA256SUMS.txt`, then sign it
 
 ## Nightly releases
 
-A nightly of `main` builds on GitHub: Actions, Nightly, Run workflow.
+Run Nightly from GitHub Actions to build packages for the selected ref.
+Runs from `main` publish a prerelease. Other runs provide workflow artifacts.
 `.github/workflows/nightly.yml` names it after the next
 minor version, the day (UTC) and the workflow's run number, such as
 `v0.2.0-nightly.20261020.5`, and titles it as the stable releases are, with the
