@@ -6,6 +6,10 @@ A person's row is built from `people.rs`: their face (avatar, decoration,
 presence), their name in its style (`NameInk`), and a line under it. The
 member list, the DMs, and the lists still to come build on it.
 
+- In a channel or group DM, the member list opens beside the chat at
+  1000 logical pixels or wider. Below that width it starts closed. The
+  header button opens it over the chat and closes it again. Resizing
+  keeps the choice and moves an open list between those two positions.
 - The member list (`members.rs`) shows role groups with
   their counts, the offline section, each member's decoration, nameplate,
   name style, server tag, role icon, boosting gem, timeout clock and
