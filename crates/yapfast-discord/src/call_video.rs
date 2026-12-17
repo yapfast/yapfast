@@ -141,10 +141,12 @@ impl Sending {
         {
             self.history.remember(&packet, sent_at);
             let clear = rtp::rtp_clear_len(&packet).unwrap_or(packet.len());
-            self.packets = self.packets.wrapping_add(1);
-            self.octets = self.octets.wrapping_add((packet.len() - clear) as u32);
+            let octets = (packet.len() - clear) as u32;
             connection.transport.seal(&mut packet, clear)?;
-            connection.udp.send(&packet).await?;
+            if connection.send_call_packet(&packet).await? {
+                self.packets = self.packets.wrapping_add(1);
+                self.octets = self.octets.wrapping_add(octets);
+            }
         }
         if self.reported.elapsed() >= SENDER_REPORTS {
             self.reported = Instant::now();
@@ -156,7 +158,7 @@ impl Sending {
                 self.octets,
             );
             connection.transport.seal(&mut report, rtp::RTCP_CLEAR)?;
-            connection.udp.send(&report).await?;
+            connection.send_call_packet(&report).await?;
         }
         Ok(())
     }
@@ -181,7 +183,7 @@ impl Sending {
             };
             let clear = rtp::rtp_clear_len(&again).unwrap_or(again.len());
             connection.transport.seal(&mut again, clear)?;
-            connection.udp.send(&again).await?;
+            connection.send_call_packet(&again).await?;
         }
         Ok(())
     }
@@ -391,13 +393,13 @@ impl Receiving {
             if !missing.is_empty() {
                 let mut request = rtp::nack(connection.ssrc, ssrc, &missing);
                 connection.transport.seal(&mut request, rtp::RTCP_CLEAR)?;
-                connection.udp.send(&request).await?;
+                connection.send_call_packet(&request).await?;
             }
             if lost && incoming.asked.elapsed() >= KEYFRAME_REQUESTS {
                 incoming.asked = Instant::now();
                 let mut request = rtp::picture_loss(connection.ssrc, ssrc);
                 connection.transport.seal(&mut request, rtp::RTCP_CLEAR)?;
-                connection.udp.send(&request).await?;
+                connection.send_call_packet(&request).await?;
             }
         }
         Ok(())

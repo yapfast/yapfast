@@ -216,6 +216,7 @@ impl Application {
             self.update_sample(&room, &item, |message| {
                 message.flags |= 1 << 2;
                 message.embeds.clear();
+                message.cards.retain(|card| !card.from_embed);
                 message
                     .attachments
                     .retain(|attachment| !attachment.from_embed);

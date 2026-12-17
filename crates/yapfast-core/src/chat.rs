@@ -730,6 +730,10 @@ pub enum Permission {
     UseExternalEmojis,
     /// Sending another server's stickers here.
     UseExternalStickers,
+    /// Links sent here show their previews.
+    EmbedLinks,
+    /// Files may go with a message here.
+    AttachFiles,
     /// Create scheduled events, as Discord's client asks before showing its
     /// Events row: managing them all isn't enough on its own.
     CreateEvents,
@@ -2231,6 +2235,11 @@ pub struct Card {
     /// The RGB colour of a container's accent bar.
     pub color: Option<u32>,
     pub rows: Vec<CardRow>,
+    /// Came from a `type: "components"` link-preview embed rather than top-level
+    /// message components.
+    pub from_embed: bool,
+    /// The link was inside a spoiler, which covers the entire card.
+    pub spoiler: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2545,6 +2554,32 @@ impl ChatMessage {
             .iter()
             .chain(self.reply.iter().flat_map(|reply| &reply.emoji))
     }
+}
+
+/// Whether `message` continues the group of the one `before` it, as
+/// Discord groups them: the same person within seven minutes (timestamps
+/// are seconds), not replying or answering a command, and no notice.
+/// A webhook can speak for several people under one sender ID.
+pub fn continues_group(before: &ChatMessage, message: &ChatMessage) -> bool {
+    if before.notice.is_some() || message.notice.is_some() {
+        return false;
+    }
+    fn sender(message: &ChatMessage) -> &str {
+        if message.sender.is_empty() {
+            &message.author
+        } else {
+            &message.sender
+        }
+    }
+    if before.webhook != message.webhook
+        || (message.webhook && (before.author != message.author || before.avatar != message.avatar))
+    {
+        return false;
+    }
+    let close = before.timestamp == 0
+        || message.timestamp == 0
+        || message.timestamp.abs_diff(before.timestamp) <= 7 * 60;
+    message.reply.is_none() && message.used.is_none() && sender(before) == sender(message) && close
 }
 
 /// Where a timeline's new messages start: the index of the first after
@@ -6176,7 +6211,8 @@ fn still_picture(decoded: image::DynamicImage, width: u32, height: u32) -> Pictu
 /// own assets: [`decode_picture`] leaves SVGs out, as anyone can upload a file.
 pub fn decode_svg(data: &[u8], width: u32, height: u32) -> Option<Picture> {
     use resvg::{tiny_skia, usvg};
-    let tree = usvg::Tree::from_data(data, &usvg::Options::default()).ok()?;
+    let tree =
+        usvg::Tree::from_data(data, &usvg::Options::default(), &usvg::Resolvers::default()).ok()?;
     let size = tree.size();
     let scale = (width as f32 / size.width()).min(height as f32 / size.height());
     let (w, h) = (

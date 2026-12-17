@@ -152,6 +152,11 @@ pub fn account(state: &AppState) -> Account {
         words.clone()
     } else if let Some(playing) = playing {
         playing.name.clone()
+    } else if live
+        && state.discord_online
+        && let Some(status) = state.discord_presence
+    {
+        crate::status::presence_label(status).to_owned()
     } else if let Some(status) = &state.account_status {
         status.clone()
     } else if state.online {

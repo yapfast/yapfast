@@ -57,7 +57,7 @@ impl Share {
         } else {
             stream_worker::Source::Screen
         };
-        let (worker, frames, reports) = Worker::share(source, quality, state.stream_audio)?;
+        let (worker, frames, reports) = Worker::share(source, quality, state.stream_audio.clone())?;
         state.sharing = Some(Sharing {
             phase: SharePhase::Choosing,
             resolution: quality.resolution,
@@ -746,7 +746,7 @@ pub(crate) async fn call(
                             state.camera_phase = CameraPhase::Off;
                         }
                         Some(Command::StreamAudio(audio)) => {
-                            state.share_audio(audio);
+                            state.share_audio(audio.clone());
                             Chosen::write(remembered, state);
                             if let Some(going) = share.as_mut()
                                 && let Err(error) = going.worker.tell(&stream_worker::Control::Audio(audio))
@@ -765,7 +765,9 @@ pub(crate) async fn call(
                                     {
                                         (resolution, state.quality.fps)
                                     }
-                                    Command::StreamFps(fps @ (15 | 30 | 60)) => (sharing.resolution, fps),
+                                    Command::StreamFps(fps) if StreamQuality::FRAME_RATES.contains(&fps) => {
+                                        (sharing.resolution, fps)
+                                    }
                                     _ => continue,
                                 };
                                 if (resolution, fps) != (sharing.resolution, state.quality.fps) {

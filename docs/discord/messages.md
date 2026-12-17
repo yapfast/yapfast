@@ -3,6 +3,10 @@
 Yapfast shows Discord live from its own Discord connection. Every server, channel
 and DM is visible without copying anything into Matrix.
 
+Discord REST requests have a 60-second timeout per attempt. JSON responses
+are limited to 16 MiB, including when the length is unknown. Media downloads
+have separate limits.
+
 Yapfast lists the linked account's Discord servers in the rail with their
 channels. Channels the account's roles and channel overwrites keep it out of
 show greyed out with a lock, as in Discord; channels hidden from it appear the
@@ -44,8 +48,10 @@ Message History, or an archived thread it couldn't open again, takes
 reacting away. A click on a reaction waits for
 the one before it on the same reaction to reach Discord, and the account's own
 reaction counts once however its events arrive, so clicking fast can't push a
-count past the real one. Bots and webhooks have an APP tag after their name. An
-author's name takes their highest coloured role's colour, once their roles are
+count past the real one. Bots and webhooks have an APP tag after their name.
+Each webhook post keeps its own name and avatar, including in reply quotes.
+A change to either starts a new message group even on the same webhook.
+An author's name takes their highest coloured role's colour, once their roles are
 known: live messages carry them, and for history Yapfast asks Discord for the
 authors' member profiles. A profile that's opened and a member list that
 arrives teach them too, and the open channel and the thread beside it
@@ -113,13 +119,14 @@ placed, so opening a channel at its divider and leaving it doesn't. A
 channel whose new messages don't show, deleted, of a kind Yapfast leaves out
 or hidden as blocked, has no divider once its newest page has come, and reads
 then. With the "Mark messages read on Discord" setting, on by default,
-Yapfast acknowledges it on Discord within a second.
-Reads within that second go together: one channel as its own
-acknowledgement, several, as when a server is marked read from its menu, in
-one `POST /read-states/ack-bulk` of up to 100 channels, as the official
-client does.
-Before it does, Yapfast notes the channel's last read message, from READY's read
-state or the last acknowledgement since, and the "New" divider goes above the
+Yapfast collects reads for one second. It acknowledges a single channel
+on its own and sends several, as when a server is marked read from its menu,
+in batches of up to 100 channels with `POST /read-states/ack-bulk`, as the
+official client does. Each session sends one batch at a time. Mark Unread
+withdraws a read from any batch still waiting to go. Ending the session
+cancels the sender and drops any remaining reads.
+Before marking a channel read, Yapfast notes its last read message, from
+READY's read state or the last acknowledgement since. The "New" divider goes above the
 first message after it from someone else. Snowflakes order messages, so the
 divider finds its place even when the last read message was deleted. When
 every loaded message is unread, the 50 around the last read one load in
@@ -313,7 +320,11 @@ Yapfast is back, rather than showing an error.
   video alone, plays under the message as an attached video does, its first
   frame from the media proxy as its poster. Pictures come through Discord's
   media proxy (`images-ext-*.discordapp.net`), so Yapfast never contacts the
-  linked site, and embeds of a message marked to hide them don't show. Hovering
+  linked site, and embeds of a message marked to hide them don't show. Link
+  previews that arrive as `type: "components"` embeds show as app cards.
+  Only their link buttons are active. A spoiler around the link covers the
+  whole card until clicked. Turning off link previews or removing embeds
+  hides these cards and leaves the message's own components alone. Hovering
   an embed card on a message you authored (or on anyone's in a server channel
   where you hold `MANAGE_MESSAGES`) shows a `×` beside its top-right corner,
   as Discord's client does, when the message keeps something besides its

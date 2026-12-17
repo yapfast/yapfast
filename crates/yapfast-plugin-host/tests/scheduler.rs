@@ -208,6 +208,7 @@ fn a_call_that_runs_late_is_cancelled_and_faulted() {
                 reply_to: None,
                 attachments: Vec::new(),
                 reply_ping: None,
+                ..Default::default()
             }),
         },
     });
@@ -328,6 +329,7 @@ fn a_guest_late_after_a_host_call_answered_is_still_faulted() {
                 reply_to: None,
                 attachments: Vec::new(),
                 reply_ping: None,
+                ..Default::default()
             }),
         },
     });
@@ -382,6 +384,7 @@ fn a_deadline_is_fired_again_while_the_call_is_still_out() {
                 reply_to: None,
                 attachments: Vec::new(),
                 reply_ping: None,
+                ..Default::default()
             }),
         },
     });
@@ -1566,6 +1569,7 @@ fn an_optional_filter_cannot_skip_a_required_filter() {
                 reply_to: None,
                 attachments: Vec::new(),
                 reply_ping: None,
+                ..Default::default()
             }),
         },
     });
@@ -1609,6 +1613,7 @@ fn an_unavailable_interceptor_is_reported_in_the_hook_result() {
                 reply_to: None,
                 attachments: Vec::new(),
                 reply_ping: None,
+                ..Default::default()
             }),
         },
     });
