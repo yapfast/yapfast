@@ -2,7 +2,8 @@
 
 The header (`header.rs`) shows a DM's avatar and
 presence or a channel's icon, a thread's channel (which leads back to it),
-the name, a channel's topic on one line after a dot, what a DM's person is
+the name, a channel's topic on one line after a dot (ending in an
+ellipsis where it is wider than the room the buttons leave it), what a DM's person is
 up to; then the room's buttons in this order (in a Discord DM with
 someone who isn't a friend, Add Friend, or Accept Friend Request in the
 accent when they asked; calls, threads, notifications, pins, add people,

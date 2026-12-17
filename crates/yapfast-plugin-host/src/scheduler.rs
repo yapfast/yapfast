@@ -1185,6 +1185,17 @@ impl<B: Backend + 'static> Shared<B> {
                         // A later plugin can't let go of another's hold.
                         attachment.hold |= holder.is_some();
                     }
+                    // What Yapfast said of a draft (its locked emoji and
+                    // stickers, the permissions) goes on as it said it, and a
+                    // sticker may be taken out but not put in: the next
+                    // plugin reads the same facts, whatever this one answered.
+                    if let (
+                        yapfast_plugin_api::hook::HookSubject::Draft(answer),
+                        yapfast_plugin_api::hook::HookSubject::Draft(given),
+                    ) = (&mut subject, &asked.subject)
+                    {
+                        answer.answered(given);
+                    }
                     asked.subject = subject.clone();
                     run.outcome = Some(HookOutcome::Changed(subject));
                     run.by = Some((**plugin).clone());

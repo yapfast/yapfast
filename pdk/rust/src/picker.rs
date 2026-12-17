@@ -29,6 +29,17 @@ pub struct Options {
     /// `trending` or `favourites`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gif_tab: Option<String>,
+    /// Custom emoji this account can't use where it writes are offered in
+    /// the composer's picker and `:` suggestions, and a draft carrying them
+    /// names them in `Draft::locked_emoji`. Needs `messages.intercept`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub locked_emoji: Option<bool>,
+    /// Stickers this account can't send where it is are offered in the
+    /// sticker picker, and one picked reaches `message_pre_send` as
+    /// `Draft::stickers` with `Draft::locked_stickers`. Needs
+    /// `messages.intercept`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub locked_stickers: Option<bool>,
 }
 
 /// Sets the plugin's options in place of its last; `Options::default()`
