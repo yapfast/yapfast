@@ -43,7 +43,7 @@ rustls-platform-verifier = "0.7"
 tokio-rustls = { version = "0.26", default-features = false }
 tokio-tungstenite = { version = "0.26", default-features = false, features = ["handshake", "__rustls-tls"] }
 # A guest's call carries a picture or a sound as base64.
-base64 = "0.22"
+base64 = "0.23"
 
 # The walls the parent builds around the helper on Windows (spawn/windows.rs):
 # the AppContainer profile and its file grants, the job object, the raw launch

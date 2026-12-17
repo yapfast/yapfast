@@ -118,13 +118,11 @@ impl Application {
         if self.state.preview
             || !in_server
             || query.is_empty()
-            || self
-                .state
-                .mention_suggestions()
-                .iter()
-                .filter(|candidate| !candidate.group)
-                .count()
-                >= MENTION_SUGGESTIONS
+            || mention::enough_member_prefixes(
+                &self.state.mention_candidates(),
+                &query,
+                MENTION_SUGGESTIONS,
+            )
             || !self.searched.insert(query.to_lowercase())
         {
             return vec![];
@@ -202,6 +200,9 @@ impl Application {
             item,
             author: message.author.clone(),
             body,
+            has_image: message.attachments.iter().any(|file| {
+                file.image && file.placement == chat::Placement::Message && !file.from_embed
+            }),
             emoji,
             ping: self.state.reply_ping,
         };
@@ -360,12 +361,17 @@ impl Application {
         candidates.extend(kept);
         let wired = mention::wire(&text, &candidates);
         if Network::of(room) == Network::Discord && wired.contains(':') {
-            let usable: Vec<chat::CustomEmoji> = self
-                .emoji_sets_for(Some(room))
+            let unlock = self.unlocks_emoji();
+            let mut usable: Vec<chat::CustomEmoji> = self
+                .emoji_sets_as(Some(room), unlock)
                 .into_iter()
                 .flat_map(|set| set.emoji)
-                .filter(|emoji| emoji.usable)
+                .filter(|emoji| unlock || emoji.usable)
                 .collect();
+            // The first match wins. Keep the picker's order within each group.
+            if unlock {
+                usable.sort_by_key(|emoji| !emoji.usable);
+            }
             chat::wire_emoji(&wired, &usable)
         } else {
             wired
@@ -557,6 +563,7 @@ impl Application {
                         item,
                         author,
                         body,
+                        has_image,
                         emoji,
                         ..
                     }) => Some(Reply {
@@ -574,6 +581,7 @@ impl Application {
                             .message(&item)
                             .and_then(|original| original.tag.clone()),
                         body,
+                        has_image,
                         emoji,
                         item: Some(item),
                     }),

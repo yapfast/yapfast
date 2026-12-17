@@ -1208,7 +1208,11 @@ fn new_thread_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>>
             Message::Thread(Event::Jump(starter.message.item.clone())),
         ));
     }
-    let placeholder = if form.default_name.is_empty() {
+    let placeholder = if form.default_name.is_empty()
+        || ctx.privacy.covers(crate::privacy::Detail::Messages)
+        || (ctx.privacy.covers(crate::privacy::Detail::Invites)
+            && crate::privacy::contains_invite(&form.default_name))
+    {
         "New Thread"
     } else {
         form.default_name.as_str()

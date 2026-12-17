@@ -47,8 +47,7 @@ pub struct Shot<'a> {
     pub covered: bool,
     /// What the cover says in place of "SPOILER", when a plugin covers it.
     pub words: Option<&'a str>,
-    /// Its ground shows behind it while it comes, and behind a picture
-    /// with see-through parts; a sticker has none.
+    /// Its ground shows in its place while it comes; a sticker has none.
     pub ground: bool,
 }
 
@@ -285,8 +284,9 @@ impl<'a> crate::ctx::Ctx<'a> {
         let (width, height) = (at.width as u32, at.height as u32);
         // The window's pixels it covers, which a copy is made at.
         let pixels = (self.pixels(width), self.pixels(height));
-        // A still that fills the whole box and is opaque hides its ground.
-        let mut hidden = false;
+        // Nothing is drawn yet while the picture comes or its copy is made:
+        // its ground fills the box until then.
+        let mut coming = shown.is_none();
         let inner: Element<'_, Message> = match shown {
             Some(picture) if covered => {
                 // Averaged down to a few pixels and drawn large: a blur.
@@ -307,7 +307,10 @@ impl<'a> crate::ctx::Ctx<'a> {
                         .at(Rectangle::with_size(size))
                         .radius(radius)
                         .into(),
-                    None => Space::new().width(size.width).height(size.height).into(),
+                    None => {
+                        coming = true;
+                        Space::new().width(size.width).height(size.height).into()
+                    }
                 }
             }
             Some(picture) if picture.animation.is_some() && plays => {
@@ -328,6 +331,7 @@ impl<'a> crate::ctx::Ctx<'a> {
                         self.media_look(),
                     )
                 };
+                coming = hover && still.is_none();
                 self.pictures
                     .animated(picture, size, at, cover, self.media_look())
                     .radius(radius)
@@ -344,7 +348,6 @@ impl<'a> crate::ctx::Ctx<'a> {
                     .contains(&(picture.width, picture.height)) =>
             {
                 let handle = self.own_size(picture);
-                hidden = at.size() == size && self.pictures.opaque(picture);
                 Pic::new(handle, size).at(at).radius(radius).into()
             }
             Some(picture) => {
@@ -355,11 +358,11 @@ impl<'a> crate::ctx::Ctx<'a> {
                     fit == Fit::Cover,
                     self.media_look(),
                 ) {
-                    Some(handle) => {
-                        hidden = at.size() == size && self.pictures.opaque(picture);
-                        Pic::new(handle, size).at(at).radius(radius).into()
+                    Some(handle) => Pic::new(handle, size).at(at).radius(radius).into(),
+                    None => {
+                        coming = true;
+                        Space::new().width(size.width).height(size.height).into()
                     }
-                    None => Space::new().width(size.width).height(size.height).into(),
                 }
             }
             None => Space::new().width(size.width).height(size.height).into(),
@@ -369,7 +372,7 @@ impl<'a> crate::ctx::Ctx<'a> {
             layers = layers.push(self.spoiler_cover(radius, words));
         }
         let boxed = container(layers).width(size.width).height(size.height);
-        if !ground || hidden {
+        if !ground || !coming {
             return boxed.into();
         }
         let raised = self.look.theme.raised;

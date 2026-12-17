@@ -3,6 +3,10 @@
 Yapfast shows Discord live from its own Discord connection. Every server, channel
 and DM is visible without copying anything into Matrix.
 
+Discord REST requests have a 60-second timeout per attempt. JSON responses
+are limited to 16 MiB, including when the length is unknown. Media downloads
+have separate limits.
+
 Yapfast lists the linked account's Discord servers in the rail with their
 channels. Channels the account's roles and channel overwrites keep it out of
 show greyed out with a lock, as in Discord; channels hidden from it appear the
@@ -44,8 +48,10 @@ Message History, or an archived thread it couldn't open again, takes
 reacting away. A click on a reaction waits for
 the one before it on the same reaction to reach Discord, and the account's own
 reaction counts once however its events arrive, so clicking fast can't push a
-count past the real one. Bots and webhooks have an APP tag after their name. An
-author's name takes their highest coloured role's colour, once their roles are
+count past the real one. Bots and webhooks have an APP tag after their name.
+Each webhook post keeps its own name and avatar, including in reply quotes.
+A change to either starts a new message group even on the same webhook.
+An author's name takes their highest coloured role's colour, once their roles are
 known: live messages carry them, and for history Yapfast asks Discord for the
 authors' member profiles. A profile that's opened and a member list that
 arrives teach them too, and the open channel and the thread beside it
@@ -73,7 +79,13 @@ recently used eviction. Only messages in or near the timeline viewport
 request previews, and previews show as loading until then; evicted previews
 can be decoded again from the disk cache. The UI drops decoded preview
 handles when closing a channel, so remembered UI timelines do not pin pixels
-outside the shared cache.
+outside the shared cache. After two minutes without a cache hit or insertion,
+the next periodic save keeps previews on the open channel and thread rows
+plus the most recent 2 MiB of other previews. The window drops unused
+handles on its next sync. A quick scroll back uses the full cache. Closing
+to the tray or keeping the window minimized for three seconds empties that
+cache. Visible rows still own their previews, so they can be shown again
+immediately.
 
 The open channel renders each message for the timeline once, with its
 author's name, colour and avatar and its mentions as names, and keeps it. A
@@ -107,13 +119,14 @@ placed, so opening a channel at its divider and leaving it doesn't. A
 channel whose new messages don't show, deleted, of a kind Yapfast leaves out
 or hidden as blocked, has no divider once its newest page has come, and reads
 then. With the "Mark messages read on Discord" setting, on by default,
-Yapfast acknowledges it on Discord within a second.
-Reads within that second go together: one channel as its own
-acknowledgement, several, as when a server is marked read from its menu, in
-one `POST /read-states/ack-bulk` of up to 100 channels, as the official
-client does.
-Before it does, Yapfast notes the channel's last read message, from READY's read
-state or the last acknowledgement since, and the "New" divider goes above the
+Yapfast collects reads for one second. It acknowledges a single channel
+on its own and sends several, as when a server is marked read from its menu,
+in batches of up to 100 channels with `POST /read-states/ack-bulk`, as the
+official client does. Each session sends one batch at a time. Mark Unread
+withdraws a read from any batch still waiting to go. Ending the session
+cancels the sender and drops any remaining reads.
+Before marking a channel read, Yapfast notes its last read message, from
+READY's read state or the last acknowledgement since. The "New" divider goes above the
 first message after it from someone else. Snowflakes order messages, so the
 divider finds its place even when the last read message was deleted. When
 every loaded message is unread, the 50 around the last read one load in
@@ -180,23 +193,28 @@ Yapfast starts from Discord as it last saw it, kept in the data directory by
   the 40 kept in memory, and when Yapfast closes. The 300 channels used last are
   kept. Opening a channel shows its saved messages, and the latest page fits
   in as it does for a channel kept in memory.
-- `discord-pictures/` holds avatars, server icons, emoji and stickers, and the
-  media proxy's previews of attachments and links, up to 8 MiB each. Discord
-  gives each version of a picture its own address, so a kept one is never
-  stale; the proxy's signature (`ex`, `is` and `hm`) isn't part of the key,
-  so a picture signed again is found. Past 256 MiB the least recently shown
-  go. Attachments' own files aren't kept.
+- `discord-pictures/` holds public avatars, server icons, emoji and stickers.
+  Discord gives each version its own address. The decoder maps public
+  pictures of 64 KiB or more into memory when loading avatars and icons.
+  The folder is pruned past 64 MiB.
+- `discord-previews/` holds the media proxy's encrypted previews of
+  attachments and links. The proxy's signature (`ex`, `is` and `hm`)
+  isn't part of the key, so a picture signed again is found. Still images
+  can be decoded through a reader that decrypts one chunk at a time.
+  The folder is pruned past 192 MiB. Both folders keep pictures up to
+  8 MiB each and drop the least recently shown first.
 - `discord-build-number` holds the web client's build number as its page
   last gave it, which Yapfast sends with every request and the gateway's
   identify, as the web client does. A start with it kept connects at once
   and reads the page meanwhile, keeping what it finds for the next start;
   without it, the page is read before connecting.
 
-The files are readable only by the user and aren't encrypted. Each names its
-login by a SHA-256 hash of the token, so another linked account starts empty,
-and unlinking deletes them all. A file is written beside its own and then
-swapped in; when its folder is gone, as when a cleaner deletes the data folder
-while Yapfast runs, the write makes the folder again. While Discord is
+Yapfast encrypts the account, messages, profiles, favourite GIFs and
+previews with a key kept beside the token in the system credential store.
+The encrypted files identify their login by a hash of the token. Another
+linked account starts empty, and unlinking deletes the files. Each write
+creates a file beside the old one and swaps it in. If the folder has gone,
+the write creates it again. While Discord is
 unreachable, an open channel shows what was saved, waits, and loads once
 Yapfast is back, rather than showing an error.
 
@@ -235,7 +253,11 @@ Yapfast is back, rather than showing an error.
   Yapfast asks for each one once it shows: in the rail, beside people in a
   voice channel of the open server, in the call, or beside a message. A
   member's server avatar wins over their own. Yapfast decodes them at 128px
-  before the UI sees them. Once more than 400 have arrived, those off
+  before the UI sees them. For a still 128 × 128 PNG under 48 KiB the
+  window can trade the original decoded pixels for the first fitted copy
+  and keep the PNG in memory. A second size or a request for the original
+  restores the full pixels once and releases the PNG. Neither step needs
+  another download. Once more than 400 have arrived, those off
   screen go, and Yapfast asks for them again, from disk, when they show.
   Custom emoji stay, since the picker asks for hundreds at once.
   Initials show until a picture arrives or when it fails. A download that
@@ -260,7 +282,8 @@ Yapfast is back, rather than showing an error.
   then `PUT`s itself there, all files at once; if one fails, the others
   are deleted. In server channels and DMs, the pending message shows a
   progress bar based on the total attachment bytes passed to the HTTP client.
-  Files stream from disk in chunks. Once the bar fills, the row shows
+  Files stream from disk in 64 KiB chunks, including those in forum posts,
+  app commands and forms. Once the bar fills, the row shows
   "Processing...", as Discord's client words it, while Discord finishes
   the uploads and creates the message. Each file is limited as
   Discord limits it: 20 MB without Nitro, 50 MB with
@@ -297,7 +320,11 @@ Yapfast is back, rather than showing an error.
   video alone, plays under the message as an attached video does, its first
   frame from the media proxy as its poster. Pictures come through Discord's
   media proxy (`images-ext-*.discordapp.net`), so Yapfast never contacts the
-  linked site, and embeds of a message marked to hide them don't show. Hovering
+  linked site, and embeds of a message marked to hide them don't show. Link
+  previews that arrive as `type: "components"` embeds show as app cards.
+  Only their link buttons are active. A spoiler around the link covers the
+  whole card until clicked. Turning off link previews or removing embeds
+  hides these cards and leaves the message's own components alone. Hovering
   an embed card on a message you authored (or on anyone's in a server channel
   where you hold `MANAGE_MESSAGES`) shows a `×` beside its top-right corner,
   as Discord's client does, when the message keeps something besides its

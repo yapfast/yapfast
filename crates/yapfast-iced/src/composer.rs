@@ -146,6 +146,7 @@ pub struct Look {
 pub struct ReplyBar<'a> {
     pub author: &'a str,
     pub body: &'a str,
+    pub has_image: bool,
     pub emoji: &'a [yapfast_core::chat::CustomEmoji],
     pub ping: bool,
 }
@@ -156,6 +157,7 @@ pub fn reply_bar_info(compose: Option<&Compose>) -> Option<ReplyBar<'_>> {
     let Compose::Reply {
         author,
         body,
+        has_image,
         emoji,
         ping,
         ..
@@ -163,6 +165,7 @@ pub fn reply_bar_info(compose: Option<&Compose>) -> Option<ReplyBar<'_>> {
     Some(ReplyBar {
         author,
         body: body.lines().next().unwrap_or_default(),
+        has_image: *has_image,
         emoji,
         ping: *ping,
     })
@@ -859,7 +862,7 @@ pub(crate) fn preview_view(ctx: crate::ctx::Ctx<'_>, which: Writing) -> Element<
         },
     );
     let content = container(
-        crate::widgets::scroll_view(container(body).padding([4, 10]))
+        crate::widgets::scroll_view(container(ctx.cover_message(body)).padding([4, 10]))
             .style(crate::style::scrollbar(theme)),
     )
     .max_height((ctx.look.window.height * 0.25).min(200.0));
@@ -1690,23 +1693,43 @@ pub fn reply_bar_for<'a>(
         tooltip::Position::Top,
     )
     .gap(6);
+    let icon = if reply.has_image {
+        Icon::Image
+    } else {
+        Icon::Reply
+    };
+    let separator = if reply.body.is_empty() { "" } else { ": " };
+    let look = crate::markdown::Look {
+        size: theme.type_size("small", 14.0),
+        line_height: 20.0,
+        ink: theme.secondary,
+    };
+    let line = |prefix: &[&'a str]| {
+        ctx.inline_emoji_line(prefix, reply.body, reply.emoji, look, 16, false)
+    };
+    // Keep the normal single line unless the author and quote need
+    // separate covers. Each can have its own level and peek setting.
+    let preview = if ctx.privacy.on {
+        let label = |words| {
+            text(words)
+                .size(look.size)
+                .color(look.ink)
+                .wrapping(text::Wrapping::None)
+        };
+        row![
+            label("Replying to "),
+            ctx.cover(crate::privacy::Detail::DisplayNames, label(reply.author)),
+            ctx.cover_preview(reply.body, line(&[separator])),
+        ]
+        .align_y(Alignment::Center)
+        .into()
+    } else {
+        line(&["Replying to ", reply.author, separator])
+    };
     container(
         row![
-            ctx.look.glyph(Icon::Reply, 16, theme.muted),
-            container(ctx.inline_emoji_line(
-                &["Replying to ", reply.author, ": "],
-                reply.body,
-                reply.emoji,
-                crate::markdown::Look {
-                    size: theme.type_size("small", 14.0),
-                    line_height: 20.0,
-                    ink: theme.secondary,
-                },
-                16,
-                false,
-            ))
-            .width(Length::Fill)
-            .clip(true),
+            ctx.look.glyph(icon, 16, theme.muted),
+            container(preview).width(Length::Fill).clip(true),
             toggle,
             ctx.look
                 .icon_button(Icon::X, "Cancel reply", cancel)

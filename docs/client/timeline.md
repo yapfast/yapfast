@@ -2,7 +2,8 @@
 
 The header (`header.rs`) shows a DM's avatar and
 presence or a channel's icon, a thread's channel (which leads back to it),
-the name, a channel's topic on one line after a dot, what a DM's person is
+the name, a channel's topic on one line after a dot (ending in an
+ellipsis where it is wider than the room the buttons leave it), what a DM's person is
 up to; then the room's buttons in this order (in a Discord DM with
 someone who isn't a friend, Add Friend, or Accept Friend Request in the
 accent when they asked; calls, threads, notifications, pins, add people,
@@ -63,9 +64,10 @@ start, or Discord's welcome at a server channel's start. Until a
 conversation's first messages come, rows the shape of messages hold its
 place in the main timeline and the thread beside it. The skeleton fades
 out as the history appears. A short history is held down over the composer
-using the row heights from the current layout. A view within the 8 px padding below the
-last message follows the bottom as messages arrive; scrolling above that
-keeps the earlier messages in place. While the "New" divider is
+using the row heights from the current layout. A view within the 8 px
+padding below the last message follows the bottom as messages arrive.
+The timeline reports leaving that padding immediately, so a new message
+or a read marker update can't pull the view back down. While the "New" divider is
 out of view a bar jumps to it, saying how many messages are new; a window
 of older messages has the bar back to the present, and its last row ends
 with "Newer messages" (loading, or failed with a retry); a reply's line
@@ -78,15 +80,21 @@ A message shows the line above it (the reply it quotes, or who used the
 command it answers), the author line, its text, `(edited)`, its pictures,
 a file's card (its name and size), link previews and bots' cards (a bar of
 their colour, site, author, title, description, fields, pictures,
-thumbnail and footer; as wide as what's in it, up to 432 px, and a theme's
-ground, art and outline under the card stop at its edge too), stickers, a poll, a voice message, an app's
-components, and reactions. The author line has the name (in its role
+thumbnail and footer), stickers, a poll, a voice message, an app's
+components, and reactions. Cards are up to 432 px wide. When you can remove
+a preview, the × takes 20 px beside the card. The description can use the
+card's full text width even under a short title. A theme's ground, art and
+outline stop at the card's edge.
+
+The author line has the name (in its role
 colour, else the brightest white), the server tag, a green star for an
 author who joined the server in the last week (`new_member`; not a bot, not
 one who left and came back, and not in a server itself under a week old, as
 Discord's client marks them), and, in a forum post, an "OP" tag for the
 post's author unless the APP tag is there; a reply's line quotes the
-author's tag a little smaller. Before the name, a red clock marks an
+author's tag a little smaller. If the quoted message has an image
+attachment, an image icon follows the author, before any caption.
+Before the name, a red clock marks an
 author who is timed out, only for an account that may time them out
 (`author_timed_out_until`, which the core sets; see
 [servers](../discord/servers.md#a-server-members-menu)); its tooltip reads "This is
@@ -118,7 +126,10 @@ slash command, where one may write, is written in the composer
 (`Action::SlashQuery`) with the keys there.
 
 - Pictures (`media.rs`): one shows at its own size, several as square
-  tiles two to a row, scaled down to the room there is. A picture's corners are 4 px round. A moving picture the star
+  tiles two to a row, scaled down to the room there is. A tile has a
+  placeholder until the picture or its fitted still is ready. The message
+  then shows through transparent pixels and around smaller pictures.
+  A picture's corners are 4 px round. A moving picture the star
   could favourite wears a "GIF" badge in its top left while it isn't
   playing (Accessibility's animations off, or the window not in front) and isn't
   pointed at, covered or loading, as Discord's does, the star taking its place
@@ -150,7 +161,9 @@ slash command, where one may write, is written in the composer
   Copy Link and Open Link, after the message's own rows
   (alone when the message has none).
   Saving, from there or a file's card, asks where with the system's
-  dialog, offering only the file's own name.
+  dialog, offering only the file's own name. Discord downloads stream to a
+  temporary file in the chosen folder, up to 100 MiB. The download replaces
+  the destination only after it finishes.
 - A video (`playback.rs`) shows its poster with a play mark; clicked, it
   plays in its cell, its frames coming through the stream worker's shared
   mapping as a watched stream's do (`video::Sources::clip`). While the

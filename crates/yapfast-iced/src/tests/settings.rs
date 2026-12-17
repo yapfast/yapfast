@@ -3066,6 +3066,24 @@ fn a_cards_reset_puts_its_settings_back() {
     assert!(!shows(&app, "Reset"), "all at their defaults again");
 }
 
+#[test]
+fn hiding_the_cursor_when_sharing_is_saved_and_resets_to_visible() {
+    let (mut app, folder) = preview();
+    open(&mut app, Section::Voice);
+    assert!(!app.layout.voice.hide_share_cursor);
+    interact(&mut app, |ui| {
+        ui.click("Hide cursor when sharing").expect("the switch");
+    });
+    let saved: crate::layout::Voice = serde_json::from_value(stored(&folder)).unwrap();
+    assert!(saved.hide_share_cursor);
+    interact(&mut app, |ui| {
+        ui.click("Reset")
+            .expect("the Video and streams card's Reset");
+    });
+    assert!(!app.layout.voice.hide_share_cursor);
+    assert_eq!(stored(&folder)["hide_share_cursor"], false);
+}
+
 /// Voice's Advanced card is folded until its title is clicked, and what
 /// rests while the microphone goes out raw stays in place, saying why.
 #[test]

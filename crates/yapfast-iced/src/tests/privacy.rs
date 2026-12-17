@@ -21,6 +21,9 @@ fn share(app: &mut App, sharing: bool) {
     change(app, |state| {
         state.voice.sharing = sharing.then(|| yapfast_core::voice::Sharing {
             gpu_encoding_fallback: false,
+            resolution: Default::default(),
+            source_size: None,
+            source_title: None,
             phase: yapfast_core::voice::SharePhase::Live,
             frames: Arc::new(yapfast_core::frames::Frames::create(16, 16).expect("frames")),
             viewers: vec![],
@@ -82,6 +85,23 @@ fn sharing_turns_it_on_and_a_hand_turns_it_off_until_the_share_ends() {
     set(&mut app, Change::WhileSharing(false));
     share(&mut app, true);
     assert!(!on(&app));
+}
+
+#[test]
+fn capture_names_keep_the_separator_while_typing() {
+    let (mut app, folder) = preview();
+    super::settings::open(&mut app, Section::StreamerMode);
+    set(&mut app, Change::WhileCapturing(true));
+    for typed in ["obs", "obs,", "obs, ", "obs, rec"] {
+        set(&mut app, Change::CaptureApps(typed.into()));
+        assert!(shows(&app, typed), "field lost {typed:?}");
+    }
+    assert_eq!(app.layout.streamer_mode.capture_apps, ["obs", "rec"]);
+    set(&mut app, Change::CaptureApps("obs,  rec, ".into()));
+    assert_eq!(
+        super::settings::stored(&folder)["streamer_mode"]["capture_apps"],
+        serde_json::json!(["obs", "rec"])
+    );
 }
 
 /// Settings > Streamer Mode: the four levels as cards, choosing one by a
@@ -521,4 +541,189 @@ fn a_profile_card_covers_its_details_by_default() {
     set(&mut app, Change::Cover(Detail::Usernames, false));
     let open = count(&app, MAGENTA);
     assert!(open < covered, "its switches off: {open} of {covered}");
+}
+
+// Same first and last glyphs and same adjacent pairs, so even kerning
+// leaves the redaction bar the same width.
+const ORIGINAL: &str = "1213141";
+const CHANGED: &str = "1312141";
+
+/// Swap equally wide strings and compare what actually reached the screen.
+/// Counting redaction bars alone misses a second, readable copy.
+fn pixels(view: iced::Element<'_, Message>) -> Vec<u8> {
+    let mut ui = Simulator::with_size(Settings::default(), iced::Size::new(560.0, 180.0), view);
+    drawn(&mut ui).2
+}
+
+fn reply_pixels(app: &mut App, body: &str, quote: &str, author: &str) -> Vec<u8> {
+    use yapfast_core::chat::{ChatMessage, Reply};
+    change(app, |state| {
+        state.messages = Arc::new(vec![Arc::new(ChatMessage {
+            item: "privacy-probe".into(),
+            author: "Sam".into(),
+            body: body.into(),
+            reply: Some(Reply {
+                author: author.into(),
+                body: quote.into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })]);
+    });
+    let ctx = app.ctx();
+    let row = crate::message::message_content(ctx, 0, ctx.row_look(0).expect("reply"));
+    let bar = crate::composer::reply_bar_for(
+        ctx,
+        crate::composer::ReplyBar {
+            author,
+            body: quote,
+            has_image: false,
+            emoji: &[],
+            ping: false,
+        },
+        Message::Nothing,
+        Message::Nothing,
+    );
+    pixels(iced::widget::column![row, bar].into())
+}
+
+#[test]
+fn both_reply_previews_and_compact_parts_obey_their_own_switches() {
+    let (mut app, _folder) = preview();
+    set(&mut app, Change::Level(Level::Redacted));
+    privacy(&mut app, Event::Toggle);
+    set(&mut app, Change::Cover(Detail::Avatars, true));
+    for compact in [false, true] {
+        app.layout.prefs.message_display_compact = compact;
+        assert_eq!(crate::message::compact(app.ctx()), compact);
+        let first = "1213141\n> 1516171";
+        let other = "1312141\n> 1615171";
+        let invite = "Join https://discord.gg/1213141";
+        let changed = "Join https://discord.gg/1312141";
+        let visible = reply_pixels(&mut app, first, invite, ORIGINAL);
+        assert!(
+            visible == reply_pixels(&mut app, first, changed, ORIGINAL),
+            "the invite code"
+        );
+        assert!(
+            visible != reply_pixels(&mut app, other, invite, ORIGINAL),
+            "chat stays readable"
+        );
+        assert!(
+            visible != reply_pixels(&mut app, first, invite, CHANGED),
+            "author stays readable"
+        );
+        set(&mut app, Change::Cover(Detail::Invites, false));
+        assert!(
+            reply_pixels(&mut app, first, invite, ORIGINAL)
+                != reply_pixels(&mut app, first, changed, ORIGINAL),
+            "the quoted code is readable with invite protection off"
+        );
+        set(&mut app, Change::Cover(Detail::Invites, true));
+        set(&mut app, Change::Cover(Detail::Messages, true));
+        let hidden = reply_pixels(&mut app, first, ORIGINAL, ORIGINAL);
+        assert!(
+            hidden == reply_pixels(&mut app, other, CHANGED, ORIGINAL),
+            "body and quotes, compact={compact}"
+        );
+        assert!(hidden != reply_pixels(&mut app, first, ORIGINAL, CHANGED));
+        set(&mut app, Change::Cover(Detail::DisplayNames, true));
+        assert!(
+            reply_pixels(&mut app, first, ORIGINAL, ORIGINAL)
+                == reply_pixels(&mut app, other, CHANGED, CHANGED)
+        );
+        set(&mut app, Change::Cover(Detail::Messages, false));
+        set(&mut app, Change::Cover(Detail::DisplayNames, false));
+    }
+}
+
+#[test]
+fn search_pins_and_inbox_hide_the_author_and_body_independently() {
+    let (mut app, _folder) = preview();
+    set(&mut app, Change::Level(Level::Redacted));
+    privacy(&mut app, Event::Toggle);
+    set(&mut app, Change::Cover(Detail::Avatars, true));
+    let render = |app: &App, author: &str, body: &str| {
+        let found = crate::found::found(
+            app,
+            Arc::new(yapfast_core::chat::ChatMessage {
+                item: "result".into(),
+                author: author.into(),
+                body: body.into(),
+                ..Default::default()
+            }),
+        );
+        pixels(crate::found::found_view(
+            app.ctx(),
+            &found,
+            Message::Nothing,
+        ))
+    };
+    assert!(render(&app, ORIGINAL, ORIGINAL) != render(&app, ORIGINAL, CHANGED));
+    set(&mut app, Change::Cover(Detail::Messages, true));
+    assert!(render(&app, ORIGINAL, ORIGINAL) == render(&app, ORIGINAL, CHANGED));
+    assert!(render(&app, ORIGINAL, ORIGINAL) != render(&app, CHANGED, ORIGINAL));
+    set(&mut app, Change::Cover(Detail::DisplayNames, true));
+    assert!(render(&app, ORIGINAL, ORIGINAL) == render(&app, CHANGED, CHANGED));
+}
+
+#[test]
+fn edits_keep_multiline_invites_private_even_with_messages_visible() {
+    let (mut app, _folder) = preview();
+    set(&mut app, Change::Level(Level::Redacted));
+    privacy(&mut app, Event::Toggle);
+    let render = |app: &App, body: &str| {
+        app.composer.edit.reset(body);
+        let drawn = pixels(crate::edit::inline_edit(app.ctx()));
+        assert_eq!(app.composer.edit.text(), body);
+        drawn
+    };
+    let invite = "Meet here\nhttps://discord.gg/1213141";
+    let other = "Meet here\nhttps://discord.gg/1312141";
+    assert!(render(&app, invite) == render(&app, other));
+    assert!(render(&app, ORIGINAL) != render(&app, CHANGED));
+    set(&mut app, Change::Cover(Detail::Invites, false));
+    assert!(render(&app, invite) != render(&app, other));
+    set(&mut app, Change::Cover(Detail::Messages, true));
+    assert!(render(&app, ORIGINAL) == render(&app, CHANGED));
+}
+
+#[test]
+fn messages_redact_the_picture_in_a_message_without_text() {
+    let (mut app, _folder) = preview();
+    let _picture = a_picture_shown(&mut app);
+    set(&mut app, Change::Level(Level::Redacted));
+    set(&mut app, Change::BarColour("#ff00ff".into()));
+    privacy(&mut app, Event::Toggle);
+    let area = |app: &App| {
+        let ctx = app.ctx();
+        let row = crate::message::message_content(ctx, 0, ctx.row_look(0).expect("picture"));
+        pixels(row)
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|pixel| pixel[..3] == MAGENTA)
+            .count()
+    };
+    assert_eq!(area(&app), 0);
+    set(&mut app, Change::Cover(Detail::Messages, true));
+    assert!(area(&app) > 100 * 100, "the image area is redacted");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn already_running_capture_program_is_found_before_the_first_view() {
+    let folder = tempfile::tempdir_in(local()).expect("test folder");
+    let name = std::fs::read_to_string("/proc/self/comm").expect("test process name");
+    std::fs::write(
+        folder.path().join("layout.json"),
+        serde_json::json!({
+            "streamer_mode": { "while_capturing": true, "capture_apps": [name.trim()] }
+        })
+        .to_string(),
+    )
+    .expect("save capture preferences");
+    let app = start(&folder, true);
+    assert!(app.ctx().privacy.on);
+    assert!(app.ctx().privacy.reasons.capturing);
 }

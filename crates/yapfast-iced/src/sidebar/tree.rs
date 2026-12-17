@@ -33,7 +33,7 @@ use crate::{
     rail::{Kind, RailItem},
     style::scrollbar,
     sync::MARGIN,
-    widgets::{RightPress, Rows, scroll_view},
+    widgets::{RightPress, Rows},
 };
 
 use super::{Event, GAP, LIST, SideRow};
@@ -828,9 +828,9 @@ impl<'a> super::View<'a> {
             }
             list.push(key(&row.key), at, height, self.tree_row(row, height));
         }
-        let list = scroll_view(list)
-            .id(LIST)
-            .on_vertical_viewport(super::scrolled)
+        let list = self
+            .s
+            .scroll_list(LIST, list)
             .height(Length::Fill)
             .style(scrollbar(theme));
         let mut top = column![];

@@ -125,10 +125,11 @@ impl App {
                 1.0,
                 self.theme.outline,
             );
-            let rail = container(rail).width(crate::rail::resolved_width(
+            let width = crate::rail::resolved_width(
                 self.themes.package_layout(&self.theme.id),
                 self.themes.chrome(&self.theme.id),
-            ));
+            );
+            let rail = container(rail).width(width);
             let rail: Element<'_, Message> = if self.theme.clear > 0.0 && !paned {
                 let ground = self.theme.rail;
                 rail.height(Length::Fill)
@@ -136,6 +137,30 @@ impl App {
                     .into()
             } else {
                 rail.into()
+            };
+            // Where its theme names a slider for it, a text rail's inner
+            // edge drags that slider, as the sidebar's edge drags it.
+            let rail: Element<'_, Message> = if self.themes.rail_resize(&self.theme.id).is_some() {
+                let edge = crate::widgets::Splitter::new(
+                    iced::Color::TRANSPARENT,
+                    self.theme.line,
+                    self.theme.faint,
+                    |by| Message::Rail(crate::rail::Event::Resize(by)),
+                    Message::Rail(crate::rail::Event::Resized),
+                    Message::Rail(crate::rail::Event::ResetWidth),
+                );
+                let side = if navigation_right {
+                    iced::Alignment::Start
+                } else {
+                    iced::Alignment::End
+                };
+                let edge = container(edge)
+                    .width(width)
+                    .height(Length::Fill)
+                    .align_x(side);
+                stack![rail, edge].into()
+            } else {
+                rail
             };
             // While the channel list folds, the rail keeps it unrolled as
             // the pointer goes back over it.
@@ -228,8 +253,14 @@ impl App {
         let sidebar_view = if sidebar_hidden {
             container(Space::new().width(0)).width(0)
         } else if let Some(fold) = sliver {
-            container(crate::sidebar::sliver_view(&self.sidebar, self.ctx(), fold))
-                .width(fold.width)
+            // The panel covers the sliver. Keep its space, but only the
+            // panel should report a viewport, since its foot takes room.
+            let strip = if fold.overlays() {
+                Space::new().height(Length::Fill).into()
+            } else {
+                crate::sidebar::sliver_view(&self.sidebar, self.ctx(), fold)
+            };
+            container(strip).width(fold.width)
         } else {
             // Unrolling into its room, its rows keep their width as it moves.
             let docked = sidebar_fold.map_or(sidebar_full, |fold| fold.docked(sidebar_full));

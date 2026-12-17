@@ -19,7 +19,7 @@ use crate::{
     fonts::{BOLD, SEMIBOLD},
     pictures::Icon,
     style::{hex, rounded, scrollbar},
-    widgets::{At, Hooks, Inner, Pic, PlateRow, Renderer, Wrap},
+    widgets::{At, Hooks, Inner, Pic, PlateRow, Renderer, Stateless, Wrap},
 };
 
 use super::{Editor, Event, Pop, SHOP, SIDE, TILE, message};
@@ -45,7 +45,7 @@ pub(super) fn sliding_panel<'a>(
 struct SlidingPanel(f32);
 
 impl Hooks<Message> for SlidingPanel {
-    type State = ();
+    type State = Stateless;
     const NESTS: bool = true;
 
     fn size(&self, _: Size<Length>) -> Size<Length> {
@@ -71,7 +71,7 @@ impl Hooks<Message> for SlidingPanel {
 
     fn update(
         &mut self,
-        _: &mut (),
+        _: &mut Stateless,
         _: &iced::Event,
         _: At,
         shell: &mut Shell<'_, Message>,
@@ -82,7 +82,7 @@ impl Hooks<Message> for SlidingPanel {
         }
     }
 
-    fn interaction(&self, _: &(), _: At, child: mouse::Interaction) -> mouse::Interaction {
+    fn interaction(&self, _: &Stateless, _: At, child: mouse::Interaction) -> mouse::Interaction {
         if self.overlays() {
             child
         } else {
@@ -90,7 +90,13 @@ impl Hooks<Message> for SlidingPanel {
         }
     }
 
-    fn draw(&self, _: &(), renderer: &mut Renderer, at: At, child: &mut dyn FnMut(&mut Renderer)) {
+    fn draw(
+        &self,
+        _: &Stateless,
+        renderer: &mut Renderer,
+        at: At,
+        child: &mut dyn FnMut(&mut Renderer),
+    ) {
         use iced::advanced::Renderer as _;
         renderer.with_layer(at.bounds, child);
     }
@@ -380,4 +386,18 @@ pub(super) fn show_styles<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> 
     )
     .gap(6)
     .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Element, Message, SIDE, SlidingPanel, Space, Wrap, column};
+    use iced::advanced::widget::Tree;
+
+    #[test]
+    fn styles_panel_replaces_the_settings_sidebar() {
+        let sidebar: Element<'_, Message> = column![Space::new()].into();
+        let panel: Element<'_, Message> = Wrap::new(Space::new(), SlidingPanel(SIDE + 1.0)).into();
+        let mut tree = Tree::new(&sidebar);
+        tree.diff(&panel);
+    }
 }

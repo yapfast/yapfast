@@ -61,12 +61,12 @@ pub struct Friends {
     pub tab: Tab,
     pub filter: String,
     pub scroll: Option<Scroll>,
+    pub discover_scroll: Option<Scroll>,
+    pub discover_pictures: std::collections::HashSet<String>,
     pub spam_open: bool,
     /// The add dialog's username, and whether its last request went.
     pub add_name: String,
     add_sent: bool,
-    /// The note about blocked or ignored accounts was closed.
-    pub note_closed: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -161,7 +161,16 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             app.friends.add_sent = false;
             return Task::batch([app.sync(), operation::focus(ADD_FIELD)]);
         }
-        Event::DismissNote => app.friends.note_closed = true,
+        Event::DismissNote => {
+            if let Some(user) = &app.client.state().discord_user {
+                app.layout.blocked_notice_closed.insert(user.clone());
+                crate::layout::store(
+                    app.client.root(),
+                    "blocked_notice_closed",
+                    &app.layout.blocked_notice_closed,
+                );
+            }
+        }
         Event::Settings => {
             return app.update(crate::app::settings(crate::settings::Event::Open(
                 crate::settings::Section::Discord,
@@ -235,12 +244,7 @@ pub fn friends_pictures(app: &App) -> Vec<String> {
             }
         }
         Some(DmScreen::Discover) => {
-            if let Some(discover) = &app.client.state().discover {
-                for guild in &discover.guilds {
-                    urls.extend(guild.icon.clone());
-                    urls.extend(guild.splash.clone());
-                }
-            }
+            urls.extend(crate::discover::pictures(app.ctx()).map(str::to_owned));
         }
         None => {}
     }
@@ -487,7 +491,10 @@ fn friends_list<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     });
     // Discord's note shows once some account is blocked or ignored.
     let anyone = !ctx.state.discord_blocked.is_empty() || !ctx.state.discord_ignored.is_empty();
-    if anyone && !ctx.friends.note_closed {
+    if anyone
+        && let Some(user) = &state.discord_user
+        && !ctx.layout.blocked_notice_closed.contains(user)
+    {
         page = page.push(blocked_note(ctx)).push(Space::new().height(4));
     }
     page = page
@@ -754,6 +761,7 @@ fn friend_row<'a>(
             .color(theme.muted)
             .into(),
     };
+    let sub = ctx.cover(crate::privacy::Detail::Statuses, sub);
     let message = Message::Friends(Event::Message(friend.id.clone()));
     // Discord's buttons have no ground at rest, sit 10 px apart and 2 px
     // lower, the second the friend's menu behind a kebab.
@@ -1041,11 +1049,13 @@ fn blocked_row<'a>(ctx: crate::ctx::Ctx<'a>, person: &'a Blocked) -> Element<'a,
         crate::people::NameInk::new(16.0, 700, theme.text),
     );
     let sub_text = person.username.as_deref().unwrap_or("Blocked");
-    let sub: Element<'a, Message> = text(sub_text)
-        .size(theme.type_size("small", 13.0))
-        .font(theme.font("small", crate::fonts::REGULAR))
-        .color(theme.muted)
-        .into();
+    let sub = ctx.cover(
+        crate::privacy::Detail::Usernames,
+        text(sub_text)
+            .size(theme.type_size("small", 13.0))
+            .font(theme.font("small", crate::fonts::REGULAR))
+            .color(theme.muted),
+    );
     let unblock = action(
         theme,
         "Unblock",

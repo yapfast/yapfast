@@ -1200,8 +1200,8 @@ impl PluginState {
 
     /// Reads the marketplace's registry for the page: the answer comes back as
     /// [`Notice::Catalog`], so the window never waits on it either.
-    pub fn catalog(&mut self, url: String) {
-        self.bridge.catalog(url);
+    pub fn catalog(&mut self, url: String, refresh: bool) {
+        self.bridge.catalog(url, refresh);
     }
 
     pub fn matches_module(&self, plugin: &PluginId, sha256: &str) -> bool {

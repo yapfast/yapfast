@@ -47,9 +47,13 @@ speaker, over its people's overlapping faces, the first four channels
 and six faces each, with how many more. Discord's card puts everyone in
 one row; by channel, it says who is together. A muted server still lists
 them.
-A folder opens and closes on a click, its servers on a strip of its
-colour; closed it shows its first four servers' icons, and the speaker
-only for the call this account is in, as Discord's does.
+Click a folder to show its servers on a strip of the folder's colour.
+Click again to close it. In a combined server tree, the same click
+shows or hides the folder's servers immediately, even when the selected
+channel stays open. A closed folder shows its first four servers'
+icons by default. With **Use plain folder icons** on in Appearance, it
+shows the same coloured folder icon as an open folder. In either case,
+a closed folder shows the speaker only for the call this account is in.
 The icon rail builds rows near the visible area using the height and
 scroll position reported on redraw. The rail reports them even when all
 rows fit, so it can recover a stale viewport when the window reopens or
@@ -72,6 +76,20 @@ Close all folders comes last while a folder is open.
 A middle click on a server or a folder marks it all read, as its menu's
 Mark as read does.
 
+Themes can list servers by name on a vertical rail. Set `chrome.rail.mode`
+to `text` for names alone or `hybrid` for an icon beside each name. Hybrid
+rows use initials when a server has no picture. Hiding `server-icons` in
+`chrome.hide` keeps the names alone. Set `chrome.rail.width` (96–320 px)
+to leave room for names and counts. Both list modes conflict with
+`layout.rail_tiles`.
+
+Under `chrome.rail.rows`, themes can set the row `height` (16–48 px),
+corner `radius` (0–24, at most half the height), `gap` (0–12), horizontal
+`padding` (0–16), `spacing` between items (0–16), hybrid `icon` size
+(12–24, limited to the row height) and `text` size (11–18). The selected
+row uses the accent colour unless `selected` is `neutral`, which gives
+it a faint background in the theme's text colour.
+
 With Peek at channels on (Settings → Messages, `peek_channels`), holding Alt
 alone over a channel or DM row shows its newest messages beside the
 sidebar (`peek.rs`), as found cards, newest at the bottom; the row is asked
@@ -87,10 +105,22 @@ a double click unsets it. Everything that places itself by either panel
 reads `sidebar::width`, `members::width` or `conversation::navigation`,
 never the panels' own widths.
 
+A theme can make a vertical text rail resizable. Set `chrome.rail.resize`
+to the id of an active slider that sets `chrome.rail.width` within 96–320 px.
+For example, a slider with `"id": "width"` and
+`"paths": ["chrome.rail.width"]` pairs with `"resize": "width"`.
+Dragging the rail's inner edge previews the width in the slider's steps.
+Releasing it saves the same option as Settings. Double-clicking the edge
+restores the slider's default.
+
 The sidebar builds rows near the visible area using the scroll position
 reported on redraw. When the list shrinks, it limits that position to the
 new scroll range before choosing which rows to build. A list that fits
 starts directly below its header and reports a scroll position of zero.
+DM Home, Favorites and each server remember their own scroll position while
+the app is open. The combined server tree has one position of its own.
+When a plugin opens the sidebar over chat, only the open panel reports
+its scroll position. The folded strip's space stays reserved beside the rail.
 
 The sidebar (`sidebar/`: its rows' model in `rows.rs`, the top, channels,
 voice and DM rows each a file) shows, on the DM
@@ -222,7 +252,9 @@ pointer), with the account's nameplate filling the card (`PlateRow::account`:
 .4 strong, .6 and playing under the pointer, its palette from .1 to .4), and
 the mic, headphones and Settings. As Discord's, the buttons keep their
 carets at every width and the name and status are cut with "…" to what
-they leave. The avatar and the name open the
+they leave. When Discord is connected and no activity or custom status
+takes the line, it shows the chosen presence, including Invisible.
+The avatar and the name open the
 status's popover once Discord is linked. Right-click the account avatar
 in the dock or click the larger avatar in the popover to open it in the
 image viewer. Without a linked Discord account, clicking the dock avatar

@@ -77,8 +77,10 @@ LiveKit's Rust crates must stay on the mutually compatible versions in
 Cargo.lock. The manifests pin the LiveKit API, protocol and WebRTC build
 helper versions. Use targeted Cargo updates and upgrade LiveKit against the
 MatrixRTC lockfile, then rebuild the native media stack. On Linux, the Nix shell
-supplies libwebrtc `webrtc-51ef663`, matching webrtc-sys-build 0.3.18. Updating
-that crate requires updating the archive URL and checksum in `nix/native.nix`
+supplies libwebrtc `webrtc-51ef663`, matching webrtc-sys-build 0.3.18.
+The [vendored build helper](../vendor/webrtc-sys-build/README.yapfast.md)
+uses zip 9 for extraction and keeps the same native library on all platforms.
+Updating the upstream helper requires updating the archive URL and checksum in `nix/native.nix`
 (Linux) and `nix/flake.nix` (Windows) too.
 
 The Linux environment includes ALSA, PulseAudio, fontconfig, FreeType, GLib,
@@ -157,7 +159,8 @@ dependency in Cargo.toml:
   has one device for both.
 - `cosmic-text`: cosmic-text 0.15.0, the text shaper, telling
   the client which characters no loaded font has, so it can load a system
-  font that covers them.
+  font that covers them, and scaling each glyph from its font's default
+  axes rather than the last variable font's.
 - `deep_filter`: libDF, DeepFilterNet's Rust implementation, from its
   repository at `d375b2d` (crates.io has only its 0.2.5), with the model it
   builds in, ported from tract 0.21 to tract 0.23.
@@ -433,7 +436,9 @@ the repository to `/home`, `/cargo` and `/yapfast` with `--remap-path-prefix`
 and Clang's `-ffile-prefix-map`. On Windows it takes `cargo xwin env`'s
 environment and adds the C flags to it, since `cargo xwin build` sets the
 `CFLAGS_<target>` the `cc` crate reads first; `scripts/build-windows` uses it.
-It also gives bindgen the real target: thorvg-sys's build script passes
+For Windows ARM64, `ring` calls `clang` directly. The script sets
+`--driver-mode=cl` so it accepts clang-cl's SDK include and path mapping flags.
+The script also gives bindgen the real target. The thorvg-sys build script passes
 `--target=x86_64-none-elf` on every cross build, which can't read the MSVC
 headers.
 `scripts/package-windows.py` refuses an executable holding the home folder's

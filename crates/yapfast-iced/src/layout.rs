@@ -18,6 +18,7 @@ use std::{
 };
 
 use serde::Deserialize;
+use yapfast_core::discord_network::Network;
 use yapfast_core::{
     application::{Application, StickerUse},
     chat::Sticker,
@@ -39,6 +40,8 @@ pub struct Layout {
     /// the NEW settings they have looked at; see `yapfast_core::new_tags`.
     pub first_version: Option<String>,
     pub seen_new: Vec<String>,
+    /// Discord account IDs that dismissed the notice above Friends.
+    pub blocked_notice_closed: BTreeSet<String>,
     pub theme: Option<String>,
     /// The theme shown before [`theme`](Self::theme), for Settings →
     /// Themes' Back action. Turning a theme off keeps the one it replaced
@@ -373,6 +376,7 @@ pub struct Prefs {
     /// The open server's boost goal over its channels; shown unless
     /// turned off.
     pub boost_goal: Option<bool>,
+    pub plain_folder_icons: bool,
     pub reply_ping: Option<bool>,
     pub strip_tracking: Option<bool>,
     pub share_typing: Option<bool>,
@@ -761,14 +765,18 @@ pub struct Voice {
     /// People's own volumes and their streams', by Discord or Matrix id.
     pub volumes: std::collections::BTreeMap<String, f32>,
     pub stream_volumes: std::collections::BTreeMap<String, f32>,
-    /// Those muted for this account alone, and those whose soundboard
-    /// sounds it doesn't hear.
+    /// Whose voice, stream audio or soundboard this account has muted.
     pub muted_people: BTreeSet<String>,
+    pub muted_streams: BTreeSet<String>,
     pub soundboard_muted_people: BTreeSet<String>,
+    /// Whose camera this account has disabled.
+    pub video_disabled_people: BTreeSet<String>,
     /// Encoding a shared screen on the GPU; on unless turned off.
     pub gpu_encoding: Option<bool>,
     /// Shows the local stream preview at the outgoing resolution.
     pub enhanced_live_preview: bool,
+    /// Omit the mouse pointer from shared screens and windows.
+    pub hide_share_cursor: bool,
     /// Yapfast's sounds: their instrument, how loud as a slider's
     /// percentage, and each one's own volume while adjusted.
     pub sound_set: yapfast_core::sounds::SoundSet,
@@ -805,7 +813,7 @@ impl Voice {
         noise::set_dereverb(self.reduce_room_echo);
         yapfast_core::set_windows_effects(self.windows_microphone_effects);
         yapfast_core::voice_modules::set(self.voice_modules);
-        yapfast_core::yapfast_discord::voice_qos::set_enabled(self.discord_voice_qos);
+        yapfast_core::discord_network::set_voice_priority(self.discord_voice_qos);
         let sensitivity = self
             .input_sensitivity
             .unwrap_or(noise::DEFAULT_SENSITIVITY as i32)
@@ -826,13 +834,17 @@ impl Voice {
             volume::set(volume::Kind::Stream, person, *gain);
         }
         for person in &self.muted_people {
-            volume::mute(person, true);
+            volume::mute(volume::Kind::Voice, person, true);
+        }
+        for person in &self.muted_streams {
+            volume::mute(volume::Kind::Stream, person, true);
         }
         for person in &self.soundboard_muted_people {
             volume::mute_soundboard(person, true);
         }
         yapfast_core::stream_worker::set_hardware_encoding(self.gpu_encoding.unwrap_or(true));
         yapfast_core::stream_worker::set_enhanced_preview(self.enhanced_live_preview);
+        yapfast_core::stream_worker::set_hide_cursor(self.hide_share_cursor);
     }
 
     /// Calls send the microphone and play at the volume sliders' values.
@@ -1276,89 +1288,5 @@ pub(crate) mod tests {
         let held = Held(lock());
         HOLDING.set(true);
         held
-    }
-}
-
-/// Settings → Advanced → Network, for places where Discord is blocked or
-/// slowed: packets sent before a call's address discovery, as Discord
-/// Drover sends them, and a proxy for Discord's HTTPS and WebSockets. Off
-/// unless turned on; see `yapfast_discord::net`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
-#[serde(default)]
-pub struct Network {
-    pub voice_prime: bool,
-    /// The packets, in hex, each set apart by a comma; none set is
-    /// Drover's `00, 01`.
-    pub prime_packets: Option<String>,
-    /// A packet of the person's own, in hex, sent before those, as
-    /// Drover's `drover-packet.bin`.
-    pub prime_extra: String,
-    /// The pause before discovery, in ms; none set is Drover's 50.
-    pub prime_delay_ms: Option<u32>,
-    /// `http://`, `socks5://` or `socks5h://`, with an optional login;
-    /// empty for none. It takes effect at the next start.
-    pub proxy: String,
-}
-
-impl Network {
-    pub fn packets_text(&self) -> &str {
-        self.prime_packets
-            .as_deref()
-            .unwrap_or(yapfast_core::yapfast_discord::net::DROVER_PACKETS)
-    }
-
-    pub fn delay_ms(&self) -> u32 {
-        let most = yapfast_core::yapfast_discord::net::MOST_DELAY.as_millis() as u32;
-        self.prime_delay_ms
-            .unwrap_or(yapfast_core::yapfast_discord::net::DROVER_DELAY.as_millis() as u32)
-            .min(most)
-    }
-
-    /// What the next call sends before discovery, or why it can't be read.
-    pub fn prime(&self) -> Result<Option<yapfast_core::yapfast_discord::net::Prime>, String> {
-        use yapfast_core::yapfast_discord::net::Prime;
-        if !self.voice_prime {
-            return Ok(None);
-        }
-        let mut packets =
-            Prime::parse_packets(&self.prime_extra).map_err(|error| error.to_string())?;
-        packets
-            .extend(Prime::parse_packets(self.packets_text()).map_err(|error| error.to_string())?);
-        Ok(Some(Prime {
-            packets,
-            delay: Duration::from_millis(u64::from(self.delay_ms())),
-        }))
-    }
-
-    /// The proxy, or why it can't be read; none while the field is empty.
-    pub fn proxy(&self) -> Result<Option<yapfast_core::yapfast_discord::net::Proxy>, String> {
-        if self.proxy.trim().is_empty() {
-            return Ok(None);
-        }
-        yapfast_core::yapfast_discord::net::Proxy::parse(&self.proxy)
-            .map(Some)
-            .map_err(|error| format!("{error:#}"))
-    }
-
-    /// Priming as set now. A setting that can't be read sends nothing.
-    pub fn apply_prime(&self) {
-        let prime = self.prime().unwrap_or_else(|error| {
-            tracing::warn!(%error, "the voice priming packets can't be read; none are sent");
-            None
-        });
-        yapfast_core::yapfast_discord::net::set_prime(prime);
-    }
-
-    /// Both, as Yapfast starts: the proxy before any connection is made.
-    pub fn apply_at_start(&self) {
-        self.apply_prime();
-        let proxy = self.proxy().unwrap_or_else(|error| {
-            tracing::warn!(%error, "the proxy setting can't be read; connecting directly");
-            None
-        });
-        if let Some(proxy) = &proxy {
-            tracing::info!(host = %proxy.host, port = proxy.port, "Discord's connections go through a proxy");
-        }
-        yapfast_core::yapfast_discord::net::set_proxy(proxy);
     }
 }

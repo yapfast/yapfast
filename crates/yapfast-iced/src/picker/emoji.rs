@@ -270,7 +270,13 @@ impl Picker {
             not(feature = "plugins"),
             allow(unused_mut, reason = "only a plugin narrows the sets")
         )]
-        let mut sets = app.emoji_sets_for(room);
+        // A message's emoji, typed or edited, are the composer's: with a
+        // plugin that asked (FakeNitro), those this account can't use too.
+        // A reaction, a status and a poll keep Discord's rule.
+        let mut sets = match self.target {
+            Target::Composer | Target::Edit => app.chat_emoji_sets_for(room),
+            Target::React(..) | Target::Status(_) | Target::Poll(..) => app.emoji_sets_for(room),
+        };
         #[cfg(feature = "plugins")]
         crate::plugin_slots::filter_emoji(&app.state, &mut sets, false);
         let (favorites, frequent) = if query.is_empty() {

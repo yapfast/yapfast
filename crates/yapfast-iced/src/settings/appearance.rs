@@ -1057,16 +1057,12 @@ impl<'a> Page<'a> {
                     )
                     .view(look),
                 )
-                .push(
-                    self.switch(
-                        Key::BoostGoal,
-                        goal,
-                        Some(crate::app::settings(SettingsEvent::Pref(
-                            super::pages::Pref::BoostGoal(!goal),
-                        ))),
-                    )
-                    .view(look),
-                )
+                .push(self.flip(Key::BoostGoal, goal, super::pages::Pref::BoostGoal))
+                .push(self.flip(
+                    Key::PlainFolderIcons,
+                    prefs.plain_folder_icons,
+                    super::pages::Pref::PlainFolderIcons,
+                ))
                 .push(profile(
                     Key::ActivityCards,
                     !self.cx.state.activity_cards_hidden,

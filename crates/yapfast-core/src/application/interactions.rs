@@ -632,7 +632,7 @@ impl Application {
                     .text_channels
                     .iter()
                     .chain(&server.voice_channels)
-                    .chain(&server.threads)
+                    .chain(server.threads.iter())
                     .filter(|channel| {
                         channel
                             .channel_type

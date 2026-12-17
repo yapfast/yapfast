@@ -473,14 +473,21 @@ impl<'a> View<'a> {
             .find_map(|role| role.color.filter(|colour| *colour != 0))
             .map_or(theme.text, crate::style::hex);
         let mut names = column![
-            elide(person.name.as_str())
-                .size(15)
-                .font(SEMIBOLD)
-                .color(name_ink)
+            self.cx.cover_name(
+                &person.name,
+                person.username.as_deref(),
+                elide(person.name.as_str())
+                    .size(15)
+                    .font(SEMIBOLD)
+                    .color(name_ink)
+            )
         ]
         .spacing(1);
         if let Some(username) = &person.username {
-            names = names.push(elide(username.as_str()).size(13).color(theme.secondary));
+            names = names.push(self.cx.cover(
+                crate::privacy::Detail::Usernames,
+                elide(username.as_str()).size(13).color(theme.secondary),
+            ));
         }
         let created = person
             .id
@@ -512,12 +519,18 @@ impl<'a> View<'a> {
         ];
         if join_method {
             let (join, unknown) = self::join_method(&listed.joined_by);
-            cells.push(cell(
+            let method = cell(
                 join,
                 13,
                 if unknown { theme.muted } else { theme.text },
                 MEMBER_COLUMNS[JOIN_COLUMN].1,
-            ));
+            );
+            cells.push(match &listed.joined_by {
+                JoinMethod::Invite(_) | JoinMethod::Vanity(_) | JoinMethod::Manual(Some(_)) => {
+                    self.cx.cover(crate::privacy::Detail::Invites, method)
+                }
+                _ => method,
+            });
         }
         cells.push(
             container(role_chip(theme, &listed.roles, roles, 1.0))
@@ -753,10 +766,16 @@ impl<'a> View<'a> {
             ),
             container(
                 column![
-                    elide(inviter)
-                        .size(15)
-                        .font(SEMIBOLD)
-                        .color(ink(theme.text)),
+                    self.cx.cover_any(
+                        &[
+                            crate::privacy::Detail::Usernames,
+                            crate::privacy::Detail::DisplayNames
+                        ],
+                        elide(inviter)
+                            .size(15)
+                            .font(SEMIBOLD)
+                            .color(ink(theme.text))
+                    ),
                     elide(listed.channel.as_str())
                         .size(13)
                         .color(ink(theme.secondary)),
@@ -772,11 +791,14 @@ impl<'a> View<'a> {
             container(who)
                 .width(Length::FillPortion(INVITE_COLUMNS[0].1))
                 .into(),
-            cell(
-                listed.code.as_str(),
-                14,
-                ink(theme.text),
-                INVITE_COLUMNS[1].1,
+            self.cx.cover(
+                crate::privacy::Detail::Invites,
+                cell(
+                    listed.code.as_str(),
+                    14,
+                    ink(theme.text),
+                    INVITE_COLUMNS[1].1,
+                ),
             ),
             cell(uses, 14, ink(theme.text), INVITE_COLUMNS[2].1),
             // It counts down by itself, each second: no message, no view.

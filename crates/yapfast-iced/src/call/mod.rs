@@ -39,13 +39,62 @@ use yapfast_core::{
 #[cfg(test)]
 pub use details::LinkEvent;
 pub use details::Tab as LinkTab;
-pub use popups::Volumes;
 pub use popups::device_rows;
 #[cfg(test)]
 pub use popups::{Listing, ShareEvent};
 pub use stage::{Focus, speaking};
 
 use crate::app::{App, Message};
+
+// Give 0–100% as much room as 100–400%. Each point of boost takes one
+// track unit, so each point below 100% takes three.
+const VOLUME_MIDDLE: u32 = yapfast_core::volume::MAX_PERCENT as u32 - 100;
+
+fn volume_position(percent: u32) -> u32 {
+    if percent <= 100 {
+        percent * VOLUME_MIDDLE / 100
+    } else {
+        VOLUME_MIDDLE + (percent - 100)
+    }
+}
+
+fn volume_percent(position: u32) -> u32 {
+    if position <= VOLUME_MIDDLE {
+        (position * 100 + VOLUME_MIDDLE / 2) / VOLUME_MIDDLE
+    } else {
+        100 + (position - VOLUME_MIDDLE)
+    }
+}
+
+/// Call and device volumes share a track. Only the handle and the mark
+/// use track positions. The label and events use the saved percentage.
+pub(crate) fn volume_slider<'a>(
+    label: impl Into<std::borrow::Cow<'a, str>>,
+    percent: u32,
+    change: impl Fn(u32) -> Message + 'a,
+) -> crate::controls::Slider<'a, Message> {
+    let percent = percent.min(u32::from(yapfast_core::volume::MAX_PERCENT));
+    crate::controls::slider(
+        label,
+        volume_position(percent),
+        2 * VOLUME_MIDDLE,
+        move |at| change(volume_percent(at)),
+    )
+    .mark_at(VOLUME_MIDDLE)
+    .shown(format!("{percent}%"))
+}
+
+#[test]
+fn volume_slider_centers_normal_volume_and_preserves_saved_percentages() {
+    let end = volume_position(400);
+    assert_eq!(
+        [0, 1, 2, 3, 4].map(|i| volume_percent(i * end / 4)),
+        [0, 50, 100, 250, 400]
+    );
+    for percent in 0..=400 {
+        assert_eq!(volume_percent(volume_position(percent)), percent);
+    }
+}
 
 /// The call's own state in the window: what the stage shows large, its
 /// scroll, what's open, the corner picture, the ring.
@@ -65,6 +114,7 @@ pub struct Call {
     pub members_hidden: HashSet<String>,
     pub hide_own_camera: bool,
     pub hide_non_video: bool,
+    last_stream_audio: Option<voice::StreamAudio>,
     /// How far the stage is scrolled, and the tile the pointer is on, by its
     /// place.
     pub scrolled: f32,
@@ -138,7 +188,7 @@ pub enum Popup {
     Share,
     Soundboard,
     SoundboardVolume,
-    DmOptions,
+    MoreOptions,
     /// The connection's details, from the signal.
     Link,
 }
@@ -157,6 +207,9 @@ pub enum Event {
     /// The dock's noise suppression, off or back on.
     Noise,
     StopSharing,
+    StreamQuality,
+    StreamSettings,
+    InviteToVoice,
     Watch(String),
     /// Start watching multiple streams on someone's tile: theirs beside
     /// those watched, leaving what's large.
@@ -197,12 +250,11 @@ pub enum Event {
     Favorite(String, bool),
     /// Someone's voice or stream volume in their menu, and whether it's the
     /// drag's last.
-    Volume(bool, u32, bool),
+    Volume(yapfast_core::volume::Kind, u32, bool),
     /// Someone in a call right clicked, by the call's room and their id,
     /// where in the window.
     Person(String, String, Point),
-    /// A stage tile right clicked: its person's voice menu, with the
-    /// tile's Pop Out.
+    /// A right click on a stage tile opens its participant or stream menu.
     TileMenu(String, String, Focus, Point),
     /// A tile popped out into a window of its own, from its menu.
     PopOut(Focus),
@@ -303,6 +355,15 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             return Task::none();
         }
         Event::StopSharing => Action::Voice(Command::StopLive),
+        Event::StreamQuality => return popups::share::open_quality(app),
+        Event::StreamSettings => return popups::share::open_stream_settings(app),
+        Event::InviteToVoice => {
+            let Some(room) = voice.room.clone() else {
+                return Task::none();
+            };
+            popups::close_popup(app);
+            Action::OpenInvite(room)
+        }
         // A click on a stream's tile shows it large; with Shift it's
         // watched beside those watched, as in Discord's client.
         Event::Watch(user) => {
@@ -407,8 +468,8 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::Play(sound) => Action::Voice(Command::Soundboard(sound)),
         Event::Preview(sound) => Action::Voice(Command::PreviewSound(sound)),
         Event::Favorite(sound, on) => Action::Voice(Command::FavoriteSound(sound, on)),
-        Event::Volume(stream, value, done) => {
-            crate::call::popups::person::person_volume(app, stream, value, done);
+        Event::Volume(kind, value, done) => {
+            crate::call::popups::person::person_volume(app, kind, value, done);
             return Task::none();
         }
         Event::Person(room, user, at) => {
@@ -612,11 +673,11 @@ pub fn call_sync(app: &mut App) -> Task<Message> {
     if app.call.region_picker.is_some()
         && (!voice.active()
             || app.call.region_picker != voice.room
-            || app.call.popup != Some(Popup::DmOptions))
+            || app.call.popup != Some(Popup::MoreOptions))
     {
         app.call.region_picker = None;
     }
-    if app.call.popup == Some(Popup::DmOptions) && !stage::dm_stage(app) {
+    if app.call.popup == Some(Popup::MoreOptions) && !stage::stage_shown(app) {
         popups::close_popup(app);
     }
     let voice = &app.client.state().voice;
@@ -627,11 +688,20 @@ pub fn call_sync(app: &mut App) -> Task<Message> {
     {
         app.call.ptt_sounded = false;
     }
+    // Change Stream and the audio switch can both mute a stream. Either
+    // way, turning sound back on must keep the same application's audio.
+    if voice.sharing.is_none() {
+        app.call.last_stream_audio = None;
+    } else if voice.stream_audio != voice::StreamAudio::Off
+        && app.call.last_stream_audio.as_ref() != Some(&voice.stream_audio)
+    {
+        app.call.last_stream_audio = Some(voice.stream_audio.clone());
+    }
     if !voice.active() {
         app.call.full = false;
         if matches!(
             app.call.popup,
-            Some(Popup::Share | Popup::Soundboard | Popup::SoundboardVolume)
+            Some(Popup::Share | Popup::Soundboard | Popup::SoundboardVolume | Popup::MoreOptions)
         ) || app.call.share_listing.is_some()
         {
             crate::call::popups::close_popup(app);

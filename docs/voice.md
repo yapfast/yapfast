@@ -244,8 +244,9 @@ own audio goes through WebRTC's device module, which these don't cover.
 
 Right-clicking someone in a call, in the sidebar or on their tile, sets how
 loud they sound from 0% to 400%, and their stream's sound too while they're
-live. A drag snaps to 100% near it. The sliders follow Discord's, read from its
-web client: below 100% the gain is `(slider / 100)^2.8`, so 50% is about −17 dB
+live. The left half of the track covers 0–100% and the right half covers
+100–400%. A drag snaps to 100% at the center. The gain follows Discord's
+web client. Below 100% the gain is `(slider / 100)^2.8`, so 50% is about −17 dB
 and 40% a gain of 0.077; above it each 100% adds 6 dB (`volume::from_slider`).
 A linear slider had a music bot at 4% to sound as Discord's 40% did. A
 stream's sound plays at Discord's default gain of 0.18, about 54% on the
@@ -259,7 +260,7 @@ track's volume through WebRTC's `SetVolume` by track id.
 Settings › Voice & video has a volume under each device, as Discord's
 does: "Microphone volume" sets how loud every call sends you, and "Speaker
 volume" how loud every call plays, both from 0% to 400% on the same curve
-as a person's volume, with 100% marked. Dragging plays each step at once,
+as a person's volume, with 100% at the center. Dragging plays each step at once,
 and letting go saves the value in `layout.json` (`microphone_volume`,
 `speaker_volume`). Everyone in a call, and their stream's sound, plays at
 their own volume times the speakers' (`volume::heard`), so Yapfast calls

@@ -436,15 +436,29 @@ pub enum Heard<'a> {
     },
 }
 
-/// Hears what every other application plays, at [`RATE`] in stereo, on a
-/// thread of its own until `stop`. Yapfast's own processes are left out, and
-/// nothing else is: on Linux each application comes on its own, and those
-/// whose name or program `skip` picks are left out too, so another Discord
-/// client's call is; Windows mixes them all into one stream and can leave out
-/// only Yapfast's processes, so its call is shared.
+/// Playback applications the system can isolate independently of a window.
+#[cfg(feature = "discord")]
+pub fn playback_apps(skip: fn(&str) -> bool) -> Vec<crate::voice::PlaybackApp> {
+    #[cfg(target_os = "linux")]
+    if devices() {
+        return platform::playback_apps(skip).unwrap_or_else(|error| {
+            tracing::warn!(%error, "could not list playing applications");
+            Vec::new()
+        });
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = skip;
+    Vec::new()
+}
+
+/// Hears the selected application or all other applications, at [`RATE`] in
+/// stereo, on a thread of its own until `stop`. Linux can select one
+/// application and excludes both Yapfast and the clients named by `skip`.
+/// Windows mixes all applications except Yapfast into one stream.
 /// Returns once it hears, or with why it can't.
 #[cfg(feature = "discord")]
 pub fn others(
+    only: Option<Arc<crate::voice::PlaybackApp>>,
     skip: fn(&str) -> bool,
     heard: impl FnMut(Heard<'_>) + Send + 'static,
     stop: Arc<AtomicBool>,
@@ -452,7 +466,15 @@ pub fn others(
     if !devices() {
         anyhow::bail!("Yapfast hears no other applications in tests");
     }
-    platform::others(skip, Box::new(heard), stop)
+    #[cfg(target_os = "linux")]
+    {
+        platform::others(only, skip, Box::new(heard), stop)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        anyhow::ensure!(only.is_none(), "Playback application unavailable");
+        platform::others(skip, Box::new(heard), stop)
+    }
 }
 
 /// Captures only the application owning a window and its child processes.
@@ -647,6 +669,7 @@ mod tests {
         let stop = Arc::new(AtomicBool::new(false));
         let into = heard.clone();
         let hearing = others(
+            None,
             |_| false,
             move |heard| {
                 if let Heard::Samples { samples, .. } = heard {

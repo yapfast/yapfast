@@ -112,8 +112,7 @@ fn cells<'a>(
             });
         let shot = match natural {
             Some(natural) => {
-                let ground = ctx.look.theme.raised;
-                container(
+                let tile = container(
                     ctx.shot(
                         Shot::new(attachment.preview.as_ref(), natural)
                             .fit(media::Fit::Contain)
@@ -124,9 +123,13 @@ fn cells<'a>(
                 .width(cell.width)
                 .height(cell.height)
                 .align_x(Alignment::Center)
-                .align_y(Alignment::Center)
-                .style(move |_| crate::style::rounded(ground, CELL_RADIUS))
-                .into()
+                .align_y(Alignment::Center);
+                if attachment.preview.is_none() {
+                    let ground = ctx.look.theme.raised;
+                    tile.style(move |_| rounded(ground, CELL_RADIUS)).into()
+                } else {
+                    tile.into()
+                }
             }
             None => ctx.shot(
                 Shot::new(attachment.preview.as_ref(), cell.size())

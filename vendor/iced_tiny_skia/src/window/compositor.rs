@@ -28,6 +28,8 @@ pub struct Surface {
     max_age: u8,
     /// Yapfast port (patch 27): the scale its last frame was drawn at.
     scale_factor: f32,
+    #[cfg(all(target_os = "linux", feature = "x11"))]
+    exposure: super::exposure::Exposure,
 }
 
 impl crate::graphics::Compositor for Compositor {
@@ -76,6 +78,8 @@ impl crate::graphics::Compositor for Compositor {
         width: u32,
         height: u32,
     ) -> Self::Surface {
+        #[cfg(all(target_os = "linux", feature = "x11"))]
+        let exposure = super::exposure::Exposure::new(&window);
         let window = softbuffer::Surface::new(
             &self.context,
             Box::new(window.clone()) as _,
@@ -88,6 +92,8 @@ impl crate::graphics::Compositor for Compositor {
             layer_stack: VecDeque::new(),
             max_age: 0,
             scale_factor: 0.0,
+            #[cfg(all(target_os = "linux", feature = "x11"))]
+            exposure,
         };
 
         if width > 0 && height > 0 {
@@ -111,8 +117,10 @@ impl crate::graphics::Compositor for Compositor {
             )
             .expect("Resize surface");
 
-        surface.clip_mask =
-            tiny_skia::Mask::new(width, height).expect("Create clip mask");
+        // Yapfast port (patch 48): only a clipped path needs a full mask.
+        if (surface.clip_mask.width(), surface.clip_mask.height()) != (1, 1) {
+            surface.clip_mask = tiny_skia::Mask::new(1, 1).expect("Create clip mask");
+        }
         surface.layer_stack.clear();
     }
 
@@ -236,7 +244,7 @@ pub fn present(
     // already worked it out). The draw's `damage` is against the buffer's
     // own older frame.
     let bounds = Rectangle::with_size(viewport.logical_size());
-    let shown = front.map(|_| changes.all().collect::<Vec<_>>());
+    let mut shown = front.map(|_| changes.all().collect::<Vec<_>>());
     renderer.layer_changes(
         changes.layers,
         changes.shifted,
@@ -246,26 +254,37 @@ pub fn present(
 
     // Yapfast port (patch 27): a layer that came or went damages what it
     // drew (`Layer::extent`), not its bounds; (patch 41) paired as above.
-    let damage = last_layers
-        .and_then(|(last_layers, last_background)| {
+    // At age one the buffer is the last frame. Diff and group it only once.
+    let damage = if buffer.age() == 1 {
+        shown.take()
+    } else {
+        last_layers.and_then(|(last_layers, last_background)| {
             (*last_background == background_color).then(|| {
                 crate::layer::changes(last_layers, renderer.layers())
                     .all()
                     .collect()
             })
         })
-        .unwrap_or_else(|| vec![Rectangle::with_size(viewport.logical_size())]);
-    let shown = if buffer.age() == 1 {
-        Some(damage.clone())
-    } else {
-        shown
     }
-    .map(|shown| physical(&merged(damage::group(shown, bounds)), viewport));
+    .unwrap_or_else(|| vec![bounds]);
+    let unchanged = damage.is_empty();
+    let damage = merged(damage::group(damage, bounds));
+
+    // Yapfast port (patch 47): X11 may have lost the displayed pixels
+    // while softbuffer still has them. Send the whole buffer on exposure,
+    // even on an unchanged frame, without drawing it all again.
+    let shown = if buffer.age() == 1 {
+        Some(physical(&damage, viewport))
+    } else {
+        shown.map(|regions| physical(&merged(damage::group(regions, bounds)), viewport))
+    };
+    #[cfg(all(target_os = "linux", feature = "x11"))]
+    let shown = if surface.exposure.take() { None } else { shown };
 
     let diffed = start.map(|_| Instant::now());
     let (mut regions, mut area) = (0, 0.0);
 
-    if damage.is_empty() {
+    if unchanged {
         if let Some(last_layers) = last_layers {
             surface.layer_stack.push_front(last_layers.clone());
         }
@@ -273,11 +292,6 @@ pub fn present(
         surface
             .layer_stack
             .push_front((renderer.layers().to_vec(), background_color));
-
-        let damage = merged(damage::group(
-            damage,
-            Rectangle::with_size(viewport.logical_size()),
-        ));
 
         let mut pixels = tiny_skia::PixmapMut::from_bytes(
             bytemuck::cast_slice_mut(&mut buffer),
@@ -343,7 +357,7 @@ pub fn screenshot(
     let mut offscreen_buffer: Vec<u32> =
         vec![0; size.width as usize * size.height as usize];
 
-    let mut clip_mask = tiny_skia::Mask::new(size.width, size.height)
+    let mut clip_mask = tiny_skia::Mask::new(1, 1)
         .expect("Create clip mask");
 
     renderer.draw(

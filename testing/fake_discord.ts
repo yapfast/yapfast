@@ -47,6 +47,7 @@
 // /_control/burst tells how many it has posted. POST /_control/speakers-start
 // makes Bob, Carol and Dave speak a tone without pause in every call Alice is
 // in, and /_control/speakers-stop stops them.
+// POST /_control/webhook posts as two names on one webhook in #general.
 // POST /_control/chat-start makes Bob post in
 // #general every 2 s; POST /_control/chat-stop stops him. POST
 // /_control/activity-stale says the member list's Activity feed is stale, and
@@ -1422,6 +1423,7 @@ type Message = {
   id: string;
   channel: string;
   author: User;
+  webhook?: boolean;
   content: string;
   type: number;
   nonce?: string;
@@ -1535,6 +1537,7 @@ function wireMessage(message: Message, origin: string, nested = false): Record<s
     flags: (threads.has(message.id) && message.channel !== message.id ? 1 << 5 : 0) | (message.flags ?? 0),
     components: message.components?.(origin) ?? [],
   };
+  if (message.webhook) wire.webhook_id = message.author.id;
   if (message.nonce) wire.nonce = message.nonce;
   if (message.interaction) {
     wire.application_id = message.interaction.application;
@@ -1698,6 +1701,7 @@ function previewUpdate(message: Message, origin: string) {
 /** A message as the gateway dispatches it: with the server and the author's member. */
 function dispatched(message: Message, origin: string) {
   if (privates.has(message.channel)) return wireMessage(message, origin);
+  if (message.webhook) return { ...wireMessage(message, origin), ...guildOf(message.channel) };
   const { user: _, ...profile } = memberIn(guildOf(message.channel).guild_id, message.author);
   return { ...wireMessage(message, origin), ...guildOf(message.channel), member: profile };
 }
@@ -1991,6 +1995,7 @@ type Thread = {
   members: Map<string, number>;
   /** A forum post's tags, by id, and whether it's pinned to the top. */
   tags?: string[]; pinned?: boolean;
+  settings?: { flags: number; muted: boolean; mute_config: unknown };
 };
 const threads = new Map<string, Thread>();
 
@@ -1998,7 +2003,7 @@ const threads = new Map<string, Thread>();
 function wireThreadMember(thread: Thread) {
   return {
     id: thread.id, user_id: ALICE, join_timestamp: iso(thread.members.get(ALICE)!), flags: 1,
-    muted: false, mute_config: null,
+    muted: false, mute_config: null, ...thread.settings,
   };
 }
 
@@ -4024,6 +4029,7 @@ type Received = {
   offers: { name: string; payloadType: number; encode: boolean }[];
   socket?: StreamSocket;
   announced: unknown;
+  maxFramerate?: number;
   packets: number;
   undecryptable: number;
   /** Packets dropped as Discord drops them: without the stream id op 12
@@ -5338,7 +5344,11 @@ function voiceMessage(ws: Socket, text: string) {
     }
     case 12: { // Video attributes
       const stream = received.get(d.video_ssrc);
-      if (stream) stream.announced = d.streams?.[0]?.max_resolution ?? null;
+      if (stream) {
+        const layer = d.streams?.[0];
+        stream.announced = layer?.max_resolution ?? null;
+        stream.maxFramerate = layer?.max_framerate;
+      }
       if (ws.data.callKey && ws.data.ssrc) receiveCallCamera(ws, d);
       break;
     }
@@ -7334,6 +7344,20 @@ async function api(req: Request, path: string, origin: string): Promise<Response
   // `archived` picks a kind, `name` finds them by the words of their names,
   // the newest message first, `limit` from the `offset`th. The first search
   // of each channel answers 202, as Discord's does while it indexes it.
+  if ((m = path.match(/^\/channels\/(\d+)\/thread-members\/@me\/settings$/)) && method === "PATCH") {
+    const thread = threads.get(m[1]!);
+    if (!thread?.members.has(ALICE)) return json({ message: "Missing Access", code: 50001 }, 403);
+    const body = await req.json() as { flags?: number; muted?: boolean; mute_config?: unknown };
+    const before = wireThreadMember(thread);
+    thread.settings = {
+      flags: body.flags === undefined ? before.flags : (body.flags & 14) | (before.flags & 1),
+      muted: body.muted ?? before.muted,
+      mute_config: body.mute_config !== undefined ? body.mute_config : before.mute_config,
+    };
+    const member = wireThreadMember(thread);
+    dispatch("THREAD_MEMBER_UPDATE", { ...member, guild_id: GUILD });
+    return json(member);
+  }
   if ((m = path.match(/^\/channels\/(\d+)\/thread-members\/@me$/)) && ["POST", "PUT", "DELETE"].includes(method)) {
     const thread = threads.get(m[1]!);
     if (!thread || !visibleThread(thread)) return notFound("Unknown Channel", 10003);
@@ -7831,6 +7855,57 @@ async function api(req: Request, path: string, origin: string): Promise<Response
       dispatch("MESSAGE_CREATE", dispatched(post(id, users.alice, "", Date.now(), { type: 5 }), origin));
     }
     return json(wire);
+  }
+  if ((m = path.match(/^\/channels\/(\d+)$/)) && threads.has(m[1]!)) {
+    const thread = threads.get(m[1]!)!;
+    const parent = guildChannels().find((channel) => channel.id === thread.parent);
+    if (!parent) return notFound("Unknown Channel", 10003);
+    const held = alicePermissionsIn(parent);
+    const manages = (held & (1n << 34n)) !== 0n;
+    if (!manages && !visibleThread(thread)) return notFound("Unknown Channel", 10003);
+    if (method === "DELETE") {
+      if (!manages) return json({ message: "Missing Permissions", code: 50013 }, 403);
+      const wire = wireThread(thread);
+      threads.delete(thread.id);
+      messages.delete(thread.id);
+      dispatch("THREAD_DELETE", { id: thread.id, guild_id: GUILD, parent_id: thread.parent, type: thread.type });
+      return json(wire);
+    }
+    if (method === "PATCH") {
+      const body = await req.json().catch(() => ({})) as Record<string, unknown>;
+      const { name, applied_tags: tags, archived } = body;
+      if (("name" in body && (typeof name !== "string" || !name.trim() || [...name.trim()].length > 100)) ||
+        ("archived" in body && typeof archived !== "boolean") ||
+        ("applied_tags" in body && (thread.parent !== FORUM || !Array.isArray(tags) ||
+          (forumRequiresTag && tags.length === 0) || tags.length > 5 || new Set(tags).size !== tags.length ||
+          tags.some((id) => !FORUM_TAGS.some((tag) => tag.id === id))))) {
+        return json({ message: "Invalid Form Body", code: 50035 }, 400);
+      }
+      if (thread.archived && archived !== false) {
+        return json({ message: "Thread is archived", code: 50083 }, 400);
+      }
+      const send = (1n << 11n) | (1n << 38n);
+      const reopens = archived === false && !thread.locked && (held & send) === send &&
+        name === undefined && tags === undefined;
+      const edits = !thread.locked && thread.owner.id === ALICE && archived !== false;
+      if (!manages && !edits && !reopens) {
+        return json({ message: "Missing Permissions", code: 50013 }, 403);
+      }
+      if (Array.isArray(tags)) {
+        if (!manages && FORUM_TAGS.some((tag) => tag.moderated && tags.includes(tag.id) !== !!thread.tags?.includes(tag.id))) {
+          return json({ message: "Missing Permissions", code: 50013 }, 403);
+        }
+        thread.tags = tags;
+      }
+      if (typeof name === "string") thread.name = name.trim();
+      if (typeof archived === "boolean" && archived !== thread.archived) {
+        thread.archived = archived;
+        thread.archiveChanged = Date.now();
+      }
+      const wire = wireThread(thread);
+      dispatch("THREAD_UPDATE", wire);
+      return json(wire);
+    }
   }
   if ((m = path.match(/^\/channels\/(\d+)$/)) && guildChannels().some((channel) => channel.id === m![1])) {
     const id = m[1]!;
@@ -10158,6 +10233,20 @@ const server = Bun.serve<SocketData>({
     }
     if (req.method === "POST" && path === "/_control/components") {
       return new Response(`${postComponents(origin)}\n`);
+    }
+    if (req.method === "POST" && path === "/_control/webhook") {
+      const speak = (username: string, avatar: string, text: string) => {
+        const author = { id: "1400000000000000888", username, global_name: null, avatar, bot: true };
+        const message = post(GENERAL, author, text, Date.now(), { webhook: true });
+        dispatch("MESSAGE_CREATE", dispatched(message, origin));
+        return message;
+      };
+      const first = speak("Robin", "robin", "Are we still meeting at the station?");
+      speak("Sam", "sam", "Yes, at six.");
+      speak("Sam", "sam", "I'll bring the tickets.");
+      const reply = post(GENERAL, users.bob, "See you there!", Date.now(), { reply: first.id });
+      dispatch("MESSAGE_CREATE", dispatched(reply, origin));
+      return new Response(first.id);
     }
     if (req.method === "POST" && path === "/_control/unlooked-reply") {
       const channel = url.searchParams.get("channel") ?? GENERAL;

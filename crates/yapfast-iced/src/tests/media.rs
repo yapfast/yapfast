@@ -340,12 +340,45 @@ fn a_link_previews_thumbnail_uncovers_opens_and_has_its_menu() {
 }
 
 #[test]
+fn a_spoiler_covers_the_whole_component_preview_and_settings_leave_app_cards_alone() {
+    use yapfast_core::chat::{Card, CardRow};
+    let (mut app, _folder) = preview();
+    let card = |text: &str, from_embed| Card {
+        from_embed,
+        spoiler: from_embed,
+        rows: vec![CardRow::Text {
+            text: text.into(),
+            beside: None,
+        }],
+        ..Default::default()
+    };
+    only(
+        &mut app,
+        ChatMessage {
+            cards: vec![card("App text", false), card("Preview text", true)],
+            ..Default::default()
+        },
+    );
+    assert!(shows(&app, "App text"));
+    assert!(!shows(&app, "Preview text"));
+    let at = bounds_of(&app, "SPOILER").center();
+    let messages = clicked(&app, at, iced::mouse::Button::Left);
+    apply(&mut app, messages);
+    assert!(shows(&app, "Preview text"));
+    app.layout.prefs.link_previews = Some(false);
+    assert!(!shows(&app, "Preview text"));
+    assert!(shows(&app, "App text"));
+}
+
+#[test]
 fn an_app_cards_thumbnail_uncovers_opens_and_has_its_menu() {
     use yapfast_core::chat::{Beside, Card, CardRow};
     a_thumbnail_uncovers_opens_and_has_its_menu(ChatMessage {
         bot: true,
         cards: vec![Card {
             framed: true,
+            from_embed: false,
+            spoiler: false,
             color: None,
             rows: vec![CardRow::Text {
                 text: "Today's map".into(),
@@ -446,6 +479,41 @@ fn a_picture_of_the_message_under_the_pointer_has_save() {
             .any(|message| matches!(message, Message::Image(Event::Save(item, 0)) if item == "i0")),
         "saved"
     );
+}
+
+#[test]
+fn a_gallery_shows_its_ground_only_until_the_picture_or_still_is_ready() {
+    use crate::{layout::Animate, media::Gallery, message::attachments::gallery};
+
+    let (mut app, _folder) = preview();
+    app.layout.prefs.animate = Animate::Hover;
+    let mut icon = picture_at("icon.png", 16, Placement::Message, false);
+    icon.preview = Some(Arc::new(Picture {
+        width: 16,
+        height: 16,
+        rgba: Pixels::new(16, 16, vec![0; 16 * 16 * 4]),
+        ..Default::default()
+    }));
+    let mut gif = picture_at("wave.gif", 64, Placement::Message, false);
+    gif.preview = Some(super::animated_emoji());
+    let message = ChatMessage {
+        attachments: vec![icon, gif],
+        ..Default::default()
+    };
+    let tiles = Gallery::of(&message.attachments, Placement::Message, 100.0);
+    let behind = iced::Color::from_rgb8(1, 2, 3);
+    let view = iced::widget::container(gallery(app.ctx(), 0, &message, &tiles))
+        .style(move |_| crate::style::rounded(behind, 0.0));
+    let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), tiles.size, view);
+    let (width, _, pixels) = super::drawn(&mut ui);
+    // Across the middle of the two tiles at the simulator's double scale.
+    let rgb = |x: usize| {
+        let at = (24 * 2 * width as usize + x * 2) * 4;
+        &pixels[at..at + 3]
+    };
+    assert_eq!(rgb(24), [1, 2, 3], "through the transparent icon");
+    assert_eq!(rgb(8), [1, 2, 3], "beside the small icon");
+    assert_ne!(rgb(75), [1, 2, 3], "waiting for the GIF's fitted still");
 }
 
 #[test]
@@ -883,6 +951,8 @@ fn a_store_button_on_a_bots_message_without_its_app_opens_the_bots_store() {
             sender: "discord:42".into(),
             cards: vec![Card {
                 framed: false,
+                from_embed: false,
+                spoiler: false,
                 color: None,
                 rows: vec![CardRow::Buttons(vec![CardButton {
                     label: String::new(),

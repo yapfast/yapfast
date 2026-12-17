@@ -90,33 +90,32 @@ copying them.
 
 ## Someone's menu in a voice channel
 
-Right-clicking someone in a server's call, or under a voice channel in the
-channel list, opens their volumes above their menu as a member
-of the server, with what Discord's client adds there, in its order:
+Right-clicking someone in a server's call or under a voice channel opens
+a compact menu with Profile, Message and the controls for that call.
+The [stream menu](../client/calls.md) puts playback controls first.
+The full member menu is available in chat.
 
-- After Add note: Mute, a box that mutes them for this account alone and
-  keeps their volume for when it's unticked, and Mute Soundboard, a box
-  that silences the soundboard sounds they play, for this account alone;
-  Yapfast remembers both, as Discord's client keeps them locally. One's own
-  entry, in the call Yapfast is in there, has Mute and Deafen boxes for this
-  account's own instead, and no volume.
-- After Roles: Move to, a submenu of the server's other voice channels.
-  Someone else's lists those this account may move them to: it needs Move
-  Members in their channel and in the other, which it or they may join. Its
-  own lists those it may join, and choosing one joins it there, as Discord's
-  client does. Choosing one for someone else is `PATCH
+- Mute sits below User volume and silences their voice locally.
+  Mute Soundboard silences their soundboard. Yapfast remembers both
+  choices and keeps the volume for when you unmute. Your own entry in
+  the current call has Mute and Deafen and no volume slider.
+- Move to lists the server's other voice channels. Moving someone else
+  requires Move Members in both channels and a destination that either
+  of you can join. Your own menu lists the channels you can join.
+  Choosing a channel for someone else sends `PATCH
   /guilds/{id}/members/{user}` with `{"channel_id": ...}`.
-- In red, before Time out: Server mute and Server deafen, boxes ticked from
-  their voice state's `mute` and `deaf`, which need Mute Members and Deafen
-  Members, and send `{"mute": ...}` or `{"deaf": ...}`; then Disconnect,
-  which needs Move Members and sends `{"channel_id": null}`, without asking,
-  as Discord's doesn't. Neither needs outranking them, as on Discord.
+- Moderation actions appear in red directly in the menu. Server mute
+  and Server deafen reflect the voice state's `mute` and `deaf`. They
+  require Mute Members and Deafen Members respectively and send
+  `{"mute": ...}` or `{"deaf": ...}`. Disconnect requires Move Members
+  and sends `{"channel_id": null}` immediately. None requires outranking
+  the other member.
 
 The tracker keeps a voice state's own `self_mute` and `self_deaf` apart from
 the server's `mute` and `deaf`, so the channel list and the call show a
 server mute or deafen in red, as Discord's client does. Discord's Disable
-Video and Apps aren't offered yet. In a DM's call or a
-Matrix room's, the right click still sets only the volume.
+Video and Apps aren't offered yet. In a DM or Matrix call, right-click
+another participant for volume and local mute.
 
 Discord answers each change with GUILD_MEMBER_UPDATE, or for a kick with
 GUILD_MEMBER_REMOVE, and for a ban with GUILD_BAN_ADD as well, and sends the
@@ -525,6 +524,18 @@ it shows, and works them out again from each snapshot.
 
 ## Threads
 
+Title edits, forum tag edits and closing or reopening a thread use
+`PATCH /channels/{id}` with `name`, `applied_tags` or `archived`,
+respectively. The menu checks the thread's ownership, membership, archived
+and locked state and the parent channel's permissions. Closed threads
+cannot be joined or left. Reopening an unlocked thread requires both send
+permissions, even without membership. Only users with Manage Threads can
+reopen a locked thread. Discord confirms
+the change with `THREAD_UPDATE`. Users with Manage Threads can also
+delete the thread from its menu. A member changes mute or notification level
+with `PATCH /channels/{id}/thread-members/@me/settings`. The gateway syncs
+these settings with `THREAD_MEMBER_UPDATE`.
+
 A text channel's threads (types 10, 11 and 12) are channels of their own,
 with a `parent_id` and `thread_metadata`. A user account's READY and
 GUILD_CREATE carry only the active threads it's in, each with its own
@@ -809,4 +820,9 @@ and `limit`. As Discord's client does, the directory takes the category as
 answers with `total_count`. Load more and the category buttons keep to the
 query last searched, not what the field holds since. Clicking a card either opens
 the server if the account is already a member or opens its public invite/server
-page in the system browser. State is dropped on sign-out.
+page in the system browser. Discover builds cards and loads their images
+only near the viewport, including after a resize changes the number of
+columns or makes the whole list fit. It releases images that scroll away
+or when leaving the screen, unless another visible view uses them. Search and
+category controls stay above the scrolling list. Hovering a description
+shows its full text. State is dropped on sign-out.

@@ -11,8 +11,11 @@ use iced::{
 };
 use iced_test::{Simulator, simulator::click};
 use yapfast_core::{
-    application::{Action, DmScreen, Navigation, PersonAsk},
-    chat::{ChatMessage, ChatRoom, Friend, FriendRequest, Presence, Reaction, RequestPreview},
+    application::{Action, DiscoverState, DmScreen, Navigation, PersonAsk},
+    chat::{
+        ChatMessage, ChatRoom, DiscoverableServer, Friend, FriendRequest, Picture, Presence,
+        Reaction, RequestPreview,
+    },
     discord,
 };
 
@@ -44,6 +47,104 @@ fn dm_screen(app: &mut App, screen: DmScreen) {
     app.client.dispatch(Action::OpenDmScreen(screen));
     let _ = app.sync();
     assert_eq!(crate::friends::dm_screen(app), Some(screen));
+}
+
+fn icon(index: usize) -> String {
+    format!("https://cdn.discordapp.com/icons/{index}/test.png")
+}
+
+fn discover(app: &mut App, count: usize) {
+    app.client.app.state.discover = Some(DiscoverState {
+        guilds: (0..count)
+            .map(|index| DiscoverableServer {
+                id: index.to_string(),
+                name: format!("Server {index}"),
+                icon: Some(icon(index)),
+                ..Default::default()
+            })
+            .collect(),
+        total: count as u64,
+        ..Default::default()
+    });
+    dm_screen(app, DmScreen::Discover);
+}
+
+#[test]
+fn discover_shows_the_first_row_again_when_every_card_fits() {
+    let (mut app, _folder) = preview();
+    discover(&mut app, 10);
+    let mut rt = super::scroll_runaway::Runtime::new(app);
+    rt.frame(vec![]);
+    let [bottom, _] = crate::widgets::swipe(-10_000.0);
+    rt.frame(vec![bottom]);
+    assert!(!rt.app.friends.discover_pictures.contains(&icon(0)));
+    assert!(rt.app.friends.discover_pictures.contains(&icon(9)));
+
+    rt.apply(Message::Shell(crate::shell::Event::Resized(
+        iced::Size::new(1200., 1600.),
+    )));
+    rt.frame(vec![]);
+    assert_eq!(rt.app.friends.discover_pictures.len(), 10);
+    assert!(shows(&rt.app, "Server 0"));
+}
+
+#[test]
+fn discover_updates_picture_requests_when_only_the_column_count_changes() {
+    let (mut app, _folder) = preview();
+    discover(&mut app, 80);
+    let mut rt = super::scroll_runaway::Runtime::new(app);
+    rt.frame(vec![]);
+    let wide = rt.app.friends.discover_pictures.len();
+    rt.apply(Message::Shell(crate::shell::Event::Resized(
+        iced::Size::new(960., 760.),
+    )));
+    rt.frame(vec![]);
+    assert_eq!(rt.app.friends.discover_pictures.len() * 2, wide);
+    rt.apply(Message::Shell(crate::shell::Event::Resized(
+        iced::Size::new(1120., 760.),
+    )));
+    rt.frame(vec![]);
+    assert_eq!(rt.app.friends.discover_pictures.len(), wide);
+}
+
+#[test]
+fn discover_releases_pictures_outside_the_viewport_and_on_exit() {
+    let (mut app, _folder) = preview();
+    // The second server is also visible on the rail.
+    Arc::make_mut(&mut app.client.app.state.servers[0]).icon = Some(icon(1));
+    app.client.app.state.list_changes += 1;
+    discover(&mut app, 80);
+    let mut shown = app.pictures_shown(false);
+    assert!(shown.contains(&icon(0)));
+    assert!(!shown.contains(&icon(79)));
+    let picture = Arc::new(Picture::default());
+    app.client
+        .app
+        .state
+        .pictures
+        .insert(icon(1), picture.clone());
+    app.client
+        .app
+        .state
+        .pictures
+        .insert(icon(0), picture.clone());
+
+    let _ = app.update(Message::Discover(crate::discover::Event::Scrolled(
+        crate::sync::Scroll {
+            offset: 100_000.0,
+            height: 500.0,
+        },
+    )));
+    shown = app.pictures_shown(false);
+    assert!(!shown.contains(&icon(0)));
+    assert!(shown.contains(&icon(79)));
+    assert!(!app.client.state().pictures.contains_key(&icon(0)));
+    app.client.app.state.pictures.insert(icon(79), picture);
+
+    dm_screen(&mut app, DmScreen::Friends);
+    assert!(!app.client.state().pictures.contains_key(&icon(79)));
+    assert!(app.client.state().pictures.contains_key(&icon(1)));
+    assert!(app.friends.discover_scroll.is_none());
 }
 
 fn friend(id: &str, name: &str, presence: Presence) -> Friend {
@@ -144,6 +245,32 @@ fn the_friends_list_shows_those_around_or_all_and_its_search_narrows_it() {
     let _ = app.update(Message::Friends(friends::Event::Filter(String::new())));
     let _ = app.update(Message::Friends(friends::Event::Tab(friends::Tab::Online)));
     assert!(shows(&app, "Online \u{2014} 2"));
+}
+
+#[test]
+fn blocked_notice_stays_closed_for_just_the_account_that_dismissed_it() {
+    let (mut app, folder) = preview();
+    let show_friends = |app: &mut App, id: &str| {
+        change(app, |state| {
+            state.preview = false;
+            state.account = Some(id.into());
+            state.discord_user = Some(id.into());
+            state.friends = vec![friend("3", "Ann", Presence::Online)];
+            state.discord_ignored = Arc::from(["20".into()]);
+        });
+        dm_screen(app, DmScreen::Friends);
+    };
+    let note = "Looking for accounts you've blocked or ignored?";
+    show_friends(&mut app, "1");
+    assert!(shows(&app, note));
+    let _ = app.update(Message::Friends(friends::Event::DismissNote));
+    assert!(!shows(&app, note));
+    drop(app);
+    let mut app = super::start(&folder, true);
+    show_friends(&mut app, "1");
+    assert!(!shows(&app, note));
+    show_friends(&mut app, "2");
+    assert!(shows(&app, note));
 }
 
 #[test]
@@ -1127,6 +1254,37 @@ fn a_hidden_member_list_keeps_no_lines_and_builds_them_again_when_shown() {
 }
 
 #[test]
+fn a_narrow_window_opens_the_member_list_over_the_chat() {
+    let (mut app, _folder) = preview();
+    let resize = |app: &mut App, width| {
+        let size = iced::Size::new(width, 1536.0);
+        let _ = app.update(Message::Shell(crate::shell::Event::Resized(size)));
+    };
+    // A 1080 px portrait screen at 125% scale.
+    resize(&mut app, 864.0);
+    assert!(!crate::header::members_shown(&app));
+    assert!(app.roster.lines.is_empty());
+    let right = crate::conversation::chat_right(&app);
+    let _ = app.update(Message::Members(crate::members::Event::Toggle));
+    assert!(crate::header::members_shown(&app));
+    assert_eq!(crate::conversation::chat_right(&app), right);
+    interact(&mut app, |ui| {
+        assert!(last(ui, "Riley").x > right - crate::members::WIDTH);
+    });
+    resize(&mut app, 1200.0);
+    assert_eq!(
+        crate::conversation::chat_right(&app),
+        1200.0 - crate::members::WIDTH
+    );
+    resize(&mut app, 864.0);
+    let _ = app.update(Message::Members(crate::members::Event::Toggle));
+    assert!(!crate::header::members_shown(&app));
+    assert!(app.roster.lines.is_empty());
+    resize(&mut app, 1200.0);
+    assert!(!crate::header::members_shown(&app), "closed by choice");
+}
+
+#[test]
 fn a_group_dm_lists_its_members() {
     let (mut app, _folder) = preview();
     change(&mut app, |state| {
@@ -1155,6 +1313,14 @@ fn a_group_dm_lists_its_members() {
         "and lists its members"
     );
     assert!(shows(&app, "Riley"));
+
+    let size = iced::Size::new(864.0, 1536.0);
+    let _ = app.update(Message::Shell(crate::shell::Event::Resized(size)));
+    assert!(!crate::header::members_shown(&app));
+    interact(&mut app, |ui| {
+        ui.click("3 members").expect("the group toggle");
+    });
+    assert!(crate::header::members_shown(&app));
 }
 
 #[test]

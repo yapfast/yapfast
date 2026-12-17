@@ -320,9 +320,12 @@ pause was long, and the start of speech was held back by up to half the pause
 voice gateway drops, the connection resumes with op 7, and connects again
 from scratch if resuming fails. Temporary transport failures and voice server
 crashes can use the rest of the call's three-attempt recovery limit, with
-increasing delays. Rate limits and terminal close codes end recovery on
-that server assignment. Leaving or moving the call interrupts recovery.
-A connection that stays up for a minute resets the retry limit.
+increasing delays. On Windows this includes Winsock error 11001 when looking
+up the voice server during recovery. Rate limits and terminal close codes end
+recovery on that server assignment. Leaving or moving the call interrupts
+recovery. A connection that stays up for a minute resets the retry limit.
+On Windows, a full UDP send queue (Winsock error 10055) drops that packet
+during an established call. The call keeps sending subsequent packets.
 
 ### Playing what others say
 

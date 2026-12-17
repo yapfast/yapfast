@@ -14,12 +14,7 @@ pub(super) fn notification(
 ) -> Notification {
     let snapshot = discord.snapshots().borrow().clone();
     let server = guild.and_then(|guild| snapshot.servers.iter().find(|server| server.id == guild));
-    let author = discord
-        .name(
-            guild.unwrap_or(yapfast_discord::ready::PRIVATE),
-            &message.author_id,
-        )
-        .unwrap_or_else(|| message.author.clone());
+    let (author, avatar) = discord.message_author(guild, message);
     // A message of components says what its first text does.
     let text = match message.content.as_str() {
         "" => message
@@ -60,6 +55,12 @@ pub(super) fn notification(
     // Who the message it replies to is by, by their name where it was sent.
     let (reply_author_id, reply_author) = match &message.reply {
         Some(yapfast_discord::message::Reply::Message {
+            author_id,
+            author,
+            webhook: Some(_),
+            ..
+        }) => (author_id.clone(), author.clone()),
+        Some(yapfast_discord::message::Reply::Message {
             author_id, author, ..
         }) => (
             author_id.clone(),
@@ -78,7 +79,7 @@ pub(super) fn notification(
         author_id: message.author_id.clone(),
         message: format!("d:{}", message.id),
         body,
-        avatar: Some(discord.avatar(guild, &message.author_id)),
+        avatar: Some(avatar),
         mention: message.mentions_me(
             snapshot.user_id.as_deref().unwrap_or_default(),
             server.map(|server| &*server.marks),
@@ -102,12 +103,7 @@ pub(super) fn found(
     message: &Message,
 ) -> ChatMessage {
     let guild = server.map(|server| server.id.as_str());
-    let author = discord
-        .name(
-            guild.unwrap_or(yapfast_discord::ready::PRIVATE),
-            &message.author_id,
-        )
-        .unwrap_or_else(|| message.author.clone());
+    let (author, avatar) = discord.message_author(guild, message);
     let ordinary = message.system.is_none();
     let timestamp = message.timestamp();
     let (body, mentions) = rendered(discord, server, &message.content);
@@ -127,7 +123,7 @@ pub(super) fn found(
         flags: message.flags,
         sender: discord::sender_id(&message.author_id),
         spoilers: true,
-        avatar: Some(discord.avatar(guild, &message.author_id)),
+        avatar: Some(avatar),
         decoration: discord.decoration(guild, &message.author_id),
         style: discord
             .style(guild, &message.author_id)
@@ -135,7 +131,7 @@ pub(super) fn found(
         color: server.and_then(|server| discord.color(server, &message.author_id)),
         color_end: server.and_then(|server| discord.gradient(server, &message.author_id)),
         bot: message.bot,
-        webhook: message.webhook_id.is_some(),
+        webhook: message.webhook.is_some(),
         body,
         author,
         formatted: ordinary,
@@ -175,7 +171,7 @@ pub(super) fn found(
         poll: message.poll.as_ref().map(|poll| chat_poll(poll, false)),
         voice: chat_voice(message),
         notice,
-        used: used_command(discord, guild, server, message),
+        used: used_command(discord, guild, server, message).map(Box::new),
         ..Default::default()
     }
 }
@@ -404,24 +400,43 @@ pub(super) async fn with_previews(
 
 /// A picture downloaded and decoded at the timeline's preview size.
 pub(super) async fn preview(discord: &Discord, url: &str) -> Option<Arc<Picture>> {
-    let data = discord
-        .download(url, MAX_PREVIEW_DOWNLOAD_BYTES)
-        .await
-        .ok()?;
-    let url = url.to_owned();
     // A sticker is decoded at the size a message shows it, as Discord draws
     // it, whatever the timeline's preview size is.
-    let size = if yapfast_discord::ready::is_sticker(url.as_str()) {
+    let size = if yapfast_discord::ready::is_sticker(url) {
         let side = yapfast_discord::stickers::MESSAGE_SIZE;
         (side, side)
     } else {
         (crate::chat::PREVIEW_WIDTH, crate::chat::PREVIEW_HEIGHT)
     };
+    if let Some(picture) = cached_still(url, size).await {
+        return Some(picture);
+    }
+    let data = discord
+        .download(url, MAX_PREVIEW_DOWNLOAD_BYTES)
+        .await
+        .ok()?;
+    let url = url.to_owned();
     tokio::task::spawn_blocking(move || decode(&url, &data, size))
         .await
         .ok()
         .flatten()
         .map(Arc::new)
+}
+
+/// Private previews have a seekable encrypted cache. The decoder only
+/// needs one decrypted chunk at a time. On a miss or an animation, the
+/// regular download path handles the file, including its frame index.
+pub(super) async fn cached_still(url: &str, (width, height): (u32, u32)) -> Option<Arc<Picture>> {
+    if yapfast_discord::ready::is_sticker(url) {
+        return None;
+    }
+    let url = url.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let reader = yapfast_discord::cache::open_picture(&url, MAX_PREVIEW_DOWNLOAD_BYTES)?;
+        crate::chat::read_still(std::io::BufReader::new(reader), width, height).map(Arc::new)
+    })
+    .await
+    .ok()?
 }
 
 /// A picture downloaded from `url`, decoded to fit `width` by `height`: as
@@ -962,6 +977,8 @@ pub(super) fn chat_card(
     Card {
         framed: card.framed,
         color: card.color,
+        from_embed: card.from_embed,
+        spoiler: card.spoiler,
         rows: card
             .rows
             .iter()

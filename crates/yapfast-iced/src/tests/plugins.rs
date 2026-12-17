@@ -929,6 +929,135 @@ fn a_plugins_own_page_embeds_its_settings_form() {
     );
 }
 
+/// A rule like Text Replace's uses all eight fields, including four switches.
+fn plugin_rules() -> (App, tempfile::TempDir) {
+    use crate::settings::{Event, PluginEvent, Section};
+
+    let (mut app, data) = preview();
+    let source = folder_plugin_with(
+        r#""settings": [
+            { "key": "rules", "type": "list", "label": "Rules", "fields": [
+                { "key": "name", "type": "string", "label": "Name",
+                  "pattern": "[a-z]+", "pattern_message": "Use lowercase letters." },
+                { "key": "find", "type": "string", "label": "Find" },
+                { "key": "replace", "type": "string", "label": "Replace with" },
+                { "key": "regex", "type": "bool", "label": "Regular expression" },
+                { "key": "case", "type": "bool", "label": "Match case" },
+                { "key": "word", "type": "bool", "label": "Whole words only" },
+                { "key": "only_if", "type": "string", "label": "Only if the message includes" },
+                { "key": "on", "type": "bool", "label": "On", "default": true }
+            ], "default": [{}] },
+            { "key": "suffix", "type": "string", "label": "Suffix" }
+        ],"#,
+    );
+    load(&mut app, source.path());
+    app.shell.frame.height = 1800.0;
+    crate::window_bar::fit_window(&mut app);
+    let _ = app.update(crate::app::settings(Event::Open(Section::Plugins)));
+    let _ = app.update(crate::app::settings(Event::Plugin(
+        PluginEvent::OpenSettings(PLUGIN.into()),
+    )));
+    draw(
+        &mut app,
+        Slot::SettingsPage,
+        r#"{ "rows": [{ "cells": [{ "kind": "settings_form" }] }] }"#,
+    );
+    (app, data)
+}
+
+#[test]
+fn plugin_rules_keep_the_switches_and_actions_in_reach() {
+    let (mut app, _data) = plugin_rules();
+    for width in [1120.0, 800.0] {
+        app.shell.frame.width = width;
+        crate::window_bar::fit_window(&mut app);
+        for label in [
+            "Regular expression",
+            "Match case",
+            "Whole words only",
+            "On",
+            "Remove",
+        ] {
+            assert!(shows(&app, label), "{label} is visible at {width}");
+        }
+    }
+    interact(&mut app, |ui| {
+        ui.click("Regular expression").expect("toggle the rule");
+    });
+    let view = app.client.app.plugins_page();
+    let values = view.plugin(PLUGIN).unwrap().settings.values.to_json();
+    assert_eq!(values["rules"][0]["regex"], true);
+}
+
+#[test]
+fn plugin_rules_save_when_leaving_without_enter() {
+    use crate::settings::{Event, PluginEvent};
+    use iced::widget::Id;
+
+    let (mut app, _data) = plugin_rules();
+    for (field, value) in [
+        ("plugin-list-rules/0/find", "x.com"),
+        ("plugin-list-rules/0/replace", "vxtwitter.com"),
+        ("plugin-setting-suffix", "done"),
+    ] {
+        interact(&mut app, |ui| {
+            ui.click(Id::new(field)).expect("a text field");
+            ui.typewrite(value);
+        });
+    }
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Back)));
+    let _ = app.update(crate::app::settings(Event::Plugin(
+        PluginEvent::OpenSettings(PLUGIN.into()),
+    )));
+    assert!(shows(&app, "x.com"));
+    assert!(shows(&app, "vxtwitter.com"));
+    assert!(shows(&app, "done"));
+}
+
+#[test]
+fn plugin_rules_save_the_last_field_when_settings_closes() {
+    use crate::settings::Event;
+    use iced::widget::Id;
+
+    let (mut app, _data) = plugin_rules();
+    interact(&mut app, |ui| {
+        ui.click(Id::new("plugin-list-rules/0/find")).expect("Find");
+        ui.typewrite("x.com");
+    });
+    let _ = app.update(crate::app::settings(Event::Close));
+    let view = app.client.app.plugins_page();
+    let values = view.plugin(PLUGIN).unwrap().settings.values.to_json();
+    assert_eq!(values["rules"][0]["find"], "x.com");
+}
+
+#[test]
+fn plugin_rules_move_with_their_edits_and_reject_invalid_values() {
+    use iced::widget::Id;
+
+    let (mut app, _data) = plugin_rules();
+    interact(&mut app, |ui| {
+        ui.click("Add").expect("another row");
+    });
+    interact(&mut app, |ui| {
+        ui.click(Id::new("plugin-list-rules/1/name"))
+            .expect("second row");
+        ui.typewrite("second");
+        ui.click("Move up").expect("move the edited row");
+    });
+    interact(&mut app, |ui| {
+        ui.click(Id::new("plugin-list-rules/1/name"))
+            .expect("other row");
+        ui.typewrite("123");
+        ui.click("Regular expression").expect("change a switch");
+    });
+    let view = app.client.app.plugins_page();
+    let values = view.plugin(PLUGIN).unwrap().settings.values.to_json();
+    assert_eq!(values["rules"][0]["name"], "second");
+    assert_eq!(values["rules"][1]["name"], "");
+    assert!(shows(&app, "123"), "the refused value stays editable");
+    assert!(shows(&app, "Use lowercase letters."));
+}
+
 /// A Discord message's subject is its timeline id, `d:<id>`, on both of the
 /// real paths a plugin's button about a message is pressed from: the hover
 /// bar (`message.actions`) and the message's menu (`menu.message`).
@@ -1120,6 +1249,56 @@ fn a_discord_cdn_picture_in_a_cell_comes_through_the_picture_store() {
         !app.plugin_kept.images.contains_key(&key),
         "and lets go of it with the store"
     );
+    // The other order: a drawing disappears before its source is evicted.
+    super::change(&mut app, |state| {
+        state.pictures.insert(
+            AVATAR.to_owned(),
+            std::sync::Arc::new(yapfast_core::chat::Picture {
+                width: 4,
+                height: 4,
+                rgba: yapfast_core::chat::Pixels::new(4, 4, vec![200; 64]),
+                ..Default::default()
+            }),
+        );
+    });
+    assert!(app.plugin_kept.images.contains_key(&key));
+    draw(
+        &mut app,
+        Slot::Banner,
+        r#"{ "rows": [{ "cells": [{ "kind":"text","text":"done" }] }] }"#,
+    );
+    assert!(!app.plugin_kept.images.contains_key(&key));
+}
+
+/// A folder preview has no plugin store. Its toast keeps its asset until
+/// the last frame of the closing animation.
+#[test]
+fn a_preview_toast_keeps_its_picture_until_the_fade_ends() {
+    let (mut app, _data) = preview();
+    assert!(app.client.state().plugins.is_none());
+    app.client
+        .app
+        .enable_plugins(vec![yapfast_core::plugins::ui::PluginName {
+            id: PLUGIN.into(),
+            name: "Preview".into(),
+        }]);
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testing/plugins/widgets");
+    app.plugin_kept.folders.insert(PLUGIN.into(), folder);
+    draw(
+        &mut app,
+        Slot::Toast,
+        r#"{ "rows": [{ "cells": [{ "kind": "image", "src": "asset:art/chart.png" }] }] }"#,
+    );
+    let key = crate::plugin_tree::image_key(PLUGIN, "asset:art/chart.png");
+    assert!(matches!(app.plugin_kept.images.get(&key), Some(Some(_))));
+    super::change(&mut app, |state| {
+        let slots = state.plugin_slots.as_mut().expect("preview slots");
+        assert!(slots.clear(PLUGIN, Slot::Toast));
+    });
+    assert!(matches!(app.plugin_kept.images.get(&key), Some(Some(_))));
+    app.plugin_kept.toasts.finish();
+    let _ = app.sync();
+    assert!(!app.plugin_kept.images.contains_key(&key));
 }
 
 /// A decoration's `hide` takes its row out of the timeline, and `hide_media`

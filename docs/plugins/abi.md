@@ -344,10 +344,32 @@ sees, or `block` with a reason. A `block` stops the message only from a plugin
 whose manifest says `"on_failure": "block"`, which needs `messages.intercept`;
 from any other it is the fail-open answer and the message goes as it was.
 
+A draft may say more, all of it Yapfast's (an answer can't change it), while a
+plugin asked the picker to offer what this account can't use
+(`ui.picker_options` `locked_emoji`, `locked_stickers`, with
+`messages.intercept`): `locked_emoji`, the custom emoji in `body` it can't use
+where it goes, each written in `body` as Discord's `<:name:id>` (`<a:name:id>`)
+and listed as `{ id, name, animated, server }`; and for a sticker picked in the
+picker, which goes as a message of its own, `stickers` (its id) and
+`locked_stickers` (`{ id, name, format, server }`, `format` Discord's
+`format_type`), with `body` empty. With either, `embed_links` and
+`attach_files` say whether link previews and files are allowed there (always in
+a DM). An answer's `stickers: []` sends its `body` alone in the sticker's
+place; leaving `stickers` out keeps it, and none can be added. The composer's
+own text is not touched by a sticker's chain.
+
 ```json
 { "hook": "message_pre_send",
   "subject": { "draft": { "room": "room-1", "body": "hi", "attachments": [],
                           "reply_to": "d:5", "reply_ping": true } } }
+{ "hook": "message_pre_send",
+  "subject": { "draft": { "room": "discord:1:2", "body": "nice <:pog:9>", "attachments": [],
+                          "locked_emoji": [{ "id": "9", "name": "pog", "animated": false, "server": "3" }],
+                          "embed_links": true, "attach_files": true } } }
+{ "hook": "message_pre_send",
+  "subject": { "draft": { "room": "discord:1:2", "body": "", "attachments": [], "stickers": ["7"],
+                          "locked_stickers": [{ "id": "7", "name": "wave", "format": 1, "server": "3" }],
+                          "embed_links": true, "attach_files": true } } }
 { "hook": "typing_pre_send",
   "subject": { "typing": { "room": "room-1" } } }
 { "hook": "attachment_pre_upload",
@@ -786,7 +808,7 @@ answer says the voice was asked to speak, not that it finished.
 | `voice.leave` | none | `true`, or `false` outside a call | `voice.control` |
 | `voice.set` | any of `{ input_volume?, output_volume?, microphone?, speaker?, noise_suppression?, muted?, deafened? }`, a device by an id from `voice.settings`; `muted` and `deafened` are this account's own Mute and Deafen buttons (unmuting undeafens, deafening mutes, each with its sound in a call), in or out of a call | `true`: changed as the person changing it on the page would, kept for next time, shown on the page | `voice.control` |
 | `voice.set_person_volume` | `{ person, stream?, percent }`, with `voice.control` | `true`: how loud a person sounds in calls, or their stream's sound with `stream`, on Yapfast's own slider's scale, 0 to 400 percent and 100 as they come; their slider in the call shows it, and it lasts until Yapfast closes, a plugin keeping its own choices to set again |
-| `voice.person_volume` | `{ person, stream? }`, with `voice.read` | `{ percent, muted }`: how loud they sound now, and whether this account muted them |
+| `voice.person_volume` | `{ person, stream? }`, with `voice.read` | `{ percent, muted }` gives the slider value and local mute state for their voice, or for their stream audio when `stream` is true |
 | `voice.set_camera` | `{ on }`: `on: true` with `voice.camera`, asked about the first time; `on: false` with `voice.camera` or `voice.control` | `true`: this account's camera on or off in the call it is in; an error out of one |
 | `voice.go_live` | `{ resolution?, fps?, source?: { kind, id?, name? }, audio? }`, with `voice.screen`, or `voice.camera` for a `camera` source; either is asked about the first time, whatever picks the screen | `true`: shares in the call, `resolution` `480`, `720`, `1080`, `1440` or `source` and `fps` 1 to 120, as the encoder takes them, each left out the person's last. `source` is what: `kind` `screen`, `window` or `camera`, and which by the `id` Go Live's menu lists it with or a `name` its title (a window's, or its program's) or a camera's name holds, any case; a screen with neither is the whole screen, a camera the first. Left out, the screen or window picked last; in a Wayland session the system's dialog picks a screen or window whatever is named. `audio` is the share's sound, `all`, `off` or `window` (the shared window's program's, only with a window source), remembered as Go Live's menu remembers it; left out, the one chosen last. An error, and nothing starts, for a source that isn't there |
 | `voice.stop_live` | `{}`, with `voice.screen` or `voice.control` | `true`: stops sharing |
@@ -1143,7 +1165,7 @@ The `ui` calls take a widget tree, the rows of cells
 | `identity.refresh` | `{ person? }` | `true`: what plugins said about that person, or everyone, is asked for again for the people on screen and any card showing them; it stays drawn until the new answer replaces it |
 | `ui.mark_place` | `{ place, id?, badges?, tooltip?, hidden?, name?, icon?, unread?, colour?, order? }`, `place` one of `server`, `folder`, `home` (no `id`), `rail_item` (one of its own `rail_items`, by action) or `friend` | `true`: the mark is the plugin's on that place, in place of its last; a mark of nothing takes it away. `hidden`, `name`, `icon`, `unread`, `colour` and `order` need `ui.modify`; an `icon` is one of the kit's icons or an `https://` picture on Discord's CDN, or on a host the manifest's `network` lists with `images.web`, as an image cell's; another is an error ([marking the rail and the friends page](interface.md#marking-the-rail-and-the-friends-page)) |
 | `ui.clear_places` | `{ place?, id? }` | `true`: its marks on one place, one list, or everywhere, gone |
-| `ui.picker_options` | `{ gif_pick?, sticker_pick?, hide_unavailable?, hide_servers?, suggest?, favourites_first?, gif_tab? }`, with `ui.modify` | `true`: how the expression picker and the `:` suggestions behave while it runs, in place of its last; `{}` takes them back ([the picker](interface.md#the-expression-picker-and-the-suggestions)) |
+| `ui.picker_options` | `{ gif_pick?, sticker_pick?, hide_unavailable?, hide_servers?, suggest?, favourites_first?, gif_tab?, locked_emoji?, locked_stickers? }`, with `ui.modify` (`locked_emoji` and `locked_stickers` with `messages.intercept`) | `true`: how the expression picker and the `:` suggestions behave while it runs, in place of its last; `{}` takes them back ([the picker](interface.md#the-expression-picker-and-the-suggestions)) |
 | `ui.set_suggestions` | `{ items: [{ name, insert, detail? }] }` | `true`: its own suggestions after `:`, among the emoji, in place of its last list; at most 512 |
 | `ui.time_options` | `{ same_day?, last_day?, last_week?, other? }`, with `ui.modify` | `true`: a message's time on its author line in the plugin's own pattern, by its day (the same day, the one before, the six before that, any other), in moment.js's tokens: `YYYY`, `YY`, `MMMM`, `MMM`, `MM`, `M`, `DD`, `D`, `Do`, `dddd`, `ddd`, `HH`, `H`, `hh`, `h`, `mm`, `m`, `ss`, `s`, `A`, `a`, and words in `[brackets]` as written; a day left out keeps Yapfast's words, `{}` takes them back, and the first plugin to give patterns wins. The reply line's time and Discord's `<t:…>` stamps aren't these yet |
 | `ui.media_options` | `{ viewer_zoom?, zoom_speed?, max_zoom?, invert_scroll?, video_loop?, voice_loop?, voice_speed? }`, with `ui.modify` | `true`: how the picture viewer and the players behave while it runs, in place of its last; `{}` takes them back ([the viewer and the players](interface.md#the-picture-viewer-and-the-players)) |
