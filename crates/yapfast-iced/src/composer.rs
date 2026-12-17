@@ -1724,9 +1724,8 @@ pub fn reply_bar_for<'a>(
         line_height: 20.0,
         ink: theme.secondary,
     };
-    let line = |prefix: &str| {
-        ctx.inline_emoji_line(&[prefix], reply.body, reply.emoji, look, 16, false)
-    };
+    let line =
+        |prefix: &str| ctx.inline_emoji_line(&[prefix], reply.body, reply.emoji, look, 16, false);
     // Keep the normal single line unless the author and quote need
     // separate covers. Each can have its own level and peek setting.
     let preview = if ctx.privacy.on {
@@ -1740,7 +1739,9 @@ pub fn reply_bar_for<'a>(
         // keeps the language's own wording.
         let template = i18n::fill(tr("Replying to {0}: {1}"), &[&"\u{1}", &"\u{2}"]);
         let (before, rest) = template.split_once('\u{1}').unwrap_or((&template, ""));
-        let between = rest.split_once('\u{2}').map_or(rest, |(between, _)| between);
+        let between = rest
+            .split_once('\u{2}')
+            .map_or(rest, |(between, _)| between);
         let between = if reply.body.is_empty() {
             between.trim_end_matches([':', ' ', '\u{a0}'])
         } else {
