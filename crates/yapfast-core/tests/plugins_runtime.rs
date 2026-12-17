@@ -725,6 +725,7 @@ fn a_draft(body: &str) -> yapfast_plugin_api::hook::Draft {
         reply_to: None,
         attachments: Vec::new(),
         reply_ping: None,
+        ..Default::default()
     }
 }
 

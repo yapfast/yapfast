@@ -144,7 +144,7 @@ impl<'a> Page<'a> {
     /// Discord's own path, and stays folded until opened.
     fn network_card(self) -> Option<Element<'a, Message>> {
         use super::Net;
-        use yapfast_core::yapfast_discord::net::MOST_DELAY;
+        use yapfast_core::discord_network::Network;
         let look = self.cx.look;
         let theme = look.theme;
         let card = self.card(Card::Network);
@@ -159,7 +159,7 @@ impl<'a> Page<'a> {
             Some(net(Net::Prime(!network.voice_prime))),
         );
         if network.voice_prime {
-            let most = MOST_DELAY.as_millis() as u32;
+            let most = Network::MAX_DELAY_MS;
             let mut fields = column![
                 text("Packets, in hex, set apart by commas")
                     .size(14)
@@ -167,7 +167,7 @@ impl<'a> Page<'a> {
                 form::field(
                     theme,
                     "settings-network-packets",
-                    yapfast_core::yapfast_discord::net::DROVER_PACKETS,
+                    Network::DEFAULT_PACKETS,
                     network.packets_text(),
                 )
                 .on_input(move |text| net(Net::Packets(text))),
@@ -194,7 +194,7 @@ impl<'a> Page<'a> {
                 .view(theme),
             ]
             .spacing(8);
-            if let Err(error) = network.prime() {
+            if let Err(error) = network.validate_prime() {
                 fields = fields.push(form::error(theme, error));
             }
             prime = prime.below(fields);
@@ -209,27 +209,24 @@ impl<'a> Page<'a> {
             .on_input(move |text| net(Net::Proxy(text))),
         ]
         .spacing(8);
-        match network.proxy() {
+        match network.proxy_changed() {
             Err(error) => proxy = proxy.push(form::error(theme, error)),
-            Ok(wanted) => {
-                if wanted != yapfast_core::yapfast_discord::net::proxy() {
-                    let ink = crate::theme::rgb(theme.text);
-                    let restart = action(
-                        theme,
-                        tr("Restart Yapfast"),
-                        Kind::Plain,
-                        Some(crate::app::settings(Event::Restart)),
-                    )
-                    .icon(look.icon(Icon::Refresh, 18, ink));
-                    proxy = proxy.push(form::beside(
-                        text(
-                            "The proxy changes when Yapfast restarts. Restarting leaves any call.",
-                        )
+            Ok(false) => {}
+            Ok(true) => {
+                let ink = crate::theme::rgb(theme.text);
+                let restart = action(
+                    theme,
+                    tr("Restart Yapfast"),
+                    Kind::Plain,
+                    Some(crate::app::settings(Event::Restart)),
+                )
+                .icon(look.icon(Icon::Refresh, 18, ink));
+                proxy = proxy.push(form::beside(
+                    text("The proxy changes when Yapfast restarts. Restarting leaves any call.")
                         .size(14)
                         .color(theme.text),
-                        restart,
-                    ));
-                }
+                    restart,
+                ));
             }
         }
         card.push(form::padded(form::note(

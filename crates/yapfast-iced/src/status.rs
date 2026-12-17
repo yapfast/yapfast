@@ -68,6 +68,13 @@ const STATUSES: [(AccountPresence, &str, &str); 4] = [
     ),
 ];
 
+pub fn presence_label(status: AccountPresence) -> &'static str {
+    STATUSES
+        .iter()
+        .find(|(key, ..)| *key == status)
+        .map_or("Online", |(_, name, _)| name)
+}
+
 #[derive(Clone, Debug)]
 pub enum Event {
     /// The account card's picture or name: the popover opens, or closes.
@@ -743,10 +750,7 @@ impl<'a> View<'a> {
     /// The status as it is, which shows the others to choose.
     fn status_row(self, status: AccountPresence, expanded: bool) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
-        let name = STATUSES
-            .iter()
-            .find(|(key, ..)| *key == status)
-            .map_or(tr("Online"), |(_, name, _)| tr(name));
+        let name = tr(presence_label(status));
         let mut line = row![].spacing(8).align_y(Alignment::Center);
         if let Some(dot) = self
             .cx

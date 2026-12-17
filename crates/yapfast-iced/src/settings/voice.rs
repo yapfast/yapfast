@@ -284,7 +284,7 @@ impl Settings {
             }
             Event::DiscordVoiceQos(on) => {
                 voice.discord_voice_qos = on;
-                yapfast_core::yapfast_discord::voice_qos::set_enabled(on);
+                yapfast_core::discord_network::set_voice_priority(on);
                 crate::layout::store(&root, "discord_voice_qos", on);
             }
             Event::WindowsEffects(on) => {
