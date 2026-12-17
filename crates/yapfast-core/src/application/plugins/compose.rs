@@ -672,7 +672,7 @@ impl Application {
                 }
                 Ok(_) => vec![],
                 Err(reason) => {
-                    self.state.notice = Some(reason);
+                    self.state.notice = Some(crate::application::Notice::Error(reason));
                     vec![]
                 }
             },

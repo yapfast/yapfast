@@ -656,7 +656,7 @@ impl Application {
                     // The dialog stays up for another try.
                     Err(error) => {
                         self.state.notice =
-                            Some(crate::application::Notice::Error(format!("{error:#}")))
+                            Some(crate::application::Notice::Error(format!("{error:#}")));
                     }
                 }
                 vec![AppEffect::Plugin(Effect::Page)]
