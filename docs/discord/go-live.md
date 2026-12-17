@@ -187,8 +187,8 @@ when needed. The stream connection announces the new size, frame rate and
 bitrate cap with its next frame in that format.
 
 The quality presets are 720p, 1080p, 1440p or the screen's own size
-(Source, up to 4K), at 15, 30 or 60 fps. It adds 480p, which Discord's client
-keeps for its mobile performance preset. A plugin's `voice.go_live` takes any
+(Source, up to 4K), at 5, 15, 30 or 60 fps. It adds 480p, which Discord's
+client keeps for its mobile performance preset. A plugin's `voice.go_live` takes any
 frame rate from 1 to 120, and the worker shares at the one asked. A resolution
 taller than the screen picked is disabled, as scaling never enlarges, and a remembered one that is
 shares at Source for that stream. Its "Higher quality" checkbox, which

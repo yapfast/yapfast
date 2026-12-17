@@ -70,7 +70,6 @@ const RESOLUTIONS: [(Resolution, &str); 5] = [
     (Resolution::P1440, "1440p"),
     (Resolution::Source, "Source"),
 ];
-const FRAME_RATES: [u32; 3] = [15, 30, 60];
 
 /// Used by the share control and the local stream tile.
 pub(super) fn live_quality_rows(voice: &yapfast_core::voice::State) -> Vec<crate::menus::MenuRow> {
@@ -95,7 +94,7 @@ pub(super) fn live_quality_rows(voice: &yapfast_core::voice::State) -> Vec<crate
     };
     let mut rows = vec![heading("Frame rate", false)];
     let current = voice.quality.fps;
-    rows.extend(FRAME_RATES.map(|fps| {
+    rows.extend(StreamQuality::FRAME_RATES.map(|fps| {
         choice(
             MenuAct::StreamFps(fps),
             format!("{fps} FPS").into(),
@@ -103,7 +102,7 @@ pub(super) fn live_quality_rows(voice: &yapfast_core::voice::State) -> Vec<crate
         )
     }));
     // A plugin can start a stream at a rate outside the menu's presets.
-    if !FRAME_RATES.contains(&current) {
+    if !StreamQuality::FRAME_RATES.contains(&current) {
         rows.push(MenuRow {
             disabled: true,
             ..choice(MenuAct::Event, format!("{current} FPS").into(), true)
@@ -922,7 +921,7 @@ pub(super) fn side_list<'a>(
             }
         }
         Setting::FrameRate => {
-            for fps in FRAME_RATES {
+            for fps in StreamQuality::FRAME_RATES {
                 rows = rows.push(choice(
                     format!("{fps} fps").into(),
                     None,
