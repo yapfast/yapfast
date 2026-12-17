@@ -156,14 +156,20 @@ impl Application {
                 .unwrap_or(((order >> 22).saturating_sub(1)) << 22);
             let dm =
                 discord::parse_room(&room).is_some_and(|(guild, _)| guild == discord::DM_GUILD);
-            let mentions = messages
-                .iter()
-                .filter(|message| {
-                    discord::item_order(&message.item).is_some_and(|later| later > last)
-                        && !message.own
-                        && (dm || message.mentions_me)
-                })
-                .count() as u64;
+            let mut mentions = crate::mention::MentionKinds::default();
+            for message in messages.iter().filter(|message| {
+                discord::item_order(&message.item).is_some_and(|later| later > last)
+                    && !message.own
+                    && (dm || message.mentions_me)
+            }) {
+                mentions.add(if dm {
+                    crate::mention::MentionKind::Direct
+                } else {
+                    message
+                        .mention_kind
+                        .unwrap_or(crate::mention::MentionKind::Direct)
+                });
+            }
             (last, mentions)
         };
         self.held_unread = Some(room.clone());

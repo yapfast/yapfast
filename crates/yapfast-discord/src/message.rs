@@ -18,6 +18,7 @@ use crate::{
     components::{self, Card},
     embed::{self, Embed},
     marked::ServerMarks,
+    mention_kind::MentionKind,
     ready::{self, Server},
 };
 
@@ -642,11 +643,22 @@ impl Message {
     /// on them, as it does in Discord, which tints every reply that pings
     /// you and none that doesn't.
     pub fn names_me(&self, me: &str, marks: Option<&ServerMarks>) -> bool {
+        self.ping_kind(me, marks).is_some()
+    }
+
+    /// How it calls on `me`, as [`Self::names_me`] says it does, or not at
+    /// all: by name, else through a role, else with @everyone or @here,
+    /// whichever is the most important of those it does. Where a message
+    /// came to a place `me` muted, the gateway's count may take a role's
+    /// mention and @everyone as [`MentionKind::Low`]; this doesn't know
+    /// the place, so it never says so.
+    pub fn ping_kind(&self, me: &str, marks: Option<&ServerMarks>) -> Option<MentionKind> {
         if self.author_id == me {
-            return false;
+            return None;
         }
-        let named = self.mentions.iter().any(|user| user == me);
-        let everyone = self.mention_everyone && marks.is_some_and(|marks| !marks.suppress_everyone);
+        if self.mentions.iter().any(|user| user == me) {
+            return Some(MentionKind::Direct);
+        }
         let role = marks.is_some_and(|marks| {
             !marks.suppress_roles
                 && self
@@ -654,7 +666,14 @@ impl Message {
                     .iter()
                     .any(|role| marks.roles.contains(role))
         });
-        named || everyone || role
+        let everyone = self.mention_everyone && marks.is_some_and(|marks| !marks.suppress_everyone);
+        if role {
+            Some(MentionKind::Role)
+        } else if everyone {
+            Some(MentionKind::Everyone)
+        } else {
+            None
+        }
     }
 
     /// Whether the timeline highlights it for `me`: as it calls on them,

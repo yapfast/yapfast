@@ -963,6 +963,8 @@ fn dm_room(snapshot: &Snapshot, dm: &Conversation, premium: u8, me: &str) -> Cha
         members: dm.people as u64,
         unread: u64::from(dm.unread),
         mentions: dm.mentions,
+        // Every message in a DM is a mention by name.
+        mention_kinds: crate::mention::MentionKinds::of_total(dm.mentions),
         muted: dm.muted,
         last_read: read_item(dm.last_read),
         locked: false,
@@ -1141,6 +1143,7 @@ fn server_rooms(
                     .map_or(0, |members| members.len() as u64),
                 unread: u64::from(marks.unread),
                 mentions: marks.mentions,
+                mention_kinds: marks.mention_kinds().into(),
                 muted: marks.muted,
                 last_read: read_item(marks.last_read),
                 locked: marks.access == Access::Hidden,
@@ -1202,6 +1205,7 @@ fn server_rooms(
                     .map_or(0, |(_, count)| *count),
                 unread: u64::from(marks.unread),
                 mentions: marks.mentions,
+                mention_kinds: marks.mention_kinds().into(),
                 // Muted itself or through its category.
                 muted: marks.muted,
                 last_read: read_item(marks.last_read),
@@ -1386,6 +1390,7 @@ fn thread_room(
         members: 0,
         unread: u64::from(thread.marks.unread),
         mentions: thread.marks.mentions,
+        mention_kinds: thread.marks.mention_kinds().into(),
         muted: thread.marks.muted,
         last_read: read_item(thread.marks.last_read),
         locked: false,
