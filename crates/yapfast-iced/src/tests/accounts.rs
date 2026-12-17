@@ -63,6 +63,43 @@ fn switch_accounts_lists_the_accounts_and_switches_to_one() {
     let _ = app.update(Message::Status(StatusEvent::Accounts));
     assert!(shows(&app, "alex_main") && shows(&app, "alex_alt"));
     assert!(shows(&app, "Manage Accounts"));
+    // Leaving the row toward the flyout keeps it open once the flyout is entered;
+    // leaving the flyout without touching another row closes it when the delay elapses.
+    let _ = app.update(Message::Status(StatusEvent::AccountsRowExit));
+    assert!(
+        shows(&app, "Manage Accounts"),
+        "stays open during gap grace delay"
+    );
+    let _ = app.update(Message::Status(StatusEvent::AccountsFlyout(true)));
+    let _ = app.update(Message::Status(StatusEvent::AccountsLeaveDue(2)));
+    assert!(shows(&app, "Manage Accounts"), "stale exit timer ignored");
+    let _ = app.update(Message::Status(StatusEvent::AccountsFlyout(false)));
+    assert!(
+        shows(&app, "Manage Accounts"),
+        "still open until grace delay elapses"
+    );
+    let _ = app.update(Message::Status(StatusEvent::AccountsLeaveDue(4)));
+    assert!(
+        !shows(&app, "Manage Accounts"),
+        "closes after leaving flyout"
+    );
+    // Moving the pointer to another row closes the Switch Accounts flyout immediately.
+    let _ = app.update(Message::Status(StatusEvent::Accounts));
+    assert!(shows(&app, "Manage Accounts"));
+    let _ = app.update(Message::Status(StatusEvent::HideAccounts));
+    assert!(
+        !shows(&app, "Manage Accounts"),
+        "flyout closed on hover away"
+    );
+    // Reopening and expanding status also closes the Switch Accounts flyout.
+    let _ = app.update(Message::Status(StatusEvent::Accounts));
+    assert!(shows(&app, "Manage Accounts"));
+    let _ = app.update(Message::Status(StatusEvent::Expand));
+    assert!(
+        !shows(&app, "Manage Accounts"),
+        "flyout closed when expanding status"
+    );
+    let _ = app.update(Message::Status(StatusEvent::Accounts));
     interact(&mut app, |ui| {
         ui.click("alex_alt").expect("the other account");
     });
