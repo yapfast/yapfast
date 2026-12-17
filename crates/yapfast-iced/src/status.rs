@@ -118,7 +118,6 @@ pub struct AccountPopover {
     pub switching: bool,
     switch_row_pointed: bool,
     switch_flyout_pointed: bool,
-    switch_seq: u64,
     activities: Activities,
     cards: Vec<crate::profile::look::ActivityLook>,
 }
@@ -128,6 +127,8 @@ pub struct AccountPopover {
 pub struct Status {
     pub popover: Option<AccountPopover>,
     pub draft: Option<Draft>,
+    // Pending leave events can outlive a closed popover.
+    switch_seq: u64,
 }
 
 /// What the dialog holds while it's open: the core keeps only its saving.
@@ -208,7 +209,7 @@ impl Status {
                     popover.switching = false;
                     popover.switch_row_pointed = false;
                     popover.switch_flyout_pointed = false;
-                    popover.switch_seq = popover.switch_seq.wrapping_add(1);
+                    self.switch_seq = self.switch_seq.wrapping_add(1);
                 }
                 return Task::none();
             }
@@ -216,18 +217,18 @@ impl Status {
                 if let Some(popover) = &mut self.popover {
                     popover.switching = true;
                     popover.switch_row_pointed = true;
-                    popover.switch_seq = popover.switch_seq.wrapping_add(1);
+                    self.switch_seq = self.switch_seq.wrapping_add(1);
                 }
                 return Task::none();
             }
             Event::AccountsRowExit => {
                 if let Some(popover) = &mut self.popover {
                     popover.switch_row_pointed = false;
-                    popover.switch_seq = popover.switch_seq.wrapping_add(1);
+                    self.switch_seq = self.switch_seq.wrapping_add(1);
                     if popover.switching && !popover.switch_flyout_pointed {
                         return crate::after(
                             FLYOUT_CLOSE_DELAY,
-                            message(Event::AccountsLeaveDue(popover.switch_seq)),
+                            message(Event::AccountsLeaveDue(self.switch_seq)),
                         );
                     }
                 }
@@ -236,11 +237,11 @@ impl Status {
             Event::AccountsFlyout(entered) => {
                 if let Some(popover) = &mut self.popover {
                     popover.switch_flyout_pointed = entered;
-                    popover.switch_seq = popover.switch_seq.wrapping_add(1);
+                    self.switch_seq = self.switch_seq.wrapping_add(1);
                     if !entered && popover.switching && !popover.switch_row_pointed {
                         return crate::after(
                             FLYOUT_CLOSE_DELAY,
-                            message(Event::AccountsLeaveDue(popover.switch_seq)),
+                            message(Event::AccountsLeaveDue(self.switch_seq)),
                         );
                     }
                 }
@@ -248,7 +249,7 @@ impl Status {
             }
             Event::AccountsLeaveDue(seq) => {
                 if let Some(popover) = &mut self.popover
-                    && popover.switch_seq == seq
+                    && self.switch_seq == seq
                     && !popover.switch_row_pointed
                     && !popover.switch_flyout_pointed
                 {
@@ -261,7 +262,7 @@ impl Status {
                     popover.switching = false;
                     popover.switch_row_pointed = false;
                     popover.switch_flyout_pointed = false;
-                    popover.switch_seq = popover.switch_seq.wrapping_add(1);
+                    self.switch_seq = self.switch_seq.wrapping_add(1);
                 }
                 return Task::none();
             }

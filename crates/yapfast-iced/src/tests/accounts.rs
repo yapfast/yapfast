@@ -108,6 +108,34 @@ fn switch_accounts_lists_the_accounts_and_switches_to_one() {
 }
 
 #[test]
+fn old_switch_accounts_timer_cannot_close_a_reopened_popover() {
+    let (mut app, _folder) = preview();
+    two(&mut app);
+
+    let _ = app.update(Message::Status(StatusEvent::Toggle));
+    let _ = app.update(Message::Status(StatusEvent::Accounts));
+    let _ = app.update(Message::Status(StatusEvent::AccountsRowExit));
+    // The timer is pending when the first popover closes.
+    let _ = app.update(Message::Status(StatusEvent::Close));
+
+    let _ = app.update(Message::Status(StatusEvent::Toggle));
+    let _ = app.update(Message::Status(StatusEvent::Accounts));
+    let _ = app.update(Message::Status(StatusEvent::AccountsRowExit));
+    assert!(shows(&app, "Manage Accounts"));
+
+    let _ = app.update(Message::Status(StatusEvent::AccountsLeaveDue(2)));
+    assert!(
+        shows(&app, "Manage Accounts"),
+        "the old popover's timer must not shorten the new flyout's grace period"
+    );
+    let _ = app.update(Message::Status(StatusEvent::AccountsLeaveDue(4)));
+    assert!(
+        !shows(&app, "Manage Accounts"),
+        "the new flyout closes on its own timer"
+    );
+}
+
+#[test]
 fn pressing_switch_accounts_opens_manage_accounts() {
     let (mut app, _folder) = preview();
     two(&mut app);
