@@ -344,6 +344,7 @@ impl App {
             }
             Event::Resized(size) => {
                 let columns = crate::discover::columns(self.window.width);
+                let members = crate::header::members_shown(self);
                 self.shell.frame = size;
                 // Glass shows its old blur stretched, and bakes the new one
                 // off the window's thread once the size rests.
@@ -370,8 +371,12 @@ impl App {
                     && crate::friends::dm_screen(self)
                         == Some(yapfast_core::application::DmScreen::Discover);
                 let active_changed = crate::active_now::active_now_fits(self.ctx()) != fitted;
-                if !active_changed && !reflow {
+                let members_changed = crate::header::members_shown(self) != members;
+                if !active_changed && !reflow && !members_changed {
                     return Task::batch([glass, crate::window_bar::read_window_state(self)]);
+                }
+                if members_changed {
+                    self.show_roster(false);
                 }
                 if active_changed {
                     crate::active_now::active_now_sync(self);

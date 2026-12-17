@@ -58,7 +58,7 @@ const FRAME_LINES: &str = "YAPFAST_FRAME_LINES";
 pub const PREVIEW_WIDTH: u32 = 1280;
 pub const PREVIEW_HEIGHT: u32 = 720;
 /// The most frames a second a share is made at: what `voice.go_live` takes
-/// (the encoders take as many), above Yapfast's own menu's 15, 30 and 60.
+/// (the encoders take as many), above the menu's highest preset.
 pub const MOST_FPS: u32 = 120;
 
 /// The frame rate a share runs at for the one asked: 1 to [`MOST_FPS`].
@@ -786,7 +786,7 @@ impl Sink {
             let (offers, encoder) = self.offers(width, height)?;
             let sender = StreamSender::start(server, width, height, self.fps, offers)?;
             let sound = if self.sound != StreamAudio::Off {
-                stream_audio::Capture::start(sender.sound(), self.sound)
+                stream_audio::Capture::start(sender.sound(), self.sound.clone())
                     .inspect_err(|error| {
                         self.audio_error = Some(format!("Could not share stream audio: {error:#}"));
                         tracing::warn!(error = format!("{error:#}"), "sharing without sound");
@@ -960,7 +960,7 @@ impl Sink {
                     }
                 }
                 Control::Audio(audio) => {
-                    self.sound = audio;
+                    self.sound.clone_from(&audio);
                     if let Some(video) = self.video.as_mut() {
                         // Stop capture and discard its buffered samples before switching.
                         video.sound = None;
@@ -2235,7 +2235,7 @@ mod tests {
     /// brought into 1 to 120.
     #[test]
     fn a_share_keeps_the_frame_rate_asked_up_to_the_encoders_most() {
-        for fps in [1, 15, 30, 60, 90, 120] {
+        for fps in [1, 5, 15, 30, 60, 90, 120] {
             assert_eq!(share_fps(fps), fps);
         }
         assert_eq!(share_fps(0), 1);
@@ -2580,7 +2580,7 @@ mod tests {
             captured: None,
         };
         for audio in [StreamAudio::Off, StreamAudio::Window(42), StreamAudio::All] {
-            controls.send(Control::Audio(audio)).unwrap();
+            controls.send(Control::Audio(audio.clone())).unwrap();
             assert_eq!(
                 sink.check(&mut |_| {}).unwrap(),
                 None,
@@ -2731,7 +2731,7 @@ mod tests {
         );
         let quality = Control::Quality {
             resolution: Resolution::Source,
-            fps: 15,
+            fps: 5,
         };
         writeln!(feed, "{}", serde_json::to_string(&quality).unwrap()).unwrap();
         assert_eq!(

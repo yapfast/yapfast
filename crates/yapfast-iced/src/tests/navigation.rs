@@ -835,6 +835,42 @@ fn the_account_cards_avatar_rings_while_its_microphone_carries_voice() {
 }
 
 #[test]
+fn the_account_card_labels_the_selected_presence_while_connected() {
+    use yapfast_core::chat::{AccountPresence, CustomStatus};
+
+    let (mut app, _folder) = preview();
+    change(&mut app, |state| {
+        state.preview = false;
+        state.online = true;
+        state.discord_online = true;
+        state.account_status = Some("Online".into());
+    });
+    for (presence, label) in [
+        (AccountPresence::Idle, "Idle"),
+        (AccountPresence::DoNotDisturb, "Do Not Disturb"),
+        (AccountPresence::Invisible, "Invisible"),
+        (AccountPresence::Online, "Online"),
+    ] {
+        change(&mut app, |state| state.discord_presence = Some(presence));
+        assert_eq!(app.ctx().account.status.words, label);
+    }
+    change(&mut app, |state| {
+        state.discord_presence = Some(AccountPresence::Idle);
+        state.custom_status = Some(CustomStatus {
+            text: "At lunch".into(),
+            ..Default::default()
+        });
+    });
+    assert_eq!(app.ctx().account.status.words, "At lunch");
+    change(&mut app, |state| {
+        state.online = false;
+        state.discord_online = false;
+        state.account_status = Some("Connecting to Discord...".into());
+    });
+    assert_eq!(app.ctx().account.status.words, "Connecting to Discord...");
+}
+
+#[test]
 fn the_account_cards_presence_dot_sits_over_the_speaking_ring() {
     use yapfast_core::voice::{Participant, Phase};
     let (mut app, _folder) = preview();

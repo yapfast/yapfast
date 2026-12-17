@@ -18,7 +18,8 @@ fn read() -> bool {
         fn GetLocaleInfoW(locale: u32, kind: u32, buffer: *mut u16, length: i32) -> i32;
     }
     let mut pattern = [0; 128];
-    // SAFETY: pattern is writable for the supplied number of UTF-16 units.
+    // SAFETY: pattern stays writable for the call, and the length includes
+    // all 128 UTF-16 code units available for the pattern and its terminator.
     let count = unsafe {
         GetLocaleInfoW(
             LOCALE_USER_DEFAULT,

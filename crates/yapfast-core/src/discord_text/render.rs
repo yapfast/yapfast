@@ -14,12 +14,7 @@ pub(super) fn notification(
 ) -> Notification {
     let snapshot = discord.snapshots().borrow().clone();
     let server = guild.and_then(|guild| snapshot.servers.iter().find(|server| server.id == guild));
-    let author = discord
-        .name(
-            guild.unwrap_or(yapfast_discord::ready::PRIVATE),
-            &message.author_id,
-        )
-        .unwrap_or_else(|| message.author.clone());
+    let (author, avatar) = discord.message_author(guild, message);
     // A message of components says what its first text does.
     let text = match message.content.as_str() {
         "" => message
@@ -60,6 +55,12 @@ pub(super) fn notification(
     // Who the message it replies to is by, by their name where it was sent.
     let (reply_author_id, reply_author) = match &message.reply {
         Some(yapfast_discord::message::Reply::Message {
+            author_id,
+            author,
+            webhook: Some(_),
+            ..
+        }) => (author_id.clone(), author.clone()),
+        Some(yapfast_discord::message::Reply::Message {
             author_id, author, ..
         }) => (
             author_id.clone(),
@@ -78,7 +79,7 @@ pub(super) fn notification(
         author_id: message.author_id.clone(),
         message: format!("d:{}", message.id),
         body,
-        avatar: Some(discord.avatar(guild, &message.author_id)),
+        avatar: Some(avatar),
         mention: message.mentions_me(
             snapshot.user_id.as_deref().unwrap_or_default(),
             server.map(|server| &*server.marks),
@@ -102,12 +103,7 @@ pub(super) fn found(
     message: &Message,
 ) -> ChatMessage {
     let guild = server.map(|server| server.id.as_str());
-    let author = discord
-        .name(
-            guild.unwrap_or(yapfast_discord::ready::PRIVATE),
-            &message.author_id,
-        )
-        .unwrap_or_else(|| message.author.clone());
+    let (author, avatar) = discord.message_author(guild, message);
     let ordinary = message.system.is_none();
     let timestamp = message.timestamp();
     let (body, mentions) = rendered(discord, server, &message.content);
@@ -127,7 +123,7 @@ pub(super) fn found(
         flags: message.flags,
         sender: discord::sender_id(&message.author_id),
         spoilers: true,
-        avatar: Some(discord.avatar(guild, &message.author_id)),
+        avatar: Some(avatar),
         decoration: discord.decoration(guild, &message.author_id),
         style: discord
             .style(guild, &message.author_id)
@@ -135,7 +131,7 @@ pub(super) fn found(
         color: server.and_then(|server| discord.color(server, &message.author_id)),
         color_end: server.and_then(|server| discord.gradient(server, &message.author_id)),
         bot: message.bot,
-        webhook: message.webhook_id.is_some(),
+        webhook: message.webhook.is_some(),
         body,
         author,
         formatted: ordinary,
@@ -981,6 +977,8 @@ pub(super) fn chat_card(
     Card {
         framed: card.framed,
         color: card.color,
+        from_embed: card.from_embed,
+        spoiler: card.spoiler,
         rows: card
             .rows
             .iter()

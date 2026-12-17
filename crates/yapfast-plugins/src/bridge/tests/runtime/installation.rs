@@ -46,6 +46,7 @@ fn a_folder_installs_once_and_reloads_when_its_module_changes() {
     );
     let (wake, _notices) = notice_channel();
     let mut bridge = bridge(directory.path(), wake);
+    let mut requests = capture_requests(&mut bridge);
     let plugin = bridge.load_folder(folder.path()).expect("a plugin");
     assert_eq!(plugin.as_str(), "dev.local.base");
     assert!(
@@ -64,7 +65,11 @@ fn a_folder_installs_once_and_reloads_when_its_module_changes() {
     let shared = shared(directory.path(), wake);
     let (mut session, written, _inbound) = session_stub();
     session.active.insert(plugin.clone());
-    session.watch(plugin.clone(), folder.path().to_owned());
+    while let Ok(request) = requests.try_recv() {
+        if let Request::Watch { plugin, folder } = request {
+            session.watch(plugin, folder);
+        }
+    }
     assert!(
         written.try_recv().is_err(),
         "watching a folder writes nothing"
@@ -72,9 +77,9 @@ fn a_folder_installs_once_and_reloads_when_its_module_changes() {
 
     // A save: a new module, and the poll that comes a second later.
     std::fs::write(folder.path().join("plugin.wasm"), b"\0asm second, longer").expect("a save");
-    if let Some(watch) = session.dev.get_mut(&plugin) {
-        watch.due = Instant::now() - Duration::from_millis(1);
-    }
+    let watch = session.dev.get_mut(&plugin).expect("a folder watch");
+    assert_eq!(watch.folder, folder.path());
+    watch.due = Instant::now() - Duration::from_millis(1);
     session.on_tick(&shared);
 
     // The running instance says goodbye, and the replacement carries the new
@@ -119,6 +124,18 @@ fn a_folder_installs_once_and_reloads_when_its_module_changes() {
     );
 }
 
+/// Capture commands without starting a helper that can suspend the plugin
+/// before the test inspects the bridge or its network permissions.
+fn capture_requests(bridge: &mut Bridge) -> tokio::sync::mpsc::UnboundedReceiver<Request> {
+    let (commands, requests) = tokio::sync::mpsc::unbounded_channel();
+    bridge.supervisor = Some(Supervisor {
+        commands,
+        shared: Arc::clone(&bridge.shared),
+        task: bridge.tasks().spawn(Box::pin(async {})).unwrap(),
+    });
+    requests
+}
+
 /// A plugin that may reach one host, which it declares.
 const FOLDER_FETCHER: &str = r#"{"api":1,"id":"dev.local.fetcher","name":"Fetcher","version":"0.1.0",
         "wasm":"plugin.wasm","permissions":{"capabilities":["network"],"network":["api.example.com"]}}"#;
@@ -132,6 +149,7 @@ fn a_plugin_loaded_from_a_folder_may_reach_its_hosts_at_once() {
     let folder = plugin_folder(FOLDER_FETCHER, b"\0asm");
     let (wake, _notices) = notice_channel();
     let mut bridge = bridge(directory.path(), wake);
+    let _requests = capture_requests(&mut bridge);
     // As the application does when the plugin system opens, before any folder
     // is loaded.
     let grants =

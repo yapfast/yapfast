@@ -1026,6 +1026,7 @@ fn a_hook() -> HookRequest {
             reply_to: None,
             attachments: Vec::new(),
             reply_ping: None,
+            ..Default::default()
         }),
     }
 }

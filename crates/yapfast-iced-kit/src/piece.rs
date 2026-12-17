@@ -9,6 +9,7 @@
 //! piece, line and byte, so a piece is told only the range it shows.
 
 use std::{
+    borrow::Cow,
     hash::{Hash, Hasher},
     sync::Arc,
 };
@@ -227,6 +228,9 @@ pub struct Piece<'a, M> {
     /// Wraps at the width it's given though it takes only its own width
     /// (a bubble's words, which hug them).
     wraps: bool,
+    /// A line that doesn't fit its room is cut to it, ending in "…" (see
+    /// [`Piece::ellipsis`]).
+    ellipsis: bool,
     /// A press here starts a selection; the author's starts a click instead.
     starts: bool,
     /// A selection is being dragged: the pointer's place over this piece is
@@ -317,6 +321,7 @@ impl<'a, M> Piece<'a, M> {
             hover_effect: None,
             fill: false,
             wraps: false,
+            ellipsis: false,
             starts: true,
             dragging: false,
             selected: Part::None,
@@ -432,6 +437,20 @@ impl<'a, M> Piece<'a, M> {
         self
     }
 
+    /// A single line wider than its room is cut at the
+    /// last glyph that leaves room for an "…" after it, as CSS's
+    /// `text-overflow: ellipsis` does (a line that fits is as it was; a
+    /// piece that [wraps](Piece::wraps) or [fills](Piece::fill) never needs
+    /// it). What is cut stays in its copied text.
+    pub fn ellipsis(mut self) -> Self {
+        // A reused tree may still contain this same text without the cut.
+        if !self.ellipsis {
+            self.stamp = !self.stamp;
+            self.ellipsis = true;
+        }
+        self
+    }
+
     pub fn starts(mut self, starts: bool) -> Self {
         self.starts = starts;
         self
@@ -479,8 +498,14 @@ impl<'a, M> Piece<'a, M> {
 
     /// The link under `at`, from the piece's top left.
     fn link_at(&self, state: &State, at: iced::Vector) -> Option<&'a str> {
-        let index = state.paragraph.hit_span(Point::new(at.x, at.y))?;
-        self.spans.get(index.checked_sub(state.lead_spans)?)?.link
+        let index = state
+            .paragraph
+            .hit_span(Point::new(at.x, at.y))?
+            .checked_sub(state.lead_spans)?;
+        if state.kept.is_some_and(|kept| index >= kept) {
+            return None;
+        }
+        self.spans.get(index)?.link
     }
 
     /// The span (of the piece's own, past any lead) whose link the
@@ -499,6 +524,9 @@ impl<'a, M> Piece<'a, M> {
             .paragraph
             .hit_span(Point::ORIGIN + (at - bounds.position()))?
             .checked_sub(state.lead_spans)?;
+        if state.kept.is_some_and(|kept| index >= kept) {
+            return None;
+        }
         let link = self.spans.get(index)?.link?;
         self.unlined
             .is_none_or(|prefix| !link.starts_with(prefix))
@@ -690,6 +718,43 @@ impl<M> iced::advanced::Overlay<M, Theme, Renderer> for Tip<'_> {
     }
 }
 
+/// Keep the text up to byte `at` and an unlinked ellipsis in the line's
+/// base font, the same font used to measure it. A covered spoiler or a
+/// link at the cut must not hide or colour the ellipsis.
+fn cut_spans<'a>(spans: &mut Vec<Span<'a, &'a str, Font>>, at: usize, lead: usize) -> usize {
+    let mut start = 0;
+    for (place, span) in spans.iter_mut().enumerate() {
+        let end = start + span.text.len();
+        if end > at && place >= lead {
+            let cut = span.text.floor_char_boundary(at.saturating_sub(start));
+            truncate_text(&mut span.text, cut);
+            spans.truncate(place + 1);
+            break;
+        }
+        start = end;
+    }
+    // Whitespace can be a span of its own between two styled runs.
+    while spans.len() > lead {
+        let last = &mut spans.last_mut().expect("a span beyond the lead").text;
+        let trimmed = last.trim_end().len();
+        if trimmed > 0 {
+            truncate_text(last, trimmed);
+            break;
+        }
+        spans.pop();
+    }
+    let kept = spans.len() - lead;
+    spans.push(Span::new("…"));
+    kept
+}
+
+fn truncate_text(text: &mut Cow<'_, str>, end: usize) {
+    match text {
+        Cow::Borrowed(words) => *words = &words[..end],
+        Cow::Owned(words) => words.truncate(end),
+    }
+}
+
 struct State {
     stamp: u64,
     /// The font system's version when shaped: a fallback font loaded since
@@ -721,9 +786,12 @@ struct State {
     lead: f32,
     lead_spans: usize,
     lead_bytes: usize,
+    /// How many of the piece's own spans show when its line is cut to its
+    /// room: the span after them is the ellipsis, which links nowhere.
+    kept: Option<usize>,
 }
 
-impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
+impl<'a, M> Widget<M, Theme, Renderer> for Piece<'a, M> {
     fn size(&self) -> Size<Length> {
         Size::new(
             if self.fill {
@@ -759,6 +827,7 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
             lead: 0.0,
             lead_spans: 0,
             lead_bytes: 0,
+            kept: None,
         })
     }
 
@@ -793,7 +862,13 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
             state.hover_paragraph = None;
             state.hover_light = None;
         }
-        if state.stamp != self.stamp || state.version != version || state.lead != lead {
+        // A line cut to its room is cut again when the room changes.
+        let cuts = self.ellipsis && !(self.fill || self.wraps);
+        if state.stamp != self.stamp
+            || state.version != version
+            || state.lead != lead
+            || (cuts && state.width != width)
+        {
             // The lead is em spaces, each an em of its size at most the
             // text's, so it neither lifts the line nor moves its baseline.
             let mut spans = Vec::with_capacity(self.spans.len() + 1);
@@ -811,43 +886,39 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
                 state.lead_bytes = 0;
             }
             spans.extend(self.spans.iter().cloned());
-            let mut light_spans = spans.clone();
-            for span in &mut light_spans {
-                // Covered spoiler text stays invisible in the light passes.
+            let shape = |spans: &[Span<'a, &'a str, Font>]| {
+                Paragraph::with_spans(text::Text {
+                    content: spans,
+                    bounds: Size::new(width, f32::INFINITY),
+                    size: Pixels(self.size),
+                    line_height: LineHeight::Absolute(Pixels(self.line_height)),
+                    font: REGULAR,
+                    align_x: text::Alignment::Default,
+                    align_y: iced::alignment::Vertical::Top,
+                    shaping: text::Shaping::Advanced,
+                    wrapping: if self.fill || self.wraps {
+                        Wrapping::WordOrGlyph
+                    } else {
+                        Wrapping::None
+                    },
+                })
+            };
+            state.paragraph = shape(&spans);
+            state.kept = None;
+            if cuts && state.paragraph.min_bounds().width > width {
+                let tail = crate::elide::natural_width("…", self.size, REGULAR);
+                let at = crate::elide::cut_at(&state.paragraph, width, tail);
+                state.kept = Some(cut_spans(&mut spans, at, state.lead_spans));
+                state.paragraph = shape(&spans);
+            }
+            // The paragraph owns its shaped text. Reuse the scratch spans
+            // for the light pass, keeping covered spoilers invisible.
+            for span in &mut spans {
                 if span.color.is_none_or(|color| color.a > 0.0) {
                     span.color = None;
                 }
             }
-            state.paragraph = Paragraph::with_spans(text::Text {
-                content: spans.as_slice(),
-                bounds: Size::new(width, f32::INFINITY),
-                size: Pixels(self.size),
-                line_height: LineHeight::Absolute(Pixels(self.line_height)),
-                font: REGULAR,
-                align_x: text::Alignment::Default,
-                align_y: iced::alignment::Vertical::Top,
-                shaping: text::Shaping::Advanced,
-                wrapping: if self.fill || self.wraps {
-                    Wrapping::WordOrGlyph
-                } else {
-                    Wrapping::None
-                },
-            });
-            state.light = Paragraph::with_spans(text::Text {
-                content: light_spans.as_slice(),
-                bounds: Size::new(width, f32::INFINITY),
-                size: Pixels(self.size),
-                line_height: LineHeight::Absolute(Pixels(self.line_height)),
-                font: REGULAR,
-                align_x: text::Alignment::Default,
-                align_y: iced::alignment::Vertical::Top,
-                shaping: text::Shaping::Advanced,
-                wrapping: if self.fill || self.wraps {
-                    Wrapping::WordOrGlyph
-                } else {
-                    Wrapping::None
-                },
-            });
+            state.light = shape(&spans);
             state.stamp = self.stamp;
             state.version = version;
             state.width = width;
@@ -1163,7 +1234,10 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
         // Struck text's and the hovered link's lines go over the selection,
         // as a browser paints text decoration over `::selection`.
         let mut lines: Vec<(Rectangle, Color)> = Vec::new();
-        for (index, span) in self.spans.iter().enumerate() {
+        // The ellipsis occupies the first hidden span's index. Its
+        // background and strike must not be drawn over the ellipsis.
+        let shown = state.kept.unwrap_or(self.spans.len());
+        for (index, span) in self.spans.iter().take(shown).enumerate() {
             let under = hovered == Some(index);
             if span.highlight.is_none() && !span.strikethrough && !under {
                 continue;
@@ -1460,4 +1534,105 @@ pub fn copied(text: &str, part: Part) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod ellipsis_tests {
+    use iced::advanced::renderer::Headless;
+
+    use super::*;
+    use crate::testing::{Message, install_fonts};
+
+    fn piece<'a>(spans: Vec<Span<'a, &'a str, Font>>) -> Piece<'a, Message> {
+        Piece::new(spans, 0, 0, |_, _| Message::Nothing, |_| Message::Nothing)
+            .size(14.0, 18.0)
+            .ellipsis()
+    }
+
+    /// The piece laid out in `room` px: its width, and what shows of its
+    /// spans (none cut: `None`).
+    fn laid_out(spans: Vec<Span<'_, &str, Font>>, room: f32) -> (f32, Option<usize>) {
+        install_fonts();
+        let mut piece = piece(spans);
+        let mut tree = Tree::new(&piece as &dyn Widget<Message, Theme, Renderer>);
+        let limits = layout::Limits::new(Size::ZERO, Size::new(room, 100.0));
+        let renderer = iced_test::futures::futures::executor::block_on(Renderer::new(
+            Font::DEFAULT,
+            Pixels(16.0),
+            None,
+        ))
+        .expect("a headless renderer");
+        let node = Widget::layout(&mut piece, &mut tree, &renderer, &limits);
+        (node.size().width, tree.state.downcast_ref::<State>().kept)
+    }
+
+    fn words<'a>() -> Vec<Span<'a, &'a str, Font>> {
+        vec![
+            Span::new("the main room. talk about whatever. "),
+            Span::new("movie night is fridays").link("https://example.com"),
+            Span::new(" and then there is a good deal more to say"),
+        ]
+    }
+
+    #[test]
+    fn a_line_wider_than_its_room_is_cut_to_it_and_one_that_fits_is_not() {
+        let (whole, kept) = laid_out(words(), 5000.0);
+        assert_eq!(kept, None, "it fits");
+        assert!(whole > 200.0, "it is a long line, {whole} px");
+        for room in [120.0, 200.0, 333.0, whole - 1.0] {
+            let (width, kept) = laid_out(words(), room);
+            assert!(width <= room, "{width} px in {room}");
+            assert!(kept.is_some(), "cut at {room}");
+            assert!(width > room - 24.0, "it fills the room, {width} of {room}");
+        }
+    }
+
+    #[test]
+    fn a_cut_stays_visible_after_a_spoiler_and_separate_whitespace() {
+        let mut cut = vec![
+            Span::new("秘密").color(Color::TRANSPARENT),
+            Span::new(" "),
+            Span::new("link").link("https://example.com"),
+        ];
+        let kept = cut_spans(&mut cut, "秘密 ".len(), 0);
+        assert_eq!(kept, 1);
+        assert_eq!(cut[0].color, Some(Color::TRANSPARENT));
+        assert_eq!(cut[1].text, "…");
+        assert_eq!(cut[1].color, None);
+    }
+
+    #[test]
+    fn a_right_to_left_topic_keeps_its_start() {
+        let (width, kept) = laid_out(
+            vec![Span::new("שלום עולם שלום עולם שלום עולם שלום עולם")],
+            90.0,
+        );
+        assert_eq!(kept, Some(1));
+        assert!(width > 45.0 && width <= 90.0, "{width}");
+    }
+
+    #[test]
+    fn the_cut_ends_in_an_ellipsis_that_links_nowhere() {
+        let spans = words();
+        // In the middle of the link.
+        let at = spans[0].text.len() + 5;
+        let mut cut = words();
+        let kept = cut_spans(&mut cut, at, 0);
+        assert_eq!(kept, 2);
+        assert_eq!(cut.len(), 3);
+        assert_eq!(cut[1].text, "movie");
+        assert_eq!(cut[1].link, Some("https://example.com"));
+        assert_eq!(cut[2].text, "…");
+        assert_eq!(cut[2].link, None);
+        // After a space, which the ellipsis is not gapped by.
+        let mut cut = words();
+        cut_spans(&mut cut, spans[0].text.len(), 0);
+        assert_eq!(cut[0].text, "the main room. talk about whatever.");
+        // A lead's spans are kept and not counted.
+        let lead = vec![Span::new("\u{2003}")];
+        let mut cut: Vec<_> = lead.into_iter().chain(words()).collect();
+        let kept = cut_spans(&mut cut, "\u{2003}".len() + 3, 1);
+        assert_eq!((cut.len(), kept), (3, 1));
+        assert_eq!(cut[1].text, "the");
+    }
 }

@@ -38,6 +38,8 @@ pub mod discord_audio;
 #[cfg(feature = "discord")]
 pub mod discord_link;
 #[cfg(feature = "discord")]
+pub mod discord_network;
+#[cfg(feature = "discord")]
 pub mod discord_text;
 #[cfg(feature = "discord")]
 mod discord_video;

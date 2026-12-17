@@ -26,7 +26,7 @@ audio capabilities, which share one line.
 | --- | --- | --- |
 | `storage` | Its own key-value store | Keeps its own data |
 | `messages.read` | Message events and history queries | Reads your messages |
-| `messages.intercept` | Change or cancel outgoing messages | Can change what you send |
+| `messages.intercept` | Change or cancel outgoing messages; with `ui.picker_options` `locked_emoji` and `locked_stickers`, offer the emoji and stickers the account can't use, which its hook then sends as it chooses (as links) | Can change what you send |
 | `messages.send` | Send, within limits | Can send messages as you |
 | `messages.send.background` | Send without a recent user gesture | Sends messages automatically, without you doing anything. Automated sending can get your Discord account banned. |
 | `messages.retain` | Keep deleted messages visible | Keeps messages after they're deleted |

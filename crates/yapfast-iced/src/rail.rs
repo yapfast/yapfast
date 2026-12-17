@@ -1134,7 +1134,6 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             }));
         }
         Event::Folder(id) => {
-            app.lists_shown = None;
             if crate::sidebar::tree::one_folder(app) {
                 // A tree that opens one folder at a time keeps it apart:
                 // the rail's open folders stay for the stock theme.
@@ -1150,6 +1149,11 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                 crate::layout::store(app.client.root(), "open_folders", &app.layout.open_folders);
             }
             app.rail.items = rail(app, &open_folders(app));
+            // The tree takes its nested rows from the rail. A folder click
+            // changes neither the selected room nor the channel list.
+            if crate::sidebar::tree::on(app) {
+                app.sidebar.tree = crate::sidebar::tree::build(app);
+            }
             #[cfg(feature = "plugins")]
             {
                 app.plugin_column.items = crate::plugin_column::items(app);

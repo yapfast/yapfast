@@ -230,7 +230,8 @@ fn rgba(image: RgbaImage) -> Rgba {
 #[cfg(any(target_os = "linux", target_os = "macos", windows, test))]
 pub fn rasterize(svg: &[u8], size: u32) -> Option<Rgba> {
     use resvg::{tiny_skia, usvg};
-    let tree = usvg::Tree::from_data(svg, &usvg::Options::default()).ok()?;
+    let tree =
+        usvg::Tree::from_data(svg, &usvg::Options::default(), &usvg::Resolvers::default()).ok()?;
     let view = tree.size();
     let scale = size as f32 / view.width().max(view.height()).max(1.0);
     let width = (view.width() * scale).round().max(1.0) as u32;
