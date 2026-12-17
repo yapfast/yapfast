@@ -171,12 +171,7 @@ In that directory run `sha256sum -- * > SHA256SUMS.txt`, then sign it
 
 ## Nightly releases
 
-During macOS packaging work, the manually dispatched Nightly runs both
-macOS builds in parallel from the selected ref. Download their ZIPs from the
-workflow run's artifacts. Prerelease publishing is paused.
-
-With all platforms enabled, Nightly publishes a build of `main` from
-GitHub: Actions, Nightly, Run workflow.
+A nightly of `main` builds on GitHub: Actions, Nightly, Run workflow.
 `.github/workflows/nightly.yml` names it after the next
 minor version, the day (UTC) and the workflow's run number, such as
 `v0.2.0-nightly.20261020.5`, and titles it as the stable releases are, with the
