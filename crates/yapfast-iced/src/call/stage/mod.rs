@@ -1344,7 +1344,12 @@ fn call_controls(app: &App) -> Element<'_, Message> {
         {
             row_of = row_of.push(ctx.spot(button));
         }
-        if let Some(button) = gel(Icon::Ellipsis, tr("More Options"), GelTone::Plain, when(more)) {
+        if let Some(button) = gel(
+            Icon::Ellipsis,
+            tr("More Options"),
+            GelTone::Plain,
+            when(more),
+        ) {
             row_of = row_of.push(ctx.spot(button));
         }
         let leaving = voice.phase == voice::Phase::Leaving;
