@@ -2274,8 +2274,7 @@ pub(in crate::application) fn decorate_request(
     yapfast_plugin_api::message::DecorateRequest {
         previous_message: before.map(|before| before.item.clone()).unwrap_or_default(),
         previous_author: before.map(bare).unwrap_or_default(),
-        first_of_group: message.notice.is_some()
-            || before.is_none_or(|before| !continues_group(before, message)),
+        first_of_group: before.is_none_or(|before| !crate::chat::continues_group(before, message)),
         room: room.to_owned(),
         message: message.item.clone(),
         author: crate::discord::sender_user(&message.sender)
@@ -2291,21 +2290,4 @@ pub(in crate::application) fn decorate_request(
             .map(|sticker| sticker.id)
             .collect(),
     }
-}
-
-/// Whether `message` follows `before` in one group of the timeline, as the
-/// window groups rows: the same sender within seven minutes, and no reply or
-/// app line of its own.
-fn continues_group(before: &crate::chat::ChatMessage, message: &crate::chat::ChatMessage) -> bool {
-    let sender = |message: &crate::chat::ChatMessage| -> String {
-        if message.sender.is_empty() {
-            message.author.clone()
-        } else {
-            message.sender.clone()
-        }
-    };
-    let close = before.timestamp == 0
-        || message.timestamp == 0
-        || message.timestamp.abs_diff(before.timestamp) <= 7 * 60;
-    message.reply.is_none() && message.used.is_none() && sender(before) == sender(message) && close
 }

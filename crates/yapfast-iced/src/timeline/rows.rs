@@ -4,6 +4,8 @@
 
 use std::sync::Arc;
 
+pub use yapfast_core::chat::continues_group as continues;
+
 use yapfast_core::{
     application::{AppState, Navigation},
     chat::{self, ChatMessage, Placement},
@@ -23,26 +25,6 @@ use super::{
 
 /// How tall the muted line a plugin leaves for a message it hides is.
 pub const COLLAPSED: f32 = 28.0;
-
-/// Whether `message` continues the group of the one `before` it, as
-/// Discord groups them: the same person within seven minutes (timestamps
-/// are seconds), not replying or answering a command, and no notice.
-pub fn continues(before: &ChatMessage, message: &ChatMessage) -> bool {
-    if before.notice.is_some() || message.notice.is_some() {
-        return false;
-    }
-    fn sender(message: &ChatMessage) -> &str {
-        if message.sender.is_empty() {
-            &message.author
-        } else {
-            &message.sender
-        }
-    }
-    let close = before.timestamp == 0
-        || message.timestamp == 0
-        || message.timestamp.abs_diff(before.timestamp) <= 7 * 60;
-    message.reply.is_none() && message.used.is_none() && sender(before) == sender(message) && close
-}
 
 /// What a row shows beyond its message: whether it starts a group, a new
 /// day's date, the "New" divider, the marigold tint, whether it's the
@@ -367,6 +349,8 @@ pub fn body_of(
     let cards = message
         .cards
         .iter()
+        // The parser appends link previews after the message's own cards.
+        .take_while(|card| !marks.hide_embeds || !card.from_embed)
         .map(|card| {
             crate::components::laid(card, |text| {
                 let mut body = markdown::parse(text, &[], mention, &message.item, |_| true);
@@ -731,6 +715,23 @@ mod tests {
         assert!(continues(&first, &message("ann", 1_000_000 + 6 * 60)));
         assert!(!continues(&first, &message("ann", 1_000_000 + 8 * 60)));
         assert!(!continues(&first, &message("bob", 1_000_010)));
+    }
+
+    #[test]
+    fn a_webhook_starts_a_group_when_its_name_or_avatar_changes() {
+        let first = ChatMessage {
+            webhook: true,
+            author: "Robin".into(),
+            avatar: Some("robin.png".into()),
+            ..message("hook", 1_000_000)
+        };
+        let mut next = first.clone();
+        assert!(continues(&first, &next));
+        next.author = "Sam".into();
+        assert!(!continues(&first, &next));
+        next.author = first.author.clone();
+        next.avatar = None;
+        assert!(!continues(&first, &next));
     }
 
     /// FakeNitro's receiving side: a message that is only an emoji's link

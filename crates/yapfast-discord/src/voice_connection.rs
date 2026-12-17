@@ -348,6 +348,11 @@ pub(crate) struct Connection {
 }
 
 impl Connection {
+    /// Sends a packet in an established call, tolerating a full local send queue.
+    pub async fn send_call_packet(&self, packet: &[u8]) -> std::io::Result<bool> {
+        crate::net::udp_packet_sent(self.udp.send(packet).await)
+    }
+
     /// Identifies, offers `codecs`, and agrees encryption. DAVE starts
     /// knowing `known` are in the call.
     pub async fn open(

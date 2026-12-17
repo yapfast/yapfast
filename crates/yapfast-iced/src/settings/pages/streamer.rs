@@ -56,7 +56,7 @@ impl<'a> Page<'a> {
                     theme,
                     "streamer-capture-apps",
                     "Program names, separated by commas",
-                    &prefs.capture_apps.join(", "),
+                    &self.s.capture_names,
                 )
                 .on_input(|typed| set(Change::CaptureApps(typed)))
                 .into(),
