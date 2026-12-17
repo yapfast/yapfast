@@ -333,6 +333,8 @@ pub enum Drop {
 pub struct Settings {
     pub section: Option<Section>,
     pub query: String,
+    /// Preserve separators while the process names are being typed.
+    pub capture_names: String,
     pub open: Option<Drop>,
     /// The setting whose longer explanation shows, the one a search led
     /// to, which its row shows until another page does, and the folded
@@ -510,6 +512,9 @@ impl Settings {
             && let Some(refused) = self.refuse_leaving(cx)
         {
             return refused;
+        }
+        if section == Section::StreamerMode && before != Some(section) {
+            self.capture_names = cx.layout.streamer_mode.capture_apps.join(", ");
         }
         self.section = Some(section);
         self.open = None;

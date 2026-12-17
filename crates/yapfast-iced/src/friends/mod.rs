@@ -67,8 +67,6 @@ pub struct Friends {
     /// The add dialog's username, and whether its last request went.
     pub add_name: String,
     add_sent: bool,
-    /// The note about blocked or ignored accounts was closed.
-    pub note_closed: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -163,7 +161,16 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             app.friends.add_sent = false;
             return Task::batch([app.sync(), operation::focus(ADD_FIELD)]);
         }
-        Event::DismissNote => app.friends.note_closed = true,
+        Event::DismissNote => {
+            if let Some(user) = &app.client.state().discord_user {
+                app.layout.blocked_notice_closed.insert(user.clone());
+                crate::layout::store(
+                    app.client.root(),
+                    "blocked_notice_closed",
+                    &app.layout.blocked_notice_closed,
+                );
+            }
+        }
         Event::Settings => {
             return app.update(crate::app::settings(crate::settings::Event::Open(
                 crate::settings::Section::Discord,
@@ -484,7 +491,10 @@ fn friends_list<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     });
     // Discord's note shows once some account is blocked or ignored.
     let anyone = !ctx.state.discord_blocked.is_empty() || !ctx.state.discord_ignored.is_empty();
-    if anyone && !ctx.friends.note_closed {
+    if anyone
+        && let Some(user) = &state.discord_user
+        && !ctx.layout.blocked_notice_closed.contains(user)
+    {
         page = page.push(blocked_note(ctx)).push(Space::new().height(4));
     }
     page = page

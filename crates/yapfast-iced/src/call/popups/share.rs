@@ -70,7 +70,6 @@ const RESOLUTIONS: [(Resolution, &str); 5] = [
     (Resolution::P1440, "1440p"),
     (Resolution::Source, "Source"),
 ];
-const FRAME_RATES: [u32; 3] = [15, 30, 60];
 
 /// Used by the share control and the local stream tile.
 pub(super) fn live_quality_rows(voice: &yapfast_core::voice::State) -> Vec<crate::menus::MenuRow> {
@@ -95,7 +94,7 @@ pub(super) fn live_quality_rows(voice: &yapfast_core::voice::State) -> Vec<crate
     };
     let mut rows = vec![heading("Frame rate", false)];
     let current = voice.quality.fps;
-    rows.extend(FRAME_RATES.map(|fps| {
+    rows.extend(StreamQuality::FRAME_RATES.map(|fps| {
         choice(
             MenuAct::StreamFps(fps),
             format!("{fps} FPS").into(),
@@ -103,7 +102,7 @@ pub(super) fn live_quality_rows(voice: &yapfast_core::voice::State) -> Vec<crate
         )
     }));
     // A plugin can start a stream at a rate outside the menu's presets.
-    if !FRAME_RATES.contains(&current) {
+    if !StreamQuality::FRAME_RATES.contains(&current) {
         rows.push(MenuRow {
             disabled: true,
             ..choice(MenuAct::Event, format!("{current} FPS").into(), true)
@@ -187,7 +186,10 @@ pub(crate) fn toggle_audio(app: &mut App, enabled: bool) -> Task<Message> {
         return Task::none();
     }
     let audio = if enabled {
-        app.call.last_stream_audio.unwrap_or(StreamAudio::All)
+        app.call
+            .last_stream_audio
+            .clone()
+            .unwrap_or(StreamAudio::All)
     } else {
         StreamAudio::Off
     };
@@ -321,11 +323,15 @@ impl Drop for Share {
 }
 
 /// What's listed to share, as it comes from the thread that lists it.
-pub struct Listing(pub Vec<yapfast_core::stream_worker::Shareable>);
+#[derive(Default)]
+pub struct Listing {
+    pub sources: Vec<yapfast_core::stream_worker::Shareable>,
+    pub playback: Vec<Arc<yapfast_core::voice::PlaybackApp>>,
+}
 
 impl std::fmt::Debug for Listing {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "{} shareable", self.0.len())
+        write!(formatter, "{} shareable", self.sources.len())
     }
 }
 
@@ -353,12 +359,17 @@ pub(super) fn list_sources(count: u64) -> Task<Message> {
     Task::done(()).then(move |()| {
         let (sender, receiver) = iced::futures::channel::oneshot::channel();
         std::thread::spawn(move || {
-            sender.send(yapfast_core::stream_worker::shareable()).ok();
+            let sources = yapfast_core::stream_worker::shareable();
+            let playback = yapfast_core::stream_audio::playback_apps()
+                .into_iter()
+                .map(Arc::new)
+                .collect();
+            sender.send(Listing { sources, playback }).ok();
         });
         Task::perform(receiver, move |listed| {
             Message::Call(Event::Share(ShareEvent::Listed(
                 count,
-                Arc::new(Listing(listed.unwrap_or_default())),
+                Arc::new(listed.unwrap_or_default()),
             )))
         })
     })
@@ -455,7 +466,7 @@ pub(crate) fn list(
     }
     app.call.share_listing = None;
     let (mut screens, mut windows, mut cameras) = (vec![], vec![], vec![]);
-    for listed in &listing.0 {
+    for listed in &listing.sources {
         match listed.source {
             Source::Display(_) => screens.push(listed),
             Source::Camera(_) => cameras.push(listed),
@@ -489,13 +500,30 @@ pub(crate) fn list(
         .collect();
     let voice = &app.client.state().voice;
     let switching = voice.sharing.is_some();
-    let dialog_alone =
-        switching && dialog && screens.is_empty() && windows.is_empty() && cameras.is_empty();
-    let mut audio = voice.stream_audio;
+    // Keep audio choices reachable when the portal is the only video source.
+    let dialog_alone = switching
+        && dialog
+        && screens.is_empty()
+        && windows.is_empty()
+        && cameras.is_empty()
+        && listing.playback.is_empty()
+        && !matches!(voice.stream_audio, StreamAudio::Playback(_));
+    let mut audio = voice.stream_audio.clone();
     let mut audio_options = vec![
         (StreamAudio::Off, "No audio".into()),
         (StreamAudio::All, "All applications".into()),
     ];
+    for (index, app) in listing.playback.iter().enumerate() {
+        // The sound server can give two different programs the same name.
+        let same = |other: &Arc<yapfast_core::voice::PlaybackApp>| other.name == app.name;
+        let duplicate = index > 0 && same(&listing.playback[index - 1])
+            || listing.playback.get(index + 1).is_some_and(same);
+        let title = match &app.program {
+            Some(program) if duplicate => format!("{} ({program})", app.name),
+            _ => app.name.clone(),
+        };
+        audio_options.push((StreamAudio::Playback(app.clone()), title));
+    }
     if applications {
         audio_options.extend(windows.iter().filter_map(|listed| match listed.source {
             Source::Window(id) => Some((StreamAudio::Window(id), listed.title.clone())),
@@ -520,11 +548,11 @@ pub(crate) fn list(
                 _ => None,
             })
         });
-    if let Some(found) = found {
-        audio = found;
+    if let Some(found) = &found {
+        audio = found.clone();
     }
     if !audio_options.iter().any(|(option, _)| *option == audio) {
-        audio_options.push((audio, "Unavailable application".into()));
+        audio_options.push((audio.clone(), "Unavailable application".into()));
     }
     let preview_stop = Arc::new(AtomicBool::new(false));
     let share = Share {
@@ -600,7 +628,7 @@ pub(in crate::call) fn share_event(app: &mut App, event: ShareEvent) -> Task<Mes
         // the call's at once, live or not, and remembered.
         ShareEvent::Audio(audio) => {
             if let Some(share) = &mut app.call.share {
-                share.audio = audio;
+                share.audio.clone_from(&audio);
                 share.side = None;
                 app.client
                     .dispatch(Action::Voice(Command::StreamAudio(audio)));
@@ -877,7 +905,7 @@ pub(super) fn side_list<'a>(
                     subtitle,
                     *audio == share.audio,
                     false,
-                    ShareEvent::Audio(*audio),
+                    ShareEvent::Audio(audio.clone()),
                 ));
             }
         }
@@ -893,7 +921,7 @@ pub(super) fn side_list<'a>(
             }
         }
         Setting::FrameRate => {
-            for fps in FRAME_RATES {
+            for fps in StreamQuality::FRAME_RATES {
                 rows = rows.push(choice(
                     format!("{fps} fps").into(),
                     None,
