@@ -28,7 +28,9 @@ recording. Each change is kept at once in
 
 Screen sharing turns streamer mode on by default. When detection of capture
 programs is enabled, the window checks the configured process names before
-its first frame and every three seconds after that. To cover the time
+its first frame and every three seconds after that. Separate program names
+with commas. The field keeps spaces and a trailing comma as you type.
+Detection uses the trimmed, nonempty names. To cover the time
 between checks, turn streamer mode on by hand before starting a recording.
 
 Messages, display names, avatars, statuses and servers stay visible by

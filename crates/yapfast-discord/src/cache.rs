@@ -986,7 +986,18 @@ impl KeptPicture {
                 std::fs::create_dir_all(folder)?;
                 let mut partial = tempfile::NamedTempFile::new_in(folder)?;
                 partial.write_all(data)?;
+                #[cfg(not(windows))]
                 partial.persist(file)?;
+                // MoveFileExW in persist fails while a decoder reads the old
+                // file. Clear the temporary attribute before std's rename.
+                #[cfg(windows)]
+                {
+                    let path = partial.into_temp_path().keep()?;
+                    if let Err(error) = std::fs::rename(&path, file) {
+                        let _ = std::fs::remove_file(path);
+                        return Err(error.into());
+                    }
+                }
                 Ok(())
             }
             Self::Sealed(file) => write_sealed_with(file, |sealing| Ok(sealing.write_all(data)?)),

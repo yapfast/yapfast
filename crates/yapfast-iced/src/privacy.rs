@@ -790,6 +790,9 @@ fn set(app: &mut App, change: Change) {
                 .filter(|name| !name.is_empty())
                 .map(str::to_owned)
                 .collect();
+            if let Some(settings) = app.win.settings.get_mut() {
+                settings.capture_names = typed;
+            }
         }
         Change::Level(level) => prefs.level = level.number(),
         Change::Each(on) => prefs.each = on,
@@ -897,7 +900,7 @@ fn running(names: &[String]) -> Option<String> {
 #[cfg(not(target_os = "linux"))]
 fn running(names: &[String]) -> Option<String> {
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
-    let mut system = System::new();
+    let mut system = System::new().ok()?;
     system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
     system.processes().values().find_map(|process| {
         let process = process.name().to_string_lossy();

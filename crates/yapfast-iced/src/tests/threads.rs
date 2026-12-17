@@ -491,7 +491,8 @@ fn forum_post_open() -> (crate::app::App, tempfile::TempDir) {
             }))
             .expect("the forum");
             server.text_channels.extend(forum.text_channels);
-            server.threads.extend(forum.threads);
+            std::sync::Arc::make_mut(&mut server.threads)
+                .extend(std::sync::Arc::unwrap_or_clone(forum.threads));
         },
     );
     app.client.dispatch(Action::Navigate(
@@ -650,8 +651,9 @@ fn sidebar_connectors_curve_into_text_threads_and_forum_posts() {
         }))
         .expect("a forum and four threads");
         server.text_channels.extend(extra.text_channels);
-        server.threads.extend(extra.threads);
-        for thread in &mut server.threads {
+        std::sync::Arc::make_mut(&mut server.threads)
+            .extend(std::sync::Arc::unwrap_or_clone(extra.threads));
+        for thread in std::sync::Arc::make_mut(&mut server.threads) {
             thread.thread.as_mut().expect("thread details").joined = true;
         }
     });
@@ -807,13 +809,14 @@ fn a_forum_sorts_filters_by_tag_and_renders_gallery_layout() {
                 ],
             }))
             .expect("the forum and media channel");
-            for thread in &mut forum.threads {
+            for thread in std::sync::Arc::make_mut(&mut forum.threads) {
                 if let Some(meta) = thread.thread.as_deref_mut() {
                     meta.joined = false;
                 }
             }
             server.text_channels.extend(forum.text_channels);
-            server.threads.extend(forum.threads);
+            std::sync::Arc::make_mut(&mut server.threads)
+                .extend(std::sync::Arc::unwrap_or_clone(forum.threads));
         },
     );
     app.client.dispatch(Action::Navigate(

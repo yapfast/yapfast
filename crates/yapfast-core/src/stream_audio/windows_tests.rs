@@ -193,7 +193,7 @@ fn verify_selection(first: u64, second: u64) {
         StreamAudio::Window(second),
         StreamAudio::All,
     ] {
-        let (raw, decoded) = record(audio);
+        let (raw, decoded) = record(audio.clone());
         for (stage, samples) in [("capture", raw), ("Opus round trip", decoded)] {
             let first_power = power(&samples, 733);
             let second_power = power(&samples, 1511);
@@ -211,7 +211,7 @@ fn verify_selection(first: u64, second: u64) {
                     second_power > 1e-9 && first_power < second_power * 0.1,
                     "only the selected second application's audio"
                 ),
-                StreamAudio::Off => unreachable!(),
+                StreamAudio::Off | StreamAudio::Playback(_) => unreachable!(),
             }
         }
         // Stopping capture releases its thread; Off opens no replacement.
