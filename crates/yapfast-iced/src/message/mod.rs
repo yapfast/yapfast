@@ -124,9 +124,14 @@ pub fn blocked_key(item: &str) -> String {
 /// its attachment ([`reveal_key`]).
 pub fn is_spoiler_key(key: &str) -> bool {
     key.rsplit_once('/').is_some_and(|(_, index)| {
-        let index = index.strip_prefix('a').unwrap_or(index);
+        let index = index.strip_prefix(['a', 'c']).unwrap_or(index);
         !index.is_empty() && index.bytes().all(|byte| byte.is_ascii_digit())
     })
+}
+
+/// A component preview uncovered by clicking its spoiler.
+pub fn card_key(item: &str, place: usize) -> String {
+    format!("{item}/c{place}")
 }
 
 /// What `revealed` holds for a long message shown whole.
@@ -336,9 +341,10 @@ pub fn message_content<'a>(
                 .color(theme.muted),
         );
     }
+    let link_previews = ctx.layout.prefs.link_previews.unwrap_or(true);
     // Invite cards come before the files and the link previews, as in
     // Discord's client.
-    if ctx.layout.prefs.link_previews.unwrap_or(true) {
+    if link_previews {
         for code in &look.body.invites {
             if let Some(card) = invite_card(ctx, message.own, code) {
                 content =
@@ -415,7 +421,7 @@ pub fn message_content<'a>(
     if let Some(poll) = &message.poll {
         content = content.push(crate::polls::view(ctx, message, poll));
     }
-    if ctx.layout.prefs.link_previews.unwrap_or(true) {
+    if link_previews {
         for (place, embed) in message.embeds.iter().enumerate() {
             if let Some(laid) = look.body.embeds.get(place) {
                 let width = content_width_of(ctx, index);
@@ -439,10 +445,40 @@ pub fn message_content<'a>(
         );
     }
     for (place, card) in message.cards.iter().enumerate() {
+        if card.from_embed && !link_previews {
+            continue;
+        }
         if let Some(bodies) = look.body.cards.get(place) {
-            content = content.push(ctx.cover_message(crate::components::app_card(
-                ctx, index, message, card, bodies,
-            )));
+            let rendered = if card.spoiler
+                && !ctx
+                    .lanes
+                    .timeline
+                    .revealed
+                    .contains(&card_key(&message.item, place))
+            {
+                mouse_area(
+                    container(ctx.spoiler_cover(PICTURE_RADIUS, None))
+                        .width(Length::Fill)
+                        .max_width(EMBED_WIDTH)
+                        .height(60),
+                )
+                .on_press(Message::Timeline(crate::timeline::Event::RevealCard(
+                    ctx.row_item(index),
+                    place,
+                )))
+                .interaction(iced::mouse::Interaction::Pointer)
+                .into()
+            } else {
+                crate::components::app_card(ctx, index, message, card, bodies)
+            };
+            content = content.push(ctx.cover_message(
+                if card.from_embed && message.can_suppress_embeds {
+                    let width = content_width_of(ctx, index);
+                    embed::with_suppress(ctx, index, rendered, width)
+                } else {
+                    rendered
+                },
+            ));
         }
     }
     if let Some(failed) = crate::components::bot_failed(ctx, message) {

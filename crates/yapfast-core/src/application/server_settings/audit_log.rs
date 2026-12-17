@@ -439,7 +439,7 @@ impl Known<'_> {
             return server
                 .voice_channels
                 .iter()
-                .chain(&server.threads)
+                .chain(server.threads.iter())
                 .find(|channel| channel.id == id)
                 .map(|channel| channel.name.clone())
                 .or_else(|| {

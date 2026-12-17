@@ -104,11 +104,18 @@ The call's views and what they do are in `call/`.
   which closes the menu only after. The audio's list scrolls where many
   windows are open. Source shows the selected screen's dimensions once known.
   Presets above its height are disabled. A saved preset above that height
-  falls back to Source for the current stream.
+  falls back to Source for the current stream. To share text, choose
+  Source and set Frame rate to 5 fps. This keeps the original resolution
+  up to 4K while sending fewer frames.
   Higher quality controls the encoder selected in Advanced. CPU and GPU
   quality preferences are remembered independently.
   Click Audio to open or close its choices. The audio chosen is the call's at once
-  and is kept for the next start; on Windows an application is kept by its program
+  and is kept for the next start. On Linux the menu lists applications playing
+  through PulseAudio or PipeWire's PulseAudio server when the menu opens.
+  Open the menu again after starting playback to refresh the list. If the
+  chosen application stops, the stream stays silent until that application
+  plays again or you choose another source.
+  On Windows an application is kept by its program
   and found again by a window it has as the menu opens, and everything
   is shared while it isn't running
   ([Go Live](../discord/go-live.md)). During a stream, open Stream Quality
@@ -155,7 +162,8 @@ The call's views and what they do are in `call/`.
   each a click from their card and a right click from their voice menu
   (Yapfast's own list, not Discord's; see `docs/discord/voice.md`);
   while sharing its state with a stop; the soundboard, camera and Go Live
-  buttons; an error with Dismiss.
+  buttons; an error with Dismiss. In a narrow sidebar the connection's
+  status ends in an ellipsis so the full call time stays visible.
 - More Options (…) switches between Grid View and a large tile, opens
   Voice & Video Settings and toggles the local camera tile and the tiles
   of participants without video. Both are shown by default. Hiding those

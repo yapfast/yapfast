@@ -194,7 +194,7 @@ pub fn caret_moved(app: &mut App, which: Writing, text: &str, caret: usize) {
                 not(feature = "plugins"),
                 allow(unused_mut, reason = "only a plugin narrows the sets")
             )]
-            let mut sets = app.client.app.usable_emoji();
+            let mut sets = app.client.app.chat_usable_emoji();
             #[cfg(feature = "plugins")]
             crate::plugin_slots::filter_emoji(app.client.state(), &mut sets, true);
             suggest.emoji =

@@ -70,8 +70,8 @@ pub struct Roster {
         Option<std::sync::Arc<[yapfast_core::chat::FeedPerson]>>,
     ),
     pub scroll: crate::sync::Scroll,
-    /// The header's toggle hid the list.
-    pub hidden: bool,
+    /// The header's choice, or the window's default until toggled.
+    pub open: Option<bool>,
     /// A collapsed theme strip expands while the pointer is over it.
     pub collapsed_open: bool,
     /// The width the list had as its edge was pressed, while it's dragged.
@@ -498,7 +498,7 @@ impl Roster {
             activity_open: false,
             activity_for: (std::sync::Arc::from([]), None),
             scroll: crate::sync::Scroll::new(height),
-            hidden: false,
+            open: None,
             collapsed_open: false,
             drag: None,
             tile_spot: Default::default(),
@@ -540,9 +540,11 @@ pub fn docked_width(app: &App) -> f32 {
     }
 }
 
-/// `width` within what the list may take: 200 to 480 px, and no more than
-/// leaves the conversation 420 px.
+/// The list takes 200 to 480 px. When docked, it leaves the chat 420 px.
 fn room(app: &App, width: f32) -> f32 {
+    if !header::members_fit(app) {
+        return width.clamp(LEAST, MOST);
+    }
     // `chat_left`/`chat_right` describe the chat after the currently drawn
     // member list has taken its share. Put that share back before working
     // out how wide the dragged list may become. This is the same calculation
@@ -1039,7 +1041,7 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             Task::none()
         }
         Event::Toggle => {
-            app.roster.hidden = !app.roster.hidden;
+            app.roster.open = Some(!header::members_shown(app));
             // Hidden, the list lets its lines and pictures go.
             Task::batch([app.sync(), app.ask()])
         }

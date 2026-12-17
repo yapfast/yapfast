@@ -319,6 +319,7 @@ impl Session {
                 reply_to: None,
                 attachments: Vec::new(),
                 reply_ping: None,
+                ..Default::default()
             },
             hook: HookKind::ToastPreShow,
             chain,
