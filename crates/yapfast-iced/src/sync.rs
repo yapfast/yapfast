@@ -1215,12 +1215,7 @@ impl App {
                     state.voice.active() && state.voice.room.as_deref() == Some(room.id.as_str());
                 for person in &room.people {
                     want(person.avatar.as_deref());
-                    if in_call
-                        && state.voice.participants.iter().any(|live| {
-                            (live.person == person.id || live.id == person.id)
-                                && crate::call::speaking(live)
-                        })
-                    {
+                    if in_call {
                         want(moving_avatar(person.avatar.as_deref()).as_deref());
                     }
                 }
@@ -1269,7 +1264,7 @@ impl App {
             }
         }
         want(self.account.avatar.as_deref());
-        if self.account.speaking {
+        if state.voice.active() {
             want(moving_avatar(self.account.avatar.as_deref()).as_deref());
         }
         // The account card's decoration and nameplate, moving under the
@@ -1425,9 +1420,7 @@ impl App {
         if crate::call::stage::stage_shown(self) || !self.call.popouts.is_empty() {
             for person in &state.voice.participants {
                 want(person.avatar.as_deref());
-                if crate::call::speaking(person) {
-                    want(moving_avatar(person.avatar.as_deref()).as_deref());
-                }
+                want(moving_avatar(person.avatar.as_deref()).as_deref());
             }
         } else if state.voice.active() {
             for person in state
@@ -1438,9 +1431,7 @@ impl App {
                 .take(crate::call::dock::LISTED)
             {
                 want(person.avatar.as_deref());
-                if crate::call::speaking(person) {
-                    want(moving_avatar(person.avatar.as_deref()).as_deref());
-                }
+                want(moving_avatar(person.avatar.as_deref()).as_deref());
             }
         }
         for url in crate::search_popout::pictures(self)

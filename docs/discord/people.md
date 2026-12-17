@@ -935,12 +935,15 @@ says (`pictures::plays`), and Never holds them still; a card plays its
 avatar only while pointed at, and a selected row's holds still, as
 decorations do.
 
-The GIF is asked for only while it's to play (`pictures_shown`), at 128
-pixels as other avatars, and decodes the frame showing; its player, which
+The GIF is asked for only while it's to play (`pictures_shown`, or while a
+participant is in the active call so speech starts without a fetch stall), at
+128 pixels as other avatars, and decodes the frame showing; its player, which
 keeps the frames it made within the shared 32 MiB
 (`SHARED_FRAME_CACHE_BYTES`), goes with the first view that no longer plays
-it, so the pointer leaving lets the frames go. The GIF's file and first
-frame then go with the next trim, as an avatar off screen does.
+it (for pointer-hovered avatars) or when leaving the call (for call avatars,
+which pause on their still with no redraws while silent so resuming speech
+doesn't re-decode from disk). The GIF's file and first frame then go with the
+next trim, as an avatar off screen does.
 
 ## Display name styles
 

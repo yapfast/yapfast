@@ -2388,26 +2388,41 @@ fn a_nitro_avatar_in_a_call_plays_only_while_speaking() {
             .iter()
             .any(|key| key.0 == at)
     };
+    let index = |app: &App, party: &Arc<yapfast_core::chat::Picture>| {
+        let at = Arc::as_ptr(party) as usize;
+        app.win
+            .pictures
+            .players
+            .keys()
+            .into_iter()
+            .find(|key| key.0 == at)
+            .and_then(|key| app.win.pictures.players.index(&key))
+    };
     let wanted = |app: &App, gif: &str| app.pictures_shown(false).iter().any(|url| url == gif);
 
-    // Silent: neither avatar is asked for or playing.
-    assert!(!wanted(&app, me_gif) && !plays(&app, &me_party));
-    assert!(!wanted(&app, bob_gif) && !plays(&app, &bob_party));
+    // Silent in call: GIFs are prefetched so speech starts without a fetch
+    // stall, but no players are created until someone speaks.
+    assert!(wanted(&app, me_gif) && !plays(&app, &me_party));
+    assert!(wanted(&app, bob_gif) && !plays(&app, &bob_party));
 
-    // Bob speaks on the call stage: Bob's GIF is wanted and plays; mine stays still.
+    // Bob speaks on the call stage: Bob's player starts; mine still has none.
     super::change(&mut app, |state| {
         state.voice.participants[1].speaking = true;
     });
-    assert!(wanted(&app, bob_gif) && plays(&app, &bob_party));
-    assert!(!wanted(&app, me_gif) && !plays(&app, &me_party));
+    assert!(plays(&app, &bob_party));
+    assert!(!plays(&app, &me_party));
 
-    // Muted cancels speaking, just like the green outline.
+    // Muted cancels speaking: Bob's player pauses (holds its frame index
+    // warm for smooth resumption without advancing) just like the green outline.
+    let paused_at = index(&app, &bob_party).expect("bob played");
     super::change(&mut app, |state| {
         state.voice.participants[1].muted = true;
     });
-    assert!(!wanted(&app, bob_gif) && !plays(&app, &bob_party));
+    super::redraw(&app);
+    assert_eq!(index(&app, &bob_party), Some(paused_at));
 
-    // Unmuted and speaking again, then Animate::Never holds it still.
+    // Unmuted and speaking again, then Animate::Never holds it still and
+    // drops both the wanted URL and the player.
     super::change(&mut app, |state| {
         state.voice.participants[1].muted = false;
     });
@@ -2416,14 +2431,8 @@ fn a_nitro_avatar_in_a_call_plays_only_while_speaking() {
     assert!(!wanted(&app, bob_gif) && !plays(&app, &bob_party));
     app.layout.prefs.animate = crate::layout::Animate::Always;
 
-    // Bob stops speaking: his player is let go.
-    super::change(&mut app, |state| {
-        state.voice.participants[1].speaking = false;
-    });
-    assert!(!wanted(&app, bob_gif) && !plays(&app, &bob_party));
-
     // Switch away to a text channel: account panel (me) and call dock (Bob)
-    // still animate while speaking and stop when silent.
+    // still animate while speaking.
     let text_room = app
         .client
         .state()
@@ -2444,10 +2453,8 @@ fn a_nitro_avatar_in_a_call_plays_only_while_speaking() {
     assert!(wanted(&app, me_gif) && plays(&app, &me_party));
     assert!(wanted(&app, bob_gif) && plays(&app, &bob_party));
 
-    super::change(&mut app, |state| {
-        state.voice.participants[0].speaking = false;
-        state.voice.participants[1].speaking = false;
-    });
+    // Leaving the call releases both the wanted URLs and the players.
+    let _ = crate::call::update(&mut app, Event::Leave);
     assert!(!wanted(&app, me_gif) && !plays(&app, &me_party));
     assert!(!wanted(&app, bob_gif) && !plays(&app, &bob_party));
 }

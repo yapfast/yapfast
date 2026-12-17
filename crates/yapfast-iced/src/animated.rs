@@ -182,6 +182,7 @@ pub struct Animated<'a> {
     radius: [f32; 4],
     opacity: f32,
     on_hover: bool,
+    paused: bool,
     /// What shows until the first frame.
     still: Option<Handle>,
     media: MediaLook,
@@ -205,6 +206,7 @@ impl<'a> Animated<'a> {
             radius: [0.0; 4],
             opacity: 1.0,
             on_hover: false,
+            paused: false,
             still: None,
             media,
             playing,
@@ -241,12 +243,20 @@ impl<'a> Animated<'a> {
         self
     }
 
+    /// Holds the still frame and schedules no redraws while `paused` is
+    /// true, keeping any already-decoded frames warm until playback resumes.
+    pub fn paused(mut self, paused: bool) -> Self {
+        self.paused = paused;
+        self
+    }
+
     /// Whether it plays now, laid out at `origin`: always, or for one
     /// that plays on hover, while `cursor` is over it in `viewport`.
     fn active(&self, origin: Point, viewport: &Rectangle, cursor: mouse::Cursor) -> bool {
-        !self.on_hover
-            || (cursor.is_over(*viewport)
-                && cursor.is_over(self.at + Vector::new(origin.x, origin.y)))
+        !self.paused
+            && (!self.on_hover
+                || (cursor.is_over(*viewport)
+                    && cursor.is_over(self.at + Vector::new(origin.x, origin.y))))
     }
 
     pub fn still(mut self, still: Option<Handle>) -> Self {
@@ -404,7 +414,7 @@ impl Animated<'_> {
         let entry = match playing.entry(key) {
             std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
             std::collections::hash_map::Entry::Vacant(entry) => {
-                let player = Player::new(&self.picture)?;
+                let player = Player::new(&self.picture, now)?;
                 let frame_bytes = (to_width as usize) * (to_height as usize) * 4;
                 let total_bytes = total_frames.saturating_mul(frame_bytes);
                 let reserved = (total_frames > 1 && total_bytes <= MAX_FRAME_CACHE_BYTES)

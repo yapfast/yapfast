@@ -284,6 +284,7 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         Face::new(account.avatar.as_deref(), &account.name, AVATAR)
             .decoration(decoration, pointed)
             .animate(account.speaking)
+            .warm(state.voice.active())
             .dot(
                 account
                     .presence
