@@ -87,6 +87,8 @@ pub(super) fn notification(
         silent: message.flags & SUPPRESS_NOTIFICATIONS != 0,
         reply_author_id,
         reply_author,
+        // Its caller names the account, which one connection knows at once.
+        account: String::new(),
     }
 }
 

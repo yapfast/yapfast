@@ -273,6 +273,7 @@ fn a_gating_plugin_blanks_a_notifications_words_and_drops_its_picture() {
     });
     let alert = chat::Alert {
         room: "dm".into(),
+        account: String::new(),
         title: "Ann".into(),
         body: "hi".into(),
         picture: Some(picture),
@@ -322,6 +323,7 @@ fn a_plugins_notification_held_for_a_toast_gate_shows_as_answered() {
     app.state.plugins = Some(Box::new(plugins));
     let alert = chat::Alert {
         room: "dm".into(),
+        account: String::new(),
         title: "Timer plugin".into(),
         body: "time to go".into(),
         picture: None,

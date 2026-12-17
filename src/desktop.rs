@@ -206,8 +206,10 @@ impl yapfast_iced::Desktop for Shell {
     }
 
     fn notifier(&self, root: &Path, tell: Tell) -> Option<Box<dyn yapfast_iced::Notifier>> {
-        let notifier =
-            crate::notify::Notifier::start(Arc::new(move |room| tell(Heard::Opened(room))), root);
+        let notifier = crate::notify::Notifier::start(
+            Arc::new(move |room, account| tell(Heard::Opened { room, account })),
+            root,
+        );
         Some(Box::new(Notifier(notifier)))
     }
 

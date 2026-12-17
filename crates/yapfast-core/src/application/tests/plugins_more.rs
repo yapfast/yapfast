@@ -219,6 +219,7 @@ fn a_gating_plugin_may_show_a_notification_without_its_sound() {
     app.state.plugins = Some(Box::new(plugins));
     let alert = |title: &str| chat::Alert {
         room: "discord:10:21".into(),
+        account: String::new(),
         title: title.into(),
         body: "hi".into(),
         picture: None,
@@ -323,6 +324,7 @@ fn a_gating_plugin_sets_a_notifications_volume() {
     app.state.plugins = Some(Box::new(plugins));
     let alert = chat::Alert {
         room: "discord:10:21".into(),
+        account: String::new(),
         title: "Ann".into(),
         body: "hi".into(),
         picture: None,

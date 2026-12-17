@@ -222,7 +222,13 @@ fn the_tray_shows_the_dot_for_a_mention_or_an_unread_dm_not_a_channel() {
 fn a_notification_click_opens_its_conversation_over_settings() {
     let (mut app, _folder) = preview();
     let before = editing_a_theme(&mut app);
-    heard(&mut app, Heard::Opened("riley".into()));
+    heard(
+        &mut app,
+        Heard::Opened {
+            room: "riley".into(),
+            account: None,
+        },
+    );
     assert!(!app.win.settings.is_open());
     assert_eq!(app.theme.chat, before, "closed as their own button would");
     let state = app.client.state();
@@ -231,9 +237,49 @@ fn a_notification_click_opens_its_conversation_over_settings() {
 }
 
 #[test]
+fn a_click_on_another_accounts_notification_waits_for_the_switch() {
+    let (mut app, _folder) = preview();
+    change(&mut app, |state| {
+        state.discord_active = "1".into();
+        state.discord_accounts = ["1", "2"]
+            .into_iter()
+            .map(|id| yapfast_core::chat::DiscordAccount {
+                id: id.into(),
+                username: format!("user{id}"),
+                name: format!("User {id}"),
+                avatar: None,
+            })
+            .collect();
+    });
+    let selected = app.client.state().selected.clone();
+    heard(
+        &mut app,
+        Heard::Opened {
+            room: "guild:channel".into(),
+            account: Some("2".into()),
+        },
+    );
+    assert_eq!(
+        app.shell.pending_alert,
+        Some(("2".into(), "guild:channel".into()))
+    );
+    assert_eq!(
+        app.client.state().selected,
+        selected,
+        "the room waits for the account to be online"
+    );
+}
+
+#[test]
 fn the_release_notification_opens_about() {
     let (mut app, _folder) = preview();
-    heard(&mut app, Heard::Opened(ABOUT.into()));
+    heard(
+        &mut app,
+        Heard::Opened {
+            room: ABOUT.into(),
+            account: None,
+        },
+    );
     let settings = app.win.settings.get().expect("settings");
     assert_eq!(settings.section, Some(Section::About));
 }

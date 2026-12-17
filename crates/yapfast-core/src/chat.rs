@@ -6648,6 +6648,10 @@ pub struct Notification {
     /// plugins that gate notifications; empty for no reply.
     pub reply_author_id: String,
     pub reply_author: String,
+    /// The Discord account it came in on, which isn't the active one when it
+    /// came from another linked account: a click switches to it. Empty for
+    /// another network, or when only one account is known.
+    pub account: String,
 }
 
 /// A notification ready to show: its conversation, a title naming who wrote where, the
@@ -6655,6 +6659,9 @@ pub struct Notification {
 #[derive(Clone, Debug)]
 pub struct Alert {
     pub room: String,
+    /// The Discord account the room is on, empty for another network: a click
+    /// switches to it when it isn't the active one.
+    pub account: String,
     pub title: String,
     pub body: String,
     pub picture: Option<Arc<Picture>>,
@@ -6731,6 +6738,12 @@ pub async fn run(
     #[cfg(feature = "discord")]
     let linked =
         tokio::sync::watch::Sender::new(discord.as_ref().map(crate::discord_text::Chat::service));
+    // Each linked account but the active one listens for its messages, so
+    // one coming in notifies while another account is on screen.
+    #[cfg(feature = "discord")]
+    let mut watching = Vec::new();
+    #[cfg(feature = "discord")]
+    start_discord_watchers(&mut watching, discord.is_some(), &events);
     #[cfg(not(feature = "matrix"))]
     {
         let refused = match start {
@@ -6830,7 +6843,14 @@ pub async fn run(
                     Command::Discord(DiscordCommand::Start) => {
                         // Linking saved the login and made it the active one.
                         let replacing = discord.is_some();
-                        connect_discord(&mut discord, &mut discord_error, &linked, &voice, &events);
+                        connect_discord(
+                            &mut discord,
+                            &mut discord_error,
+                            &linked,
+                            &voice,
+                            &mut watching,
+                            &events,
+                        );
                         if replacing {
                             let _ = events.send(Event::DiscordSwitched);
                         }
@@ -6844,6 +6864,7 @@ pub async fn run(
                                     &mut discord_error,
                                     &linked,
                                     &voice,
+                                    &mut watching,
                                     &events,
                                 );
                                 let _ = events.send(Event::DiscordSwitched);
@@ -6873,6 +6894,7 @@ pub async fn run(
                                         &mut discord_error,
                                         &linked,
                                         &voice,
+                                        &mut watching,
                                         &events,
                                     );
                                     let _ = events.send(Event::DiscordSwitched);
@@ -6900,10 +6922,13 @@ pub async fn run(
                                 ));
                             }
                         }
+                        // The account it was listened to is gone, or active now.
+                        start_discord_watchers(&mut watching, discord.is_some(), &events);
                         send_discord_accounts(&events);
                     }
                     Command::Discord(DiscordCommand::Unlink) => {
                         let kept = unlink_discord(&mut discord, &linked, &voice);
+                        watching.clear();
                         discord_error = None;
                         let _ = events.send(Event::DiscordUnlinked);
                         if kept {
@@ -6951,6 +6976,7 @@ pub async fn run(
                                         &mut discord_error,
                                         &linked,
                                         &voice,
+                                        &mut watching,
                                         &events,
                                     );
                                     let _ = events.send(Event::DiscordSwitched);
@@ -6959,6 +6985,8 @@ pub async fn run(
                                 }
                             }
                         }
+                        #[cfg(feature = "discord")]
+                        watching.clear();
                         let _ = events.send(Event::LoggedOut);
                         // After the reset, for the sign-in screen to say.
                         #[cfg(feature = "discord")]
@@ -7008,6 +7036,7 @@ fn connect_discord(
     discord_error: &mut Option<String>,
     linked: &tokio::sync::watch::Sender<Option<yapfast_discord::service::Discord>>,
     voice: &voice::Controller,
+    watching: &mut Vec<crate::discord_text::Watcher>,
     events: &UnboundedSender<Event>,
 ) {
     stop_discord(discord, linked, voice, false);
@@ -7025,6 +7054,50 @@ fn connect_discord(
         }
     }
     linked.send_replace(discord.as_ref().map(crate::discord_text::Chat::service));
+    // The account just stopped may be watched now, and the one just started
+    // may have been watched before.
+    start_discord_watchers(watching, discord.is_some(), events);
+}
+
+/// Listens to each linked Discord account but the active one, which the
+/// chat actor already runs: their messages notify as its own do. Watchers
+/// already listening stop first, so a switch moves them to the right
+/// accounts.
+#[cfg(feature = "discord")]
+fn start_discord_watchers(
+    watching: &mut Vec<crate::discord_text::Watcher>,
+    active_running: bool,
+    events: &UnboundedSender<Event>,
+) {
+    watching.clear();
+    if !active_running {
+        return;
+    }
+    let listing = match yapfast_discord::token::listing() {
+        Ok(listing) => listing,
+        Err(error) => {
+            tracing::warn!(%error, "could not list the Discord accounts to listen to");
+            return;
+        }
+    };
+    let active = listing.active;
+    for account in listing.accounts {
+        if Some(account.id.as_str()) == active.as_deref() {
+            continue;
+        }
+        match yapfast_discord::token::token_of(&account.id) {
+            Ok(token) => watching.extend(crate::discord_text::Watcher::start(
+                account.id,
+                token,
+                events.clone(),
+            )),
+            Err(error) => tracing::warn!(
+                %error,
+                account = %account.id,
+                "could not read a linked Discord account's login"
+            ),
+        }
+    }
 }
 
 /// Says which Discord accounts are linked, and which is active.

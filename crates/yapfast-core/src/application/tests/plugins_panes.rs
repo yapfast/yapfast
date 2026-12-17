@@ -19,6 +19,7 @@ fn a_gating_plugins_buttons_go_on_yapfasts_own_notification() {
     app.state.plugins = Some(Box::new(plugins));
     let alert = chat::Alert {
         room: "dm".into(),
+        account: String::new(),
         title: "Ann".into(),
         body: "hi".into(),
         picture: None,

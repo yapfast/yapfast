@@ -197,6 +197,9 @@ pub(crate) enum Wake {
 /// channel. The chat actor owns it beside Matrix and voice.
 pub(crate) struct Chat {
     discord: Discord,
+    /// The linked account's id, which its notifications name so a click can
+    /// switch to it from another.
+    account: String,
     // Each becomes None once the connection is gone.
     states: Option<watch::Receiver<Arc<Snapshot>>>,
     /// The song the session shares, which a plugin's `spotify_state` follows;
@@ -235,6 +238,65 @@ impl Drop for Chat {
     }
 }
 
+/// Another linked account, connected only to hear its messages: its
+/// notifications come as the active account's do, named with its id.
+pub(crate) struct Watcher {
+    task: tokio::task::JoinHandle<()>,
+    /// Dropping it ends the connection, after which the task sees no more.
+    _discord: Discord,
+}
+
+impl Drop for Watcher {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+impl Watcher {
+    /// Starts listening to `account`'s messages. None when Discord won't
+    /// take its login; another account's notifications are lost then, not
+    /// the active one's.
+    pub(crate) fn start(
+        account: String,
+        token: String,
+        events: UnboundedSender<Event>,
+    ) -> Option<Self> {
+        let discord = match Discord::start_watching(token) {
+            Ok(discord) => discord,
+            Err(error) => {
+                tracing::warn!(
+                    error = format!("{error:#}"),
+                    %account,
+                    "could not listen to a linked Discord account"
+                );
+                return None;
+            }
+        };
+        let listening = discord.clone();
+        let mut live = discord.live();
+        let task = tokio::spawn(async move {
+            loop {
+                match live.recv().await {
+                    Ok(Live::Notify { guild, message }) => {
+                        let mut notification =
+                            render::notification(&listening, guild.as_deref(), &message);
+                        notification.account.clone_from(&account);
+                        let _ = events.send(Event::Notify(notification));
+                    }
+                    Ok(_) => {}
+                    // Missed events only mean a missed notification.
+                    Err(RecvError::Lagged(_)) => {}
+                    Err(RecvError::Closed) => break,
+                }
+            }
+        });
+        Some(Self {
+            task,
+            _discord: discord,
+        })
+    }
+}
+
 impl Chat {
     /// Connects when this device has a linked account; without one, there's
     /// nothing to start.
@@ -244,10 +306,15 @@ impl Chat {
             Err(error) if error.is::<yapfast_discord::token::NotLinked>() => return Ok(None),
             Err(error) => return Err(error),
         };
+        let account = yapfast_discord::token::listing()
+            .ok()
+            .and_then(|listing| listing.active)
+            .unwrap_or_default();
         let discord = Discord::start(token)?;
         let (done, finished) = tokio::sync::mpsc::unbounded_channel();
         Ok(Some(Self {
             states: Some(discord.snapshots()),
+            account,
             music: cfg!(feature = "plugins").then(|| discord.shared_music()),
             live: Some(discord.live()),
             discord,
@@ -620,7 +687,14 @@ impl Chat {
                 }
             }
             Wake::Live(Some(event)) => {
-                live(event, &self.discord, &mut self.channels, &self.done, events);
+                live(
+                    event,
+                    &self.discord,
+                    &self.account,
+                    &mut self.channels,
+                    &self.done,
+                    events,
+                );
             }
             Wake::Finished(done) => {
                 finished(

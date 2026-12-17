@@ -225,6 +225,7 @@ impl Application {
                     .unwrap_or_default();
                 let alert = crate::chat::Alert {
                     room,
+                    account: String::new(),
                     title: format!("{name} plugin"),
                     body: text,
                     picture: None,

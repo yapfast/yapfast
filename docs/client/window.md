@@ -124,7 +124,10 @@ clipboard worker.
   (Hyprland's `misc:focus_on_activate`, sway's focus) answers by focusing
   the window and switching to its workspace. A click on the
   notification opens its conversation, closing Settings, and brings the
-  window back.
+  window back. A notification from another linked Discord account shows
+  even while the window is in front and another account is on screen:
+  its title names that account, and a click switches to it first, then
+  opens the conversation when that account is online.
   On Windows the taskbar icon counts the mentions and unread DMs that
   trigger the tray dot. It shows 1–9, or 9+ for ten or more. An unread
   unmuted DM with no message count contributes one. While the count is

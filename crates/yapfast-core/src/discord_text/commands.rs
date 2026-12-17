@@ -712,6 +712,7 @@ pub fn finished(
 pub fn live(
     event: Result<Live, RecvError>,
     discord: &Discord,
+    account: &str,
     channels: &mut Channels,
     done: &UnboundedSender<Done>,
     events: &UnboundedSender<Event>,
@@ -807,11 +808,9 @@ pub fn live(
         return;
     }
     if let Ok(Live::Notify { guild, message }) = &event {
-        let _ = events.send(Event::Notify(notification(
-            discord,
-            guild.as_deref(),
-            message,
-        )));
+        let mut notification = notification(discord, guild.as_deref(), message);
+        account.clone_into(&mut notification.account);
+        let _ = events.send(Event::Notify(notification));
         return;
     }
     if let Ok(Live::Typing {
