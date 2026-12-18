@@ -8,6 +8,7 @@ use iced::{
 use yapfast_core::{
     application::{Action, OnboardingScreen},
     chat::{OnboardingPrompt, ShownEmoji, VerificationAnswer, VerificationForm, VerificationKind},
+    i18n::{self, tr},
 };
 
 use crate::{
@@ -105,7 +106,7 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
                     .size(15)
                     .font(SEMIBOLD)
                     .color(theme.secondary),
-                text("Loading server onboarding...")
+                text(tr("Loading server onboarding..."))
                     .size(18)
                     .font(BOLD)
                     .color(theme.text),
@@ -120,7 +121,7 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
         let error = screen
             .error
             .as_deref()
-            .unwrap_or("Nothing to complete right now.");
+            .unwrap_or(tr("Nothing to complete right now."));
         column![
             text(screen.server_name.as_str())
                 .size(15)
@@ -130,13 +131,13 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
             row![
                 controls::action(
                     theme,
-                    "Retry",
+                    tr("Retry"),
                     Kind::Primary,
                     Some(Message::Onboarding(Event::Retry)),
                 ),
                 controls::action(
                     theme,
-                    "Dismiss",
+                    tr("Dismiss"),
                     Kind::Ghost,
                     Some(Message::Onboarding(Event::Dismiss)),
                 ),
@@ -181,7 +182,7 @@ fn prompt_view<'a>(
 ) -> Element<'a, Message> {
     let theme = ctx.look.theme;
     let total = screen.total_steps();
-    let step_label = format!("Question {} of {}", screen.step + 1, total);
+    let step_label = i18n::fill(tr("Question {0} of {1}"), &[&(screen.step + 1), &total]);
     let selected = screen.selected_for(&prompt.id);
 
     let mut option_cards: Vec<Element<'a, Message>> = Vec::with_capacity(prompt.options.len());
@@ -251,23 +252,27 @@ fn prompt_view<'a>(
         .vertical_spacing(10);
 
     let hint = if prompt.required && prompt.single_select {
-        "Required. Choose one."
+        tr("Required. Choose one.")
     } else if prompt.required {
-        "Required. Choose at least one."
+        tr("Required. Choose at least one.")
     } else if prompt.single_select {
-        "Choose one."
+        tr("Choose one.")
     } else {
-        "Choose all that apply."
+        tr("Choose all that apply.")
     };
 
     let primary_label = if screen.submitting {
-        "Saving..."
+        tr("Saving...")
     } else if screen.is_last_step() {
-        if screen.editing { "Save" } else { "Finish" }
+        if screen.editing {
+            tr("Save")
+        } else {
+            tr("Finish")
+        }
     } else if selected.is_empty() && !prompt.required {
-        "Skip"
+        tr("Skip")
     } else {
-        "Next"
+        tr("Next")
     };
 
     let mut content = column![
@@ -297,14 +302,14 @@ fn prompt_view<'a>(
     if screen.step > 0 {
         footer = footer.push(controls::action(
             theme,
-            "Back",
+            tr("Back"),
             Kind::Ghost,
             (!screen.submitting).then_some(Message::Onboarding(Event::Back)),
         ));
     } else {
         footer = footer.push(controls::action(
             theme,
-            "Dismiss",
+            tr("Dismiss"),
             Kind::Ghost,
             (!screen.submitting).then_some(Message::Onboarding(Event::Dismiss)),
         ));
@@ -345,7 +350,7 @@ fn verification_view<'a>(
             .size(13)
             .font(SEMIBOLD)
             .color(theme.secondary),
-        text("Before you can talk here...")
+        text(tr("Before you can talk here..."))
             .size(22)
             .font(BOLD)
             .color(theme.text),
@@ -383,7 +388,7 @@ fn verification_view<'a>(
                 let agree_row = button(
                     row![
                         ctx.look.checkbox(agreed, screen.submitting),
-                        text("I have read and agree to the rules")
+                        text(tr("I have read and agree to the rules"))
                             .size(14)
                             .font(MEDIUM)
                             .color(theme.text),
@@ -413,7 +418,7 @@ fn verification_view<'a>(
                 let input = controls::field(
                     theme,
                     iced::widget::Id::unique(),
-                    "Write your answer...",
+                    tr("Write your answer..."),
                     value,
                     false,
                     !screen.submitting,
@@ -487,14 +492,14 @@ fn verification_view<'a>(
     if screen.step > 0 {
         footer = footer.push(controls::action(
             theme,
-            "Back",
+            tr("Back"),
             Kind::Ghost,
             (!screen.submitting).then_some(Message::Onboarding(Event::Back)),
         ));
     } else {
         footer = footer.push(controls::action(
             theme,
-            "Dismiss",
+            tr("Dismiss"),
             Kind::Ghost,
             (!screen.submitting).then_some(Message::Onboarding(Event::Dismiss)),
         ));
@@ -504,9 +509,9 @@ fn verification_view<'a>(
         .push(controls::action(
             theme,
             if screen.submitting {
-                "Submitting..."
+                tr("Submitting...")
             } else {
-                "Submit"
+                tr("Submit")
             },
             Kind::Primary,
             screen
@@ -547,13 +552,13 @@ pub fn banner<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
     let raised = theme.surface_paint("raised");
     let (words, button_label) = if server.pending_verification {
         (
-            "You must complete a few more steps before you can talk in this server.",
-            "Complete",
+            tr("You must complete a few more steps before you can talk in this server."),
+            tr("Complete"),
         )
     } else {
         (
-            "Finish this server's onboarding questions to customize your channels and roles.",
-            "Start",
+            tr("Finish this server's onboarding questions to customize your channels and roles."),
+            tr("Start"),
         )
     };
     let note = container(
