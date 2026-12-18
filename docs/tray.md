@@ -260,10 +260,9 @@ The icon is built at 36 pixels for an 18-point item, so it is crisp on a
 Retina display.
 
 `src/main.rs` calls `tray::install_window_menu` before the event loop runs.
-winit builds the main menu again as AppKit finishes launching, so Window →
-Close Window (⌘W) is added on the first turn after
-`NSApplicationDidFinishLaunchingNotification`, into the main menu's Window
-menu (created only if none exists) and again if the main menu is replaced.
+winit sets the main menu once as AppKit finishes launching, and has no Window
+menu, so a Window menu with Close Window (⌘W) is added on the first turn after
+`NSApplicationDidFinishLaunchingNotification`.
 Close Window sends the key window the same close as its red button: it closes
 to the menu bar, or quits when "Close to tray" is off.
 

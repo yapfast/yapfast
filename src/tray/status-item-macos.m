@@ -102,13 +102,8 @@ void yapfast_status_item_drop(void* handle) {
     [[NSStatusBar systemStatusBar] removeStatusItem:tray.item];
 }
 
-static const NSInteger YapfastWindowMenuTag = 6;
-static char YapfastWindowMenuObservation;
-
 @interface YapfastWindowMenu : NSObject
-@property(nonatomic) BOOL watchingMainMenu;
 - (void)scheduleWindowMenu:(NSNotification*)notification;
-- (void)watchMainMenu;
 - (void)installWindowMenu:(id)sender;
 - (void)closeWindow:(id)sender;
 @end
@@ -116,75 +111,30 @@ static char YapfastWindowMenuObservation;
 @implementation YapfastWindowMenu
 - (void)scheduleWindowMenu:(NSNotification*)notification {
     (void)notification;
-    // winit builds its main menu again as AppKit posts this notification,
-    // so install Close Window on the next turn and watch later rebuilds.
-    [self watchMainMenu];
+    // winit sets the main menu as AppKit posts this notification, so install
+    // Close Window on the next turn.
     [self performSelector:@selector(installWindowMenu:) withObject:nil afterDelay:0];
-}
-
-- (void)watchMainMenu {
-    if (self.watchingMainMenu || !NSApp) {
-        return;
-    }
-    // A new main menu takes the Window menu with it; watching it puts Close
-    // Window back when winit (or anything else) replaces the menu.
-    [NSApp addObserver:self
-            forKeyPath:@"mainMenu"
-               options:NSKeyValueObservingOptionNew
-               context:&YapfastWindowMenuObservation];
-    self.watchingMainMenu = YES;
-}
-
-- (void)observeValueForKeyPath:(NSString*)keyPath
-                      ofObject:(id)object
-                        change:(NSDictionary*)change
-                       context:(void*)context {
-    (void)object;
-    (void)change;
-    if (context != &YapfastWindowMenuObservation) {
-        [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
-        return;
-    }
-    if ([keyPath isEqualToString:@"mainMenu"]) {
-        [self performSelector:@selector(installWindowMenu:) withObject:nil afterDelay:0];
-    }
 }
 
 - (void)installWindowMenu:(id)sender {
     (void)sender;
+    static BOOL installed = NO;
+    if (installed) {
+        return;
+    }
     NSApplication* app = NSApp;
     if (!app) {
         return;
     }
-    [self watchMainMenu];
     NSMenu* menubar = app.mainMenu;
     if (!menubar) {
-        // Watching mainMenu installs the menu when it arrives.
         return;
     }
-    NSMenu* menu = nil;
-    for (NSMenuItem* item in menubar.itemArray) {
-        if ([item.title isEqualToString:@"Window"] || [item.submenu.title isEqualToString:@"Window"]) {
-            menu = item.submenu;
-            if (!menu) {
-                menu = [[NSMenu alloc] initWithTitle:@"Window"];
-                item.submenu = menu;
-            }
-            break;
-        }
-    }
-    if (!menu) {
-        menu = [[NSMenu alloc] initWithTitle:@"Window"];
-        NSMenuItem* item = [[NSMenuItem alloc] initWithTitle:@"Window" action:nil keyEquivalent:@""];
-        item.tag = YapfastWindowMenuTag;
-        item.submenu = menu;
-        [menubar addItem:item];
-    }
-    for (NSMenuItem* item in menu.itemArray) {
-        if (item.action == @selector(closeWindow:)) {
-            return;
-        }
-    }
+    installed = YES;
+    NSMenu* menu = [[NSMenu alloc] initWithTitle:@"Window"];
+    NSMenuItem* item = [[NSMenuItem alloc] initWithTitle:@"Window" action:nil keyEquivalent:@""];
+    item.submenu = menu;
+    [menubar addItem:item];
     NSMenuItem* close = [[NSMenuItem alloc] initWithTitle:@"Close Window"
                                                    action:@selector(closeWindow:)
                                             keyEquivalent:@"w"];
@@ -228,7 +178,6 @@ void yapfast_install_window_menu(void) {
                                                  name:NSApplicationDidFinishLaunchingNotification
                                                object:nil];
     if (NSApp) {
-        [target watchMainMenu];
         [target performSelector:@selector(installWindowMenu:) withObject:nil afterDelay:0];
     }
 }
