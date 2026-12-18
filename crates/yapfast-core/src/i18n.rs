@@ -58,17 +58,32 @@ const fn english(code: &'static str, name: &'static str) -> Locale {
 static LOCALES: &[Locale] = &[
     english("en-US", "English (US)"),
     english("en-GB", "English (UK)"),
-    translated!("fr", "Français", ZeroOneOther, DayMonthYear),
+    translated!("id", "Bahasa Indonesia", Single, DayMonthYear),
+    translated!("cs", "Čeština", Czech, DayMonthYear),
     translated!("de", "Deutsch", OneOther, DayMonthYear),
+    translated!("es", "Español", OneOther, DayMonthYear),
+    translated!("fr", "Français", ZeroOneOther, DayMonthYear),
+    translated!("it", "Italiano", OneOther, DayMonthYear),
+    translated!("nl", "Nederlands", OneOther, DayMonthYear),
     translated!("pl", "Polski", Polish, DayMonthYear),
+    translated!("pt", "Português (Brasil)", ZeroOneOther, DayMonthYear),
+    translated!("vi", "Tiếng Việt", Single, DayMonthYear),
+    translated!("tr", "Türkçe", OneOther, DayMonthYear),
     translated!("ru", "Русский", Slavic, DayMonthYear),
     translated!("uk", "Українська", Slavic, DayMonthYear),
+    translated!("ar", "العربية", Arabic, DayMonthYear),
+    translated!("fa", "فارسی", ZeroOneOther, YearMonthDay),
+    translated!("zh", "简体中文", Single, YearMonthDay),
+    translated!("ja", "日本語", Single, YearMonthDay),
 ];
 
 /// Indices follow the Plural-Forms header in each catalog.
 enum Plural {
+    Single,
     OneOther,
     ZeroOneOther,
+    Czech,
+    Arabic,
     Slavic,
     Polish,
 }
@@ -76,8 +91,22 @@ enum Plural {
 impl Plural {
     fn index(&self, n: usize) -> usize {
         match self {
+            Self::Single => 0,
             Self::OneOther => usize::from(n != 1),
             Self::ZeroOneOther => usize::from(n > 1),
+            Self::Czech => match n {
+                1 => 0,
+                2..=4 => 1,
+                _ => 2,
+            },
+            Self::Arabic => match n {
+                0..=2 => n,
+                _ => match n % 100 {
+                    3..=10 => 3,
+                    11..=99 => 4,
+                    _ => 5,
+                },
+            },
             Self::Slavic if n % 10 == 1 && n % 100 != 11 => 0,
             Self::Polish if n == 1 => 0,
             Self::Slavic | Self::Polish
@@ -85,7 +114,7 @@ impl Plural {
             {
                 1
             }
-            _ => 2,
+            Self::Slavic | Self::Polish => 2,
         }
     }
 }
@@ -292,6 +321,14 @@ mod tests {
         assert_eq!(Language::from_tag("en_US.UTF-8"), Some(Language::ENGLISH));
         assert_eq!(Language::from_tag("en-AU").unwrap().code(), "en-GB");
         assert_eq!(Language::from_tag("de_AT"), Some(german()));
+        for (tag, code) in [
+            ("pt_BR.UTF-8", "pt"),
+            ("zh-Hans-CN", "zh"),
+            ("es-419", "es"),
+            ("ar_EG", "ar"),
+        ] {
+            assert_eq!(Language::from_tag(tag).unwrap().code(), code);
+        }
         assert_eq!(Language::from_tag("xx"), None);
     }
 
@@ -309,8 +346,17 @@ mod tests {
 
     #[test]
     fn plural_forms_count_as_each_language_does() {
+        assert_eq!(Plural::Single.index(17), 0);
         assert_eq!(Plural::OneOther.index(0), 1);
         assert_eq!(Plural::ZeroOneOther.index(0), 0);
+        assert_eq!(
+            [0, 1, 2, 4, 5, 21].map(|n| Plural::Czech.index(n)),
+            [2, 0, 1, 1, 2, 2]
+        );
+        assert_eq!(
+            [0, 1, 2, 3, 10, 11, 99, 100, 101, 102, 103].map(|n| Plural::Arabic.index(n)),
+            [0, 1, 2, 3, 3, 4, 4, 5, 5, 5, 3]
+        );
         let counts = [1, 2, 5, 11, 12, 21, 22, 25];
         assert_eq!(
             counts.map(|n| Plural::Slavic.index(n)),
@@ -320,6 +366,18 @@ mod tests {
             counts.map(|n| Plural::Polish.index(n)),
             [0, 1, 2, 2, 2, 2, 1, 2]
         );
+    }
+
+    #[test]
+    fn compiled_plural_forms_follow_the_locale() {
+        let days = |code, n| trn_in(Language::from_code(code).unwrap(), "{n} day", "{n} days", n);
+        assert_eq!(days("ja", 7), "7 日");
+        assert_eq!(days("cs", 3), "3 dny");
+        assert_eq!(days("cs", 5), "5 dní");
+        assert_eq!(days("ar", 2), "يومان");
+        assert_eq!(days("ar", 5), "5 أيام");
+        assert_eq!(days("ar", 11), "11 يومًا");
+        assert_eq!(days("ar", 100), "100 يوم");
     }
 
     #[test]

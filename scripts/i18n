@@ -24,18 +24,33 @@ DOMAIN = "yapfast-ui"
 # The forms of each language's counted texts: Plural-Forms of its file, and how
 # many forms it has. Must match `Plural::index` in crates/yapfast-core/src/i18n.rs.
 PLURALS = {
+    "single": ("nplurals=1; plural=0;", 1),
     "one-other": ("nplurals=2; plural=(n != 1);", 2),
     "zero-one-other": ("nplurals=2; plural=(n > 1);", 2),
+    "czech": ("nplurals=3; plural=(n==1 ? 0 : n>=2 && n<=4 ? 1 : 2);", 3),
+    "arabic": ("nplurals=6; plural=(n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n%100>=3 && n%100<=10 ? 3 : n%100>=11 ? 4 : 5);", 6),
     "slavic": ("nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);", 3),
     "polish": ("nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);", 3),
 }
 LANGUAGES = {
-    "de": ("German", "one-other"),
-    "fr": ("French", "zero-one-other"),
-    "pl": ("Polish", "polish"),
-    "ru": ("Russian", "slavic"),
-    "uk": ("Ukrainian", "slavic"),
+    "ar": ("Arabic", "arabic"),
     "be": ("Belarusian", "slavic"),
+    "cs": ("Czech", "czech"),
+    "de": ("German", "one-other"),
+    "es": ("Spanish", "one-other"),
+    "fa": ("Persian", "zero-one-other"),
+    "fr": ("French", "zero-one-other"),
+    "id": ("Indonesian", "single"),
+    "it": ("Italian", "one-other"),
+    "ja": ("Japanese", "single"),
+    "nl": ("Dutch", "one-other"),
+    "pl": ("Polish", "polish"),
+    "pt": ("Brazilian Portuguese", "zero-one-other"),
+    "ru": ("Russian", "slavic"),
+    "tr": ("Turkish", "one-other"),
+    "uk": ("Ukrainian", "slavic"),
+    "vi": ("Vietnamese", "single"),
+    "zh": ("Simplified Chinese", "single"),
 }
 
 
@@ -342,10 +357,17 @@ def check(texts):
                     continue
                 want = placeholders(text)
                 got = placeholders(form)
-                counted = plural is not None and (nforms != 2 or index == 0)
-                if got != want and not (counted and set(got) <= set(want)):
+                # Some languages express the count in the noun itself.
+                # Other fields, including numbered arguments, are required.
+                if plural and "n" in want and "n" not in got:
+                    want.remove("n")
+                if got != want:
                     print(f"{code}: placeholders of {text!r} differ in {form!r}")
                     problems += 1
+                for mention in ("@everyone", "@here"):
+                    if (mention in text) != (mention in form):
+                        print(f"{code}: keep {mention} unchanged in {text!r}")
+                        problems += 1
                 if "\u2014" in form and "\u2014" not in text:
                     print(f"{code}: an em-dash in {form!r}")
                     problems += 1
