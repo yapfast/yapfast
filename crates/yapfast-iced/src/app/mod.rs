@@ -368,9 +368,7 @@ impl App {
             client.dispatch(action);
         }
         layout.remember(&mut client.app);
-        // How calls send and play, as Voice's settings keep it; every text in
-        // the language Appearance chose, and message times on the clock
-        // Messages chose; the games named by hand.
+        // Restore voice, language and clock settings before drawing the window.
         layout.voice.apply();
         layout.prefs.apply_language();
         yapfast_core::discord::set_custom_games(&layout.prefs.game_executables);

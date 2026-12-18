@@ -1,6 +1,7 @@
 //! Language and the formats used to show dates and times.
 
 use iced::{Element, widget::container};
+use yapfast_core::clock::DateFormat;
 use yapfast_core::i18n::{Language, later, tr};
 
 use super::{Page, Pref, pref};
@@ -26,13 +27,13 @@ impl<'a> Page<'a> {
             .date_format
             .and_then(|index| usize::try_from(index).ok())
             .filter(|&index| index < DATE_FORMATS.len())
-            .unwrap_or_else(|| usize::from(prefs.twelve_hour()));
+            .unwrap_or_else(|| DateFormat::default_for(prefs.twelve_hour()) as usize);
         let time = TIME_FORMATS
             .iter()
             .position(|format| *format == prefs.twelve_hour_clock)
             .unwrap_or(0);
         let languages: Vec<&str> = std::iter::once(tr("System language"))
-            .chain(Language::offered().into_iter().map(Language::name))
+            .chain(Language::offered().map(Language::name))
             .collect();
         let language = self.card(Card::Language).push(
             self.row(Key::Language)
@@ -40,7 +41,12 @@ impl<'a> Page<'a> {
                     Drop::Language,
                     &languages,
                     prefs.language_place(),
-                    |place| pref(Pref::Language(place)),
+                    |place| {
+                        let choice = place
+                            .checked_sub(1)
+                            .and_then(|i| Language::offered().nth(i));
+                        pref(Pref::Language(choice))
+                    },
                 ))
                 .view(look),
         );

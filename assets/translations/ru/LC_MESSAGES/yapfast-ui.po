@@ -403,7 +403,7 @@ msgstr "Прими запрос, чтобы ответить. Если прои�
 
 #: crates/yapfast-iced/src/settings/mod.rs
 msgid "Accessibility"
-msgstr "Специальные возможности"
+msgstr "Доступность"
 
 #: crates/yapfast-iced/src/settings/mod.rs crates/yapfast-iced/src/settings/pages/account.rs crates/yapfast-iced/src/settings/pages/discord.rs
 msgid "Account"

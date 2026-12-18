@@ -34,9 +34,7 @@ pub(crate) fn preview() -> (App, tempfile::TempDir) {
 /// of a Yapfast that has no account yet.
 pub(super) fn start(folder: &tempfile::TempDir, preview: bool) -> App {
     install_fonts();
-    // The texts read in English whatever the machine's language is, and a
-    // test's language change stays on its thread. The window follows the
-    // system's language as it opens, so this is set again after.
+    // Simulate an English system. A saved choice overrides it on this thread.
     pin_language(Some(Language::ENGLISH));
     let runtime = Arc::new(BackgroundRuntime::new().expect("runtime"));
     let mut client = Client::new(runtime, folder.path().into());
@@ -44,7 +42,6 @@ pub(super) fn start(folder: &tempfile::TempDir, preview: bool) -> App {
         client.dispatch(Action::Preview);
     }
     let mut app = App::new(client, (1120, 760)).0;
-    pin_language(Some(Language::ENGLISH));
     // As the window opens, in front.
     app.shell.window = Some(iced::window::Id::unique());
     app.shell.focused = true;

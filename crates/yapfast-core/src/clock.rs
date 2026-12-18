@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 use chrono::{DateTime, Datelike, Local, TimeZone, Timelike};
 
-use crate::i18n::{Language, language, tr_ctx_in, tr_in};
+use crate::i18n::{Language, language, named, tr_ctx_in, tr_in};
 
 /// How a date's day, month and year are ordered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,6 +23,15 @@ impl DateFormat {
         DateFormat::MonthDayYear,
         DateFormat::YearMonthDay,
     ];
+
+    /// Translated dates follow the locale. English keeps the clock-based default.
+    pub fn default_for(twelve_hour: bool) -> Self {
+        language().date_order().unwrap_or(if twelve_hour {
+            Self::MonthDayYear
+        } else {
+            Self::DayMonthYear
+        })
+    }
 
     /// The pattern a date in digits follows, such as `{day}/{month}/{year}`,
     /// in the language: German writes `{day}.{month}.{year}`.
@@ -52,6 +61,7 @@ impl DateFormat {
     }
 
     /// Discord's `<t:…>` timestamps in digits, in English.
+    #[cfg(feature = "discord")]
     fn numeric(self) -> &'static str {
         match self {
             Self::DayMonthYear => "%d/%m/%Y",
@@ -61,6 +71,7 @@ impl DateFormat {
     }
 
     /// Discord's `<t:…>` timestamps in words, in English.
+    #[cfg(feature = "discord")]
     fn long(self) -> &'static str {
         match self {
             Self::DayMonthYear => "%-d %B %Y",
@@ -73,8 +84,7 @@ impl DateFormat {
 const AUTO_FORMAT: u8 = 0;
 static FORMAT: AtomicU8 = AtomicU8::new(AUTO_FORMAT);
 
-/// Sets the date format for what follows; none follows the clock: 12-hour is
-/// month first.
+/// With no explicit choice, dates follow the language and clock.
 pub fn set_date_format(format: Option<DateFormat>) {
     let format = format.map_or(AUTO_FORMAT, |format| {
         DateFormat::ALL
@@ -88,10 +98,7 @@ pub fn set_date_format(format: Option<DateFormat>) {
 
 fn format_for(twelve_hour: bool) -> DateFormat {
     match FORMAT.load(Ordering::Relaxed) {
-        // A language of its own writes dates the way its people do.
-        AUTO_FORMAT if !language().is_english() => language().locale().dates,
-        AUTO_FORMAT if twelve_hour => DateFormat::MonthDayYear,
-        AUTO_FORMAT => DateFormat::DayMonthYear,
+        AUTO_FORMAT => DateFormat::default_for(twelve_hour),
         chosen => DateFormat::ALL[usize::from(chosen - 1).min(2)],
     }
 }
@@ -99,10 +106,10 @@ fn format_for(twelve_hour: bool) -> DateFormat {
 /// A phrase of the catalog with its `{time}`, `{weekday}` and `{day}` filled in,
 /// in `language`.
 fn phrase(language: Language, text: &'static str, time: &str, weekday: &str, day: &str) -> String {
-    tr_in(language, text)
-        .replace("{time}", time)
-        .replace("{weekday}", weekday)
-        .replace("{day}", day)
+    named(
+        tr_in(language, text),
+        &[("time", &time), ("weekday", &weekday), ("day", &day)],
+    )
 }
 
 /// A weekday's name in `language`.
@@ -151,17 +158,23 @@ fn date_text<Tz: TimeZone>(then: &DateTime<Tz>, dates: DateFormat, in_words: boo
     let language = language();
     // Year first stays in digits, as ISO writes it, even where the others use words.
     if in_words && dates != DateFormat::YearMonthDay {
-        dates
-            .words(language)
-            .replace("{day}", &then.day().to_string())
-            .replace("{month}", month_name(then.month(), language))
-            .replace("{year}", &then.year().to_string())
+        named(
+            dates.words(language),
+            &[
+                ("day", &then.day()),
+                ("month", &month_name(then.month(), language)),
+                ("year", &then.year()),
+            ],
+        )
     } else {
-        dates
-            .short(language)
-            .replace("{day}", &format!("{:02}", then.day()))
-            .replace("{month}", &format!("{:02}", then.month()))
-            .replace("{year}", &then.year().to_string())
+        named(
+            dates.short(language),
+            &[
+                ("day", &format_args!("{:02}", then.day())),
+                ("month", &format_args!("{:02}", then.month())),
+                ("year", &then.year()),
+            ],
+        )
     }
 }
 
@@ -278,9 +291,10 @@ where
         "period",
         if then.hour12().0 { "PM" } else { "AM" },
     );
-    tr_ctx_in(language, "12-hour time", "{time} {period}")
-        .replace("{time}", &time)
-        .replace("{period}", period)
+    named(
+        tr_ctx_in(language, "12-hour time", "{time} {period}"),
+        &[("time", &time), ("period", &period)],
+    )
 }
 
 /// When a Unix time is from `now`, as Discord's client words an audit log
@@ -429,12 +443,14 @@ where
 {
     let then = at(zone, seconds);
     let days = (then.date_naive() - at(zone, now).date_naive()).num_days();
-    let time = time_in(zone, seconds, twelve_hour, false);
     match days {
-        0 => time,
-        -1 => format!("Yesterday at {time}"),
-        days if days > -7 => then.format("%A").to_string(),
-        _ => then.format(dates.numeric()).to_string(),
+        0 => time_in(zone, seconds, twelve_hour, false),
+        -1 => {
+            let time = time_in(zone, seconds, twelve_hour, false);
+            phrase(language(), "Yesterday at {time}", &time, "", "")
+        }
+        days if days > -7 => weekday_name(then.weekday(), language()).to_owned(),
+        _ => date_text(&then, dates, false),
     }
 }
 
@@ -712,6 +728,24 @@ mod tests {
             at(now - 7 * day, true, DateFormat::MonthDayYear),
             "09/29/2026"
         );
+    }
+
+    #[test]
+    fn german_dates_stay_day_first_on_a_twelve_hour_clock() {
+        use crate::i18n::pin_language;
+
+        pin_language(Some(Language::from_code("de").unwrap()));
+        let default = DateFormat::default_for(true);
+        assert_eq!(default, DateFormat::DayMonthYear);
+        let now = 1_791_329_400;
+        let utc = FixedOffset::east_opt(0).unwrap();
+        let forwarded =
+            |days: u64, dates| forwarded_in(&utc, now - days * 86_400, now, false, dates);
+        assert_eq!(forwarded(1, default), "Gestern um 23:30 Uhr");
+        assert_eq!(forwarded(2, default), "Sonntag");
+        assert_eq!(forwarded(7, default), "29.09.2026");
+        assert_eq!(forwarded(7, DateFormat::MonthDayYear), "09/29/2026");
+        pin_language(None);
     }
 
     #[test]

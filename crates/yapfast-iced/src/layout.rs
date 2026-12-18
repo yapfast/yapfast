@@ -348,8 +348,7 @@ impl KeptSticker {
 #[derive(Default, serde::Deserialize)]
 #[serde(default)]
 pub struct Prefs {
-    /// Appearance's language: Discord's code for it, following the system's
-    /// unless chosen.
+    /// The chosen language code, or None to follow the system.
     pub interface_language: Option<String>,
     /// Messages: the clock, its seconds, the date's order (an index into
     /// `clock::DateFormat::ALL`, following the clock unless chosen; the
@@ -657,33 +656,22 @@ impl Prefs {
         }
     }
 
-    /// The language the window reads in: the one chosen if it has
-    /// translations, else the system's, else English.
-    pub fn language(&self) -> Language {
+    fn selected_language(&self) -> Option<Language> {
         self.interface_language
             .as_deref()
             .and_then(Language::from_code)
-            .filter(|language| language.is_offered())
-            .unwrap_or_else(Language::system)
     }
 
     /// The choice Language & Time shows: 0 for the system's language while
     /// none is chosen, else the language's place among those offered, after it.
     pub fn language_place(&self) -> usize {
-        if self.interface_language.is_none() {
-            return 0;
-        }
-        let language = self.language();
-        Language::offered()
-            .iter()
-            .position(|&offered| offered == language)
-            .map_or(0, |place| place + 1)
+        self.selected_language()
+            .map_or(0, |language| language.index() + 1)
     }
 
-    /// Hands the language to every text, and what words the dates and times
-    /// in it.
+    /// Apply the language before resolving the default date order.
     pub fn apply_language(&self) {
-        set_language(self.language());
+        set_language(self.selected_language().unwrap_or_else(Language::system));
         self.apply_clock();
     }
 
