@@ -6,6 +6,7 @@ use iced::{Element, widget::text};
 use super::{Pref, message_size};
 use crate::settings::{Card, Key, Page};
 use crate::{app::Message, form};
+use yapfast_core::i18n::{self, tr};
 
 impl<'a> Page<'a> {
     pub(in crate::settings) fn messages_page(self) -> Element<'a, Message> {
@@ -14,22 +15,23 @@ impl<'a> Page<'a> {
         let layout = self.cx.layout;
         let prefs = &layout.prefs;
         let preview = self.sample(vec![
-            text("Thinking co-op after nine, if people are up for it.")
+            text(tr("Thinking co-op after nine, if people are up for it."))
                 .size(message_size(prefs))
                 .color(theme.text)
                 .into(),
         ]);
         let networks = if cfg!(feature = "matrix") && self.linked() {
-            "Discord and Matrix show"
+            tr("Discord and Matrix show")
         } else if cfg!(feature = "matrix") {
-            "Matrix shows"
+            tr("Matrix shows")
         } else {
-            "Discord shows"
+            tr("Discord shows")
         };
         let typing = self
             .row(Key::ShareTyping)
-            .hint(format!(
-                "{networks} \"typing...\" while you write. Others still show here when they type."
+            .hint(i18n::fill(
+                tr("{} \"typing...\" while you write. Others still show here when they type."),
+                &[&networks],
             ))
             .switch(
                 theme,
@@ -45,7 +47,7 @@ impl<'a> Page<'a> {
         let avatars = self
             .row(Key::CompactAvatars)
             .off((!compact).then_some(
-                "To hide avatars, go to Accessibility and select Compact under Chat Message Display.",
+                tr("To hide avatars, go to Accessibility and select Compact under Chat Message Display."),
             ))
             .switch(
                 theme,

@@ -15,10 +15,10 @@ pub const MEMBER_PAGE_SIZES: [usize; 4] = [12, 25, 50, 100];
 /// Discord's orders, after its own: by when members joined the server,
 /// newest or oldest first, then by when they joined Discord.
 pub const MEMBER_SORTS: [&str; 4] = [
-    "Member Since (Newest first)",
-    "Member Since (Oldest first)",
-    "Joined Discord (Newest first)",
-    "Joined Discord (Oldest first)",
+    crate::i18n::later("Member Since (Newest first)"),
+    crate::i18n::later("Member Since (Oldest first)"),
+    crate::i18n::later("Joined Discord (Newest first)"),
+    crate::i18n::later("Joined Discord (Oldest first)"),
 ];
 
 /// Something done on Members.

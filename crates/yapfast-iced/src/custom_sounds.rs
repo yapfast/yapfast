@@ -8,6 +8,7 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
+use yapfast_core::i18n::tr;
 
 use yapfast_core::{
     ring::Tone,
@@ -42,10 +43,11 @@ fn path(root: &Path, slot: SoundSlot) -> PathBuf {
 }
 
 pub(crate) fn decode(slot: SoundSlot, file: &Path) -> Result<Arc<[i16]>, String> {
-    let bytes = read(file, media::MAX_SOUND_BYTES)
-        .map_err(|error| format!("Couldn't read the selected file. {error}"))?;
-    let samples =
-        media::decode_sound(file, &bytes).map_err(|error| format!("The selected file {error}."))?;
+    let bytes = read(file, media::MAX_SOUND_BYTES).map_err(|error| {
+        yapfast_core::i18n::fill(tr("Couldn't read the selected file. {}"), &[&error])
+    })?;
+    let samples = media::decode_sound(file, &bytes)
+        .map_err(|error| yapfast_core::i18n::fill(tr("The selected file {}."), &[&error]))?;
     let longest = slot.longest();
     if media::seconds(&samples) > longest {
         return Err(format!("Use a sound no longer than {longest} seconds."));
