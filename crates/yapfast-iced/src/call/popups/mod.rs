@@ -4,6 +4,7 @@
 //! voice menu with its volume controls.
 
 use std::borrow::Cow;
+use yapfast_core::i18n::tr;
 
 use iced::{
     Element, Point, Task,
@@ -237,7 +238,7 @@ fn more_options(ctx: crate::ctx::Ctx<'_>) -> Option<Element<'_, Message>> {
     if ctx.app.menu_choices(call).contains(&MenuChoice::Invite) {
         rows = rows.push(popup_row(
             ctx,
-            "Invite to Voice",
+            tr("Invite to Voice"),
             None,
             Some(Icon::UserPlus),
             Check::None,
@@ -247,24 +248,24 @@ fn more_options(ctx: crate::ctx::Ctx<'_>) -> Option<Element<'_, Message>> {
     }
     rows = rows
         .push(toggle(
-            "Grid View",
+            tr("Grid View"),
             ctx.call.focus.is_none(),
             Event::Focus(ctx.call.focus.is_none().then_some(0)),
         ))
         .push(toggle(
-            "Show My Own Camera",
+            tr("Show My Own Camera"),
             !ctx.call.hide_own_camera,
             Event::ToggleOwnCamera,
         ))
         .push(toggle(
-            "Show Non-Video Participants",
+            tr("Show Non-Video Participants"),
             !ctx.call.hide_non_video,
             Event::ToggleNonVideo,
         ))
         .push(crate::controls::separator(ctx.look.theme))
         .push(popup_row(
             ctx,
-            "Voice & Video Settings",
+            tr("Voice & Video Settings"),
             None,
             Some(Icon::Settings),
             Check::None,

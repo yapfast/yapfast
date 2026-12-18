@@ -12,7 +12,11 @@ use std::{
 
 use iced::{Point, Settings, mouse, widget::Id};
 use iced_test::{Simulator, selector::Candidate};
-use yapfast_core::{application::Action, runtime::BackgroundRuntime};
+use yapfast_core::{
+    application::Action,
+    i18n::{Language, pin_language},
+    runtime::BackgroundRuntime,
+};
 
 use crate::{
     app::{App, Message},
@@ -30,6 +34,8 @@ pub(crate) fn preview() -> (App, tempfile::TempDir) {
 /// of a Yapfast that has no account yet.
 pub(super) fn start(folder: &tempfile::TempDir, preview: bool) -> App {
     install_fonts();
+    // Simulate an English system. A saved choice overrides it on this thread.
+    pin_language(Some(Language::ENGLISH));
     let runtime = Arc::new(BackgroundRuntime::new().expect("runtime"));
     let mut client = Client::new(runtime, folder.path().into());
     if preview {

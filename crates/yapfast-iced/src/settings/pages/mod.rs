@@ -8,6 +8,7 @@ use iced::{
 };
 use yapfast_core::{
     application::Action,
+    i18n::Language,
     sounds::{Sound, SoundSet},
 };
 
@@ -70,6 +71,8 @@ const ANIMATES: [Animate; 4] = [
 /// the slider was let go, when it's kept).
 #[derive(Clone, Debug)]
 pub enum Pref {
+    /// None follows the system.
+    Language(Option<Language>),
     TimeFormat(Option<bool>),
     Seconds(bool),
     DateFormat(usize),
@@ -244,6 +247,15 @@ impl Settings {
     pub(in crate::settings) fn pref(&mut self, pref: Pref, cx: &mut Cx<'_>) {
         let prefs = &mut cx.layout.prefs;
         match pref {
+            Pref::Language(language) => {
+                let chosen = language.map(Language::code);
+                self.open = None;
+                prefs.interface_language = chosen.map(str::to_owned);
+                // Every text, and the order and words of dates and times.
+                prefs.apply_language();
+                cx.keep("interface_language", chosen);
+                cx.request(Request::Changed(Shown::Language));
+            }
             Pref::LogLevel(level) => {
                 self.open = None;
                 prefs.log_level = Some(level);
