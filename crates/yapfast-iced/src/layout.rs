@@ -22,6 +22,7 @@ use yapfast_core::discord_network::Network;
 use yapfast_core::{
     application::{Application, StickerUse},
     chat::Sticker,
+    i18n::{Language, set_language},
     keybinds::{Binding, Shortcut},
     ring::{self, Tone},
     theme::Custom,
@@ -347,8 +348,11 @@ impl KeptSticker {
 #[derive(Default, serde::Deserialize)]
 #[serde(default)]
 pub struct Prefs {
+    /// The chosen language code, or None to follow the system.
+    pub interface_language: Option<String>,
     /// Messages: the clock, its seconds, the date's order (an index into
-    /// `clock::DateFormat::ALL`, following the clock unless chosen), link
+    /// `clock::DateFormat::ALL`, following the clock unless chosen; the
+    /// language's own order when it isn't English), link
     /// previews, boost gems, mentioning those replied to, tracking taken out
     /// of links sent, sharing that this account types; and Accessibility's
     /// text size in chat and when animations play. The text size is
@@ -650,6 +654,25 @@ impl Prefs {
             frames: self.profile_frames.unwrap_or(default.frames),
             background: self.profile_backgrounds.unwrap_or(default.background),
         }
+    }
+
+    fn selected_language(&self) -> Option<Language> {
+        self.interface_language
+            .as_deref()
+            .and_then(Language::from_code)
+    }
+
+    /// The choice Language & Time shows: 0 for the system's language while
+    /// none is chosen, else the language's place among those offered, after it.
+    pub fn language_place(&self) -> usize {
+        self.selected_language()
+            .map_or(0, |language| language.index() + 1)
+    }
+
+    /// Apply the language before resolving the default date order.
+    pub fn apply_language(&self) {
+        set_language(self.selected_language().unwrap_or_else(Language::system));
+        self.apply_clock();
     }
 
     /// Tells detection which games on the list are never shown: those on.

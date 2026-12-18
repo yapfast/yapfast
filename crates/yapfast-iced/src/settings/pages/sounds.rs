@@ -24,32 +24,33 @@ use crate::{
     form,
     pictures::Icon,
 };
+use yapfast_core::i18n::{later, tr};
 
 pub(super) const SOUND_SETS: [&str; 6] = [
-    "New Kalimba",
-    "Felt piano",
-    "Soft marimba",
-    "Mellow Rhodes",
-    "Glow",
-    "Flute",
+    later("New Kalimba"),
+    later("Felt piano"),
+    later("Soft marimba"),
+    later("Mellow Rhodes"),
+    later("Glow"),
+    later("Flute"),
 ];
 
 /// Each of Yapfast's sounds, in `Sound::ALL`'s order.
 pub(super) const SOUND_NAMES: [&str; 14] = [
-    "Someone joins the call",
-    "Someone leaves the call",
-    "Muting",
-    "Unmuting",
-    "Deafening",
-    "Undeafening",
-    "A message",
-    "A mention",
-    "Someone starts watching a stream",
-    "Someone stops watching a stream",
-    "Someone starts streaming",
-    "Someone stops streaming",
-    "Push to talk activate",
-    "Push to talk deactivate",
+    later("Someone joins the call"),
+    later("Someone leaves the call"),
+    later("Muting"),
+    later("Unmuting"),
+    later("Deafening"),
+    later("Undeafening"),
+    later("A message"),
+    later("A mention"),
+    later("Someone starts watching a stream"),
+    later("Someone stops watching a stream"),
+    later("Someone starts streaming"),
+    later("Someone stops streaming"),
+    later("Push to talk activate"),
+    later("Push to talk deactivate"),
 ];
 
 #[derive(Default)]
@@ -139,8 +140,8 @@ impl Settings {
                 let (task, handle) = Task::perform(
                     async move {
                         let picked = rfd::AsyncFileDialog::new()
-                            .set_title("Choose a custom sound")
-                            .add_filter("Audio", &SOUND_EXTENSIONS)
+                            .set_title(tr("Choose a custom sound"))
+                            .add_filter(tr("Audio"), &SOUND_EXTENSIONS)
                             .pick_file()
                             .await?;
                         Some(
@@ -167,8 +168,9 @@ impl Settings {
                 files.picking = None;
                 if let Some(result) = result {
                     match result.and_then(|samples| {
-                        custom_sounds::save(cx.client.root(), slot, &samples)
-                            .map_err(|error| format!("Couldn't save the sound. {error}"))?;
+                        custom_sounds::save(cx.client.root(), slot, &samples).map_err(|error| {
+                            yapfast_core::i18n::fill(tr("Couldn't save the sound. {}"), &[&error])
+                        })?;
                         Ok(samples)
                     }) {
                         Ok(samples) => {
@@ -192,7 +194,10 @@ impl Settings {
                     files.error = None;
                 }
                 Err(error) => {
-                    files.error = Some((slot, format!("Couldn't remove the sound. {error}")));
+                    files.error = Some((
+                        slot,
+                        yapfast_core::i18n::fill(tr("Couldn't remove the sound. {}"), &[&error]),
+                    ));
                 }
             },
         }
@@ -231,7 +236,12 @@ fn preview(cx: &Cx<'_>, files: &mut Editor, slot: SoundSlot) {
     };
     match Ringer::preview(tone, cx.state().voice.speaker.as_deref()) {
         Ok(preview) => files.ring_preview = Some(preview),
-        Err(error) => files.error = Some((slot, format!("Couldn't play the sound. {error}"))),
+        Err(error) => {
+            files.error = Some((
+                slot,
+                yapfast_core::i18n::fill(tr("Couldn't play the sound. {}"), &[&error]),
+            ));
+        }
     }
 }
 
@@ -261,7 +271,7 @@ impl<'a> Page<'a> {
                 self.row(Key::SoundVolume)
                     .end(
                         self.end_slider(
-                            slider("Event volume", volume, 200, |value| {
+                            slider(tr("Event volume"), volume, 200, |value| {
                                 pref(Pref::SoundVolume(value, false))
                             })
                             .on_release(pref(Pref::SoundVolume(volume, true))),
@@ -284,15 +294,17 @@ impl<'a> Page<'a> {
             );
         let mut parts = vec![form::note(
             theme,
-            "Call tones and sounds for messages, voice and streams play on the speakers chosen for calls.",
+            tr(
+                "Call tones and sounds for messages, voice and streams play on the speakers chosen for calls.",
+            ),
         )];
         parts.extend(sounds.view(look));
         if custom || voice.adjust_each_sound {
-            let mut each = form::section("Each sound");
+            let mut each = form::section(tr("Each sound"));
             if custom {
                 for (slot, name) in [
-                    (SoundSlot::Ring, "Incoming call"),
-                    (SoundSlot::Ringback, "Outgoing call"),
+                    (SoundSlot::Ring, tr("Incoming call")),
+                    (SoundSlot::Ringback, tr("Outgoing call")),
                 ] {
                     each = each.push(form::padded(
                         self.sound_row(slot, text(name).size(15).color(theme.text).into()),
@@ -352,7 +364,7 @@ impl<'a> Page<'a> {
         let servers = entrance_servers(state);
         let chosen = settings.sound_editor.entrance_server.min(servers.len() - 1);
         let server = servers[chosen].clone();
-        let names: Vec<String> = std::iter::once("All servers".to_owned())
+        let names: Vec<String> = std::iter::once(tr("All servers").to_owned())
             .chain(state.servers.iter().filter_map(|server| {
                 yapfast_core::discord::parse_server(&server.id).map(|_| server.name.clone())
             }))
@@ -370,8 +382,8 @@ impl<'a> Page<'a> {
                     .find(|sound| sound.id == join.sound && sound.guild == join.guild);
                 match (named, catalog) {
                     (Some(sound), _) => sound.name.clone(),
-                    (None, None) => "Loading...".to_owned(),
-                    (None, Some(_)) => "A sound that's gone".to_owned(),
+                    (None, None) => tr("Loading...").to_owned(),
+                    (None, Some(_)) => tr("A sound that's gone").to_owned(),
                 }
             });
         let nitro = self.cx.app.discord_nitro();
@@ -389,7 +401,7 @@ impl<'a> Page<'a> {
             )
             .width(200)
             .into(),
-            form::readout(theme, sound.clone().unwrap_or_default(), "None", false)
+            form::readout(theme, sound.clone().unwrap_or_default(), tr("None"), false)
                 .width(Length::Fill)
                 .into(),
         ];
@@ -399,7 +411,7 @@ impl<'a> Page<'a> {
             let groups = catalog.map_or(&[][..], |groups| &groups[..]);
             let board = crate::call::popups::soundboard::sound_board(
                 self.cx,
-                "Choose an entrance sound",
+                tr("Choose an entrance sound"),
                 groups,
                 None,
                 false,
@@ -411,7 +423,7 @@ impl<'a> Page<'a> {
         let choose: Element<'a, Message> = crate::popover::Popover::new(
             action(
                 theme,
-                "Choose",
+                tr("Choose"),
                 Kind::Plain,
                 nitro.then(|| crate::app::settings(SettingsEvent::Drop(Drop::Start))),
             ),
@@ -430,7 +442,7 @@ impl<'a> Page<'a> {
             line.push(
                 action(
                     theme,
-                    "Remove",
+                    tr("Remove"),
                     Kind::Ghost,
                     Some(message(Event::Entrance(None))),
                 )
@@ -439,9 +451,9 @@ impl<'a> Page<'a> {
         }
         self.row(Key::EntranceSound)
             .badge(self.discord_only())
-            .off((!nitro).then_some(
+            .off((!nitro).then_some(tr(
                 "Entrance sounds play to everyone as you join a voice channel. They need Nitro.",
-            ))
+            )))
             .below(row(line).spacing(8).align_y(Alignment::Center))
             .view(self.cx.look)
     }
@@ -451,7 +463,7 @@ impl<'a> Page<'a> {
         let voice = &self.cx.layout.voice;
         let files = &self.s.sound_editor;
         let play = look
-            .icon_button(Icon::Play, "Play", message(Event::Preview(slot)))
+            .icon_button(Icon::Play, tr("Play"), message(Event::Preview(slot)))
             .size(32.0, 18);
         if !voice.uses_custom_sounds() {
             return form::beside(label, play);
@@ -460,9 +472,9 @@ impl<'a> Page<'a> {
         let has_file = voice.custom_sounds.contains_key(&slot);
         let can_change = files.picking.is_none();
         let open = files.menu == Some(slot);
-        let mut options = vec![("Default", Some(Choice::Default)), ("Custom", None)];
+        let mut options = vec![(tr("Default"), Some(Choice::Default)), (tr("Custom"), None)];
         if has_file {
-            options.push(("Uploaded file", Some(Choice::File)));
+            options.push((tr("Uploaded file"), Some(Choice::File)));
         }
         let selected = Some(voice.sound_choice(slot));
         let current = options.iter().position(|(_, choice)| *choice == selected);
@@ -486,7 +498,7 @@ impl<'a> Page<'a> {
             actions = actions.push(
                 look.icon_button(
                     Icon::X,
-                    "Remove uploaded file",
+                    tr("Remove uploaded file"),
                     can_change.then(|| message(Event::Remove(slot))),
                 )
                 .size(32.0, 18),

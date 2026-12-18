@@ -1423,7 +1423,6 @@ A timed-out account keeps its own banner.
 
 ## Dates
 
-A day divider reads 12px semibold. With a 12-hour clock dates are month-first
-as in en-US ("November 4, 2026"); with a 24-hour clock they are day-first,
-unless Settings chooses a date format. The chat header
+A day divider reads 12px semibold. Dates follow the order shown in
+[Language & Time](../client/settings.md). The chat header
 puts a 4px round dot between the channel name and its topic.
