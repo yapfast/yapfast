@@ -29,9 +29,7 @@ static CFStringRef device_string(AudioObjectID device, AudioObjectPropertySelect
 }
 
 static CFStringRef device_uid(const char* device, bool output) {
-    if (device && strncmp(device, "name:", 5))
-        return CFStringCreateWithCString(NULL, device, kCFStringEncodingUTF8);
-    if (!device) {
+    if (!device || strcmp(device, "default") == 0) {
         AudioObjectPropertyAddress property = {output ? kAudioHardwarePropertyDefaultOutputDevice
                                                       : kAudioHardwarePropertyDefaultInputDevice,
                                                kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
@@ -41,6 +39,8 @@ static CFStringRef device_uid(const char* device, bool output) {
             return NULL;
         return device_string(selected, kAudioDevicePropertyDeviceUID);
     }
+    if (strncmp(device, "name:", 5))
+        return CFStringCreateWithCString(NULL, device, kCFStringEncodingUTF8);
     AudioObjectPropertyAddress inventory = {kAudioHardwarePropertyDevices, kAudioObjectPropertyScopeGlobal,
                                             kAudioObjectPropertyElementMain};
     UInt32 size = 0;
@@ -74,6 +74,15 @@ static CFStringRef device_uid(const char* device, bool output) {
 
 bool yapfast_audio_endpoint(const char* device, bool output, char* buffer, size_t length) {
     CFStringRef uid = device_uid(device, output);
+    if (!uid)
+        return false;
+    bool result = CFStringGetCString(uid, buffer, (CFIndex)length, kCFStringEncodingUTF8);
+    CFRelease(uid);
+    return result;
+}
+
+bool yapfast_audio_device_uid(AudioObjectID device, char* buffer, size_t length) {
+    CFStringRef uid = device_string(device, kAudioDevicePropertyDeviceUID);
     if (!uid)
         return false;
     bool result = CFStringGetCString(uid, buffer, (CFIndex)length, kCFStringEncodingUTF8);

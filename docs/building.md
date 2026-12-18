@@ -414,7 +414,9 @@ with nix-direnv, which caches the shell.
 ## macOS
 
 Use macOS 15 or newer and the Rust toolchain pinned by `rust-toolchain.toml`.
-Install Xcode and Python 3, install Rust through rustup, and use native Homebrew
+Install Xcode and Python 3.10 or newer (`brew install python`; the `python3`
+that comes with macOS is 3.9, too old for `scripts/package-macos.py`), install
+Rust through rustup, and use native Homebrew
 (`/opt/homebrew` on Apple Silicon or `/usr/local` on Intel).
 Run these commands in a native terminal for your architecture:
 

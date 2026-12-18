@@ -23,6 +23,7 @@ unsafe extern "C" {
     fn yapfast_audio_write(audio: *mut c_void, data: *const u8, length: usize) -> i32;
     fn yapfast_audio_drain(audio: *mut c_void) -> i32;
     fn yapfast_audio_pending(audio: *mut c_void) -> u32;
+    fn yapfast_audio_device_uid(number: u32, buffer: *mut c_char, length: usize) -> bool;
     #[cfg(feature = "discord")]
     fn yapfast_audio_endpoint(
         device: *const c_char,
@@ -190,6 +191,30 @@ pub fn endpoint(device: Option<&str>, output: bool) -> String {
         .into_owned()
 }
 
+/// Yapfast's id for the device LiveKit calls `guid`: its CoreAudio UID, which
+/// outlives the device number LiveKit reports, or `guid` itself when it names
+/// no device.
+pub(crate) fn device_id(guid: &str) -> String {
+    device_id_with(guid, |number| {
+        let mut uid = [0; 1024];
+        // SAFETY: The output is writable for its length and read only on success.
+        let found = unsafe { yapfast_audio_device_uid(number, uid.as_mut_ptr(), uid.len()) };
+        found.then(|| {
+            // SAFETY: CoreAudio writes a terminated string on success.
+            unsafe { CStr::from_ptr(uid.as_ptr()) }
+                .to_string_lossy()
+                .into_owned()
+        })
+    })
+}
+
+fn device_id_with(guid: &str, uid_of: impl FnOnce(u32) -> Option<String>) -> String {
+    match guid.parse::<u32>() {
+        Ok(number) => uid_of(number).unwrap_or_else(|| guid.to_owned()),
+        Err(_) => guid.to_owned(),
+    }
+}
+
 #[cfg_attr(
     not(feature = "discord"),
     allow(dead_code, reason = "called only with Discord")
@@ -321,4 +346,33 @@ fn capture(
         );
     }
     Ok(thread)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saved_uids_outlive_device_numbers() {
+        // LiveKit's device number becomes its UID, which outlives it.
+        assert_eq!(
+            device_id_with("42", |number| (number == 42)
+                .then(|| "BuiltInSpeakerDevice".into())),
+            "BuiltInSpeakerDevice"
+        );
+        // A number whose device went away before the lookup stays as LiveKit
+        // gave it.
+        assert_eq!(device_id_with("42", |_| None), "42");
+        // Defaults and UIDs are already what Yapfast saves and looks up.
+        assert_eq!(
+            device_id_with("default", |_| panic!("default is no device number")),
+            "default"
+        );
+        assert_eq!(
+            device_id_with("BuiltInSpeakerDevice", |_| panic!(
+                "a UID is no device number"
+            )),
+            "BuiltInSpeakerDevice"
+        );
+    }
 }

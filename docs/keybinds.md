@@ -48,6 +48,10 @@ navigation. Alt+Up in the composer still enters the messages; P pins or
 unpins the focused message when permitted. Channel navigation, keyboard
 drag and drop, and speech shortcuts are not provided by these bindings.
 
+On macOS, ⌘ takes Ctrl's place for the quick switcher, search, GIF picker,
+zoom and emergency theme turn-off (⌘K, ⌘F, ⌘Shift+F, ⌘G, ⌘+ / ⌘− / ⌘0 and
+⌘⇧T); the wheel with Control still zooms.
+
 ## In settings
 
 Settings → Keybinds lists them in its Custom keybinds card, as Discord's page
