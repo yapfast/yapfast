@@ -514,7 +514,7 @@ impl App {
         // difficult to use. This runs before any overlay takes keys, and
         // `Message::Pressed` has already mapped the physical T to Latin for
         // keyboard layouts without Latin letters.
-        if modifiers.control()
+        if modifiers.command()
             && modifiers.shift()
             && !modifiers.alt()
             && key.as_ref() == keyboard::Key::Character("t")

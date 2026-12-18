@@ -422,7 +422,7 @@ fn appearance_filters_the_tiles_and_opens_the_import_menu() {
 fn ctrl_shift_t(app: &mut App) {
     let _ = app.update(Message::Key(
         Key::Character("t".into()),
-        iced::keyboard::Modifiers::CTRL | iced::keyboard::Modifiers::SHIFT,
+        iced::keyboard::Modifiers::COMMAND | iced::keyboard::Modifiers::SHIFT,
     ));
 }
 
