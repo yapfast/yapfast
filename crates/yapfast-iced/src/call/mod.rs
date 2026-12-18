@@ -952,21 +952,19 @@ pub fn ringing(
         .filter(|room| room.incoming && !(voice.active() && voice.room.as_ref() == Some(&room.id)))
 }
 
-/// Who is in a call, as a sentence's start: "Ann is", "Ann and Bo are".
-pub fn who_is_here(people: &[VoicePerson]) -> String {
-    let names: Vec<&str> = people.iter().map(|person| person.name.as_str()).collect();
-    match names.as_slice() {
-        [one] => i18n::fill(tr("{} is"), &[&one]),
-        [first, second] => i18n::fill(tr("{0} and {1} are"), &[&first, &second]),
-        [first, second, third] => {
-            i18n::fill(tr("{0}, {1} and {2} are"), &[&first, &second, &third])
+/// Keep the verb in the translated sentence, where it can agree with the names.
+fn call_summary(people: &[VoicePerson], one: &str, many: &str) -> String {
+    let names = match people {
+        [] => return String::new(),
+        [person] => return i18n::fill(one, &[&person.name]),
+        [a, b] => i18n::fill(tr("{0} and {1}"), &[&a.name, &b.name]),
+        [a, b, c] => i18n::fill(tr("{0}, {1}, and {2}"), &[&a.name, &b.name, &c.name]),
+        [a, b, rest @ ..] => {
+            let others = i18n::trn("{n} other", "{n} others", rest.len());
+            i18n::fill(tr("{0}, {1}, and {2}"), &[&a.name, &b.name, &others])
         }
-        [first, second, rest @ ..] => i18n::fill(
-            tr("{0}, {1} and {2} others are"),
-            &[&first, &second, &rest.len()],
-        ),
-        [] => String::new(),
-    }
+    };
+    i18n::fill(many, &[&names])
 }
 
 /// The signal's bars by how good the connection is, as Discord grades it.

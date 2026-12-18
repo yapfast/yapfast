@@ -1272,6 +1272,10 @@ msgstr ""
 msgid "Any changes you made will be lost if you exit now."
 msgstr ""
 
+#: crates/yapfast-iced/src/signin.rs
+msgid "Anyone with your token can use your account. Paste it only here, and never share it."
+msgstr ""
+
 #: crates/yapfast-iced/src/looks.rs
 msgid "APP"
 msgstr ""
@@ -1436,7 +1440,7 @@ msgstr ""
 msgid "Back and Forward, where you are, the Inbox and Help, as Discord's app shows them."
 msgstr ""
 
-#: crates/yapfast-iced/src/thread.rs
+#: crates/yapfast-iced/src/search_filters.rs crates/yapfast-iced/src/thread.rs
 msgid "Back to editing"
 msgstr ""
 
@@ -1446,6 +1450,10 @@ msgstr ""
 
 #: crates/yapfast-iced/src/mfa.rs
 msgid "Backup code"
+msgstr ""
+
+#: crates/yapfast-iced/src/mfa.rs
+msgid "Backup codes can only be used one time each and are for emergency access to your account!"
 msgstr ""
 
 #: crates/yapfast-iced/src/person_menu.rs crates/yapfast-iced/src/place_menus.rs
@@ -1940,6 +1948,10 @@ msgstr ""
 msgid "Click one to show it, or its pencil to edit it."
 msgstr ""
 
+#: crates/yapfast-iced/src/picker/gifs.rs
+msgid "Click the star in the corner of a GIF to favorite it. Favorites will show up here!"
+msgstr ""
+
 #: crates/yapfast-iced/src/profile/body.rs crates/yapfast-iced/src/profile/editor/card.rs
 msgid "Click to add a note"
 msgstr ""
@@ -2082,10 +2094,6 @@ msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Constant bitrate"
-msgstr ""
-
-#: crates/yapfast-iced/src/place_menus.rs
-msgid "Context Menu"
 msgstr ""
 
 #: crates/yapfast-iced/src/call/details.rs crates/yapfast-iced/src/link_dialogs.rs crates/yapfast-iced/src/server_dialogs.rs crates/yapfast-iced/src/settings/mod.rs crates/yapfast-iced/src/settings/pages/about.rs
@@ -2720,6 +2728,14 @@ msgstr ""
 msgid "Discord asks for a captcha first. Solve it in your browser."
 msgstr ""
 
+#: crates/yapfast-iced/src/mfa.rs
+msgid "Discord asks for a passkey or security key, which Yapfast can't use. Confirm in Discord's app, then try again."
+msgstr ""
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "Discord doesn't allow apps like Yapfast on personal accounts. Linking puts your account at some risk of being suspended."
+msgstr ""
+
 #: crates/yapfast-iced/src/composer.rs
 msgid "Discord is disconnected. Yapfast is reconnecting."
 msgstr ""
@@ -2750,6 +2766,10 @@ msgstr ""
 
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "Discord voice and its level aren't available on this system yet."
+msgstr ""
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "Discord wants to check you're a person before it links your account. Yapfast opened the check in your browser; linking finishes once it's solved."
 msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
@@ -3814,6 +3834,18 @@ msgstr ""
 
 #: crates/yapfast-iced/src/friends/mod.rs crates/yapfast-iced/src/status.rs
 msgid "Idle"
+msgstr ""
+
+#: crates/yapfast-iced/src/mfa.rs
+msgid "If you do not have access to any other methods, the button below will activate in {} seconds."
+msgstr ""
+
+#: crates/yapfast-iced/src/mfa.rs
+msgid "If you do not have access to any other methods, use the other button below to proceed."
+msgstr ""
+
+#: crates/yapfast-iced/src/mfa.rs
+msgid "If you have access to any of your other methods, select ‘Verify with something else’ to go back."
 msgstr ""
 
 #: crates/yapfast-iced/src/composer.rs crates/yapfast-iced/src/friends/requests.rs crates/yapfast-iced/src/place_menus.rs
@@ -5116,7 +5148,7 @@ msgstr ""
 msgid "Newer messages"
 msgstr ""
 
-#: crates/yapfast-iced/src/onboarding.rs crates/yapfast-iced/src/server_settings/moderation.rs crates/yapfast-iced/src/settings/keybinds.rs
+#: crates/yapfast-iced/src/onboarding.rs crates/yapfast-iced/src/server_settings/moderation.rs
 msgid "Next"
 msgstr ""
 
@@ -5642,6 +5674,10 @@ msgstr ""
 
 #: crates/yapfast-iced/src/settings/pages/accessibility.rs
 msgid "On hover"
+msgstr ""
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "On your phone, open Discord, go to Settings, tap Scan QR Code, and point the camera here. A new code replaces this one after a couple of minutes."
 msgstr ""
 
 #: crates/yapfast-iced/src/server_settings/moderation.rs
@@ -8138,6 +8174,10 @@ msgstr ""
 msgid "There's no Windows installer for this version yet."
 msgstr ""
 
+#: crates/yapfast-iced/src/forward.rs
+msgid "There's nowhere to forward to yet. Yapfast forwards Matrix messages only into encrypted conversations."
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/pages/connected_apps.rs
 msgid "These are accounts from other platforms. Connecting them here can unlock new features on Discord, like the ability to share what you're currently listening to, get paid safely and securely, and more."
 msgstr ""
@@ -8932,6 +8972,10 @@ msgstr ""
 
 #: crates/yapfast-iced/src/signin.rs
 msgid "Use your existing Matrix account."
+msgstr ""
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "Use your Matrix recovery key, or verify Yapfast in another client and check again."
 msgstr ""
 
 #: crates/yapfast-iced/src/mfa.rs
@@ -9740,16 +9784,8 @@ msgstr ""
 msgid "Zoom out"
 msgstr ""
 
-#: crates/yapfast-iced/src/active_now.rs crates/yapfast-iced/src/message/reaction_chips.rs
+#: crates/yapfast-iced/src/active_now.rs crates/yapfast-iced/src/call/mod.rs crates/yapfast-iced/src/message/reaction_chips.rs
 msgid "{0} and {1}"
-msgstr ""
-
-#: crates/yapfast-iced/src/call/mod.rs
-msgid "{0} and {1} are"
-msgstr ""
-
-#: crates/yapfast-iced/src/call/stage/mod.rs
-msgid "{0} here. {1}"
 msgstr ""
 
 #: crates/yapfast-iced/src/status.rs
@@ -9788,15 +9824,7 @@ msgstr ""
 msgid "{0} since {1} on {2}"
 msgstr ""
 
-#: crates/yapfast-iced/src/call/mod.rs
-msgid "{0}, {1} and {2} are"
-msgstr ""
-
-#: crates/yapfast-iced/src/call/mod.rs
-msgid "{0}, {1} and {2} others are"
-msgstr ""
-
-#: crates/yapfast-iced/src/active_now.rs crates/yapfast-iced/src/message/reaction_chips.rs
+#: crates/yapfast-iced/src/active_now.rs crates/yapfast-iced/src/call/mod.rs crates/yapfast-iced/src/message/reaction_chips.rs
 msgid "{0}, {1}, and {2}"
 msgstr ""
 
@@ -9924,7 +9952,7 @@ msgid_plural "{n} Mutual Servers"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/yapfast-iced/src/active_now.rs crates/yapfast-iced/src/message/reaction_chips.rs
+#: crates/yapfast-iced/src/active_now.rs crates/yapfast-iced/src/call/mod.rs crates/yapfast-iced/src/message/reaction_chips.rs
 msgid "{n} other"
 msgid_plural "{n} others"
 msgstr[0] ""
@@ -9994,16 +10022,24 @@ msgstr ""
 msgid "{} (unavailable in a Discord outage)"
 msgstr ""
 
+#: crates/yapfast-iced/src/call/dm.rs
+msgid "{} are calling"
+msgstr ""
+
+#: crates/yapfast-iced/src/call/dm.rs
+msgid "{} are calling you."
+msgstr ""
+
+#: crates/yapfast-iced/src/call/stage/mod.rs
+msgid "{} are here."
+msgstr ""
+
+#: crates/yapfast-iced/src/call/dm.rs
+msgid "{} are in the call."
+msgstr ""
+
 #: crates/yapfast-iced/src/server_settings/expressions.rs
 msgid "{} Boosts"
-msgstr ""
-
-#: crates/yapfast-iced/src/call/dm.rs
-msgid "{} calling"
-msgstr ""
-
-#: crates/yapfast-iced/src/call/dm.rs
-msgid "{} calling you."
 msgstr ""
 
 #: crates/yapfast-iced/src/person_menu.rs
@@ -10043,11 +10079,19 @@ msgid "{} hr"
 msgstr ""
 
 #: crates/yapfast-iced/src/call/dm.rs
-msgid "{} in the call."
+msgid "{} is calling"
 msgstr ""
 
-#: crates/yapfast-iced/src/call/mod.rs
-msgid "{} is"
+#: crates/yapfast-iced/src/call/dm.rs
+msgid "{} is calling you."
+msgstr ""
+
+#: crates/yapfast-iced/src/call/stage/mod.rs
+msgid "{} is here."
+msgstr ""
+
+#: crates/yapfast-iced/src/call/dm.rs
+msgid "{} is in the call."
 msgstr ""
 
 #: crates/yapfast-iced/src/message/mod.rs

@@ -665,7 +665,8 @@ pub fn voice_description(app: &App) -> String {
     {
         i18n::fill(tr("{} The channel stays here when empty."), &[&join])
     } else {
-        i18n::fill(tr("{0} here. {1}"), &[&super::who_is_here(present), &join])
+        let here = super::call_summary(present, tr("{} is here."), tr("{} are here."));
+        format!("{here} {join}")
     }
 }
 

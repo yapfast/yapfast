@@ -19,7 +19,6 @@
 mod appearance;
 mod catalog;
 pub use catalog::{Card, Found, Key};
-use yapfast_core::i18n::{self};
 mod desktop_icons;
 mod font;
 pub mod keybinds;
@@ -49,6 +48,7 @@ use iced::{
     widget::{Space, button, column, container, row, text},
 };
 use yapfast_core::application::{Action, AppState};
+use yapfast_core::i18n::{self, later, tr};
 use yapfast_core::new_tags::{self, Page as NewPage};
 
 use crate::{
@@ -83,7 +83,6 @@ pub use pages::{PLUGIN_SEARCH, marketplace_pictures, searches_installed};
 #[cfg(test)]
 pub(crate) use appearance::{COLOUR_CODE as THEME_COLOUR_CODE, Event as ThemeEvent};
 pub(crate) use font::FontEvent;
-use yapfast_core::i18n::{later, tr};
 
 /// What a theme editor's change sends.
 #[cfg(test)]
@@ -1289,7 +1288,7 @@ impl<'a> Page<'a> {
         if parts.is_empty() {
             parts.push(form::note(
                 theme,
-                yapfast_core::i18n::fill(tr("No settings match \"{}\"."), &[&self.s.query.trim()]),
+                i18n::fill(tr("No settings match \"{}\"."), &[&self.s.query.trim()]),
             ));
         }
         form::sections(parts)
@@ -1873,7 +1872,7 @@ impl<'a> Page<'a> {
             text(if copied {
                 tr("Copied")
             } else {
-                build.channel.as_str()
+                tr(build.channel)
             })
             .size(12)
             .font(BOLD)
@@ -1934,7 +1933,7 @@ fn build_tint(theme: &crate::theme::Theme, tone: i32) -> Color {
 pub struct Build {
     pub headline: String,
     /// Stable, Nightly, Pre-release or Development build.
-    pub channel: String,
+    pub channel: &'static str,
     /// The commit and day.
     pub details: String,
     /// 0 a release, 1 a prerelease, 2 a development build.

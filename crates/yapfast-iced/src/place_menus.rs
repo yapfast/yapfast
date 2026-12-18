@@ -523,7 +523,7 @@ pub fn choose_place(app: &mut App, place: String, choice: MenuChoice) -> Task<Me
         MenuChoice::JoinThread | MenuChoice::LeaveThread => Action::JoinThread {
             room: place,
             join: choice == MenuChoice::JoinThread,
-            location: tr("Context Menu"),
+            location: "Context Menu",
         },
         MenuChoice::CopyLink => return iced::clipboard::write(network_link(&place)),
         MenuChoice::CopyId => return iced::clipboard::write(network_id(&place).to_owned()),

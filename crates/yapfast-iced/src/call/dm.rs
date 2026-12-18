@@ -11,9 +11,9 @@ use iced::{
     widget::{Space, column, container, opaque, row, text},
     window,
 };
-use yapfast_core::chat::ChatRoom;
+use yapfast_core::chat::{ChatRoom, VoicePerson};
 
-use super::{Event, ringing, who_is_here};
+use super::{Event, call_summary, ringing};
 use crate::{
     app::{App, Message},
     controls::{self, Kind, call_button},
@@ -92,6 +92,10 @@ pub fn dm_call_view(app: &App) -> Option<Element<'_, Message>> {
     )
 }
 
+fn incoming_note(people: &[VoicePerson]) -> String {
+    call_summary(people, tr("{} is calling you."), tr("{} are calling you."))
+}
+
 /// A DM's call this account isn't in: who is, and a way to join it, or to
 /// answer it when it rings.
 fn call_invite<'a>(app: &'a App, room: &'a ChatRoom) -> Element<'a, Message> {
@@ -105,21 +109,20 @@ fn call_invite<'a>(app: &'a App, room: &'a ChatRoom) -> Element<'a, Message> {
             );
     }
     let incoming = room.incoming;
-    let note = match (incoming, room.people.is_empty()) {
-        _ if app
+    let anonymous = room.people.is_empty()
+        || app
             .ctx()
             .privacy
-            .covers(crate::privacy::Detail::DisplayNames) =>
-        {
-            if incoming {
-                tr("Incoming call.").into()
-            } else {
-                tr("Call in progress.").into()
-            }
-        }
+            .covers(crate::privacy::Detail::DisplayNames);
+    let note = match (incoming, anonymous) {
         (true, true) => tr("Incoming call.").to_owned(),
-        (true, false) => i18n::fill(tr("{} calling you."), &[&who_is_here(&room.people)]),
-        (false, _) => i18n::fill(tr("{} in the call."), &[&who_is_here(&room.people)]),
+        (true, false) => incoming_note(&room.people),
+        (false, true) => tr("Call in progress.").to_owned(),
+        (false, false) => call_summary(
+            &room.people,
+            tr("{} is in the call."),
+            tr("{} are in the call."),
+        ),
     };
     let can_join = app.client.state().can_join_voice(&room.id);
     let mut buttons = row![].spacing(16);
@@ -176,7 +179,7 @@ pub fn incoming_view(app: &App) -> Option<Element<'_, Message>> {
     {
         tr("Incoming call").to_owned()
     } else {
-        i18n::fill(tr("{} calling"), &[&who_is_here(&room.people)])
+        call_summary(&room.people, tr("{} is calling"), tr("{} are calling"))
     };
     // A ring that pulses while it rings.
     let ring = Pulse::new(
@@ -475,5 +478,23 @@ mod tests {
         assert!((at(250) - 0.85).abs() < 0.001);
         assert!((at(750) - 0.05).abs() < 0.001);
         assert!((at(1000) - 0.45).abs() < 0.001);
+    }
+
+    #[test]
+    fn incoming_call_translates_the_whole_sentence() {
+        use super::{VoicePerson, incoming_note};
+        use yapfast_core::i18n::{Language, pin_language};
+
+        let people = ["Sam", "Jo"].map(|name| VoicePerson {
+            name: name.into(),
+            ..VoicePerson::default()
+        });
+        pin_language(Some(Language::from_code("de").unwrap()));
+        assert_eq!(incoming_note(&people[..1]), "Sam ruft dich an.");
+        assert_eq!(incoming_note(&people), "Sam und Jo rufen dich an.");
+        pin_language(Some(Language::from_code("fr").unwrap()));
+        assert_eq!(incoming_note(&people[..1]), "Sam vous appelle.");
+        assert_eq!(incoming_note(&people), "Sam et Jo vous appellent.");
+        pin_language(None);
     }
 }

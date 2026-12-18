@@ -711,7 +711,7 @@ fn trigger(key: &Pressed, location: Location) -> Option<String> {
             key::Named::ScrollLock => Some("Scroll_Lock".to_owned()),
             key::Named::NumLock => Some("Num_Lock".to_owned()),
             key::Named::PageUp => Some("Prior".to_owned()),
-            key::Named::PageDown => Some(tr("Next").to_owned()),
+            key::Named::PageDown => Some("Next".to_owned()),
             key::Named::Space => Some("space".to_owned()),
             key::Named::Enter => Some("Return".to_owned()),
             key::Named::Backspace => Some("BackSpace".to_owned()),
@@ -733,4 +733,17 @@ fn trigger(key: &Pressed, location: Location) -> Option<String> {
         },
         Pressed::Unidentified => None,
     }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn page_down_keeps_its_keysym_in_german() {
+    use yapfast_core::i18n::{Language, pin_language};
+
+    pin_language(Some(Language::from_code("de").unwrap()));
+    assert_eq!(
+        trigger(&Pressed::Named(key::Named::PageDown), Location::Standard).as_deref(),
+        Some("Next")
+    );
+    pin_language(None);
 }

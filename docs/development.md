@@ -73,9 +73,9 @@ start the fake with Bun and run Cargo with the PowerShell environment setup in
 
 ## Languages
 
-The window reads in English, German and French. A new text is written in
-English inside `tr("...")`; `scripts/i18n update` then `scripts/i18n check`
-keep the translations in step ([languages](i18n.md)).
+Write new interface text in English inside `tr("...")`. Run
+`scripts/i18n update` and `scripts/i18n check` to refresh and validate the
+[translation catalogs](i18n.md).
 
 ## Renderer
 

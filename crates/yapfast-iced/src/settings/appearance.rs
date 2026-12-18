@@ -737,7 +737,7 @@ impl Settings {
                 skipped,
             ),
         };
-        let note = i18n::fill(tr("Imported {}."), &[&imported.name]) + &skipped;
+        let note = i18n::fill(tr("Imported {}."), &[&imported.name]) + skipped.as_str();
         self.theme_note = Some((note, false));
     }
 

@@ -20,12 +20,10 @@ ROOT = Path(__file__).resolve().parents[1]
 TRANSLATIONS = ROOT / "assets" / "translations"
 POT = TRANSLATIONS / "yapfast-ui.pot"
 DOMAIN = "yapfast-ui"
-CONTEXT_SEPARATOR = "\x04"
 
 # The forms of each language's counted texts: Plural-Forms of its file, and how
-# many forms it has. Must match `Plural::header` in crates/yapfast-core/src/i18n.rs.
+# many forms it has. Must match `Plural::index` in crates/yapfast-core/src/i18n.rs.
 PLURALS = {
-    "one": ("nplurals=1; plural=0;", 1),
     "one-other": ("nplurals=2; plural=(n != 1);", 2),
     "zero-one-other": ("nplurals=2; plural=(n > 1);", 2),
     "slavic": ("nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);", 3),
@@ -71,14 +69,15 @@ def unescape_rust(body):
     return "".join(out)
 
 
-LITERAL = r'"((?:[^"\\]|\\.)*)"'
+# A backslash can escape a newline in a long Rust string.
+LITERAL = r'"((?:[^"\\]|\\[\s\S])*)"'
 RUST_CALLS = [
     # (regex, groups -> (context, text, plural))
     (re.compile(r"\b(?:tr|later)\(\s*" + LITERAL + r"\s*,?\s*\)"), lambda m: (None, m[1], None)),
     (re.compile(r"\btr_in\(\s*[^,()]+(?:\([^()]*\))?\s*,\s*" + LITERAL + r"\s*,?\s*\)"), lambda m: (None, m[1], None)),
     (re.compile(r"\btrn\(\s*" + LITERAL + r"\s*,\s*" + LITERAL), lambda m: (None, m[1], m[2])),
     (re.compile(r"\btrn_in\(\s*[^,()]+(?:\([^()]*\))?\s*,\s*" + LITERAL + r"\s*,\s*" + LITERAL), lambda m: (None, m[1], m[2])),
-    (re.compile(r"\btr_ctx\(\s*" + LITERAL + r"\s*,\s*" + LITERAL + r"\s*\)"), lambda m: (m[1], m[2], None)),
+    (re.compile(r"\btr_ctx\(\s*" + LITERAL + r"\s*,\s*" + LITERAL + r"\s*,?\s*\)"), lambda m: (m[1], m[2], None)),
 ]
 # A text said through a helper of crates/yapfast-core/src/clock.rs.
 CLOCK_SAYS = re.compile(r"\b(?:say|phrase\([^,()]+(?:\([^()]*\))?,\s*)\(?\s*" + LITERAL)
@@ -121,7 +120,6 @@ def rust_texts(path):
     for match in CTX_IN.finditer(source):
         start = match.end() - 1
         args = source[start + 1:balanced(source, start)]
-        literals = re.findall(LITERAL, args)
         # The context comes second ("tr_ctx_in(language, "month", ...)"); the
         # texts are the literals after it.
         ctx_match = re.match(r"\s*[^,()]+(?:\([^()]*\))?\s*,\s*" + LITERAL, args)
@@ -236,7 +234,7 @@ def parse_po(path):
     return entries, header
 
 
-def header_for(code, name, plural_key):
+def header_for(code, plural_key):
     plural, _ = PLURALS[plural_key]
     return (
         'msgid ""\nmsgstr ""\n'
@@ -249,10 +247,13 @@ def header_for(code, name, plural_key):
     )
 
 
-def write_entry(out, key, plural, files, forms, nforms):
+def write_entry(out, key, plural, files, nforms, known=None):
     context, text = key
+    forms = known["forms"] if known else {}
     if files:
         out.append("#: " + " ".join(files))
+    if known and (known["fuzzy"] or known["plural"] != plural):
+        out.append("#, fuzzy")
     if context is not None:
         out.append(f"msgctxt {quote(context)}")
     out.append(f"msgid {quote(text)}")
@@ -271,31 +272,30 @@ def sort_key(item):
 
 
 def write_pot(texts):
-    out = [header_for("", "", "one-other").replace('"Language: \\n"\n', '"Language: \\n"\n'), ""]
+    out = [header_for("", "one-other"), ""]
     for key, (plural, files) in sorted(texts.items(), key=sort_key):
-        write_entry(out, key, plural, files, {}, 2)
+        write_entry(out, key, plural, files, 2)
     POT.parent.mkdir(parents=True, exist_ok=True)
     POT.write_text("\n".join(out))
     print(f"{POT.relative_to(ROOT)}: {len(texts)} texts")
 
 
 def update(texts, only):
-    for code, (name, plural_key) in sorted(LANGUAGES.items()):
+    for code, (_, plural_key) in sorted(LANGUAGES.items()):
         if only and code != only:
             continue
         path = TRANSLATIONS / code / "LC_MESSAGES" / f"{DOMAIN}.po"
         old, _ = parse_po(path)
         nforms = PLURALS[plural_key][1]
-        out = [header_for(code, name, plural_key)]
+        out = [header_for(code, plural_key)]
         kept = added = 0
         for key, (plural, files) in sorted(texts.items(), key=sort_key):
             known = old.get(key)
-            forms = known["forms"] if known and not known["fuzzy"] else {}
             if known:
                 kept += 1
             else:
                 added += 1
-            write_entry(out, key, plural, files, forms, nforms)
+            write_entry(out, key, plural, files, nforms, known)
         dropped = len(set(old) - set(texts))
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("\n".join(out))
@@ -326,24 +326,24 @@ def check(texts):
             entry = entries.get(key)
             context, text = key
             forms = entry["forms"] if entry else {}
-            if not entry or entry["fuzzy"] or not any(forms.values()):
+            expected = range(nforms if plural is not None else 1)
+            if not entry or entry["fuzzy"]:
                 missing += 1
                 continue
-            done += 1
-            if plural is not None and len(forms) != nforms:
-                print(f"{code}: {text!r} has {len(forms)} forms, wants {nforms}")
+            if all(forms.get(i) for i in expected):
+                done += 1
+            else:
+                missing += 1
+            if entry["plural"] != plural or any(i not in expected for i in forms):
+                print(f"{code}: plural forms for {text!r} are out of date")
                 problems += 1
             for index, form in forms.items():
                 if not form:
-                    print(f"{code}: {text!r} lacks its form {index}")
-                    problems += 1
                     continue
                 want = placeholders(text)
                 got = placeholders(form)
-                counted = plural is not None and nforms != 2 or (plural is not None and index == 0)
-                if counted and set(got) <= set(want) or got == want:
-                    pass
-                else:
+                counted = plural is not None and (nforms != 2 or index == 0)
+                if got != want and not (counted and set(got) <= set(want)):
                     print(f"{code}: placeholders of {text!r} differ in {form!r}")
                     problems += 1
                 if "\u2014" in form and "\u2014" not in text:
@@ -365,9 +365,11 @@ def check(texts):
 def todo(texts, code):
     path = TRANSLATIONS / code / "LC_MESSAGES" / f"{DOMAIN}.po"
     entries, _ = parse_po(path)
+    nforms = PLURALS[LANGUAGES[code][1]][1]
     for key, (plural, files) in sorted(texts.items(), key=sort_key):
         entry = entries.get(key)
-        if entry and not entry["fuzzy"] and any(entry["forms"].values()):
+        expected = range(nforms if plural is not None else 1)
+        if entry and not entry["fuzzy"] and all(entry["forms"].get(i) for i in expected):
             continue
         context, text = key
         print(f"[{context}] {text}" if context else text)
@@ -379,7 +381,7 @@ def todo(texts, code):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=["extract", "update", "check", "todo"])
-    parser.add_argument("language", nargs="?")
+    parser.add_argument("language", nargs="?", choices=sorted(LANGUAGES))
     args = parser.parse_args()
     texts = collect()
     if args.command == "extract":

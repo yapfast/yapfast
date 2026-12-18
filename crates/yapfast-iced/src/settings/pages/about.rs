@@ -30,7 +30,7 @@ impl<'a> Page<'a> {
         let build = self.cx.build;
         let prefs = &self.cx.layout.prefs;
         let mut channel = row![
-            text(build.channel.as_str())
+            text(tr(build.channel))
                 .size(13)
                 .font(BOLD)
                 .color(build_tint(theme, build.tone))

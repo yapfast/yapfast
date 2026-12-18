@@ -145,7 +145,7 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::Unblock(user) => app.client.dispatch(Action::ChangeRelationship {
             user,
             change: RelationshipChange::Unblock,
-            location: tr("Friends"),
+            location: "Friends",
         }),
         Event::Accept(user) => app.client.dispatch(Action::Befriend(user)),
         Event::Remove(user) => app.client.dispatch(Action::RemoveFriendRequest(user)),

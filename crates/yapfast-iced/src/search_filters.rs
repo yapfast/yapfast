@@ -703,7 +703,7 @@ pub fn view<'a>(ctx: Ctx<'a>) -> Option<Element<'a, Message>> {
         .color(theme.secondary),
         crate::dialog::buttons([action(
             theme,
-            "Back to editing",
+            tr("Back to editing"),
             Kind::Primary,
             Some(message(FiltersEvent::Back))
         )

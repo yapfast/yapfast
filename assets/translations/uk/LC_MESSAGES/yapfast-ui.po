@@ -175,7 +175,7 @@ msgstr "12 годин"
 
 #: crates/yapfast-iced/src/settings/pages/language_time.rs
 msgid "12-hour"
-msgstr "12-годинний"
+msgstr "12 год"
 
 #: crates/yapfast-iced/src/sidebar/boosts.rs
 msgid "128 Kbps audio quality"
@@ -203,7 +203,7 @@ msgstr ""
 
 #: crates/yapfast-iced/src/settings/pages/language_time.rs
 msgid "24-hour"
-msgstr "24-годинний"
+msgstr "24 год"
 
 #: crates/yapfast-iced/src/sidebar/boosts.rs
 msgid "256 Kbps audio quality"
@@ -1273,13 +1273,17 @@ msgstr ""
 msgid "Any changes you made will be lost if you exit now."
 msgstr "Будь-які зміни, які ви зробили, будуть втрачені, якщо ви підете зараз."
 
+#: crates/yapfast-iced/src/signin.rs
+msgid "Anyone with your token can use your account. Paste it only here, and never share it."
+msgstr ""
+
 #: crates/yapfast-iced/src/looks.rs
 msgid "APP"
 msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "App language"
-msgstr ""
+msgstr "Мова застосунку"
 
 #: crates/yapfast-iced/src/settings/mod.rs
 msgid "Appearance"
@@ -1395,11 +1399,11 @@ msgstr ""
 
 #: crates/yapfast-iced/src/settings/pages/language_time.rs
 msgid "Auto"
-msgstr "Автоматично"
+msgstr "Авто"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Auto follows your system's time format."
-msgstr ""
+msgstr "Авто використовує системний формат часу."
 
 #: crates/yapfast-iced/src/call/details.rs crates/yapfast-iced/src/channel_settings.rs
 msgid "Automatic"
@@ -1437,7 +1441,7 @@ msgstr "Назад"
 msgid "Back and Forward, where you are, the Inbox and Help, as Discord's app shows them."
 msgstr ""
 
-#: crates/yapfast-iced/src/thread.rs
+#: crates/yapfast-iced/src/search_filters.rs crates/yapfast-iced/src/thread.rs
 msgid "Back to editing"
 msgstr "Повернімося до редагування"
 
@@ -1448,6 +1452,10 @@ msgstr "Поверніться до реєстрації"
 #: crates/yapfast-iced/src/mfa.rs
 msgid "Backup code"
 msgstr "Код резервної коди"
+
+#: crates/yapfast-iced/src/mfa.rs
+msgid "Backup codes can only be used one time each and are for emergency access to your account!"
+msgstr ""
 
 #: crates/yapfast-iced/src/person_menu.rs crates/yapfast-iced/src/place_menus.rs
 msgid "Ban"
@@ -1941,6 +1949,10 @@ msgstr ""
 msgid "Click one to show it, or its pencil to edit it."
 msgstr "Натисніть один, щоб показати його, або його олівцем, щоб редагувати його."
 
+#: crates/yapfast-iced/src/picker/gifs.rs
+msgid "Click the star in the corner of a GIF to favorite it. Favorites will show up here!"
+msgstr ""
+
 #: crates/yapfast-iced/src/profile/body.rs crates/yapfast-iced/src/profile/editor/card.rs
 msgid "Click to add a note"
 msgstr "Націсніть , щоб додати запис"
@@ -2083,10 +2095,6 @@ msgstr "Спілки"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Constant bitrate"
-msgstr ""
-
-#: crates/yapfast-iced/src/place_menus.rs
-msgid "Context Menu"
 msgstr ""
 
 #: crates/yapfast-iced/src/call/details.rs crates/yapfast-iced/src/link_dialogs.rs crates/yapfast-iced/src/server_dialogs.rs crates/yapfast-iced/src/settings/mod.rs crates/yapfast-iced/src/settings/pages/about.rs
@@ -2443,11 +2451,11 @@ msgstr "Темна"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Date and time"
-msgstr ""
+msgstr "Дата й час"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Date format"
-msgstr ""
+msgstr "Формат дати"
 
 #: crates/yapfast-iced/src/forum.rs
 msgid "Date Posted"
@@ -2459,7 +2467,7 @@ msgstr "дати, тип автора та багато іншого"
 
 #: crates/yapfast-iced/src/settings/pages/language_time.rs
 msgid "Day/Month/Year"
-msgstr "День/місяць/річ"
+msgstr "День/місяць/рік"
 
 #: crates/yapfast-iced/src/account.rs crates/yapfast-iced/src/call/stage/mod.rs crates/yapfast-iced/src/place_menus.rs
 msgid "Deafen"
@@ -2671,7 +2679,7 @@ msgstr "Режим розробника"
 
 #: src/build_info.rs
 msgid "Development build"
-msgstr "Створення розвитку"
+msgstr "Збірка для розробки"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Devices"
@@ -2721,6 +2729,14 @@ msgstr ""
 msgid "Discord asks for a captcha first. Solve it in your browser."
 msgstr "Discord спочатку запитує каптча. Ви вирішите його у своєму браузері."
 
+#: crates/yapfast-iced/src/mfa.rs
+msgid "Discord asks for a passkey or security key, which Yapfast can't use. Confirm in Discord's app, then try again."
+msgstr ""
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "Discord doesn't allow apps like Yapfast on personal accounts. Linking puts your account at some risk of being suspended."
+msgstr ""
+
 #: crates/yapfast-iced/src/composer.rs
 msgid "Discord is disconnected. Yapfast is reconnecting."
 msgstr "Discord відключається. Yapfast знову підключається."
@@ -2752,6 +2768,10 @@ msgstr "Discord знак"
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "Discord voice and its level aren't available on this system yet."
 msgstr "Discord голос і його рівень ще не доступні в цій системі."
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "Discord wants to check you're a person before it links your account. Yapfast opened the check in your browser; linking finishes once it's solved."
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Discord's own app sends the channel's bitrate, 64 kbps unless the server changes it, and at most 384 kbps on a server with three boosts, which is as far as this goes."
@@ -3819,6 +3839,18 @@ msgstr "Ікони Solar by 480 Design (CC BY 4.0), багато з них ад�
 msgid "Idle"
 msgstr "Відійшов"
 
+#: crates/yapfast-iced/src/mfa.rs
+msgid "If you do not have access to any other methods, the button below will activate in {} seconds."
+msgstr ""
+
+#: crates/yapfast-iced/src/mfa.rs
+msgid "If you do not have access to any other methods, use the other button below to proceed."
+msgstr ""
+
+#: crates/yapfast-iced/src/mfa.rs
+msgid "If you have access to any of your other methods, select ‘Verify with something else’ to go back."
+msgstr ""
+
 #: crates/yapfast-iced/src/composer.rs crates/yapfast-iced/src/friends/requests.rs crates/yapfast-iced/src/place_menus.rs
 msgid "Ignore"
 msgstr "Ігнорувати"
@@ -3893,7 +3925,7 @@ msgstr "Включіть ночі"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Include seconds in message timestamps."
-msgstr ""
+msgstr "Показувати секунди в часі надсилання повідомлень."
 
 #: crates/yapfast-iced/src/call/dm.rs crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Incoming call"
@@ -4221,7 +4253,7 @@ msgstr "Членів підкидають, схвалюють і відкида�
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Language"
-msgstr ""
+msgstr "Мова"
 
 #: crates/yapfast-iced/src/settings/mod.rs
 msgid "Language & Time"
@@ -4477,7 +4509,7 @@ msgstr "Завантаження..."
 
 #: crates/yapfast-iced/src/account.rs
 msgid "Local only"
-msgstr ""
+msgstr "Лише локально"
 
 #: crates/yapfast-iced/src/banners.rs
 msgid "Local preview: sample data. Nothing leaves this computer."
@@ -4877,7 +4909,7 @@ msgstr ""
 
 #: crates/yapfast-iced/src/settings/pages/language_time.rs
 msgid "Month/Day/Year"
-msgstr "Місяць/день/ рік"
+msgstr "Місяць/день/рік"
 
 #: crates/yapfast-iced/src/friends/mod.rs crates/yapfast-iced/src/header.rs crates/yapfast-iced/src/message/hover_bar.rs crates/yapfast-iced/src/profile/activity.rs crates/yapfast-iced/src/server_settings/roles/list.rs crates/yapfast-iced/src/settings/pages/connected_apps.rs crates/yapfast-iced/src/thread.rs
 msgid "More"
@@ -5119,7 +5151,7 @@ msgstr ""
 msgid "Newer messages"
 msgstr "Новіші повідомлення"
 
-#: crates/yapfast-iced/src/onboarding.rs crates/yapfast-iced/src/server_settings/moderation.rs crates/yapfast-iced/src/settings/keybinds.rs
+#: crates/yapfast-iced/src/onboarding.rs crates/yapfast-iced/src/server_settings/moderation.rs
 msgid "Next"
 msgstr "Далі"
 
@@ -5645,6 +5677,10 @@ msgstr ""
 
 #: crates/yapfast-iced/src/settings/pages/accessibility.rs
 msgid "On hover"
+msgstr ""
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "On your phone, open Discord, go to Settings, tap Scan QR Code, and point the camera here. A new code replaces this one after a couple of minutes."
 msgstr ""
 
 #: crates/yapfast-iced/src/server_settings/moderation.rs
@@ -6536,7 +6572,7 @@ msgstr "Код відправки"
 
 #: crates/yapfast-iced/src/settings/mod.rs crates/yapfast-iced-kit/src/form.rs
 msgid "Reset"
-msgstr "Перезавантаження"
+msgstr "Скинути"
 
 #: crates/yapfast-iced/src/profile/editor/menus.rs crates/yapfast-iced/src/profile/editor/page.rs
 msgid "Reset Avatar"
@@ -7988,7 +8024,7 @@ msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "The order of the day, month and year."
-msgstr ""
+msgstr "Порядок дня, місяця та року."
 
 #: crates/yapfast-iced/src/call/dm.rs
 msgid "the other channel"
@@ -8140,6 +8176,10 @@ msgstr ""
 
 #: src/update/install.rs
 msgid "There's no Windows installer for this version yet."
+msgstr ""
+
+#: crates/yapfast-iced/src/forward.rs
+msgid "There's nowhere to forward to yet. Yapfast forwards Matrix messages only into encrypted conversations."
 msgstr ""
 
 #: crates/yapfast-iced/src/settings/pages/connected_apps.rs
@@ -8348,7 +8388,7 @@ msgstr "Гілки"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Time format"
-msgstr ""
+msgstr "Формат часу"
 
 #: crates/yapfast-iced/src/person_menu.rs crates/yapfast-iced/src/place_menus.rs
 msgid "Time out"
@@ -8938,6 +8978,10 @@ msgstr "Використовуйте додаток аутентифікатор
 msgid "Use your existing Matrix account."
 msgstr "Використовуйте свій існуючий Matrix акаунт."
 
+#: crates/yapfast-iced/src/signin.rs
+msgid "Use your Matrix recovery key, or verify Yapfast in another client and check again."
+msgstr ""
+
 #: crates/yapfast-iced/src/mfa.rs
 msgid "Use your password"
 msgstr "Використовуйте пароль"
@@ -9448,7 +9492,7 @@ msgstr ""
 
 #: crates/yapfast-iced/src/settings/pages/language_time.rs
 msgid "Year-Month-Day"
-msgstr "День року-місяця"
+msgstr "Рік-місяць-день"
 
 #: crates/yapfast-core/src/clock.rs
 msgid "Yesterday at {time}"
@@ -9745,17 +9789,9 @@ msgstr ""
 msgid "Zoom out"
 msgstr ""
 
-#: crates/yapfast-iced/src/active_now.rs crates/yapfast-iced/src/message/reaction_chips.rs
+#: crates/yapfast-iced/src/active_now.rs crates/yapfast-iced/src/call/mod.rs crates/yapfast-iced/src/message/reaction_chips.rs
 msgid "{0} and {1}"
 msgstr "{0} і {1}"
-
-#: crates/yapfast-iced/src/call/mod.rs
-msgid "{0} and {1} are"
-msgstr ""
-
-#: crates/yapfast-iced/src/call/stage/mod.rs
-msgid "{0} here. {1}"
-msgstr ""
 
 #: crates/yapfast-iced/src/status.rs
 msgid "{0} hr {1} min"
@@ -9793,17 +9829,9 @@ msgstr ""
 msgid "{0} since {1} on {2}"
 msgstr ""
 
-#: crates/yapfast-iced/src/call/mod.rs
-msgid "{0}, {1} and {2} are"
-msgstr ""
-
-#: crates/yapfast-iced/src/call/mod.rs
-msgid "{0}, {1} and {2} others are"
-msgstr ""
-
-#: crates/yapfast-iced/src/active_now.rs crates/yapfast-iced/src/message/reaction_chips.rs
+#: crates/yapfast-iced/src/active_now.rs crates/yapfast-iced/src/call/mod.rs crates/yapfast-iced/src/message/reaction_chips.rs
 msgid "{0}, {1}, and {2}"
-msgstr ""
+msgstr "{0}, {1} і {2}"
 
 #: crates/yapfast-iced/src/message/reaction_chips.rs
 msgid "{0}, {1}, {2}, and {3}"
@@ -9947,12 +9975,12 @@ msgstr[0] ""
 msgstr[1] ""
 msgstr[2] ""
 
-#: crates/yapfast-iced/src/active_now.rs crates/yapfast-iced/src/message/reaction_chips.rs
+#: crates/yapfast-iced/src/active_now.rs crates/yapfast-iced/src/call/mod.rs crates/yapfast-iced/src/message/reaction_chips.rs
 msgid "{n} other"
 msgid_plural "{n} others"
-msgstr[0] ""
-msgstr[1] ""
-msgstr[2] ""
+msgstr[0] "ще {n} людина"
+msgstr[1] "ще {n} людини"
+msgstr[2] "ще {n} людей"
 
 #: crates/yapfast-iced/src/header_popovers.rs
 msgid "{n} other active thread"
@@ -10026,17 +10054,25 @@ msgstr ""
 msgid "{} (unavailable in a Discord outage)"
 msgstr ""
 
+#: crates/yapfast-iced/src/call/dm.rs
+msgid "{} are calling"
+msgstr "{} телефонують"
+
+#: crates/yapfast-iced/src/call/dm.rs
+msgid "{} are calling you."
+msgstr "{} телефонують вам."
+
+#: crates/yapfast-iced/src/call/stage/mod.rs
+msgid "{} are here."
+msgstr "{} тут."
+
+#: crates/yapfast-iced/src/call/dm.rs
+msgid "{} are in the call."
+msgstr "{} беруть участь у дзвінку."
+
 #: crates/yapfast-iced/src/server_settings/expressions.rs
 msgid "{} Boosts"
 msgstr "{} Підвищення"
-
-#: crates/yapfast-iced/src/call/dm.rs
-msgid "{} calling"
-msgstr ""
-
-#: crates/yapfast-iced/src/call/dm.rs
-msgid "{} calling you."
-msgstr ""
 
 #: crates/yapfast-iced/src/person_menu.rs
 msgid "{} can join again with a new invite. The reason goes in the server's audit log."
@@ -10075,12 +10111,20 @@ msgid "{} hr"
 msgstr ""
 
 #: crates/yapfast-iced/src/call/dm.rs
-msgid "{} in the call."
-msgstr ""
+msgid "{} is calling"
+msgstr "{} телефонує"
 
-#: crates/yapfast-iced/src/call/mod.rs
-msgid "{} is"
-msgstr ""
+#: crates/yapfast-iced/src/call/dm.rs
+msgid "{} is calling you."
+msgstr "{} телефонує вам."
+
+#: crates/yapfast-iced/src/call/stage/mod.rs
+msgid "{} is here."
+msgstr "{} тут."
+
+#: crates/yapfast-iced/src/call/dm.rs
+msgid "{} is in the call."
+msgstr "{} бере участь у дзвінку."
 
 #: crates/yapfast-iced/src/message/mod.rs
 msgid "{} is thinking…"

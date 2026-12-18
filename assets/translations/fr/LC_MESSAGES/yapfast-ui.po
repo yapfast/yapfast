@@ -1271,6 +1271,10 @@ msgstr "RÉPONSES"
 msgid "Any changes you made will be lost if you exit now."
 msgstr "Toutes les modifications effectuées seront perdues si vous quittez maintenant."
 
+#: crates/yapfast-iced/src/signin.rs
+msgid "Anyone with your token can use your account. Paste it only here, and never share it."
+msgstr "Toute personne disposant de votre jeton peut utiliser votre compte. Collez-le uniquement ici et ne le partagez jamais."
+
 #: crates/yapfast-iced/src/looks.rs
 msgid "APP"
 msgstr "APP"
@@ -1435,7 +1439,7 @@ msgstr "Retour"
 msgid "Back and Forward, where you are, the Inbox and Help, as Discord's app shows them."
 msgstr "Précédent et Suivant, l'endroit où vous êtes, la boîte de réception et l'aide, comme dans l'application Discord."
 
-#: crates/yapfast-iced/src/thread.rs
+#: crates/yapfast-iced/src/search_filters.rs crates/yapfast-iced/src/thread.rs
 msgid "Back to editing"
 msgstr "Retour à la modification"
 
@@ -1446,6 +1450,10 @@ msgstr "Retour à la connexion"
 #: crates/yapfast-iced/src/mfa.rs
 msgid "Backup code"
 msgstr "Code de secours"
+
+#: crates/yapfast-iced/src/mfa.rs
+msgid "Backup codes can only be used one time each and are for emergency access to your account!"
+msgstr "Chaque code de secours ne peut servir qu’une fois et vous permet d’accéder à votre compte en cas d’urgence !"
 
 #: crates/yapfast-iced/src/person_menu.rs crates/yapfast-iced/src/place_menus.rs
 msgid "Ban"
@@ -1939,6 +1947,10 @@ msgstr "Cliquez sur un sticker pour l'envoyer."
 msgid "Click one to show it, or its pencil to edit it."
 msgstr "Cliquez sur l'un pour l'afficher, ou sur son crayon pour le modifier."
 
+#: crates/yapfast-iced/src/picker/gifs.rs
+msgid "Click the star in the corner of a GIF to favorite it. Favorites will show up here!"
+msgstr "Cliquez sur l’étoile dans le coin d’un GIF pour l’ajouter à vos favoris. Vos favoris apparaîtront ici !"
+
 #: crates/yapfast-iced/src/profile/body.rs crates/yapfast-iced/src/profile/editor/card.rs
 msgid "Click to add a note"
 msgstr "Cliquez pour ajouter une note"
@@ -2082,10 +2094,6 @@ msgstr "Connexions"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Constant bitrate"
 msgstr "Débit binaire constant"
-
-#: crates/yapfast-iced/src/place_menus.rs
-msgid "Context Menu"
-msgstr "Menu contextuel"
 
 #: crates/yapfast-iced/src/call/details.rs crates/yapfast-iced/src/link_dialogs.rs crates/yapfast-iced/src/server_dialogs.rs crates/yapfast-iced/src/settings/mod.rs crates/yapfast-iced/src/settings/pages/about.rs
 msgid "Copied"
@@ -2719,6 +2727,14 @@ msgstr "Discord et Matrix affichent"
 msgid "Discord asks for a captcha first. Solve it in your browser."
 msgstr "Discord demande d'abord un captcha. Résolvez-le dans votre navigateur."
 
+#: crates/yapfast-iced/src/mfa.rs
+msgid "Discord asks for a passkey or security key, which Yapfast can't use. Confirm in Discord's app, then try again."
+msgstr "Discord demande une clé d’accès ou une clé de sécurité, que Yapfast ne prend pas en charge. Confirmez la connexion dans l’application Discord, puis réessayez."
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "Discord doesn't allow apps like Yapfast on personal accounts. Linking puts your account at some risk of being suspended."
+msgstr "Discord interdit l’utilisation d’applications comme Yapfast avec un compte personnel. En associant votre compte, vous risquez sa suspension."
+
 #: crates/yapfast-iced/src/composer.rs
 msgid "Discord is disconnected. Yapfast is reconnecting."
 msgstr "Discord est déconnecté. Yapfast se reconnecte."
@@ -2750,6 +2766,10 @@ msgstr "Jeton Discord"
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "Discord voice and its level aren't available on this system yet."
 msgstr "La voix Discord et son niveau ne sont pas encore disponibles sur ce système."
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "Discord wants to check you're a person before it links your account. Yapfast opened the check in your browser; linking finishes once it's solved."
+msgstr "Avant d’associer votre compte, Discord veut vérifier que vous êtes une personne. Yapfast a ouvert la vérification dans votre navigateur. L’association se terminera une fois la vérification réussie."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Discord's own app sends the channel's bitrate, 64 kbps unless the server changes it, and at most 384 kbps on a server with three boosts, which is as far as this goes."
@@ -3814,6 +3834,18 @@ msgstr "Icônes de Solar par 480 Design (CC BY 4.0), dont beaucoup adaptées, et
 #: crates/yapfast-iced/src/friends/mod.rs crates/yapfast-iced/src/status.rs
 msgid "Idle"
 msgstr "Inactif"
+
+#: crates/yapfast-iced/src/mfa.rs
+msgid "If you do not have access to any other methods, the button below will activate in {} seconds."
+msgstr "Si vous n’avez accès à aucune autre méthode, le bouton ci-dessous s’activera dans {} secondes."
+
+#: crates/yapfast-iced/src/mfa.rs
+msgid "If you do not have access to any other methods, use the other button below to proceed."
+msgstr "Si vous n’avez accès à aucune autre méthode, utilisez l’autre bouton ci-dessous pour continuer."
+
+#: crates/yapfast-iced/src/mfa.rs
+msgid "If you have access to any of your other methods, select ‘Verify with something else’ to go back."
+msgstr "Si vous avez accès à une autre méthode, choisissez « Vérifier autrement » pour revenir en arrière."
 
 #: crates/yapfast-iced/src/composer.rs crates/yapfast-iced/src/friends/requests.rs crates/yapfast-iced/src/place_menus.rs
 msgid "Ignore"
@@ -5115,7 +5147,7 @@ msgstr "Nouveau fil"
 msgid "Newer messages"
 msgstr "Messages plus récents"
 
-#: crates/yapfast-iced/src/onboarding.rs crates/yapfast-iced/src/server_settings/moderation.rs crates/yapfast-iced/src/settings/keybinds.rs
+#: crates/yapfast-iced/src/onboarding.rs crates/yapfast-iced/src/server_settings/moderation.rs
 msgid "Next"
 msgstr "Suivant"
 
@@ -5642,6 +5674,10 @@ msgstr "sur @{}"
 #: crates/yapfast-iced/src/settings/pages/accessibility.rs
 msgid "On hover"
 msgstr "Au survol"
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "On your phone, open Discord, go to Settings, tap Scan QR Code, and point the camera here. A new code replaces this one after a couple of minutes."
+msgstr "Sur votre téléphone, ouvrez Discord, allez dans les paramètres, appuyez sur « Scanner un code QR » et pointez l’appareil photo ici. Un nouveau code apparaîtra dans quelques minutes."
 
 #: crates/yapfast-iced/src/server_settings/moderation.rs
 msgid "Once moderators begin moderating, you can moderate the moderation here."
@@ -8137,6 +8173,10 @@ msgstr "Il n'y a pas encore de téléchargement pour votre système."
 msgid "There's no Windows installer for this version yet."
 msgstr "Il n'y a pas encore d'installateur Windows pour cette version."
 
+#: crates/yapfast-iced/src/forward.rs
+msgid "There's nowhere to forward to yet. Yapfast forwards Matrix messages only into encrypted conversations."
+msgstr "Aucune conversation ne convient pour le moment. Yapfast ne transfère les messages Matrix que vers des conversations chiffrées."
+
 #: crates/yapfast-iced/src/settings/pages/connected_apps.rs
 msgid "These are accounts from other platforms. Connecting them here can unlock new features on Discord, like the ability to share what you're currently listening to, get paid safely and securely, and more."
 msgstr "Ce sont des comptes d'autres plateformes. Les connecter ici peut débloquer des fonctions sur Discord, comme partager ce que vous écoutez ou être payé en toute sécurité."
@@ -8932,6 +8972,10 @@ msgstr "Utiliser votre application d'authentification"
 #: crates/yapfast-iced/src/signin.rs
 msgid "Use your existing Matrix account."
 msgstr "Utilisez votre compte Matrix existant."
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "Use your Matrix recovery key, or verify Yapfast in another client and check again."
+msgstr "Utilisez votre clé de récupération Matrix ou vérifiez Yapfast dans un autre client, puis vérifiez à nouveau son état."
 
 #: crates/yapfast-iced/src/mfa.rs
 msgid "Use your password"
@@ -9739,17 +9783,9 @@ msgstr "Zoom avant"
 msgid "Zoom out"
 msgstr "Zoom arrière"
 
-#: crates/yapfast-iced/src/active_now.rs crates/yapfast-iced/src/message/reaction_chips.rs
+#: crates/yapfast-iced/src/active_now.rs crates/yapfast-iced/src/call/mod.rs crates/yapfast-iced/src/message/reaction_chips.rs
 msgid "{0} and {1}"
 msgstr "{0} et {1}"
-
-#: crates/yapfast-iced/src/call/mod.rs
-msgid "{0} and {1} are"
-msgstr "{0} et {1} sont"
-
-#: crates/yapfast-iced/src/call/stage/mod.rs
-msgid "{0} here. {1}"
-msgstr "{0} ici. {1}"
 
 #: crates/yapfast-iced/src/status.rs
 msgid "{0} hr {1} min"
@@ -9787,15 +9823,7 @@ msgstr "{0} depuis {1}"
 msgid "{0} since {1} on {2}"
 msgstr "{0} depuis {1} le {2}"
 
-#: crates/yapfast-iced/src/call/mod.rs
-msgid "{0}, {1} and {2} are"
-msgstr "{0}, {1} et {2} sont"
-
-#: crates/yapfast-iced/src/call/mod.rs
-msgid "{0}, {1} and {2} others are"
-msgstr "{0}, {1} et {2} autres sont"
-
-#: crates/yapfast-iced/src/active_now.rs crates/yapfast-iced/src/message/reaction_chips.rs
+#: crates/yapfast-iced/src/active_now.rs crates/yapfast-iced/src/call/mod.rs crates/yapfast-iced/src/message/reaction_chips.rs
 msgid "{0}, {1}, and {2}"
 msgstr "{0}, {1} et {2}"
 
@@ -9923,7 +9951,7 @@ msgid_plural "{n} Mutual Servers"
 msgstr[0] "{n} serveur en commun"
 msgstr[1] "{n} serveurs en commun"
 
-#: crates/yapfast-iced/src/active_now.rs crates/yapfast-iced/src/message/reaction_chips.rs
+#: crates/yapfast-iced/src/active_now.rs crates/yapfast-iced/src/call/mod.rs crates/yapfast-iced/src/message/reaction_chips.rs
 msgid "{n} other"
 msgid_plural "{n} others"
 msgstr[0] "{n} autre"
@@ -9993,17 +10021,25 @@ msgstr "{} (non connecté)"
 msgid "{} (unavailable in a Discord outage)"
 msgstr "{} (indisponible pendant une panne de Discord)"
 
+#: crates/yapfast-iced/src/call/dm.rs
+msgid "{} are calling"
+msgstr "{} appellent"
+
+#: crates/yapfast-iced/src/call/dm.rs
+msgid "{} are calling you."
+msgstr "{} vous appellent."
+
+#: crates/yapfast-iced/src/call/stage/mod.rs
+msgid "{} are here."
+msgstr "{} sont ici."
+
+#: crates/yapfast-iced/src/call/dm.rs
+msgid "{} are in the call."
+msgstr "{} sont dans l'appel."
+
 #: crates/yapfast-iced/src/server_settings/expressions.rs
 msgid "{} Boosts"
 msgstr "{} boosts"
-
-#: crates/yapfast-iced/src/call/dm.rs
-msgid "{} calling"
-msgstr "{} appelle"
-
-#: crates/yapfast-iced/src/call/dm.rs
-msgid "{} calling you."
-msgstr "{} vous appelle."
 
 #: crates/yapfast-iced/src/person_menu.rs
 msgid "{} can join again with a new invite. The reason goes in the server's audit log."
@@ -10042,12 +10078,20 @@ msgid "{} hr"
 msgstr "{} h"
 
 #: crates/yapfast-iced/src/call/dm.rs
-msgid "{} in the call."
-msgstr "{} dans l'appel."
+msgid "{} is calling"
+msgstr "{} appelle"
 
-#: crates/yapfast-iced/src/call/mod.rs
-msgid "{} is"
-msgstr "{} est"
+#: crates/yapfast-iced/src/call/dm.rs
+msgid "{} is calling you."
+msgstr "{} vous appelle."
+
+#: crates/yapfast-iced/src/call/stage/mod.rs
+msgid "{} is here."
+msgstr "{} est ici."
+
+#: crates/yapfast-iced/src/call/dm.rs
+msgid "{} is in the call."
+msgstr "{} est dans l'appel."
 
 #: crates/yapfast-iced/src/message/mod.rs
 msgid "{} is thinking…"
