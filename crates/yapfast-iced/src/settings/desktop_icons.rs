@@ -1,6 +1,7 @@
 //! Window's choices for the running app's icon and its tray icon.
 
 use std::{path::Path, sync::Arc};
+use yapfast_core::i18n::tr;
 
 use iced::{
     Alignment, Border, Color, Element, Length, Rectangle, Size, Task,
@@ -137,8 +138,8 @@ impl Settings {
                 return Task::perform(
                     async {
                         let file = rfd::AsyncFileDialog::new()
-                            .set_title("Choose an icon")
-                            .add_filter("Images", &["png", "ico", "jpg", "jpeg", "webp"])
+                            .set_title(tr("Choose an icon"))
+                            .add_filter(tr("Images"), &["png", "ico", "jpg", "jpeg", "webp"])
                             .pick_file()
                             .await?;
                         Some(
@@ -226,7 +227,7 @@ impl<'a> Page<'a> {
             );
         if let Some(grid) = &icons.tray {
             card = card.push(
-                form::setting("Tray icon")
+                form::setting(tr("Tray icon"))
                     .below(self.icon_picker(
                         IconTarget::Tray,
                         prefs.tray_icon.as_ref().unwrap_or(&IconChoice::Default),
@@ -322,7 +323,7 @@ impl<'a> Page<'a> {
         }
         let replace = action(
             theme,
-            "Replace",
+            tr("Replace"),
             Kind::Plain,
             Some(message(Event::Pick(target))),
         )
