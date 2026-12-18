@@ -2469,7 +2469,7 @@ msgstr "Tag/Monat/Jahr"
 
 #: crates/yapfast-iced/src/account.rs crates/yapfast-iced/src/call/stage/mod.rs crates/yapfast-iced/src/place_menus.rs
 msgid "Deafen"
-msgstr "Taubschalten"
+msgstr "Ein- und Ausgabe deaktivieren"
 
 #: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
 msgid "Deafen Members"
@@ -2481,7 +2481,7 @@ msgstr "Taubgeschaltet"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Deafening"
-msgstr "Taubschaltung"
+msgstr "Ein- und Ausgabe deaktiviert"
 
 #: crates/yapfast-iced/src/settings/pages/connected_apps.rs
 msgid "Deauthorize"
@@ -8571,11 +8571,11 @@ msgstr "Blockierung aufheben"
 
 #: crates/yapfast-iced/src/account.rs crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Undeafen"
-msgstr "Taubschaltung aufheben"
+msgstr "Ein- und Ausgabe aktivieren"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Undeafening"
-msgstr "Taubschaltung wird aufgehoben"
+msgstr "Ein- und Ausgabe aktiviert"
 
 #: crates/yapfast-iced/src/composer.rs
 msgid "Unencrypted room. Reading only in this build."

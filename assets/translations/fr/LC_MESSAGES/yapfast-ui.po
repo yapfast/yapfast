@@ -2469,7 +2469,7 @@ msgstr "Jour/Mois/Année"
 
 #: crates/yapfast-iced/src/account.rs crates/yapfast-iced/src/call/stage/mod.rs crates/yapfast-iced/src/place_menus.rs
 msgid "Deafen"
-msgstr "Mettre en sourdine casque"
+msgstr "Mettre en sourdine"
 
 #: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
 msgid "Deafen Members"
@@ -2481,7 +2481,7 @@ msgstr "En sourdine casque"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Deafening"
-msgstr "Sourdine casque"
+msgstr "Mise en sourdine"
 
 #: crates/yapfast-iced/src/settings/pages/connected_apps.rs
 msgid "Deauthorize"
@@ -8571,11 +8571,11 @@ msgstr "Débloquer"
 
 #: crates/yapfast-iced/src/account.rs crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Undeafen"
-msgstr "Désactiver la sourdine casque"
+msgstr "Rétablir le son"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Undeafening"
-msgstr "Désactivation de la sourdine casque"
+msgstr "Rétablissement du son"
 
 #: crates/yapfast-iced/src/composer.rs
 msgid "Unencrypted room. Reading only in this build."
