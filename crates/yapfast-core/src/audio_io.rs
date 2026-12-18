@@ -76,6 +76,20 @@ fn endpoint(device: Option<&str>, output: bool) -> String {
     }
 }
 
+/// Yapfast's id for the device LiveKit calls `guid`: the device's UID on
+/// macOS, where LiveKit reports CoreAudio's device number; `guid` itself
+/// elsewhere.
+pub(crate) fn device_id(guid: &str) -> String {
+    #[cfg(target_os = "macos")]
+    {
+        platform::device_id(guid)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        guid.into()
+    }
+}
+
 #[cfg(feature = "discord")]
 mod lasting;
 #[cfg(feature = "discord")]

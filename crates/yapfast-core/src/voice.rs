@@ -882,16 +882,30 @@ pub(crate) fn collect_devices(audio: &PlatformAudio, state: &mut State) {
             name: device.name,
         })
         .collect();
+    adopt_legacy_id(&mut state.microphone, &state.microphones);
+    adopt_legacy_id(&mut state.speaker, &state.speakers);
+}
+
+/// A saved id that is a CoreAudio device number still names the same device:
+/// move the choice to its UID once the device is listed, so it matches the
+/// list's id and survives the number changing later.
+fn adopt_legacy_id(chosen: &mut Option<String>, devices: &[Device]) {
+    let Some(id) = chosen.as_deref() else { return };
+    let uid = device_id(id, "");
+    if uid != id && devices.iter().any(|device| device.id == uid) {
+        *chosen = Some(uid);
+    }
 }
 
 /// WebRTC's PulseAudio devices have no GUID, and LiveKit selects only by GUID,
 /// which would always pick the first device. Those devices go by name instead,
-/// as `name:` and the name WebRTC reports.
+/// as `name:` and the name WebRTC reports. macOS goes by CoreAudio's device
+/// UID instead of the device number LiveKit reports there.
 pub(crate) fn device_id(guid: &str, name: &str) -> String {
     if guid.is_empty() {
         format!("{NAMED}{name}")
     } else {
-        guid.into()
+        crate::audio_io::device_id(guid)
     }
 }
 

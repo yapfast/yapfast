@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <pthread.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -28,10 +29,23 @@ static CFStringRef device_string(AudioObjectID device, AudioObjectPropertySelect
     return value;
 }
 
+static bool device_number(const char* device, AudioObjectID* number) {
+    if (!device || !*device)
+        return false;
+    uint64_t value = 0;
+    for (const char* digit = device; *digit; ++digit) {
+        if (*digit < '0' || *digit > '9')
+            return false;
+        value = value * 10 + (uint64_t)(*digit - '0');
+        if (value > UINT32_MAX)
+            return false;
+    }
+    *number = (AudioObjectID)value;
+    return true;
+}
+
 static CFStringRef device_uid(const char* device, bool output) {
-    if (device && strncmp(device, "name:", 5))
-        return CFStringCreateWithCString(NULL, device, kCFStringEncodingUTF8);
-    if (!device) {
+    if (!device || strcmp(device, "default") == 0) {
         AudioObjectPropertyAddress property = {output ? kAudioHardwarePropertyDefaultOutputDevice
                                                       : kAudioHardwarePropertyDefaultInputDevice,
                                                kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
@@ -40,6 +54,12 @@ static CFStringRef device_uid(const char* device, bool output) {
         if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &property, 0, NULL, &size, &selected))
             return NULL;
         return device_string(selected, kAudioDevicePropertyDeviceUID);
+    }
+    if (strncmp(device, "name:", 5)) {
+        AudioObjectID number;
+        if (device_number(device, &number))
+            return device_string(number, kAudioDevicePropertyDeviceUID);
+        return CFStringCreateWithCString(NULL, device, kCFStringEncodingUTF8);
     }
     AudioObjectPropertyAddress inventory = {kAudioHardwarePropertyDevices, kAudioObjectPropertyScopeGlobal,
                                             kAudioObjectPropertyElementMain};
@@ -74,6 +94,15 @@ static CFStringRef device_uid(const char* device, bool output) {
 
 bool yapfast_audio_endpoint(const char* device, bool output, char* buffer, size_t length) {
     CFStringRef uid = device_uid(device, output);
+    if (!uid)
+        return false;
+    bool result = CFStringGetCString(uid, buffer, (CFIndex)length, kCFStringEncodingUTF8);
+    CFRelease(uid);
+    return result;
+}
+
+bool yapfast_audio_device_uid(AudioObjectID device, char* buffer, size_t length) {
+    CFStringRef uid = device_string(device, kAudioDevicePropertyDeviceUID);
     if (!uid)
         return false;
     bool result = CFStringGetCString(uid, buffer, (CFIndex)length, kCFStringEncodingUTF8);
