@@ -1207,3 +1207,38 @@ fn an_activity_buttons_link_comes_from_the_presence_then_the_activity_then_disco
     app.apply(Event::DiscordUnlinked);
     assert_eq!(asked(&app.dispatch(press("s3", 1, false, None))).len(), 1);
 }
+
+#[cfg(feature = "discord")]
+#[test]
+fn a_friend_request_opens_its_profile_without_a_selected_room() {
+    let mut app = Application::default();
+    app.state.discord_online = true;
+    app.state.selected = None;
+    app.state.friend_requests = vec![chat::FriendRequest {
+        id: "42".into(),
+        name: "Erin".into(),
+        avatar: Some("https://cdn.discordapp.com/avatars/42/erin.png?size=128".into()),
+        incoming: true,
+        spam: false,
+    }];
+
+    let effects = app.dispatch(Action::ShowProfile {
+        user: "42".into(),
+        large: false,
+    });
+    let view = app.state.profile.as_ref().expect("profile opened");
+    assert_eq!(view.profile.id, "42");
+    assert_eq!(view.profile.name, "Erin");
+    assert_eq!(
+        view.profile.avatar.as_deref(),
+        Some("https://cdn.discordapp.com/avatars/42/erin.png?size=128")
+    );
+    assert!(
+        effects.iter().any(|effect| matches!(
+            effect,
+            Effect::Backend(Command::Discord(DiscordCommand::Profile { user, .. }))
+                if user == "42"
+        )),
+        "asks Discord for the full profile"
+    );
+}

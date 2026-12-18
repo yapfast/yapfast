@@ -125,9 +125,21 @@ impl Application {
             .flat_map(|view| &view.profile.friends)
             .find(|friend| friend.id == user);
         let friend = self.state.friends.iter().find(|friend| friend.id == user);
+        let request = self
+            .state
+            .friend_requests
+            .iter()
+            .find(|request| request.id == user);
+        let dm = self
+            .state
+            .rooms
+            .iter()
+            .find(|room| room.direct && room.person.as_ref() == Some(&user));
         let Some(name) = friend
             .map(|friend| &friend.name)
             .or(listed.map(|listed| &listed.name))
+            .or(request.map(|request| &request.name))
+            .or(dm.map(|room| &room.name))
         else {
             return vec![];
         };
@@ -136,7 +148,9 @@ impl Application {
             name: name.clone(),
             avatar: friend
                 .and_then(|friend| friend.avatar.clone())
-                .or_else(|| listed.and_then(|listed| listed.avatar.clone())),
+                .or_else(|| listed.and_then(|listed| listed.avatar.clone()))
+                .or_else(|| request.and_then(|request| request.avatar.clone()))
+                .or_else(|| dm.and_then(|room| room.avatar.clone())),
             presence: friend.and_then(|friend| friend.presence),
             activity: friend.and_then(|friend| friend.activity.clone()),
             activities: friend
@@ -145,14 +159,23 @@ impl Application {
             ..Default::default()
         };
         // Their DM's profile is their own; elsewhere, the open
-        // server's, as Discord shows someone clicked there.
-        let room = self
-            .state
-            .rooms
-            .iter()
-            .find(|room| room.direct && room.person.as_ref() == Some(&user))
+        // server's, as Discord shows someone clicked there. On the
+        // Requests screen no room is selected, so fall back to a Discord
+        // DM context so Discord answers with their main profile.
+        let room = dm
             .map(|room| room.id.clone())
-            .or_else(|| self.state.selected.clone());
+            .or_else(|| self.state.selected.clone())
+            .or_else(|| {
+                self.state
+                    .rooms
+                    .iter()
+                    .find(|room| room.network == Network::Discord && room.direct)
+                    .map(|room| room.id.clone())
+            })
+            .or_else(|| {
+                (self.state.discord_online || self.state.preview)
+                    .then(|| crate::discord::room_id(crate::discord::DM_GUILD, "0"))
+            });
         let Some(room) = room else {
             return vec![];
         };
