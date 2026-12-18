@@ -358,7 +358,7 @@ impl Application {
                 effects
             }
             News::Notice(Notice::Command { text, .. }) => {
-                self.state.notice = Some(text);
+                self.state.notice = Some(crate::application::Notice::Error(text));
                 vec![]
             }
             // What a plugin drew: the interface keeps it and shows the slots
