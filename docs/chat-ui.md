@@ -830,7 +830,12 @@ text. Without a selector those stay text, as Unicode has them.
 A character DM Sans and Twemoji lack, such as the styled letters of Unicode's
 mathematical alphabets that Discord names use (𝓯𝓪𝓷𝓬𝔂), takes the system's
 font for it. On macOS the shaper uses the fonts shipped in
-`/System/Library/Fonts`, with script-specific preferences. On Linux and
+`/System/Library/Fonts`, with script-specific preferences, leaving out faces
+whose outlines are in no table the renderer draws (macOS 26's PingFangUI keeps
+them only in Apple's `hvgl`). Han ideographs and the vertical bars Discord
+channel names put between an emoji and the name (︱) fall back to a macOS face
+the renderer can draw: Hiragino Sans or Hiragino Sans GB, Apple SD Gothic Neo,
+STHeiti's Heiti SC and Heiti TC, or Arial Unicode MS. On Linux and
 Windows the font is loaded the first time the shaper can't draw it (`char_fonts` in
 `fonts.rs`): fontconfig's best match on Linux, or, when that lacks one of a
 cluster's characters, the first of its ranked list that has them all; on

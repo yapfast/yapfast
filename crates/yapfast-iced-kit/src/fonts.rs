@@ -11,7 +11,8 @@
 //! script asks for) loads the system's font for that character the first
 //! time the shaper can't draw it ([`load_wanted`]). fontdb maps system font
 //! files rather than reading them, so nothing is copied. On macOS the
-//! database indexes the fonts shipped with the OS directly.
+//! database indexes the fonts shipped with the OS directly, leaving out faces
+//! whose outlines the renderer can't draw.
 
 use std::{
     borrow::Cow,
@@ -134,6 +135,19 @@ pub fn install(twemoji: &'static [u8]) {
     #[cfg(target_os = "macos")]
     {
         db.load_fonts_dir("/System/Library/Fonts");
+        // macOS 26's PingFangUI keeps its glyphs only in Apple's `hvgl`
+        // table, which the renderer can't draw: each glyph takes its width
+        // and draws nothing. Drop every system face without a drawable
+        // outline table, so fallback moves on to a font that draws.
+        let undrawable: Vec<_> = db
+            .faces()
+            .filter(|face| file_of(&face.source).is_some())
+            .filter(|face| !db.with_face_data(face.id, drawable).unwrap_or(false))
+            .map(|face| face.id)
+            .collect();
+        for id in undrawable {
+            db.remove_face(id);
+        }
         db.set_monospace_family("Menlo");
     }
     #[cfg(not(target_os = "macos"))]
@@ -228,7 +242,19 @@ struct Fallback;
 impl cosmic_text::Fallback for Fallback {
     fn common_fallback(&self) -> &[&'static str] {
         if cfg!(target_os = "macos") {
-            return &[FAMILY, TWEMOJI, "Helvetica", "Arial", "Apple Symbols"];
+            return &[
+                FAMILY,
+                TWEMOJI,
+                "Helvetica",
+                "Arial",
+                "Apple Symbols",
+                "Hiragino Sans",
+                "Hiragino Sans GB",
+                "Apple SD Gothic Neo",
+                "Heiti SC",
+                "Heiti TC",
+                "Arial Unicode MS",
+            ];
         }
         &[FAMILY, TWEMOJI]
     }
@@ -247,7 +273,47 @@ impl cosmic_text::Fallback for Fallback {
     /// chosen for single characters.
     fn script_fallback(&self, script: unicode_script::Script, locale: &str) -> &[&'static str] {
         if cfg!(target_os = "macos") {
-            return cosmic_text::PlatformFallback.script_fallback(script, locale);
+            use unicode_script::Script;
+            // macOS's own script fallbacks name PingFang, whose macOS 26
+            // faces `install` leaves out because the renderer can't draw
+            // their outlines. Han, kana and hangul go to the fonts macOS
+            // ships with outlines the renderer draws.
+            return match script {
+                Script::Han => match han_language(locale) {
+                    "ja" => &[
+                        "Hiragino Sans",
+                        "Hiragino Sans GB",
+                        "Heiti SC",
+                        "Arial Unicode MS",
+                    ],
+                    "ko" => &[
+                        "Apple SD Gothic Neo",
+                        "Hiragino Sans GB",
+                        "Heiti SC",
+                        "Arial Unicode MS",
+                    ],
+                    "zh-tw" => &[
+                        "Heiti TC",
+                        "Hiragino Sans GB",
+                        "Heiti SC",
+                        "Arial Unicode MS",
+                    ],
+                    _ => &["Hiragino Sans GB", "Heiti SC", "Arial Unicode MS"],
+                },
+                Script::Hiragana | Script::Katakana => &[
+                    "Hiragino Sans",
+                    "Hiragino Sans GB",
+                    "Heiti SC",
+                    "Arial Unicode MS",
+                ],
+                Script::Hangul => &[
+                    "Apple SD Gothic Neo",
+                    "Hiragino Sans",
+                    "Hiragino Sans GB",
+                    "Arial Unicode MS",
+                ],
+                _ => cosmic_text::PlatformFallback.script_fallback(script, locale),
+            };
         }
         let Some(language) = script_language(script) else {
             return &[];
@@ -770,6 +836,19 @@ fn file_of(source: &cosmic_text::fontdb::Source) -> Option<&std::path::Path> {
         Source::File(path) | Source::SharedFile(path, _) => Some(path),
         Source::Binary(_) => None,
     }
+}
+
+/// Whether face `index` of font file `data` keeps its outlines in a table
+/// swash draws. macOS 26's PingFangUI has only Apple's `hvgl`, so each of
+/// its glyphs takes its width and draws nothing.
+#[cfg(target_os = "macos")]
+fn drawable(data: &[u8], index: u32) -> bool {
+    let Ok(face) = ttf_parser::RawFace::parse(data, index) else {
+        return false;
+    };
+    [b"glyf", b"CFF ", b"CFF2", b"sbix", b"CBDT"]
+        .into_iter()
+        .any(|tag| face.table(ttf_parser::Tag::from_bytes(tag)).is_some())
 }
 
 /// Whether face `id` has a glyph for each of `chars`, from its character
@@ -1469,6 +1548,55 @@ mod tests {
             ("", "zh-cn"),
         ] {
             assert_eq!(han_language(locale), language, "{locale}");
+        }
+    }
+
+    /// Each glyph of `text` shaped in DM Sans at normal weight: its glyph id
+    /// and the face it drew in.
+    #[cfg(target_os = "macos")]
+    fn shape_ids(text: &str) -> Vec<(u16, cosmic_text::fontdb::ID)> {
+        use cosmic_text::{Attrs, Buffer, Metrics, Shaping};
+        let mut system = font_system().write().expect("font system");
+        let raw = system.raw();
+        let mut buffer = Buffer::new(raw, Metrics::new(16.0, 20.0));
+        let attrs = Attrs::new().family(cosmic_text::Family::Name(FAMILY));
+        buffer.set_text(raw, text, &attrs, Shaping::Advanced, None);
+        buffer
+            .layout_runs()
+            .flat_map(|run| {
+                run.glyphs
+                    .iter()
+                    .map(|glyph| (glyph.glyph_id, glyph.font_id))
+            })
+            .collect()
+    }
+
+    /// ︱, Han and Thai fall back to a macOS face that has a table the
+    /// renderer draws and a glyph for every character: macOS 26's PingFangUI
+    /// has only `hvgl`, so its glyphs drew blank.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_fallback_faces_draw_and_have_the_glyphs() {
+        crate::testing::install_fonts();
+        for text in ["│", "┃", "｜", "︱", "忍", "ภาษาไทย"] {
+            let glyphs = shape_ids(text);
+            assert!(!glyphs.is_empty(), "{text} shaped to nothing");
+            let chars: Vec<char> = text.chars().collect();
+            let mut system = font_system().write().expect("font system");
+            let db = system.raw().db();
+            for (glyph, id) in glyphs {
+                assert_ne!(glyph, 0, "{text} drew a missing glyph");
+                assert!(
+                    db.with_face_data(id, drawable).unwrap_or(false),
+                    "{text} went to a face with no drawable outlines: {:?}",
+                    db.face(id).map(|face| &face.families)
+                );
+                assert!(
+                    has_chars(db, id, &chars),
+                    "{text} went to a face without all its characters: {:?}",
+                    db.face(id).map(|face| &face.families)
+                );
+            }
         }
     }
 
