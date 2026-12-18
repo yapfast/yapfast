@@ -10,6 +10,8 @@ typedef void (*YapfastTrayCallback)(const void* context, int32_t action);
 @property(nonatomic) YapfastTrayCallback callback;
 @property(nonatomic) const void* context;
 - (void)choose:(NSMenuItem*)sender;
+- (void)reopen:(NSAppleEventDescriptor*)event withReplyEvent:(NSAppleEventDescriptor*)reply;
+- (void)listenForReopen:(id)sender;
 @end
 
 @implementation YapfastStatusItem
@@ -18,6 +20,23 @@ typedef void (*YapfastTrayCallback)(const void* context, int32_t action);
         [NSApp activate];
     }
     self.callback(self.context, (int32_t)sender.tag);
+}
+
+- (void)reopen:(NSAppleEventDescriptor*)event withReplyEvent:(NSAppleEventDescriptor*)reply {
+    (void)event;
+    (void)reply;
+    self.callback(self.context, 0);
+}
+
+- (void)listenForReopen:(id)sender {
+    (void)sender;
+    // The Dock's Reopen Application event. NSApplication sets its own handler
+    // as it finishes launching, after the tray starts, so this is scheduled
+    // for the first run-loop turn.
+    [[NSAppleEventManager sharedAppleEventManager] setEventHandler:self
+                                                       andSelector:@selector(reopen:withReplyEvent:)
+                                                     forEventClass:'aevt'
+                                                        andEventID:'rapp'];
 }
 @end
 
@@ -47,6 +66,9 @@ void* yapfast_status_item_new(YapfastTrayCallback callback, const void* context)
         }
     }
     tray.item.menu = menu;
+    // The tray starts before the event loop, ahead of launch; see
+    // -listenForReopen:.
+    [tray performSelector:@selector(listenForReopen:) withObject:nil afterDelay:0];
     return (__bridge_retained void*)tray;
 }
 
@@ -74,6 +96,139 @@ void yapfast_status_item_show(void* handle, uint8_t unread, bool call) {
 
 void yapfast_status_item_drop(void* handle) {
     YapfastStatusItem* tray = (__bridge_transfer YapfastStatusItem*)handle;
+    [NSObject cancelPreviousPerformRequestsWithTarget:tray];
+    [[NSAppleEventManager sharedAppleEventManager] removeEventHandlerForEventClass:'aevt' andEventID:'rapp'];
     tray.item.menu = nil;
     [[NSStatusBar systemStatusBar] removeStatusItem:tray.item];
+}
+
+static const NSInteger YapfastWindowMenuTag = 6;
+static char YapfastWindowMenuObservation;
+
+@interface YapfastWindowMenu : NSObject
+@property(nonatomic) BOOL watchingMainMenu;
+- (void)scheduleWindowMenu:(NSNotification*)notification;
+- (void)watchMainMenu;
+- (void)installWindowMenu:(id)sender;
+- (void)closeWindow:(id)sender;
+@end
+
+@implementation YapfastWindowMenu
+- (void)scheduleWindowMenu:(NSNotification*)notification {
+    (void)notification;
+    // winit builds its main menu again as AppKit posts this notification,
+    // so install Close Window on the next turn and watch later rebuilds.
+    [self watchMainMenu];
+    [self performSelector:@selector(installWindowMenu:) withObject:nil afterDelay:0];
+}
+
+- (void)watchMainMenu {
+    if (self.watchingMainMenu || !NSApp) {
+        return;
+    }
+    // A new main menu takes the Window menu with it; watching it puts Close
+    // Window back when winit (or anything else) replaces the menu.
+    [NSApp addObserver:self
+            forKeyPath:@"mainMenu"
+               options:NSKeyValueObservingOptionNew
+               context:&YapfastWindowMenuObservation];
+    self.watchingMainMenu = YES;
+}
+
+- (void)observeValueForKeyPath:(NSString*)keyPath
+                      ofObject:(id)object
+                        change:(NSDictionary*)change
+                       context:(void*)context {
+    (void)object;
+    (void)change;
+    if (context != &YapfastWindowMenuObservation) {
+        [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+        return;
+    }
+    if ([keyPath isEqualToString:@"mainMenu"]) {
+        [self performSelector:@selector(installWindowMenu:) withObject:nil afterDelay:0];
+    }
+}
+
+- (void)installWindowMenu:(id)sender {
+    (void)sender;
+    NSApplication* app = NSApp;
+    if (!app) {
+        return;
+    }
+    [self watchMainMenu];
+    NSMenu* menubar = app.mainMenu;
+    if (!menubar) {
+        // Watching mainMenu installs the menu when it arrives.
+        return;
+    }
+    NSMenu* menu = nil;
+    for (NSMenuItem* item in menubar.itemArray) {
+        if ([item.title isEqualToString:@"Window"] || [item.submenu.title isEqualToString:@"Window"]) {
+            menu = item.submenu;
+            if (!menu) {
+                menu = [[NSMenu alloc] initWithTitle:@"Window"];
+                item.submenu = menu;
+            }
+            break;
+        }
+    }
+    if (!menu) {
+        menu = [[NSMenu alloc] initWithTitle:@"Window"];
+        NSMenuItem* item = [[NSMenuItem alloc] initWithTitle:@"Window" action:nil keyEquivalent:@""];
+        item.tag = YapfastWindowMenuTag;
+        item.submenu = menu;
+        [menubar addItem:item];
+    }
+    for (NSMenuItem* item in menu.itemArray) {
+        if (item.action == @selector(closeWindow:)) {
+            return;
+        }
+    }
+    NSMenuItem* close = [[NSMenuItem alloc] initWithTitle:@"Close Window"
+                                                   action:@selector(closeWindow:)
+                                            keyEquivalent:@"w"];
+    close.keyEquivalentModifierMask = NSEventModifierFlagCommand;
+    close.target = self;
+    [menu insertItem:close atIndex:0];
+}
+
+- (void)closeWindow:(id)sender {
+    (void)sender;
+    NSWindow* window = NSApp.keyWindow;
+    if (!window) {
+        return;
+    }
+    // As the red button does: winit's windowShouldClose: sends
+    // CloseRequested, which closes to the tray or quits. Yapfast's window
+    // has no native close button when it draws its own title bar, where
+    // -performClose: does nothing, so ask the delegate directly.
+    id<NSWindowDelegate> delegate = window.delegate;
+    if ([delegate respondsToSelector:@selector(windowShouldClose:)]) {
+        if ([delegate windowShouldClose:window]) {
+            [window close];
+        }
+        return;
+    }
+    [window performClose:nil];
+}
+@end
+
+void yapfast_install_window_menu(void) {
+    if (![NSThread isMainThread]) {
+        return;
+    }
+    static YapfastWindowMenu* target = nil;
+    if (target) {
+        return;
+    }
+    target = [[YapfastWindowMenu alloc] init];
+    [[NSNotificationCenter defaultCenter] addObserver:target
+                                             selector:@selector(scheduleWindowMenu:)
+                                                 name:NSApplicationDidFinishLaunchingNotification
+                                               object:nil];
+    if (NSApp) {
+        [target watchMainMenu];
+        [target performSelector:@selector(installWindowMenu:) withObject:nil afterDelay:0];
+    }
 }

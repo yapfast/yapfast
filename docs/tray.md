@@ -15,8 +15,10 @@ with the saved settings.
 On macOS, the menu bar status item shows the number of unread mentions and
 DMs beside its icon. The count disappears when those messages are read and
 shows `99+` from 100 onward. Open Yapfast in the status item's menu brings
-the window back. The Window icon choices update the Dock icon and the
-menu bar status item while Yapfast runs.
+the window back; clicking the Dock icon reopens a window closed to the menu
+bar, and Window → Close Window (⌘W) closes the window as its red button does.
+The Window icon choices update the Dock icon and the menu bar status item
+while Yapfast runs.
 
 The packaged macOS app sends alerts to Notification Center. macOS asks for
 permission on the first eligible alert. Clicking an alert opens its
@@ -140,10 +142,10 @@ the next sign-in. The entry opens the app bundle and passes the saved
 
 `--background` restores the saved session and goes to the tray without
 showing the window, or shows it when there's no session to restore, since
-signing in needs it, and when the start brings a link to open. Windows knows at once whether the icon went into the
-notification area; without it the window shows. On Linux the bus says a
-moment later, and a tray that's missing, or goes while the window is closed,
-opens the window. The renderer starts with the first window, so one made
+signing in needs it, and when the start brings a link to open. Windows and
+macOS know at once whether the icon went into the notification area or menu
+bar; without it the window shows. On Linux the bus says a moment later, and a
+tray that's missing, or goes while the window is closed, opens the window. The renderer starts with the first window, so one made
 late, from the tray, with a GPU that fails ends Yapfast as a first window's
 does, and Yapfast starts again on the CPU with its window showing
 ([renderers](client/window.md#building-and-running)).
@@ -244,6 +246,51 @@ The registry side is checked under Wine: `autostart::windows::tests`, ignored
 since it writes the current user's Run key, passes with a throwaway
 `WINEPREFIX`, and the installer installs, updates over Task Manager's "off",
 and uninstalls under `xvfb-run` in one, leaving the data folder.
+
+## macOS
+
+The icon is an `NSStatusItem` from AppKit, in `src/tray/macos.rs` and
+`src/tray/status-item-macos.m`, made on the main thread when the tray starts
+and removed when it drops. The status item's menu is the same as the other
+platforms' (`Open Yapfast`, `Disconnect` during a call, `Check for updates`,
+`Restart Yapfast`, `Quit`), and its title shows the unread count beside the
+icon.
+
+The icon is built at 36 pixels for an 18-point item, so it is crisp on a
+Retina display.
+
+`src/main.rs` calls `tray::install_window_menu` before the event loop runs.
+winit builds the main menu again as AppKit finishes launching, so Window →
+Close Window (⌘W) is added on the first turn after
+`NSApplicationDidFinishLaunchingNotification`, into the main menu's Window
+menu (created only if none exists) and again if the main menu is replaced.
+Close Window sends the key window the same close as its red button: it closes
+to the menu bar, or quits when "Close to tray" is off.
+
+The tray starts before the event loop, and macOS sets its own reopen handling
+as it finishes launching. The Dock's reopen event (`reopen:withReplyEvent:`,
+installed on the first run-loop turn after launch and removed when the tray
+drops) opens the window, so clicking the Dock icon brings a window closed to
+the menu bar back.
+
+To check on a Mac:
+
+- the logo shows in the menu bar, crisp on a Retina display, and the unread
+  count shows beside it and disappears when the messages are read, with `99+`
+  from 100 onward;
+- Open Yapfast in the status item's menu brings the window back;
+- closing the window with the red button or Window → Close Window (⌘W) closes
+  it to the menu bar, or quits with "Close to tray" off, and clicking the Dock
+  icon reopens it;
+- Check for updates starts a check while the window stays closed, and a newer
+  release shows a notification; Restart Yapfast in the menu and in Settings →
+  Advanced each open a new window;
+- a call keeps going with the window closed, Disconnect shows in the menu and
+  ends it;
+- the icon goes when Yapfast quits;
+- with "Start when you sign in" on, signing in starts Yapfast in the menu bar
+  with no window, and a start with `--background` makes the icon before the
+  window would show.
 
 ## Testing
 

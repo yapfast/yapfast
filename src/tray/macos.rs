@@ -5,6 +5,7 @@ use std::{ffi::c_void, ptr::NonNull};
 use super::{Artwork, Choice, Chosen, Shown};
 
 unsafe extern "C" {
+    fn yapfast_install_window_menu();
     fn yapfast_status_item_new(
         callback: extern "C" fn(*const c_void, i32),
         context: *const c_void,
@@ -12,6 +13,14 @@ unsafe extern "C" {
     fn yapfast_status_item_set_icon(item: *mut c_void, png: *const u8, len: usize);
     fn yapfast_status_item_show(item: *mut c_void, unread: u8, call: bool);
     fn yapfast_status_item_drop(item: *mut c_void);
+}
+
+/// Adds macOS' Window menu with Close Window (Cmd-W), called before the
+/// event loop runs so it is there even without the tray icon.
+pub fn install_window_menu() {
+    // SAFETY: AppKit checks the current thread; this runs on the main thread
+    // before the event loop, and the menu is installed after launch.
+    unsafe { yapfast_install_window_menu() };
 }
 
 pub struct Tray {

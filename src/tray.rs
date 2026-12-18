@@ -27,6 +27,13 @@ pub fn take_activation_token() -> Option<String> {
     }
 }
 
+/// Adds macOS' Window menu with Close Window (Cmd-W), called before the
+/// event loop runs so it is there even without the tray icon.
+#[cfg(target_os = "macos")]
+pub fn install_window_menu() {
+    macos::install_window_menu();
+}
+
 /// What the tray asks for, or says, handed to the [`Chosen`] the tray was
 /// started with, from the tray's own thread or window procedure: each window
 /// toolkit takes it onto its event loop.

@@ -510,6 +510,8 @@ fn run_desktop(
     yapfast_core::keep_discord_files(&root);
     let runtime = std::sync::Arc::new(runtime);
     let shell = desktop::Shell::new(runtime.clone(), preview, instance);
+    #[cfg(target_os = "macos")]
+    tray::install_window_menu();
     let ran = yapfast_iced::run(
         runtime,
         root,

@@ -103,7 +103,9 @@ clipboard worker.
   frames and its clocks don't tick until the window is back.
   Closing the window goes to the tray when Close to tray is on and a tray
   shows the icon, and quits otherwise; with the tray gone, a closed window
-  opens again. The window's memory is given back half a second after it
+  opens again. On macOS the Window menu's Close Window (⌘W) closes the window
+  as its red button does, and clicking the Dock icon reopens a closed window.
+  The window's memory is given back half a second after it
   closes. A window closed while earlier messages were read opens on them
   again: the row at the view's top is kept (`Timeline::left_at`), and the
   new window's list goes back to it as it first says where it is, before
