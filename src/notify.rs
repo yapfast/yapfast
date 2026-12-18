@@ -5,6 +5,7 @@
 use std::path::Path;
 
 use yapfast_core::chat::Alert;
+use yapfast_core::i18n::tr;
 
 /// How a notification shows.
 #[derive(Clone, Copy)]
@@ -88,7 +89,7 @@ fn body(alert: &Alert, style: Style) -> &str {
     if style.text || alert.call {
         &alert.body
     } else {
-        "New message"
+        tr("New message")
     }
 }
 
@@ -103,7 +104,7 @@ mod linux {
         sync::{Arc, Mutex, mpsc::Receiver},
     };
 
-    use yapfast_core::chat::Alert;
+    use yapfast_core::{chat::Alert, i18n::tr};
     use zbus::{
         blocking::{Connection, MessageIterator},
         zvariant::{StructureBuilder, Value},
@@ -162,7 +163,7 @@ mod linux {
                 hints.insert("image-data", image);
             }
             // A plugin's buttons after Open, each `plugin:<id>`.
-            let mut actions: Vec<String> = vec!["default".into(), "Open".into()];
+            let mut actions: Vec<String> = vec!["default".into(), tr("Open").into()];
             if let Some(from) = &alert.plugin {
                 for (id, label) in &from.buttons {
                     actions.push(format!("plugin:{id}"));

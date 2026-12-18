@@ -48,6 +48,7 @@ use iced::{
     widget::{Space, button, column, container, row, text},
 };
 use yapfast_core::application::{Action, AppState};
+use yapfast_core::i18n::{self, later, tr};
 use yapfast_core::new_tags::{self, Page as NewPage};
 
 use crate::{
@@ -216,25 +217,25 @@ impl Section {
     /// The page's title in the header.
     fn title(self) -> &'static str {
         match self {
-            Section::Account => "My Account",
-            Section::Profiles => "Profiles",
-            Section::Voice => "Voice & Video",
-            Section::Messages => "Messages",
-            Section::LanguageTime => "Language & Time",
-            Section::Accessibility => "Accessibility",
-            Section::Notifications => "Notifications",
+            Section::Account => tr("My Account"),
+            Section::Profiles => tr("Profiles"),
+            Section::Voice => tr("Voice & Video"),
+            Section::Messages => tr("Messages"),
+            Section::LanguageTime => tr("Language & Time"),
+            Section::Accessibility => tr("Accessibility"),
+            Section::Notifications => tr("Notifications"),
             Section::Discord => "Discord",
-            Section::Sounds => "Sounds",
-            Section::Advanced => "Advanced",
-            Section::Appearance => "Appearance",
-            Section::Themes => "Themes",
-            Section::Window => "Window",
-            Section::Games => "Game Activity",
-            Section::ConnectedApps => "Connected Apps",
-            Section::Keybinds => "Keybinds",
-            Section::Plugins => "Plugins",
-            Section::StreamerMode => "Streamer Mode",
-            Section::About => "About",
+            Section::Sounds => tr("Sounds"),
+            Section::Advanced => tr("Advanced"),
+            Section::Appearance => tr("Appearance"),
+            Section::Themes => tr("Themes"),
+            Section::Window => tr("Window"),
+            Section::Games => tr("Game Activity"),
+            Section::ConnectedApps => tr("Connected Apps"),
+            Section::Keybinds => tr("Keybinds"),
+            Section::Plugins => tr("Plugins"),
+            Section::StreamerMode => tr("Streamer Mode"),
+            Section::About => tr("About"),
         }
     }
 
@@ -268,7 +269,7 @@ impl Section {
 /// side of it.
 const GROUPS: [(&str, &[Section]); 4] = [
     (
-        "Account",
+        later("Account"),
         &[
             Section::Account,
             Section::Profiles,
@@ -278,7 +279,7 @@ const GROUPS: [(&str, &[Section]); 4] = [
         ],
     ),
     (
-        "Experience",
+        later("Experience"),
         &[
             Section::Voice,
             Section::Messages,
@@ -290,7 +291,7 @@ const GROUPS: [(&str, &[Section]); 4] = [
         ],
     ),
     (
-        "Look and feel",
+        later("Look and feel"),
         &[
             Section::Appearance,
             Section::Themes,
@@ -299,7 +300,7 @@ const GROUPS: [(&str, &[Section]); 4] = [
             Section::Plugins,
         ],
     ),
-    ("System", &[Section::Advanced, Section::About]),
+    (later("System"), &[Section::Advanced, Section::About]),
 ];
 
 /// Which dropdown is open, at most one.
@@ -411,7 +412,7 @@ fn read_logs(root: &std::path::Path) -> Result<String, String> {
     match yapfast_core::logging::recent(root) {
         Ok(logs) => Ok(logs),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
-        Err(error) => Err(format!("Could not read the log: {error}")),
+        Err(error) => Err(i18n::fill(tr("Could not read the log: {}"), &[&error])),
     }
 }
 
@@ -696,7 +697,7 @@ impl Settings {
                 self.logs = Some(
                     yapfast_core::logging::clear(cx.client.root())
                         .map(|()| String::new())
-                        .map_err(|error| format!("Could not clear the log: {error}")),
+                        .map_err(|error| i18n::fill(tr("Could not clear the log: {}"), &[&error])),
                 );
                 cx.touch();
             }
@@ -1089,10 +1090,10 @@ impl<'a> Page<'a> {
     fn row(self, key: Key) -> form::Row<'a, Message> {
         let entry = key.entry();
         let found = self.s.found == Some(Found::Setting(key));
-        let row = form::setting(entry.label)
-            .hint(entry.hint)
+        let row = form::setting(tr(entry.label))
+            .hint(tr(entry.hint))
             .more(
-                entry.more,
+                tr(entry.more),
                 self.s.more == Some(key),
                 crate::app::settings(Event::More(key)),
             )
@@ -1136,7 +1137,7 @@ impl<'a> Page<'a> {
             Element::from(
                 crate::controls::action(
                     theme,
-                    "Reset",
+                    tr("Reset"),
                     crate::controls::Kind::Ghost,
                     Some(crate::app::settings(Event::Reset(card))),
                 )
@@ -1145,7 +1146,7 @@ impl<'a> Page<'a> {
         });
         let actions =
             (own.is_some() || reset.is_some()).then(|| form::buttons(own.into_iter().chain(reset)));
-        let section = form::section(card.title()).action(actions);
+        let section = form::section(tr(card.title())).action(actions);
         if card.folds() {
             section.fold(
                 self.unfolded(card),
@@ -1249,8 +1250,8 @@ impl<'a> Page<'a> {
                     continue;
                 }
                 card = card.push(
-                    form::setting(place.label)
-                        .hint(place.hint)
+                    form::setting(tr(place.label))
+                        .hint(tr(place.hint))
                         .end(chevron())
                         .press(crate::app::settings(Event::Place(index)))
                         .view(look),
@@ -1261,9 +1262,9 @@ impl<'a> Page<'a> {
                     continue;
                 }
                 card = card.push(
-                    form::setting(entry.label)
-                        .hint(entry.hint)
-                        .badge(Some(entry.card.title()))
+                    form::setting(tr(entry.label))
+                        .hint(tr(entry.hint))
+                        .badge(Some(tr(entry.card.title())))
                         .end(chevron())
                         .press(crate::app::settings(Event::Jump(Found::Setting(entry.key))))
                         .view(look),
@@ -1289,7 +1290,7 @@ impl<'a> Page<'a> {
         if parts.is_empty() {
             parts.push(form::note(
                 theme,
-                format!("No settings match \"{}\".", self.s.query.trim()),
+                i18n::fill(tr("No settings match \"{}\"."), &[&self.s.query.trim()]),
             ));
         }
         form::sections(parts)
@@ -1329,7 +1330,7 @@ impl<'a> Page<'a> {
         let header = column![
             row![
                 text(if searching {
-                    "Search results"
+                    tr("Search results")
                 } else {
                     section.title()
                 })
@@ -1341,7 +1342,7 @@ impl<'a> Page<'a> {
                     .look
                     .icon_button(
                         Icon::X,
-                        "Close Settings",
+                        tr("Close Settings"),
                         crate::app::settings(Event::Close)
                     )
                     .size(32.0, 18)
@@ -1545,7 +1546,7 @@ impl<'a> Page<'a> {
                 button(
                     container(
                         row![
-                            text("Edit Profile").size(13),
+                            text(tr("Edit Profile")).size(13),
                             self.cx.look.glyph(Icon::Pencil, 12, theme.muted)
                         ]
                         .spacing(4)
@@ -1577,7 +1578,7 @@ impl<'a> Page<'a> {
             controls::field(
                 theme,
                 SEARCH,
-                "Search settings",
+                tr("Search settings"),
                 &settings.query,
                 false,
                 true,
@@ -1592,7 +1593,7 @@ impl<'a> Page<'a> {
         for (index, (group, sections)) in GROUPS.iter().enumerate() {
             if query.is_empty() {
                 entries = entries.push(
-                    container(text(*group).size(12).color(theme.muted))
+                    container(text(tr(group)).size(12).color(theme.muted))
                         .padding(iced::Padding {
                             top: if index == 0 { 0.0 } else { 16.0 },
                             left: 8.0,
@@ -1871,9 +1872,9 @@ impl<'a> Page<'a> {
         let tint = build_tint(theme, build.tone);
         let mut second = row![
             text(if copied {
-                "Copied"
+                tr("Copied")
             } else {
-                build.channel.as_str()
+                tr(build.channel)
             })
             .size(12)
             .font(BOLD)
@@ -1903,7 +1904,7 @@ impl<'a> Page<'a> {
         .style(|_, _| button::Style::default());
         let face = iced::widget::tooltip(
             face,
-            controls::tip(theme, "Click to copy"),
+            controls::tip(theme, tr("Click to copy")),
             iced::widget::tooltip::Position::Top,
         );
         column![bar(theme.line, Length::Fill, 1), face]
@@ -1934,7 +1935,7 @@ fn build_tint(theme: &crate::theme::Theme, tone: i32) -> Color {
 pub struct Build {
     pub headline: String,
     /// Stable, Nightly, Pre-release or Development build.
-    pub channel: String,
+    pub channel: &'static str,
     /// The commit and day.
     pub details: String,
     /// 0 a release, 1 a prerelease, 2 a development build.

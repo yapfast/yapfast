@@ -20,6 +20,7 @@ use yapfast_core::{
     application::{Action, AppState, DmScreen, Navigation},
     chat::{ChatRoom, ChatServer, MarkKind, VoicePerson},
     discord,
+    i18n::{self, tr},
     themes::lists::{LabelPlace, PillMode, RailShape, RailTiles},
 };
 
@@ -704,7 +705,7 @@ pub fn rail(app: &App, open_folders: &BTreeSet<String>) -> Vec<RailItem> {
             0,
             RailItem {
                 id: "@favorites".into(),
-                name: "Favorites".into(),
+                name: tr("Favorites").into(),
                 icon: None,
                 group_icon: None,
                 kind: Kind::Server,
@@ -735,7 +736,7 @@ pub fn rail(app: &App, open_folders: &BTreeSet<String>) -> Vec<RailItem> {
         });
         items.push(RailItem {
             id: DISCOVER.into(),
-            name: "Discover".into(),
+            name: tr("Discover").into(),
             icon: None,
             group_icon: None,
             kind: Kind::Discover,
@@ -1592,7 +1593,7 @@ impl<'a> View<'a> {
         let home = self.cx.themes.label(
             &theme.id,
             yapfast_core::themes::chrome::Label::RailHome,
-            "Direct messages",
+            tr("Direct messages"),
             &[],
         );
         let tree_rail =
@@ -1846,7 +1847,7 @@ impl<'a> View<'a> {
                 container(self.action_tile(
                     DISCOVER,
                     Icon::Community,
-                    "Discover",
+                    tr("Discover"),
                     Message::Rail(Event::Discover),
                 ))
                 .width(cell_width)
@@ -2077,7 +2078,7 @@ impl<'a> View<'a> {
         container(self.tile_cell(
             String::new(),
             (
-                "Direct messages".into(),
+                tr("Direct messages").into(),
                 controls::tip(self.cx.look.theme, tip),
             ),
             face,
@@ -2824,7 +2825,10 @@ impl<'a> View<'a> {
         // A server out of reach in a Discord outage says so, besides
         // fading.
         let name = if item.unavailable {
-            Cow::Owned(format!("{} (unavailable in a Discord outage)", item.name))
+            Cow::Owned(i18n::fill(
+                tr("{} (unavailable in a Discord outage)"),
+                &[&item.name],
+            ))
         } else {
             Cow::Borrowed(item.name.as_str())
         };
