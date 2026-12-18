@@ -1021,7 +1021,7 @@ fn plugin_room(discord: &Discord, channels: &Channels, channel: &str) -> String 
             .text_channels
             .iter()
             .chain(&server.voice_channels)
-            .chain(&server.threads)
+            .chain(server.threads.iter())
             .any(|known| known.id == channel)
             .then(|| server.id.clone())
     });

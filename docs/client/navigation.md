@@ -48,7 +48,9 @@ and six faces each, with how many more. Discord's card puts everyone in
 one row; by channel, it says who is together. A muted server still lists
 them.
 Click a folder to show its servers on a strip of the folder's colour.
-Click again to close it. A closed folder shows its first four servers'
+Click again to close it. In a combined server tree, the same click
+shows or hides the folder's servers immediately, even when the selected
+channel stays open. A closed folder shows its first four servers'
 icons by default. With **Use plain folder icons** on in Appearance, it
 shows the same coloured folder icon as an open folder. In either case,
 a closed folder shows the speaker only for the call this account is in.
@@ -251,7 +253,9 @@ pointer), with the account's nameplate filling the card (`PlateRow::account`:
 .4 strong, .6 and playing under the pointer, its palette from .1 to .4), and
 the mic, headphones and Settings. As Discord's, the buttons keep their
 carets at every width and the name and status are cut with "…" to what
-they leave. The avatar and the name open the
+they leave. When Discord is connected and no activity or custom status
+takes the line, it shows the chosen presence, including Invisible.
+The avatar and the name open the
 status's popover once Discord is linked. Right-click the account avatar
 in the dock or click the larger avatar in the popover to open it in the
 image viewer. Without a linked Discord account, clicking the dock avatar

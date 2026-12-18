@@ -19,6 +19,7 @@ use crate::{
 };
 
 use super::{CHAT_BUTTON, Event, GAP, HEADING, INSET, ROW, Room, SideRow, VOICE_CARD_GAP};
+use yapfast_core::i18n::tr;
 
 fn themed_count_pill<'a>(
     theme: &crate::theme::Theme,
@@ -119,14 +120,14 @@ impl<'a> super::View<'a> {
         let inner: Element<'a, Message> = match row {
             SideRow::Screens { screen, badge } => column![
                 self.link_row(
-                    ("screen:friends", Icon::Users, "Friends"),
+                    ("screen:friends", Icon::Users, tr("Friends")),
                     *screen == Some(DmScreen::Friends),
                     "",
                     Message::Side(Event::Friends),
                     true
                 ),
                 self.link_row(
-                    ("screen:requests", Icon::Inbox, "Requests"),
+                    ("screen:requests", Icon::Inbox, tr("Requests")),
                     *screen == Some(DmScreen::Requests),
                     badge,
                     Message::Side(Event::Requests),
@@ -162,7 +163,7 @@ impl<'a> super::View<'a> {
             })
             .into(),
             SideRow::DmHeading => row![
-                text("Direct Messages")
+                text(tr("Direct Messages"))
                     .size(12.0)
                     .font(SEMIBOLD)
                     .color(theme.muted)
@@ -171,7 +172,7 @@ impl<'a> super::View<'a> {
                     .look
                     .icon_button(
                         Icon::UserPlus,
-                        "Add a friend",
+                        tr("Add a friend"),
                         Message::Friends(crate::friends::Event::OpenAdd)
                     )
                     .size(24.0, 16)
@@ -180,7 +181,7 @@ impl<'a> super::View<'a> {
                     .look
                     .icon_button(
                         Icon::SquarePen,
-                        "New message",
+                        tr("New message"),
                         Message::Switcher(crate::switcher::Event::OpenNewDm)
                     )
                     .size(24.0, 16)
@@ -195,7 +196,7 @@ impl<'a> super::View<'a> {
             .align_y(Alignment::Center)
             .into(),
             SideRow::Browse { open } => container(self.link_row(
-                ("screen:browse", Icon::Hash, "Browse channels"),
+                ("screen:browse", Icon::Hash, tr("Browse channels")),
                 *open,
                 "",
                 Message::Side(Event::Browse),
@@ -204,7 +205,7 @@ impl<'a> super::View<'a> {
             .padding([6, 0])
             .into(),
             SideRow::Pinned => container(
-                text("PINNED CHANNELS")
+                text(tr("PINNED CHANNELS"))
                     .size(12.0)
                     .font(BOLD)
                     .color(theme.muted),
@@ -227,7 +228,7 @@ impl<'a> super::View<'a> {
                         .align_y(Alignment::Center)
                 ];
                 if *active {
-                    start = start.push(self.section_label("ACTIVE NOW", 40.0));
+                    start = start.push(self.section_label(tr("ACTIVE NOW"), 40.0));
                 }
                 if *gap {
                     start = start.push(Space::new().height(16));
@@ -244,9 +245,9 @@ impl<'a> super::View<'a> {
                     controls::action(
                         theme,
                         if *open {
-                            "Hide Voice Channels"
+                            tr("Hide Voice Channels")
                         } else {
-                            "Show All"
+                            tr("Show All")
                         },
                         controls::Kind::Plain,
                         Some(Message::Side(Event::Toggle(super::VOICE_SHOWN.into()))),
@@ -665,7 +666,7 @@ impl<'a> super::View<'a> {
                 .look
                 .icon_button(
                     Icon::Add,
-                    "Create Channel",
+                    tr("Create Channel"),
                     Message::Side(Event::CreateIn(fold.to_owned())),
                 )
                 .size(CHAT_BUTTON, 16)
@@ -1280,7 +1281,7 @@ impl<'a> super::View<'a> {
                     .look
                     .icon_button(
                         Icon::UserPlus,
-                        "Create invite",
+                        tr("Create invite"),
                         Message::Side(Event::InviteTo(room.id.clone())),
                     )
                     .size(CHAT_BUTTON, 16),
@@ -1294,7 +1295,7 @@ impl<'a> super::View<'a> {
                     .look
                     .icon_button(
                         Icon::Forum,
-                        "Open chat",
+                        tr("Open chat"),
                         Message::Side(Event::OpenChat(room.id.clone())),
                     )
                     .size(CHAT_BUTTON, 16),

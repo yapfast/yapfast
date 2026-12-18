@@ -1464,6 +1464,7 @@ impl Discord {
             for value in values {
                 names.learn_message(server, value);
                 if let (Some(guild), Some(author)) = (server, value["author"]["id"].as_str())
+                    && !value["webhook_id"].is_string()
                     && !names.knows_member(guild, author)
                 {
                     unknown.insert(author.to_owned());
@@ -1923,7 +1924,7 @@ impl Discord {
                     .text_channels
                     .iter()
                     .chain(&server.voice_channels)
-                    .chain(&server.threads);
+                    .chain(server.threads.iter());
                 Some(
                     channels
                         .map(|channel| (channel.name.clone(), channel.id.clone()))
@@ -4995,6 +4996,37 @@ impl Discord {
         self.read_names().name(guild, user).map(str::to_owned)
     }
 
+    /// The name and avatar shown together on a post or its reply quote.
+    /// A webhook supplies both with the message, even when its ID is known.
+    pub fn author(
+        &self,
+        guild: Option<&str>,
+        id: &str,
+        name: &str,
+        webhook: Option<&message::Webhook>,
+    ) -> (String, String) {
+        if let Some(webhook) = webhook {
+            return (name.to_owned(), webhook.avatar(id));
+        }
+        let names = self.read_names();
+        (
+            names
+                .name(guild.unwrap_or(PRIVATE), id)
+                .unwrap_or(name)
+                .to_owned(),
+            names.avatar(guild.and_then(server), id),
+        )
+    }
+
+    pub fn message_author(&self, guild: Option<&str>, message: &Message) -> (String, String) {
+        self.author(
+            guild,
+            &message.author_id,
+            &message.author,
+            message.webhook.as_deref(),
+        )
+    }
+
     /// Where a user is signed in, as the last presence Discord sent about
     /// them said.
     pub fn platforms(&self, user: &str) -> Option<crate::message::Platforms> {
@@ -5119,33 +5151,7 @@ impl Discord {
     /// an empty query, the friends alone.
     pub fn find_people(&self, query: &str) -> Vec<Person> {
         let snapshot = self.snapshots.borrow().clone();
-        let me = snapshot.user_id.clone().unwrap_or_default();
-        let names = self.read_names();
-        let person = |id: &String, friend: bool| Person {
-            id: id.clone(),
-            name: names.user_name(id).unwrap_or("Discord user").to_owned(),
-            avatar: names.avatar(None, id),
-            friend,
-        };
-        let matches = |name: &str| {
-            let (name, query) = (name.to_lowercase(), query.to_lowercase());
-            name.starts_with(&query) || name.split_whitespace().any(|word| word.starts_with(&query))
-        };
-        let mut people: Vec<Person> = snapshot
-            .friends
-            .iter()
-            .map(|id| person(id, true))
-            .filter(|person| matches(&person.name))
-            .collect();
-        people.sort_by_key(|person| person.name.to_lowercase());
-        if !query.is_empty() {
-            for id in names.find_users(query) {
-                if id != me && !snapshot.friends.contains(&id) {
-                    people.push(person(&id, false));
-                }
-            }
-        }
-        people
+        find_people(&snapshot, &self.read_names(), query)
     }
 
     /// The RGB colour of a member's name in a server: their highest coloured
@@ -5468,4 +5474,60 @@ fn overwrite_body(overwrite: &ready::Overwrite) -> Value {
         "allow": overwrite.allow.to_string(),
         "deny": overwrite.deny.to_string(),
     })
+}
+
+fn find_people(snapshot: &Snapshot, names: &Names, query: &str) -> Vec<Person> {
+    let me = snapshot.user_id.as_deref().unwrap_or_default();
+
+    let person = |id: &String, friend: bool| Person {
+        id: id.clone(),
+        name: names.user_name(id).unwrap_or("Discord user").to_owned(),
+        avatar: names.avatar(None, id),
+        friend,
+    };
+    let lower = query.to_lowercase();
+    let mut friends: Vec<_> = snapshot
+        .friends
+        .iter()
+        .filter_map(|id| {
+            let name = names.user_name(id).unwrap_or("Discord user").to_lowercase();
+            (name.starts_with(&lower)
+                || name.split_whitespace().any(|word| word.starts_with(&lower)))
+            .then_some((name, id))
+        })
+        .collect();
+    friends.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut people: Vec<_> = friends
+        .into_iter()
+        .map(|(_, id)| person(id, true))
+        .collect();
+    if !query.is_empty() {
+        for id in names.find_users(query) {
+            if id != me && !snapshot.friends.contains(&id) {
+                people.push(person(&id, false));
+            }
+        }
+    }
+    people
+}
+
+#[test]
+fn friend_search_matches_words_and_preserves_equal_names() {
+    let mut names = Names::default();
+    for (id, name) in [("1", "Zoë Яна"), ("2", "zoë яна"), ("3", "Ann")] {
+        names.learn_user(&serde_json::json!({"id": id, "username": name}));
+    }
+    let snapshot = Snapshot {
+        friends: ["2", "1", "3"].map(String::from).into(),
+        ..Default::default()
+    };
+    let ids = |q: &str| {
+        find_people(&snapshot, &names, q)
+            .into_iter()
+            .map(|p| p.id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids("ЯН"), ["2", "1"]);
+    assert_eq!(ids(""), ["3", "2", "1"]);
+    assert!(ids("missing").is_empty());
 }

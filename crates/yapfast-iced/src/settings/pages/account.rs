@@ -6,7 +6,7 @@ use iced::{
     Alignment, Element, Length,
     widget::{Space, column, row, text},
 };
-use yapfast_core::{application::Action, chat::RelationshipChange};
+use yapfast_core::{application::Action, chat::RelationshipChange, i18n::tr};
 
 use super::{AccountEvent, UsernameDraft, account_message};
 use crate::settings::{Event, Page, Settings};
@@ -151,10 +151,13 @@ impl<'a> Page<'a> {
         let mut body = column![
             self.cx
                 .look
-                .dialog_head("Change your username", cancel.clone()),
-            form::note(theme, "Enter a new username and your existing password."),
+                .dialog_head(tr("Change your username"), cancel.clone()),
+            form::note(
+                theme,
+                tr("Enter a new username and your existing password.")
+            ),
             column![
-                form::heading(theme, "USERNAME"),
+                form::heading(theme, tr("USERNAME")),
                 self.cx.cover_any(
                     &[
                         crate::privacy::Detail::Usernames,
@@ -164,11 +167,11 @@ impl<'a> Page<'a> {
                 ),
                 form::note(
                     theme,
-                    "Please only use numbers, letters, underscores _ , or periods."
+                    tr("Please only use numbers, letters, underscores _ , or periods.")
                 ),
             ]
             .spacing(8),
-            column![form::heading(theme, "CURRENT PASSWORD"), password].spacing(8),
+            column![form::heading(theme, tr("CURRENT PASSWORD")), password].spacing(8),
         ]
         .spacing(16)
         .padding(20);
@@ -180,13 +183,13 @@ impl<'a> Page<'a> {
                 Space::new().width(Length::Fill),
                 action(
                     theme,
-                    "Cancel",
+                    tr("Cancel"),
                     Kind::Ghost,
                     (!saving).then(|| cancel.clone())
                 ),
                 action(
                     theme,
-                    if saving { "Saving..." } else { "Done" },
+                    if saving { tr("Saving...") } else { tr("Done") },
                     Kind::Primary,
                     save
                 ),
@@ -236,7 +239,7 @@ impl<'a> Page<'a> {
         .push(linked.then(|| {
             action(
                 theme,
-                "Edit profile",
+                tr("Edit profile"),
                 Kind::Plain,
                 Some(crate::app::settings(Event::EditProfile)),
             )
@@ -245,25 +248,25 @@ impl<'a> Page<'a> {
         }))
         .spacing(16)
         .align_y(Alignment::Center);
-        let mut card = form::section("Account").push(form::padded(
+        let mut card = form::section(tr("Account")).push(form::padded(
             self.cx.cover(crate::privacy::Detail::Account, identity),
         ));
         if linked && !state.preview {
             card = card.push(
-                form::setting("Username")
+                form::setting(tr("Username"))
                     .hint(
                         if self.cx.privacy.covers(crate::privacy::Detail::Usernames)
                             || self.cx.privacy.covers(crate::privacy::Detail::Account)
                         {
-                            "Hidden by streamer mode"
+                            tr("Hidden by streamer mode")
                         } else {
-                            state.account_username.as_deref().unwrap_or("Not set")
+                            state.account_username.as_deref().unwrap_or(tr("Not set"))
                         },
                     )
                     .end(
                         action(
                             theme,
-                            "Edit",
+                            tr("Edit"),
                             Kind::Plain,
                             Some(account_message(AccountEvent::EditUsername)),
                         )
@@ -274,15 +277,15 @@ impl<'a> Page<'a> {
         }
         if linked {
             card = card.push(
-                form::setting("Custom status")
-                    .hint("The line and emoji under your name.")
+                form::setting(tr("Custom status"))
+                    .hint(tr("The line and emoji under your name."))
                     .end(
                         action(
                             theme,
                             if state.custom_status.is_some() {
-                                "Change custom status"
+                                tr("Change custom status")
                             } else {
-                                "Set a custom status"
+                                tr("Set a custom status")
                             },
                             Kind::Plain,
                             Some(account_message(AccountEvent::CustomStatus)),
@@ -293,22 +296,22 @@ impl<'a> Page<'a> {
                     .view(look),
             );
         }
-        let mut device = form::section("This device");
+        let mut device = form::section(tr("This device"));
         if let Some(storage) = state.storage {
             device = device.push(
-                form::setting("Where your login is kept")
-                    .hint(storage)
+                form::setting(tr("Where your login is kept"))
+                    .hint(tr(storage))
                     .view(look),
             );
         }
         if !state.preview && !state.online {
             device = device.push(
-                form::setting("Yapfast is offline")
-                    .hint("Reconnect asks Discord to try again now.")
+                form::setting(tr("Yapfast is offline"))
+                    .hint(tr("Reconnect asks Discord to try again now."))
                     .end(
                         action(
                             theme,
-                            "Reconnect",
+                            tr("Reconnect"),
                             Kind::Plain,
                             (!state.busy).then_some(account_message(AccountEvent::Reconnect)),
                         )
@@ -319,10 +322,10 @@ impl<'a> Page<'a> {
             );
         }
         let leave = if state.preview {
-            form::setting("You're in the preview").end(
+            form::setting(tr("You're in the preview")).end(
                 action(
                     theme,
-                    "Back to sign in",
+                    tr("Back to sign in"),
                     Kind::Plain,
                     Some(account_message(AccountEvent::SignOut)),
                 )
@@ -330,12 +333,12 @@ impl<'a> Page<'a> {
                 .icon(look.icon(Icon::LogOut, 16, ink)),
             )
         } else {
-            form::setting("Sign out of Yapfast")
-                .hint("Leave this account on this device.")
+            form::setting(tr("Sign out of Yapfast"))
+                .hint(tr("Leave this account on this device."))
                 .end(
                     action(
                         theme,
-                        "Sign out",
+                        tr("Sign out"),
                         Kind::Danger,
                         (!state.busy && state.sending.is_none())
                             .then_some(account_message(AccountEvent::SignOut)),

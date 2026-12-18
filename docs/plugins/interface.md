@@ -437,6 +437,8 @@ section is open and whether a drop-down is. A field shows what was typed at
 once, and the plugin is told each keystroke; when the plugin draws again with
 its own text for that field, its text shows from then on. Choosing a tab,
 folding a section or opening a drop-down tells the plugin nothing.
+The window releases a picture once no drawing or overlay uses it. A toast
+keeps its pictures until it finishes fading out.
 
 ## Colours of a plugin's own
 
@@ -693,7 +695,11 @@ list's or all of them.
 `ui.picker_options`, with `ui.modify`, changes how the picker and the `:`
 suggestions behave while the plugin runs; each field left out stays as
 Yapfast has it, the first plugin to set one wins, and the servers they hide add
-up:
+up. `locked_emoji` and `locked_stickers` need `messages.intercept` instead,
+so the plugin can replace them before sending. If the hook leaves one
+unchanged, Yapfast tries the original and Discord may reject it. While a
+message or edit is pending, picking a locked sticker to send leaves the
+picker open to try again.
 
 | Field | Values | What it does |
 | --- | --- | --- |
@@ -704,6 +710,8 @@ up:
 | `suggest` | `all`, `unicode`, `here` | Which emoji `:` suggests: every server's, Unicode's alone, or Unicode's and the open server's |
 | `favourites_first` | `true`, `false` | The account's favourite emoji first among the suggestions |
 | `gif_tab` | `trending`, `favourites` | What the GIF tab opens on, with nothing searched |
+| `locked_emoji` | `true`, `false` | Custom emoji this account can't use where it writes (another server's without Nitro or Use External Emojis, an animated one without Nitro, one its server's boosts no longer cover) are offered as any other, without the grey and the lock, in the picker of the composer and of an edit and in the `:` suggestions; a reaction, a status and a poll keep Discord's rule. A message carrying them reaches `message_pre_send` and `message_pre_edit` with each written as `<:name:id>` and named in the draft's `locked_emoji`, for the plugin to replace (FakeNitro sends its link) |
+| `locked_stickers` | `true`, `false` | Stickers this account can't send where it is (another server's without Nitro or Use External Stickers, one its server's boosts no longer cover) are offered as any other in the sticker picker; one picked reaches `message_pre_send` as a draft of its own, `stickers` and `locked_stickers` set and `body` empty, and the answer's `stickers: []` sends its text in the sticker's place |
 
 `ui.set_suggestions { items: [{ name, insert, detail? }] }` offers the
 plugin's own suggestions after `:` and two letters, after Yapfast's emoji

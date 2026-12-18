@@ -31,6 +31,7 @@ use iced::{Point, Rectangle, Task, Vector};
 use yapfast_core::{
     application::Action,
     chat::VoicePerson,
+    i18n::{self, tr},
     meter::InputMeter,
     sounds::Sound,
     voice::{self, Command, Phase},
@@ -692,8 +693,10 @@ pub fn call_sync(app: &mut App) -> Task<Message> {
     // way, turning sound back on must keep the same application's audio.
     if voice.sharing.is_none() {
         app.call.last_stream_audio = None;
-    } else if voice.stream_audio != voice::StreamAudio::Off {
-        app.call.last_stream_audio = Some(voice.stream_audio);
+    } else if voice.stream_audio != voice::StreamAudio::Off
+        && app.call.last_stream_audio.as_ref() != Some(&voice.stream_audio)
+    {
+        app.call.last_stream_audio = Some(voice.stream_audio.clone());
     }
     if !voice.active() {
         app.call.full = false;
@@ -949,16 +952,19 @@ pub fn ringing(
         .filter(|room| room.incoming && !(voice.active() && voice.room.as_ref() == Some(&room.id)))
 }
 
-/// Who is in a call, as a sentence's start: "Ann is", "Ann and Bo are".
-pub fn who_is_here(people: &[VoicePerson]) -> String {
-    let names: Vec<&str> = people.iter().map(|person| person.name.as_str()).collect();
-    match names.as_slice() {
-        [one] => format!("{one} is"),
-        [first, second] => format!("{first} and {second} are"),
-        [first, second, third] => format!("{first}, {second} and {third} are"),
-        [first, second, rest @ ..] => format!("{first}, {second} and {} others are", rest.len()),
-        [] => String::new(),
-    }
+/// Keep the verb in the translated sentence, where it can agree with the names.
+fn call_summary(people: &[VoicePerson], one: &str, many: &str) -> String {
+    let names = match people {
+        [] => return String::new(),
+        [person] => return i18n::fill(one, &[&person.name]),
+        [a, b] => i18n::fill(tr("{0} and {1}"), &[&a.name, &b.name]),
+        [a, b, c] => i18n::fill(tr("{0}, {1}, and {2}"), &[&a.name, &b.name, &c.name]),
+        [a, b, rest @ ..] => {
+            let others = i18n::trn("{n} other", "{n} others", rest.len());
+            i18n::fill(tr("{0}, {1}, and {2}"), &[&a.name, &b.name, &others])
+        }
+    };
+    i18n::fill(many, &[&names])
 }
 
 /// The signal's bars by how good the connection is, as Discord grades it.

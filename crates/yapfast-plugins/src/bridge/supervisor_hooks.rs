@@ -118,6 +118,7 @@ impl Bridge {
                     reply_to: None,
                     attachments: Vec::new(),
                     reply_ping: None,
+                    ..Default::default()
                 },
                 hook: HookKind::LinkOpen,
                 chain: vec![plugin],
@@ -178,6 +179,7 @@ impl Bridge {
                 reply_to: None,
                 attachments: Vec::new(),
                 reply_ping: None,
+                ..Default::default()
             },
             hook: HookKind::SwitcherRank,
             chain: vec![plugin],

@@ -13,6 +13,7 @@ use iced::{
 use yapfast_core::{
     application::{Action, AddFriend, DmScreen, Navigation},
     chat::{Blocked, Friend, Presence, RelationshipChange},
+    i18n::{self, tr},
 };
 
 use crate::{
@@ -67,8 +68,6 @@ pub struct Friends {
     /// The add dialog's username, and whether its last request went.
     pub add_name: String,
     add_sent: bool,
-    /// The note about blocked or ignored accounts was closed.
-    pub note_closed: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -163,7 +162,16 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             app.friends.add_sent = false;
             return Task::batch([app.sync(), operation::focus(ADD_FIELD)]);
         }
-        Event::DismissNote => app.friends.note_closed = true,
+        Event::DismissNote => {
+            if let Some(user) = &app.client.state().discord_user {
+                app.layout.blocked_notice_closed.insert(user.clone());
+                crate::layout::store(
+                    app.client.root(),
+                    "blocked_notice_closed",
+                    &app.layout.blocked_notice_closed,
+                );
+            }
+        }
         Event::Settings => {
             return app.update(crate::app::settings(crate::settings::Event::Open(
                 crate::settings::Section::Discord,
@@ -254,10 +262,10 @@ fn around(friend: &Friend) -> bool {
 /// A presence in words, as the friends list says it.
 fn presence_word(presence: Presence) -> &'static str {
     match presence {
-        Presence::DoNotDisturb => "Do Not Disturb",
-        Presence::Idle => "Idle",
-        Presence::Online | Presence::Mobile => "Online",
-        _ => "Offline",
+        Presence::DoNotDisturb => tr("Do Not Disturb"),
+        Presence::Idle => tr("Idle"),
+        Presence::Online | Presence::Mobile => tr("Online"),
+        _ => tr("Offline"),
     }
 }
 
@@ -276,12 +284,12 @@ pub fn add_page(ctx: crate::ctx::Ctx<'_>) -> bool {
 pub fn friends_header<'a>(ctx: crate::ctx::Ctx<'a>, screen: DmScreen) -> Element<'a, Message> {
     let theme = ctx.look.theme;
     let (icon, name) = match screen {
-        DmScreen::Friends => (Icon::Users, "Friends"),
-        DmScreen::Requests => (Icon::Inbox, "Requests"),
+        DmScreen::Friends => (Icon::Users, tr("Friends")),
+        DmScreen::Requests => (Icon::Inbox, tr("Requests")),
         DmScreen::Nitro => (Icon::Gem, "Nitro"),
         DmScreen::Shop => (Icon::Shop, "Shop"),
         DmScreen::Quests => (Icon::Trophy, "Quests"),
-        DmScreen::Discover => (Icon::Community, "Discover"),
+        DmScreen::Discover => (Icon::Community, tr("Discover")),
     };
     let mut head = row![
         ctx.look.glyph(icon, 22, theme.channel_read),
@@ -301,39 +309,39 @@ pub fn friends_header<'a>(ctx: crate::ctx::Ctx<'a>, screen: DmScreen) -> Element
             .push(crate::header::dot(theme))
             .push(apart(header_tab(
                 ctx,
-                "Online",
+                tr("Online"),
                 tab == Tab::Online && !page,
                 false,
                 Some(Message::Friends(Event::Tab(Tab::Online))),
             )))
             .push(apart(header_tab(
                 ctx,
-                "All",
+                tr("All"),
                 tab == Tab::All && !page,
                 false,
                 Some(Message::Friends(Event::Tab(Tab::All))),
             )))
             .push(apart(header_tab(
                 ctx,
-                "Pending",
+                tr("Pending"),
                 false,
                 false,
                 Some(Message::Side(crate::sidebar::Event::Requests)),
             )))
             .push(apart(header_tab(
                 ctx,
-                "Blocked",
+                tr("Blocked"),
                 tab == Tab::Blocked && !page,
                 false,
                 Some(Message::Friends(Event::Tab(Tab::Blocked))),
             )));
         head = if page {
-            head.push(header_tab(ctx, "Add Friend", true, true, None))
+            head.push(header_tab(ctx, tr("Add Friend"), true, true, None))
         } else {
             head.push(
                 action(
                     theme,
-                    "Add Friend",
+                    tr("Add Friend"),
                     Kind::Primary,
                     Some(Message::Friends(Event::OpenAdd)),
                 )
@@ -350,7 +358,7 @@ pub fn friends_header<'a>(ctx: crate::ctx::Ctx<'a>, screen: DmScreen) -> Element
                     ctx.look
                         .icon_button(
                             Icon::MessageCirclePlus,
-                            "New Group DM",
+                            tr("New Group DM"),
                             Message::Switcher(crate::switcher::Event::OpenNewDm),
                         )
                         .size(32.0, 20)
@@ -452,9 +460,9 @@ fn friends_list<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     if state.friends.is_empty() {
         return ctx.look.empty_screen(
             Icon::Users,
-            "No friends yet",
-            "Add someone with their Discord username.",
-            Some(("Add a friend", Message::Friends(Event::OpenAdd))),
+            tr("No friends yet"),
+            tr("Add someone with their Discord username."),
+            Some((tr("Add a friend"), Message::Friends(Event::OpenAdd))),
         );
     }
     let shown = friends_shown(ctx);
@@ -464,9 +472,9 @@ fn friends_list<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         text(format!(
             "{} \u{2014} {}",
             if ctx.friends.tab == Tab::All {
-                "All Friends"
+                tr("All Friends")
             } else {
-                "Online"
+                tr("Online")
             },
             shown.len()
         ))
@@ -487,7 +495,10 @@ fn friends_list<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     });
     // Discord's note shows once some account is blocked or ignored.
     let anyone = !ctx.state.discord_blocked.is_empty() || !ctx.state.discord_ignored.is_empty();
-    if anyone && !ctx.friends.note_closed {
+    if anyone
+        && let Some(user) = &state.discord_user
+        && !ctx.layout.blocked_notice_closed.contains(user)
+    {
         page = page.push(blocked_note(ctx)).push(Space::new().height(4));
     }
     page = page
@@ -496,9 +507,9 @@ fn friends_list<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         .height(Length::Fill);
     if shown.is_empty() {
         let words = if ctx.friends.filter.is_empty() {
-            "None of your friends are around right now."
+            tr("None of your friends are around right now.")
         } else {
-            "No friend's name matches that."
+            tr("No friend's name matches that.")
         };
         page = page.push(container(text(words).size(14).color(theme.secondary)).padding([0, 8]));
     }
@@ -536,7 +547,7 @@ fn friends_list<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
 fn blocked_note<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     let theme = ctx.look.theme;
     let link = button(
-        text("Go to Settings")
+        text(tr("Go to Settings"))
             .size(15)
             .font(SEMIBOLD)
             .color(theme.link),
@@ -548,7 +559,7 @@ fn blocked_note<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         row![
             ctx.look.glyph(Icon::CircleInfoFilled, 20, theme.secondary),
             row![
-                text("Looking for accounts you've blocked or ignored?")
+                text(tr("Looking for accounts you've blocked or ignored?"))
                     .size(15)
                     .font(SEMIBOLD)
                     .color(theme.text),
@@ -557,7 +568,7 @@ fn blocked_note<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
             .spacing(4)
             .width(Length::Fill),
             ctx.look
-                .icon_button(Icon::X, "Dismiss", Message::Friends(Event::DismissNote))
+                .icon_button(Icon::X, tr("Dismiss"), Message::Friends(Event::DismissNote))
                 .size(28.0, 18)
         ]
         .spacing(12)
@@ -584,7 +595,7 @@ fn add_friend_page<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     let name = &ctx.friends.add_name;
     let ready = !sending && !name.is_empty();
     let (ink, hint, selection) = (theme.text, theme.muted, theme.selection);
-    let mut input = iced::widget::text_input("Enter a username", name)
+    let mut input = iced::widget::text_input(tr("Enter a username"), name)
         .id(iced::widget::Id::new(ADD_FIELD))
         .size(15)
         .padding(12)
@@ -603,7 +614,7 @@ fn add_friend_page<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     }
     let send = action(
         theme,
-        "Send Friend Request",
+        tr("Send Friend Request"),
         Kind::Primary,
         ready.then_some(Message::Friends(Event::Send)),
     )
@@ -626,11 +637,11 @@ fn add_friend_page<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     .align_y(Alignment::Center)
     .style(move |_| crate::style::outlined(ground, line, 8.0));
     let mut page = column![
-        container(text("Add Friend").size(20).font(BOLD).color(theme.text))
+        container(text(tr("Add Friend")).size(20).font(BOLD).color(theme.text))
             .height(24)
             .align_y(Alignment::Center),
         container(
-            text("You can add friends with their Discord username.")
+            text(tr("You can add friends with their Discord username."))
                 .size(15)
                 .font(SEMIBOLD)
                 .color(theme.text)
@@ -648,11 +659,14 @@ fn add_friend_page<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         bottom: 0.0,
     });
     let (note, ink) = match dialog_state {
-        AddFriend { sending: true, .. } => ("Sending...".to_owned(), theme.muted),
+        AddFriend { sending: true, .. } => (tr("Sending...").to_owned(), theme.muted),
         AddFriend {
             outcome: Some(Ok(name)),
             ..
-        } => (format!("Sent {name} a friend request."), theme.live),
+        } => (
+            i18n::fill(tr("Sent {} a friend request."), &[&name]),
+            theme.live,
+        ),
         AddFriend {
             outcome: Some(Err(error)),
             ..
@@ -773,10 +787,10 @@ fn friend_row<'a>(
         .gap(6)
     };
     let buttons = row![
-        round(Icon::MessageCircle, "Message", message.clone()),
+        round(Icon::MessageCircle, tr("Message"), message.clone()),
         round(
             Icon::EllipsisVertical,
-            "More",
+            tr("More"),
             Message::Friends(Event::Menu(friend.id.clone()))
         )
     ]
@@ -846,7 +860,7 @@ pub fn add_friend_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Messa
         .style(lit_style(None, theme.hover, 6.0));
     let sending = dialog_state.sending;
     let name = &ctx.friends.add_name;
-    let mut input = field(theme, ADD_FIELD, "Username", name, false, true)
+    let mut input = field(theme, ADD_FIELD, tr("Username"), name, false, true)
         .size(15)
         .padding(10)
         .on_input(|text| Message::Friends(Event::AddName(text)));
@@ -855,13 +869,13 @@ pub fn add_friend_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Messa
     }
     let send = action(
         theme,
-        "Send request",
+        tr("Send request"),
         Kind::Primary,
         (!sending && !name.is_empty()).then_some(Message::Friends(Event::Send)),
     );
     let mut body = column![
         row![
-            text("Add a friend")
+            text(tr("Add a friend"))
                 .size(18)
                 .font(BOLD)
                 .color(theme.text)
@@ -869,19 +883,24 @@ pub fn add_friend_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Messa
             close
         ]
         .align_y(Alignment::Center),
-        text("Send someone a friend request on Discord with their username.")
-            .size(14)
-            .color(theme.secondary),
+        text(tr(
+            "Send someone a friend request on Discord with their username."
+        ))
+        .size(14)
+        .color(theme.secondary),
         row![input, send].spacing(8).align_y(Alignment::Center),
     ]
     .spacing(12)
     .padding(20);
     let (note, ink) = match dialog_state {
-        AddFriend { sending: true, .. } => ("Sending...".to_owned(), theme.muted),
+        AddFriend { sending: true, .. } => (tr("Sending...").to_owned(), theme.muted),
         AddFriend {
             outcome: Some(Ok(name)),
             ..
-        } => (format!("Sent {name} a friend request."), theme.live),
+        } => (
+            i18n::fill(tr("Sent {} a friend request."), &[&name]),
+            theme.live,
+        ),
         AddFriend {
             outcome: Some(Err(error)),
             ..
@@ -945,7 +964,7 @@ fn friends_search_box<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     let theme = ctx.look.theme;
     // Discord's field: a 1 px border, a magnifier, 40 px in all.
     let (ink, hint, selection) = (theme.text, theme.muted, theme.selection);
-    let input = iced::widget::text_input("Search", &ctx.friends.filter)
+    let input = iced::widget::text_input(tr("Search"), &ctx.friends.filter)
         .id(iced::widget::Id::new(SEARCH))
         .size(15)
         .padding(0)
@@ -981,7 +1000,7 @@ fn blocked_list<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     let theme = ctx.look.theme;
     let shown = blocked_shown(ctx);
     let heading = container(
-        text(format!("Blocked \u{2014} {}", shown.len()))
+        text(i18n::fill(tr("Blocked \u{2014} {}"), &[&shown.len()]))
             .size(14)
             .font(SEMIBOLD)
             .color(theme.text),
@@ -1003,9 +1022,9 @@ fn blocked_list<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     .height(Length::Fill);
     if shown.is_empty() {
         let words = if ctx.friends.filter.is_empty() {
-            "You haven't blocked anyone."
+            tr("You haven't blocked anyone.")
         } else {
-            "No blocked account matches that."
+            tr("No blocked account matches that.")
         };
         page = page.push(container(text(words).size(14).color(theme.secondary)).padding([0, 8]));
     }
@@ -1041,7 +1060,7 @@ fn blocked_row<'a>(ctx: crate::ctx::Ctx<'a>, person: &'a Blocked) -> Element<'a,
         &person.name,
         crate::people::NameInk::new(16.0, 700, theme.text),
     );
-    let sub_text = person.username.as_deref().unwrap_or("Blocked");
+    let sub_text = person.username.as_deref().unwrap_or(tr("Blocked"));
     let sub = ctx.cover(
         crate::privacy::Detail::Usernames,
         text(sub_text)
@@ -1051,7 +1070,7 @@ fn blocked_row<'a>(ctx: crate::ctx::Ctx<'a>, person: &'a Blocked) -> Element<'a,
     );
     let unblock = action(
         theme,
-        "Unblock",
+        tr("Unblock"),
         Kind::Plain,
         Some(Message::Friends(Event::Unblock(person.id.clone()))),
     )

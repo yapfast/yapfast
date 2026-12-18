@@ -4,6 +4,7 @@ use iced::{Point, Task, widget::operation};
 use yapfast_core::{
     application::MenuChoice,
     chat::MemberChange,
+    i18n::tr,
     voice::Command,
     volume::{self, Kind, MAX_PERCENT},
 };
@@ -18,8 +19,8 @@ use crate::{
 
 fn volume_row(kind: Kind, person: &str) -> MenuRow {
     let label = match kind {
-        Kind::Voice => "User volume",
-        Kind::Stream => "Stream volume",
+        Kind::Voice => tr("User volume"),
+        Kind::Stream => tr("Stream volume"),
     };
     let value = volume::to_slider(volume::get(kind, person)).round() as u32;
     MenuRow::plain(MenuAct::Volume(kind, value), label)

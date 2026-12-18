@@ -2591,7 +2591,7 @@ mod tests {
             .iter()
             .map(|(thread, marks)| (thread.id.clone(), *marks))
             .collect();
-        server.threads = threads.into_iter().map(|(thread, _)| thread).collect();
+        server.threads = Arc::new(threads.into_iter().map(|(thread, _)| thread).collect());
         let marks: Vec<(&str, ChannelMarks)> = marks
             .iter()
             .map(|(id, marks)| (id.as_str(), *marks))

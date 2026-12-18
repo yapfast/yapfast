@@ -64,6 +64,8 @@ fn bits(permission: Permission) -> u64 {
         Permission::CreateExpressions => permission::CREATE_GUILD_EXPRESSIONS,
         Permission::UseExternalEmojis => permission::USE_EXTERNAL_EMOJIS,
         Permission::UseExternalStickers => permission::USE_EXTERNAL_STICKERS,
+        Permission::EmbedLinks => permission::EMBED_LINKS,
+        Permission::AttachFiles => permission::ATTACH_FILES,
         Permission::CreateEvents => permission::CREATE_EVENTS,
         Permission::Administrator => permission::ADMINISTRATOR,
         Permission::ManageWebhooks => permission::MANAGE_WEBHOOKS,

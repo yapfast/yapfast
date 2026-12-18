@@ -28,7 +28,9 @@ recording. Each change is kept at once in
 
 Screen sharing turns streamer mode on by default. When detection of capture
 programs is enabled, the window checks the configured process names before
-its first frame and every three seconds after that. To cover the time
+its first frame and every three seconds after that. Separate program names
+with commas. The field keeps spaces and a trailing comma as you type.
+Detection uses the trimmed, nonempty names. To cover the time
 between checks, turn streamer mode on by hand before starting a recording.
 
 Messages, display names, avatars, statuses and servers stay visible by
@@ -212,16 +214,16 @@ place leads to the page and no further.
   mentioning those replied to and tracking taken out of links. Shortcuts:
   peeking at channels, number keys for quick reactions and the DM list's
   box opening the quick switcher.
-- Language & Time (`pages/language_time.rs`), after Discord's page of that
-  name: English is the only language in the list. Time format offers Auto,
-  12-hour and 24-hour as three choices in a row, as Discord's does, with
-  Auto for anyone who never
-  chose (`twelve_hour_clock` unset in `layout.json`). Auto reads the
-  system's format once (`system_clock.rs`): GNOME's `clock-format` or
+- Language & Time (`pages/language_time.rs`) follows the system language
+  until the user picks a [language](../i18n.md). Choosing System language
+  restores that default. Time format offers Auto, 12-hour and 24-hour.
+  Auto is the default when `twelve_hour_clock` is unset in `layout.json`.
+  It reads the system's format once (`system_clock.rs`): GNOME's `clock-format` or
   Cinnamon's `clock-use-24h`, else the locale's time format on Linux, the
   user locale's short time on Windows and macOS. A Show seconds switch
-  follows. Date Format selects the date order from a list. Message
-  timestamps update when a format changes.
+  follows. Date Format shows the language's default order until the user
+  picks one. English defaults to month first with a 12-hour clock and day
+  first with a 24-hour clock. Changes apply immediately.
 - Accessibility (`pages/accessibility.rs`), laid out as Discord's page
   with the parts Yapfast has: a preview of two messages at the text size,
   then the Reading card's text size in chat, a slider that stops only at
