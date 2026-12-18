@@ -1,5 +1,6 @@
 use std::{
     ffi::{CStr, CString, c_char},
+    fmt::Write as _,
     path::Path,
     sync::OnceLock,
 };
@@ -25,11 +26,12 @@ pub(super) fn start(opened: Opened, root: &Path) -> bool {
         return false;
     };
     // Notification Center persists this identity without keeping the path.
-    let profile = CString::new(format!(
-        "{:x}",
-        Sha256::digest(root.as_os_str().as_encoded_bytes())
-    ))
-    .expect("hex contains no nul");
+    let digest = Sha256::digest(root.as_os_str().as_encoded_bytes());
+    let profile = digest.iter().fold(String::new(), |mut hex, byte| {
+        let _ = write!(hex, "{byte:02x}");
+        hex
+    });
+    let profile = CString::new(profile).expect("hex contains no nul");
     let _ = OPENED.set(opened);
     // SAFETY: called on the UI thread. The native delegate copies the profile and
     // keeps a process-lifetime callback, so nothing borrows the C string.
