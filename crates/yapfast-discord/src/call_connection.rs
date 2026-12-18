@@ -252,8 +252,10 @@ async fn run(
                 }
                 attempts += 1;
                 tracing::info!(
-                    error = format!("{error:#}"),
-                    "the call's voice connection dropped"
+                    close_code = closed(&error),
+                    failure = crate::websocket::failure(&error),
+                    attempt = attempts,
+                    "recovering the Discord call connection"
                 );
                 let video = connection.video;
                 let recover = async {
@@ -1023,7 +1025,7 @@ impl Media {
         let Some(opus) = connection.dave.decrypt_opus(user, packet.payload) else {
             self.diagnostics.dave_dropped += 1;
             let reason = connection.dave.unreadable.take().unwrap_or_default();
-            self.report_drop(packet.ssrc, &reason, &connection.dave, packet.payload);
+            self.report_drop(packet.ssrc, reason, &connection.dave, packet.payload);
             // Its sequence number carried nothing to play, as Discord's
             // client, which plays by timestamp, takes a frame its decryptor
             // drops, rather than a frame lost to conceal.

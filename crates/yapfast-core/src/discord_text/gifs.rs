@@ -131,7 +131,7 @@ pub(super) fn command(
                     }
                     // A kept home still shows when Discord can't be asked.
                     Err(error) if kept.is_some() => {
-                        tracing::debug!(%error, "could not refresh the GIF picker's home");
+                        tracing::debug!(failure = ?yapfast_discord::api::request_failure(&error), "could not refresh the GIF picker's home");
                     }
                     Err(error) => {
                         let _ = events.send(Event::GifCategories(Err(format!(
@@ -160,14 +160,16 @@ pub(super) fn command(
                     Ok(terms) => {
                         let _ = events.send(Event::GifSuggestions { query, terms });
                     }
-                    Err(error) => tracing::debug!(%error, "could not suggest GIF searches"),
+                    Err(error) => {
+                        tracing::debug!(failure = ?yapfast_discord::api::request_failure(&error), "could not suggest GIF searches");
+                    }
                 }
             });
         }
         DiscordCommand::GifPicked { id, query } => {
             tokio::spawn(async move {
                 if let Err(error) = discord.gif_select(&id, &query).await {
-                    tracing::debug!(%error, "could not report the GIF picked");
+                    tracing::debug!(failure = ?yapfast_discord::api::request_failure(&error), "could not report the GIF picked");
                 }
             });
         }
@@ -360,7 +362,7 @@ async fn picture(
                 .flatten()
         }
         Err(error) => {
-            tracing::debug!(%error, %url, "could not download a GIF");
+            tracing::debug!(failure = ?yapfast_discord::api::request_failure(&error), "could not download a GIF preview");
             None
         }
     }
@@ -466,7 +468,6 @@ async fn download_gif(
         match discord.download_into(&source, &mut file, limit).await {
             Ok(_) => return Ok(download),
             Err(error) => {
-                tracing::debug!(%error, %source, "could not download a GIF");
                 end = NoDownload::of(&error);
                 if end == NoDownload::RateLimited {
                     break;
@@ -476,6 +477,7 @@ async fn download_gif(
     }
     drop(file);
     let _ = std::fs::remove_file(&download);
+    tracing::debug!(failure = ?end, "GIF download failed");
     Err(end)
 }
 

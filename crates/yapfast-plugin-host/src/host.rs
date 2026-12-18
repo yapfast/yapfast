@@ -115,18 +115,11 @@ pub fn run(options: Options) -> anyhow::Result<()> {
     if dropped > 0 {
         warn!(dropped, "dropped Extism's environment switches");
     }
-    for reason in &sandbox.missing {
-        warn!("OS sandbox: {reason}");
-    }
     if options.cache.is_none() {
         // Yapfast always names its cache; one that is missing means the helper
         // was started some other way, and the sandbox may not let it write the
         // default under the temporary folder.
-        warn!(
-            cache = %cache.display(),
-            arguments = ?std::env::args().skip(1).collect::<Vec<_>>(),
-            "no --cache was given, so the compile cache is the temporary folder's"
-        );
+        warn!("the plugin helper is using the temporary directory for its compile cache");
     }
     let backend =
         ExtismBackend::new(&cache, pipe.reports()).context("starting the WebAssembly runtime")?;

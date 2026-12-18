@@ -400,7 +400,7 @@ pub(super) fn command(
 
 pub(super) fn failed(error: &anyhow::Error) -> HostReturn {
     tracing::debug!(
-        error = format!("{error:#}"),
+        failure = ?yapfast_discord::api::request_failure(error),
         "a plugin's ask of Discord failed"
     );
     HostReturn::Error {

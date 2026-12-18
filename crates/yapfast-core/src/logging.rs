@@ -2,7 +2,7 @@ use std::{
     fs::File,
     io::{self, IsTerminal, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
-    process::{ChildStderr, Command, Stdio},
+    process::{Command, Stdio},
     sync::{Mutex, OnceLock},
 };
 
@@ -250,12 +250,13 @@ pub fn set_desktop_level(level: LogLevel) {
 }
 
 #[cfg(feature = "plugins")]
-pub fn log_file() -> Option<File> {
-    let log = DESKTOP_LOG.get()?.lock().ok()?;
-    if log.level == Some(LogLevel::Off) {
-        return None;
+pub(crate) fn plugin_log_pipe() -> io::Result<Option<io::PipeWriter>> {
+    if DESKTOP_LOG.get().is_none() {
+        return Ok(None);
     }
-    log.file.as_ref()?.append.try_clone().ok()
+    let (reader, writer) = io::pipe()?;
+    forward_worker_stderr(reader)?;
+    Ok(Some(writer))
 }
 
 /// Route desktop worker output through the parent's current level.
@@ -269,9 +270,9 @@ pub fn configure_worker(command: &mut Command) {
 }
 
 /// Drain stderr even with logging off, so a worker cannot block on its output.
-pub fn forward_worker_stderr(mut stderr: ChildStderr) -> io::Result<()> {
+pub fn forward_worker_stderr(mut stderr: impl Read + Send + 'static) -> io::Result<()> {
     std::thread::Builder::new()
-        .name("yapfast-stream-stderr".into())
+        .name("yapfast-worker-stderr".into())
         .spawn(move || {
             let mut buffer = [0; 4096];
             while let Ok(read @ 1..) = stderr.read(&mut buffer) {
@@ -330,7 +331,7 @@ const LOG_LINE_LIMIT: usize = 2_000;
 const LOG_VIEW_SIZE: u64 = 32 << 10;
 
 // Dependency debug logs can contain tokens or message content. Keep them off.
-// `YAPFAST_LOG=debug` shows Yapfast's own, such as what Go Live's servers say.
+// `YAPFAST_LOG=debug` shows Yapfast's diagnostics, such as Go Live statistics.
 fn filter() -> Targets {
     targets(&std::env::var("YAPFAST_LOG").unwrap_or_default())
 }
@@ -344,6 +345,7 @@ fn targets(setting: &str) -> Targets {
         "error" => LevelFilter::ERROR,
         "warn" => LevelFilter::WARN,
         "debug" => LevelFilter::DEBUG,
+        "trace" => LevelFilter::TRACE,
         _ => LevelFilter::INFO,
     };
     setting
@@ -402,6 +404,9 @@ mod tests {
         // Never a dependency's.
         assert!(!targets("hyper").would_enable("hyper", &Level::DEBUG));
         assert!(targets("debug").would_enable("yapfast_discord::gateway", &Level::DEBUG));
+        assert!(!targets("debug").would_enable("yapfast_discord::gateway", &Level::TRACE));
+        assert!(targets("trace").would_enable("yapfast_discord::gateway", &Level::TRACE));
+        assert!(!targets("trace").would_enable("hyper", &Level::ERROR));
     }
 
     #[test]

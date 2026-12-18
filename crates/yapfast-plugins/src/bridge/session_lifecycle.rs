@@ -219,12 +219,14 @@ impl Session {
                             "the helper speaks plugin API {api}, and this Yapfast speaks {API_VERSION}"
                         ));
                     }
-                    tracing::debug!(%version, applied = ?sandbox.applied, "the plugin helper is up");
-                    for reason in &sandbox.missing {
-                        tracing::warn!("plugin helper sandbox: {reason}");
+                    tracing::debug!(%version, applied = ?sandbox.applied, "helper ready");
+                    if !sandbox.complete() {
+                        tracing::warn!(
+                            missing = sandbox.missing.len(),
+                            "helper sandbox incomplete"
+                        );
                     }
                     let lines = sandbox_lines(&version, &sandbox);
-                    tracing::info!("plugin helper sandbox report:\n{lines}");
                     return Ok((sandbox.complete(), lines));
                 }
                 Ok(_) => return Err("it said something before the hello".to_owned()),

@@ -1197,7 +1197,7 @@ impl OpenChannel {
                         .collect()
                 })
                 .map_err(|error| {
-                    tracing::warn!(error = format!("{error:#}"), "could not list reactions");
+                    tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not list reactions");
                     format!("Couldn't load who reacted: {error}")
                 });
             let _ = events.send(Event::Reactors {
@@ -1296,7 +1296,7 @@ impl OpenChannel {
                         .collect()
                 })
                 .map_err(|error| {
-                    tracing::warn!(error = format!("{error:#}"), "could not list voters");
+                    tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not list voters");
                     format!("Couldn't load who voted: {error}")
                 });
             let _ = events.send(Event::Reactors {
@@ -1429,6 +1429,9 @@ impl OpenChannel {
                 let result = discord
                     .original(&guild, &channel, &id)
                     .await
+                    .inspect_err(|error| {
+                        tracing::trace!(failure = ?yapfast_discord::api::request_failure(error), "reply lookup failed");
+                    })
                     .map_err(|error| error.to_string());
                 let _ = done.send(Done::Original {
                     room: room.clone(),
@@ -1447,8 +1450,7 @@ impl OpenChannel {
                 self.originals.remove(id);
                 Some(original.unwrap_or(DiscordReply::Deleted))
             }
-            Err(error) => {
-                tracing::debug!(%error, "a reply's original didn't load");
+            Err(_) => {
                 self.originals.insert(id.to_owned(), true);
                 None
             }

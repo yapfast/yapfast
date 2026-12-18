@@ -72,10 +72,10 @@ impl ReadAcks {
         self.sending.spawn(async move {
             if let [(channel, message)] = reads.as_slice() {
                 if let Err(error) = api.ack(channel, message).await {
-                    tracing::warn!(%error, "could not mark a Discord channel read");
+                    tracing::debug!(failure = ?crate::api::request_failure(&error), "could not mark a Discord channel read");
                 }
             } else if let Err(error) = api.ack_bulk(&reads).await {
-                tracing::warn!(%error, "could not mark Discord channels read");
+                tracing::debug!(failure = ?crate::api::request_failure(&error), channels = reads.len(), "could not mark Discord channels read");
             }
         });
     }

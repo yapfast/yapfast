@@ -140,7 +140,11 @@ pub(super) async fn run(
             }
             Err(error) => (error, None),
         };
-        tracing::warn!(%error, "Discord connection ended");
+        tracing::warn!(
+            close_code = error.downcast_ref::<Closed>().map(|closed| closed.code),
+            failure = crate::websocket::failure(&error),
+            "Discord gateway session ended"
+        );
         let stopped = if error.downcast_ref::<Closed>().is_some_and(Closed::is_final) {
             Some((
                 "Discord refused the saved login. Link your Discord account again.",
@@ -624,7 +628,7 @@ impl Session<'_> {
                     tokio::spawn(async move {
                         let last = last.to_string();
                         if let Err(error) = api.ack_manual(&channel, &last, mentions).await {
-                            tracing::warn!(%error, "could not mark a Discord channel unread");
+                            tracing::debug!(failure = ?crate::api::request_failure(&error), "could not mark a Discord channel unread");
                         }
                     });
                 }
@@ -943,7 +947,7 @@ impl Session<'_> {
                         let _ = found.send(answer);
                     }
                     Err(error) => {
-                        tracing::warn!(%error, "could not load message requests' messages");
+                        tracing::debug!(failure = ?crate::api::request_failure(&error), "could not load message requests' messages");
                     }
                 }
             }
@@ -1022,7 +1026,9 @@ impl Session<'_> {
                 Ok(connections) => {
                     spotify.send_if_modified(|accounts| accounts.keep(&me, &connections));
                 }
-                Err(error) => tracing::warn!(%error, "could not load the account's connections"),
+                Err(error) => {
+                    tracing::warn!(failure = ?crate::api::request_failure(&error), "could not load the account's connections");
+                }
             }
         });
     }

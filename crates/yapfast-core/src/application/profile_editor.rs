@@ -497,9 +497,7 @@ impl Application {
         }
         match result {
             // What was saved stays in the editor if it can't be read back.
-            Err(error) if refreshed => {
-                tracing::warn!(error, "could not read back the saved profile");
-            }
+            Err(_) if refreshed => {}
             Ok(profile) => {
                 if unchanged(&editor.name, kept.map(|sent| sent.name.as_str())) {
                     editor.name.clone_from(&profile.name);

@@ -213,7 +213,7 @@ impl Session {
         if remaining.is_zero() {
             tracing::debug!(
                 hook = %held.hook,
-                "a hook chain was already out of time when the helper had it; the message goes unchanged"
+                "hook deadline passed before dispatch"
             );
             let chain = held.chain.clone();
             held.fail(shared, &chain, "it ran out of time");

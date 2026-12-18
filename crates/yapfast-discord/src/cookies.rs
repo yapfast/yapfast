@@ -42,10 +42,12 @@ pub fn keep_in(file: PathBuf) {
     match std::fs::File::open(&file) {
         Ok(saved) => match cookie_store::serde::json::load(std::io::BufReader::new(saved)) {
             Ok(store) => *JAR.store.lock().unwrap() = store,
-            Err(error) => tracing::warn!(%error, "could not read the saved Discord cookies"),
+            Err(_) => tracing::warn!("could not decode the saved Discord cookies"),
         },
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => tracing::warn!(%error, "could not open the saved Discord cookies"),
+        Err(error) => {
+            tracing::warn!(kind = ?error.kind(), "could not open the saved Discord cookies");
+        }
     }
     *JAR.file.lock().unwrap() = Some(file);
 }
@@ -56,7 +58,7 @@ impl Jar {
             return;
         };
         if let Err(error) = write(&file, store) {
-            tracing::warn!(%error, "could not save the Discord cookies");
+            tracing::debug!(failure = ?crate::api::request_failure(&error), "could not save the Discord cookies");
         }
     }
 }
@@ -70,7 +72,7 @@ fn write(file: &std::path::Path, store: &CookieStore) -> anyhow::Result<()> {
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     let mut writer = std::io::BufWriter::new(crate::cache::open_in_folder(&options, &partial)?);
     cookie_store::serde::json::save(store, &mut writer)
-        .map_err(|error| anyhow::anyhow!("{error}"))?;
+        .map_err(|_| anyhow::anyhow!("could not encode the cookie store"))?;
     writer.flush()?;
     drop(writer);
     std::fs::rename(&partial, file)?;

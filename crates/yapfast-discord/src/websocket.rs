@@ -14,6 +14,27 @@ use tokio_tungstenite::{
     tungstenite::{self, client::IntoClientRequest, error::TlsError, handshake::client::Response},
 };
 
+/// A socket failure can carry a URL, response body or remote close text.
+pub(crate) fn failure(error: &anyhow::Error) -> &'static str {
+    use tungstenite::Error;
+
+    match error
+        .downcast_ref::<Error>()
+        .or_else(|| error.downcast_ref::<Box<Error>>().map(Box::as_ref))
+    {
+        Some(Error::ConnectionClosed | Error::AlreadyClosed) => "closed",
+        Some(Error::Io(_)) => "io",
+        Some(Error::Tls(_)) => "tls",
+        Some(Error::Url(_)) => "invalid_url",
+        Some(Error::Http(_)) => "http_refused",
+        Some(Error::Protocol(_)) => "protocol",
+        _ if error.is::<tokio::time::error::Elapsed>() => "timeout",
+        _ if error.is::<std::io::Error>() => "io",
+        _ if error.is::<serde_json::Error>() => "invalid_message",
+        _ => "other",
+    }
+}
+
 /// Opens a WebSocket to `request`.
 pub(crate) async fn connect(
     request: impl IntoClientRequest + Unpin,
