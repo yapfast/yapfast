@@ -13,6 +13,15 @@ void yapfast_set_application_icon(const uint8_t* png, size_t len) {
     }
 }
 
+bool yapfast_reset_application_icon(void) {
+    // Outside Yapfast.app, as under cargo run, there is no bundle icon to show.
+    if (![NSBundle.mainBundle.bundleURL.pathExtension isEqualToString:@"app"]) {
+        return false;
+    }
+    NSApp.applicationIconImage = nil;
+    return true;
+}
+
 bool yapfast_reduced_motion(void) {
     if (NSThread.isMainThread) {
         return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;

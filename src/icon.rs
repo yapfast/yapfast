@@ -268,6 +268,16 @@ pub fn set_application(artwork: &Artwork) {
     }
 }
 
+/// Gives the Dock back the bundle's icon. False when Yapfast runs outside one.
+#[cfg(target_os = "macos")]
+pub fn reset_application() -> bool {
+    unsafe extern "C" {
+        fn yapfast_reset_application_icon() -> bool;
+    }
+    // SAFETY: called on the event loop, as set_application is.
+    unsafe { yapfast_reset_application_icon() }
+}
+
 #[cfg(any(target_os = "linux", target_os = "macos", windows, test))]
 fn scale(image: &RgbaImage, size: u32) -> RgbaImage {
     imageops::resize(image, size, size, imageops::FilterType::Lanczos3)

@@ -18,7 +18,9 @@ shows `99+` from 100 onward. Open Yapfast in the status item's menu brings
 the window back; clicking the Dock icon reopens a window closed to the menu
 bar, and Window → Close Window (⌘W) closes the window as its red button does.
 The Window icon choices update the Dock icon and the menu bar status item
-while Yapfast runs.
+while Yapfast runs. With the default icon the Dock shows the app's own icon,
+which follows macOS's Default, Dark, Clear and Tinted icon styles; a theme's or
+custom icon replaces it as a fixed picture.
 
 The packaged macOS app sends alerts to Notification Center. macOS asks for
 permission on the first eligible alert. Clicking an alert opens its
