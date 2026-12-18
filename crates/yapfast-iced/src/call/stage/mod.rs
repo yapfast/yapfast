@@ -1309,7 +1309,7 @@ fn call_controls(app: &App) -> Element<'_, Message> {
         if voice.can_film {
             let on = voice.camera_phase != voice::CameraPhase::Off;
             let starting = voice.camera_phase == voice::CameraPhase::Starting;
-            row_of = row_of.extend(gel(
+            if let Some(button) = gel(
                 if on { Icon::Video } else { Icon::VideoOff },
                 if starting {
                     tr("Starting camera...")
@@ -1320,7 +1320,9 @@ fn call_controls(app: &App) -> Element<'_, Message> {
                 },
                 if on { GelTone::Lit } else { GelTone::Plain },
                 when(Message::Call(Event::Camera)),
-            ));
+            ) {
+                row_of = row_of.push(ctx.popup_on_right_click(button, Popup::Camera));
+            }
         }
         let sharing = voice.sharing.is_some();
         if (can_share(ctx) || sharing)
@@ -1430,22 +1432,25 @@ fn call_controls(app: &App) -> Element<'_, Message> {
     if voice.can_film {
         let on = voice.camera_phase != voice::CameraPhase::Off;
         let starting = voice.camera_phase == voice::CameraPhase::Starting;
-        controls = controls.push(controls::round_button(
-            face(if on { Icon::Video } else { Icon::VideoOff }),
-            if starting {
-                tr("Starting camera...")
-            } else if on {
-                tr("Turn off camera")
-            } else {
-                tr("Turn on camera")
-            },
-            if on {
-                faded(theme.live, 0.22)
-            } else {
-                theme.raised
-            },
-            theme,
-            when(Message::Call(Event::Camera)),
+        controls = controls.push(app.ctx().popup_on_right_click(
+            controls::round_button(
+                face(if on { Icon::Video } else { Icon::VideoOff }),
+                if starting {
+                    tr("Starting camera...")
+                } else if on {
+                    tr("Turn off camera")
+                } else {
+                    tr("Turn on camera")
+                },
+                if on {
+                    faded(theme.live, 0.22)
+                } else {
+                    theme.raised
+                },
+                theme,
+                when(Message::Call(Event::Camera)),
+            ),
+            Popup::Camera,
         ));
     }
     let sharing = voice.sharing.is_some();
