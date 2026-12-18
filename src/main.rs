@@ -520,7 +520,7 @@ fn run_desktop(
                 let build = build_info::current();
                 yapfast_iced::Build {
                     headline: build.headline(),
-                    channel: build.channel().label().to_owned(),
+                    channel: build.channel().label(),
                     details: build.details(),
                     tone: build.channel().tone(),
                     summary: build.summary(),

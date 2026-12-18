@@ -55,12 +55,15 @@ pub fn keep_login_in_file() {
     }
 }
 
-/// Where the Discord login is kept, as the settings say it.
+/// Where the Discord login is kept, as the settings say it. The interface
+/// translates it where it shows it (`tr` there), since it is sent once.
 pub fn login_storage() -> &'static str {
     if token::kept_in_file() {
-        "The Discord token is stored in a file on this computer that only your user can read."
+        crate::i18n::later(
+            "The Discord token is stored in a file on this computer that only your user can read.",
+        )
     } else {
-        "The Discord token is stored in the OS credential store."
+        crate::i18n::later("The Discord token is stored in the OS credential store.")
     }
 }
 

@@ -34,6 +34,7 @@ jobs:
           fetch-depth: 2
       # Check links and fixture hashes even on docs-only and media-only PRs.
       - run: scripts/check-doc-links
+      - run: scripts/i18n check
       - run: scripts/check-plugin-fixtures
       - id: changes
         env:
