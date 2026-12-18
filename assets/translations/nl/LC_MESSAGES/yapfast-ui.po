@@ -1639,6 +1639,10 @@ msgstr "Bel {}..."
 msgid "Calling..."
 msgstr "Bel..."
 
+#: crates/yapfast-iced/src/call/popups/device.rs
+msgid "CAMERA"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Camera"
 msgstr "Camera"
@@ -5190,6 +5194,10 @@ msgstr "Geen camera gevonden. Verbind er een en probeer opnieuw."
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "No camera found. Connect one, then refresh."
 msgstr "Geen camera gevonden. Verbind er een en vernieuw."
+
+#: crates/yapfast-iced/src/call/popups/device.rs
+msgid "No cameras found. Connect one, then reopen this menu."
+msgstr ""
 
 #: crates/yapfast-iced/src/browse_channels.rs
 msgid "No channel's name matches that."
@@ -9145,7 +9153,7 @@ msgstr "Spraak"
 msgid "Voice & Video"
 msgstr "Spraak en video"
 
-#: crates/yapfast-iced/src/call/popups/mod.rs
+#: crates/yapfast-iced/src/call/popups/device.rs crates/yapfast-iced/src/call/popups/mod.rs
 msgid "Voice & Video Settings"
 msgstr "Spraak- en videoinstellingen"
 

@@ -1641,6 +1641,10 @@ msgstr ""
 msgid "Calling..."
 msgstr "Выклік..."
 
+#: crates/yapfast-iced/src/call/popups/device.rs
+msgid "CAMERA"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Camera"
 msgstr ""
@@ -5194,6 +5198,10 @@ msgstr ""
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "No camera found. Connect one, then refresh."
 msgstr "Ніякіх камер не знайшлі."
+
+#: crates/yapfast-iced/src/call/popups/device.rs
+msgid "No cameras found. Connect one, then reopen this menu."
+msgstr ""
 
 #: crates/yapfast-iced/src/browse_channels.rs
 msgid "No channel's name matches that."
@@ -9150,7 +9158,7 @@ msgstr "Голас"
 msgid "Voice & Video"
 msgstr "Голас і відэа"
 
-#: crates/yapfast-iced/src/call/popups/mod.rs
+#: crates/yapfast-iced/src/call/popups/device.rs crates/yapfast-iced/src/call/popups/mod.rs
 msgid "Voice & Video Settings"
 msgstr ""
 

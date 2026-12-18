@@ -1639,6 +1639,10 @@ msgstr "در حال تماس با {}..."
 msgid "Calling..."
 msgstr "در حال تماس..."
 
+#: crates/yapfast-iced/src/call/popups/device.rs
+msgid "CAMERA"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Camera"
 msgstr "دوربین"
@@ -5190,6 +5194,10 @@ msgstr "دوربین یافت نشد. یک دوربین متصل کن و دوب�
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "No camera found. Connect one, then refresh."
 msgstr "دوربین یافت نشد. یک دوربین متصل کن و دوباره بارگذاری کن."
+
+#: crates/yapfast-iced/src/call/popups/device.rs
+msgid "No cameras found. Connect one, then reopen this menu."
+msgstr ""
 
 #: crates/yapfast-iced/src/browse_channels.rs
 msgid "No channel's name matches that."
@@ -9145,7 +9153,7 @@ msgstr "صدا"
 msgid "Voice & Video"
 msgstr "صدا و تصویر"
 
-#: crates/yapfast-iced/src/call/popups/mod.rs
+#: crates/yapfast-iced/src/call/popups/device.rs crates/yapfast-iced/src/call/popups/mod.rs
 msgid "Voice & Video Settings"
 msgstr "تنظیمات صوت و ویدیو"
 

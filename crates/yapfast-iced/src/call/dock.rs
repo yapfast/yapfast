@@ -250,10 +250,12 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
             };
             let icon = if on { Icon::Video } else { Icon::VideoOff };
             let message = when(Message::Call(Event::Camera));
-            buttons =
-                buttons.push(gel(icon, label, on, message.clone()).unwrap_or_else(|| {
+            buttons = buttons.push(ctx.popup_on_right_click(
+                gel(icon, label, on, message.clone()).unwrap_or_else(|| {
                     controls::dock_button(face(icon), label, on, theme, message)
-                }));
+                }),
+                Popup::Camera,
+            ));
         }
         if can_share || sharing {
             let (label, action) = if sharing {

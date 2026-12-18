@@ -89,6 +89,11 @@ The call's views and what they do are in `call/`.
   as it's drawn, and the noise suppression kind. Right-clicking deafen
   opens the output menu, as Discord's does, and right-clicking the
   soundboard button opens Discord's Soundboard volume slider on its own.
+  Right-clicking the camera button, on the stage or in the dock, opens
+  the camera menu: the cameras there are, the one filming ticked, and
+  Voice & Video Settings. Choosing one films with it at once, in place
+  of the one before, and keeps it for the next call, as Settings'
+  choice does.
 - Go Live's menu (`call/popups/share.rs`) lists what to share: screen and
   window previews two to a row, the system dialog where supported and the
   available cameras, which scroll past two rows of previews. The preview

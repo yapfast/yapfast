@@ -1637,6 +1637,10 @@ msgstr "Đang gọi {}..."
 msgid "Calling..."
 msgstr "Đang gọi..."
 
+#: crates/yapfast-iced/src/call/popups/device.rs
+msgid "CAMERA"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Camera"
 msgstr "Camera"
@@ -5186,6 +5190,10 @@ msgstr "Không tìm thấy máy ảnh. Kết nối một thiết bị và thử 
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "No camera found. Connect one, then refresh."
 msgstr "Không tìm thấy máy ảnh. Kết nối một thiết bị, rồi cập nhật lại."
+
+#: crates/yapfast-iced/src/call/popups/device.rs
+msgid "No cameras found. Connect one, then reopen this menu."
+msgstr ""
 
 #: crates/yapfast-iced/src/browse_channels.rs
 msgid "No channel's name matches that."
@@ -9140,7 +9148,7 @@ msgstr "Giọng nói"
 msgid "Voice & Video"
 msgstr "Thoại và video"
 
-#: crates/yapfast-iced/src/call/popups/mod.rs
+#: crates/yapfast-iced/src/call/popups/device.rs crates/yapfast-iced/src/call/popups/mod.rs
 msgid "Voice & Video Settings"
 msgstr "Cài Đặt Cuộc Gọi Thoại & Video"
 
