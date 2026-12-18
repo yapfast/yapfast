@@ -226,8 +226,7 @@ instead.
 On macOS, LiveKit names a device `default` or CoreAudio's device number, which
 CoreAudio may give a device anew after a reboot or reconnect. Yapfast lists and
 saves each device by its UID instead, which survives replugs and reboots, and
-points an audio queue at that UID. A saved id that is just a number still names
-CoreAudio's device number.
+points an audio queue at that UID.
 
 A call's own speakers and microphone, and a watched stream's sound, outlast
 their device (`audio_io::LastingOutput` and `LastingInput`). Bluetooth

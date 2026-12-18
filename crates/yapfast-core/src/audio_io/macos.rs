@@ -360,7 +360,8 @@ mod tests {
                 .then(|| "BuiltInSpeakerDevice".into())),
             "BuiltInSpeakerDevice"
         );
-        // A number that names no device is kept, as a legacy save holds it.
+        // A number whose device went away before the lookup stays as LiveKit
+        // gave it.
         assert_eq!(device_id_with("42", |_| None), "42");
         // Defaults and UIDs are already what Yapfast saves and looks up.
         assert_eq!(
