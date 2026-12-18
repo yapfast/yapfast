@@ -191,32 +191,6 @@ pub fn endpoint(device: Option<&str>, output: bool) -> String {
         .into_owned()
 }
 
-/// LiveKit's id for the system's default device.
-const DEFAULT: &str = "default";
-
-/// How an id names a device.
-#[derive(Debug, PartialEq, Eq)]
-enum DeviceId<'a> {
-    /// The system's default device.
-    Default,
-    /// CoreAudio's device number, as LiveKit reports and older saves hold.
-    Number(u32),
-    /// The device's UID, which outlives its number.
-    Uid(&'a str),
-}
-
-impl<'a> DeviceId<'a> {
-    fn parse(id: &'a str) -> Self {
-        if id == DEFAULT {
-            return Self::Default;
-        }
-        match id.parse() {
-            Ok(number) => Self::Number(number),
-            Err(_) => Self::Uid(id),
-        }
-    }
-}
-
 /// Yapfast's id for the device LiveKit calls `guid`: its CoreAudio UID, which
 /// outlives the device number LiveKit reports, or `guid` itself when it names
 /// no device.
@@ -235,9 +209,9 @@ pub(crate) fn device_id(guid: &str) -> String {
 }
 
 fn device_id_with(guid: &str, uid_of: impl FnOnce(u32) -> Option<String>) -> String {
-    match DeviceId::parse(guid) {
-        DeviceId::Number(number) => uid_of(number).unwrap_or_else(|| guid.to_owned()),
-        DeviceId::Default | DeviceId::Uid(_) => guid.to_owned(),
+    match guid.parse::<u32>() {
+        Ok(number) => uid_of(number).unwrap_or_else(|| guid.to_owned()),
+        Err(_) => guid.to_owned(),
     }
 }
 
@@ -390,20 +364,14 @@ mod tests {
         assert_eq!(device_id_with("42", |_| None), "42");
         // Defaults and UIDs are already what Yapfast saves and looks up.
         assert_eq!(
-            device_id_with(DEFAULT, |_| panic!("default is no device number")),
-            DEFAULT
+            device_id_with("default", |_| panic!("default is no device number")),
+            "default"
         );
         assert_eq!(
             device_id_with("BuiltInSpeakerDevice", |_| panic!(
                 "a UID is no device number"
             )),
             "BuiltInSpeakerDevice"
-        );
-        assert_eq!(DeviceId::parse(DEFAULT), DeviceId::Default);
-        assert_eq!(DeviceId::parse("42"), DeviceId::Number(42));
-        assert_eq!(
-            DeviceId::parse("BuiltInSpeakerDevice"),
-            DeviceId::Uid("BuiltInSpeakerDevice")
         );
     }
 }
