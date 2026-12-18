@@ -40,10 +40,10 @@ errors make it taller than the minimum window. SSO and OAuth are still pending.
 - Flatten channels in joined subspaces, deduplicate shared links, and tolerate
   cyclic Space relationships. A shared channel can appear in multiple servers.
   Removed child links update the channel list during sync.
-- Ctrl+K opens the quick switcher, "Where would you like to go?", as in
-  Discord, wherever the focus is, but not over the settings or a dialog;
-  Ctrl+K again, Escape or a click outside closes it, and the composer has
-  the focus again. A keyboard layout without Latin letters uses the key in
+- Ctrl+K (⌘ on macOS) opens the quick switcher, "Where would you like to
+  go?", as in Discord, wherever the focus is, but not over the settings or a
+  dialog; Ctrl+K again, Escape or a click outside closes it, and the composer
+  has the focus again. A keyboard layout without Latin letters uses the key in
   K's place. Before a search it lists the last eight conversations opened
   this session, of either network, then the Discord places this account
   uses most, fifteen at most and not the one open, headed "Previous
@@ -60,13 +60,13 @@ errors make it taller than the minimum window. SSO and OAuth are still pending.
   The arrow keys or Tab choose, and Enter or a click goes there: a server
   opens on its channel shown last. Unread places show bold, and mentions as
   a count.
-- Ctrl+F goes to the conversation's search box in the header, as in
-  Discord, wherever the focus is, but not over the settings, a dialog or a
+- Ctrl+F (⌘ on macOS) goes to the conversation's search box in the header, as
+  in Discord, wherever the focus is, but not over the settings, a dialog or a
   menu. In a server's text channel it fills the box with `in:#channel `
-  first, in place of what it held; Ctrl+Shift+F, or Ctrl+F in a DM, keeps
-  what's typed. Escape in the box clears it and ends the search, keeping the
-  focus there; in an empty box it lets go. A keyboard layout without Latin
-  letters uses the key in F's place.
+  first, in place of what it held; Ctrl+Shift+F (⌘Shift+F on macOS), or Ctrl+F
+  in a DM, keeps what's typed. Escape in the box clears it and ends the
+  search, keeping the focus there; in an empty box it lets go. A keyboard
+  layout without Latin letters uses the key in F's place.
 - Peek at a channel or DM without opening it, a Yapfast addition that
   Discord doesn't have. With "Peek at channels" on in Settings > Messages
   (`peek_channels` in `layout.json`, off by default), holding Alt alone over
@@ -518,13 +518,14 @@ errors make it taller than the minimum window. SSO and OAuth are still pending.
 Yapfast starts with the window as large as it was left, maximized if it
 was.
 
-Ctrl with + or -, or with the scroll wheel, zooms the whole window, text and
-layout together, from 50% to 200%: 5% a step up to 150%, then 10%. Ctrl+0
-returns to 100%. The level shows
-for a moment at the top and is kept in `layout.json`. Yapfast multiplies the
-display's scale factor by it, so the window lays out in fewer logical pixels,
-and zooming in stops before those would fall below the window's 800×560
-minimum, which would make it grow. On Windows that scale is the one of the
+Ctrl with + or - (⌘ on macOS), or with the scroll wheel, zooms the whole
+window, text and layout together, from 50% to 200%: 5% a step up to 150%,
+then 10%. Ctrl+0 (⌘0 on macOS) returns to 100%. The wheel with Control still
+zooms on macOS. The level shows for a moment at the top and is kept in
+`layout.json`. Yapfast multiplies the display's scale factor by it, so the
+window lays out in fewer logical pixels, and zooming in stops before those
+would fall below the window's 800×560 minimum, which would make it grow. On
+Windows that scale is the one of the
 monitor the window is on, taken again when a move or resize settles: the
 HIGHDPIAWARE compatibility setting holds the window's own scale to the
 primary display's and sends no change on the others. Elsewhere it is the
@@ -831,11 +832,13 @@ A character DM Sans and Twemoji lack, such as the styled letters of Unicode's
 mathematical alphabets that Discord names use (𝓯𝓪𝓷𝓬𝔂), takes the system's
 font for it. On macOS the shaper uses the fonts shipped in
 `/System/Library/Fonts`, with script-specific preferences, leaving out faces
-whose outlines are in no table the renderer draws (macOS 26's PingFangUI keeps
-them only in Apple's `hvgl`). Han ideographs and the vertical bars Discord
-channel names put between an emoji and the name (︱) fall back to a macOS face
-the renderer can draw: Hiragino Sans or Hiragino Sans GB, Apple SD Gothic Neo,
-STHeiti's Heiti SC and Heiti TC, or Arial Unicode MS. On Linux and
+with no table the renderer draws (on macOS 27.3, only the bitmap-only
+`Supplemental/NISC18030.ttf`). macOS's own script fallbacks name PingFang,
+which isn't loaded (PingFangUI lives in a private framework, not
+`/System/Library/Fonts`), so Han ideographs, kana, hangul and the vertical
+bars Discord channel names put between an emoji and the name (︱) fall back to
+a macOS face the renderer can draw: Hiragino Sans or Hiragino Sans GB, Apple
+SD Gothic Neo, STHeiti's Heiti SC and Heiti TC, or Arial Unicode MS. On Linux and
 Windows the font is loaded the first time the shaper can't draw it (`char_fonts` in
 `fonts.rs`): fontconfig's best match on Linux, or, when that lacks one of a
 cluster's characters, the first of its ranked list that has them all; on

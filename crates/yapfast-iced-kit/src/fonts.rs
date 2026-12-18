@@ -135,10 +135,10 @@ pub fn install(twemoji: &'static [u8]) {
     #[cfg(target_os = "macos")]
     {
         db.load_fonts_dir("/System/Library/Fonts");
-        // macOS 26's PingFangUI keeps its glyphs only in Apple's `hvgl`
-        // table, which the renderer can't draw: each glyph takes its width
-        // and draws nothing. Drop every system face without a drawable
-        // outline table, so fallback moves on to a font that draws.
+        // Drop every system face without a drawable outline table, so
+        // fallback moves on to a font that draws. On macOS 27.3 this removes
+        // only `Supplemental/NISC18030.ttf`, a bitmap-only (`bdat`) face
+        // that has 忍 but would draw it blank.
         let undrawable: Vec<_> = db
             .faces()
             .filter(|face| file_of(&face.source).is_some())
@@ -274,10 +274,11 @@ impl cosmic_text::Fallback for Fallback {
     fn script_fallback(&self, script: unicode_script::Script, locale: &str) -> &[&'static str] {
         if cfg!(target_os = "macos") {
             use unicode_script::Script;
-            // macOS's own script fallbacks name PingFang, whose macOS 26
-            // faces `install` leaves out because the renderer can't draw
-            // their outlines. Han, kana and hangul go to the fonts macOS
-            // ships with outlines the renderer draws.
+            // macOS's own script fallbacks (cosmic-text's `PlatformFallback`)
+            // name PingFang, which isn't loaded: PingFangUI lives in a
+            // private framework, not `/System/Library/Fonts`. Han, kana and
+            // hangul are pointed at Hiragino, Apple SD Gothic Neo, Heiti and
+            // Arial Unicode instead.
             return match script {
                 Script::Han => match han_language(locale) {
                     "ja" => &[
@@ -838,9 +839,10 @@ fn file_of(source: &cosmic_text::fontdb::Source) -> Option<&std::path::Path> {
     }
 }
 
-/// Whether face `index` of font file `data` keeps its outlines in a table
-/// swash draws. macOS 26's PingFangUI has only Apple's `hvgl`, so each of
-/// its glyphs takes its width and draws nothing.
+/// Whether face `index` of font file `data` has a table swash draws:
+/// `glyf`, `CFF `, `CFF2`, `sbix` or `CBDT`. A face without one would draw
+/// blank; on macOS 27.3, `install` drops only `Supplemental/NISC18030.ttf`,
+/// a bitmap-only (`bdat`) face.
 #[cfg(target_os = "macos")]
 fn drawable(data: &[u8], index: u32) -> bool {
     let Ok(face) = ttf_parser::RawFace::parse(data, index) else {
@@ -1571,9 +1573,10 @@ mod tests {
             .collect()
     }
 
-    /// ︱, Han and Thai fall back to a macOS face that has a table the
-    /// renderer draws and a glyph for every character: macOS 26's PingFangUI
-    /// has only `hvgl`, so its glyphs drew blank.
+    /// ︱, Han and Thai fall back to a macOS face the renderer draws with a
+    /// glyph for every character. macOS's own script fallbacks name
+    /// PingFang, which `install` doesn't load, and the one face it drops
+    /// (`Supplemental/NISC18030.ttf`) has 忍 only as a bitmap.
     #[cfg(target_os = "macos")]
     #[test]
     fn macos_fallback_faces_draw_and_have_the_glyphs() {
