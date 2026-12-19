@@ -79,6 +79,8 @@ pub enum Event {
     Message(String),
     /// Their menu, by a right click on their row.
     Menu(String),
+    /// Their profile card, from a click on their avatar or name in Requests.
+    Profile(String),
     /// Unblock someone from the Blocked tab.
     Unblock(String),
     Accept(String),
@@ -141,6 +143,10 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                 at,
                 crate::person_menu::CONTEXT_MENU,
             );
+        }
+        Event::Profile(user) => {
+            let at = app.pressed.get();
+            return app.open_card(user, at);
         }
         Event::Unblock(user) => app.client.dispatch(Action::ChangeRelationship {
             user,
