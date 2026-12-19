@@ -40,3 +40,24 @@ void yapfast_i420_to_rgba(const struct yapfast_picture *picture, unsigned char *
   /* libyuv's ABGR is R, G, B, A in memory. */
   I420ToABGR(y, y_stride, u, u_stride, v, v_stride, rgba, stride, width, height);
 }
+
+/* Scales an NV12 picture (Y in `y`, interleaved UV in `u`) into `scratch`
+ * unless it's already `width` by `height`, and converts it to RGBA in `rgba`. */
+void yapfast_nv12_to_rgba(const struct yapfast_picture *picture, unsigned char *scratch,
+                          unsigned char *rgba, int stride, int width, int height) {
+  const unsigned char *y = picture->y, *uv = picture->u;
+  int y_stride = picture->y_stride, uv_stride = picture->u_stride;
+  if (picture->width != width || picture->height != height) {
+    int uv_stride_out = ((width + 1) / 2) * 2;
+    unsigned char *sy = scratch;
+    unsigned char *suv = sy + (size_t)width * height;
+    NV12Scale(y, y_stride, uv, uv_stride, picture->width, picture->height, sy, width, suv,
+              uv_stride_out, width, height, kFilterBilinear);
+    y = sy;
+    uv = suv;
+    y_stride = width;
+    uv_stride = uv_stride_out;
+  }
+  /* libyuv's ABGR is R, G, B, A in memory. */
+  NV12ToABGR(y, y_stride, uv, uv_stride, rgba, stride, width, height);
+}
