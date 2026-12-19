@@ -26,7 +26,7 @@
             unzip -q ${archive} -d unpacked
             mv unpacked/win-${arch}-release "$out"
           '';
-        in pkgs.mkShell {
+        in pkgs.mkShell ({
           nativeBuildInputs = with pkgs; [
             rustup cargo-xwin cmake ninja protobuf python3 curl jq zip
             llvmPackages.clang llvmPackages.lld llvmPackages.llvm llvmPackages.libclang
@@ -39,7 +39,13 @@
           YAPFAST_WINDOWS_ARCH = arch;
           YAPFAST_WEBRTC_ARCHIVE_HASH = sha256;
           LIBCLANG_PATH = "${llvmPackages.libclang.lib}/lib";
-        };
+        } // pkgs.lib.optionalAttrs (arch == "arm64") {
+          # ring calls clang directly for Windows ARM64. The Nix compiler
+          # wrapper adds Linux flags that the MSVC target cannot use.
+          YAPFAST_XWIN_CLANG_BIN = "${llvmPackages.clang-unwrapped}/bin";
+          HOST_CC = "${llvmPackages.clang}/bin/clang";
+          HOST_CXX = "${llvmPackages.clang}/bin/clang++";
+        });
     in {
       default = pkgs.mkShell ({
         nativeBuildInputs = with pkgs; [

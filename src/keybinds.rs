@@ -361,7 +361,7 @@ impl Watcher {
                 reach: Reach::Focused(yapfast_core::i18n::tr(
                     "Yapfast can't watch keys in other apps on this system yet",
                 )),
-                given: HashMap::new(),
+                given: Default::default(),
             });
         }
         Self {
