@@ -33,13 +33,20 @@ struct Locale {
 }
 
 macro_rules! translated {
-    ($code:literal, $name:literal, $plural:ident, $dates:ident) => {
+    ($code:literal, $region:literal, $name:literal, $plural:ident, $dates:ident) => {
         Locale {
             code: $code,
             name: $name,
             plural: Plural::$plural,
             dates: Some(DateFormat::$dates),
-            catalog: Some(include!(concat!(env!("OUT_DIR"), "/", $code, ".rs"))),
+            catalog: Some(include!(concat!(
+                env!("OUT_DIR"),
+                "/",
+                $code,
+                "-",
+                $region,
+                ".rs"
+            ))),
         }
     };
 }
@@ -58,23 +65,23 @@ const fn english(code: &'static str, name: &'static str) -> Locale {
 static LOCALES: &[Locale] = &[
     english("en-US", "English (US)"),
     english("en-GB", "English (UK)"),
-    translated!("id", "Bahasa Indonesia", Single, DayMonthYear),
-    translated!("cs", "Čeština", Czech, DayMonthYear),
-    translated!("de", "Deutsch", OneOther, DayMonthYear),
-    translated!("es", "Español", OneOther, DayMonthYear),
-    translated!("fr", "Français", ZeroOneOther, DayMonthYear),
-    translated!("it", "Italiano", OneOther, DayMonthYear),
-    translated!("nl", "Nederlands", OneOther, DayMonthYear),
-    translated!("pl", "Polski", Polish, DayMonthYear),
-    translated!("pt", "Português (Brasil)", ZeroOneOther, DayMonthYear),
-    translated!("vi", "Tiếng Việt", Single, DayMonthYear),
-    translated!("tr", "Türkçe", OneOther, DayMonthYear),
-    translated!("ru", "Русский", Slavic, DayMonthYear),
-    translated!("uk", "Українська", Slavic, DayMonthYear),
-    translated!("ar", "العربية", Arabic, DayMonthYear),
-    translated!("fa", "فارسی", ZeroOneOther, YearMonthDay),
-    translated!("zh", "简体中文", Single, YearMonthDay),
-    translated!("ja", "日本語", Single, YearMonthDay),
+    translated!("id", "ID", "Bahasa Indonesia", Single, DayMonthYear),
+    translated!("cs", "CZ", "Čeština", Czech, DayMonthYear),
+    translated!("de", "DE", "Deutsch", OneOther, DayMonthYear),
+    translated!("es", "ES", "Español", OneOther, DayMonthYear),
+    translated!("fr", "FR", "Français", ZeroOneOther, DayMonthYear),
+    translated!("it", "IT", "Italiano", OneOther, DayMonthYear),
+    translated!("nl", "NL", "Nederlands", OneOther, DayMonthYear),
+    translated!("pl", "PL", "Polski", Polish, DayMonthYear),
+    translated!("pt", "BR", "Português (Brasil)", ZeroOneOther, DayMonthYear),
+    translated!("vi", "VN", "Tiếng Việt", Single, DayMonthYear),
+    translated!("tr", "TR", "Türkçe", OneOther, DayMonthYear),
+    translated!("ru", "RU", "Русский", Slavic, DayMonthYear),
+    translated!("uk", "UA", "Українська", Slavic, DayMonthYear),
+    translated!("ar", "SA", "العربية", Arabic, DayMonthYear),
+    translated!("fa", "IR", "فارسی", ZeroOneOther, YearMonthDay),
+    translated!("zh", "CN", "简体中文", Single, YearMonthDay),
+    translated!("ja", "JP", "日本語", Single, YearMonthDay),
 ];
 
 /// Indices follow the Plural-Forms header in each catalog.
