@@ -90,6 +90,8 @@ pub struct VoiceMember {
     /// When this session saw them join the channel, in Unix seconds; none
     /// for those already there when it started.
     pub joined: Option<u64>,
+    /// Previous channel when this voice state began with a move.
+    pub moved_from: Option<Arc<str>>,
     /// The display name style they draw their name with in the call's
     /// server, or everywhere, and the server tag they wear by it, as their
     /// member row has them: voice states carry neither.
@@ -679,6 +681,10 @@ pub enum Live {
     /// Discord asked for a captcha on an API request: `Some(url)` opens the
     /// local challenge page in the browser, and `None` signals waiting ended.
     Captcha(Option<String>),
+    /// An embedded activity instance started in this channel.
+    ActivityStarted {
+        channel: String,
+    },
     /// This account is in `channel`, a voice channel of `guild`: where it
     /// joined, or where someone such as a bot moved it.
     VoiceChannel {

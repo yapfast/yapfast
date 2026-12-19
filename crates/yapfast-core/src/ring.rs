@@ -12,7 +12,10 @@ use std::{
 
 use anyhow::{Context, Result};
 
-use crate::audio_io::{Output, RATE};
+use crate::{
+    audio_io::{Output, RATE},
+    sounds::{self, SoundSet},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
@@ -26,48 +29,17 @@ impl Tone {
     pub const ALL: [Self; 2] = [Self::Incoming, Self::Outgoing];
 }
 
-/// One repetition of a tone, stereo at 48 kHz: its notes, then a pause.
-fn pattern(tone: Tone) -> Arc<[i16]> {
-    // Each note: frequency, start and length in seconds.
-    let (notes, length, loudness): (&[(f32, f32, f32)], f32, f32) = match tone {
-        // A rising arpeggio, twice, as a phone's ring rises.
-        Tone::Incoming => (
-            &[
-                (659.25, 0.0, 0.16),
-                (830.61, 0.16, 0.16),
-                (987.77, 0.32, 0.3),
-                (659.25, 0.8, 0.16),
-                (830.61, 0.96, 0.16),
-                (987.77, 1.12, 0.3),
-            ],
-            3.0,
-            0.3,
-        ),
-        // Two soft notes, then a long wait.
-        Tone::Outgoing => (&[(440.0, 0.0, 0.35), (659.25, 0.4, 0.5)], 3.0, 0.16),
-    };
-    let mut samples: Arc<[i16]> =
-        std::iter::repeat_n(0, (length * RATE as f32) as usize * 2).collect();
-    let frames = Arc::get_mut(&mut samples)
-        .expect("new tone")
-        .as_chunks_mut::<2>()
-        .0;
-    for &(frequency, start, duration) in notes {
-        let first = (start * RATE as f32) as usize;
-        let count = (duration * RATE as f32) as usize;
-        for index in 0..count {
-            let time = index as f32 / RATE as f32;
-            // A quick attack and a smooth decay, so notes don't click.
-            let envelope = (time / 0.01).min(1.0) * (1.0 - index as f32 / count as f32).powi(2);
-            let wave = (std::f32::consts::TAU * frequency * time).sin()
-                + 0.25 * (std::f32::consts::TAU * 2.0 * frequency * time).sin();
-            if let Some(pair) = frames.get_mut(first + index) {
-                let sample = (loudness * envelope * wave / 1.25 * f32::from(i16::MAX)) as i16;
-                *pair = [pair[0].saturating_add(sample); 2];
-            }
-        }
+static BUILTIN: std::sync::RwLock<SoundSet> = std::sync::RwLock::new(SoundSet::NewKalimba);
+
+/// Selects the bundled ring and ringback for later calls and previews.
+pub fn set_builtin(set: SoundSet) {
+    if let Ok(mut builtin) = BUILTIN.write() {
+        *builtin = set;
     }
-    samples
+}
+
+fn pattern(set: SoundSet, tone: Tone) -> Arc<[i16]> {
+    sounds::wav_samples(sounds::ring_file(set, tone)).collect()
 }
 
 /// A theme's own ring and ringback, as 48 kHz interleaved stereo, in place
@@ -113,7 +85,8 @@ fn repetition(tone: Tone) -> (Arc<[i16]>, usize) {
     {
         return (samples, 0);
     }
-    (pattern(tone), 0)
+    let set = BUILTIN.read().map(|builtin| *builtin).unwrap_or_default();
+    (pattern(set, tone), 0)
 }
 
 /// Plays a tone over and over until dropped.
@@ -203,12 +176,22 @@ fn play(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
 
     #[test]
-    fn tones_sound_then_pause_without_clipping() {
-        for tone in [Tone::Incoming, Tone::Outgoing] {
-            let samples = pattern(tone);
+    fn each_set_has_distinct_tones_that_end_quietly() {
+        let mut tones = HashSet::new();
+        for (set, tone) in SoundSet::ALL
+            .into_iter()
+            .flat_map(|set| Tone::ALL.map(|tone| (set, tone)))
+        {
+            assert!(
+                tones.insert(sounds::ring_file(set, tone)),
+                "{set:?} {tone:?}"
+            );
+            let samples = pattern(set, tone);
             assert_eq!(samples.len(), 3 * RATE as usize * 2);
             let peak = samples
                 .iter()

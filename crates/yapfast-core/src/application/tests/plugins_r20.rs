@@ -69,6 +69,7 @@ fn a_plugin_quiets_declines_and_mutes_calls() {
     use yapfast_discord::service::{Conversation, Snapshot, Status, VoiceMember};
     use yapfast_plugin_api::call::{HostReturn, VoiceDecline, VoiceIgnoreCall, VoiceSet};
     let person = |id: &str, name: &str| VoiceMember {
+        moved_from: None,
         user_id: id.into(),
         name: name.into(),
         avatar: format!("{id}.png"),

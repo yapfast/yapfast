@@ -115,6 +115,7 @@ events! {
     ThreadMembersUpdate = "THREAD_MEMBERS_UPDATE",
     ChannelRecipientAdd = "CHANNEL_RECIPIENT_ADD",
     ChannelRecipientRemove = "CHANNEL_RECIPIENT_REMOVE",
+    EmbeddedActivityUpdateV2 = "EMBEDDED_ACTIVITY_UPDATE_V2",
     VoiceStateUpdate = "VOICE_STATE_UPDATE",
     VoiceServerUpdate = "VOICE_SERVER_UPDATE",
     /// Calls in DMs and group DMs.

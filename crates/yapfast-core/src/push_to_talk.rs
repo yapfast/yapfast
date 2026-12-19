@@ -12,7 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use tokio::sync::watch;
+use tokio::sync::{broadcast, watch};
 
 /// How long the microphone keeps sending after the key comes up unless
 /// changed, in milliseconds, as Discord's own default.
@@ -29,6 +29,7 @@ static RELEASED: AtomicU64 = AtomicU64::new(0);
 static START: LazyLock<Instant> = LazyLock::new(Instant::now);
 /// Ticks whenever the mode or the key changes, for a call that waits on it.
 static CHANGES: LazyLock<watch::Sender<()>> = LazyLock::new(|| watch::channel(()).0);
+static KEY_CHANGES: LazyLock<broadcast::Sender<bool>> = LazyLock::new(|| broadcast::channel(16).0);
 
 /// Chooses push-to-talk, or voice activation, for every call; a call going on
 /// switches at once.
@@ -62,6 +63,12 @@ pub fn hold(held: bool) {
         RELEASED.store(START.elapsed().as_millis() as u64, Ordering::Relaxed);
     }
     CHANGES.send_replace(());
+    let _ = KEY_CHANGES.send(held);
+}
+
+/// Key edges for feedback, including a press and release between UI polls.
+pub fn key_changes() -> broadcast::Receiver<bool> {
+    KEY_CHANGES.subscribe()
 }
 
 /// Whether the key is down now.

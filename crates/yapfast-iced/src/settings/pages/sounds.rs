@@ -36,7 +36,7 @@ pub(super) const SOUND_SETS: [&str; 6] = [
 ];
 
 /// Each of Yapfast's sounds, in `Sound::ALL`'s order.
-pub(super) const SOUND_NAMES: [&str; 14] = [
+pub(super) const SOUND_NAMES: [&str; Sound::ALL.len()] = [
     later("Someone joins the call"),
     later("Someone leaves the call"),
     later("Muting"),
@@ -51,6 +51,10 @@ pub(super) const SOUND_NAMES: [&str; 14] = [
     later("Someone stops streaming"),
     later("Push to talk activate"),
     later("Push to talk deactivate"),
+    later("Someone starts a Discord Activity"),
+    later("Someone moves between voice channels"),
+    later("You disconnect from voice"),
+    later("A message in the current channel"),
 ];
 
 #[derive(Default)]
@@ -279,6 +283,11 @@ impl<'a> Page<'a> {
                     )
                     .view(look),
             )
+            .push(self.flip(
+                Key::SoundInCurrentChannel,
+                self.cx.layout.prefs.sound_in_current_channel,
+                Pref::SoundInCurrentChannel,
+            ))
             .push(self.flip(
                 Key::AdjustEachSound,
                 voice.adjust_each_sound,

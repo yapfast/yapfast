@@ -267,6 +267,8 @@ catalog! {
     // Sounds.
     SoundSet in Sounds: later("Sound set"), later("The instrument Yapfast's sounds play on."), "", "kalimba piano marimba rhodes";
     SoundVolume in Sounds: later("Event volume"), later("How loud sounds for messages, voice and streams play."), "", "notification sound";
+    SoundInCurrentChannel in Sounds: later("Play sounds for messages in the current channel"),
+        later("Play message and mention sounds while you have the conversation open and focused."), "", "notification sound";
     AdjustEachSound in Sounds: later("Adjust each sound"),
         later("Set how loud each one is, as a share of the event volume. 0% turns a sound off."), "", "mute";
     CustomSounds in Sounds: later("Custom sound set"),
@@ -794,6 +796,9 @@ pub fn restore(key: Key, layout: &Layout, state: &AppState) -> Vec<Event> {
         }
         Key::SoundVolume if voice.sound_volume.unwrap_or(100) != 100 => {
             pref(Pref::SoundVolume(100, true))
+        }
+        Key::SoundInCurrentChannel => {
+            back_off(prefs.sound_in_current_channel, Pref::SoundInCurrentChannel)
         }
         Key::AdjustEachSound => back_off(voice.adjust_each_sound, Pref::AdjustEach),
         Key::LinkPreviews => back_on(prefs.link_previews, Pref::LinkPreviews),

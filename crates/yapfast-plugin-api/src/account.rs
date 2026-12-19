@@ -36,7 +36,7 @@ pub const SEARCH_PAGE: usize = 25;
 
 /// The sound events a plugin may replace, by the names a manifest writes:
 /// including push-to-talk activation and release.
-pub const SOUND_EVENTS: [&str; 14] = [
+pub const SOUND_EVENTS: [&str; 18] = [
     "join",
     "leave",
     "mute",
@@ -51,6 +51,10 @@ pub const SOUND_EVENTS: [&str; 14] = [
     "stream_stop",
     "ptt_activate",
     "ptt_deactivate",
+    "activity_start",
+    "user_moved",
+    "voice_disconnected",
+    "current_channel",
 ];
 
 /// Discord's own names for the sounds the app plays, each with the event of
@@ -61,7 +65,7 @@ pub const SOUND_EVENTS: [&str; 14] = [
 pub const DISCORD_SOUNDS: [(&str, &str); 17] = [
     ("user_join", "join"),
     ("user_leave", "leave"),
-    ("disconnect", "leave"),
+    ("disconnect", "voice_disconnected"),
     ("mute", "mute"),
     ("unmute", "unmute"),
     ("deafen", "deafen"),

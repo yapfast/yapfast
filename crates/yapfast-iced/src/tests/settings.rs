@@ -207,6 +207,17 @@ fn custom_sounds_show_call_tones_and_keep_files_when_turned_off() {
 
     let (mut app, folder) = preview();
     open(&mut app, Section::Sounds);
+    assert!(!app.layout.prefs.sound_in_current_channel);
+    interact(&mut app, |ui| {
+        ui.click("Play sounds for messages in the current channel")
+            .expect("the current channel sound switch");
+    });
+    assert!(app.layout.prefs.sound_in_current_channel);
+    assert!(
+        crate::layout::Layout::read(folder.path())
+            .prefs
+            .sound_in_current_channel
+    );
     assert!(!app.layout.voice.adjust_each_sound);
     assert!(!shows(&app, "Incoming call"));
     interact(&mut app, |ui| {

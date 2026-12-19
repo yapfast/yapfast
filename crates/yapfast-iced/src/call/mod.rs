@@ -720,10 +720,15 @@ pub fn call_sync(app: &mut App) -> Task<Message> {
 /// while in a call in push-to-talk mode.
 pub fn push_to_talk(app: &mut App, held: bool) {
     let voice = &app.client.state().voice;
-    let active = voice.active()
+    let active = voice.phase == voice::Phase::Connected
         && app.layout.voice.input_mode == crate::layout::InputMode::PushToTalk
         && !voice.muted
         && !voice.deafened
+        && !voice.speaking_blocked()
+        && !voice
+            .participants
+            .iter()
+            .any(|person| person.local && person.server_muted)
         && !yapfast_core::push_to_talk::muting();
     if held {
         if active && !app.call.ptt_sounded {
@@ -745,7 +750,13 @@ pub(crate) fn play(app: &App, sound: Sound) {
 /// may ask (`notification_pre_show` `volume`).
 pub(crate) fn play_at(app: &App, sound: Sound, share: f32) {
     let voice = &app.client.state().voice;
-    if voice.active() && voice.deafened && !matches!(sound, Sound::Deafen | Sound::Undeafen) {
+    if voice.active()
+        && voice.deafened
+        && !matches!(
+            sound,
+            Sound::Deafen | Sound::Undeafen | Sound::VoiceDisconnected
+        )
+    {
         return;
     }
     // Streamer mode's Disable Sounds, as Discord's: none of Yapfast's cues.

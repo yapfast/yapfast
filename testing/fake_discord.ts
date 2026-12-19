@@ -3890,7 +3890,8 @@ function announce(user: string) {
  * channel or a DM call, joining one, or changing their state in it. */
 function moved(user: string, before: VoiceState | undefined, origin: string) {
   const now = voice.get(user);
-  if (before && (before.guild !== now?.guild || before.channel !== now?.channel)) {
+  // A move within a guild is one state update with the destination channel.
+  if (before && (!now || before.guild !== now.guild || (!before.guild && before.channel !== now.channel))) {
     const wire = wireVoiceState(user, undefined, before.guild);
     dispatch("VOICE_STATE_UPDATE", before.guild ? { ...wire, member: memberIn(before.guild, userById.get(user)!) } : wire);
     if (!before.guild) leftCall(before.channel, origin);
@@ -9963,6 +9964,26 @@ const server = Bun.serve<SocketData>({
       for (const ws of voiceSockets) if (!ws.data.stream && ws.data.callKey) ws.close(4014, "Disconnected.");
       setTimeout(name, 40);
       return new Response(`moved Alice to ${to}\n`);
+    }
+    if (req.method === "POST" && path === "/_control/voice-activity") {
+      const user = users[url.searchParams.get("user") ?? "bob"];
+      const state = user && voice.get(user.id);
+      if (!state) return new Response("name someone in a call\n", { status: 400 });
+      const instance = url.searchParams.get("instance") ?? "1420621242070732950";
+      const location = state.guild ? `gc-${state.guild}-${state.channel}` : `pc-${state.channel}`;
+      dispatch("EMBEDDED_ACTIVITY_UPDATE_V2", {
+        application_id: "1211781489931452447",
+        composite_instance_id: `i-${instance}-${location}`,
+        instance_id: instance,
+        launch_id: instance,
+        location: {
+          id: location, kind: state.guild ? "gc" : "pc",
+          channel_id: state.channel, ...(state.guild ? { guild_id: state.guild } : {}),
+        },
+        participants: url.searchParams.has("stop")
+          ? [] : [{ user_id: user.id, session_id: state.session, nonce: null }],
+      });
+      return new Response("updated voice activity\n");
     }
     if (req.method === "POST" && path === "/_control/voice-kick") {
       // Someone disconnects Alice from voice: her voice state has no

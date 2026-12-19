@@ -37,6 +37,10 @@ pub enum SoundSlot {
     StreamStop,
     PttActivate,
     PttDeactivate,
+    ActivityStart,
+    UserMoved,
+    VoiceDisconnected,
+    CurrentChannel,
     /// A DM call ringing this account, repeated until answered.
     Ring,
     /// Ringing someone else, repeated until they answer.
@@ -63,7 +67,7 @@ pub enum SoundSlot {
 }
 
 impl SoundSlot {
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 31] = [
         Self::Join,
         Self::Leave,
         Self::Mute,
@@ -78,6 +82,10 @@ impl SoundSlot {
         Self::StreamStop,
         Self::PttActivate,
         Self::PttDeactivate,
+        Self::ActivityStart,
+        Self::UserMoved,
+        Self::VoiceDisconnected,
+        Self::CurrentChannel,
         Self::Ring,
         Self::Ringback,
         Self::Hover,
@@ -109,6 +117,10 @@ impl SoundSlot {
             Self::StreamStop => "stream-stop",
             Self::PttActivate => "ptt-activate",
             Self::PttDeactivate => "ptt-deactivate",
+            Self::ActivityStart => "activity-start",
+            Self::UserMoved => "user-moved",
+            Self::VoiceDisconnected => "voice-disconnected",
+            Self::CurrentChannel => "current-channel",
             Self::Ring => "ring",
             Self::Ringback => "ringback",
             Self::Hover => "hover",
@@ -160,6 +172,10 @@ impl SoundSlot {
             Self::StreamStop => Sound::StreamStop,
             Self::PttActivate => Sound::PttActivate,
             Self::PttDeactivate => Sound::PttDeactivate,
+            Self::ActivityStart => Sound::ActivityStart,
+            Self::UserMoved => Sound::UserMoved,
+            Self::VoiceDisconnected => Sound::VoiceDisconnected,
+            Self::CurrentChannel => Sound::CurrentChannel,
             _ => return None,
         })
     }

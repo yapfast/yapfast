@@ -359,17 +359,13 @@ fn shows_time(chrome: &yapfast_core::themes::chrome::Chrome) -> bool {
 /// Yields push-to-talk key transitions while in a call in push-to-talk mode.
 fn push_to_talk_events() -> impl iced::futures::Stream<Item = bool> {
     iced::futures::stream::unfold(
-        (
-            yapfast_core::push_to_talk::changes(),
-            yapfast_core::push_to_talk::held(),
-        ),
-        |(mut changes, mut last)| async move {
+        yapfast_core::push_to_talk::key_changes(),
+        |mut changes| async move {
             loop {
-                changes.changed().await.ok()?;
-                let held = yapfast_core::push_to_talk::held();
-                if held != last {
-                    last = held;
-                    return Some((held, (changes, last)));
+                match changes.recv().await {
+                    Ok(held) => return Some((held, changes)),
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => return None,
                 }
             }
         },

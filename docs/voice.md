@@ -195,21 +195,18 @@ mentions. People arriving together make one sound. Reconnecting makes none, and
 someone a DM call is ringing makes one only once they answer. Muting sounds as
 it's asked for, rather than once the call confirms it. Turning the microphone
 on as a call connects, for the unmute-on-join preference, makes no sound, since
-joining already did. While deafened, only deafening's own sounds play. A message
-in the conversation in front of you makes no sound, and nor does any on Do Not
-Disturb. Someone else starting or stopping watching this account's stream, or
-the one it watches, plays the call's join or leave an octave higher, quicker
-and quieter, as Discord's client sounds a stream's viewers; a call sound at the
-same moment wins, and a stream starting or ending makes no viewer sound.
+joining already did. While deafened, only the deafening and disconnect cues play.
+Focused-channel sounds are off by default. Settings → Sounds enables them,
+and ordinary messages there have a separate cue. Messages on Do Not Disturb
+stay silent. Starting and stopping watching a stream each play a separate
+viewer cue. A call sound at the same moment takes precedence.
 
-`sounds.rs` makes each sound as it plays. The six sets are New Kalimba, the
-default, Felt piano, Soft marimba, Mellow Rhodes, Glow and Flute, all in F
-major pentatonic so any two sound well together. Felt piano, Soft marimba,
-Mellow Rhodes and Glow are synthesized; New Kalimba and Flute play the same
-notes on one recorded note each, made with ElevenLabs' sound generator and kept
-as 24 kHz samples in `assets/sounds/instruments/`, played faster or slower for
-each note. They play on the call's speakers through `audio_io.rs`, on Linux and
-Windows, like ringing. Settings › Sounds chooses the set and the volume, from
+The six sound sets are New Kalimba (the default), Felt piano, Soft marimba,
+Mellow Rhodes, Glow and Flute. Each has its own folder under `assets/sounds/`
+with 48 kHz stereo PCM WAV files for events, the incoming ring and ringback.
+Each set has its own ring and ringback, using the same instrument as its
+event cues. The client embeds the files and plays them on the call's speakers
+through `audio_io.rs`. Settings › Sounds chooses the set and the volume, from
 0% to 200%. A slider's percentage becomes a gain by its square, which spreads
 the quiet settings along more of it. At 100%, the default, the loudest sounds
 peak 12 dB under full scale, and at 200% they reach it. Each sound can also

@@ -864,6 +864,11 @@ impl Session<'_> {
         // Whether the tracker already took this event in, and changed.
         let mut applied = None;
         match event {
+            Event::EmbeddedActivityUpdateV2 => {
+                if let Some(started) = self.tracker.embedded_activity(data) {
+                    let _ = self.shared.live.send(started);
+                }
+            }
             Event::UserNoteUpdate => {
                 if let Some(user) = data["id"].as_str() {
                     super::keep_note(

@@ -317,6 +317,8 @@ pub struct State {
     /// way, so deafening and undeafening leaves the mute as it was.
     pub unmute_on_undeafen: bool,
     pub participants: Vec<Participant>,
+    /// Participants whose latest arrival or departure was a channel move.
+    pub moved_participants: Arc<[String]>,
     pub microphones: Vec<Device>,
     pub speakers: Vec<Device>,
     pub cameras: Vec<Device>,
@@ -399,6 +401,7 @@ impl Default for State {
             deafened: false,
             unmute_on_undeafen: false,
             participants: vec![],
+            moved_participants: Arc::default(),
             microphones: vec![],
             speakers: vec![],
             cameras: vec![],
@@ -450,6 +453,7 @@ impl State {
         self.phase = Phase::Disconnected;
         self.room = None;
         self.participants.clear();
+        self.moved_participants = Arc::default();
         self.muted = true;
         self.deafened = false;
         self.unmute_on_undeafen = false;

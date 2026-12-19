@@ -105,6 +105,7 @@ pub enum Pref {
     StripTracking(bool),
     Notifications(bool),
     NotificationText(bool),
+    SoundInCurrentChannel(bool),
     FlashTaskbar(bool),
     SoundSet(usize),
     SoundVolume(u32, bool),
@@ -399,6 +400,10 @@ impl Settings {
                 prefs.notifications = Some(on);
                 cx.keep("notifications", on);
             }
+            Pref::SoundInCurrentChannel(on) => {
+                prefs.sound_in_current_channel = on;
+                cx.keep("sound_in_current_channel", on);
+            }
             Pref::NotificationText(on) => {
                 prefs.notification_text = Some(on);
                 cx.keep("notification_text", on);
@@ -412,6 +417,7 @@ impl Settings {
                 let set = SoundSet::ALL[index.min(SoundSet::ALL.len() - 1)];
                 cx.layout.voice.sound_set = set;
                 cx.keep("sound_set", set);
+                cx.layout.voice.apply_rings();
                 yapfast_core::sounds::play(
                     set,
                     Sound::Join,

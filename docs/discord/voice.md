@@ -520,7 +520,7 @@ stops ringing them.
 
 A call ringing this account shows a card at the top of the window with the
 DM's picture, Decline and Accept, and Yapfast rings: a rising arpeggio
-synthesized in `ring.rs` and played through `audio_io.rs` on the call's speakers
+bundled as WAV files under `assets/sounds/` and played through `audio_io.rs` on the call's speakers
 until the call is answered, declined or stops ringing. While Yapfast isn't in
 front a desktop notification says who is calling. On Do Not Disturb the card
 shows without the ring or the notification. Accepting joins, leaving any
@@ -916,8 +916,15 @@ unmuted in a call plays short activation and deactivation sounds
 can adjust, mute or replace like the other call sounds. As Discord's
 `ptt_start` and `ptt_stop`, they follow the key, not the microphone: the
 release sound plays as the key comes up, before the release delay ends. The
-window plays them (`call::push_to_talk`), listening to the core's changes
-only during a push-to-talk call.
+window plays them (`call::push_to_talk`), listening to a queue of key edges
+during a push-to-talk call so a quick tap still plays both sounds.
+
+Settings → Sounds also controls the cues for an Activity starting in the
+connected channel, a participant moving into or out of it, and this account
+disconnecting. Discord's `EMBEDDED_ACTIVITY_UPDATE_V2` identifies an Activity
+instance, so participant updates to an existing instance are silent. A move's
+`VOICE_STATE_UPDATE` changes the participant's channel while they remain in
+voice. A move plays its own cue in place of a regular join or leave.
 
 `crates/yapfast-core/src/push_to_talk.rs` keeps the mode, whether push to talk
 or push to mute is held, and the delay in atomics. The microphone reads them

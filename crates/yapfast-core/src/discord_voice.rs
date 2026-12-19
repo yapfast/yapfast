@@ -563,6 +563,7 @@ pub(crate) async fn call(
         // snapshots, which list there anyone its voice states miss.
         let connected = call.connected();
         let mut heard = 0;
+        let mut moved_room = false;
         let mut ticks = tokio::time::interval(Duration::from_millis(150));
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut volumes = crate::volume::changes();
@@ -583,20 +584,40 @@ pub(crate) async fn call(
             }
             by_myself = idle_now;
             let talking = capture.as_ref().is_some_and(Capture::talking);
-            let participants = discord_participants(
-                &discord_states.borrow(),
-                &channel,
-                &me,
-                state,
-                &hearing.speaking(),
-                talking,
-                filming.as_ref().map(|filming| &filming.feed),
-                &cameras,
-            );
-            cameras.ask(&mut call, participants.iter().filter(|person| !person.local).count());
-            if participants != state.participants {
-                state.participants = participants;
-                snapshots.send_replace(state.clone());
+            let snapshot = discord_states.borrow().clone();
+            // The move arrives live, before the gateway publishes its
+            // roster. Show the new room and its people together.
+            if !moved_room || snapshot.voice.get(&channel).is_some_and(|members| {
+                members.iter().any(|member| member.user_id == me && !member.elsewhere)
+            }) {
+                let participants = discord_participants(
+                    &snapshot,
+                    &channel,
+                    &me,
+                    state,
+                    &hearing.speaking(),
+                    talking,
+                    filming.as_ref().map(|filming| &filming.feed),
+                    &cameras,
+                );
+                cameras.ask(&mut call, participants.iter().filter(|person| !person.local).count());
+                if std::mem::take(&mut moved_room) {
+                    moved_to(state, &snapshot, guild, &channel);
+                    state.moved_participants = Arc::default();
+                    state.participants = participants;
+                    snapshots.send_replace(state.clone());
+                } else if participants != state.participants {
+                    if let Some(moved) = moved_participants(
+                        &snapshot,
+                        &channel,
+                        &state.participants,
+                        &participants,
+                    ) {
+                        state.moved_participants = moved;
+                    }
+                    state.participants = participants;
+                    snapshots.send_replace(state.clone());
+                }
             }
             if let Some(groups) = soundboard.groups(&discord_states.borrow(), &me, guild, &channel) {
                 state.soundboard = groups;
@@ -1142,8 +1163,7 @@ pub(crate) async fn call(
                     // server; Discord names its voice server next.
                     Live::VoiceChannel { guild: moved, channel: to } if moved == guild && to != channel => {
                         channel = to;
-                        moved_to(state, &discord_states.borrow(), guild, &channel);
-                        snapshots.send_replace(state.clone());
+                        moved_room = true;
                         // Those connected in the last channel aren't in
                         // this one; the call's connection there says who is.
                         discord.heard_in_call(guild, &channel, &[]);
@@ -1417,6 +1437,64 @@ fn discord_participants(
     }
     participants.sort_by_key(|person| std::cmp::Reverse(person.local));
     participants
+}
+
+/// Classifies roster changes using Discord's voice state across channels.
+fn moved_participants(
+    snapshot: &Snapshot,
+    channel: &str,
+    before: &[Participant],
+    after: &[Participant],
+) -> Option<Arc<[String]>> {
+    fn remote(person: &&Participant) -> bool {
+        !person.local && person.connected
+    }
+
+    if before
+        .iter()
+        .filter(remote)
+        .map(|person| &person.id)
+        .eq(after.iter().filter(remote).map(|person| &person.id))
+    {
+        return None;
+    }
+
+    let mut arrived = after
+        .iter()
+        .filter(remote)
+        .filter(|person| !before.iter().filter(remote).any(|old| old.id == person.id))
+        .peekable();
+    let mut left = before
+        .iter()
+        .filter(remote)
+        .filter(|person| !after.iter().filter(remote).any(|new| new.id == person.id))
+        .peekable();
+    if arrived.peek().is_none() && left.peek().is_none() {
+        return None;
+    }
+
+    let arrived = arrived.filter(|person| {
+        snapshot
+            .voice
+            .get(channel)
+            .into_iter()
+            .flatten()
+            .any(|member| member.user_id == person.id && member.moved_from.is_some())
+    });
+    let left = left.filter(|person| {
+        snapshot.voice.iter().any(|(to, members)| {
+            to != channel
+                && members.iter().any(|member| {
+                    member.user_id == person.id && member.moved_from.as_deref() == Some(channel)
+                })
+        })
+    });
+    Some(
+        arrived
+            .chain(left)
+            .map(|person| person.id.clone())
+            .collect(),
+    )
 }
 
 /// Shows the call in `channel`, where someone moved this account.

@@ -23,6 +23,7 @@ fn a_failed_join_shows_the_step_that_failed() {
 #[test]
 fn the_own_stream_is_live_in_the_call_once_it_is() {
     let member = |user: &str| yapfast_discord::service::VoiceMember {
+        moved_from: None,
         user_id: user.into(),
         name: user.into(),
         avatar: String::new(),

@@ -107,6 +107,7 @@ pub fn member_server(alice: &[&str]) -> Application {
             "12".to_owned(),
             vec![
                 yapfast_discord::service::VoiceMember {
+                    moved_from: None,
                     joined: None,
                     user_id: "4".into(),
                     name: "Dave".into(),
@@ -123,6 +124,7 @@ pub fn member_server(alice: &[&str]) -> Application {
                     tag: None,
                 },
                 yapfast_discord::service::VoiceMember {
+                    moved_from: None,
                     joined: None,
                     user_id: "1".into(),
                     name: "Alice".into(),

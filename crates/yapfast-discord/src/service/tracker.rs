@@ -95,6 +95,7 @@ struct Known {
 
 struct VoiceEntry {
     channel: String,
+    moved_from: Option<Arc<str>>,
     /// The voice session, which a stream connection reuses.
     session: Option<String>,
     /// Muted and deafened by themselves, and by the server.
@@ -145,6 +146,7 @@ pub(super) struct Tracker {
     /// Where each user is in voice, by server and user id; DM and group DM
     /// calls go under [`PRIVATE`].
     voice: HashMap<(String, String), VoiceEntry>,
+    embedded_activities: HashSet<String>,
     /// When each busy server voice channel's session started, in Unix
     /// seconds, by channel id; shared with snapshots while it stays the
     /// same.
@@ -290,6 +292,7 @@ impl Tracker {
             kept: Kept::default(),
             names,
             voice: HashMap::new(),
+            embedded_activities: HashSet::new(),
             voice_started: Arc::default(),
             heard: None,
             calls: HashMap::new(),
@@ -558,6 +561,7 @@ impl Tracker {
                 for state in states {
                     self.voice_state(&server.id, state, event);
                 }
+                self.seed_embedded_activities(data);
                 for member in data["members"].as_array().into_iter().flatten() {
                     self.learn_member(&server.id, member);
                 }
@@ -1197,6 +1201,35 @@ impl Tracker {
         }
     }
 
+    fn seed_embedded_activities(&mut self, guild: &Value) {
+        self.embedded_activities.extend(
+            guild["activity_instances"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|activity| activity["composite_instance_id"].as_str())
+                .map(str::to_owned),
+        );
+    }
+
+    /// An activity instance sounds once, when its first participants arrive.
+    pub(super) fn embedded_activity(&mut self, data: &Value) -> Option<Live> {
+        let id = data["composite_instance_id"].as_str()?;
+        let channel = data["location"]["channel_id"].as_str()?;
+        let participants = data["participants"].as_array()?;
+        if participants.is_empty() {
+            self.embedded_activities.remove(id);
+            return None;
+        }
+        if self.embedded_activities.contains(id) {
+            return None;
+        }
+        self.embedded_activities.insert(id.to_owned());
+        Some(Live::ActivityStarted {
+            channel: channel.to_owned(),
+        })
+    }
+
     /// The voice channel this account is in, in `guild`.
     pub(super) fn voice_channel(&self, guild: &str) -> Option<&str> {
         self.voice
@@ -1256,6 +1289,7 @@ impl Tracker {
             for state in states {
                 self.voice_state(id, state, event);
             }
+            self.seed_embedded_activities(guild);
         }
     }
 
@@ -1268,7 +1302,17 @@ impl Tracker {
         match state["channel_id"].as_str() {
             Some(channel) => {
                 let flag = |name: &str| state[name].as_bool().unwrap_or(false);
-                let was = self.voice.get(&key).map(|entry| entry.channel.as_str());
+                let previous = self.voice.get(&key);
+                let was = previous.map(|entry| entry.channel.as_str());
+                let moved_from = previous.and_then(|entry| {
+                    if entry.channel == channel {
+                        entry.moved_from.clone()
+                    } else if *event == Event::VoiceStateUpdate {
+                        Some(Arc::from(entry.channel.as_str()))
+                    } else {
+                        None
+                    }
+                });
                 // Only a voice state that comes as they join says when they
                 // did; READY and GUILD_CREATE list those already there.
                 let joined = if was == Some(channel) {
@@ -1296,6 +1340,7 @@ impl Tracker {
                     key,
                     VoiceEntry {
                         channel: channel.to_owned(),
+                        moved_from,
                         session: state["session_id"].as_str().map(str::to_owned),
                         muted: flag("self_mute"),
                         deafened: flag("self_deaf"),
@@ -2108,6 +2153,7 @@ impl Tracker {
             .into_iter()
             .flat_map(|call| &call.ringing)
             .map(|user| VoiceMember {
+                moved_from: None,
                 joined: None,
                 user_id: user.clone(),
                 name: name(user).to_owned(),
@@ -2290,6 +2336,7 @@ impl Tracker {
                     video: entry.video,
                     elsewhere: *user == self.me && self.elsewhere(entry),
                     joined: entry.joined,
+                    moved_from: entry.moved_from.clone(),
                     style: names.style(server(guild), user),
                     tag: names.server_tag(user).cloned(),
                 });
@@ -2309,6 +2356,7 @@ impl Tracker {
                     .or_default()
                     .push(VoiceMember {
                         joined: None,
+                        moved_from: None,
                         user_id: user.clone(),
                         name: names
                             .name(&heard.guild, user)
@@ -2484,6 +2532,38 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn an_embedded_activity_only_sounds_when_it_starts() {
+        let mut activity = json!({
+            "composite_instance_id": "i-30-gc-10-11",
+            "location": {"channel_id": "11", "guild_id": "10", "kind": "gc"},
+            "participants": [{"user_id": "2", "session_id": "voice-2", "nonce": null}],
+        });
+        let ready = json!({
+            "guilds": [{"id": "10", "voice_states": [], "activity_instances": [activity.clone()]}],
+        });
+        let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
+        assert!(
+            tracker.embedded_activity(&activity).is_none(),
+            "already running at READY"
+        );
+        activity["composite_instance_id"] = json!("i-31-gc-10-11");
+        assert!(matches!(
+            tracker.embedded_activity(&activity),
+            Some(Live::ActivityStarted { channel }) if channel == "11"
+        ));
+        activity["participants"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"user_id": "3", "session_id": "voice-3", "nonce": null}));
+        assert!(
+            tracker.embedded_activity(&activity).is_none(),
+            "someone joined"
+        );
+        activity["participants"] = json!([]);
+        assert!(tracker.embedded_activity(&activity).is_none(), "ended");
+    }
 
     /// The voice server says who is in the call where the gateway's voice
     /// states miss them; the gateway's state, once it comes, stands.

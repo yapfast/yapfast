@@ -36,7 +36,7 @@ The repository's `assets/` directory holds the app icons in `icons/app/`
 and the interface icons in `icons/ui/`. The `fonts/` directory is split into
 `dm-sans/`, `atkinson-hyperlegible-next/` and `display-names/`.
 Screenshots for the README and AppStream are in `images/`, recorded
-instruments in `sounds/instruments/`, Twemoji artwork in `twemoji/`,
+bundled WAV cues in `sounds/`, Twemoji artwork in `twemoji/`,
 and the built-in template for `yapfast theme new` in `themes/template/`.
 Third-party licences are in `licenses/`. The window embeds
 `keybinds/default.json` for its [built-in shortcuts](keybinds.md).

@@ -2839,6 +2839,7 @@ mod tests {
             })
         };
         let ann = yapfast_discord::service::VoiceMember {
+            moved_from: None,
             joined: None,
             user_id: "2".into(),
             name: "Ann".into(),
@@ -3011,6 +3012,7 @@ mod tests {
         call.voice.insert(
             "20".into(),
             vec![VoiceMember {
+                moved_from: None,
                 joined: None,
                 user_id: "2".into(),
                 name: "Ann".into(),
@@ -3118,6 +3120,7 @@ mod tests {
             ..Default::default()
         };
         let ann = yapfast_discord::service::VoiceMember {
+            moved_from: None,
             joined: None,
             user_id: "2".into(),
             name: "Ann".into(),
@@ -3207,6 +3210,7 @@ mod tests {
                 (
                     "11".to_owned(),
                     vec![yapfast_discord::service::VoiceMember {
+                        moved_from: None,
                         joined: None,
                         user_id: "2".into(),
                         name: "Ann".into(),
@@ -3227,6 +3231,7 @@ mod tests {
                 (
                     "13".to_owned(),
                     vec![yapfast_discord::service::VoiceMember {
+                        moved_from: None,
                         joined: None,
                         user_id: "3".into(),
                         name: "Bea".into(),

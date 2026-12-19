@@ -1811,12 +1811,15 @@ mod windows {
                 sink,
             );
             yapfast_core::push_to_talk::hold(false);
+            let mut edges = yapfast_core::push_to_talk::key_changes();
             window_event(0x30, true); // B, bound to nothing
             assert!(!yapfast_core::push_to_talk::held());
             window_event(0x2F, true);
             assert!(yapfast_core::push_to_talk::held());
             window_event(0x2F, false);
             assert!(!yapfast_core::push_to_talk::held());
+            assert!(edges.try_recv().unwrap(), "activate");
+            assert!(!edges.try_recv().unwrap(), "deactivate");
             window_event(0x32, true);
             window_event(0x32, false);
             assert_eq!(*toggles.lock().unwrap(), [Action::ToggleMute]);

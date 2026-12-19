@@ -4,6 +4,31 @@ use super::*;
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "starts testing/fake_discord.ts with bun; run scripts/test-fake-discord"]
+async fn reports_an_activity_start_once() {
+    let fixture = Fixture::start("activity_start").await;
+    let mut live = fixture.discord.live();
+    let started = |event| match event {
+        Live::ActivityStarted { channel } => Some(channel),
+        _ => None,
+    };
+    post_control(fixture.server, "/_control/voice-activity", "");
+    assert_eq!(live_where(&mut live, started).await, fixture.lounge);
+
+    // Repeating the update and ending it should both be silent. A new
+    // activity in another channel marks that these updates were processed.
+    post_control(fixture.server, "/_control/voice-activity", "");
+    post_control(fixture.server, "/_control/voice-activity?stop", "");
+    post_control(fixture.server, "/_control/hidden-voice", "");
+    post_control(
+        fixture.server,
+        "/_control/voice-activity?user=carol&instance=1420621242070732951",
+        "",
+    );
+    assert_ne!(live_where(&mut live, started).await, fixture.lounge);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "starts testing/fake_discord.ts with bun; run scripts/test-fake-discord"]
 async fn plays_the_soundboard() {
     let Fixture {
         _fake,
@@ -231,10 +256,15 @@ async fn moderates_voice() {
         .move_member(&guild, &dave, Some(&create_room))
         .await
         .unwrap();
-    snapshot_where(&discord, |snapshot| {
+    let moved = snapshot_where(&discord, |snapshot| {
         dave_in(&create_room)(snapshot).is_some() && dave_in(&lounge)(snapshot).is_none()
     })
     .await;
+    let member = moved.voice[&create_room]
+        .iter()
+        .find(|member| member.user_id == dave)
+        .unwrap();
+    assert_eq!(member.moved_from.as_deref(), Some(lounge.as_str()));
     discord.move_member(&guild, &dave, None).await.unwrap();
     snapshot_where(&discord, |snapshot| {
         dave_in(&create_room)(snapshot).is_none()

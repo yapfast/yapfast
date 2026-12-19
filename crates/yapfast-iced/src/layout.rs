@@ -424,6 +424,7 @@ pub struct Prefs {
     /// taskbar.
     pub notifications: Option<bool>,
     pub notification_text: Option<bool>,
+    pub sound_in_current_channel: bool,
     pub flash_taskbar: Option<bool>,
     /// Advanced: rendering with the GPU from the next start, closing to the
     /// tray, starting another Yapfast rather than showing this one.
@@ -909,6 +910,7 @@ impl Voice {
     }
 
     pub(crate) fn apply_rings(&self) {
+        ring::set_builtin(self.sound_set);
         ring::set_custom(Tone::ALL.map(|tone| {
             if !self.uses_custom_sounds() {
                 return None;

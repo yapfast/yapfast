@@ -9,33 +9,40 @@ use crate::sounds::Sound;
 /// and nor do those a DM call is still ringing, until they answer.
 pub(super) fn call_sounds(before: &voice::State, after: &voice::State) -> Vec<Effect> {
     let here = |state: &voice::State| matches!(state.phase, Phase::Connected | Phase::Reconnecting);
-    let others = |state: &voice::State| -> HashSet<String> {
+    fn others(state: &voice::State) -> HashSet<&str> {
         state
             .participants
             .iter()
             .filter(|person| !person.local && person.connected)
-            .map(|person| person.id.clone())
+            .map(|person| person.id.as_str())
             .collect()
-    };
-    let sound =
-        if after.phase == Phase::Connected && (!here(before) || before.room != after.room) {
+    }
+    let sound = if after.phase == Phase::Connected && !here(before) {
+        Some(Sound::Join)
+    } else if here(before) && !here(after) {
+        Some(Sound::VoiceDisconnected)
+    } else if here(before) && here(after) && before.room != after.room {
+        Some(Sound::UserMoved)
+    } else if before.phase == Phase::Connected && after.phase == Phase::Connected {
+        let moved = &after.moved_participants;
+        let (before, after) = (others(before), others(after));
+        if before
+            .symmetric_difference(&after)
+            .any(|id| moved.iter().any(|user| user == *id))
+        {
+            Some(Sound::UserMoved)
+        } else if !after.is_subset(&before) {
             Some(Sound::Join)
-        } else if here(before) && !here(after) {
+        } else if !before.is_subset(&after) {
             Some(Sound::Leave)
-        } else if before.phase == Phase::Connected && after.phase == Phase::Connected {
-            let (before, after) = (others(before), others(after));
-            if !after.is_subset(&before) {
-                Some(Sound::Join)
-            } else if !before.is_subset(&after) {
-                Some(Sound::Leave)
-            } else {
-                None
-            }
         } else {
             None
         }
-        .or_else(|| stream_sound(before, after))
-        .or_else(|| viewer_sound(before, after));
+    } else {
+        None
+    }
+    .or_else(|| stream_sound(before, after))
+    .or_else(|| viewer_sound(before, after));
     sound.map(Effect::Sound).into_iter().collect()
 }
 

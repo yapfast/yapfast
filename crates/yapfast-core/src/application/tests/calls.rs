@@ -455,7 +455,7 @@ fn preview_and_voice_switching_need_no_backend_and_voice_survives_navigation() {
     app.dispatch(Action::RequestJoinVoice("party-voice".into()));
     assert_eq!(
         sounds(&app.dispatch(Action::ConfirmVoiceSwitch)),
-        [Sound::Leave, Sound::Join]
+        [Sound::VoiceDisconnected, Sound::Join]
     );
     assert_eq!(app.state.voice.room.as_deref(), Some("party-voice"));
     assert_eq!(
@@ -755,12 +755,34 @@ fn calls_sound_as_people_come_and_go_but_not_while_reconnecting_or_ringing() {
         heard(call(Phase::Connected, &[("sam", true), ("kim", true)])),
         [Sound::Join]
     );
+    let mut moved_out = call(Phase::Connected, &[("sam", true)]);
+    moved_out.moved_participants = Arc::from(["kim".into()]);
+    assert_eq!(heard(moved_out), [Sound::UserMoved]);
+    let mut moved_in = call(Phase::Connected, &[("sam", true), ("kim", true)]);
+    moved_in.moved_participants = Arc::from(["kim".into()]);
+    assert_eq!(heard(moved_in), [Sound::UserMoved]);
     // Two going at once make one sound.
     assert_eq!(heard(call(Phase::Connected, &[])), [Sound::Leave]);
     assert_eq!(heard(call(Phase::Reconnecting, &[])), []);
     assert_eq!(heard(call(Phase::Connected, &[("sam", true)])), []);
-    assert_eq!(heard(call(Phase::Leaving, &[])), [Sound::Leave]);
+    assert_eq!(heard(call(Phase::Leaving, &[])), [Sound::VoiceDisconnected]);
     assert_eq!(heard(voice::State::default()), []);
+
+    let mut connected = call(Phase::Connected, &[]);
+    connected.room = Some(crate::discord::room_id("1", "10"));
+    app.apply(Event::Voice(connected));
+    assert!(
+        app.apply(Event::DiscordActivityStarted {
+            channel: "20".into()
+        })
+        .is_empty()
+    );
+    assert_eq!(
+        sounds(&app.apply(Event::DiscordActivityStarted {
+            channel: "10".into()
+        })),
+        [Sound::ActivityStart]
+    );
 
     // Muting sounds as it's asked for, rather than once the call confirms it.
     app.apply(Event::Voice(call(Phase::Connected, &[])));
@@ -853,6 +875,7 @@ fn native_voice_switch_is_explicit_and_rechecks_trust_before_leaving() {
 fn discord_dm_calls_start_ring_and_are_answered() {
     use yapfast_discord::service::{Conversation, Snapshot, Status, VoiceMember};
     let person = |id: &str, name: &str| VoiceMember {
+        moved_from: None,
         joined: None,
         user_id: id.into(),
         name: name.into(),
@@ -949,6 +972,7 @@ fn discord_dm_calls_start_ring_and_are_answered() {
 fn do_not_disturb_shows_a_call_without_notifying() {
     use yapfast_discord::service::{Conversation, DO_NOT_DISTURB, Snapshot, Status, VoiceMember};
     let ann = VoiceMember {
+        moved_from: None,
         joined: None,
         user_id: "2".into(),
         name: "Ann".into(),
@@ -975,6 +999,7 @@ fn do_not_disturb_shows_a_call_without_notifying() {
             people: 2,
             person: Some("2".into()),
             ringing: vec![VoiceMember {
+                moved_from: None,
                 joined: None,
                 user_id: "1".into(),
                 name: "Me".into(),
