@@ -152,6 +152,46 @@ pub(super) fn command(
                 let _ = events.send(Event::ProfileRecent { user, recent });
             });
         }
+        DiscordCommand::ListenAlong(start) => {
+            let Ok(discord) = discord else {
+                let _ = events.send(Event::ListenAlong(ListenAlongStatus::Stopped {
+                    host: start.map(|start| start.user).unwrap_or_default(),
+                    why: ListenAlongEnd::NoDevice,
+                }));
+                return None;
+            };
+            match start {
+                Some(start) => {
+                    let start = *start;
+                    discord.listen_along(yapfast_discord::listen_along::Start {
+                        host: start.user,
+                        party: start.party,
+                        track: start.track,
+                        start_ms: start.start_ms,
+                    });
+                }
+                None => discord.stop_listen_along(),
+            }
+        }
+        DiscordCommand::PlayOnSpotify {
+            track,
+            kind,
+            context,
+        } => {
+            if let Ok(discord) = discord {
+                let discord = discord.clone();
+                tokio::spawn(async move {
+                    if let Err(refusal) = discord.play_on_spotify(&track, &kind, context).await {
+                        tracing::warn!(%refusal, "Spotify didn't play the song");
+                    }
+                });
+            }
+        }
+        DiscordCommand::Transmitting(talking) => {
+            if let Ok(discord) = discord {
+                discord.set_transmitting(talking);
+            }
+        }
         // Read-only, and only on a click, as Discord's client asks.
         DiscordCommand::ActivityLinks {
             user,
