@@ -36,12 +36,14 @@ LANGUAGES = {
     "be-BY": ("Belarusian", "slavic"),
     "cs-CZ": ("Czech", "czech"),
     "de-DE": ("German", "one-other"),
+    "en-GB": ("British English", "one-other"),
     "es-ES": ("Spanish", "one-other"),
     "fa-IR": ("Persian", "zero-one-other"),
     "fr-FR": ("French", "zero-one-other"),
     "id-ID": ("Indonesian", "single"),
     "it-IT": ("Italian", "one-other"),
     "ja-JP": ("Japanese", "single"),
+    "ko-KR": ("Korean", "single"),
     "nl-NL": ("Dutch", "one-other"),
     "pl-PL": ("Polish", "polish"),
     "pt-BR": ("Brazilian Portuguese", "zero-one-other"),
@@ -305,6 +307,8 @@ def update(texts, only):
         kept = added = 0
         for key, (plural, files) in sorted(texts.items(), key=sort_key):
             known = old.get(key)
+            if code == "en-GB" and not known:
+                continue
             if known:
                 kept += 1
             else:
@@ -375,7 +379,10 @@ def check(texts):
                     problems += 1
         extra = set(entries) - set(texts)
         total = len(texts)
-        print(f"{code} ({name}): {done}/{total} translated ({100 * done // max(total, 1)}%), {missing} missing, {len(extra)} no longer in the code")
+        if code == "en-GB":
+            print(f"{code} ({name}): {done} overrides, {missing} use US English")
+        else:
+            print(f"{code} ({name}): {done}/{total} translated ({100 * done // max(total, 1)}%), {missing} missing, {len(extra)} no longer in the code")
         if extra:
             problems += len(extra)
             for key in sorted(extra, key=lambda k: (k[0] or "", k[1]))[:5]:
@@ -389,6 +396,8 @@ def todo(texts, code):
     nforms = PLURALS[LANGUAGES[code][1]][1]
     for key, (plural, files) in sorted(texts.items(), key=sort_key):
         entry = entries.get(key)
+        if code == "en-GB" and not entry:
+            continue
         expected = range(nforms if plural is not None else 1)
         if entry and not entry["fuzzy"] and all(entry["forms"].get(i) for i in expected):
             continue
