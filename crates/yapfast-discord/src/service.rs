@@ -1256,8 +1256,10 @@ impl Discord {
         let activity = crate::own_activity::start(api.clone(), watcher.clone(), shown);
         // Nothing is known of a linked Spotify until READY.
         let (spotify, accounts) = watch::channel(crate::spotify::Accounts::default());
+        let (spotify_visible, spotify_visible_rx) =
+            watch::channel(presence["status"] != "invisible");
         let spotify_control = Arc::new(crate::spotify::Control::new(api.clone(), accounts.clone()));
-        let music = crate::spotify::start(api.clone(), accounts);
+        let music = crate::spotify::start(api.clone(), accounts, spotify_visible_rx);
         let shared_music = music.clone();
         tokio::spawn(cache::keep(watcher.clone(), names.clone()));
         tokio::spawn(session::run(
@@ -1281,6 +1283,7 @@ impl Discord {
                 show_game,
                 music,
                 spotify,
+                spotify_visible,
                 plugin_activity: None,
                 presence_filter: None,
                 inactive: None,
