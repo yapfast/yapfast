@@ -334,7 +334,7 @@ pub fn place_videos(app: &mut App) {
                 .is_some();
         // In a window of its own it shows whichever window has the focus.
         let window = out.contains(&Focus::OwnScreen);
-        let visible = in_sight || corner == Pip::Shared || window;
+        let visible = !app.call.hide_own_screen && (in_sight || corner == Pip::Shared || window);
         sharing
             .frames
             .set_preview_paused(!visible || !(app.shell.focused || window));
@@ -401,6 +401,9 @@ pub(crate) fn zoomed_frame<'a>(
     corners: Option<(u32, u32)>,
     zoom: StreamZoom,
 ) -> Option<Element<'a, Message>> {
+    if key == OWN_SCREEN && app.call.hide_own_screen {
+        return None;
+    }
     app.video.has(key).then(|| {
         let video = Video::new(&app.video, key, Color::BLACK)
             .scale(app.device_scale())
@@ -892,7 +895,7 @@ fn stage_tile(
         Slot::OwnScreen => {
             let sharing = voice.sharing.as_ref();
             let live = sharing.is_some_and(|sharing| sharing.phase == SharePhase::Live);
-            let status = share_status(voice);
+            let status = own_screen_status(app);
             right = voice
                 .participants
                 .iter()
@@ -904,7 +907,7 @@ fn stage_tile(
             viewers = sharing.and_then(|sharing| stream_viewers(app, &sharing.viewers, None));
             let content =
                 framed.unwrap_or_else(|| tile::note(app.look(), Some(Icon::ScreenShare), status));
-            let content = if live && !app.shell.focused {
+            let content = if live && !app.shell.focused && !app.call.hide_own_screen {
                 paused_share_preview(content)
             } else {
                 content
@@ -1534,6 +1537,14 @@ fn call_controls(app: &App) -> Element<'_, Message> {
 
 /// The frames of the screen this account shares, by their key.
 pub const OWN_SCREEN: &str = "share:own";
+
+pub fn own_screen_status(app: &App) -> &'static str {
+    if app.call.hide_own_screen {
+        tr("This stream has been hidden")
+    } else {
+        share_status(&app.client.state().voice)
+    }
+}
 
 /// Who watches a stream, over its top right: an eye and how many, the first
 /// three's avatars overlapping and how many more; their names in a tooltip.
