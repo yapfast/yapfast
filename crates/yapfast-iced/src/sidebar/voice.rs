@@ -128,9 +128,14 @@ impl<'a> super::View<'a> {
         } else {
             theme.secondary
         };
-        let avatar = self
-            .cx
-            .avatar(person.avatar.as_deref(), &person.name, 22.0, 11.0, opacity);
+        let avatar = self.cx.avatar_animated(
+            person.avatar.as_deref(),
+            &person.name,
+            22.0,
+            11.0,
+            opacity,
+            speaking,
+        );
         // The ring of someone speaking, round the avatar, outside it.
         let avatar: Element<'a, Message> = if speaking {
             let ring = theme.live;
