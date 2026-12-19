@@ -1,4 +1,4 @@
-//! The keyboard's way through the messages (docs/chat-ui.md): Alt+Up in the
+//! The keyboard's way through the messages (docs/chat-ui.md): Ctrl+Up in the
 //! composer moves into the messages at the newest, lit with its hover bar
 //! as the pointer would; the arrows, Page Up and Down (a view at a time), Home and End step;
 //! Enter (or the Menu key, or Shift+F10) opens its menu, A or + reacts, R
@@ -20,7 +20,7 @@ use crate::{
     menus::MenuAct,
 };
 
-/// Alt+Up in the composer: the newest message is the one stepped on.
+/// Ctrl+Up in the composer: the newest message is the one stepped on.
 pub fn step_into_messages(app: &mut App) -> Task<Message> {
     let Some(last) = app.timeline.messages.len().checked_sub(1) else {
         return Task::none();

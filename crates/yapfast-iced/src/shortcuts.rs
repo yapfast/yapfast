@@ -36,6 +36,8 @@ pub enum Shortcut {
     StartCall,
     PreviousServer,
     NextServer,
+    PreviousChannel,
+    NextChannel,
 }
 
 #[derive(Deserialize)]
@@ -74,6 +76,7 @@ fn deserialize_modifiers<'de, D: serde::Deserializer<'de>>(
     #[derive(Deserialize)]
     #[serde(rename_all = "snake_case")]
     enum Chord {
+        Alt,
         Ctrl,
         CtrlShift,
         CtrlAlt,
@@ -81,6 +84,7 @@ fn deserialize_modifiers<'de, D: serde::Deserializer<'de>>(
     }
     let ctrl = Modifiers::CTRL;
     Ok(match Chord::deserialize(deserializer)? {
+        Chord::Alt => Modifiers::ALT,
         Chord::Ctrl => ctrl,
         Chord::CtrlShift => ctrl | Modifiers::SHIFT,
         Chord::CtrlAlt => ctrl | Modifiers::ALT,
@@ -184,7 +188,7 @@ pub fn heard(
 
 /// Exact modifiers keep AltGr, text editing and larger chords separate.
 pub fn pressed(key: &Key, physical: key::Physical, modifiers: Modifiers) -> Option<Shortcut> {
-    if !modifiers.control() || modifiers.logo() {
+    if !(modifiers.control() || modifiers == Modifiers::ALT) || modifiers.logo() {
         return None;
     }
     let latin = key
@@ -271,6 +275,7 @@ pub fn update(app: &mut App, shortcut: Shortcut) -> Task<Message> {
         StartCall if app.header.can_call && app.header.can_join => {
             crate::call::update(app, crate::call::Event::Start(false))
         }
+        PreviousChannel | NextChannel => crate::sidebar::step_channel(app, shortcut == NextChannel),
         PreviousServer | NextServer => {
             let forward = shortcut == NextServer;
             // Borrow the existing server order; allocate only the chosen id.

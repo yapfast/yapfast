@@ -1070,7 +1070,7 @@ mod windows {
                 GetRegisteredRawInputDevices,
                 KeyboardAndMouse::{
                     GetAsyncKeyState, GetKeyboardLayout, MAPVK_VK_TO_VSC_EX, MAPVK_VSC_TO_VK_EX,
-                    MapVirtualKeyExW, MapVirtualKeyW, VK_XBUTTON1, VK_XBUTTON2,
+                    MapVirtualKeyExW, MapVirtualKeyW, VK_RSHIFT, VK_XBUTTON1, VK_XBUTTON2,
                 },
                 RAWINPUTDEVICE, RIDEV_REMOVE, RegisterRawInputDevices,
             },
@@ -1392,6 +1392,12 @@ mod windows {
         } else {
             key.scanCode
         };
+        // Some input sources mark Right Shift as extended. The window
+        // records it as 0x36 either way, unlike Right Ctrl and Right Alt.
+        let scancode = match scancode {
+            0xE036 => 0x36,
+            other => other,
+        };
         (scancode != 0).then(|| {
             PhysicalKey::from_scancode(scancode)
                 .to_scancode()
@@ -1403,6 +1409,8 @@ mod windows {
     /// down with; true for a key that never did, which can't be told.
     fn key_down(seen: &[(u32, u32)], code: u32) -> bool {
         let virtual_key = match code {
+            // Poll the same physical side even if a hook event used VK_SHIFT.
+            0x36 => u32::from(VK_RSHIFT),
             MOUSE_4 => u32::from(VK_XBUTTON1),
             MOUSE_5 => u32::from(VK_XBUTTON2),
             _ => match seen.iter().find(|&&(seen, _)| seen == code) {
@@ -1726,6 +1734,21 @@ mod windows {
             );
             key(WM_KEYDOWN, 0x21D, 0xA2, 0);
             assert!(!yapfast_core::push_to_talk::held());
+            HOOKED.take();
+        }
+
+        #[test]
+        fn right_shift_matches_the_recorded_key_with_or_without_the_extended_flag() {
+            let (sink, toggles) = sink();
+            hooked_here(Matcher::new(&[watched(Action::ToggleMute, &[0x36])]), sink);
+            key(WM_KEYDOWN, 0x2A, 0xA0, 0); // Left Shift
+            key(WM_KEYUP, 0x2A, 0xA0, 0);
+            assert!(toggles.lock().unwrap().is_empty());
+            for flags in [0, LLKHF_EXTENDED] {
+                key(WM_KEYDOWN, 0x36, u32::from(VK_RSHIFT), flags);
+                key(WM_KEYUP, 0x36, u32::from(VK_RSHIFT), flags);
+            }
+            assert_eq!(*toggles.lock().unwrap(), [Action::ToggleMute; 2]);
             HOOKED.take();
         }
 
