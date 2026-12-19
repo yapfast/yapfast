@@ -22,6 +22,16 @@ pub(crate) fn code(link: &str) -> Option<String> {
     (8..=32).contains(&code.len()).then_some(code)
 }
 
+/// The gift code in a pasted or typed link, or bare code.
+pub fn from_text(text: &str) -> Option<String> {
+    let text = text.trim();
+    match crate::link::parse(text) {
+        Some(crate::link::Route::Gift { code }) => Some(code),
+        Some(_) => None,
+        None => code(text.strip_suffix('.').unwrap_or(text)),
+    }
+}
+
 /// The gift code flags that keep a gift from being redeemed with a click:
 /// it needs a payment source, or it's from a promotion, which Discord's
 /// client redeems only on its promotion page.
@@ -174,5 +184,28 @@ mod tests {
         assert_eq!(code("g-i-f-t"), None);
         assert_eq!(code("not_a_gift_code"), None);
         assert_eq!(code(""), None);
+    }
+
+    #[test]
+    fn gift_codes_read_from_links_or_plain_text() {
+        for text in [
+            "2CG6SV9QtRxerJTgCYNDnU7M",
+            "https://discord.gift/2CG6SV9QtRxerJTgCYNDnU7M",
+            "https://discord.com/gifts/2CG6SV9QtRxerJTgCYNDnU7M",
+        ] {
+            assert_eq!(
+                super::from_text(text).as_deref(),
+                Some("2CG6SV9QtRxerJTgCYNDnU7M"),
+                "{text}"
+            );
+        }
+        for text in [
+            "",
+            "short",
+            "not a code",
+            "https://discord.com/channels/@me",
+        ] {
+            assert_eq!(super::from_text(text), None, "{text}");
+        }
     }
 }
