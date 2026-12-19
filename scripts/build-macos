@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Builds and packages the native architecture, using Xcode's SDK.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+[[ $(uname -s) == Darwin ]] || { echo "build-macos requires macOS" >&2; exit 2; }
+case "$(uname -m)" in
+  arm64) target=aarch64-apple-darwin ;;
+  x86_64) target=x86_64-apple-darwin ;;
+  *) echo "Unsupported Mac architecture" >&2; exit 2 ;;
+esac
+export MACOSX_DEPLOYMENT_TARGET=15.0
+export YAPFAST_RELEASE=1
+source scripts/release-env "$target"
+python3 -B scripts/package-macos.py "$target"

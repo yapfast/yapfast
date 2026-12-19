@@ -15,6 +15,10 @@
   for VS with Visual Studio C++ Build Tools, a Windows SDK, LLVM/Clang
   (`clang-cl` and `libclang`) and NASM; set `LIBCLANG_PATH` as described in
   `docs/building.md#windows`. Nix is not required on Windows.
+- On macOS, build, run and test with native Cargo and the `fast` profile.
+  Set up Xcode, Homebrew and the SDK as described in
+  [Building on macOS](docs/building.md#macos). Use the packaged `Yapfast.app`
+  to test Notification Center and links opened through Launch Services.
 - On Linux, run every cargo command in the Nix dev shell, with the `fast`
   profile: `nix develop path:./nix --command cargo build --locked --profile fast`.
 - While working, build and test only what changed, such as
@@ -25,7 +29,7 @@
   Matrix, for changes to code Matrix shares and before a release. It prints
   each step's time. Its steps run one after another: running compiles
   together ran the machine out of memory.
-  On Windows, run the Cargo checks directly as listed in `CONTRIBUTING.md`,
+  On Windows and macOS, run the Cargo checks directly as listed in `CONTRIBUTING.md`,
   and report any checks that need Linux and could not be run.
 - In a new Linux worktree, run `scripts/warm-worktree` before building. It copies
   the main checkout's build, so the first check compiles only the crates in
@@ -33,7 +37,7 @@
 - An edit under `vendor/iced_*` or `vendor/cosmic-text` recompiles iced and
   the window's crates; settle such a patch in as few builds as possible.
 - See the app on Linux: `scripts/ui-session` (private display, screenshots,
-  input; run it with `--help`). On Windows, use `cargo run --locked --profile
+  input; run it with `--help`). On Windows and macOS, use `cargo run --locked --profile
   fast -- --preview`, or run against the fake as described in
   `CONTRIBUTING.md`. Discord runs only against `testing/fake_discord.ts`.
 - Measure and profile with the `measure` profile, whose builds stay apart

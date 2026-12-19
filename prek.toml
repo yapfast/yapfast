@@ -41,7 +41,7 @@ repo = "local"
 # name = "clang format"
 # entry = "clang-format -i --style=file --fallback-style=none"
 # language = "python"
-# additional_dependencies = ["clang-format==23.1.6"]
+# additional_dependencies = ["clang-format==23.1.5"]
 # types_or = ["c", "c++", "objective-c", "objective-c++"]
 
 [[repos.hooks]]

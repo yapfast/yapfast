@@ -21,8 +21,9 @@ to the channel as it joins only when its chat has a mention, where it opens the
 chat, and from buttons that say so, such as Join Voice on a voice channel's
 popout, which Yapfast doesn't have. Calls start with the microphone on unless
 Settings turns that off, mute and deafen show in Discord, and a voice gate
-sends audio only during speech. Audio goes through `audio_io.rs`, PulseAudio
-on Linux and WASAPI on Windows, and libwebrtc's processing module; see the
+sends audio only during speech. Audio goes through `audio_io.rs`, using
+PulseAudio on Linux, WASAPI on Windows and Audio Queue Services on macOS,
+and libwebrtc's processing module; see the
 [Windows guide](../windows-beta.md#discord-voice-on-windows) for what's been checked there.
 davey's change for Go Live groups is described in
 `vendor/davey/README.yapfast.md`.

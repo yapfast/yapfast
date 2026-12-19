@@ -68,8 +68,9 @@ flows from the window to `application/`.
 On Linux, `nix develop path:./nix` gives you the pinned toolchain and
 libraries; run the Cargo commands below inside that shell. Nix is optional:
 without it, [Without Nix](README.md#without-nix) lists what Linux needs. On
-Windows, use Cargo directly in PowerShell with the native prerequisites in
-[Building](docs/building.md#windows); Nix is not required.
+Windows, use Cargo directly in PowerShell with the
+[Windows prerequisites](docs/building.md#windows). On macOS, use native Cargo
+with the [macOS prerequisites](docs/building.md#macos).
 Build with the `fast` profile, and format before you check:
 
 ```sh
@@ -94,7 +95,7 @@ Matrix shares.
 `crates/yapfast-discord`, `discord_text` or the fake; while you work, name the
 area you changed, as `scripts/test-fake-discord forum`.
 
-On Windows, run the checks directly through Cargo. Say which additional
+On Windows and macOS, run the checks directly through Cargo. Say which additional
 checks you skipped in the pull request, so someone else can run them:
 
 ```sh
@@ -104,6 +105,10 @@ cargo test --locked --profile fast --workspace
 cargo build --locked --profile fast --workspace
 cargo run --locked --profile fast -- --smoke-test
 ```
+
+On macOS, follow [Testing a macOS package](docs/building.md#testing-a-macos-package)
+for changes to system notifications, links from other apps or other bundle
+integration. Report the architecture and any checks you could only run in CI.
 
 Run the packaging font notices test with `python -B testing/test_font_notices.py`.
 
