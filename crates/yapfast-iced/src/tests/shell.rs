@@ -142,7 +142,7 @@ fn tray_voice_follows_local_speech_and_mute_with_the_window_closed() {
     change(&mut app, |state| state.voice.deafened = false);
     assert_eq!(app.shell.tray_voice, TrayVoice::Muted);
     change(&mut app, |state| {
-        state.voice.phase = yapfast_core::voice::Phase::Disconnected
+        state.voice.phase = yapfast_core::voice::Phase::Disconnected;
     });
     assert_eq!(app.shell.tray_voice, TrayVoice::Disconnected);
 }
