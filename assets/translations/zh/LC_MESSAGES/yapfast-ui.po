@@ -1817,10 +1817,6 @@ msgstr "检查你的扬声器，或选择其他设备。"
 msgid "Checking for updates…"
 msgstr "正在检查更新…"
 
-#: crates/yapfast-iced/src/signin.rs
-msgid "Checking the token..."
-msgstr "正在验证令牌..."
-
 #: src/desktop.rs
 msgid "Checking the update…"
 msgstr "正在检查更新…"
@@ -2068,6 +2064,10 @@ msgstr "已关联 APP"
 #: crates/yapfast-iced/src/sidebar/voice.rs
 msgid "Connected on another client"
 msgstr "已在另一客户端上连接"
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "Connecting to Discord..."
+msgstr "正在连接 Discord..."
 
 #: crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Connecting to {}'s stream..."
@@ -4367,7 +4367,7 @@ msgstr "链接"
 msgid "Link a Discord account first."
 msgstr "首先链接一个 Discord 账户。"
 
-#: crates/yapfast-iced/src/composer.rs
+#: crates/yapfast-iced/src/accounts.rs crates/yapfast-iced/src/banners.rs crates/yapfast-iced/src/status.rs
 msgid "Link again"
 msgstr "重新发送链接"
 
@@ -4375,7 +4375,7 @@ msgstr "重新发送链接"
 msgid "Link your Discord account to see its servers and DMs in Yapfast, and join its calls. The login stays on this computer."
 msgstr "链接你的 Discord 账号以在 Yapfast 查看其服务器和私聊，并加入其语音通话。登录状态将保留在本台电脑上。"
 
-#: crates/yapfast-iced/src/signin.rs
+#: crates/yapfast-iced/src/accounts.rs crates/yapfast-iced/src/signin.rs
 msgid "Link your Discord account with your phone."
 msgstr "将你的 Discord 账号与手机链接"
 
@@ -6251,6 +6251,10 @@ msgstr "按键说话快捷键"
 #: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/voice.rs
 msgid "Push to talk release delay"
 msgstr "“按键说话”放开按键延迟"
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "QR sign-in is safer. Reusing a token can sign you out of the original app."
+msgstr "使用二维码登录更安全。重复使用令牌可能会导致你在原应用中退出登录。"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Quality of Service high packet priority"
@@ -9415,6 +9419,10 @@ msgstr "Yapfast 无法监控其他应用的键盘输入"
 #: crates/yapfast-iced/src/settings/pages/window.rs
 msgid "Yapfast doesn't open when your computer starts."
 msgstr "启动时Yapfast无法打开"
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "Yapfast forgot this login locally without asking Discord to sign out the original app."
+msgstr "Yapfast 已从本机移除此登录信息，未要求 Discord 将你从原应用中登出。"
 
 #: src/update/install.rs
 msgid "Yapfast has no folder."

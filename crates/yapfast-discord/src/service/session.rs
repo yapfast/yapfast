@@ -71,12 +71,13 @@ pub(super) struct Shared {
 }
 
 pub(super) async fn run(
-    mut token: String,
+    mut first: Option<(Gateway, Value)>,
+    mut reconnects: Reconnects,
     mut requests: mpsc::UnboundedReceiver<Request>,
     mut shared: Shared,
 ) {
     let snapshots = shared.snapshots.clone();
-    let mut reconnects = Reconnects::default();
+    let mut login = shared.api.login();
     // With the build number kept from the last start, the web client's page
     // loads beside connecting, rather than before it.
     if let Ok(Some(kept)) = tokio::task::spawn_blocking(crate::cache::build_number).await {
@@ -86,9 +87,28 @@ pub(super) async fn run(
         let api = shared.api.clone();
         tokio::spawn(async move { api.learn_build_number().await });
     }
-    loop {
+    let (reason, relink) = loop {
+        let current = login.borrow_and_update().clone();
+        if current.rejected {
+            let removed = tokio::task::spawn_blocking(move || token::reject(&current.token)).await;
+            if !matches!(removed, Ok(Ok(()))) {
+                tracing::warn!("could not clear the rejected Discord login");
+                break (
+                    "Discord refused this login. Unlock the credential store and log out before linking again.",
+                    true,
+                );
+            }
+            break (
+                "Discord refused the saved login. Link your Discord account again.",
+                true,
+            );
+        }
+        let mut token = current.token;
         snapshots.send_modify(|snapshot| Arc::make_mut(snapshot).status = Status::Connecting);
         let connect = async {
+            if let Some(connected) = first.take() {
+                return Ok(connected);
+            }
             // Without one kept, the page goes first, so the first identify
             // says the current build.
             if !crate::client::has_build_number() {
@@ -118,56 +138,57 @@ pub(super) async fn run(
             .await
         };
         let connected = tokio::select! {
+            _ = login.changed() => continue,
             connected = connect => connected,
             () = snapshots.closed() => return,
         };
         let (error, up) = match connected {
             Ok((gateway, ready)) => {
-                if let Some(refreshed) = ready::auth_token(&ready) {
-                    let earlier = std::mem::replace(&mut token, refreshed.to_owned());
-                    relogin(&shared.api, &earlier, &token).await;
+                if let Some(refreshed) = ready::auth_token(&ready)
+                    && refreshed != token.as_ref()
+                {
+                    relogin(&shared.api, &token, refreshed).await;
+                    let current = login.borrow_and_update().clone();
+                    if current.rejected || current.token.as_ref() != refreshed {
+                        continue;
+                    }
+                    token = current.token;
                 }
                 if let Some(own) = ready::own_account(&ready) {
                     tokio::spawn(remember_account(token.clone(), own));
                 }
                 let started = tokio::time::Instant::now();
-                let ended = connected_session(gateway, ready, &mut requests, &mut shared).await;
+                let ended =
+                    connected_session(gateway, ready, &mut requests, &mut shared, &mut login).await;
                 shared.lists.disconnected();
                 match ended {
                     Ended::Dropped => return,
+                    Ended::LoginChanged => continue,
                     Ended::Failed(error) => (error, Some(started.elapsed())),
                 }
             }
             Err(error) => (error, None),
         };
         tracing::warn!(%error, "Discord connection ended");
-        let stopped = if error.downcast_ref::<Closed>().is_some_and(Closed::is_final) {
-            Some((
-                "Discord refused the saved login. Link your Discord account again.",
-                true,
-            ))
-        } else if error.downcast_ref::<TooManyIdentifies>().is_some() {
-            Some((
+        if let Some(closed) = error
+            .downcast_ref::<Closed>()
+            .filter(|closed| closed.is_final())
+        {
+            if closed.code == 4004 {
+                // A late close on a replaced login cannot revoke its successor.
+                shared.api.reject(&token);
+                continue;
+            }
+            break (
+                "Discord refused the Gateway configuration. Check for a Yapfast update.",
+                false,
+            );
+        }
+        if error.is::<TooManyIdentifies>() {
+            break (
                 "Discord keeps ending the connection, so Yapfast stopped reconnecting. Restart Yapfast to try again.",
                 false,
-            ))
-        } else {
-            None
-        };
-        if let Some((reason, relink)) = stopped {
-            snapshots.send_modify(|snapshot| {
-                let snapshot = Arc::make_mut(snapshot);
-                snapshot.status = Status::Stopped {
-                    reason: reason.into(),
-                    relink,
-                };
-                snapshot.voice.clear();
-            });
-            // Keep answering until Yapfast drops the handles.
-            while let Some(request) = requests.recv().await {
-                refuse(request, &mut shared);
-            }
-            return;
+            );
         }
         snapshots.send_modify(|snapshot| {
             let snapshot = Arc::make_mut(snapshot);
@@ -179,6 +200,7 @@ pub(super) async fn run(
         let earliest_retry = Instant::now() + Duration::from_secs(2);
         loop {
             tokio::select! {
+                _ = login.changed() => break,
                 () = &mut wait => break,
                 request = requests.recv() => match request {
                     Some(Request::Reconnect) if !error.is::<Invalidated>() => {
@@ -190,6 +212,18 @@ pub(super) async fn run(
                 },
             }
         }
+    };
+    snapshots.send_modify(|snapshot| {
+        let snapshot = Arc::make_mut(snapshot);
+        snapshot.status = Status::Stopped {
+            reason: reason.into(),
+            relink,
+        };
+        snapshot.voice.clear();
+    });
+    // Keep answering until Yapfast drops the handles.
+    while let Some(request) = requests.recv().await {
+        refuse(request, &mut shared);
     }
 }
 
@@ -197,14 +231,19 @@ pub(super) async fn run(
 /// username, and the one Yapfast identified with is to go: requests,
 /// identifying again, the credential store and the files kept all take the
 /// new one. The gateway takes it from READY itself.
-pub(super) async fn relogin(api: &Api, earlier: &str, token: &str) {
-    tracing::info!("Discord refreshed the login");
-    api.relogin(token);
-    let (earlier, token) = (earlier.to_owned(), token.to_owned());
+pub(super) async fn relogin(api: &Arc<Api>, earlier: &str, token: &str) {
+    let (api, earlier, token) = (api.clone(), earlier.to_owned(), token.to_owned());
     let stored = tokio::task::spawn_blocking(move || {
-        cache::relogin(&earlier, &token);
-        // The account this login belonged to takes it, whichever is active now.
-        token::refresh(&earlier, &token)
+        let mut changed = false;
+        let result = token::refresh_if(&earlier, &token, || {
+            changed = api.relogin(&earlier, &token);
+            changed
+        });
+        if changed {
+            tracing::info!("Discord refreshed the login");
+            cache::relogin(&earlier, &token);
+        }
+        result
     })
     .await;
     if let Ok(Err(error)) = stored {
@@ -214,7 +253,7 @@ pub(super) async fn relogin(api: &Api, earlier: &str, token: &str) {
 
 /// Keeps the account's username, name and avatar with its login, for the
 /// account switcher to show before it connects.
-async fn remember_account(token: String, own: ready::OwnAccount) {
+async fn remember_account(token: Arc<str>, own: ready::OwnAccount) {
     let kept = tokio::task::spawn_blocking(move || {
         token::describe(&token, &own.username, &own.name, &own.avatar)
     })
@@ -279,6 +318,7 @@ fn add_plugin_activity(presence: &mut Value, activity: Option<&Value>) {
 enum Ended {
     /// Every handle was dropped.
     Dropped,
+    LoginChanged,
     Failed(anyhow::Error),
 }
 
@@ -287,6 +327,7 @@ async fn connected_session(
     ready: Value,
     requests: &mut mpsc::UnboundedReceiver<Request>,
     shared: &mut Shared,
+    login: &mut watch::Receiver<crate::api::Login>,
 ) -> Ended {
     let Some(me) = ready::user_id(&ready).map(str::to_owned) else {
         return Ended::Failed(anyhow!("Discord's READY had no user"));
@@ -366,7 +407,7 @@ async fn connected_session(
         session.save_ready_state();
         return Ended::Failed(error);
     }
-    session.run(requests).await
+    session.run(requests, login).await
 }
 
 /// glibc otherwise holds freed READY allocations for the entire session.
@@ -435,9 +476,17 @@ impl Session<'_> {
         );
     }
 
-    async fn run(mut self, requests: &mut mpsc::UnboundedReceiver<Request>) -> Ended {
+    async fn run(
+        mut self,
+        requests: &mut mpsc::UnboundedReceiver<Request>,
+        login: &mut watch::Receiver<crate::api::Login>,
+    ) -> Ended {
         loop {
             let done = tokio::select! {
+                _ = login.changed() => {
+                    self.save_ready_state();
+                    return Ended::LoginChanged;
+                }
                 () = self.publisher.due(), if self.publisher.stale() => {
                     self.publisher.publish(&mut self.tracker, &self.shared.lists);
                     self.quiets_changed();
@@ -1184,7 +1233,8 @@ mod tests {
         };
         let (requests, mut received) = mpsc::unbounded_channel();
         let session = tokio::spawn(async move {
-            connected_session(gateway, ready, &mut received, &mut shared).await;
+            let mut login = shared.api.login();
+            connected_session(gateway, ready, &mut received, &mut shared, &mut login).await;
         });
         timeout(WAIT, accounts.changed()).await.unwrap().unwrap();
 

@@ -1819,10 +1819,6 @@ msgstr "Verifique seus alto-falantes, ou escolha outros."
 msgid "Checking for updates…"
 msgstr "Verificando atualizações…"
 
-#: crates/yapfast-iced/src/signin.rs
-msgid "Checking the token..."
-msgstr "Verificando o token..."
-
 #: src/desktop.rs
 msgid "Checking the update…"
 msgstr "Verificando atualização..."
@@ -2070,6 +2066,10 @@ msgstr "Apps conectados"
 #: crates/yapfast-iced/src/sidebar/voice.rs
 msgid "Connected on another client"
 msgstr "Conectado em outro cliente"
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "Connecting to Discord..."
+msgstr "Conectando ao Discord..."
 
 #: crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Connecting to {}'s stream..."
@@ -4371,7 +4371,7 @@ msgstr "Vincular"
 msgid "Link a Discord account first."
 msgstr "Link um conta Discord primeiro."
 
-#: crates/yapfast-iced/src/composer.rs
+#: crates/yapfast-iced/src/accounts.rs crates/yapfast-iced/src/banners.rs crates/yapfast-iced/src/status.rs
 msgid "Link again"
 msgstr "Link novamente"
 
@@ -4379,7 +4379,7 @@ msgstr "Link novamente"
 msgid "Link your Discord account to see its servers and DMs in Yapfast, and join its calls. The login stays on this computer."
 msgstr "Link seu conta Discord para ver seus servidores e mensagens privadas no Yapfast e participar de suas reuniões. O login permanece nesse computador."
 
-#: crates/yapfast-iced/src/signin.rs
+#: crates/yapfast-iced/src/accounts.rs crates/yapfast-iced/src/signin.rs
 msgid "Link your Discord account with your phone."
 msgstr "Vincule sua conta do Discord com seu celular."
 
@@ -6256,6 +6256,10 @@ msgstr "Apertar para falar Atalho do teclado"
 #: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/voice.rs
 msgid "Push to talk release delay"
 msgstr "Atraso de liberação da fala"
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "QR sign-in is safer. Reusing a token can sign you out of the original app."
+msgstr "É mais seguro entrar com um código QR. Reutilizar um token pode encerrar sua sessão no aplicativo de origem."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Quality of Service high packet priority"
@@ -9420,6 +9424,10 @@ msgstr "Yapfast não pode monitorar teclas em outros aplicativos"
 #: crates/yapfast-iced/src/settings/pages/window.rs
 msgid "Yapfast doesn't open when your computer starts."
 msgstr "O Yapfast não abre quando o computador inicia."
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "Yapfast forgot this login locally without asking Discord to sign out the original app."
+msgstr "O Yapfast removeu esses dados de login do dispositivo sem pedir ao Discord que encerrasse a sessão no aplicativo original."
 
 #: src/update/install.rs
 msgid "Yapfast has no folder."

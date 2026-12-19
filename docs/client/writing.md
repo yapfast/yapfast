@@ -9,8 +9,10 @@ cancel; in a channel this account may not write in, Discord's one bar
 saying so; on the strip over it, why it can't send (timed out until a
 time in the clock Settings chose, Discord disconnected) when it can't,
 and in a build with Matrix why a Matrix room can't be written in (this
-device not verified, or the room unencrypted and so read only). The
-field writes the core's
+device not verified, or the room unencrypted and so read only). When
+Discord stops reconnecting, a banner over the conversation or Friends
+explains why. It offers "Link again" if Discord rejected the login.
+The field writes the core's
 draft for the open room, which
 also tells the room this account is typing; its outline lightens while
 it has the keys. Enter sends, Shift+Enter breaks the line, Up in an

@@ -1820,10 +1820,6 @@ msgstr ""
 msgid "Checking for updates…"
 msgstr ""
 
-#: crates/yapfast-iced/src/signin.rs
-msgid "Checking the token..."
-msgstr ""
-
 #: src/desktop.rs
 msgid "Checking the update…"
 msgstr ""
@@ -2070,6 +2066,10 @@ msgstr ""
 
 #: crates/yapfast-iced/src/sidebar/voice.rs
 msgid "Connected on another client"
+msgstr ""
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "Connecting to Discord..."
 msgstr ""
 
 #: crates/yapfast-iced/src/call/stage/mod.rs
@@ -4372,7 +4372,7 @@ msgstr ""
 msgid "Link a Discord account first."
 msgstr ""
 
-#: crates/yapfast-iced/src/composer.rs
+#: crates/yapfast-iced/src/accounts.rs crates/yapfast-iced/src/banners.rs crates/yapfast-iced/src/status.rs
 msgid "Link again"
 msgstr ""
 
@@ -4380,7 +4380,7 @@ msgstr ""
 msgid "Link your Discord account to see its servers and DMs in Yapfast, and join its calls. The login stays on this computer."
 msgstr ""
 
-#: crates/yapfast-iced/src/signin.rs
+#: crates/yapfast-iced/src/accounts.rs crates/yapfast-iced/src/signin.rs
 msgid "Link your Discord account with your phone."
 msgstr ""
 
@@ -6256,6 +6256,10 @@ msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/voice.rs
 msgid "Push to talk release delay"
+msgstr ""
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "QR sign-in is safer. Reusing a token can sign you out of the original app."
 msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
@@ -9420,6 +9424,10 @@ msgstr ""
 
 #: crates/yapfast-iced/src/settings/pages/window.rs
 msgid "Yapfast doesn't open when your computer starts."
+msgstr ""
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "Yapfast forgot this login locally without asking Discord to sign out the original app."
 msgstr ""
 
 #: src/update/install.rs
