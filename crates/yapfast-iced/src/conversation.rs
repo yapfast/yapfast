@@ -344,8 +344,9 @@ pub fn conversation(app: &App) -> Element<'_, Message> {
     let members_side = package_layout
         .and_then(|layout| layout.members)
         .unwrap_or(MembersSide::Right);
-    let mut members = (crate::header::members_shown(app) && members_side != MembersSide::Hidden)
-        .then(|| {
+    let shown_width = crate::members::shown_width(app);
+    let mut members: Option<Element<'_, Message>> =
+        (shown_width > 0.0 && members_side != MembersSide::Hidden).then(|| {
             // A theme's box frame around the list keeps the list's width.
             let members = crate::theme_art::surface(
                 container(crate::theme_chrome::boxed(
@@ -355,12 +356,12 @@ pub fn conversation(app: &App) -> Element<'_, Message> {
                     "members",
                     Some(app.ctx().header.members_n as usize),
                 ))
-                .width(crate::members::docked_width(app))
+                .width(crate::members::content_width(app))
                 .height(Length::Fill),
                 app.ctx(),
                 yapfast_core::themes::package::art::ArtSurface::Members,
             );
-            crate::theme_art::outlined(
+            let members = crate::theme_art::outlined(
                 members,
                 app.ctx(),
                 yapfast_core::themes::layout::BorderPlace::Panes,
@@ -368,7 +369,16 @@ pub fn conversation(app: &App) -> Element<'_, Message> {
                 0.0,
                 1.0,
                 app.theme.outline,
-            )
+            );
+            let panel = crate::members::reveal(app, members);
+            if members_side == MembersSide::Collapsed && app.layout.folds.members.is_none() {
+                iced::widget::mouse_area(panel)
+                    .on_enter(Message::Members(crate::members::Event::Collapsed(true)))
+                    .on_exit(Message::Members(crate::members::Event::Collapsed(false)))
+                    .into()
+            } else {
+                panel
+            }
         });
     let members_left = members_side == MembersSide::Left;
     let dock = crate::header::members_fit(app);
@@ -588,14 +598,13 @@ pub fn chat_left(app: &App) -> f32 {
         + gap * 2.0;
     navigation
         + if crate::header::members_fit(app)
-            && crate::header::members_shown(app)
             && app
                 .themes
                 .package_layout(&app.theme.id)
                 .and_then(|layout| layout.members)
                 == Some(MembersSide::Left)
         {
-            crate::members::docked_width(app)
+            crate::members::shown_width(app)
         } else {
             0.0
         }
@@ -614,7 +623,7 @@ pub fn chat_right(app: &App) -> f32 {
             // A plugin's side panel is as wide as the thread's.
             crate::thread::aside_width(app)
         } else if crate::header::members_fit(app)
-            && crate::header::members_shown(app)
+            && crate::members::shown_width(app) > 0.0
             && app
                 .themes
                 .package_layout(&app.theme.id)
@@ -628,7 +637,7 @@ pub fn chat_right(app: &App) -> f32 {
                 .unwrap_or(MembersSide::Right)
                 != MembersSide::Hidden
         {
-            crate::members::width(&app.layout, &app.theme)
+            crate::members::shown_width(app)
         } else if crate::profile::panel_shown(app) {
             crate::profile::PANEL_WIDTH
         } else {

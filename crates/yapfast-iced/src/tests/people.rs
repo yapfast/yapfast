@@ -1227,6 +1227,8 @@ fn view_full_bio_shows_when_the_bio_is_taller_than_three_lines_as_laid_out() {
 #[test]
 fn a_hidden_member_list_keeps_no_lines_and_builds_them_again_when_shown() {
     let (mut app, _folder) = preview();
+    app.layout.sync_reduced_motion = false;
+    app.layout.reduce_motion = true;
     app.show_roster(false);
     assert!(!app.roster.lines.is_empty(), "the list shows");
     let _ = app.update(Message::Members(crate::members::Event::Toggle));
@@ -1254,8 +1256,65 @@ fn a_hidden_member_list_keeps_no_lines_and_builds_them_again_when_shown() {
 }
 
 #[test]
+fn member_pane_animates_and_releases_its_roster_after_closing() {
+    let (mut app, _folder) = preview();
+    app.layout.sync_reduced_motion = false;
+    app.layout.reduce_motion = false;
+    app.show_roster(false);
+    let full = crate::members::shown_width(&app);
+    assert!(full > 0.0);
+    let now = std::time::Instant::now();
+    let _ = app.update(Message::Members(crate::members::Event::Toggle));
+    assert_eq!(crate::members::shown_width(&app), full);
+    assert!(!app.roster.lines.is_empty());
+    let half = now + app.theme.motion().popup / 2;
+    let _ = app.update(Message::Members(crate::members::Event::PaneFrame(half)));
+    let middle = crate::members::shown_width(&app);
+    assert!(middle > 0.0 && middle < full);
+    let _ = app.update(Message::Members(crate::members::Event::Toggle));
+    assert_eq!(crate::members::shown_width(&app), middle);
+    let end = std::time::Instant::now() + app.theme.motion().popup;
+    let _ = app.update(Message::Members(crate::members::Event::PaneFrame(end)));
+    assert_eq!(crate::members::shown_width(&app), full);
+    let _ = app.update(Message::Members(crate::members::Event::Toggle));
+    let end = std::time::Instant::now() + app.theme.motion().popup;
+    let _ = app.update(Message::Members(crate::members::Event::PaneFrame(end)));
+    assert_eq!(crate::members::shown_width(&app), 0.0);
+    assert!(app.roster.lines.is_empty());
+    assert!(crate::members::pane_subscription(&app).is_none());
+}
+
+#[test]
+fn member_pane_expands_on_hover_and_snaps_in_light_mode() {
+    let (mut app, _folder) = super::themed(
+        serde_json::json!({ "layout": { "members": "collapsed" } }),
+        &[],
+    );
+    app.layout.sync_reduced_motion = false;
+    app.layout.reduce_motion = false;
+    assert_eq!(crate::members::shown_width(&app), 56.0);
+    let _ = app.update(Message::Members(crate::members::Event::Collapsed(true)));
+    assert_eq!(crate::members::shown_width(&app), 56.0);
+    let now = std::time::Instant::now() + app.theme.motion().popup;
+    let _ = app.update(Message::Members(crate::members::Event::PaneFrame(now)));
+    let full = crate::members::width(&app.layout, &app.theme);
+    assert_eq!(crate::members::shown_width(&app), full);
+    let _ = app.update(Message::Members(crate::members::Event::Collapsed(false)));
+    assert_eq!(crate::members::shown_width(&app), full);
+    let now = std::time::Instant::now() + app.theme.motion().popup;
+    let _ = app.update(Message::Members(crate::members::Event::PaneFrame(now)));
+    assert_eq!(crate::members::shown_width(&app), 56.0);
+    app.layout.theme_performance = yapfast_core::themes::Performance::Light;
+    let _ = app.update(Message::Members(crate::members::Event::Collapsed(true)));
+    assert_eq!(crate::members::shown_width(&app), full);
+    assert!(crate::members::pane_subscription(&app).is_none());
+}
+
+#[test]
 fn a_narrow_window_opens_the_member_list_over_the_chat() {
     let (mut app, _folder) = preview();
+    app.layout.sync_reduced_motion = false;
+    app.layout.reduce_motion = true;
     let resize = |app: &mut App, width| {
         let size = iced::Size::new(width, 1536.0);
         let _ = app.update(Message::Shell(crate::shell::Event::Resized(size)));
