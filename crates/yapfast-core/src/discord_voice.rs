@@ -13,14 +13,14 @@ use anyhow::{Result, bail, ensure};
 use tokio::sync::{mpsc, watch};
 use yapfast_discord::{
     ready::PRIVATE,
-    service::{Discord, Live, Snapshot, Status, VoiceServer},
+    service::{Discord, GatewayLost, Live, Snapshot, Status, VoiceServer},
     stream::{self, StreamServer},
-    voice::{Call as DiscordCall, live_microphone},
+    voice::{Call as DiscordCall, invalid_session, live_microphone},
 };
 
 use crate::{
     camera::{self, Opening},
-    discord_audio::{self, Capture, Hearing, Speakers},
+    discord_audio::{self, Capture, Hearing, Speakers, VoiceEnd},
     discord_video::{Filming, Watching as Cameras},
     ring::{Ringer, Tone},
     soundboard::Soundboard,
@@ -200,7 +200,7 @@ enum Step {
 /// the UI shows: the gateway's own sentence, or the voice server's step.
 fn join_failed(guild: &str, step: Step, error: anyhow::Error) -> anyhow::Error {
     tracing::warn!(
-        error = format!("{error:#}"),
+        invalid_session = invalid_session(&error),
         kind = kind(guild),
         ?step,
         "could not join the Discord call"
@@ -371,9 +371,101 @@ async fn watch_event(watches: &mut [Watch]) -> (usize, WatchEvent) {
     .await
 }
 
+fn gateway_lost(snapshot: &Snapshot, epoch: u64) -> bool {
+    snapshot.status != Status::Online || snapshot.gateway_epoch != epoch
+}
+
 /// A Discord voice call, from asking Discord to join until leaving. Commands
 /// stay responsive throughout, as in a Matrix call.
 pub(crate) async fn call(
+    discord: &Discord,
+    guild: &str,
+    channel: &str,
+    state: &mut State,
+    commands: &mut mpsc::UnboundedReceiver<Command>,
+    snapshots: &watch::Sender<State>,
+    remembered: Option<&Path>,
+) -> Result<()> {
+    let mut target = channel.to_owned();
+    let mut gateway = discord.snapshots();
+    let account = gateway.borrow().user_id.clone();
+    let mut retried = false;
+    loop {
+        let epoch = gateway.borrow().gateway_epoch;
+        // Drop the entire attempt (including its media, listeners and
+        // credentials) before asking the gateway for a new assignment.
+        let Err(error) = attempt(
+            discord, guild, &target, state, commands, snapshots, remembered,
+        )
+        .await
+        else {
+            return Ok(());
+        };
+        let changed = error.is::<GatewayLost>() || gateway_lost(&gateway.borrow(), epoch);
+        if retried
+            || !(changed
+                || invalid_session(&error)
+                || matches!(error.downcast_ref::<VoiceEnd>(), Some(VoiceEnd::Expired)))
+        {
+            return Err(error);
+        }
+        retried = true;
+        if let Some((_, moved)) = state.room.as_deref().and_then(crate::discord::parse_room) {
+            moved.clone_into(&mut target);
+        }
+        tracing::info!(
+            gateway_changed = changed,
+            attempt = 1,
+            "requesting a fresh Discord voice session"
+        );
+        let room = state.room.take();
+        let deafened = state.deafened;
+        state.disconnected();
+        state.room = room;
+        state.deafened = deafened;
+        state.phase = Phase::Joining;
+        state.error = None;
+        snapshots.send_replace(state.clone());
+        let mut live = discord.live();
+        let ready = async {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            let Ok(Ok(next)) = tokio::time::timeout(
+                Duration::from_secs(35),
+                gateway.wait_for(|s| {
+                    matches!(s.status, Status::Stopped { .. })
+                        || (s.status == Status::Online && (!changed || s.gateway_epoch != epoch))
+                }),
+            )
+            .await
+            else {
+                return false;
+            };
+            next.status == Status::Online && next.user_id == account
+        };
+        tokio::pin!(ready);
+        loop {
+            tokio::select! {
+                biased;
+                command = commands.recv() => match command {
+                    None | Some(Command::Leave) => return Ok(()),
+                    Some(Command::Microphone(id)) => state.microphone = Some(id),
+                    Some(Command::Speaker(id)) => state.speaker = Some(id),
+                    Some(Command::Camera(id)) => state.camera = Some(id),
+                    _ => {}
+                },
+                Ok(Live::VoiceElsewhere { .. }) = live.recv() => return Ok(()),
+                online = &mut ready => {
+                    if !online {
+                        return Err(error);
+                    }
+                    break;
+                }
+            }
+        }
+    }
+}
+
+async fn attempt(
     discord: &Discord,
     guild: &str,
     channel: &str,
@@ -387,6 +479,7 @@ pub(crate) async fn call(
         "Discord voice has no sound on this system yet."
     );
     let mut discord_states = discord.snapshots();
+    let epoch = discord_states.borrow_and_update().gateway_epoch;
     let me = discord_states.borrow().user_id.clone().unwrap_or_default();
     call_name(&discord_states.borrow(), guild, channel)
         .unwrap_or(if guild == PRIVATE {
@@ -431,6 +524,12 @@ pub(crate) async fn call(
                 tracing::warn!(kind = kind(guild), "Discord voice took too long to connect");
                 discord.leave(guild);
                 bail!("Discord voice took too long to connect. Try again.");
+            }
+            changed = discord_states.changed() => {
+                if changed.is_err() || gateway_lost(&discord_states.borrow(), epoch) {
+                    discord.leave(guild);
+                    return Err(GatewayLost.into());
+                }
             }
             result = &mut joining => break result,
             Ok(event) = live.recv() => match event {
@@ -518,6 +617,10 @@ pub(crate) async fn call(
         let mut speakers = Some(open_discord_speakers(state, &played, &hearing)?);
         Chosen::write(remembered, state);
         state.can_film = cfg!(any(target_os = "linux", windows));
+        if state.deafened {
+            hearing.set_deafened(true);
+            discord.set_self(guild, &channel, true, true, false);
+        }
         state.phase = Phase::Connected;
         state.server_host = Some(voice_server_host(&server.endpoint).into());
         let link = call.stats();
@@ -1161,7 +1264,10 @@ pub(crate) async fn call(
                                     snapshots.send_replace(state.clone());
                                 }
                                 Ok(Err(error)) => {
-                                    tracing::warn!(error = format!("{error:#}"), "could not follow the call to its new voice server");
+                                    if invalid_session(&error) {
+                                        return Err(error);
+                                    }
+                                    tracing::warn!("could not follow the call to its new voice server");
                                     bail!("Discord moved the call to another voice server, and Yapfast couldn't connect to it. Join again.");
                                 }
                                 Err(_) => bail!("Discord moved the call to another voice server, which took too long to answer. Join again."),
@@ -1192,8 +1298,8 @@ pub(crate) async fn call(
                     _ => {}
                 },
                 Some(reason) = endings.recv() => {
-                    tracing::warn!(%reason, "Discord voice disconnected");
-                    bail!("Discord voice disconnected. Join again to reconnect.");
+                    tracing::warn!(?reason, "Discord voice disconnected");
+                    return Err(reason.into());
                 }
                 // Discord's client says why in the DM, then leaves.
                 () = &mut alone_until, if by_myself => {
@@ -1205,8 +1311,8 @@ pub(crate) async fn call(
                     by_myself = false;
                 }
                 changed = discord_states.changed() => {
-                    if changed.is_err() || discord_states.borrow().status != Status::Online {
-                        bail!("Lost the connection to Discord. Join again when it's back.");
+                    if changed.is_err() || gateway_lost(&discord_states.borrow(), epoch) {
+                        return Err(GatewayLost.into());
                     }
                     // A channel made for the call may be named only now.
                     if let Some(name) = call_name(&discord_states.borrow(), guild, &channel)

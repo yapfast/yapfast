@@ -45,6 +45,17 @@ mod stream_openings;
 mod tracker;
 mod voice_join;
 
+/// A pending voice assignment ended with its gateway session.
+#[derive(Debug)]
+pub struct GatewayLost;
+
+impl std::fmt::Display for GatewayLost {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Discord disconnected while joining voice.")
+    }
+}
+impl std::error::Error for GatewayLost {}
+
 use member_lists::MemberLists;
 use session::Shared;
 
@@ -441,6 +452,9 @@ const INDEX_NOT_READY: u64 = 110000;
 /// parts, the connection and voice, to show on the next start.
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Snapshot {
+    /// Changes on READY, never on RESUMED. No session credentials leave the tracker.
+    #[serde(skip)]
+    pub gateway_epoch: u64,
     #[serde(skip)]
     pub status: Status,
     pub user_id: Option<String>,

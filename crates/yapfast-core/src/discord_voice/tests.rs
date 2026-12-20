@@ -232,6 +232,118 @@ async fn undeafening_leaves_the_mute_as_it_was() {
     call.await.unwrap();
 }
 
+#[test]
+fn a_resume_keeps_the_assignment_but_a_new_ready_invalidates_it() {
+    let mut snapshot = Snapshot {
+        status: Status::Online,
+        gateway_epoch: 1,
+        ..Default::default()
+    };
+    assert!(!gateway_lost(&snapshot, 1));
+    snapshot.gateway_epoch = 2;
+    assert!(gateway_lost(&snapshot, 1));
+    assert!(!gateway_lost(&snapshot, 2));
+    snapshot.status = Status::Offline(String::new());
+    assert!(gateway_lost(&snapshot, 2));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs testing/fake_discord.ts and YAPFAST_DISCORD_TEST_SERVER"]
+async fn a_fresh_assignment_recovers_once_then_allows_an_immediate_rejoin() -> Result<()> {
+    assert!(yapfast_discord::client::test_server().is_some());
+    let _alone = CALLS.lock().await;
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    let discord = Discord::start(yapfast_discord::token::load()?)?;
+    let mut online = discord.snapshots();
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        online.wait_for(|s| s.status == Status::Online),
+    )
+    .await??;
+    let guild = "1400000000000000100";
+    let channel = "1400000000000000103";
+    enum Scenario {
+        Expired,
+        NewGateway,
+        Cancel,
+    }
+    for scenario in [Scenario::Expired, Scenario::NewGateway, Scenario::Cancel] {
+        let fresh = matches!(scenario, Scenario::NewGateway);
+        let cancel = matches!(scenario, Scenario::Cancel);
+        let epoch = online.borrow().gateway_epoch;
+        let (commands, mut received) = mpsc::unbounded_channel();
+        let (snapshots, mut states) = watch::channel(State::default());
+        let mut state = State::default();
+        let active = call(
+            &discord,
+            guild,
+            channel,
+            &mut state,
+            &mut received,
+            &snapshots,
+            None,
+        );
+        tokio::pin!(active);
+        let steps = async {
+            states.wait_for(|s| s.phase == Phase::Connected).await?;
+            if fresh {
+                assert!(
+                    control("/_control/gateway-reconnect?fresh")
+                        .await
+                        .contains("asked gateways")
+                );
+            } else {
+                assert!(
+                    control("/_control/voice-drop?code=4006")
+                        .await
+                        .contains("dropped 1")
+                );
+            }
+            states.wait_for(|s| s.phase == Phase::Joining).await?;
+            if cancel {
+                return anyhow::Ok(());
+            }
+            states.wait_for(|s| s.phase == Phase::Connected).await?;
+            assert_eq!(online.borrow().gateway_epoch != epoch, fresh);
+            anyhow::Ok(())
+        };
+        tokio::select! {
+            biased;
+            result = tokio::time::timeout(Duration::from_secs(50), steps) => result??,
+            ended = &mut active => bail!("call ended before recovery (fresh={fresh}, phase={:?}): {ended:?}", states.borrow().phase),
+        }
+        if fresh || cancel {
+            commands
+                .send(Command::Leave)
+                .map_err(|_| anyhow::anyhow!("call stopped"))?;
+        } else {
+            assert!(
+                control("/_control/voice-drop?code=4006")
+                    .await
+                    .contains("dropped 1")
+            );
+        }
+        let result = tokio::time::timeout(Duration::from_secs(8), active).await?;
+        if fresh || cancel {
+            result?;
+            if cancel {
+                assert_eq!(
+                    states.borrow().phase,
+                    Phase::Joining,
+                    "left before reconnecting"
+                );
+            }
+        } else {
+            assert!(result.is_err_and(|error| matches!(
+                error.downcast_ref::<VoiceEnd>(),
+                Some(VoiceEnd::Expired)
+            )));
+        }
+        join_then_leave(&discord, guild, channel, "immediate rejoin").await;
+    }
+    Ok(())
+}
+
 /// One call in `guild`'s `channel` until it connects, then left; the next
 /// call starts straight after, as switching calls leaves one and joins the
 /// next.

@@ -34,6 +34,20 @@ const SPEAKING_HOLD: Duration = Duration::from_millis(300);
 /// Frames quieter than this, in RMS dBFS, don't count as speech.
 const SPEAKING_FLOOR: f32 = -50.0;
 
+#[derive(Debug)]
+pub enum VoiceEnd {
+    Expired,
+    Disconnected,
+}
+
+impl std::fmt::Display for VoiceEnd {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Discord voice disconnected. Join again to reconnect.")
+    }
+}
+
+impl std::error::Error for VoiceEnd {}
+
 /// Hears a Discord call: mixes everyone into the speakers, with the
 /// soundboard's sounds, and notes who spoke.
 pub struct Hearing {
@@ -41,7 +55,7 @@ pub struct Hearing {
     deafened: AtomicBool,
     heard: Mutex<HashMap<u64, Instant>>,
     sounds: Mutex<Vec<Playing>>,
-    ended: UnboundedSender<String>,
+    ended: UnboundedSender<VoiceEnd>,
 }
 
 /// A soundboard sound playing: 48 kHz interleaved stereo, how far it has
@@ -56,7 +70,7 @@ struct Playing {
 const SOUNDS_AT_ONCE: usize = 8;
 
 impl Hearing {
-    pub fn new(ended: UnboundedSender<String>) -> Self {
+    pub fn new(ended: UnboundedSender<VoiceEnd>) -> Self {
         Self {
             output: Mutex::default(),
             deafened: AtomicBool::new(false),
@@ -146,8 +160,12 @@ impl Listener for Hearing {
         }
     }
 
-    fn disconnected(&self, reason: &str) {
-        let _ = self.ended.send(reason.to_owned());
+    fn disconnected(&self, _: &str) {
+        let _ = self.ended.send(VoiceEnd::Disconnected);
+    }
+
+    fn invalidated(&self) {
+        let _ = self.ended.send(VoiceEnd::Expired);
     }
 
     /// The call's thread decodes and mixes everyone each 20 ms; held up,

@@ -52,12 +52,24 @@ wait expires. A stream moves the same way, with a new `STREAM_CREATE` and
 `STREAM_SERVER_UPDATE`: sharing sends to the new server, after waiting up to
 five seconds for it when the old connection ends, and watching connects again.
 
+A call whose session expires (4006 or 4009) drops the old transport and
+asks the gateway for a fresh assignment once, after half a second. A new
+READY also replaces the assignment, even when the window missed the
+offline snapshot. RESUMED keeps it. Leave interrupts the wait. The fresh
+join starts muted, and sharing and cameras stay off. A failed retry leaves
+the channel available to join manually.
+
+Voice WebSockets use the URI host for TLS and the system trust store.
+Before sending a voice identify or resume, a transient failure opening the
+socket gets two more attempts after 250 and 750 ms, each on a fresh
+connection with a four-second timeout. Certificate failures are terminal.
+
 A join that fails says why in the dock. Discord's gateway errors are
 sentences of their own ("Discord disconnected while joining voice."); a
 voice server that fails says the step: "Couldn't connect to Discord voice:
 the voice server didn't answer address discovery, asked 5 times over 5 s.",
 where address discovery is the UDP exchange a firewall or VPN may block. The log has a warning at the
-default level with the whole chain of causes, whether it was a server's
+default level with whether the session expired, whether it was a server's
 channel or a DM, and the step: asking Discord, or connecting to its voice
 server. A join that times out (Discord sent no complete answer in 15 s) also
 logs, without ids, which half of the answer came (this session's voice state in
