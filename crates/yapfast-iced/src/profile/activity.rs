@@ -323,10 +323,10 @@ fn activity_art<'a>(
                 ..Default::default()
             })
     ];
-    if let Some(picture) =
-        large.and_then(|large| ctx.picture(large, side as u32, side as u32, true))
-    {
-        pictures = pictures.push(Pic::new(picture, Size::new(side, side)).radius(radius));
+    let size = Size::new(side, side);
+    let at = Rectangle::with_size(size);
+    if let Some(picture) = large.and_then(|url| art_picture(ctx, url, size, at, radius)) {
+        pictures = pictures.push(picture);
     }
     let mut outer = side;
     if let Some(small) = small {
@@ -340,19 +340,29 @@ fn activity_art<'a>(
             ring_at,
             ring_at,
         ));
-        if let Some(picture) = ctx.picture(small, small_side as u32, small_side as u32, true) {
-            let inset = ring_at + 2.0;
-            pictures = pictures.push(
-                Pic::new(picture, Size::new(outer, outer))
-                    .at(Rectangle::new(
-                        Point::new(inset, inset),
-                        Size::new(small_side, small_side),
-                    ))
-                    .radius(small_side / 2.0),
-            );
+        let inset = ring_at + 2.0;
+        let at = Rectangle::new(Point::new(inset, inset), Size::new(small_side, small_side));
+        if let Some(picture) =
+            art_picture(ctx, small, Size::new(outer, outer), at, small_side / 2.0)
+        {
+            pictures = pictures.push(picture);
         }
     }
     container(pictures).width(outer).height(outer).into()
+}
+
+fn art_picture<'a>(
+    ctx: crate::ctx::Ctx<'a>,
+    url: &str,
+    size: Size,
+    at: Rectangle,
+    radius: f32,
+) -> Option<Element<'a, Message>> {
+    if let Some(moving) = ctx.moving(url, size, at, true) {
+        return Some(moving.radius(radius).into());
+    }
+    let picture = ctx.picture(url, at.width as u32, at.height as u32, true)?;
+    Some(Pic::new(picture, size).at(at).radius(radius).into())
 }
 
 /// The voice channel someone is in, as Discord's voice card shows it on

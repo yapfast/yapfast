@@ -609,7 +609,7 @@ pub(crate) fn asset(application: Option<&str>, key: &str) -> Option<Box<str>> {
             return None;
         }
         format!(
-            "{}/app-assets/{application}/{key}.png?size=160",
+            "{}/app-assets/{application}/{key}.webp?size=160&animated=true",
             ready::cdn()
         )
     };
@@ -849,7 +849,7 @@ mod tests {
         assert_eq!(game.start, Some(1_700_000_000_000));
         assert_eq!(
             game.large_image.as_deref(),
-            Some("https://cdn.discordapp.com/app-assets/42/777.png?size=160")
+            Some("https://cdn.discordapp.com/app-assets/42/777.webp?size=160&animated=true")
         );
         assert_eq!(game.large_text.as_deref(), Some("Nauvis"));
         assert_eq!(
@@ -877,6 +877,16 @@ mod tests {
         );
         let icon = "https://cdn.discordapp.com/app-icons/42/abc.png?size=160";
         assert_eq!(small_picture(icon), icon);
+    }
+
+    #[test]
+    fn a_proxied_activity_gif_keeps_its_original_format() {
+        let path = "external/a/https/example.com/cover.gif";
+        let key = format!("mp:{path}");
+        assert_eq!(
+            image(Some("42"), &key).as_deref(),
+            Some(format!("{}/{path}", ready::media()).as_str())
+        );
     }
 
     #[test]
