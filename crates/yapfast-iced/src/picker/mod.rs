@@ -109,6 +109,8 @@ pub struct Picker {
     rail_hover: Option<usize>,
     emoji: Option<emoji::Emoji>,
     previews: crate::animated::Players,
+    #[cfg(windows)]
+    scrolled: bool,
     gifs: Option<gifs::Gifs>,
     stickers: Option<stickers::Stickers>,
     /// What the layout was built for, so one built again for the same is
@@ -181,6 +183,8 @@ impl Picker {
             rail_hover: None,
             emoji: None,
             previews: Default::default(),
+            #[cfg(windows)]
+            scrolled: false,
             gifs: None,
             stickers: None,
             built: 0,
@@ -294,8 +298,17 @@ impl Picker {
                 Task::none()
             }
             Event::Scrolled(viewport) => {
+                let top = viewport.absolute_offset().y;
+                #[cfg(windows)]
+                if top != self.scroll.top {
+                    self.scrolled = true;
+                }
+                if tab == Tab::Stickers && (top - self.scroll.top).abs() > viewport.bounds().height
+                {
+                    self.previews.jumped();
+                }
                 self.scroll = Scroll {
-                    top: viewport.absolute_offset().y,
+                    top,
                     height: viewport.bounds().height,
                 };
                 match tab {
@@ -455,10 +468,57 @@ impl Closes for Picker {
         self.gifs = None;
         self.stickers = None;
         crate::control_file::trim();
+        #[cfg(windows)]
+        if self.scrolled && why != Why::Window {
+            // Allow the next paint to drop the last image handles before
+            // asking Windows to release unused pages off the UI thread.
+            cx.client.runtime().handle().spawn(async {
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                let _ = tokio::task::spawn_blocking(release_picker_pages).await;
+            });
+        }
         if why != Why::Window {
             cx.request(Request::Focus(Focus::Default));
         }
         cx.touch();
+    }
+}
+
+/// Best effort, on the process heap used by Rust allocations. Leave the
+/// working set and other heaps alone.
+#[cfg(windows)]
+fn release_picker_pages() {
+    use std::ffi::c_void;
+
+    #[repr(C)]
+    struct HeapOptimizeResourcesInformation {
+        version: u32,
+        flags: u32,
+    }
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetProcessHeap() -> *mut c_void;
+        fn HeapSetInformation(heap: *mut c_void, class: i32, info: *mut c_void, len: usize) -> i32;
+    }
+
+    const HEAP_OPTIMIZE_RESOURCES: i32 = 3;
+    let mut info = HeapOptimizeResourcesInformation {
+        version: 1,
+        flags: 0,
+    };
+    // SAFETY: the process heap stays valid for the call. The version-one
+    // structure matches winnt.h and remains writable for its full size.
+    unsafe {
+        let heap = GetProcessHeap();
+        if !heap.is_null() {
+            HeapSetInformation(
+                heap,
+                HEAP_OPTIMIZE_RESOURCES,
+                (&raw mut info).cast(),
+                size_of_val(&info),
+            );
+        }
     }
 }
 

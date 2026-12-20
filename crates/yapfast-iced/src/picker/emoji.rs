@@ -72,7 +72,21 @@ struct Catalog {
     categories: Vec<Category>,
     // Borrow the original PNGs from the embedded font. No decoded pixels
     // survive scrolling out of view.
-    images: HashMap<&'static str, Option<&'static [u8]>>,
+    images: Box<[Glyph]>,
+}
+
+struct Glyph {
+    key: &'static str,
+    png: Option<&'static [u8]>,
+}
+
+impl Catalog {
+    fn find(&self, key: &str) -> Option<&Glyph> {
+        self.images
+            .binary_search_by(|glyph| glyph.key.cmp(key))
+            .ok()
+            .map(|i| &self.images[i])
+    }
 }
 
 fn catalog() -> &'static Catalog {
@@ -88,7 +102,7 @@ fn catalog() -> &'static Catalog {
         let system = fonts.raw();
         let font = FontRef::new(crate::TWEMOJI).expect("built-in Twemoji");
         let strike = BitmapStrikes::new(&font).get(0);
-        let mut images = HashMap::new();
+        let mut images = Vec::new();
         let mut include = |key: &'static str| {
             let Some(glyph) = paint::twemoji_glyph(system, key, 16.0) else {
                 return false;
@@ -101,7 +115,7 @@ fn catalog() -> &'static Catalog {
                     None
                 }
             });
-            images.insert(key, png);
+            images.push(Glyph { key, png });
             true
         };
         let categories = emojis::Group::iter()
@@ -126,7 +140,13 @@ fn catalog() -> &'static Catalog {
                 Category { icon, name, emoji }
             })
             .collect();
-        Catalog { categories, images }
+        // This index lives for the process lifetime. Keep only the entries
+        // themselves, without spare hash buckets or capacity.
+        images.sort_unstable_by_key(|glyph| glyph.key);
+        Catalog {
+            categories,
+            images: images.into_boxed_slice(),
+        }
     })
 }
 
@@ -136,19 +156,19 @@ fn shared_catalog() -> &'static [Category] {
 
 /// Whether Twemoji draws this sequence as a single glyph.
 pub fn drawn(key: &str) -> bool {
-    catalog().images.contains_key(key)
+    catalog().find(key).is_some()
 }
 
 #[test]
 fn picker_png_matches_shaped_twemoji() {
     crate::tests::install_fonts();
     let catalog = catalog();
-    assert!(catalog.images.values().all(Option::is_some));
+    assert!(catalog.images.iter().all(|glyph| glyph.png.is_some()));
     let mut fonts = iced::advanced::graphics::text::font_system()
         .write()
         .expect("font system");
     for key in ["😀", "🇦", "1️⃣", "👨‍👩‍👧", "❤️"] {
-        let png = catalog.images[key].expect("embedded PNG");
+        let png = catalog.find(key).unwrap().png.expect("embedded PNG");
         for size in [36, 45, 54] {
             let direct = paint::emoji_png(png, size).unwrap();
             let shaped = paint::emoji(fonts.raw(), key, size).unwrap();
@@ -185,7 +205,7 @@ fn expired_emoji_work_skips_queued_glyphs() {
     crate::tests::install_fonts();
     let decoder = Decoder::start().unwrap();
     let (reply, done) = mpsc::channel();
-    let png = catalog().images["😀"].unwrap();
+    let png = catalog().find("😀").unwrap().png.unwrap();
     decoder
         .send
         .send(Job {
@@ -354,9 +374,9 @@ impl Emoji {
                 ..
             } = &tile.item
                 && !pictures.contains_key(&(*key, size))
-                && let Some(Some(png)) = catalog().images.get(key)
+                && let Some(png) = catalog().find(key).and_then(|glyph| glyph.png)
             {
-                missing.push((*key, *png, None));
+                missing.push((*key, png, None));
             }
         }
         if missing.len() < 12 {
@@ -402,10 +422,8 @@ impl Emoji {
             return Some(handle.clone());
         }
         let direct = catalog()
-            .images
-            .get(key)
-            .copied()
-            .flatten()
+            .find(key)
+            .and_then(|glyph| glyph.png)
             .and_then(|bytes| paint::emoji_png(bytes, size));
         let canvas = if let Some(canvas) = direct {
             canvas
@@ -522,16 +540,6 @@ impl Picker {
             sets,
         } = lists;
         let starred: HashSet<&str> = favorites.iter().map(|(key, _)| key.as_str()).collect();
-        let custom: HashMap<&str, &CustomEmoji> = sets
-            .iter()
-            .flat_map(|set| &set.emoji)
-            .map(|emoji| (emoji.id.as_str(), emoji))
-            .collect();
-        // A key of the account's lists as the grid shows it.
-        let face = |key: &str| match key.rsplit_once(':') {
-            Some((_, id)) => custom.get(id).map(|emoji| Face::Custom((*emoji).clone())),
-            None => names::unicode_glyph(key).map(Face::Unicode),
-        };
         let mut grid = Grid::default();
         let mut headings = HashMap::new();
         let mut top = 0.0;
@@ -586,10 +594,13 @@ impl Picker {
         let catalog = shared_catalog();
         if !query.is_empty() {
             let mut cells: Vec<(Face, bool)> = sets
-                .iter()
-                .flat_map(|set| &set.emoji)
+                .into_iter()
+                .flat_map(|set| set.emoji)
                 .filter(|emoji| emoji.text.to_lowercase().contains(&query))
-                .map(|emoji| (Face::Custom(emoji.clone()), emoji.usable))
+                .map(|emoji| {
+                    let usable = emoji.usable;
+                    (Face::Custom(emoji), usable)
+                })
                 .collect();
             cells.extend(
                 catalog
@@ -604,6 +615,16 @@ impl Picker {
             );
             section(&mut grid, None, cells);
         } else {
+            let custom: HashMap<&str, &CustomEmoji> = sets
+                .iter()
+                .flat_map(|set| &set.emoji)
+                .map(|emoji| (emoji.id.as_str(), emoji))
+                .collect();
+            // A key of the account's lists as the grid shows it.
+            let face = |key: &str| match key.rsplit_once(':') {
+                Some((_, id)) => custom.get(id).map(|emoji| Face::Custom((*emoji).clone())),
+                None => names::unicode_glyph(key).map(Face::Unicode),
+            };
             let listed = |list: &[(String, bool)]| -> Vec<(Face, bool)> {
                 list.iter()
                     .filter_map(|(key, usable)| Some((face(key)?, *usable)))
@@ -619,20 +640,24 @@ impl Picker {
                 Some((tr("Frequently Used").into(), Mark::Clock)),
                 listed(&frequent),
             );
-            for set in &sets {
+            drop(custom);
+            for set in sets {
                 let Some(first) = set.emoji.first() else {
                     continue;
                 };
-                let mark = match &set.icon {
-                    Some(url) => Mark::Icon(url.clone()),
+                let mark = match set.icon {
+                    Some(url) => Mark::Icon(url),
                     None => Mark::Face(Face::Custom(first.clone())),
                 };
                 section(
                     &mut grid,
-                    Some((set.server.clone(), mark)),
+                    Some((set.server, mark)),
                     set.emoji
-                        .iter()
-                        .map(|emoji| (Face::Custom(emoji.clone()), emoji.usable))
+                        .into_iter()
+                        .map(|emoji| {
+                            let usable = emoji.usable;
+                            (Face::Custom(emoji), usable)
+                        })
                         .collect(),
                 );
             }

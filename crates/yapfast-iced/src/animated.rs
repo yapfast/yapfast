@@ -108,6 +108,9 @@ pub type PlayKey = (usize, u32, u32);
 struct PreviewWork {
     redraw: Option<Instant>,
     spent: Duration,
+    // After a full viewport jump, most new tiles will soon leave again.
+    jumped: bool,
+    moving: bool,
     priority: Option<Instant>,
     waiting: Option<Instant>,
 }
@@ -117,9 +120,11 @@ impl PreviewWork {
         if self.redraw != Some(now) {
             self.redraw = Some(now);
             self.spent = Duration::ZERO;
+            self.moving = std::mem::take(&mut self.jumped);
             self.priority = self.waiting.take();
         }
-        if self.spent >= Duration::from_micros(1500)
+        if self.moving
+            || self.spent >= Duration::from_micros(1500)
             || self.priority.is_some_and(|first| due > first)
         {
             self.waiting = Some(self.waiting.map_or(due, |first| first.min(due)));
@@ -171,8 +176,17 @@ impl Players {
             .retain(|key, _| shown.contains(key));
     }
 
+    /// Limit uncached animation work for this redraw and the next input
+    /// pass. The picker can rebuild between input and paint.
+    pub fn jumped(&self) {
+        let mut work = self.preview_work.borrow_mut();
+        work.jumped = true;
+        work.moving = true;
+    }
+
     /// Every player goes.
     pub fn clear(&self) {
+        *self.preview_work.borrow_mut() = PreviewWork::default();
         self.playing.borrow_mut().clear();
         self.shown.borrow_mut().clear();
     }
@@ -495,8 +509,12 @@ impl Animated<'_> {
             // Show the current frame while waiting. First frames, cached
             // frames and animations outside the picker never wait.
             let work = if self.preview && !entry.cached_all && entry.frame.is_some() {
-                if !self.players.preview_work.borrow_mut().admit(now, due) {
-                    return Some(now + Duration::from_millis(1));
+                let mut work = self.players.preview_work.borrow_mut();
+                if !work.admit(now, due) {
+                    // A jump leaves the thumbnail in place. Retry on the next
+                    // frame even if the scroll stops without another event.
+                    let delay = if work.moving { 16 } else { 1 };
+                    return Some(now + Duration::from_millis(delay));
                 }
                 Some(Instant::now())
             } else {
@@ -574,6 +592,20 @@ impl<'a, M: 'a> From<Animated<'a>> for Element<'a, M> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn jumping_limits_preview_work_only_until_motion_stops() {
+        let players = Players::default();
+        let now = Instant::now();
+        assert!(players.preview_work.borrow_mut().admit(now, now));
+        players.jumped();
+        let mut work = players.preview_work.borrow_mut();
+        assert!(!work.admit(now, now));
+        let next = now + Duration::from_millis(16);
+        assert!(!work.admit(next, now));
+        let idle = next + Duration::from_millis(16);
+        assert!(work.admit(idle, now));
+    }
 
     #[test]
     fn picker_decode_budget_prioritizes_waiting_tiles_and_recovers_when_they_leave() {
