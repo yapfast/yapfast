@@ -29,6 +29,9 @@ again on the CPU with the reason, and that start says so in a banner
 turns the setting off. wgpu opens the Vulkan loader, `libvulkan.so.1`, as
 the window opens; the dev shell and the Nix package put Nixpkgs' on the
 library path. The tests draw with tiny-skia, as wgpu is off until chosen.
+On Windows, wgpu tries DX12 first to avoid initializing the other graphics
+runtimes. If DX12 cannot start on a hardware adapter, wgpu searches all
+available backends. `WGPU_BACKEND` overrides this choice.
 
 The CPU renderer normally sends only what changed since the previous
 frame, such as a list that scrolled. On Linux, X11 can discard a window's
