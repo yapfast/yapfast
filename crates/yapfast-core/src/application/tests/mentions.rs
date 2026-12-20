@@ -289,6 +289,7 @@ fn discord_mentions_search_the_server_and_name_roles() {
     };
     assert_eq!(body, "see https://a.example/p?id=2");
     assert!(options.silent && !options.quiet_reply);
+    assert_eq!(options.split_delay, Some(std::time::Duration::ZERO));
     // Another conversation starts afresh.
     app.dispatch(Action::Navigate(Navigation::DirectMessages));
     app.dispatch(Action::SelectRoom("dm".into()));

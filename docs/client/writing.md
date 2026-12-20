@@ -32,6 +32,13 @@ it, laid out as the timeline will show the message, by Discord's rules
 (`composer::draft_preview`); it follows the typing and closes when the
 draft empties. Enter sends the text as typed.
 
+Yapfast sends long drafts as consecutive messages in Discord channels,
+threads and DMs, up to 2,000 characters per part or 4,000 with full
+Nitro. Yapfast prefers paragraph, line and word boundaries and closes and
+reopens fenced code blocks when a cut falls inside one. Replies and files go
+with the first part. If a part fails, retry it to continue sending or discard
+it to drop the remaining parts. The composer’s 16 KB limit still applies.
+
 Typing with no field focused takes the text reported by the keyboard layout
 into the composer. A dead key waits for the next key to produce text.
 

@@ -85,7 +85,7 @@ fn a_reply_mentions_its_author_unless_switched_off() {
         options,
         crate::chat::SendOptions {
             quiet_reply: true,
-            silent: false
+            ..Default::default()
         }
     );
 }

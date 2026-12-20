@@ -1015,6 +1015,90 @@ async fn fake_discord() -> Discord {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs testing/fake_discord.ts and YAPFAST_DISCORD_TEST_SERVER"]
+async fn split_message_sends_each_part_after_the_previous_one() {
+    let discord = fake_discord().await;
+    let (done, mut finished) = tokio::sync::mpsc::unbounded_channel();
+    let (events, mut received) = tokio::sync::mpsc::unbounded_channel();
+    let mut channels = Channels::default();
+    let room = discord::room_id(FAKE_GUILD, FAKE_GENERAL);
+    command(
+        Command::Open(room.clone()),
+        Ok(&discord),
+        &mut channels,
+        &done,
+        &events,
+    );
+    until(
+        &discord,
+        &mut channels,
+        &done,
+        &mut finished,
+        &mut received,
+        |event| matches!(event, Event::Timeline { .. }).then_some(()),
+    )
+    .await;
+
+    let sent = |options| Command::Send {
+        room: room.clone(),
+        body: ["a".repeat(2_000), "b".repeat(2_000), "c".repeat(1_500)].concat(),
+        reply: None,
+        options,
+        files: vec![],
+    };
+    command(
+        sent(Default::default()),
+        Ok(&discord),
+        &mut channels,
+        &done,
+        &events,
+    );
+    assert!(channels.get_mut(&room).unwrap().pending.is_empty());
+    assert!(
+        std::iter::from_fn(|| received.try_recv().ok())
+            .any(|event| matches!(event, Event::SendResult { result: Err(_), .. }))
+    );
+
+    command(
+        sent(chat::SendOptions {
+            split_delay: Some(Duration::ZERO),
+            ..Default::default()
+        }),
+        Ok(&discord),
+        &mut channels,
+        &done,
+        &events,
+    );
+    let mut nonces = HashSet::new();
+    for (ch, len) in [('a', 2_000), ('b', 2_000), ('c', 1_500)] {
+        let pending = &channels.get_mut(&room).unwrap().pending;
+        assert_eq!(pending.len(), 1);
+        let expected = ch.to_string().repeat(len);
+        assert_eq!(pending[0].body, expected);
+        assert!(nonces.insert(pending[0].nonce.clone()));
+        loop {
+            let work = tokio::time::timeout(Duration::from_secs(10), finished.recv())
+                .await
+                .expect("the fake Discord answers")
+                .unwrap();
+            let sent = if let Done::Sent { result, .. } = &work {
+                assert_eq!(result.as_ref().unwrap().content, expected);
+                true
+            } else {
+                false
+            };
+            super::finished(work, Some(&discord), &mut channels, &done, &events);
+            if sent {
+                break;
+            }
+        }
+    }
+    let channel = channels.get_mut(&room).unwrap();
+    assert!(channel.pending.is_empty());
+    assert!(!channel.has_split_send());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs testing/fake_discord.ts and YAPFAST_DISCORD_TEST_SERVER"]
 async fn one_webhook_can_post_as_different_people() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 

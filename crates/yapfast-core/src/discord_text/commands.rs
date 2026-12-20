@@ -310,7 +310,7 @@ pub fn command(
             options,
             files,
         } => {
-            let result = channel.send(discord, done, body.clone(), reply, options, files);
+            let result = channel.send(discord, done, &body, reply, options, files);
             publish(channel, discord, done, events);
             let _ = events.send(Event::SendResult { room, body, result });
         }
@@ -626,6 +626,8 @@ pub fn finished(
                     room,
                     message: error,
                 });
+            } else if let Some(discord) = discord {
+                channel.advance_send(discord, done, &nonce);
             }
             changed = true;
         }
@@ -832,8 +834,23 @@ pub fn live(
         channels.started_typing(&room, user, name, Instant::now() + TYPING, events);
         return;
     }
-    // A message ends its author's typing.
     if let Ok(Live::Created(message)) = &event {
+        // An echo can confirm delivery after the HTTP request failed.
+        if let Some(nonce) = &message.nonce {
+            let room = discord::room_id(
+                message
+                    .guild_id
+                    .as_deref()
+                    .unwrap_or(yapfast_discord::ready::PRIVATE),
+                &message.channel_id,
+            );
+            if let Some(channel) = channels.get_mut(&room)
+                && channel.send_failed(nonce)
+            {
+                channel.advance_send(discord, done, nonce);
+            }
+        }
+        // A message ends its author's typing.
         let room = channels
             .typing
             .keys()

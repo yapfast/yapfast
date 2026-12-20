@@ -618,12 +618,29 @@ impl Application {
         } else {
             vec![]
         };
+        let split_delay = (Network::of(&id) == Network::Discord).then(|| {
+            let seconds = self
+                .state
+                .rooms
+                .iter()
+                .find(|room| room.id == id && room.slowed)
+                .map_or(0, |room| room.slowmode);
+            std::time::Duration::from_millis(
+                u64::from(seconds) * 1000
+                    + if seconds > 0 {
+                        super::SLOWMODE_MARGIN_MS
+                    } else {
+                        0
+                    },
+            )
+        });
         effects.push(Effect::Backend(Command::Send {
             room: id,
             body,
             options: chat::SendOptions {
                 quiet_reply: matches!(compose, Some(Compose::Reply { ping: false, .. })),
                 silent,
+                split_delay,
             },
             reply: match compose {
                 Some(Compose::Reply { item, .. }) => Some(item),
