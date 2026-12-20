@@ -111,7 +111,7 @@ impl Atlas {
         &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        belt: &mut wgpu::util::StagingBelt,
+        belt: &mut crate::staging::Belt,
         width: u32,
         height: u32,
         pixels: &[u8],
@@ -314,7 +314,7 @@ impl Atlas {
         allocation: &Allocation,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        belt: &mut wgpu::util::StagingBelt,
+        belt: &mut crate::staging::Belt,
     ) {
         let (x, y) = allocation.position();
         let Size { width, height } = allocation.size();

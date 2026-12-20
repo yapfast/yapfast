@@ -8,6 +8,12 @@ The iced client draws with it when its GPU setting is on
 
 Changes, marked `Yapfast port` in the source:
 
+- `src/staging.rs`, `src/buffer.rs`: reclaim excess staging and quad,
+  triangle, and image geometry capacity after a two-second grace period.
+  Dynamic buffers shrink before their next full write; cached meshes
+  upload their smaller geometry again. Unused large layer pools shrink
+  after rendering. The image upload belts also release capacity when idle.
+
 - `src/shader/image.wgsl`: an image's rounded edge at `0.5 - d`, as the quad
   shader and tiny-skia have it. Stock, `1.0 - d` put the edge half a pixel
   outside the box, and round avatars came out with flat sides.

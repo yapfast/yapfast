@@ -38,7 +38,7 @@ impl Cache {
             raster: Raster {
                 cache: crate::image::raster::Cache::default(),
                 pending: HashMap::new(),
-                belt: wgpu::util::StagingBelt::new(2 * 1024 * 1024),
+                belt: crate::staging::Belt::new(2 * 1024 * 1024),
             },
             #[cfg(feature = "svg")]
             vector: crate::image::vector::Cache::default(),
@@ -204,7 +204,7 @@ impl Cache {
         &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        belt: &mut wgpu::util::StagingBelt,
+        belt: &mut crate::staging::Belt,
         handle: &core::image::Handle,
     ) -> Option<(&atlas::Entry, &Arc<wgpu::BindGroup>)> {
         use crate::image::raster::Memory;
@@ -275,7 +275,7 @@ impl Cache {
         &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        belt: &mut wgpu::util::StagingBelt,
+        belt: &mut crate::staging::Belt,
         handle: &core::svg::Handle,
         color: Option<core::Color>,
         size: Size,
@@ -296,9 +296,12 @@ impl Cache {
             .map(|entry| (entry, self.atlas.bind_group()))
     }
 
-    pub fn trim(&mut self) {
+    pub fn trim(&mut self, _frame_belt: &mut crate::staging::Belt) {
         #[cfg(feature = "image")]
         {
+            if let Some(deadline) = self.raster.belt.trim_idle() {
+                _frame_belt.request_trim(deadline);
+            }
             self.receive();
             self.raster.cache.trim(&mut self.atlas, |_bind_group| {
                 #[cfg(not(target_arch = "wasm32"))]
@@ -377,7 +380,7 @@ impl Drop for Cache {
 struct Raster {
     cache: crate::image::raster::Cache,
     pending: HashMap<core::image::Id, Vec<Callback>>,
-    belt: wgpu::util::StagingBelt,
+    belt: crate::staging::Belt,
 }
 
 #[cfg(feature = "image")]
@@ -449,7 +452,7 @@ mod worker {
                 backend,
                 texture_layout,
                 shell: shell.clone(),
-                belt: wgpu::util::StagingBelt::new(4 * 1024 * 1024),
+                belt: crate::staging::Belt::new(4 * 1024 * 1024),
                 jobs: jobs_receiver,
                 output: work_sender,
                 quit: quit_receiver,
@@ -499,7 +502,7 @@ mod worker {
         backend: wgpu::Backend,
         texture_layout: wgpu::BindGroupLayout,
         shell: Shell,
-        belt: wgpu::util::StagingBelt,
+        belt: crate::staging::Belt,
         jobs: mpsc::Receiver<Job>,
         output: mpsc::SyncSender<Work>,
         quit: mpsc::Receiver<()>,
@@ -537,8 +540,21 @@ mod worker {
                     return;
                 }
 
-                let Ok(job) = self.jobs.recv() else {
-                    return;
+                let job = if let Some(deadline) = self.belt.trim_idle() {
+                    match self.jobs.recv_timeout(
+                        deadline.saturating_duration_since(
+                            crate::core::time::Instant::now(),
+                        ),
+                    ) {
+                        Ok(job) => job,
+                        Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                        Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                    }
+                } else {
+                    let Ok(job) = self.jobs.recv() else {
+                        return;
+                    };
+                    job
                 };
 
                 match job {

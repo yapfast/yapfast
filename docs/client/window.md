@@ -36,6 +36,11 @@ contents when it is minimized or covered. When X11 reports an exposed
 area, Yapfast sends the whole buffer again, drawing only what changed.
 If it cannot listen for exposures, it sends the whole buffer each frame.
 
+The GPU renderer gives back large staging and geometry buffers after two
+seconds of sustained smaller draws. A single deferred redraw lets a
+settled window trim them. The image upload worker also releases excess
+staging capacity after two seconds without an upload.
+
 `YAPFAST_LOG=debug` also turns on the frame trace (`frames.rs`, log
 target `yapfast::frames`): for each frame the CPU renderer presents, how
 long it waited for a buffer, told what changed, drew and presented, the

@@ -225,6 +225,7 @@ impl Pipeline {
 pub struct State {
     layers: Vec<Layer>,
     prepare_layer: usize,
+    shrink: crate::staging::Grace,
     nearest_instances: Vec<Instance>,
     linear_instances: Vec<Instance>,
 }
@@ -234,11 +235,19 @@ impl State {
         Self::default()
     }
 
+    #[cfg(test)]
+    pub(crate) fn capacity(&self) -> u64 {
+        self.layers
+            .iter()
+            .map(|layer| layer.instances.capacity())
+            .sum()
+    }
+
     pub fn prepare(
         &mut self,
         pipeline: &Pipeline,
         device: &wgpu::Device,
-        belt: &mut wgpu::util::StagingBelt,
+        belt: &mut crate::staging::Belt,
         encoder: &mut wgpu::CommandEncoder,
         cache: &mut Cache,
         images: &Batch,
@@ -397,11 +406,17 @@ impl State {
         }
     }
 
-    pub fn trim(&mut self) {
+    pub fn trim(&mut self, belt: &mut crate::staging::Belt) {
         for layer in &mut self.layers[..self.prepare_layer] {
             layer.clear();
         }
-
+        crate::buffer::trim_layers(
+            &mut self.layers,
+            self.prepare_layer,
+            &mut self.shrink,
+            belt,
+            |layer| layer.instances.capacity(),
+        );
         self.prepare_layer = 0;
     }
 }
@@ -509,7 +524,7 @@ impl Layer {
         &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        belt: &mut wgpu::util::StagingBelt,
+        belt: &mut crate::staging::Belt,
         transformation: Transformation,
         scale_factor: f32,
         nearest: &[Instance],
@@ -532,9 +547,11 @@ impl Layer {
         )
         .copy_from_slice(bytes);
 
-        let _ = self
-            .instances
-            .resize(device, self.nearest_total + self.linear_total);
+        let _ = self.instances.resize(
+            device,
+            self.nearest_total + self.linear_total,
+            belt,
+        );
 
         let mut offset = 0;
 
