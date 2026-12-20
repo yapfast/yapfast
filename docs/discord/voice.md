@@ -561,9 +561,9 @@ shorter wait.
 The soundboard button, before the camera in the dock and among the call's
 controls, opens Discord's sounds: the account's favourites first, then the
 call's server's, then with Nitro the account's other servers', then
-Discord's own, each with its emoji. A click plays one for everyone in the
-call. Hovering over one offers hearing it first, here only, and a star that
-adds it to the favourites or takes it out; a favourite's star stays lit. In
+Discord's own, each with its emoji. Clicking the name or emoji plays the
+sound for everyone in the call. The separate speaker button previews it
+locally. The star toggles the favourite and stays lit for a favourite. In
 a server's voice channel that takes Speak and Use Soundboard, as Discord's
 client checks, and other servers' sounds take Use External Sounds too; a DM
 call always has the soundboard. While deafened or muted by the server, it
@@ -591,8 +591,10 @@ the gateway's op 31, REQUEST_SOUNDBOARD_SOUNDS, which SOUNDBOARD_SOUNDS
 answers; Discord's client asks for them then too. With Nitro it asks for
 every server's, as Discord's client does; without, only the call's server's,
 since no other's can be played. GUILD_SOUNDBOARD_SOUND_CREATE, _UPDATE and
-_DELETE, and GUILD_SOUNDBOARD_SOUNDS_UPDATE, keep the list current. The list
-lives in the call and goes with it.
+_DELETE, and GUILD_SOUNDBOARD_SOUNDS_UPDATE, keep the list current. When a
+sound omits its server ID, Yapfast takes it from the list so it can send
+`source_guild_id` when playing the sound in another server. The list lives
+in the call and goes with it.
 
 The favourites are Discord's, kept for every client of the account in the
 second settings, `FrecencyUserSettings`, as `favorite_soundboard_sounds`
