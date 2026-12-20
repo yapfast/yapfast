@@ -1038,6 +1038,31 @@ mod custom_and_plugin_sounds {
     }
 
     #[test]
+    fn each_sound_uses_its_own_selection() {
+        let mut voice = crate::layout::Voice {
+            custom_sound_set: Some(true),
+            ..Default::default()
+        };
+        for (index, sound) in Sound::ALL.into_iter().enumerate() {
+            let sample = (index + 1) as i16;
+            voice
+                .custom_sounds
+                .insert(SoundSlot::of_sound(sound), Arc::from([sample, -sample]));
+        }
+        for (index, sound) in Sound::ALL.into_iter().enumerate() {
+            let slot = SoundSlot::of_sound(sound);
+            let sample = (index + 1) as i16;
+            assert_eq!(
+                heard(&voice, None, sound),
+                Heard::OwnFile(Arc::from([sample, -sample])),
+                "{sound:?}",
+            );
+            voice.custom_sound_choices.insert(slot, Choice::Default);
+            assert_eq!(heard(&voice, None, sound), Heard::Set(sound), "{sound:?}");
+        }
+    }
+
+    #[test]
     fn a_plugin_s_file_plays_over_the_person_s_own() {
         let (voice, own) = own_file_for(Sound::Message);
         assert_eq!(

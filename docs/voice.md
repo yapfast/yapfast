@@ -199,7 +199,8 @@ joining already did. While deafened, only the deafening and disconnect cues play
 Focused-channel sounds are off by default. Settings → Sounds enables them,
 and ordinary messages there have a separate cue. Messages on Do Not Disturb
 stay silent. Starting and stopping watching a stream each play a separate
-viewer cue. A call sound at the same moment takes precedence.
+viewer cue. A call sound at the same moment takes precedence. Starting or ending
+a stream plays a cue for the sharer and for others already in the call.
 
 The six sound sets are New Kalimba (the default), Felt piano, Soft marimba,
 Mellow Rhodes, Glow and Flute. Each has its own folder under `assets/sounds/`

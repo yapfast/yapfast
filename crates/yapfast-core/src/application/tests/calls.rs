@@ -626,6 +626,12 @@ fn streams_sound_as_others_start_and_stop_watching() {
     let mut heard = |state: voice::State| sounds(&app.apply(Event::Voice(state)));
     assert_eq!(heard(call(None, None)), [Sound::Join]);
     // Going live, with no one watching yet, and someone starting.
+    let mut starting = call(Some(&[]), None);
+    starting.sharing.as_mut().unwrap().phase = voice::SharePhase::Starting;
+    assert_eq!(heard(starting.clone()), []);
+    assert_eq!(heard(call(None, None)), [], "a failed start is quiet");
+    assert_eq!(heard(starting), []);
+    assert_eq!(heard(call(Some(&[]), None)), [Sound::StreamStart]);
     assert_eq!(heard(call(Some(&[]), None)), []);
     assert_eq!(heard(call(Some(&["sam"]), None)), [Sound::ViewerJoin]);
     assert_eq!(heard(call(Some(&["sam"]), None)), []);
@@ -642,7 +648,7 @@ fn streams_sound_as_others_start_and_stop_watching() {
         [Sound::ViewerLeave]
     );
     // A stream ending makes no viewer sound.
-    assert_eq!(heard(call(None, Some(&["me"]))), []);
+    assert_eq!(heard(call(None, Some(&["me"]))), [Sound::StreamStop]);
 }
 
 #[test]
@@ -700,7 +706,8 @@ fn others_going_live_and_ending_sounds_but_not_as_anyone_comes_or_goes_streaming
     );
     // Kim leaving mid-stream makes only the sound of leaving.
     assert_eq!(heard(call(false, &[("sam", false)])), [Sound::Leave]);
-    // This account going live and ending makes none.
+    // Discord can report the local participant separately from the worker.
+    // Only the worker's sharing state plays a sound for this account.
     assert_eq!(heard(call(true, &[("sam", false)])), []);
     assert_eq!(heard(call(false, &[("sam", false)])), []);
 }
