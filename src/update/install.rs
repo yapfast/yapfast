@@ -35,7 +35,9 @@ use std::{
 use sha2::{Digest, Sha256};
 use yapfast_core::runtime::BackgroundRuntime;
 
-use super::{Asset, Release, Source, signature};
+use super::{Asset, Release, Source, UpdateError, signature};
+pub mod pending;
+pub const BLOCK: usize = 64 * 1024;
 use yapfast_core::i18n::{self, later, tr};
 
 /// What an update will replace, and with which of the release's files.
@@ -111,7 +113,9 @@ fn remove_stale_staging(folder: &Path, suffix: &str) {
             .ok()
             .and_then(|modified| modified.elapsed().ok())
             .is_some_and(|age| age > STALE);
-        if stale {
+        if stale && suffix == ".tmp" && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            let _ = pending::discard(&entry.path());
+        } else if stale {
             let _ = std::fs::remove_file(entry.path());
         }
     }
@@ -280,6 +284,7 @@ pub enum Stage {
     Testing,
     Installing,
     Cancelled,
+    Staged,
 }
 
 /// Progress the update task writes and About reads on a timer, so no event
@@ -287,12 +292,66 @@ pub enum Stage {
 #[derive(Default)]
 pub struct Progress {
     stage: AtomicU8,
+    wake: std::sync::Condvar,
+    gate: std::sync::Mutex<Option<std::task::Waker>>,
+    started: std::sync::OnceLock<std::time::Instant>,
     done: AtomicU64,
     total: AtomicU64,
 }
 
 impl Progress {
-    fn stage(&self, stage: Stage) -> Result<(), String> {
+    pub fn record(&self, state: &'static str) {
+        let elapsed = self.started.get_or_init(std::time::Instant::now).elapsed();
+        tracing::info!(
+            state,
+            elapsed_ms = elapsed.as_millis() as u64,
+            bytes = self.done.load(Ordering::Relaxed),
+            "update state changed"
+        );
+    }
+
+    async fn cancellable<T>(
+        &self,
+        work: impl Future<Output = Result<T, UpdateError>>,
+    ) -> Result<T, UpdateError> {
+        let mut work = std::pin::pin!(work);
+        std::future::poll_fn(|cx| {
+            {
+                let mut gate = self.gate.lock().map_err(|_| UpdateError::Invalid)?;
+                self.active()?;
+                *gate = Some(cx.waker().clone());
+            }
+            work.as_mut().poll(cx)
+        })
+        .await
+    }
+
+    pub fn wait(&self, delay: std::time::Duration) -> Result<(), UpdateError> {
+        let guard = self.gate.lock().map_err(|_| UpdateError::Invalid)?;
+        let _wait = self
+            .wake
+            .wait_timeout_while(guard, delay, |_| self.read().0 != Stage::Cancelled)
+            .map_err(|_| UpdateError::Invalid)?;
+        self.active()
+    }
+
+    pub fn active(&self) -> Result<(), UpdateError> {
+        if self.read().0 == Stage::Cancelled {
+            Err(tr("The update stopped partway.").into())
+        } else {
+            Ok(())
+        }
+    }
+
+    pub fn stage(&self, stage: Stage) -> Result<(), String> {
+        self.record(match stage {
+            Stage::Starting => "Starting",
+            Stage::Downloading => "Downloading",
+            Stage::Testing => "Verifying",
+            Stage::Installing => "Applying",
+            Stage::Cancelled => "Cancelled",
+            Stage::Staged => "Staged",
+        });
         self.stage
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
                 (current != Stage::Cancelled as u8).then_some(stage as u8)
@@ -302,11 +361,20 @@ impl Progress {
     }
 
     pub fn cancel(&self) -> bool {
-        self.stage
+        let guard = self.gate.lock();
+        let cancelled = self
+            .stage
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
                 (current <= Stage::Downloading as u8).then_some(Stage::Cancelled as u8)
             })
-            .is_ok()
+            .is_ok();
+        if let Ok(mut gate) = guard
+            && let Some(waker) = gate.take()
+        {
+            waker.wake();
+        }
+        self.wake.notify_all();
+        cancelled
     }
 
     /// The stage now, and how much of the download is done (0 to 1), or
@@ -317,6 +385,7 @@ impl Progress {
             2 => Stage::Testing,
             3 => Stage::Installing,
             4 => Stage::Cancelled,
+            5 => Stage::Staged,
             _ => Stage::Starting,
         };
         let total = self.total.load(Ordering::Relaxed);
@@ -328,14 +397,17 @@ impl Progress {
 
 /// Reads a small file of the release's, the sums or their signature, whole;
 /// one over `limit` bytes isn't the release's.
-async fn fetch_small(client: &reqwest::Client, url: &str, limit: u64) -> Result<String, String> {
+async fn fetch_small(
+    client: &reqwest::Client,
+    url: &str,
+    limit: u64,
+) -> Result<String, UpdateError> {
     const TOO_LARGE: &str = later("The release's sums are too large to be right.");
     let mut response = client
         .get(url)
         .send()
         .await
-        .and_then(|response| response.error_for_status())
-        .map_err(|error| error.without_url().to_string())?;
+        .and_then(|response| response.error_for_status())?;
     if response
         .content_length()
         .is_some_and(|length| length > limit)
@@ -343,17 +415,13 @@ async fn fetch_small(client: &reqwest::Client, url: &str, limit: u64) -> Result<
         return Err(tr(TOO_LARGE).into());
     }
     let mut bytes = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|error| error.without_url().to_string())?
-    {
+    while let Some(chunk) = response.chunk().await? {
         if (bytes.len() + chunk.len()) as u64 > limit {
             return Err(tr(TOO_LARGE).into());
         }
         bytes.extend_from_slice(&chunk);
     }
-    String::from_utf8(bytes).map_err(|_| tr("The release's sums aren't text.").to_owned())
+    String::from_utf8(bytes).map_err(|_| UpdateError::Invalid)
 }
 
 /// Downloads `url` to `to` a chunk at a time, hashing as it goes; returns the
@@ -364,35 +432,33 @@ async fn download(
     to: &Path,
     expected_size: u64,
     progress: &Progress,
-) -> Result<String, String> {
+) -> Result<String, UpdateError> {
     let mut response = client
         .get(url)
         .send()
         .await
-        .and_then(|response| response.error_for_status())
-        .map_err(|error| error.without_url().to_string())?;
+        .and_then(|response| response.error_for_status())?;
     progress.total.store(
         response.content_length().unwrap_or(expected_size),
         Ordering::Relaxed,
     );
     progress.done.store(0, Ordering::Relaxed);
     if let Some(folder) = to.parent() {
-        std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
+        std::fs::create_dir_all(folder)?;
     }
-    let mut file = std::fs::File::create(to).map_err(|error| error.to_string())?;
+    let mut file = std::fs::File::create(to)?;
     let mut hasher = Sha256::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|error| error.without_url().to_string())?
-    {
-        hasher.update(&chunk);
-        file.write_all(&chunk).map_err(|error| error.to_string())?;
-        progress
-            .done
-            .fetch_add(chunk.len() as u64, Ordering::Relaxed);
+    while let Some(chunk) = response.chunk().await? {
+        for block in chunk.chunks(BLOCK) {
+            progress.active()?;
+            hasher.update(block);
+            file.write_all(block)?;
+            progress
+                .done
+                .fetch_add(block.len() as u64, Ordering::Relaxed);
+        }
     }
-    file.sync_all().map_err(|error| error.to_string())?;
+    file.sync_all()?;
     Ok(hex(&hasher.finalize()))
 }
 
@@ -405,14 +471,21 @@ fn hex(bytes: &[u8]) -> String {
     hex
 }
 
-/// Runs the downloaded AppImage's `--smoke-test` to see that it starts here,
-/// giving up after a minute.
-#[cfg(unix)]
-fn smoke_test(program: &Path) -> Result<(), String> {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o755))
-        .map_err(|error| error.to_string())?;
-    let mut child = std::process::Command::new(program)
+/// Check an AppImage or local rebuild before replacing the running file.
+pub(super) fn smoke_test(program: &Path) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o755))
+            .map_err(|error| error.to_string())?;
+    }
+    let mut command = std::process::Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    let mut child = command
         .arg("--smoke-test")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -438,8 +511,7 @@ fn smoke_test(program: &Path) -> Result<(), String> {
 /// What [`prepare`] left ready, for the program to finish once it has quit.
 #[derive(Debug)]
 pub enum Prepared {
-    /// The AppImage was replaced; start this file.
-    #[cfg_attr(not(unix), allow(dead_code, reason = "only Unix replaces an AppImage"))]
+    /// An AppImage or source build was replaced. Start this file.
     Replaced(PathBuf),
     /// The installer is checked and waiting; running it replaces the program.
     Installer {
@@ -458,14 +530,43 @@ pub async fn prepare(
     target: &Target,
     progress: Arc<Progress>,
 ) -> Result<Prepared, String> {
+    let verified = verified(client, release, target, &progress)
+        .await
+        .map_err(|error| error.message())?;
+    apply(runtime, target, verified.part, &progress).await
+}
+
+struct Verified {
+    part: tempfile::TempPath,
+    sums: String,
+    signed: String,
+}
+
+async fn verified(
+    client: &reqwest::Client,
+    release: &Release,
+    target: &Target,
+    progress: &Progress,
+) -> Result<Verified, UpdateError> {
+    progress
+        .cancellable(transfer(client, release, target, progress))
+        .await
+}
+
+async fn transfer(
+    client: &reqwest::Client,
+    release: &Release,
+    target: &Target,
+    progress: &Progress,
+) -> Result<Verified, UpdateError> {
     let asset = target.asset();
     let sums = sums_of(release).ok_or(tr("This release doesn't publish SHA256SUMS.txt."))?;
     let signed = signature_of(release).ok_or(tr(UNSIGNED))?;
     let sums = fetch_small(client, &sums.url, 1 << 20).await?;
     let signed = fetch_small(client, &signed.url, signature::LIMIT).await?;
     signature::verify(&signature::KEYS, sums.as_bytes(), &signed, release)?;
-    let sums = parse_sums(&sums);
-    let expected = sums.get(&asset.name).ok_or_else(|| {
+    let hashes = parse_sums(&sums);
+    let expected = hashes.get(&asset.name).ok_or_else(|| {
         i18n::fill(
             tr("The download of {} couldn't be verified, so it wasn't installed."),
             &[&asset.name],
@@ -473,16 +574,26 @@ pub async fn prepare(
     })?;
     progress.stage(Stage::Downloading)?;
     let part = target.staging().map_err(|error| error.to_string())?;
-    let actual = download(client, &asset.url, &part, asset.size, &progress).await?;
+    let actual = download(client, &asset.url, &part, asset.size, progress).await?;
+    progress.stage(Stage::Testing)?;
     if &actual != expected {
         return Err(i18n::fill(
             tr("{} doesn't match the sum the release published."),
             &[&asset.name],
-        ));
+        )
+        .into());
     }
+    Ok(Verified { part, sums, signed })
+}
+
+async fn apply(
+    runtime: &BackgroundRuntime,
+    target: &Target,
+    part: tempfile::TempPath,
+    progress: &Progress,
+) -> Result<Prepared, String> {
     match target {
         Target::AppImage { current, .. } => {
-            progress.stage(Stage::Testing)?;
             #[cfg(unix)]
             {
                 let (new, to) = (part.to_path_buf(), current.clone());
@@ -549,6 +660,37 @@ pub fn windows_command(
     ))
 }
 
+/// Antivirus scanners can briefly hold a just-written file on Windows.
+pub(super) fn retry_locked<T>(mut work: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    for delay in [50, 100, 200, 400, 800] {
+        match work() {
+            Err(e) if cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32)) => {
+                std::thread::sleep(std::time::Duration::from_millis(delay))
+            }
+            result => return result,
+        }
+    }
+    work()
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn transient_windows_locks_clear_before_retry() {
+    for code in [5, 32] {
+        let mut attempts = 0;
+        let result = retry_locked(|| {
+            attempts += 1;
+            if attempts == 1 {
+                Err(std::io::Error::from_raw_os_error(code))
+            } else {
+                Ok(())
+            }
+        });
+        assert!(result.is_ok());
+        assert_eq!(attempts, 2);
+    }
+}
+
 /// Runs the installer once Yapfast has quit, then starts the program again.
 /// The caller returns right after, so the files can be replaced.
 #[cfg(windows)]
@@ -560,16 +702,18 @@ pub fn run_installer(installer: &Path, program: &Path, arguments: &[String]) -> 
         "The update's path has a character the installer can't be started with.",
     ))?;
     // `/S` makes `cmd` strip the outer quotes only, leaving the inner ones.
-    std::process::Command::new("cmd.exe")
-        .args(["/D", "/V:OFF", "/S", "/C"])
-        .raw_arg(format!("\"{line}\""))
-        .creation_flags(CREATE_NO_WINDOW)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .map(drop)
-        .map_err(|error| error.to_string())
+    retry_locked(|| {
+        std::process::Command::new("cmd.exe")
+            .args(["/D", "/V:OFF", "/S", "/C"])
+            .raw_arg(format!("\"{line}\""))
+            .creation_flags(CREATE_NO_WINDOW)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+    })
+    .map(drop)
+    .map_err(|error| error.to_string())
 }
 
 /// Only Windows has an installer to run.
@@ -979,6 +1123,134 @@ mod tests {
             asset.url = format!("{base}/{}", asset.name);
         }
         release
+    }
+
+    #[test]
+    #[ignore = "measure the updater in its own process with --ignored --nocapture"]
+    fn measure_signed_update() {
+        use std::io::Read;
+        let runtime = BackgroundRuntime::new().unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0; 2048];
+            let _ = stream.read(&mut request).unwrap();
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: 67108864\r\nConnection: close\r\n\r\n"
+            )
+            .unwrap();
+            for _ in 0..1024 {
+                stream.write_all(&[0; 65536]).unwrap();
+            }
+        });
+        let name = "Yapfast-0.4.1-windows-x64-setup.exe";
+        let sums =
+            format!("3b6a07d0d404fab4e23b6d34bc6696a6a312dd92821332385e5af7c01c421351  {name}\n");
+        let base = serve(vec![
+            ("SHA256SUMS.txt", sums.into_bytes()),
+            (signature::FILE, signed("stream")),
+        ]);
+        let release = served_release(&base);
+        let dir = tempfile::tempdir().unwrap();
+        let target = Target::Installer {
+            asset: Asset {
+                name: name.into(),
+                url: format!("http://{address}"),
+                size: 67108864,
+            },
+            program: dir.path().join("yapfast.exe"),
+            download_dir: dir.path().join("download"),
+        };
+        let progress = Progress::default();
+        eprintln!("READY");
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        runtime
+            .block_on(pending::stage(
+                dir.path(),
+                &client(),
+                &release,
+                &target,
+                &progress,
+            ))
+            .unwrap();
+        assert_eq!(progress.done.load(Ordering::Relaxed), 67108864);
+        let staged = pending::folder(dir.path());
+        let (_, digest) = pending::manifest(&staged).unwrap();
+        pending::copy_checked(&staged.join("payload"), &dir.path().join("copy"), &digest).unwrap();
+        server.join().unwrap();
+        eprintln!("DONE");
+    }
+
+    #[test]
+    fn cancelling_a_stalled_transfer_drops_the_partial_file() {
+        let runtime = BackgroundRuntime::new().unwrap();
+        let progress = Progress::default();
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let path = file.path().to_owned();
+        let work = async {
+            let _file = file;
+            progress.cancel();
+            std::future::pending::<Result<(), UpdateError>>().await
+        };
+        assert!(runtime.block_on(progress.cancellable(work)).is_err());
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_staged_update_is_authenticated_again_before_applying() {
+        let runtime = BackgroundRuntime::new().unwrap();
+        let name = "Yapfast-0.4.1-windows-x64-setup.exe";
+        let new = b"#!/bin/sh\nexit 0\n".to_vec();
+        let sums = format!("{}  {name}\n", sha(&new));
+        let base = serve(vec![
+            (name, new),
+            ("SHA256SUMS.txt", sums.into_bytes()),
+            (signature::FILE, signed("installer")),
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        let release = served_release(&base);
+        let target = Target::Installer {
+            asset: release
+                .assets
+                .iter()
+                .find(|a| a.name == name)
+                .unwrap()
+                .clone(),
+            program: dir.path().join("yapfast.exe"),
+            download_dir: dir.path().join("download"),
+        };
+        let progress = Progress::default();
+        progress.record("Checking");
+        runtime
+            .block_on(pending::stage(
+                dir.path(),
+                &client(),
+                &release,
+                &target,
+                &progress,
+            ))
+            .unwrap();
+        assert_eq!(progress.read().0, Stage::Staged);
+        let staged = pending::folder(dir.path());
+        let (_, digest) = pending::manifest(&staged).unwrap();
+        let part = target.staging().unwrap();
+        pending::copy_checked(&staged.join("payload"), &part, &digest).unwrap();
+        let prepared = runtime
+            .block_on(apply(&runtime, &target, part, &progress))
+            .unwrap();
+        assert_eq!(progress.read().0, Stage::Installing);
+        drop(prepared);
+        std::fs::write(staged.join("payload"), b"changed").unwrap();
+        assert!(
+            pending::copy_checked(&staged.join("payload"), &target.staging().unwrap(), &digest)
+                .is_err()
+        );
+        std::fs::write(staged.join("tag"), "v9.9.9").unwrap();
+        assert!(pending::manifest(&staged).is_err());
+        assert!(staging_files(&target).is_empty());
+        assert!(BLOCK <= 65536);
     }
 
     #[test]

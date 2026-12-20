@@ -1305,6 +1305,10 @@ msgstr "Terapkan"
 msgid "Apply Filters"
 msgstr "Terapkan Filter"
 
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Apply timing"
+msgstr "Waktu pemasangan"
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Apply, update or remove the themes you have."
 msgstr "Terapkan, perbarui atau hapus tema yang Anda miliki"
@@ -1412,6 +1416,10 @@ msgstr "Otomatis pindahkan anggota ke saluran ini dan nonaktifkan suara mereka k
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Automatically open Yapfast when your computer starts up"
 msgstr "Otomatis membuka Yapfast saat komputer Anda dimulai"
+
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Automatically when idle"
+msgstr "Otomatis saat tidak aktif"
 
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "AutoMod Block Message"
@@ -1681,6 +1689,10 @@ msgstr "Kartu untuk tautan, video, dan bot di bawah pesan. Gambar terkait tetap 
 msgid "Careful — you have unsaved changes!"
 msgstr "Perhatian — Anda memiliki perubahan yang belum disimpan!"
 
+#: src/update.rs
+msgid "Cargo couldn't build the update. Check your build tools."
+msgstr "Cargo gagal membangun pembaruan. Periksa alat kompilasi."
+
 #: crates/yapfast-iced/src/server_dialogs.rs
 msgid "category"
 msgstr "kategori"
@@ -1748,6 +1760,10 @@ msgstr "Ubah nama panggilan {}"
 #: crates/yapfast-iced/src/call/popups/share.rs
 msgid "Changes apply immediately"
 msgstr "Perubahan berlaku segera"
+
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Changing channels turns off automatic installation."
+msgstr "Mengganti kanal menonaktifkan pemasangan otomatis."
 
 #: crates/yapfast-iced/src/forward.rs crates/yapfast-iced/src/switcher.rs
 msgid "Channel"
@@ -1901,6 +1917,10 @@ msgstr "Pilih satu."
 msgid "Choose Role Icon"
 msgstr "Pilih Ikon Peran"
 
+#: src/desktop.rs
+msgid "Choose Source to rebuild this copy."
+msgstr "Pilih sumber untuk membangun ulang salinan ini."
+
 #: crates/yapfast-iced/src/call/stage/layout.rs
 msgid "Choose what to share"
 msgstr "Pilih yang ingin dibagikan"
@@ -2020,6 +2040,10 @@ msgstr "Warna dan efek tidak muncul di server, dan mungkin terlihat berbeda di D
 #: crates/yapfast-iced/src/settings/theme_page.rs
 msgid "Colours, fonts, shapes and spacing only: no theme animation, effect or motion."
 msgstr "Warna, font, bentuk, dan jarak saja: tidak ada animasi tema, efek, atau gerakan."
+
+#: src/update.rs
+msgid "Commit or stash local edits before rebuilding."
+msgstr "Lakukan commit atau stash perubahan lokal sebelum membangun ulang."
 
 #: crates/yapfast-iced/src/settings/pages/accessibility.rs
 msgid "Compact"
@@ -2189,6 +2213,10 @@ msgstr "Gagal memuat daftar keinginan."
 msgid "Couldn't play the sound. {}"
 msgstr "Gagal memutar suara. {}"
 
+#: src/update.rs
+msgid "Couldn't reach the update server."
+msgstr "Server pembaruan tidak dapat dijangkau."
+
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Couldn't read the file: {}"
 msgstr "Tidak bisa membaca file: {}"
@@ -2212,6 +2240,10 @@ msgstr "Tidak bisa menyimpan file tema: {}"
 #: crates/yapfast-iced/src/settings/updates.rs
 msgid "Couldn't update: {}"
 msgstr "Gagal memperbarui: {}"
+
+#: src/update.rs
+msgid "Couldn't write the update. Check free space and file permissions."
+msgstr "Gagal menyimpan pembaruan. Periksa ruang kosong dan izin berkas."
 
 #: crates/yapfast-iced/src/channel_settings.rs
 msgid "Couldn’t load available voice regions."
@@ -2837,6 +2869,10 @@ msgstr "Tidak tampilkan lagi"
 msgid "Done"
 msgstr "Selesai"
 
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Download and install verified updates automatically."
+msgstr "Unduh dan pasang pembaruan terverifikasi secara otomatis."
+
 #: src/desktop.rs
 msgid "Downloading"
 msgstr "Sedang mengunduh"
@@ -3239,6 +3275,10 @@ msgstr "Dikirim ke {}."
 msgid "EXPRESSION"
 msgstr "EKSPRESI"
 
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Fast-forward a clean main checkout and run Cargo to rebuild Yapfast."
+msgstr "Majukan cabang main yang bersih lalu bangun ulang Yapfast dengan Cargo."
+
 #: crates/yapfast-iced/src/picker/emoji.rs crates/yapfast-iced/src/picker/gifs.rs crates/yapfast-iced/src/rail.rs crates/yapfast-iced/src/sidebar/rows.rs
 msgid "Favorites"
 msgstr "Favorit"
@@ -3543,10 +3583,6 @@ msgstr "Izin Umum Server"
 msgid "Generate a new link"
 msgstr "Buat tautan baru"
 
-#: crates/yapfast-iced/src/settings/catalog.rs
-msgid "Get the newest features before release. Expect some bugs."
-msgstr "Dapatkan fitur terbaru sebelum rilis. Harap siapkan diri dengan beberapa bug."
-
 #: crates/yapfast-iced/src/server_settings/soundboard.rs
 msgid "Get the party started by uploading a sound"
 msgstr "Mulai acara dengan mengunggah suara"
@@ -3566,6 +3602,10 @@ msgstr "Gg"
 #: crates/yapfast-iced/src/picker/kit.rs
 msgid "GIFs"
 msgstr "GIFs"
+
+#: src/update.rs
+msgid "GitHub refused the request. Try again later."
+msgstr "GitHub menolak permintaan. Coba lagi nanti."
 
 #: crates/yapfast-core/src/application/channel_settings/mod.rs
 msgid "Give it a name."
@@ -3831,6 +3871,10 @@ msgstr "Ikon dari Solar oleh 480 Design (CC BY 4.0), banyak diadaptasi, dan dari
 msgid "Idle"
 msgstr "Tidak aktif"
 
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Idle waits for a minute without input, calls, streams or a message draft."
+msgstr "Menunggu satu menit tanpa input, panggilan, siaran, atau draf pesan."
+
 #: crates/yapfast-iced/src/mfa.rs
 msgid "If you do not have access to any other methods, the button below will activate in {} seconds."
 msgstr "Jika Anda tidak memiliki akses ke metode lain, tombol di bawah ini akan aktif dalam {} detik."
@@ -3912,10 +3956,6 @@ msgid "Inbox"
 msgstr "Kotak masuk"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
-msgid "Include nightly builds"
-msgstr "Sertakan build malam hari"
-
-#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Include seconds in message timestamps."
 msgstr "Sertakan detik pada waktu pengiriman pesan."
 
@@ -3955,7 +3995,7 @@ msgstr "Sensitivitas input"
 msgid "Install a theme from its GitHub repository."
 msgstr "Instal tema dari repositori GitHub."
 
-#: crates/yapfast-iced/src/settings/pages/about.rs
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/about.rs
 msgid "Install updates automatically"
 msgstr "Instal pembaruan secara otomatis"
 
@@ -4254,6 +4294,10 @@ msgstr "Bahasa dan waktu"
 #: crates/yapfast-iced/src/header_popovers.rs
 msgid "Last active {}"
 msgstr "Terakhir aktif {}"
+
+#: crates/yapfast-iced/src/settings/updates.rs
+msgid "Last checked: {}"
+msgstr "Terakhir diperiksa: {}"
 
 #: crates/yapfast-iced/src/call/details.rs
 msgid "Last ping:"
@@ -5155,7 +5199,7 @@ msgstr "Nama panggilan"
 msgid "Nickname for {}"
 msgstr "Nama panggilan untuk {}"
 
-#: src/build_info.rs
+#: src/build_info.rs crates/yapfast-iced/src/settings/pages/about.rs
 msgid "Nightly"
 msgstr "Malam hari"
 
@@ -5455,10 +5499,6 @@ msgstr "Bukan warna"
 msgid "Not all members are shown, use Search to find specific members"
 msgstr "Anggota tidak semua ditampilkan, gunakan Cari untuk menemukan anggota tertentu"
 
-#: crates/yapfast-iced/src/settings/pages/about.rs
-msgid "Not available yet."
-msgstr "Belum tersedia."
-
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Not in stage channels. A server's own sound comes before the one for all servers. Choosing one needs Nitro."
 msgstr "Tidak di saluran stage. Suara server sendiri datang sebelum suara semua server. Pilihan ini membutuhkan Nitro."
@@ -5670,6 +5710,10 @@ msgstr "pada @{}"
 #: crates/yapfast-iced/src/settings/pages/accessibility.rs
 msgid "On hover"
 msgstr "Saat dihover"
+
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "On next launch"
+msgstr "Saat dibuka kembali"
 
 #: crates/yapfast-iced/src/signin.rs
 msgid "On your phone, open Discord, go to Settings, tap Scan QR Code, and point the camera here. A new code replaces this one after a couple of minutes."
@@ -6332,6 +6376,14 @@ msgstr "Siap mulai panggilan?"
 msgid "Reason (optional)"
 msgstr "Alasan (opsional)"
 
+#: crates/yapfast-iced/src/settings/updates.rs
+msgid "Rebuild and restart"
+msgstr "Bangun ulang dan mulai ulang"
+
+#: src/update.rs
+msgid "Rebuilding requires a clean main branch tracking the official Yapfast repository."
+msgstr "Perlu cabang main bersih yang melacak repositori resmi Yapfast."
+
 #: crates/yapfast-iced/src/profile/full.rs
 msgid "Recent activity"
 msgstr "Aktivitas terbaru"
@@ -6600,7 +6652,7 @@ msgstr "Memulai ulang…"
 msgid "Restore"
 msgstr "Pulihkan"
 
-#: crates/yapfast-iced/src/message/mod.rs crates/yapfast-iced/src/onboarding.rs
+#: crates/yapfast-iced/src/message/mod.rs crates/yapfast-iced/src/onboarding.rs crates/yapfast-iced/src/settings/updates.rs
 msgid "Retry"
 msgstr "Coba lagi"
 
@@ -7496,6 +7548,14 @@ msgstr "Suara"
 msgid "Source"
 msgstr "Sumber"
 
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Source (git rebuild)"
+msgstr "Sumber (Git)"
+
+#: crates/yapfast-iced/src/settings/updates.rs
+msgid "Source rebuilds need a local Cargo build from the official repository."
+msgstr "Perlu versi yang dibangun secara lokal dengan Cargo dari repositori resmi."
+
 #: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/accessibility.rs
 msgid "Space between message groups"
 msgstr "Ruang antar kelompok pesan"
@@ -7536,7 +7596,7 @@ msgstr "Menghabiskan seluruh bit rate di setiap momen, termasuk yang tenang, buk
 msgid "SPOILER"
 msgstr "SPOILER"
 
-#: src/build_info.rs
+#: src/build_info.rs crates/yapfast-iced/src/settings/pages/about.rs
 msgid "Stable"
 msgstr "Stabil"
 
@@ -8048,10 +8108,6 @@ msgstr "Tanda tangan rilis untuk rilis lain, sehingga tidak ada yang diinstal."
 msgid "The release's sums are too large to be right."
 msgstr "Jumlah rincian rilis terlalu besar, tidak mungkin benar."
 
-#: src/update/install.rs
-msgid "The release's sums aren't text."
-msgstr "Rangkuman rilis tidak berbentuk teks."
-
 #: crates/yapfast-iced/src/custom_sounds.rs
 msgid "The selected file {}."
 msgstr "File yang dipilih {}."
@@ -8072,6 +8128,10 @@ msgstr "Progress bar boost server di atas saluran-saluran."
 msgid "The soft edge a theme puts round text."
 msgstr "Batas lembut yang diberikan tema untuk teks."
 
+#: src/update.rs
+msgid "The staged update couldn't be verified."
+msgstr "Pembaruan yang disiapkan gagal diverifikasi."
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "The tag and its badge beside people's names."
 msgstr "Tag dan badge di samping nama orang."
@@ -8083,6 +8143,10 @@ msgstr "Seni, warna, dan tata letak tema tetap."
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "The theme's sounds for messages, mentions and calls, in place of Yapfast's."
 msgstr "Suara tema untuk pesan, disebutkan, dan panggilan, menggantikan Yapfast."
+
+#: src/update.rs
+msgid "The update request timed out."
+msgstr "Waktu permintaan pembaruan habis."
 
 #: src/update/install.rs
 msgid "The update stopped partway."
@@ -8211,6 +8275,10 @@ msgstr "Berpikir untuk bekerja sama setelah pukul sembilan, jika orang-orang ber
 #: crates/yapfast-iced/src/settings/pages/connected_apps.rs
 msgid "This action will remove the link between your Discord account and {}"
 msgstr "Tindakan ini akan menghapus koneksi antara akun Discordmu dan {}"
+
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "This channel cannot install updates for this copy."
+msgstr "Kanal ini tidak dapat memasang pembaruan untuk salinan ini."
 
 #: crates/yapfast-iced/src/header_popovers.rs
 msgid "This channel doesn't have any pinned messages yet."
@@ -8724,6 +8792,10 @@ msgstr "Perbaruan tersedia · {}"
 msgid "Update Channel"
 msgstr "Perbarui Saluran"
 
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Update channel"
+msgstr "Kanal pembaruan"
+
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "Update Channel Permissions"
 msgstr "Perbarui Izin Saluran"
@@ -8787,6 +8859,10 @@ msgstr "Perbarui Suara Soundboard"
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "Update Stage"
 msgstr "Perbarui Stage"
+
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Update staged. It will apply on the next launch."
+msgstr "Pembaruan siap dipasang saat aplikasi dibuka kembali."
 
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "Update Sticker"
@@ -9660,10 +9736,6 @@ msgstr "Anda sendirian di sini. Tetap tinggal sebentar saja; orang lain bisa ber
 #: crates/yapfast-iced/src/settings/pages/account.rs
 msgid "You're in the preview"
 msgstr "Anda berada di tampilan pra-lihat"
-
-#: crates/yapfast-iced/src/settings/updates.rs
-msgid "You're running a build from source, so there's nothing to update."
-msgstr "Anda menjalankan build dari sumber, jadi tidak ada yang perlu diperbarui."
 
 #: crates/yapfast-iced/src/composer.rs
 msgid "You're timed out in this server until {}."

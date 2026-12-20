@@ -123,7 +123,9 @@ pub enum Pref {
     ShowIdle(bool),
     HideBlocked(bool),
     CheckUpdates(bool),
-    Nightlies(bool),
+    Channel(crate::desktop::UpdateChannel),
+    AutoInstall(bool, crate::desktop::UpdateChannel),
+    WhenIdle(bool),
     OpenOnStartup(bool),
     StartMinimized(bool),
     DiscordLinks(bool),
@@ -498,14 +500,30 @@ impl Settings {
             }
             Pref::CheckUpdates(on) => {
                 prefs.check_for_updates = on;
-                cx.keep("check_for_updates", on);
-                if on {
-                    cx.request(Request::LookForUpdates(true));
+                if !on {
+                    prefs.auto_install = false;
+                    cx.keep("auto_install", false);
                 }
+                cx.keep("check_for_updates", on);
+                cx.request(Request::LookForUpdates(on));
             }
-            Pref::Nightlies(on) => {
-                prefs.update_nightlies = on;
-                cx.keep("update_nightlies", on);
+            Pref::Channel(channel) => {
+                prefs.update_channel = Some(channel);
+                prefs.auto_install = false;
+                cx.keep("update_channel", channel);
+                cx.keep("auto_install", false);
+                cx.request(Request::LookForUpdates(false));
+            }
+            Pref::AutoInstall(on, channel) => {
+                prefs.auto_install = on;
+                prefs.update_channel = Some(channel);
+                cx.keep("update_channel", channel);
+                cx.keep("auto_install", on);
+                cx.request(Request::LookForUpdates(on));
+            }
+            Pref::WhenIdle(on) => {
+                prefs.update_when_idle = on;
+                cx.keep("update_when_idle", on);
             }
             Pref::OpenOnStartup(on) => {
                 set_autostart(match on {

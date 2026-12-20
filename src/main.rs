@@ -503,7 +503,11 @@ fn run_desktop(
     }
     yapfast_core::keep_discord_files(&root);
     let runtime = std::sync::Arc::new(runtime);
-    let shell = desktop::Shell::new(runtime.clone(), preview, instance);
+    let shell = desktop::Shell::new(runtime.clone(), preview, instance, root.clone());
+    if !preview && let Some(prepared) = shell.resume_update() {
+        shell.closed();
+        return finish_update(prepared, &start.restart_arguments());
+    }
     let ran = yapfast_iced::run(
         runtime,
         root,

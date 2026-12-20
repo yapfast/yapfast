@@ -1305,6 +1305,10 @@ msgstr "应用"
 msgid "Apply Filters"
 msgstr "应用过滤"
 
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Apply timing"
+msgstr "安装时机"
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Apply, update or remove the themes you have."
 msgstr "应用、更新或移除主题"
@@ -1412,6 +1416,10 @@ msgstr "自动把 不活跃的成员挪到此频道并将他们静音。此功�
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Automatically open Yapfast when your computer starts up"
 msgstr "计算机启动时自动打开 Yapfast"
+
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Automatically when idle"
+msgstr "空闲时自动安装"
 
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "AutoMod Block Message"
@@ -1681,6 +1689,10 @@ msgstr "消息中的链接、视频和机器人卡片。关联图片仍会显示
 msgid "Careful — you have unsaved changes!"
 msgstr "注意！您尚未保存更改！"
 
+#: src/update.rs
+msgid "Cargo couldn't build the update. Check your build tools."
+msgstr "Cargo 无法构建更新。请检查构建工具。"
+
 #: crates/yapfast-iced/src/server_dialogs.rs
 msgid "category"
 msgstr "类别"
@@ -1748,6 +1760,10 @@ msgstr "修改 {} 的昵称"
 #: crates/yapfast-iced/src/call/popups/share.rs
 msgid "Changes apply immediately"
 msgstr "设置立即生效"
+
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Changing channels turns off automatic installation."
+msgstr "更改渠道会关闭自动安装。"
 
 #: crates/yapfast-iced/src/forward.rs crates/yapfast-iced/src/switcher.rs
 msgid "Channel"
@@ -1901,6 +1917,10 @@ msgstr "选择一项"
 msgid "Choose Role Icon"
 msgstr "选择角色图标"
 
+#: src/desktop.rs
+msgid "Choose Source to rebuild this copy."
+msgstr "请选择源代码以重新构建此副本。"
+
 #: crates/yapfast-iced/src/call/stage/layout.rs
 msgid "Choose what to share"
 msgstr "选择要共享的内容"
@@ -2020,6 +2040,10 @@ msgstr "颜色和效果在服务器中不会显示，且在 Discord 中可能显
 #: crates/yapfast-iced/src/settings/theme_page.rs
 msgid "Colours, fonts, shapes and spacing only: no theme animation, effect or motion."
 msgstr "颜色、字体、形状和间距：不包含主题动画、特效或运动"
+
+#: src/update.rs
+msgid "Commit or stash local edits before rebuilding."
+msgstr "重新构建前，请提交或暂存本地更改（git stash）。"
 
 #: crates/yapfast-iced/src/settings/pages/accessibility.rs
 msgid "Compact"
@@ -2189,6 +2213,10 @@ msgstr "无法加载愿望清单。"
 msgid "Couldn't play the sound. {}"
 msgstr "无法播放音效。{}"
 
+#: src/update.rs
+msgid "Couldn't reach the update server."
+msgstr "无法连接更新服务器。"
+
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Couldn't read the file: {}"
 msgstr "无法读取文件：{}"
@@ -2212,6 +2240,10 @@ msgstr "无法保存主题文件：{}"
 #: crates/yapfast-iced/src/settings/updates.rs
 msgid "Couldn't update: {}"
 msgstr "无法更新：{}"
+
+#: src/update.rs
+msgid "Couldn't write the update. Check free space and file permissions."
+msgstr "无法写入更新。请检查可用空间和文件权限。"
 
 #: crates/yapfast-iced/src/channel_settings.rs
 msgid "Couldn’t load available voice regions."
@@ -2837,6 +2869,10 @@ msgstr "不要再提示"
 msgid "Done"
 msgstr "完成"
 
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Download and install verified updates automatically."
+msgstr "自动下载并安装已验证的更新。"
+
 #: src/desktop.rs
 msgid "Downloading"
 msgstr "下载中"
@@ -3239,6 +3275,10 @@ msgstr "已导出至 {}。"
 msgid "EXPRESSION"
 msgstr "表情和特效"
 
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Fast-forward a clean main checkout and run Cargo to rebuild Yapfast."
+msgstr "快进没有本地更改的 main 分支，然后使用 Cargo 重新构建 Yapfast。"
+
 #: crates/yapfast-iced/src/picker/emoji.rs crates/yapfast-iced/src/picker/gifs.rs crates/yapfast-iced/src/rail.rs crates/yapfast-iced/src/sidebar/rows.rs
 msgid "Favorites"
 msgstr "收藏"
@@ -3543,10 +3583,6 @@ msgstr "通用服务器权限"
 msgid "Generate a new link"
 msgstr "生成新的链接"
 
-#: crates/yapfast-iced/src/settings/catalog.rs
-msgid "Get the newest features before release. Expect some bugs."
-msgstr "首先体验新功能。可能会存在一些bug。"
-
 #: crates/yapfast-iced/src/server_settings/soundboard.rs
 msgid "Get the party started by uploading a sound"
 msgstr "从上传声音开始吧"
@@ -3566,6 +3602,10 @@ msgstr "Gg"
 #: crates/yapfast-iced/src/picker/kit.rs
 msgid "GIFs"
 msgstr "GIFs"
+
+#: src/update.rs
+msgid "GitHub refused the request. Try again later."
+msgstr "GitHub 拒绝了请求，请稍后重试。"
 
 #: crates/yapfast-core/src/application/channel_settings/mod.rs
 msgid "Give it a name."
@@ -3831,6 +3871,10 @@ msgstr "图标来自 480 Design 的 Solar（CC BY 4.0），部分经过修改，
 msgid "Idle"
 msgstr "闲置"
 
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Idle waits for a minute without input, calls, streams or a message draft."
+msgstr "等待一分钟，期间不能有输入、通话、直播或消息草稿。"
+
 #: crates/yapfast-iced/src/mfa.rs
 msgid "If you do not have access to any other methods, the button below will activate in {} seconds."
 msgstr "如果你无法访问其他方式，下方按钮将在 {} 秒后激活。"
@@ -3912,10 +3956,6 @@ msgid "Inbox"
 msgstr "收件箱"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
-msgid "Include nightly builds"
-msgstr "包含夜间版本"
-
-#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Include seconds in message timestamps."
 msgstr "在消息时间中显示秒数。"
 
@@ -3955,7 +3995,7 @@ msgstr "输入灵敏度"
 msgid "Install a theme from its GitHub repository."
 msgstr "从 GitHub 仓库安装主题"
 
-#: crates/yapfast-iced/src/settings/pages/about.rs
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/about.rs
 msgid "Install updates automatically"
 msgstr "自动安装更新"
 
@@ -4254,6 +4294,10 @@ msgstr "语言和时间"
 #: crates/yapfast-iced/src/header_popovers.rs
 msgid "Last active {}"
 msgstr "最后活跃时间 {}"
+
+#: crates/yapfast-iced/src/settings/updates.rs
+msgid "Last checked: {}"
+msgstr "上次检查：{}"
 
 #: crates/yapfast-iced/src/call/details.rs
 msgid "Last ping:"
@@ -5155,7 +5199,7 @@ msgstr "昵称"
 msgid "Nickname for {}"
 msgstr "{} 的昵称"
 
-#: src/build_info.rs
+#: src/build_info.rs crates/yapfast-iced/src/settings/pages/about.rs
 msgid "Nightly"
 msgstr "每日版"
 
@@ -5455,10 +5499,6 @@ msgstr "不是有效颜色"
 msgid "Not all members are shown, use Search to find specific members"
 msgstr "未显示出全部成员，请使用“搜索”来查找特定成员"
 
-#: crates/yapfast-iced/src/settings/pages/about.rs
-msgid "Not available yet."
-msgstr "暂不可用"
-
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Not in stage channels. A server's own sound comes before the one for all servers. Choosing one needs Nitro."
 msgstr "不在阶段频道中。服务器的本地声音优先于所有服务器的公共声音。选择此选项需要 Nitro。"
@@ -5670,6 +5710,10 @@ msgstr "@{} 上"
 #: crates/yapfast-iced/src/settings/pages/accessibility.rs
 msgid "On hover"
 msgstr "鼠标悬停时"
+
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "On next launch"
+msgstr "下次启动时"
 
 #: crates/yapfast-iced/src/signin.rs
 msgid "On your phone, open Discord, go to Settings, tap Scan QR Code, and point the camera here. A new code replaces this one after a couple of minutes."
@@ -6332,6 +6376,14 @@ msgstr "开始语音通话吗？"
 msgid "Reason (optional)"
 msgstr "原因（可选）"
 
+#: crates/yapfast-iced/src/settings/updates.rs
+msgid "Rebuild and restart"
+msgstr "重新构建并重启"
+
+#: src/update.rs
+msgid "Rebuilding requires a clean main branch tracking the official Yapfast repository."
+msgstr "重新构建需要跟踪 Yapfast 官方仓库且无本地更改的 main 分支。"
+
 #: crates/yapfast-iced/src/profile/full.rs
 msgid "Recent activity"
 msgstr "最新动态"
@@ -6600,7 +6652,7 @@ msgstr "正在重启…"
 msgid "Restore"
 msgstr "恢复"
 
-#: crates/yapfast-iced/src/message/mod.rs crates/yapfast-iced/src/onboarding.rs
+#: crates/yapfast-iced/src/message/mod.rs crates/yapfast-iced/src/onboarding.rs crates/yapfast-iced/src/settings/updates.rs
 msgid "Retry"
 msgstr "重试"
 
@@ -7496,6 +7548,14 @@ msgstr "声音"
 msgid "Source"
 msgstr "源"
 
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Source (git rebuild)"
+msgstr "源代码（Git 构建）"
+
+#: crates/yapfast-iced/src/settings/updates.rs
+msgid "Source rebuilds need a local Cargo build from the official repository."
+msgstr "需要从官方仓库使用 Cargo 在本地构建的版本。"
+
 #: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/accessibility.rs
 msgid "Space between message groups"
 msgstr "消息组间间距"
@@ -7536,7 +7596,7 @@ msgstr "每个时刻都占用全部比特率，包括静音时刻，而非平均
 msgid "SPOILER"
 msgstr "警告内容"
 
-#: src/build_info.rs
+#: src/build_info.rs crates/yapfast-iced/src/settings/pages/about.rs
 msgid "Stable"
 msgstr "稳定版"
 
@@ -8048,10 +8108,6 @@ msgstr "发布版签名属于另一个版本，因此未安装任何内容。"
 msgid "The release's sums are too large to be right."
 msgstr "发布版本的校验值过大，可能有误。"
 
-#: src/update/install.rs
-msgid "The release's sums aren't text."
-msgstr "该版本的文件不是文本格式。"
-
 #: crates/yapfast-iced/src/custom_sounds.rs
 msgid "The selected file {}."
 msgstr "所选文件：{}"
@@ -8072,6 +8128,10 @@ msgstr "服务器频道上方的提升进度条"
 msgid "The soft edge a theme puts round text."
 msgstr "主题为文本添加的柔和边缘"
 
+#: src/update.rs
+msgid "The staged update couldn't be verified."
+msgstr "无法验证已暂存的更新。"
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "The tag and its badge beside people's names."
 msgstr "人员姓名旁的标签及其徽章"
@@ -8083,6 +8143,10 @@ msgstr "主题的艺术风格、颜色和布局保持不变"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "The theme's sounds for messages, mentions and calls, in place of Yapfast's."
 msgstr "消息、@提及和通话的音效，替代 Yapfast 的音效"
+
+#: src/update.rs
+msgid "The update request timed out."
+msgstr "更新请求超时。"
 
 #: src/update/install.rs
 msgid "The update stopped partway."
@@ -8211,6 +8275,10 @@ msgstr "晚上九点后考虑合作，如果大家有兴趣的话。"
 #: crates/yapfast-iced/src/settings/pages/connected_apps.rs
 msgid "This action will remove the link between your Discord account and {}"
 msgstr "此操作将移除您的 Discord 账号与 {} 的关联"
+
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "This channel cannot install updates for this copy."
+msgstr "此渠道无法为当前副本安装更新。"
 
 #: crates/yapfast-iced/src/header_popovers.rs
 msgid "This channel doesn't have any pinned messages yet."
@@ -8724,6 +8792,10 @@ msgstr "有更新可用 · {}"
 msgid "Update Channel"
 msgstr "更新频道"
 
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Update channel"
+msgstr "更新渠道"
+
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "Update Channel Permissions"
 msgstr "更新频道权限"
@@ -8787,6 +8859,10 @@ msgstr "更新声音板声音"
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "Update Stage"
 msgstr "更新讲堂"
+
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Update staged. It will apply on the next launch."
+msgstr "更新已就绪，将在下次启动时安装。"
 
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "Update Sticker"
@@ -9660,10 +9736,6 @@ msgstr "你目前独自一人。可以停留多久都行，其他人稍后可加
 #: crates/yapfast-iced/src/settings/pages/account.rs
 msgid "You're in the preview"
 msgstr "你正在预览"
-
-#: crates/yapfast-iced/src/settings/updates.rs
-msgid "You're running a build from source, so there's nothing to update."
-msgstr "你正在使用源码构建版本，无需更新。"
 
 #: crates/yapfast-iced/src/composer.rs
 msgid "You're timed out in this server until {}."

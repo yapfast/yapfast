@@ -281,6 +281,10 @@ clipboard worker.
   ends the window so `main` finishes it), View release and Skip this
   version, and as a banner under Settings' sections. A look nobody asked
   for tells of a newer release once in a notification that opens About.
+  Automatic installation requires checks and separate consent. A staged
+  update waits for the next launch unless the person chose an idle restart.
+  Then the window checks every 15 seconds for a minute without input and
+  defers while a call, stream or message draft is active.
 
 ## Theme
 

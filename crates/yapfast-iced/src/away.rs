@@ -65,6 +65,11 @@ pub struct Away {
     pub(crate) watch: u32,
 }
 
+pub(crate) fn quiet() -> bool {
+    let last = LAST_USE.load(Ordering::Relaxed);
+    last != 0 && now().saturating_sub(last) >= 60_000
+}
+
 fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

@@ -22,6 +22,7 @@ setup=Yapfast-0.4.1-windows-x64-setup.exe appimage=Yapfast-0.4.1-x86_64.AppImage
 # What install.rs's tests serve as SHA256SUMS.txt.
 sign installer stable v0.4.1 "$(sum $'#!/bin/sh\nexit 0\n')  $setup"$'\n'
 sign mismatched stable v0.4.1 "$(sum 'what was published')  $setup"$'\n'
+sign stream stable v0.4.1 "$(head -c 67108864 /dev/zero | sha256sum | cut -d' ' -f1)  $setup"$'\n'
 sign empty stable v0.4.1 ''
 sign appimage-works stable v0.4.1 "$(sum $'#!/bin/sh\nexit 0\n')  $appimage"$'\n'
 sign appimage-fails stable v0.4.1 "$(sum $'#!/bin/sh\nexit 3\n')  $appimage"$'\n'

@@ -2,9 +2,8 @@
 //! (`desktop.rs`); this asks for a look when the check is turned on, on
 //! Check now, once at start with the check on and every six hours after,
 //! shows what it found, and tells of a newer release once in a
-//! notification that opens About. Nothing installs unless Update and
-//! restart is pressed; once the update is ready, the window ends so `main`
-//! can finish it. It runs with Settings closed; About only shows it
+//! notification that opens About. Automatic updates wait for startup or an idle window.
+//! It runs with Settings closed; About only shows it
 //! (`settings/updates.rs`).
 
 use std::time::Duration;
@@ -13,7 +12,7 @@ use iced::Task;
 
 use crate::{
     app::{App, Message},
-    desktop::{self, ABOUT, UpdateChoices, UpdateStatus, UpdatesShown},
+    desktop::{self, ABOUT, UpdateChannel, UpdateChoices, UpdateStatus, UpdatesShown},
     layout::Layout,
     settings::Section,
 };
@@ -38,9 +37,32 @@ pub enum Event {
 /// What the person chose of updates: nightlies or not, and the release
 /// skipped.
 pub fn choices(layout: &Layout) -> UpdateChoices {
+    let default = desktop::desktop()
+        .updates()
+        .map_or(UpdateChannel::Stable, |u| u.default_channel());
+    policy(layout, default)
+}
+
+pub fn saved_update_choices(root: &std::path::Path, default: UpdateChannel) -> UpdateChoices {
+    policy(&Layout::read(root), default)
+}
+
+fn policy(layout: &Layout, default: UpdateChannel) -> UpdateChoices {
     let prefs = &layout.prefs;
     UpdateChoices {
-        nightlies: prefs.update_nightlies,
+        channel: prefs.update_channel.unwrap_or(
+            if prefs.update_nightlies && default != UpdateChannel::Source {
+                UpdateChannel::Nightly
+            } else {
+                default
+            },
+        ),
+        automatic: prefs.check_for_updates
+            && prefs.auto_install
+            && prefs.update_channel.is_some_and(|channel| {
+                (channel == UpdateChannel::Source) == (default == UpdateChannel::Source)
+            }),
+        idle: prefs.update_when_idle,
         skipped: prefs.skipped_update.clone(),
     }
 }
@@ -61,7 +83,7 @@ pub fn look_for_updates(app: &mut App, announce: bool) {
         return;
     };
     app.announce_updates |= announce;
-    updates.look();
+    updates.look(update_choices(app));
 }
 
 /// The look or the update went further: a release to tell of, or an
@@ -76,6 +98,23 @@ pub fn updates_heard(app: &mut App) -> Task<Message> {
         return app.quit();
     }
     let choices = update_choices(app);
+    if updates.start_automatically() && choices.automatic {
+        updates.install(&choices, true);
+        app.announce_updates = false;
+    }
+    if updates.staged() && choices.automatic && choices.idle {
+        let state = app.client.state();
+        let voice = &state.voice;
+        if can_restart(
+            voice.room.is_some(),
+            voice.sharing.is_some(),
+            !voice.watching.is_empty(),
+            !state.draft().is_empty() || !app.composer.draft.text().is_empty(),
+            crate::away::quiet(),
+        ) {
+            return app.restart();
+        }
+    }
     if app.announce_updates && updates.shown(&choices).status != UpdateStatus::Checking {
         app.announce_updates = false;
         announce_update(app, updates.offered(&choices));
@@ -128,9 +167,10 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             }
         }
         Event::CheckNow => look_for_updates(app, false),
-        Event::Install => updates.install(&choices),
+        Event::Install => updates.install(&choices, false),
         Event::Cancel => updates.cancel(),
         Event::Skip => {
+            updates.discard();
             if let Some(offered) = updates.offered(&choices).filter(|offered| !offered.skipped) {
                 crate::layout::store(app.client.root(), "skipped_update", &offered.tag);
                 app.layout.prefs.skipped_update = Some(offered.tag);
@@ -151,6 +191,56 @@ pub fn updates_installing(app: &App) -> bool {
         && desktop::desktop()
             .updates()
             .is_some_and(|updates| updates.installing())
+}
+
+fn can_restart(call: bool, sharing: bool, watching: bool, draft: bool, quiet: bool) -> bool {
+    quiet && !(call || sharing || watching || draft)
+}
+
+pub fn waiting_for_idle(app: &App) -> bool {
+    let prefs = &app.layout.prefs;
+    prefs.check_for_updates
+        && prefs.auto_install
+        && prefs.update_when_idle
+        && desktop::desktop().updates().is_some_and(|u| u.staged())
+}
+
+#[test]
+fn installation_needs_checks_and_explicit_consent_for_the_build_kind() {
+    use UpdateChannel::{Nightly, Source, Stable};
+    let mut layout = Layout::default();
+    for channel in [Stable, Nightly, Source] {
+        let defaults = policy(&layout, channel);
+        assert_eq!(defaults.channel, channel);
+        assert!(!defaults.automatic && !defaults.idle);
+    }
+    layout.prefs.update_nightlies = true;
+    assert_eq!(policy(&layout, Stable).channel, Nightly);
+    layout.prefs.auto_install = true;
+    layout.prefs.update_channel = Some(Source);
+    assert!(!policy(&layout, Source).automatic);
+    layout.prefs.check_for_updates = true;
+    assert!(policy(&layout, Source).automatic);
+    assert!(!policy(&layout, Stable).automatic);
+    layout.prefs.update_channel = Some(Stable);
+    assert!(!policy(&layout, Source).automatic);
+    assert!(policy(&layout, Stable).automatic);
+}
+
+#[test]
+fn only_an_idle_window_without_a_call_stream_or_draft_can_restart() {
+    for flags in 0u8..32 {
+        assert_eq!(
+            can_restart(
+                flags & 1 != 0,
+                flags & 2 != 0,
+                flags & 4 != 0,
+                flags & 8 != 0,
+                flags & 16 != 0
+            ),
+            flags == 16
+        );
+    }
 }
 
 /// Settings on About, as the release's notification opens it.

@@ -17,6 +17,7 @@ use yapfast_core::i18n::later;
 use crate::build_info::Channel;
 
 pub mod install;
+pub mod rebuild;
 pub mod signature;
 
 /// Where Yapfast's releases are listed. Thirty reach the newest stable release
@@ -457,19 +458,184 @@ pub(crate) fn client() -> Result<reqwest::Client, String> {
         .map_err(|error| error.to_string())
 }
 
-/// Asks GitHub for the releases: one request, with no account or identifier
-/// beyond the program's name and version.
-pub async fn check() -> Result<Vec<Release>, String> {
-    let response = client()?
+/// Only transport failures are retried. Never retry a bad signature.
+#[derive(Debug, PartialEq, Eq)]
+pub enum UpdateError {
+    Timeout,
+    Http(u16),
+    Network,
+    Storage,
+    Dirty,
+    Source,
+    Build,
+    Invalid,
+    Detail(String),
+}
+
+impl From<std::io::Error> for UpdateError {
+    fn from(_: std::io::Error) -> Self {
+        Self::Storage
+    }
+}
+
+impl From<&str> for UpdateError {
+    fn from(message: &str) -> Self {
+        Self::Detail(message.to_owned())
+    }
+}
+
+impl From<String> for UpdateError {
+    fn from(error: String) -> Self {
+        Self::Detail(error)
+    }
+}
+
+impl UpdateError {
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Timeout => "timeout",
+            Self::Http(_) => "http",
+            Self::Network => "network",
+            Self::Storage => "storage",
+            Self::Dirty => "dirty",
+            Self::Source => "checkout",
+            Self::Build => "build",
+            Self::Invalid => "invalid",
+            Self::Detail(_) => "install",
+        }
+    }
+
+    pub fn message(&self) -> String {
+        use yapfast_core::i18n::tr;
+        match self {
+            Self::Timeout => tr("The update request timed out."),
+            Self::Http(403 | 429) => tr("GitHub refused the request. Try again later."),
+            Self::Http(status) => {
+                return format!(
+                    "{} (HTTP {status})",
+                    tr("Couldn't reach the update server.")
+                );
+            }
+            Self::Network => tr("Couldn't reach the update server."),
+            Self::Storage => {
+                tr("Couldn't write the update. Check free space and file permissions.")
+            }
+            Self::Dirty => tr("Commit or stash local edits before rebuilding."),
+            Self::Source => tr(
+                "Rebuilding requires a clean main branch tracking the official Yapfast repository.",
+            ),
+            Self::Build => tr("Cargo couldn't build the update. Check your build tools."),
+            Self::Invalid => tr("The staged update couldn't be verified."),
+            Self::Detail(message) => return message.clone(),
+        }
+        .to_owned()
+    }
+
+    fn delay(&self, attempt: u32) -> Option<std::time::Duration> {
+        let seconds = match self {
+            Self::Timeout | Self::Network | Self::Http(500..=599) => 1,
+            Self::Http(403 | 429) => 60,
+            _ => return None,
+        };
+        (attempt < 2).then(|| std::time::Duration::from_secs(seconds << attempt))
+    }
+}
+
+impl From<reqwest::Error> for UpdateError {
+    fn from(error: reqwest::Error) -> Self {
+        if let Some(status) = error.status() {
+            Self::Http(status.as_u16())
+        } else if error.is_timeout() {
+            Self::Timeout
+        } else {
+            Self::Network
+        }
+    }
+}
+
+/// Runs on the update worker, never on an executor or window thread.
+pub fn retry<T>(
+    work: impl FnMut() -> Result<T, UpdateError>,
+    progress: &install::Progress,
+) -> Result<T, UpdateError> {
+    retry_with(work, |delay| progress.wait(delay))
+}
+
+fn retry_with<T>(
+    mut work: impl FnMut() -> Result<T, UpdateError>,
+    mut wait: impl FnMut(std::time::Duration) -> Result<(), UpdateError>,
+) -> Result<T, UpdateError> {
+    let mut attempt = 0;
+    loop {
+        let error = match work() {
+            Ok(result) => return Ok(result),
+            Err(error) => error,
+        };
+        let Some(delay) = error.delay(attempt) else {
+            return Err(error);
+        };
+        tracing::warn!(
+            attempt,
+            seconds = delay.as_secs(),
+            "retrying update request"
+        );
+        wait(delay)?;
+        attempt += 1;
+    }
+}
+
+/// Ask GitHub for at most one bounded page.
+pub async fn check() -> Result<Vec<Release>, UpdateError> {
+    let mut response = client()?
         .get(RELEASES)
         .header("Accept", "application/vnd.github+json")
         .timeout(std::time::Duration::from_secs(20))
         .send()
-        .await
-        .and_then(|response| response.error_for_status())
-        .map_err(|error| error.without_url().to_string())?;
-    let body = response.bytes().await.map_err(|error| error.to_string())?;
-    parse_releases(&body).map_err(|error| error.to_string())
+        .await?
+        .error_for_status()?;
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        if body.len() + chunk.len() > 2 << 20 {
+            return Err(UpdateError::Invalid);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    parse_releases(&body).map_err(|_| UpdateError::Invalid)
+}
+
+#[test]
+fn transient_requests_recover_without_retrying_success() {
+    for (error, seconds) in [
+        (UpdateError::Timeout, 1),
+        (UpdateError::Http(403), 60),
+        (UpdateError::Http(500), 1),
+    ] {
+        let mut failure = Some(error);
+        let mut waits = Vec::new();
+        let result = retry_with(
+            || failure.take().map_or(Ok(42), Err),
+            |duration| {
+                waits.push(duration.as_secs());
+                Ok(())
+            },
+        );
+        assert_eq!(result, Ok(42));
+        assert_eq!(waits, [seconds]);
+    }
+}
+
+#[test]
+fn only_transient_failures_back_off_and_stop() {
+    for (error, base) in [
+        (UpdateError::Timeout, 1),
+        (UpdateError::Http(403), 60),
+        (UpdateError::Http(500), 1),
+    ] {
+        assert_eq!(error.delay(0).map(|d| d.as_secs()), Some(base));
+        assert_eq!(error.delay(1).map(|d| d.as_secs()), Some(2 * base));
+        assert_eq!(error.delay(2), None);
+    }
+    assert_eq!(UpdateError::Invalid.delay(0), None);
 }
 
 #[cfg(test)]

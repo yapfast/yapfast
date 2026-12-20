@@ -41,6 +41,13 @@ impl<'a> Page<'a> {
         let prefs = &self.cx.layout.prefs;
         let shown = crate::updates::shown(self.cx.layout).unwrap_or_default();
         let mut parts: Vec<Element<'a, Message>> = Vec::new();
+        if let Some(checked) = shown.checked {
+            let local = chrono::DateTime::<chrono::Local>::from(checked);
+            parts.push(form::note(
+                theme,
+                i18n::fill(tr("Last checked: {}"), &[&local.format("%Y-%m-%d %H:%M")]),
+            ));
+        }
         if !shown.manager.is_empty() {
             parts.push(form::note(
                 theme,
@@ -62,7 +69,8 @@ impl<'a> Page<'a> {
                 i18n::fill(tr("Couldn't check for updates: {}"), &[&shown.error])
             }
             UpdateStatus::Source => {
-                tr("You're running a build from source, so there's nothing to update.").to_owned()
+                tr("Source rebuilds need a local Cargo build from the official repository.")
+                    .to_owned()
             }
             UpdateStatus::Idle if prefs.check_for_updates => String::new(),
             UpdateStatus::Idle => tr("Update checks are turned off.").to_owned(),
@@ -149,7 +157,7 @@ impl<'a> Page<'a> {
                 .into(),
             );
         }
-        if !shown.installing {
+        if !shown.installing && !shown.staged {
             let mut buttons = Vec::new();
             let available = shown.status == UpdateStatus::Available;
             let on_accent = crate::theme::rgb(theme.on_accent);
@@ -158,7 +166,11 @@ impl<'a> Page<'a> {
                 buttons.push(
                     action(
                         theme,
-                        tr("Update and restart"),
+                        if shown.source_build {
+                            tr("Rebuild and restart")
+                        } else {
+                            tr("Update and restart")
+                        },
                         Kind::Primary,
                         Some(update_message(Event::Install)),
                     )
@@ -197,9 +209,13 @@ impl<'a> Page<'a> {
             buttons.push(
                 action(
                     theme,
-                    tr("Check now"),
+                    if shown.status == UpdateStatus::Failed || !shown.install_error.is_empty() {
+                        tr("Retry")
+                    } else {
+                        tr("Check now")
+                    },
                     Kind::Plain,
-                    (shown.status != UpdateStatus::Checking)
+                    (!shown.staged && shown.status != UpdateStatus::Checking)
                         .then(|| update_message(Event::CheckNow)),
                 )
                 .icon(self.cx.look.icon(Icon::Refresh, 18, plain))

@@ -68,6 +68,22 @@ impl<'a> Page<'a> {
             ),
         );
         let look = self.cx.look;
+        use crate::desktop::UpdateChannel::{Nightly, Source, Stable};
+        let choices = crate::updates::choices(self.cx.layout);
+        let shown = crate::updates::shown(self.cx.layout).unwrap_or_default();
+        let busy = shown.installing || shown.status == crate::desktop::UpdateStatus::Checking;
+        let paused = if !prefs.check_for_updates {
+            Some(tr("Update checks are turned off."))
+        } else if !shown.supported {
+            Some(tr("This channel cannot install updates for this copy."))
+        } else {
+            None
+        };
+        let channels = [
+            (Stable, tr("Stable")),
+            (Nightly, tr("Nightly")),
+            (Source, tr("Source (git rebuild)")),
+        ];
         let updates = self
             .card(Card::Updates)
             .push(form::padded(
@@ -77,25 +93,72 @@ impl<'a> Page<'a> {
                 self.switch(
                     Key::CheckUpdates,
                     prefs.check_for_updates,
-                    Some(pref(Pref::CheckUpdates(!prefs.check_for_updates))),
+                    (!shown.installing && shown.status != crate::desktop::UpdateStatus::Checking)
+                        .then(|| pref(Pref::CheckUpdates(!prefs.check_for_updates))),
                 )
                 .view(look),
             )
             .push(
-                self.switch(
-                    Key::Nightlies,
-                    prefs.update_nightlies,
-                    prefs
-                        .check_for_updates
-                        .then(|| pref(Pref::Nightlies(!prefs.update_nightlies))),
-                )
-                .off((!prefs.check_for_updates).then_some(tr("Update checks are turned off.")))
-                .view(look),
+                form::setting(tr("Update channel"))
+                    .id("update-nightlies")
+                    .hint(tr("Changing channels turns off automatic installation."))
+                    .below(form::buttons(channels.map(|(channel, name)| {
+                        let selected = channel == choices.channel;
+                        action(
+                            theme,
+                            name,
+                            if selected { Kind::Primary } else { Kind::Plain },
+                            (!selected && !busy).then(|| pref(Pref::Channel(channel))),
+                        )
+                        .into()
+                    })))
+                    .view(look),
             )
             .push(
                 form::setting(tr("Install updates automatically"))
-                    .off(Some(tr("Not available yet.")))
-                    .switch(theme, false, None)
+                    .id("auto-install")
+                    .hint(if shown.staged {
+                        tr("Update staged. It will apply on the next launch.")
+                    } else if choices.channel == Source {
+                        tr("Fast-forward a clean main checkout and run Cargo to rebuild Yapfast.")
+                    } else {
+                        tr("Download and install verified updates automatically.")
+                    })
+                    .off(paused)
+                    .switch(
+                        theme,
+                        choices.automatic,
+                        (paused.is_none() && !busy)
+                            .then(|| pref(Pref::AutoInstall(!choices.automatic, choices.channel))),
+                    )
+                    .view(look),
+            )
+            .push(
+                form::setting(tr("Apply timing"))
+                    .id("apply-timing")
+                    .hint(tr(
+                        "Idle waits for a minute without input, calls, streams or a message draft.",
+                    ))
+                    .below(form::buttons(
+                        [
+                            (false, tr("On next launch")),
+                            (true, tr("Automatically when idle")),
+                        ]
+                        .map(|(idle, name)| {
+                            action(
+                                theme,
+                                name,
+                                if idle == choices.idle {
+                                    Kind::Primary
+                                } else {
+                                    Kind::Plain
+                                },
+                                (choices.automatic && idle != choices.idle)
+                                    .then(|| pref(Pref::WhenIdle(idle))),
+                            )
+                            .into()
+                        }),
+                    ))
                     .view(look),
             );
         let ink = crate::theme::rgb(theme.text);

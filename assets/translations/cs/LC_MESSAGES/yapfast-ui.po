@@ -1309,6 +1309,10 @@ msgstr "Použít"
 msgid "Apply Filters"
 msgstr "Použít filtry"
 
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Apply timing"
+msgstr "Kdy instalovat"
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Apply, update or remove the themes you have."
 msgstr "Přiřaď, aktualizuj nebo odstraň styl."
@@ -1416,6 +1420,10 @@ msgstr "Automaticky členům zakáže mluvit a přesune je do tohoto kanálu, po
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Automatically open Yapfast when your computer starts up"
 msgstr "Automaticky otevře Yapfast při spuštění počítače"
+
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Automatically when idle"
+msgstr "Automaticky při nečinnosti"
 
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "AutoMod Block Message"
@@ -1685,6 +1693,10 @@ msgstr "Karty pro odkazy, videa a boty pod zprávami. Připojené obrázky stál
 msgid "Careful — you have unsaved changes!"
 msgstr "Opatrně – máš tu neuložené změny!"
 
+#: src/update.rs
+msgid "Cargo couldn't build the update. Check your build tools."
+msgstr "Cargo nedokázalo sestavit aktualizaci. Zkontrolujte nástroje pro sestavení."
+
 #: crates/yapfast-iced/src/server_dialogs.rs
 msgid "category"
 msgstr "Kategorie"
@@ -1752,6 +1764,10 @@ msgstr "Změna příjmení {}"
 #: crates/yapfast-iced/src/call/popups/share.rs
 msgid "Changes apply immediately"
 msgstr "Změny se ihned provedou"
+
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Changing channels turns off automatic installation."
+msgstr "Změna kanálu vypne automatickou instalaci."
 
 #: crates/yapfast-iced/src/forward.rs crates/yapfast-iced/src/switcher.rs
 msgid "Channel"
@@ -1905,6 +1921,10 @@ msgstr "Vyberte jedno."
 msgid "Choose Role Icon"
 msgstr "Vybrat ikonu role"
 
+#: src/desktop.rs
+msgid "Choose Source to rebuild this copy."
+msgstr "Pro nové sestavení této kopie zvolte zdrojový kód."
+
 #: crates/yapfast-iced/src/call/stage/layout.rs
 msgid "Choose what to share"
 msgstr "Vybrat, co sdílet"
@@ -2024,6 +2044,10 @@ msgstr "Barvy a efekty se nezobrazují v serverech a mohou vypadat jinak v Disco
 #: crates/yapfast-iced/src/settings/theme_page.rs
 msgid "Colours, fonts, shapes and spacing only: no theme animation, effect or motion."
 msgstr "Barvy, písma, tvar a vzdálenost pouze: žádné tématické animace, efekty nebo pohyb."
+
+#: src/update.rs
+msgid "Commit or stash local edits before rebuilding."
+msgstr "Před sestavením místní změny potvrďte nebo odložte pomocí git stash."
 
 #: crates/yapfast-iced/src/settings/pages/accessibility.rs
 msgid "Compact"
@@ -2193,6 +2217,10 @@ msgstr "Není možné načíst základní seznam."
 msgid "Couldn't play the sound. {}"
 msgstr "Není možné zvuk zahrát. {}"
 
+#: src/update.rs
+msgid "Couldn't reach the update server."
+msgstr "Server aktualizací není dostupný."
+
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Couldn't read the file: {}"
 msgstr "Neschopný číst soubor: {}"
@@ -2216,6 +2244,10 @@ msgstr "Neschopný uložit soubor tématu: {}"
 #: crates/yapfast-iced/src/settings/updates.rs
 msgid "Couldn't update: {}"
 msgstr "Nelze aktualizovat: {}"
+
+#: src/update.rs
+msgid "Couldn't write the update. Check free space and file permissions."
+msgstr "Aktualizaci nelze uložit. Zkontrolujte volné místo a oprávnění."
 
 #: crates/yapfast-iced/src/channel_settings.rs
 msgid "Couldn’t load available voice regions."
@@ -2841,6 +2873,10 @@ msgstr "Příště nezobrazovat"
 msgid "Done"
 msgstr "Hotovo"
 
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Download and install verified updates automatically."
+msgstr "Automaticky stahovat a instalovat ověřené aktualizace."
+
 #: src/desktop.rs
 msgid "Downloading"
 msgstr "Stahování"
@@ -3247,6 +3283,10 @@ msgstr "Exportováno do {}."
 msgid "EXPRESSION"
 msgstr "Výraz"
 
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Fast-forward a clean main checkout and run Cargo to rebuild Yapfast."
+msgstr "Posunout čistou větev main vpřed a znovu sestavit Yapfast pomocí Cargo."
+
 #: crates/yapfast-iced/src/picker/emoji.rs crates/yapfast-iced/src/picker/gifs.rs crates/yapfast-iced/src/rail.rs crates/yapfast-iced/src/sidebar/rows.rs
 msgid "Favorites"
 msgstr "Oblíbené"
@@ -3551,10 +3591,6 @@ msgstr "Obecná oprávnění serveru"
 msgid "Generate a new link"
 msgstr "Vygenerovat nový odkaz"
 
-#: crates/yapfast-iced/src/settings/catalog.rs
-msgid "Get the newest features before release. Expect some bugs."
-msgstr "Získáte nejnovější funkce před vydáním. Očekávejte některé chyby."
-
 #: crates/yapfast-iced/src/server_settings/soundboard.rs
 msgid "Get the party started by uploading a sound"
 msgstr "Rozjeď párty nahráním zvuku"
@@ -3574,6 +3610,10 @@ msgstr "Gg"
 #: crates/yapfast-iced/src/picker/kit.rs
 msgid "GIFs"
 msgstr "GIFs"
+
+#: src/update.rs
+msgid "GitHub refused the request. Try again later."
+msgstr "GitHub žádost odmítl. Zkuste to později."
 
 #: crates/yapfast-core/src/application/channel_settings/mod.rs
 msgid "Give it a name."
@@ -3839,6 +3879,10 @@ msgstr "Ikony z Solar od 480 Design (CC BY 4.0), některé upravené, a z Lucide
 msgid "Idle"
 msgstr "Nečinný"
 
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Idle waits for a minute without input, calls, streams or a message draft."
+msgstr "Čeká minutu bez vstupu, hovoru, vysílání nebo rozepsané zprávy."
+
 #: crates/yapfast-iced/src/mfa.rs
 msgid "If you do not have access to any other methods, the button below will activate in {} seconds."
 msgstr "Pokud nemáte přístup k žádnému jinému způsobu, bude tlačítko níže aktivní za {} sekund."
@@ -3920,10 +3964,6 @@ msgid "Inbox"
 msgstr "Příchozí"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
-msgid "Include nightly builds"
-msgstr "Zahrnout noční verze"
-
-#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Include seconds in message timestamps."
 msgstr "Zobrazit u zpráv čas včetně sekund."
 
@@ -3963,7 +4003,7 @@ msgstr "Citlivost vstupu"
 msgid "Install a theme from its GitHub repository."
 msgstr "Nainstalovat téma z GitHubu."
 
-#: crates/yapfast-iced/src/settings/pages/about.rs
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/about.rs
 msgid "Install updates automatically"
 msgstr "Instalovat aktualizace automaticky"
 
@@ -4262,6 +4302,10 @@ msgstr "Jazyk a čas"
 #: crates/yapfast-iced/src/header_popovers.rs
 msgid "Last active {}"
 msgstr "Poslední aktivita {}"
+
+#: crates/yapfast-iced/src/settings/updates.rs
+msgid "Last checked: {}"
+msgstr "Poslední kontrola: {}"
 
 #: crates/yapfast-iced/src/call/details.rs
 msgid "Last ping:"
@@ -5163,7 +5207,7 @@ msgstr "Přezdívka"
 msgid "Nickname for {}"
 msgstr "Jméno pro {}"
 
-#: src/build_info.rs
+#: src/build_info.rs crates/yapfast-iced/src/settings/pages/about.rs
 msgid "Nightly"
 msgstr "Noční verze"
 
@@ -5463,10 +5507,6 @@ msgstr "Neplatná barva"
 msgid "Not all members are shown, use Search to find specific members"
 msgstr "Nejsou zobrazeni všichni členové. Konkrétní členy můžeš najít pomocí vyhledávání"
 
-#: crates/yapfast-iced/src/settings/pages/about.rs
-msgid "Not available yet."
-msgstr "Zatím není k dispozici"
-
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Not in stage channels. A server's own sound comes before the one for all servers. Choosing one needs Nitro."
 msgstr "Nevejde se do kanálů pro stádium. Zvuk serveru je před zvukem pro všechny servery. Vybrání jednoho vyžaduje Nitro."
@@ -5678,6 +5718,10 @@ msgstr "na @{}"
 #: crates/yapfast-iced/src/settings/pages/accessibility.rs
 msgid "On hover"
 msgstr "Při přehledu"
+
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "On next launch"
+msgstr "Při příštím spuštění"
 
 #: crates/yapfast-iced/src/signin.rs
 msgid "On your phone, open Discord, go to Settings, tap Scan QR Code, and point the camera here. A new code replaces this one after a couple of minutes."
@@ -6342,6 +6386,14 @@ msgstr "Chceš zahájit hovor?"
 msgid "Reason (optional)"
 msgstr "Důvod (volitelný)"
 
+#: crates/yapfast-iced/src/settings/updates.rs
+msgid "Rebuild and restart"
+msgstr "Znovu sestavit a spustit"
+
+#: src/update.rs
+msgid "Rebuilding requires a clean main branch tracking the official Yapfast repository."
+msgstr "Sestavení vyžaduje čistou větev main sledující oficiální repozitář Yapfast."
+
 #: crates/yapfast-iced/src/profile/full.rs
 msgid "Recent activity"
 msgstr "Nedávná aktivita"
@@ -6610,7 +6662,7 @@ msgstr "Restartuji…"
 msgid "Restore"
 msgstr "Obnovit"
 
-#: crates/yapfast-iced/src/message/mod.rs crates/yapfast-iced/src/onboarding.rs
+#: crates/yapfast-iced/src/message/mod.rs crates/yapfast-iced/src/onboarding.rs crates/yapfast-iced/src/settings/updates.rs
 msgid "Retry"
 msgstr "Zkusit znovu"
 
@@ -7506,6 +7558,14 @@ msgstr "Zvuky"
 msgid "Source"
 msgstr "Zdroj"
 
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Source (git rebuild)"
+msgstr "Zdrojový kód (Git)"
+
+#: crates/yapfast-iced/src/settings/updates.rs
+msgid "Source rebuilds need a local Cargo build from the official repository."
+msgstr "Vyžaduje místní sestavení pomocí Cargo z oficiálního repozitáře."
+
 #: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/accessibility.rs
 msgid "Space between message groups"
 msgstr "Rozmezí mezi skupinami zpráv"
@@ -7546,7 +7606,7 @@ msgstr "Využívá celý bitový tok v každém okamžiku, i v klidu, místo pr�
 msgid "SPOILER"
 msgstr "SPOILER"
 
-#: src/build_info.rs
+#: src/build_info.rs crates/yapfast-iced/src/settings/pages/about.rs
 msgid "Stable"
 msgstr "Stabilní"
 
@@ -8058,10 +8118,6 @@ msgstr "Podpis vydání je pro jiné vydání, takže nic nebylo nainstalováno.
 msgid "The release's sums are too large to be right."
 msgstr "Součty vydání jsou příliš velké, aby byly správné."
 
-#: src/update/install.rs
-msgid "The release's sums aren't text."
-msgstr "Sčítání verze není text."
-
 #: crates/yapfast-iced/src/custom_sounds.rs
 msgid "The selected file {}."
 msgstr "Vybraný soubor {}"
@@ -8082,6 +8138,10 @@ msgstr "Pokročilý pruh serveru nad jeho kanály."
 msgid "The soft edge a theme puts round text."
 msgstr "Měkké okraje, které téma přidává textům."
 
+#: src/update.rs
+msgid "The staged update couldn't be verified."
+msgstr "Připravenou aktualizaci nelze ověřit."
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "The tag and its badge beside people's names."
 msgstr "Značka a její ikonka vedle názvů lidí."
@@ -8093,6 +8153,10 @@ msgstr "Umělosti, barvy a uspořádání tématu zůstávají."
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "The theme's sounds for messages, mentions and calls, in place of Yapfast's."
 msgstr "Zvuky tématu pro zprávy, zmínky a hovory, nahrazují zvuky Yapfast."
+
+#: src/update.rs
+msgid "The update request timed out."
+msgstr "Vypršel časový limit žádosti o aktualizaci."
 
 #: src/update/install.rs
 msgid "The update stopped partway."
@@ -8221,6 +8285,10 @@ msgstr "Myšlenka spolupráce po devíti, pokud lidé to přijmou."
 #: crates/yapfast-iced/src/settings/pages/connected_apps.rs
 msgid "This action will remove the link between your Discord account and {}"
 msgstr "Tato akce smaže propojení mezi tvým účtem na Discordu a aplikací {}"
+
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "This channel cannot install updates for this copy."
+msgstr "Tento kanál nemůže instalovat aktualizace této kopie."
 
 #: crates/yapfast-iced/src/header_popovers.rs
 msgid "This channel doesn't have any pinned messages yet."
@@ -8734,6 +8802,10 @@ msgstr "K dispozici je aktualizace · {}"
 msgid "Update Channel"
 msgstr "Upravit kanál"
 
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Update channel"
+msgstr "Kanál aktualizací"
+
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "Update Channel Permissions"
 msgstr "Aktualizovat oprávnění pro kanál"
@@ -8797,6 +8869,10 @@ msgstr "Aktualizovat zvuk v soundboardu"
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "Update Stage"
 msgstr "Aktualizovat pódium"
+
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Update staged. It will apply on the next launch."
+msgstr "Aktualizace je připravena. Nainstaluje se při příštím spuštění."
 
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "Update Sticker"
@@ -9672,10 +9748,6 @@ msgstr "Je tady jenom ty. Stačí zůstat, ostatní mohou se později připojit.
 #: crates/yapfast-iced/src/settings/pages/account.rs
 msgid "You're in the preview"
 msgstr "Jste v zobrazení náhledu"
-
-#: crates/yapfast-iced/src/settings/updates.rs
-msgid "You're running a build from source, so there's nothing to update."
-msgstr "Spouštíte verzi z zdrojového kódu, takže nic aktualizovat nemusíte."
 
 #: crates/yapfast-iced/src/composer.rs
 msgid "You're timed out in this server until {}."

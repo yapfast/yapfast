@@ -1305,6 +1305,10 @@ msgstr "Áp dụng"
 msgid "Apply Filters"
 msgstr "Áp Dụng Bộ Lọc"
 
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Apply timing"
+msgstr "Thời điểm cài đặt"
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Apply, update or remove the themes you have."
 msgstr "Ứng dụng và bot được phép sử dụng tài khoản Discord của bạn."
@@ -1412,6 +1416,10 @@ msgstr "Tự động di chuyển các thành viên có thời gian không hoạt
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Automatically open Yapfast when your computer starts up"
 msgstr "Tự động mở Yapfast khi máy tính khởi động"
+
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Automatically when idle"
+msgstr "Tự động khi rảnh"
 
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "AutoMod Block Message"
@@ -1681,6 +1689,10 @@ msgstr "Các thẻ cho liên kết, video và bot dưới các tin nhắn. Ảnh
 msgid "Careful — you have unsaved changes!"
 msgstr "Hãy cẩn thận – bạn chưa lưu các thay đổi!"
 
+#: src/update.rs
+msgid "Cargo couldn't build the update. Check your build tools."
+msgstr "Cargo không thể biên dịch bản cập nhật. Hãy kiểm tra công cụ biên dịch."
+
 #: crates/yapfast-iced/src/server_dialogs.rs
 msgid "category"
 msgstr "Danh Mục"
@@ -1748,6 +1760,10 @@ msgstr "Thay đổi tên hiển thị của {}"
 #: crates/yapfast-iced/src/call/popups/share.rs
 msgid "Changes apply immediately"
 msgstr "Thay đổi áp dụng ngay lập tức"
+
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Changing channels turns off automatic installation."
+msgstr "Đổi kênh sẽ tắt cài đặt tự động."
 
 #: crates/yapfast-iced/src/forward.rs crates/yapfast-iced/src/switcher.rs
 msgid "Channel"
@@ -1901,6 +1917,10 @@ msgstr "Chọn một lựa chọn."
 msgid "Choose Role Icon"
 msgstr "Chọn biểu tượng vai trò"
 
+#: src/desktop.rs
+msgid "Choose Source to rebuild this copy."
+msgstr "Chọn mã nguồn để biên dịch lại bản này."
+
 #: crates/yapfast-iced/src/call/stage/layout.rs
 msgid "Choose what to share"
 msgstr "Chọn nội dung chia sẻ"
@@ -2020,6 +2040,10 @@ msgstr "Màu sắc và hiệu ứng không hiển thị trên các server, và c
 #: crates/yapfast-iced/src/settings/theme_page.rs
 msgid "Colours, fonts, shapes and spacing only: no theme animation, effect or motion."
 msgstr "Màu sắc, font, hình dạng và khoảng cách chỉ: không có hiệu ứng, chuyển động hay hoạt động chủ đề."
+
+#: src/update.rs
+msgid "Commit or stash local edits before rebuilding."
+msgstr "Hãy tạo commit hoặc dùng git stash để lưu thay đổi cục bộ trước khi biên dịch lại."
 
 #: crates/yapfast-iced/src/settings/pages/accessibility.rs
 msgid "Compact"
@@ -2189,6 +2213,10 @@ msgstr "Không thể tải danh sách mong muốn."
 msgid "Couldn't play the sound. {}"
 msgstr "Không thể phát âm thanh. {}"
 
+#: src/update.rs
+msgid "Couldn't reach the update server."
+msgstr "Không thể kết nối với máy chủ cập nhật."
+
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Couldn't read the file: {}"
 msgstr "Không thể đọc tệp: {}"
@@ -2212,6 +2240,10 @@ msgstr "Không thể lưu tệp chủ đề: {}"
 #: crates/yapfast-iced/src/settings/updates.rs
 msgid "Couldn't update: {}"
 msgstr "Không thể cập nhật: {}"
+
+#: src/update.rs
+msgid "Couldn't write the update. Check free space and file permissions."
+msgstr "Không thể ghi bản cập nhật. Hãy kiểm tra dung lượng trống và quyền truy cập tệp."
 
 #: crates/yapfast-iced/src/channel_settings.rs
 msgid "Couldn’t load available voice regions."
@@ -2837,6 +2869,10 @@ msgstr "Không hiển thị lại nội dung này"
 msgid "Done"
 msgstr "Xong"
 
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Download and install verified updates automatically."
+msgstr "Tự động tải và cài đặt các bản cập nhật đã xác minh."
+
 #: src/desktop.rs
 msgid "Downloading"
 msgstr "Đang tải xuống"
@@ -3239,6 +3275,10 @@ msgstr "Đã xuất ra {}."
 msgid "EXPRESSION"
 msgstr "Biểu Cảm"
 
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Fast-forward a clean main checkout and run Cargo to rebuild Yapfast."
+msgstr "Cập nhật nhánh main sạch bằng fast-forward rồi biên dịch lại Yapfast bằng Cargo."
+
 #: crates/yapfast-iced/src/picker/emoji.rs crates/yapfast-iced/src/picker/gifs.rs crates/yapfast-iced/src/rail.rs crates/yapfast-iced/src/sidebar/rows.rs
 msgid "Favorites"
 msgstr "Ưa thích"
@@ -3543,10 +3583,6 @@ msgstr "Quyền Tổng Quát Máy Chủ"
 msgid "Generate a new link"
 msgstr "Tạo Link Mới"
 
-#: crates/yapfast-iced/src/settings/catalog.rs
-msgid "Get the newest features before release. Expect some bugs."
-msgstr "Nhận các tính năng mới trước khi phát hành. Có thể gặp một số lỗi."
-
 #: crates/yapfast-iced/src/server_settings/soundboard.rs
 msgid "Get the party started by uploading a sound"
 msgstr "Hãy bắt đầu bằng cách tải lên một âm thanh"
@@ -3566,6 +3602,10 @@ msgstr "Gg"
 #: crates/yapfast-iced/src/picker/kit.rs
 msgid "GIFs"
 msgstr "GIFs"
+
+#: src/update.rs
+msgid "GitHub refused the request. Try again later."
+msgstr "GitHub đã từ chối yêu cầu. Hãy thử lại sau."
 
 #: crates/yapfast-core/src/application/channel_settings/mod.rs
 msgid "Give it a name."
@@ -3831,6 +3871,10 @@ msgstr "Biểu tượng từ Solar bởi 480 Design (CC BY 4.0), nhiều biểu 
 msgid "Idle"
 msgstr "Chờ"
 
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Idle waits for a minute without input, calls, streams or a message draft."
+msgstr "Chờ một phút không có thao tác, cuộc gọi, buổi phát hay tin nhắn nháp."
+
 #: crates/yapfast-iced/src/mfa.rs
 msgid "If you do not have access to any other methods, the button below will activate in {} seconds."
 msgstr "Nếu bạn không có truy cập vào phương thức nào khác, nút dưới đây sẽ được kích hoạt trong {} giây."
@@ -3912,10 +3956,6 @@ msgid "Inbox"
 msgstr "Hộp thư đến"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
-msgid "Include nightly builds"
-msgstr "Bao gồm bản xây dựng hàng đêm"
-
-#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Include seconds in message timestamps."
 msgstr "Hiển thị cả giây trong thời gian gửi tin nhắn."
 
@@ -3955,7 +3995,7 @@ msgstr "Độ Nhạy Đầu Vào"
 msgid "Install a theme from its GitHub repository."
 msgstr "Cài đặt chủ đề từ kho lưu trữ GitHub của nó."
 
-#: crates/yapfast-iced/src/settings/pages/about.rs
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/about.rs
 msgid "Install updates automatically"
 msgstr "Cập nhật tự động"
 
@@ -4254,6 +4294,10 @@ msgstr "Ngôn ngữ và giờ"
 #: crates/yapfast-iced/src/header_popovers.rs
 msgid "Last active {}"
 msgstr "Hoạt động lần cuối {}"
+
+#: crates/yapfast-iced/src/settings/updates.rs
+msgid "Last checked: {}"
+msgstr "Lần kiểm tra gần nhất: {}"
 
 #: crates/yapfast-iced/src/call/details.rs
 msgid "Last ping:"
@@ -5155,7 +5199,7 @@ msgstr "Biệt danh"
 msgid "Nickname for {}"
 msgstr "Tên gọi cho {}"
 
-#: src/build_info.rs
+#: src/build_info.rs crates/yapfast-iced/src/settings/pages/about.rs
 msgid "Nightly"
 msgstr "Đêm hôm đó"
 
@@ -5455,10 +5499,6 @@ msgstr "Không phải màu sắc"
 msgid "Not all members are shown, use Search to find specific members"
 msgstr "Không phải tất cả thành viên đều được hiển thị, hãy sử dụng công cụ Tìm Kiếm để tìm các thành viên cụ thể"
 
-#: crates/yapfast-iced/src/settings/pages/about.rs
-msgid "Not available yet."
-msgstr "Hiện chưa khả dụng"
-
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Not in stage channels. A server's own sound comes before the one for all servers. Choosing one needs Nitro."
 msgstr "Không ở trong các kênh stage. Âm thanh của server sẽ được phát trước âm thanh chung của tất cả các server. Chọn lựa này cần Nitro."
@@ -5670,6 +5710,10 @@ msgstr "trên @{}"
 #: crates/yapfast-iced/src/settings/pages/accessibility.rs
 msgid "On hover"
 msgstr "Khi di chuột qua"
+
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "On next launch"
+msgstr "Khi mở ứng dụng lần sau"
 
 #: crates/yapfast-iced/src/signin.rs
 msgid "On your phone, open Discord, go to Settings, tap Scan QR Code, and point the camera here. A new code replaces this one after a couple of minutes."
@@ -6332,6 +6376,14 @@ msgstr "Sẵn sàng bắt đầu cuộc gọi?"
 msgid "Reason (optional)"
 msgstr "Lý do (tùy chọn)"
 
+#: crates/yapfast-iced/src/settings/updates.rs
+msgid "Rebuild and restart"
+msgstr "Biên dịch lại và khởi động lại"
+
+#: src/update.rs
+msgid "Rebuilding requires a clean main branch tracking the official Yapfast repository."
+msgstr "Cần nhánh main sạch theo dõi kho mã chính thức của Yapfast."
+
 #: crates/yapfast-iced/src/profile/full.rs
 msgid "Recent activity"
 msgstr "Hoạt động gần đây"
@@ -6600,7 +6652,7 @@ msgstr "Đang khởi động lại…"
 msgid "Restore"
 msgstr "Khôi phục"
 
-#: crates/yapfast-iced/src/message/mod.rs crates/yapfast-iced/src/onboarding.rs
+#: crates/yapfast-iced/src/message/mod.rs crates/yapfast-iced/src/onboarding.rs crates/yapfast-iced/src/settings/updates.rs
 msgid "Retry"
 msgstr "Thử lại"
 
@@ -7496,6 +7548,14 @@ msgstr "Âm thanh"
 msgid "Source"
 msgstr "Nguồn"
 
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Source (git rebuild)"
+msgstr "Mã nguồn (Git)"
+
+#: crates/yapfast-iced/src/settings/updates.rs
+msgid "Source rebuilds need a local Cargo build from the official repository."
+msgstr "Cần bản biên dịch cục bộ bằng Cargo từ kho mã chính thức."
+
 #: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/accessibility.rs
 msgid "Space between message groups"
 msgstr "Khoảng Cách Giữa Các Nhóm Tin Nhắn"
@@ -7536,7 +7596,7 @@ msgstr "Sử dụng toàn bộ băng thông cho mọi khoảnh khắc, kể cả
 msgid "SPOILER"
 msgstr "BÓNG GIÁN"
 
-#: src/build_info.rs
+#: src/build_info.rs crates/yapfast-iced/src/settings/pages/about.rs
 msgid "Stable"
 msgstr "Ổn định"
 
@@ -8048,10 +8108,6 @@ msgstr "Chữ ký của bản phát hành dành cho bản phát hành khác, do 
 msgid "The release's sums are too large to be right."
 msgstr "Các giá trị tổng của bản phát hành quá lớn nên không đúng."
 
-#: src/update/install.rs
-msgid "The release's sums aren't text."
-msgstr "Tệp tổng hợp của bản phát hành không phải là văn bản."
-
 #: crates/yapfast-iced/src/custom_sounds.rs
 msgid "The selected file {}."
 msgstr "Tập tin đã chọn {}"
@@ -8072,6 +8128,10 @@ msgstr "Thanh tiến trình nâng cấp của server trên các kênh của nó.
 msgid "The soft edge a theme puts round text."
 msgstr "Viền mờ mà chủ đề áp dụng cho văn bản."
 
+#: src/update.rs
+msgid "The staged update couldn't be verified."
+msgstr "Không thể xác minh bản cập nhật đã chuẩn bị."
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "The tag and its badge beside people's names."
 msgstr "Biểu tượng và huy hiệu bên cạnh tên người dùng."
@@ -8083,6 +8143,10 @@ msgstr "Hình ảnh, màu sắc và bố cục của chủ đề được giữ 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "The theme's sounds for messages, mentions and calls, in place of Yapfast's."
 msgstr "Âm thanh của chủ đề cho tin nhắn, nhắc nhở và cuộc gọi, thay thế cho Yapfast."
+
+#: src/update.rs
+msgid "The update request timed out."
+msgstr "Yêu cầu cập nhật đã hết thời gian chờ."
 
 #: src/update/install.rs
 msgid "The update stopped partway."
@@ -8211,6 +8275,10 @@ msgstr "Thảo luận hợp tác sau 9 giờ, nếu mọi người có hứng th
 #: crates/yapfast-iced/src/settings/pages/connected_apps.rs
 msgid "This action will remove the link between your Discord account and {}"
 msgstr "Hành động này sẽ xóa kết nối giữa tài khoản Discord của bạn và {}"
+
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "This channel cannot install updates for this copy."
+msgstr "Kênh này không thể cài bản cập nhật cho phiên bản này."
 
 #: crates/yapfast-iced/src/header_popovers.rs
 msgid "This channel doesn't have any pinned messages yet."
@@ -8724,6 +8792,10 @@ msgstr "Có bản cập nhật mới · {}"
 msgid "Update Channel"
 msgstr "Cập nhật Kênh"
 
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Update channel"
+msgstr "Kênh cập nhật"
+
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "Update Channel Permissions"
 msgstr "Cập Nhật Quyền Cho Kênh"
@@ -8787,6 +8859,10 @@ msgstr "Cập nhật âm thanh Biểu Cảm Tiếng"
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "Update Stage"
 msgstr "Cập nhật Sân Khấu"
+
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Update staged. It will apply on the next launch."
+msgstr "Bản cập nhật đã sẵn sàng và sẽ được áp dụng ở lần mở tiếp theo."
 
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "Update Sticker"
@@ -9660,10 +9736,6 @@ msgstr "Bạn đang ở đây một mình. Hãy ở lại bao lâu bạn muốn;
 #: crates/yapfast-iced/src/settings/pages/account.rs
 msgid "You're in the preview"
 msgstr "Bạn đang ở chế độ xem trước"
-
-#: crates/yapfast-iced/src/settings/updates.rs
-msgid "You're running a build from source, so there's nothing to update."
-msgstr "Bạn đang sử dụng bản xây dựng từ nguồn, nên không có gì cần cập nhật."
 
 #: crates/yapfast-iced/src/composer.rs
 msgid "You're timed out in this server until {}."
