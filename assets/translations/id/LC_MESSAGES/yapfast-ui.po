@@ -1817,10 +1817,6 @@ msgstr "Periksa speaker Anda, atau pilih yang lain."
 msgid "Checking for updates…"
 msgstr "Memeriksa pembaruan..."
 
-#: crates/yapfast-iced/src/signin.rs
-msgid "Checking the token..."
-msgstr "Memeriksa token..."
-
 #: src/desktop.rs
 msgid "Checking the update…"
 msgstr "Memeriksa pembaruan…"
@@ -2068,6 +2064,10 @@ msgstr "Aplikasi Terhubung"
 #: crates/yapfast-iced/src/sidebar/voice.rs
 msgid "Connected on another client"
 msgstr "Terhubung di klien lain"
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "Connecting to Discord..."
+msgstr "Menghubungkan ke Discord..."
 
 #: crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Connecting to {}'s stream..."
@@ -4367,7 +4367,7 @@ msgstr "Hubungkan"
 msgid "Link a Discord account first."
 msgstr "Hubungkan akun Discord terlebih dahulu."
 
-#: crates/yapfast-iced/src/composer.rs
+#: crates/yapfast-iced/src/accounts.rs crates/yapfast-iced/src/banners.rs crates/yapfast-iced/src/status.rs
 msgid "Link again"
 msgstr "Kirim tautan lagi"
 
@@ -4375,7 +4375,7 @@ msgstr "Kirim tautan lagi"
 msgid "Link your Discord account to see its servers and DMs in Yapfast, and join its calls. The login stays on this computer."
 msgstr "Hubungkan akun Discord Anda untuk melihat server dan pesan pribadi di Yapfast, serta bergabung dengan panggilan. Login tetap ada di komputer ini."
 
-#: crates/yapfast-iced/src/signin.rs
+#: crates/yapfast-iced/src/accounts.rs crates/yapfast-iced/src/signin.rs
 msgid "Link your Discord account with your phone."
 msgstr "Hubungkan akun Discord Anda dengan ponsel Anda."
 
@@ -6251,6 +6251,10 @@ msgstr "Tombol push to talk"
 #: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/voice.rs
 msgid "Push to talk release delay"
 msgstr "Waktu penundaan pelepasan push to talk"
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "QR sign-in is safer. Reusing a token can sign you out of the original app."
+msgstr "Masuk dengan kode QR lebih aman. Menggunakan kembali token bisa membuatmu keluar dari aplikasi asal."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Quality of Service high packet priority"
@@ -9415,6 +9419,10 @@ msgstr "Yapfast tidak bisa memantau tombol di aplikasi lain"
 #: crates/yapfast-iced/src/settings/pages/window.rs
 msgid "Yapfast doesn't open when your computer starts."
 msgstr "Yapfast tidak membuka saat komputer dimulai."
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "Yapfast forgot this login locally without asking Discord to sign out the original app."
+msgstr "Yapfast menghapus data login ini dari perangkat tanpa meminta Discord untuk mengeluarkanmu dari aplikasi asal."
 
 #: src/update/install.rs
 msgid "Yapfast has no folder."

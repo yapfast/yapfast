@@ -481,6 +481,8 @@ const BEA: User = { id: "1400000000000000099", username: "bea", global_name: "Be
 // changes through the next READY.
 let apiToken = TOKEN;
 let refreshingTo: string | null = null;
+// Reject just the next Identify, even when REST still accepts the same login.
+let rejectIdentify = false;
 /** Whether Alice has Nitro: `--nitro`, or POST /_control/nitro, with ?off
  *  to take it away again, which tells her session with USER_UPDATE. */
 let nitro = args.nitro;
@@ -3557,6 +3559,11 @@ function gatewayMessage(ws: Socket, text: string) {
       send(ws, 11, null);
       break;
     case 2: // Identify
+      if (rejectIdentify) {
+        rejectIdentify = false;
+        ws.close(4004, "Authentication failed.");
+        return;
+      }
       if (d.token !== apiToken && d.token !== SECOND_TOKEN) {
         console.error("gateway: identify with an unexpected token; closing");
         ws.close(4004, "Authentication failed.");
@@ -10115,6 +10122,25 @@ const server = Bun.serve<SocketData>({
         send(ws, 7, null);
       }
       return new Response("asked gateways to reconnect\n");
+    }
+    if (req.method === "POST" && path === "/_control/reject-identify") {
+      rejectIdentify = true;
+      return new Response("next Identify will fail\n");
+    }
+    if (req.method === "POST" && path === "/_control/reject-login") {
+      const via = await req.text();
+      if (via === "rest") {
+        // Leave the Gateway running until the client notices the REST refusal.
+        apiToken = "revoked";
+      } else {
+        const configuration = via === "configuration";
+        for (const ws of sockets) {
+          if (ws.data.identified && !ws.data.bea) {
+            ws.close(configuration ? 4012 : 4004, configuration ? "Invalid API version." : "Authentication failed.");
+          }
+        }
+      }
+      return new Response("rejected login\n");
     }
     if (req.method === "POST" && path === "/_control/refresh-token") {
       refreshingTo = (await req.text()).trim();

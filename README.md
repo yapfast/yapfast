@@ -268,7 +268,9 @@ servers just to snoop on your DMs, and no thanks :D).
   Yapfast never sees your password.
 - The login token stays in your system's credential store, and only ever goes
   to Discord. Unlinking deletes it, and signs out the session the QR code
-  made. A pasted token's session stays, as it's the app you copied it from.
+  made. You can also paste a token. QR sign-in is safer because reusing a
+  token can sign you out of the original app. Unlinking a pasted login
+  only forgets it locally.
 - It sends no analytics or crash reports. It looks for updates only if you
   turn on **Check for updates** in **Settings → About**, with one request to
   GitHub that says nothing about you.

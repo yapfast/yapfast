@@ -1821,10 +1821,6 @@ msgstr "Zkontrolujte své hlasové zařízení nebo vyberte jiné."
 msgid "Checking for updates…"
 msgstr "Kontrolování aktualizací…"
 
-#: crates/yapfast-iced/src/signin.rs
-msgid "Checking the token..."
-msgstr "Kontroluji token..."
-
 #: src/desktop.rs
 msgid "Checking the update…"
 msgstr "Kontroluji aktualizaci…"
@@ -2072,6 +2068,10 @@ msgstr "Propojené aplikace"
 #: crates/yapfast-iced/src/sidebar/voice.rs
 msgid "Connected on another client"
 msgstr "Připojeno přes jiného klienta"
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "Connecting to Discord..."
+msgstr "Připojování k Discordu..."
 
 #: crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Connecting to {}'s stream..."
@@ -4375,7 +4375,7 @@ msgstr "Připojit"
 msgid "Link a Discord account first."
 msgstr "Nejprve spoj Discord účet."
 
-#: crates/yapfast-iced/src/composer.rs
+#: crates/yapfast-iced/src/accounts.rs crates/yapfast-iced/src/banners.rs crates/yapfast-iced/src/status.rs
 msgid "Link again"
 msgstr "Odkaz znovu"
 
@@ -4383,7 +4383,7 @@ msgstr "Odkaz znovu"
 msgid "Link your Discord account to see its servers and DMs in Yapfast, and join its calls. The login stays on this computer."
 msgstr "Připojte svůj Discord účet, abyste viděli jeho servery a soukromé zprávy v Yapfast a mohli se připojit k jeho konferencím. Přihlášení zůstává na tomto počítači."
 
-#: crates/yapfast-iced/src/signin.rs
+#: crates/yapfast-iced/src/accounts.rs crates/yapfast-iced/src/signin.rs
 msgid "Link your Discord account with your phone."
 msgstr "Připojte Discordový účet k telefonu."
 
@@ -6261,6 +6261,10 @@ msgstr "Klávesová zkratka funkce Push to talk"
 #: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/voice.rs
 msgid "Push to talk release delay"
 msgstr "Prodlení po uvolnění klávesy Push to Talk"
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "QR sign-in is safer. Reusing a token can sign you out of the original app."
+msgstr "Přihlášení pomocí QR kódu je bezpečnější. Opětovné použití tokenu vás může odhlásit z původní aplikace."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Quality of Service high packet priority"
@@ -9425,6 +9429,10 @@ msgstr "Yapfast nemůže sledovat klávesy v jiných aplikacích"
 #: crates/yapfast-iced/src/settings/pages/window.rs
 msgid "Yapfast doesn't open when your computer starts."
 msgstr "Yapfast se nepři spuštění počítače neotevře."
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "Yapfast forgot this login locally without asking Discord to sign out the original app."
+msgstr "Yapfast smazal přihlašovací údaje z tohoto zařízení a nepožádal Discord o odhlášení z původní aplikace."
 
 #: src/update/install.rs
 msgid "Yapfast has no folder."

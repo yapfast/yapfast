@@ -1819,10 +1819,6 @@ msgstr "Ses cihazınızı kontrol edin veya diğerlerini seçin."
 msgid "Checking for updates…"
 msgstr "Güncelleme kontrol ediliyor..."
 
-#: crates/yapfast-iced/src/signin.rs
-msgid "Checking the token..."
-msgstr "Token kontrol ediliyor..."
-
 #: src/desktop.rs
 msgid "Checking the update…"
 msgstr "Güncelleme kontrol ediliyor…"
@@ -2070,6 +2066,10 @@ msgstr "Bağlı Uygulamalar"
 #: crates/yapfast-iced/src/sidebar/voice.rs
 msgid "Connected on another client"
 msgstr "Başka bir istemciye bağlı"
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "Connecting to Discord..."
+msgstr "Discord’a bağlanılıyor..."
 
 #: crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Connecting to {}'s stream..."
@@ -4371,7 +4371,7 @@ msgstr "Bağlantı"
 msgid "Link a Discord account first."
 msgstr "Bir Discord hesabını bağlamalısınız."
 
-#: crates/yapfast-iced/src/composer.rs
+#: crates/yapfast-iced/src/accounts.rs crates/yapfast-iced/src/banners.rs crates/yapfast-iced/src/status.rs
 msgid "Link again"
 msgstr "Bağlantıyı tekrar göster"
 
@@ -4379,7 +4379,7 @@ msgstr "Bağlantıyı tekrar göster"
 msgid "Link your Discord account to see its servers and DMs in Yapfast, and join its calls. The login stays on this computer."
 msgstr "Discord hesabınızı bağlayarak Yapfast'ta sunucularınıza ve DM'lerinize erişebilir ve toplantılarına katılabilirsiniz. Giriş bu bilgisayarda kalır."
 
-#: crates/yapfast-iced/src/signin.rs
+#: crates/yapfast-iced/src/accounts.rs crates/yapfast-iced/src/signin.rs
 msgid "Link your Discord account with your phone."
 msgstr "Telefonunuzla Discord hesabınızı bağla."
 
@@ -6256,6 +6256,10 @@ msgstr "Bas-Konuş Tuş Ataması"
 #: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/voice.rs
 msgid "Push to talk release delay"
 msgstr "Bas-Konuş Gecikmesi"
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "QR sign-in is safer. Reusing a token can sign you out of the original app."
+msgstr "QR koduyla giriş yapmak daha güvenlidir. Bir jetonu yeniden kullanmak, asıl uygulamadaki oturumunu kapatabilir."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Quality of Service high packet priority"
@@ -9420,6 +9424,10 @@ msgstr "Yapfast diğer uygulamalarda tuşları izleyemez"
 #: crates/yapfast-iced/src/settings/pages/window.rs
 msgid "Yapfast doesn't open when your computer starts."
 msgstr "Bilgisayarınız başlarken Yapfast açılmıyor."
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "Yapfast forgot this login locally without asking Discord to sign out the original app."
+msgstr "Yapfast bu giriş bilgilerini cihazdan sildi ve Discord’dan asıl uygulamadaki oturumu kapatmasını istemedi."
 
 #: src/update/install.rs
 msgid "Yapfast has no folder."

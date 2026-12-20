@@ -1,11 +1,8 @@
 //! Discord's HTTP API, called the way the web client calls it.
 
 use std::fmt::Write as _;
-use std::{
-    path::Path,
-    sync::{Arc, RwLock},
-};
-use tokio::io::AsyncReadExt as _;
+use std::{path::Path, sync::Arc};
+use tokio::{io::AsyncReadExt as _, sync::watch};
 
 use anyhow::{Context, Result, anyhow, bail};
 use reqwest::{
@@ -18,7 +15,7 @@ use serde_json::{Value, json};
 use crate::{
     captcha::{self, Captcha},
     client,
-    limits::{self, Limits, Refusals, Stopped},
+    limits::{self, Limits, Refusals},
     mfa, scheduled_event, search,
 };
 
@@ -348,11 +345,18 @@ impl Drop for ClearCaptcha<'_> {
     }
 }
 
+/// One credential shared by REST, the Gateway and plugin requests. Never logged.
+#[derive(Clone)]
+pub(crate) struct Login {
+    pub token: Arc<str>,
+    pub rejected: bool,
+}
+
 pub struct Api {
     http: Client,
     /// Empty without a login; Discord may refresh it in READY. Shared with the
     /// copies made for a plugin ([`Self::asking_for`]), as the limits are.
-    token: std::sync::Arc<RwLock<String>>,
+    login: watch::Sender<Login>,
     /// The API's base URL: Discord's, or the test server's.
     pub(crate) base: String,
     limits: std::sync::Arc<Limits>,
@@ -393,7 +397,10 @@ impl Api {
         };
         Ok(Self {
             http,
-            token: std::sync::Arc::new(RwLock::new(token)),
+            login: watch::Sender::new(Login {
+                token: token.into(),
+                rejected: false,
+            }),
             base,
             limits: std::sync::Arc::default(),
             refusals: std::sync::Arc::default(),
@@ -422,7 +429,7 @@ impl Api {
     pub fn asking_for(&self, asker: limits::Asker) -> Self {
         Self {
             http: self.http.clone(),
-            token: std::sync::Arc::clone(&self.token),
+            login: self.login.clone(),
             base: self.base.clone(),
             limits: std::sync::Arc::clone(&self.limits),
             refusals: std::sync::Arc::clone(&self.refusals),
@@ -505,31 +512,41 @@ impl Api {
             Some(confirmed) => request.header("X-Discord-MFA-Authorization", confirmed),
             None => request,
         };
-        let token = self.token();
-        if token.is_empty() {
+        let login = self.login.borrow();
+        if login.token.is_empty() {
             return request;
         }
-        request.header(header::AUTHORIZATION, token.as_str())
+        request.header(header::AUTHORIZATION, login.token.as_ref())
     }
 
-    fn token(&self) -> std::sync::RwLockReadGuard<'_, String> {
-        self.token
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    pub(crate) fn login(&self) -> watch::Receiver<Login> {
+        self.login.subscribe()
     }
 
-    pub(crate) fn current_token(&self) -> String {
-        self.token().clone()
+    pub(crate) fn current_token(&self) -> Arc<str> {
+        self.login.borrow().token.clone()
     }
 
-    /// Asks with `token` from now on: Discord refreshed the login to it.
-    pub fn relogin(&self, token: &str) {
-        token.clone_into(
-            &mut self
-                .token
-                .write()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()),
-        );
+    /// A late response for an earlier credential must not change its replacement.
+    pub(crate) fn relogin(&self, earlier: &str, token: &str) -> bool {
+        self.login.send_if_modified(|login| {
+            if login.rejected || login.token.as_ref() != earlier || earlier == token {
+                return false;
+            }
+            login.token = token.into();
+            login.rejected = false;
+            true
+        })
+    }
+
+    pub(crate) fn reject(&self, token: &str) -> bool {
+        self.login.send_if_modified(|login| {
+            if login.rejected || login.token.as_ref() != token {
+                return false;
+            }
+            login.rejected = true;
+            true
+        })
     }
 
     /// Trades a remote login's ticket for the login, encrypted with the key
@@ -2937,13 +2954,14 @@ impl Api {
         let mut captcha_tries = 0usize;
         let captcha_cb = solve_captcha.then_some(self.on_captcha.as_ref()).flatten();
         loop {
-            match self.refusals.check() {
-                Ok(()) => {}
-                Err(Stopped::Unauthorized) => bail!(UNAUTHORIZED),
-                Err(Stopped::Refused(wait)) => bail!(
+            if self.login.borrow().rejected {
+                bail!(UNAUTHORIZED);
+            }
+            if let Some(wait) = self.refusals.wait() {
+                bail!(
                     "Discord refused too many of Yapfast's requests lately, so Yapfast stopped asking. Try again in {} min.",
                     wait.as_secs().div_ceil(60)
-                ),
+                );
             }
             let held_from = std::time::Instant::now();
             if let Err(wait) = self.limits.acquire(&route).await {
@@ -2959,6 +2977,21 @@ impl Api {
                 );
             }
             let held = held_from.elapsed();
+            // The credential can change while waiting for a bucket or a captcha.
+            // Only requests built with authorization may carry a login.
+            let sent = if let Some(header) = request.headers_mut().get_mut(header::AUTHORIZATION) {
+                let login = self.login.borrow();
+                if login.rejected {
+                    bail!(UNAUTHORIZED);
+                }
+                if header.as_bytes() != login.token.as_bytes() {
+                    *header = HeaderValue::from_str(&login.token)?;
+                }
+                header.set_sensitive(true);
+                Some(login.token.clone())
+            } else {
+                None
+            };
             let backup = if !retried || captcha_cb.is_some() {
                 request.try_clone()
             } else {
@@ -2969,19 +3002,16 @@ impl Api {
                 .await
                 .context("Can't reach Discord.")?;
             let status = response.status();
-            let linked = !self.token().is_empty();
-            if linked {
+            if let Some(sent) = sent {
                 self.refusals.answered(status);
-            }
-            if status == StatusCode::UNAUTHORIZED && linked {
-                let body = body(response).await;
-                // Discord's answer to a login it no longer takes, rather than
-                // to one request.
-                if body["code"] == 0 {
-                    tracing::warn!("Discord refused the login; Yapfast stops asking");
-                    self.refusals.unauthorized();
+                if status == StatusCode::UNAUTHORIZED {
+                    let body = body(response).await;
+                    // MFA and permissions can refuse one operation without invalidating the login.
+                    if body["code"] == 0 && self.reject(&sent) {
+                        tracing::warn!("Discord refused the login; Yapfast stops asking");
+                    }
+                    return Err(refusal(status, &body));
                 }
-                return Err(refusal(status, &body));
             }
             if status != StatusCode::TOO_MANY_REQUESTS {
                 self.limits.update(&route, response.headers());
@@ -3779,6 +3809,65 @@ mod tests {
             refusal(StatusCode::UNAUTHORIZED, &login).to_string(),
             super::UNAUTHORIZED
         );
+    }
+
+    #[tokio::test]
+    async fn only_the_current_credentials_refusal_stops_requests() {
+        let api = super::Api::new("first".into()).unwrap();
+        let mut login = api.login();
+        assert!(api.relogin("first", "second"));
+        login.borrow_and_update();
+        assert!(!api.reject("first"));
+        assert!(!api.relogin("first", "late"));
+        assert!(!login.has_changed().unwrap());
+        assert!(api.reject("second"));
+        assert!(login.borrow_and_update().rejected);
+        assert!(!api.reject("second"));
+        assert!(!api.relogin("second", "late"));
+        assert!(login.borrow().rejected);
+        assert_eq!(api.current_token().as_ref(), "second");
+    }
+
+    #[tokio::test]
+    async fn a_delayed_401_and_an_mfa_challenge_leave_the_new_login_usable() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut api = super::Api::new("first".into()).unwrap();
+        api.base = format!("http://{}", listener.local_addr().unwrap());
+        for (expected, code) in [("first", 0), ("second", super::mfa::MFA_REQUIRED)] {
+            let refuse = async {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut lines = BufReader::new(&mut socket).lines();
+                let mut authorized = false;
+                while let Some(line) = lines.next_line().await.unwrap() {
+                    if line.is_empty() {
+                        break;
+                    }
+                    authorized |= line.eq_ignore_ascii_case(&format!("authorization: {expected}"));
+                }
+                assert!(authorized);
+                if code == 0 {
+                    assert!(api.relogin("first", "second"));
+                }
+                let body = format!(r#"{{"code":{code}}}"#);
+                let response = format!(
+                    "HTTP/1.1 401 Unauthorized
+Content-Length: {}
+Connection: close
+
+{body}",
+                    body.len()
+                );
+                socket.write_all(response.as_bytes()).await.unwrap();
+            };
+            let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                tokio::join!(api.me(), refuse)
+            })
+            .await
+            .unwrap();
+            assert!(result.is_err());
+            assert!(!api.login.borrow().rejected);
+        }
     }
 
     #[test]

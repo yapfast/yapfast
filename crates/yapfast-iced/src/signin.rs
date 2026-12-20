@@ -191,6 +191,7 @@ impl SignIn {
                 return Task::none();
             }
             Event::ShowCode => {
+                self.drop_token();
                 cx.dispatch(Action::LinkDiscord);
                 return Task::none();
             }
@@ -276,7 +277,7 @@ impl SignIn {
                 self.code = None;
                 // Linked: the token pasted, kept until now to fix a refused
                 // one, goes with its field.
-                if state.account.is_some() && !self.token.is_empty() {
+                if self.token_open {
                     self.drop_token();
                 }
                 return;
@@ -519,10 +520,9 @@ pub(crate) fn link_panel<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
             let mut panel = column![].spacing(12).width(Length::Fill);
             if ctx.state.discord_session_kept {
                 panel = panel.push(
-                    text(
-                        "Yapfast forgot your login on this computer. If you pasted a \
-                         token, the app or browser you copied it from is still signed in.",
-                    )
+                    text(tr(
+                        "Yapfast forgot this login locally without asking Discord to sign out the original app."
+                    ))
                     .size(14)
                     .color(theme.secondary)
                     .width(Length::Fill),
@@ -557,10 +557,9 @@ pub(crate) fn link_panel<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
                 ));
             }
             panel = panel.push(buttons).push(
-                text(
-                    "Pasting a token from another app can make Discord sign that app \
-                     out. The QR code is the safe way to link.",
-                )
+                text(tr(
+                    "QR sign-in is safer. Reusing a token can sign you out of the original app."
+                ))
                 .size(13)
                 .color(theme.secondary)
                 .width(Length::Fill),
@@ -623,7 +622,7 @@ pub(crate) fn link_panel<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
             }
             panel.into()
         }
-        Some(DiscordLink::Checking) => text(tr("Checking the token..."))
+        Some(DiscordLink::Checking) => text(tr("Connecting to Discord..."))
             .size(15)
             .color(theme.secondary)
             .into(),

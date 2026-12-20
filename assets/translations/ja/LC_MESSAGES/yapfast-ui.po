@@ -1817,10 +1817,6 @@ msgstr "スピーカーを確認するか、他のものを選択してくださ
 msgid "Checking for updates…"
 msgstr "バージョン確認中…"
 
-#: crates/yapfast-iced/src/signin.rs
-msgid "Checking the token..."
-msgstr "トークンを確認中..."
-
 #: src/desktop.rs
 msgid "Checking the update…"
 msgstr "更新中です…"
@@ -2068,6 +2064,10 @@ msgstr "連携済みアプリ"
 #: crates/yapfast-iced/src/sidebar/voice.rs
 msgid "Connected on another client"
 msgstr "別のクライアントに接続済み"
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "Connecting to Discord..."
+msgstr "Discord に接続中..."
 
 #: crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Connecting to {}'s stream..."
@@ -4367,7 +4367,7 @@ msgstr "リンク"
 msgid "Link a Discord account first."
 msgstr "Discordアカウントをリンクしてください。"
 
-#: crates/yapfast-iced/src/composer.rs
+#: crates/yapfast-iced/src/accounts.rs crates/yapfast-iced/src/banners.rs crates/yapfast-iced/src/status.rs
 msgid "Link again"
 msgstr "リンクを再表示"
 
@@ -4375,7 +4375,7 @@ msgstr "リンクを再表示"
 msgid "Link your Discord account to see its servers and DMs in Yapfast, and join its calls. The login stays on this computer."
 msgstr "Discord アカウントをリンクして、Yapfast でそのサーバーとダイアログを表示し、参加する呼び出しに参加できます。ログインはこのコンピュータに残ります。"
 
-#: crates/yapfast-iced/src/signin.rs
+#: crates/yapfast-iced/src/accounts.rs crates/yapfast-iced/src/signin.rs
 msgid "Link your Discord account with your phone."
 msgstr "電話でDiscordアカウントをリンク"
 
@@ -6251,6 +6251,10 @@ msgstr "プッシュトゥトークのキー割り当て"
 #: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/voice.rs
 msgid "Push to talk release delay"
 msgstr "プッシュトゥトークボタンを離した際の遅延"
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "QR sign-in is safer. Reusing a token can sign you out of the original app."
+msgstr "QRコードでのログインのほうが安全です。トークンを再利用すると、元のアプリからログアウトされることがあります。"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Quality of Service high packet priority"
@@ -9415,6 +9419,10 @@ msgstr "Yapfast は他のアプリのキーボード入力を監視できませ�
 #: crates/yapfast-iced/src/settings/pages/window.rs
 msgid "Yapfast doesn't open when your computer starts."
 msgstr "開始時にYapfastが起動しません。"
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "Yapfast forgot this login locally without asking Discord to sign out the original app."
+msgstr "Yapfast はこの端末からログイン情報を削除しました。元のアプリからのログアウトは Discord に要求していません。"
 
 #: src/update/install.rs
 msgid "Yapfast has no folder."

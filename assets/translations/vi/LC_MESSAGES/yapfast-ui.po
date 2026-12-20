@@ -1817,10 +1817,6 @@ msgstr "Kiểm tra loa của bạn, hoặc chọn những thiết bị khác."
 msgid "Checking for updates…"
 msgstr "Đang kiểm tra cập nhật…"
 
-#: crates/yapfast-iced/src/signin.rs
-msgid "Checking the token..."
-msgstr "Đang kiểm tra mã token..."
-
 #: src/desktop.rs
 msgid "Checking the update…"
 msgstr "Đang kiểm tra cập nhật…"
@@ -2068,6 +2064,10 @@ msgstr "Ứng Dụng Đã Kết Nối"
 #: crates/yapfast-iced/src/sidebar/voice.rs
 msgid "Connected on another client"
 msgstr "Đã kết nối trên một thiết bị khác"
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "Connecting to Discord..."
+msgstr "Đang kết nối với Discord..."
 
 #: crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Connecting to {}'s stream..."
@@ -4367,7 +4367,7 @@ msgstr "Liên kết"
 msgid "Link a Discord account first."
 msgstr "Liên kết tài khoản Discord trước."
 
-#: crates/yapfast-iced/src/composer.rs
+#: crates/yapfast-iced/src/accounts.rs crates/yapfast-iced/src/banners.rs crates/yapfast-iced/src/status.rs
 msgid "Link again"
 msgstr "Liên kết lại"
 
@@ -4375,7 +4375,7 @@ msgstr "Liên kết lại"
 msgid "Link your Discord account to see its servers and DMs in Yapfast, and join its calls. The login stays on this computer."
 msgstr "Liên kết tài khoản Discord để xem các server và tin nhắn riêng của nó trên Yapfast, và tham gia các cuộc gọi. Đăng nhập sẽ được giữ lại trên máy tính này."
 
-#: crates/yapfast-iced/src/signin.rs
+#: crates/yapfast-iced/src/accounts.rs crates/yapfast-iced/src/signin.rs
 msgid "Link your Discord account with your phone."
 msgstr "Liên kết tài khoản Discord của bạn với điện thoại của bạn."
 
@@ -6251,6 +6251,10 @@ msgstr "Phím Tắt Nhấn Để Nói"
 #: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/voice.rs
 msgid "Push to talk release delay"
 msgstr "Độ trễ Nhấn để Nói"
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "QR sign-in is safer. Reusing a token can sign you out of the original app."
+msgstr "Đăng nhập bằng mã QR an toàn hơn. Dùng lại mã thông báo có thể khiến bạn bị đăng xuất khỏi ứng dụng ban đầu."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Quality of Service high packet priority"
@@ -9415,6 +9419,10 @@ msgstr "Yapfast không thể theo dõi các phím trong các ứng dụng khác"
 #: crates/yapfast-iced/src/settings/pages/window.rs
 msgid "Yapfast doesn't open when your computer starts."
 msgstr "Yapfast không khởi động khi máy tính bạn khởi động."
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "Yapfast forgot this login locally without asking Discord to sign out the original app."
+msgstr "Yapfast đã xóa thông tin đăng nhập này trên thiết bị mà không yêu cầu Discord đăng xuất bạn khỏi ứng dụng ban đầu."
 
 #: src/update/install.rs
 msgid "Yapfast has no folder."
