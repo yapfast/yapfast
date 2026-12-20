@@ -56,41 +56,61 @@ type Renderer = iced::Renderer;
 // ---------------------------------------------------------------------------
 // Frame memory, known to the renderer's hook
 
+struct VideoMemory {
+    owners: usize,
+    own_preview: bool,
+}
+
 /// Video memory by its first byte's address, with how many live owners
 /// share it: frame buffers, and handles on a stream's slots. The hook draws
 /// only pictures whose bytes start here.
-static VIDEO: Mutex<Option<HashMap<usize, usize>>> = Mutex::new(None);
+static VIDEO: Mutex<Option<HashMap<usize, VideoMemory>>> = Mutex::new(None);
 /// Entries in `VIDEO`, so a picture costs no lock while no video is on.
 static VIDEO_COUNT: AtomicUsize = AtomicUsize::new(0);
 
-fn register(address: usize) {
+fn register(address: usize, own_preview: bool) {
     let mut video = VIDEO.lock().expect("video memory");
-    let count = video.get_or_insert_default().entry(address).or_insert(0);
-    if *count == 0 {
+    let memory = video
+        .get_or_insert_default()
+        .entry(address)
+        .or_insert(VideoMemory {
+            owners: 0,
+            own_preview,
+        });
+    if memory.owners == 0 {
         VIDEO_COUNT.fetch_add(1, Ordering::Relaxed);
     }
-    *count += 1;
+    memory.owners += 1;
 }
 
 fn unregister(address: usize) {
     let mut video = VIDEO.lock().expect("video memory");
     let Some(map) = video.as_mut() else { return };
-    if let Some(count) = map.get_mut(&address) {
-        *count -= 1;
-        if *count == 0 {
+    if let Some(memory) = map.get_mut(&address) {
+        memory.owners -= 1;
+        if memory.owners == 0 {
             map.remove(&address);
             VIDEO_COUNT.fetch_sub(1, Ordering::Relaxed);
         }
     }
 }
 
-fn is_video(address: usize) -> bool {
-    VIDEO_COUNT.load(Ordering::Relaxed) > 0
-        && VIDEO
-            .lock()
-            .expect("video memory")
-            .as_ref()
-            .is_some_and(|map| map.contains_key(&address))
+fn video_filter(address: usize) -> Option<i32> {
+    if VIDEO_COUNT.load(Ordering::Relaxed) == 0 {
+        return None;
+    }
+    VIDEO
+        .lock()
+        .expect("video memory")
+        .as_ref()?
+        .get(&address)
+        .map(|memory| {
+            if memory.own_preview {
+                yuv::POINT
+            } else {
+                yuv::BILINEAR
+            }
+        })
 }
 
 /// A camera frame's pixels, written by the core's decode thread and read by
@@ -115,7 +135,7 @@ impl FrameMemory {
         let memory = Arc::new(Self {
             pixels: UnsafeCell::new(vec![0; length].into_boxed_slice()),
         });
-        register(memory.address());
+        register(memory.address(), false);
         memory
     }
 
@@ -233,6 +253,7 @@ mod yuv {
 
     /// libyuv's `FilterMode`.
     pub const BILINEAR: c_int = 2;
+    pub const POINT: c_int = 0;
 
     unsafe extern "C" {
         /// Scales a 4-byte-per-pixel picture, writing only `clip` of the
@@ -271,9 +292,9 @@ fn draw(draw: &mut iced_tiny_skia::video::Draw<'_>) -> bool {
     if crate::widgets::cover::blur_frame(draw) {
         return true;
     }
-    if !is_video(draw.source.as_ptr() as usize) {
+    let Some(filter) = video_filter(draw.source.as_ptr() as usize) else {
         return false;
-    }
+    };
     let [clip_x, clip_y, clip_width, clip_height] = draw.clip;
     if clip_width == 0 || clip_height == 0 || draw.width == 0 || draw.height == 0 {
         return true;
@@ -327,7 +348,7 @@ fn draw(draw: &mut iced_tiny_skia::video::Draw<'_>) -> bool {
                 inner_y,
                 clip_width as _,
                 clip_height as _,
-                yuv::BILINEAR,
+                filter,
             );
             yuv::ABGRToARGB(
                 target.add(at),
@@ -513,7 +534,7 @@ impl Shared {
             }
             let taken = frames.take_timed(|width, height, pixels| {
                 let address = pixels.as_ptr() as usize;
-                register(address);
+                register(address, key == crate::call::stage::OWN_SCREEN);
                 let bytes = SlotBytes {
                     _frames: frames.clone(),
                     address,
@@ -784,7 +805,11 @@ impl<M> Widget<M, Theme, Renderer> for Video {
         renderer.draw_image(
             raster::Image {
                 handle,
-                filter_method: raster::FilterMethod::Linear,
+                filter_method: if self.key == crate::call::stage::OWN_SCREEN {
+                    raster::FilterMethod::Nearest
+                } else {
+                    raster::FilterMethod::Linear
+                },
                 rotation: iced::Radians(0.0),
                 border_radius: Default::default(),
                 opacity: 1.0,
@@ -840,6 +865,34 @@ mod frame_tests {
             size: (1, 1),
             time,
         }
+    }
+
+    #[test]
+    fn own_preview_scaling_preserves_colours_in_cpu_renderer() {
+        let source = [220, 45, 93, 255].repeat(8);
+        let address = source.as_ptr() as usize;
+        register(address, true);
+        for (width, height) in [(2, 2), (4, 2), (8, 4)] {
+            let mut target = vec![0; width * height * 4];
+            assert!(draw(&mut iced_tiny_skia::video::Draw {
+                source: &source,
+                width: 4,
+                height: 2,
+                x: 0,
+                y: 0,
+                to_width: width as u32,
+                to_height: height as u32,
+                clip: [0, 0, width as u32, height as u32],
+                target: &mut target,
+                target_width: width as u32,
+            }));
+            assert!(
+                target
+                    .chunks_exact(4)
+                    .all(|pixel| pixel == [93, 45, 220, 255])
+            );
+        }
+        unregister(address);
     }
 
     #[test]

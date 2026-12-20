@@ -209,9 +209,12 @@ and 9 Mbit/s above, the cap op 12 announces, with the frame rate as its
 `max_framerate`. Discord's client allows accounts without Nitro 720p30, but
 trials 1080p30 at 3.5 or 5 Mbit/s for them. The worker converts captured
 frames to I420 with libyuv, scales them with libyuv's filtering scaler, and
-encodes those; the preview is the same picture scaled down to the size the
-window draws it, at most 720p and 30 fps, or up to the stream's size and frame
-rate with "Enhanced live preview quality" in Settings, Voice & Video. The window
+encodes those. The local desktop preview is scaled directly from captured RGB
+pixels using point sampling, including the renderer's final scale, to
+avoid accumulating colour errors when the preview captures itself.
+It is scaled down to the size the window draws it, at most 720p and 30 fps, or
+up to the stream's size and frame rate with "Enhanced live preview quality" in
+Settings, Voice & Video. The window
 takes preview frames only while the preview is on screen, and once one has
 waited untaken for a quarter of a second the worker makes no more until it's
 taken, so a share hidden behind a game costs no preview. The window also

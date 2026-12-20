@@ -25,6 +25,16 @@ pub(crate) struct RawPicture {
 }
 
 unsafe extern "C" {
+    #[cfg(feature = "discord")]
+    fn yapfast_desktop_to_rgba(
+        bgra: *const c_uchar,
+        stride: c_int,
+        width: c_int,
+        height: c_int,
+        rgba: *mut c_uchar,
+        out_width: c_int,
+        out_height: c_int,
+    );
     fn yapfast_i420_to_rgba(
         picture: *const RawPicture,
         scratch: *mut c_uchar,
@@ -33,6 +43,31 @@ unsafe extern "C" {
         width: c_int,
         height: c_int,
     );
+}
+
+/// Scales a captured desktop directly into an opaque RGBA preview.
+#[cfg(feature = "discord")]
+pub(crate) fn desktop_to_rgba(
+    bgra: &[u8],
+    stride: u32,
+    (width, height): (u32, u32),
+    rgba: &mut [u8],
+    (out_width, out_height): (u32, u32),
+) {
+    assert!(stride >= width * 4 && bgra.len() >= stride as usize * height as usize);
+    assert!(rgba.len() >= out_width as usize * out_height as usize * 4);
+    // SAFETY: both buffers cover their dimensions at the stated strides.
+    unsafe {
+        yapfast_desktop_to_rgba(
+            bgra.as_ptr(),
+            stride as c_int,
+            width as c_int,
+            height as c_int,
+            rgba.as_mut_ptr(),
+            out_width as c_int,
+            out_height as c_int,
+        );
+    }
 }
 
 /// An I420 picture's planes, borrowed from whoever made it.
@@ -603,6 +638,43 @@ mod tests {
             "{rgba:?}"
         );
         assert_eq!(fit(1920, 1080, (640, 640)), (640, 360));
+    }
+
+    #[cfg(feature = "discord")]
+    #[test]
+    fn desktop_preview_preserves_colours_through_repeated_capture() {
+        // Include dark grays, saturated colours, and an unused alpha byte.
+        for rgb in [[24, 24, 24], [127, 127, 127], [220, 45, 93], [0, 255, 0]] {
+            let mut captured = [0u8; 40]; // 4x2 BGRA with padded rows.
+            let mut preview = [0u8; 32];
+            for row in captured.chunks_exact_mut(20) {
+                for pixel in row[..16].chunks_exact_mut(4) {
+                    pixel.copy_from_slice(&[rgb[2], rgb[1], rgb[0], 0]);
+                }
+            }
+            for _ in 0..256 {
+                desktop_to_rgba(&captured, 20, (4, 2), &mut preview, (4, 2));
+                assert!(
+                    preview
+                        .chunks_exact(4)
+                        .all(|p| p == [rgb[0], rgb[1], rgb[2], 255])
+                );
+                let mut smaller = [0; 16];
+                desktop_to_rgba(&captured, 20, (4, 2), &mut smaller, (2, 2));
+                assert!(
+                    smaller
+                        .chunks_exact(4)
+                        .all(|p| p == [rgb[0], rgb[1], rgb[2], 255]),
+                    "scaled {rgb:?} to {smaller:?}"
+                );
+                // Capture the displayed preview again in desktop byte order.
+                for (from, to) in preview.chunks_exact(16).zip(captured.chunks_exact_mut(20)) {
+                    for (from, to) in from.chunks_exact(4).zip(to.chunks_exact_mut(4)) {
+                        to.copy_from_slice(&[from[2], from[1], from[0], 0]);
+                    }
+                }
+            }
+        }
     }
 
     #[test]
