@@ -4,7 +4,7 @@
 //! each collection's name, those this account may not send here greyed with
 //! a lock; the pointed sticker's name at the foot. A click sends a sticker
 //! as a message of its own; its star keeps it among the favourites. Only
-//! the pictures in sight and a screen either side are asked of the core.
+//! nearby pictures and covers in reach on the rail are asked of the core.
 
 use std::hash::{Hash, Hasher};
 
@@ -62,7 +62,9 @@ pub struct Stickers {
     /// The section each heading heads, by the heading's place.
     headings: std::collections::HashMap<usize, usize>,
     /// The pictures last asked for.
-    asked: Vec<String>,
+    previews: kit::Previews,
+    pub(super) rail: kit::Scroll,
+    requested_covers: std::ops::Range<usize>,
 }
 
 impl Stickers {
@@ -185,6 +187,7 @@ impl Picker {
             }
         }
         grid.height = top;
+        tab.previews = kit::Previews::default();
         tab.grid = grid;
         tab.headings = headings;
         picker.hover = None;
@@ -198,26 +201,39 @@ impl Picker {
         let Some(tab) = &mut picker.stickers else {
             return;
         };
-        let mut asked: Vec<String> = Vec::new();
-        for section in &tab.grid.sections {
-            if let Mark::Sticker(url) = &section.mark
-                && !url.is_empty()
-                && !asked.contains(url)
-            {
+        let covers = kit::rail_range(tab.rail, tab.grid.sections.len());
+        let Some(indices) = tab
+            .previews
+            .changed(&tab.grid, scroll, covers != tab.requested_covers)
+        else {
+            return;
+        };
+        tab.requested_covers = covers.clone();
+        let capacity = indices.len() + covers.len();
+
+        let mut asked = Vec::with_capacity(capacity);
+        let mut add = |url: &String| {
+            if !url.is_empty() && !asked.contains(url) {
                 asked.push(url.clone());
             }
-        }
-        for (_, tile) in tab.grid.in_sight(scroll) {
-            if let Item::Sticker { picture, .. } = &tile.item
-                && !asked.contains(picture)
-            {
-                asked.push(picture.clone());
+        };
+        for &index in indices {
+            match &tab.grid.tiles[index].item {
+                Item::Sticker { picture, .. } => add(picture),
+                Item::Heading(_) => {
+                    if let Some(&section) = tab.headings.get(&index)
+                        && let Mark::Sticker(url) = &tab.grid.sections[section].mark
+                    {
+                        add(url);
+                    }
+                }
             }
         }
-        if asked == tab.asked {
-            return;
+        for section in &tab.grid.sections[covers] {
+            if let Mark::Sticker(url) = &section.mark {
+                add(url);
+            }
         }
-        tab.asked.clone_from(&asked);
         cx.client.dispatch(Action::StickersShown(asked));
     }
 
@@ -297,7 +313,8 @@ impl<'a> View<'a> {
                     Some(StickerPicture::Shown(picture)) => Some(picture),
                     _ => None,
                 };
-                self.cx.shot(
+                self.cx.picker_shot(
+                    &self.s.previews,
                     Shot::new(shown, Size::new(side, side))
                         .animation_kind(crate::layout::AnimationKind::Sticker)
                         .fit(Fit::Contain)
@@ -314,12 +331,21 @@ impl<'a> View<'a> {
         };
         let state = self.cx.state;
         let field = kit::search(&picker.field, tr("Find the perfect sticker"), theme);
+        let covers = kit::rail_range(tab.rail, tab.grid.sections.len());
         let rail = kit::rail(
             tab.grid
                 .sections
                 .iter()
-                .map(|section| self.sticker_mark(&section.mark, 32.0)),
+                .enumerate()
+                .map(|(index, section)| {
+                    if covers.contains(&index) {
+                        self.sticker_mark(&section.mark, 32.0)
+                    } else {
+                        Space::new().into()
+                    }
+                }),
             tab.grid.current(picker.scroll),
+            picker.tab,
             theme,
         );
         let hover = theme.hover;
@@ -347,7 +373,8 @@ impl<'a> View<'a> {
                         _ => None,
                     };
                     let mut face = stack![
-                        self.cx.shot(
+                        self.cx.picker_shot(
+                            &self.s.previews,
                             Shot::new(shown, Size::new(TILE, TILE))
                                 .animation_kind(crate::layout::AnimationKind::Sticker)
                                 .fit(Fit::Contain)

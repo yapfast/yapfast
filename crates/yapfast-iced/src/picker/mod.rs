@@ -58,6 +58,7 @@ pub enum Tab {
 pub enum Event {
     Field(field::Event),
     Scrolled(Viewport),
+    StickerRail(Scroll),
     /// The pointer came onto a tile, by its place, or left it.
     Hover(usize),
     Left(usize),
@@ -107,6 +108,7 @@ pub struct Picker {
     /// The rail's section the pointer is on, which the foot names.
     rail_hover: Option<usize>,
     emoji: Option<emoji::Emoji>,
+    previews: crate::animated::Players,
     gifs: Option<gifs::Gifs>,
     stickers: Option<stickers::Stickers>,
     /// What the layout was built for, so one built again for the same is
@@ -146,6 +148,7 @@ impl Picker {
     /// A tab shows, its field saying the core's search: the GIFs' and the
     /// stickers' are kept while the picker is shut, as Discord's are.
     fn show(&mut self, tab: Tab, query: &str) {
+        self.previews.clear();
         self.tab = tab;
         self.field.reset(query);
         self.scroll = Scroll::default();
@@ -177,6 +180,7 @@ impl Picker {
             hover: None,
             rail_hover: None,
             emoji: None,
+            previews: Default::default(),
             gifs: None,
             stickers: None,
             built: 0,
@@ -280,6 +284,13 @@ impl Picker {
             #[cfg(feature = "plugins")]
             Event::PluginTab(plugin) => {
                 self.plugin_tab = Some(plugin);
+                Task::none()
+            }
+            Event::StickerRail(scroll) => {
+                if let Some(stickers) = &mut self.stickers {
+                    stickers.rail = scroll;
+                    self.ask_stickers(cx);
+                }
                 Task::none()
             }
             Event::Scrolled(viewport) => {
@@ -409,8 +420,10 @@ impl Picker {
             Tab::Gifs => None,
         };
         tasks.push(self.scroll_grid(top.unwrap_or(0.0)));
-        if self.tab == Tab::Emoji {
-            self.emoji_reach(cx);
+        match self.tab {
+            Tab::Emoji => self.emoji_reach(cx),
+            Tab::Stickers => self.ask_stickers(cx),
+            Tab::Gifs => {}
         }
         Task::batch(tasks)
     }
@@ -437,6 +450,7 @@ impl Closes for Picker {
             close_tab(self.tab, cx);
         }
         // What its tabs held goes before the heap is given back.
+        self.previews.clear();
         self.emoji = None;
         self.gifs = None;
         self.stickers = None;
@@ -642,7 +656,10 @@ pub fn picker_room(app: &App) -> f32 {
 
 /// The picker, framed, with its tabs when it has them.
 pub fn view<'a>(picker: &'a Picker, cx: Ctx<'a>) -> Element<'a, Message> {
-    View { s: picker, cx }.view()
+    picker.previews.begin();
+    let view = View { s: picker, cx }.view();
+    picker.previews.end();
+    view
 }
 
 /// The picker's state and what it reads, as its tabs draw them.

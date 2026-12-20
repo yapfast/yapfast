@@ -400,3 +400,53 @@ fn the_emoji_pickers_animated_emoji_play_in_their_cells_until_it_closes() {
     let _ = crate::picker::close_picker(&mut app);
     assert_eq!(Arc::strong_count(&party), 1, "its player went");
 }
+
+#[test]
+fn scrolling_sticker_rail_releases_distant_covers_but_keeps_grid_pictures() {
+    use crate::picker::kit::Scroll;
+    use yapfast_core::chat::{Sticker, StickerCollection};
+    let (mut app, _folder) = super::server::discord_server(0, |_, _| {});
+    change(&mut app, |state| {
+        state.selected = Some("discord:10:11".into());
+        state.room_ready = true;
+    });
+    let _ = app.update(Message::OpenPicker(Target::Composer, Tab::Stickers));
+    change(&mut app, |state| {
+        state.stickers.packs = (0..20)
+            .map(|pack| StickerCollection {
+                id: (1000 + pack).to_string(),
+                name: format!("Pack {pack}"),
+                cover: (10000 + pack * 100).to_string(),
+                stickers: (0..30)
+                    .map(|i| {
+                        let id = 10000 + pack * 100 + i;
+                        Sticker {
+                            id: id.to_string(),
+                            name: format!("Sticker {id}"),
+                            picture: format!(
+                                "https://media.discordapp.net/stickers/{id}.gif?size=96"
+                            ),
+                            format: ready::STICKER_GIF,
+                            tags: String::new(),
+                            usable: true,
+                        }
+                    })
+                    .collect(),
+            })
+            .collect();
+    });
+    let held = |app: &App, pack: usize| {
+        let stickers = &app.client.state().stickers;
+        stickers
+            .pictures
+            .contains_key(&stickers.packs[pack].stickers[0].picture)
+    };
+    assert!(held(&app, 1) && !held(&app, 19));
+    let _ = app.update(Message::Picker(Event::StickerRail(Scroll {
+        top: 500.,
+        height: 300.,
+    })));
+    assert!(held(&app, 0) && !held(&app, 1) && held(&app, 19));
+    let _ = app.update(Message::Picker(Event::StickerRail(Scroll::default())));
+    assert!(held(&app, 1) && !held(&app, 19));
+}

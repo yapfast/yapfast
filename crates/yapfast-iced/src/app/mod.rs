@@ -737,10 +737,19 @@ impl App {
         match message {
             Message::Events(batch) => {
                 let events = std::mem::take(&mut *batch.lock().expect("event batch"));
+                let pictures_only = !events.is_empty()
+                    && events.iter().all(|event| {
+                        matches!(
+                            event,
+                            yapfast_core::chat::Event::Picture { .. }
+                                | yapfast_core::chat::Event::GifPicture { .. }
+                                | yapfast_core::chat::Event::StickerPicture { .. }
+                        )
+                    });
                 for event in events {
                     self.client.apply(event);
                 }
-                self.sync()
+                self.sync_after_events(pictures_only)
             }
             Message::Stopped => {
                 self.client.stopped();

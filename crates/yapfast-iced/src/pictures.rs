@@ -139,7 +139,7 @@ fn apply_media(look: MediaLook, pixels: &mut [u8], width: u32, height: u32) {
 
 /// `picture`'s pixels under the theme's content look: borrowed as they are
 /// when the look leaves them alone, so a stock fit copies nothing first.
-fn themed_native(picture: &Picture, look: MediaLook) -> std::borrow::Cow<'_, [u8]> {
+pub(crate) fn themed_native(picture: &Picture, look: MediaLook) -> std::borrow::Cow<'_, [u8]> {
     if look.media == Media::Normal {
         return std::borrow::Cow::Borrowed(&picture.rgba);
     }
@@ -341,6 +341,26 @@ impl Player {
             played: 0,
             spent: false,
         })
+    }
+
+    /// Start with the picker thumbnail already displayed. Only open the
+    /// file if the tile is still visible when its second frame is due.
+    pub fn preview(picture: &Arc<Picture>, now: Instant) -> Option<Self> {
+        let source = picture.clone();
+        let mut player = Self {
+            picture: picture.clone(),
+            frames: Box::new(
+                std::iter::once_with(move || source.frames())
+                    .flatten()
+                    .skip(1),
+            ),
+            index: 0,
+            due: now,
+            played: 0,
+            spent: false,
+        };
+        player.advance(now)?;
+        Some(player)
     }
 
     /// When the next frame is due; none once a picture that plays a set

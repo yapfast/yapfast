@@ -3591,6 +3591,7 @@ pub enum DiscordCommand {
     /// Lottie one drawn as it animates; [`Event::StickerPicture`] follows.
     StickerPicture {
         url: String,
+        cancelled: tokio::sync::watch::Receiver<bool>,
     },
     /// Post sticker `id` in `room` as a message of its own, as Discord's
     /// client does, as a reply to timeline item `reply` when the composer
