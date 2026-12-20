@@ -120,6 +120,7 @@ pub enum Event {
     Moved(Point),
     Release,
     Maximize,
+    ToggleFullscreen,
     Minimize,
     Close,
     /// An edge or corner pressed, by the direction it resizes.
@@ -604,6 +605,17 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::Maximize => {
             app.bar_drag.armed = None;
             id.map_or_else(Task::none, window::toggle_maximize)
+        }
+        Event::ToggleFullscreen => {
+            let Some(id) = id else {
+                return Task::none();
+            };
+            app.bar_drag.armed = None;
+            window::mode(id).then(move |mode| match mode {
+                window::Mode::Windowed => window::set_mode(id, window::Mode::Fullscreen),
+                window::Mode::Fullscreen => window::set_mode(id, window::Mode::Windowed),
+                window::Mode::Hidden => Task::none(),
+            })
         }
         Event::Minimize => Task::batch([
             app.set_minimized(true),

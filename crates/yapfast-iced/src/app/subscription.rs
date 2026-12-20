@@ -165,20 +165,24 @@ impl App {
             }
             _ => None,
         }));
+        if !self.recording_keybind() {
+            subscriptions.push(iced::event::listen_with(
+                |event, status, window| match event {
+                    iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                        key,
+                        physical_key,
+                        modifiers,
+                        repeat: false,
+                        ..
+                    }) => crate::shortcuts::heard(&key, physical_key, modifiers, status, window),
+                    _ => None,
+                },
+            ));
+        }
         // Ctrl+K opens the quick switcher wherever the keys are, and Ctrl+F
         // or Ctrl+Shift+F goes to the conversation's search, as Discord's
         // binds are: Ctrl+F fills in a server channel's `in:` first.
         if crate::signin::workspace(self) && !self.recording_keybind() {
-            subscriptions.push(iced::event::listen_with(|event, status, _| match event {
-                iced::Event::Keyboard(keyboard::Event::KeyPressed {
-                    key,
-                    physical_key,
-                    modifiers,
-                    repeat: false,
-                    ..
-                }) => crate::shortcuts::heard(&key, physical_key, modifiers, status),
-                _ => None,
-            }));
             subscriptions.push(iced::event::listen_with(|event, _, _| match event {
                 iced::Event::Keyboard(keyboard::Event::KeyPressed {
                     key,

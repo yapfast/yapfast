@@ -81,6 +81,12 @@ never shows where Windows first made it. A place whose title bar would
 show on no monitor, as after one was unplugged, is left for where Windows
 made the window, and a window larger than its monitor's work area is
 shrunk to it.
+
+F11 fills the screen with the main window and hides its title bar and
+borders. Press F11 again to return to the previous window placement.
+Fullscreen is temporary and the window keeps its windowed placement for
+the next start.
+
 What iced doesn't do, the root crate's desktop modules do:
 `src/desktop.rs` fills in the window's `Desktop` (`desktop.rs`) with the
 tray, notifications, the single
