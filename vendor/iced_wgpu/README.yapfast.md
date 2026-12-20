@@ -18,6 +18,13 @@ Changes, marked `Yapfast port` in the source:
   the frame that draws them. A 1080p video frame comes as a new handle each
   frame; uploaded on the worker, it was never ready before the next one
   replaced it, and the stream never showed.
+- `src/image/cache/worker.rs`: waiting image jobs and completed uploads each
+  have a 64 MiB payload budget and an item limit. The result budget counts
+  the retained handle and the texture size. An otherwise empty queue can
+  admit one oversized image; the single active worker's decode and upload
+  buffers are separate. Deferred visible requests retry when capacity is
+  freed. Unseen draw requests are cancelled; layout-only requests and
+  accepted explicit allocation callbacks can complete.
 - `src/enabled.rs` (new), `src/window/compositor.rs` `with_backend`,
   `src/lib.rs` `Headless::new`: the renderer starts only once
   `set_enabled(true)` says it may, as the app does when its GPU setting is

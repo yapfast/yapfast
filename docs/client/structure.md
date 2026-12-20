@@ -54,6 +54,11 @@ what costs is kept out of the view:
   either covers the box, cut about its middle (avatars, banners), or fits
   inside it keeping its shape, see-through around it, as a tall custom
   emoji or role icon does in its square.
+- The GPU image worker bounds the bytes waiting for decode and upload and
+  the bytes in completed results, separately. Images that no longer draw
+  are removed from the pending queue. Deferred visible requests retry as
+  space becomes available; layout-only measurements and explicit
+  allocations still receive their result.
 - Moving pictures (`animated::Animated`) advance inside their widget on the
   window's redraws, all on one clock, so a frame costs no message and no
   rebuild of the view. Their players (`animated::Players`) are one for each
