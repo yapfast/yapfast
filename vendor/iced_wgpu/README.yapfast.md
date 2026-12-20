@@ -15,9 +15,10 @@ Changes, marked `Yapfast port` in the source:
   as the quad shader does. Stock, each corner took the opposite corner's
   radius, so a banner round at the top was round at the bottom.
 - `src/image/cache.rs`: pictures up to 4K (`MAX_SYNC_SIZE`) are uploaded in
-  the frame that draws them. A 1080p video frame comes as a new handle each
-  frame; uploaded on the worker, it was never ready before the next one
-  replaced it, and the stream never showed.
+  the frame that draws them.
+- `src/image/video.rs`, `Renderer::draw_video`: video sources upload into
+  reusable textures outside the image atlas. The image pipeline still
+  handles filtering, clipping and compositing.
 - `src/enabled.rs` (new), `src/window/compositor.rs` `with_backend`,
   `src/lib.rs` `Headless::new`: the renderer starts only once
   `set_enabled(true)` says it may, as the app does when its GPU setting is

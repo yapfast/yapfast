@@ -14,6 +14,8 @@ pub struct Cache {
     atlas: Atlas,
     #[cfg(feature = "image")]
     raster: Raster,
+    #[cfg(feature = "image")]
+    video: super::video::Cache,
     #[cfg(feature = "svg")]
     vector: crate::image::vector::Cache,
     #[cfg(all(feature = "image", not(target_arch = "wasm32")))]
@@ -33,6 +35,8 @@ impl Cache {
             Worker::new(device, _queue, backend, layout.clone(), _shell);
 
         Self {
+            #[cfg(feature = "image")]
+            video: super::video::Cache::new(backend, layout.clone()),
             atlas: Atlas::new(device, backend, layout),
             #[cfg(feature = "image")]
             raster: Raster {
@@ -232,13 +236,8 @@ impl Cache {
 
         let image = memory.host()?;
 
-        // Yapfast port: a 1080p video frame (8 MiB) comes as a new handle
-        // every frame. Uploaded on the worker, it is never ready before the
-        // next one replaces it, and the stream never shows; upload frames up
-        // to 4K in the frame itself.
+        // Images above this size go to the upload worker.
         const MAX_SYNC_SIZE: usize = 3840 * 2160 * 4 + 1;
-
-        // TODO: Concurrent Wasm support
         if image.len() < MAX_SYNC_SIZE || cfg!(target_arch = "wasm32") {
             let entry = self.atlas.upload(
                 device,
@@ -270,6 +269,24 @@ impl Cache {
         None
     }
 
+    #[cfg(feature = "image")]
+    pub fn upload_video(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        belt: &mut wgpu::util::StagingBelt,
+        source: usize,
+        frame: &core::image::Handle,
+    ) -> Option<(&atlas::Entry, &Arc<wgpu::BindGroup>)> {
+        if let core::image::Handle::Rgba { width, height, .. } = frame {
+            let limit = device.limits().max_texture_dimension_2d;
+            if *width > limit || *height > limit {
+                return self.upload_raster(device, encoder, belt, frame);
+            }
+        }
+        self.video.upload(device, encoder, belt, source, frame)
+    }
+
     #[cfg(feature = "svg")]
     pub fn upload_vector(
         &mut self,
@@ -299,6 +316,7 @@ impl Cache {
     pub fn trim(&mut self) {
         #[cfg(feature = "image")]
         {
+            self.video.trim();
             self.receive();
             self.raster.cache.trim(&mut self.atlas, |_bind_group| {
                 #[cfg(not(target_arch = "wasm32"))]
