@@ -181,9 +181,9 @@ Yapfast starts from Discord as it last saw it, kept in the data directory by
   people by, and the member lists shown lately. Every message Discord sends
   from any server teaches Yapfast its author, so it keeps the 20,000 people it
   learned most lately and forgets a quarter of them, those learned longest
-  ago, once there are more. It's written at most every 20
-  seconds while connected. Calls and who is in voice aren't saved. On the
-  next start Yapfast shows it all at once, identifies with the saved status, and
+  ago, once there are more. It's written 20 seconds after a change while
+  connected, and at most every 5 minutes. Calls and who is in voice aren't
+  saved. On the next start Yapfast shows it all at once, identifies with the saved status, and
   READY replaces it. A saved member list shows at once, even before Yapfast
   connects, and Discord's sync replaces it. The list on screen is kept with
   them when the connection drops, so it shows again at once after

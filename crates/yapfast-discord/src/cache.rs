@@ -5,7 +5,8 @@
 //!   channels, its DMs, friends and status; the names Yapfast learned, which
 //!   messages and member lists show people by; and the member lists shown
 //!   lately. Calls and who is in voice are left out, since they're over by
-//!   then. Written at most every [`SAVE_DELAY`] while connected.
+//!   then. Written [`SAVE_DELAY`] after a change while connected, and at
+//!   most every [`SAVE_INTERVAL`].
 //! - `discord-messages/`: each channel shown lately, its newest
 //!   [`CHANNEL_MESSAGES`] messages, for the [`CHANNELS`] used last.
 //! - `discord-profiles/`: each profile shown lately, outside servers or in
@@ -72,6 +73,10 @@ use crate::{
 
 /// Changes within this long go to disk together.
 const SAVE_DELAY: Duration = Duration::from_secs(20);
+/// The least time between two saves of the account: while connected
+/// something changes every few seconds, and each save rewrites the whole
+/// file, megabytes on a large account.
+const SAVE_INTERVAL: Duration = Duration::from_secs(5 * 60);
 /// Where on Discord's CDN the pictures Yapfast keeps live.
 const PICTURE_PATHS: [&str; 11] = [
     "/assets/",
@@ -803,10 +808,11 @@ async fn keep_for(
     names: Arc<RwLock<Names>>,
 ) {
     let mut ended = false;
+    let mut saved: Option<tokio::time::Instant> = None;
     while !ended {
         ended = snapshots.changed().await.is_err();
         if !ended {
-            tokio::time::sleep(SAVE_DELAY).await;
+            tokio::time::sleep_until(next_save(saved, tokio::time::Instant::now())).await;
         }
         let snapshot = snapshots.borrow_and_update().clone();
         if snapshot.status != Status::Online {
@@ -820,6 +826,8 @@ async fn keep_for(
         };
         let (names, lists) = (names.clone(), lock(&LISTS).clone());
         let ready_state = lock(&READY_STATE).clone().unwrap_or_default();
+        saved = Some(tokio::time::Instant::now());
+        tracing::debug!("saving the Discord account");
         let written = tokio::task::spawn_blocking(move || {
             let (client_state, unreads) = &*ready_state;
             save(&file, &snapshot, &names, &lists, client_state, unreads)
@@ -829,6 +837,17 @@ async fn keep_for(
             tracing::warn!(%error, "could not save the Discord account");
         }
     }
+}
+
+/// When to save after a change at `now`: [`SAVE_DELAY`] later, so changes
+/// close together go together, and no sooner than [`SAVE_INTERVAL`] after
+/// the last save.
+fn next_save(
+    saved: Option<tokio::time::Instant>,
+    now: tokio::time::Instant,
+) -> tokio::time::Instant {
+    let soonest = now + SAVE_DELAY;
+    saved.map_or(soonest, |saved| soonest.max(saved + SAVE_INTERVAL))
 }
 
 /// Where a channel's messages are kept. Channel ids are numbers, which keeps
@@ -1565,6 +1584,22 @@ mod tests {
             "an unfavourited one's goes"
         );
         std::fs::remove_dir_all(&directory).ok();
+    }
+
+    #[test]
+    fn saves_a_while_after_a_change_and_no_more_often_than_the_interval() {
+        let now = tokio::time::Instant::now();
+        assert_eq!(next_save(None, now), now + SAVE_DELAY, "first save");
+        assert_eq!(
+            next_save(Some(now - SAVE_INTERVAL), now),
+            now + SAVE_DELAY,
+            "the last save is long past"
+        );
+        assert_eq!(
+            next_save(Some(now - SAVE_DELAY), now),
+            now - SAVE_DELAY + SAVE_INTERVAL,
+            "saved lately"
+        );
     }
 
     #[test]
