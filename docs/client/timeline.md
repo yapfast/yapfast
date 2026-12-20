@@ -76,6 +76,11 @@ top asks for earlier history, and near the end of a window of older
 messages for newer, until it reaches the present; after a failure, each
 waits for its retry.
 
+With the conversation's keys, Home goes to the top of the loaded history
+and End goes to the newest messages, including from a window of older
+messages. The empty composer lets these keys through; while typing a draft
+or using another text field they move the caret.
+
 A message shows the line above it (the reply it quotes, or who used the
 command it answers), the author line, its text, `(edited)`, its pictures,
 a file's card (its name and size), link previews and bots' cards (a bar of

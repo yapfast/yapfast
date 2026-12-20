@@ -68,6 +68,7 @@
         ["Toggle sticker picker", "Ctrl + S"],
         ["Dismiss the open panel or mark the channel as read", "Esc or Shift + Page Down"],
         ["Scroll the conversation or open inbox by a page", "Page Up or Page Down"],
+        ["Jump to the top of loaded history or to the newest message", "Home or End"],
         ["Jump to oldest unread message", "Shift + Page Up"],
         ["Start typing in the composer from the workspace", "Type anywhere"],
         ["Focus the newest message from the composer", "Ctrl + Up"],

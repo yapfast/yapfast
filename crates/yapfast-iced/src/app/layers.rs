@@ -548,6 +548,9 @@ impl App {
         if let Some(task) = crate::sidebar::tree::pressed(self, &key, modifiers) {
             return task;
         }
+        if let Some(task) = crate::paging::chat_edge(self, named, modifiers) {
+            return task;
+        }
         if modifiers.command()
             && key.as_ref() == keyboard::Key::Character("c")
             && let Some(copied) = crate::timeline::selection::copied_selection(self)

@@ -1373,6 +1373,7 @@ fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Messag
     .font(theme.font("body", crate::fonts::REGULAR))
     .pastes()
     .tabs(commanding)
+    .empty_edges(!commanding)
     .suggesting(crate::suggest::suggesting(ctx, Writing::Draft));
     // Always in a column after the same kind of widget, so the field
     // keeps its state (the keys) as the pills come and go.

@@ -442,6 +442,7 @@ pub struct Field<'a, M> {
     pastes: bool,
     /// Tab and Backspace at its start go to the app.
     tabs: bool,
+    empty_edges: bool,
     /// Takes no input, its text greyed.
     enabled: bool,
     /// Runs drawn as pills, and their inks.
@@ -521,6 +522,7 @@ impl<'a, M: Clone> Field<'a, M> {
             breaks: false,
             pastes: false,
             tabs: false,
+            empty_edges: false,
             enabled: true,
             pills: Vec::new(),
             pill_inks: None,
@@ -541,6 +543,12 @@ impl<'a, M: Clone> Field<'a, M> {
     /// Tab and Backspace at an empty field's start go to the app.
     pub fn tabs(mut self, tabs: bool) -> Self {
         self.tabs = tabs;
+        self
+    }
+
+    /// Bare Home and End go to the conversation when this field is empty.
+    pub fn empty_edges(mut self, enabled: bool) -> Self {
+        self.empty_edges = enabled;
         self
     }
 
@@ -1477,6 +1485,14 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Field<'_, M> {
                     // Page Up and Down scroll the list beside, as Discord's
                     // fields let them: they go on to the window.
                     (Some(key::Named::PageUp | key::Named::PageDown), _) => return,
+                    (Some(key::Named::Home | key::Named::End), _)
+                        if self.empty_edges
+                            && !self.suggesting
+                            && modifiers.is_empty()
+                            && inner.editor.is_empty() =>
+                    {
+                        return;
+                    }
                     (Some(key::Named::Tab), _) if self.tabs => {
                         return publish(shell, Event::Tab(modifiers.shift()));
                     }

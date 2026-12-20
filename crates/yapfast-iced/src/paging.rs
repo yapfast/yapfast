@@ -63,6 +63,28 @@ pub fn key(app: &mut App, key: &Key, modifiers: Modifiers) -> Option<Task<Messag
     None
 }
 
+/// Home and End in the conversation, after the focused controls have had
+/// their keys. Home goes to the top of the loaded history.
+pub fn chat_edge(app: &mut App, key: Option<Named>, modifiers: Modifiers) -> Option<Task<Message>> {
+    if !modifiers.is_empty()
+        || app.client.state().selected.is_none()
+        || app.timeline.messages.is_empty()
+    {
+        return None;
+    }
+    match key {
+        Some(Named::Home) => {
+            let top = (app.timeline.total_height() - app.timeline.height).max(0.0);
+            Some(timeline::scroll::move_to(app, top))
+        }
+        Some(Named::End) if app.client.state().detached => {
+            Some(timeline::update(app, timeline::Event::JumpPresent))
+        }
+        Some(Named::End) => Some(timeline::scroll::go_to_end(app)),
+        _ => None,
+    }
+}
+
 /// The thread's messages beside the channel, not the New Thread form.
 fn thread_shown(app: &App) -> bool {
     crate::thread::aside_shown(app)
