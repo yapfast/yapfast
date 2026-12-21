@@ -506,20 +506,7 @@ fn verify_plugin(entry: &Entry, snapshot: &Snapshot) -> anyhow::Result<String> {
     let Some(named) = &manifest.script else {
         bail!("a listed plugin has a module, and this manifest names none");
     };
-    let relative = manifest.resolve(named).with_context(|| {
-        format!(
-            "the manifest names `{}`, which isn't in the plugin",
-            named.display()
-        )
-    })?;
-    let module = snapshot
-        .file(&relative, super::MODULE_CAP)?
-        .with_context(|| {
-            format!(
-                "the manifest names `{}`, which isn't in the plugin",
-                named.display()
-            )
-        })?;
+    let (_, module) = super::script(snapshot, &manifest, named)?;
     let sha256 = hex(Sha256::digest(&module).as_slice());
     if !sha256.eq_ignore_ascii_case(&entry.sha256) {
         bail!(

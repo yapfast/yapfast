@@ -1118,27 +1118,12 @@ impl Helper {
             .expect("the helper's pipe takes a frame");
     }
 
-    /// Loads a fixture as `plugin`, without activating it.
-    fn load(&mut self, plugin: &PluginId, fixture: &str, memory_pages: u32) {
-        let id = self.next_id();
-        self.send(
-            FrameKind::Request,
-            id,
-            &ToHelper::Load {
-                plugin: plugin.clone(),
-                script: fixtures().join(fixture).with_extension("js"),
-                script_sha256: script_digest(&fixtures().join(fixture).with_extension("js")),
-                memory_pages,
-            },
-        );
-    }
-
     /// Asks the helper to instantiate and activate a plugin whose module is a
     /// file the test wrote, rather than a fixture by name.
     ///
     /// Loading and activating are one phase, which is why the request carries
     /// both.
-    fn activate_module(&mut self, plugin: &PluginId, script: &Path, memory_pages: u32) {
+    fn activate_module(&mut self, plugin: &PluginId, script: &Path, memory_pages: u32) -> u64 {
         let id = self.next_id();
         self.send(
             FrameKind::Request,
@@ -1154,6 +1139,7 @@ impl Helper {
                 }),
             },
         );
+        id
     }
 
     /// Activates one of the fixtures, giving it its module in the same request.
@@ -1162,7 +1148,7 @@ impl Helper {
         self.activate_module(plugin, &script, memory_pages);
     }
 
-    /// Activates a plugin whose module the helper was given earlier, by a `load`.
+    /// Reactivate a plugin whose package the helper already has.
     fn activate_loaded(&mut self, plugin: &PluginId) {
         let id = self.next_id();
         self.send(
@@ -1365,26 +1351,6 @@ impl Drop for Helper {
     }
 }
 
-/// Loading and activating are two phases — a plugin's dependency closure is
-/// loaded in parallel and then activated — so between them is a slot with a
-/// module in the runtime and no instance. Taking that for "nothing is left" made
-/// the helper leave, and the activation arriving a moment later reached a closed
-/// pipe: a plugin that read "didn't answer its load request" on a machine under
-/// load and nowhere else.
-#[test]
-fn a_load_that_waits_a_moment_for_its_activation_is_not_the_end() {
-    let mut helper = Helper::start("slow-load");
-    let plugin = plugin("echo");
-    helper.load(&plugin, "bad_answer.js", PAGES);
-    // Longer than the helper's own grace, so this proves the slot is counted as
-    // work in progress rather than the exit merely being late.
-    std::thread::sleep(Duration::from_secs(3));
-    helper.activate_loaded(&plugin);
-    helper.wait_for(BUDGET, "Activated", |message| {
-        matches!(message, FromHelper::Activated { .. })
-    });
-}
-
 /// The Split sample, through the real helper: it marks a channel's row as it
 /// starts, a row click its manifest takes becomes `ui.open_beside` with the
 /// clicked room, and its row button becomes `voice.join` with the row's room.
@@ -1500,9 +1466,12 @@ fn each_runtime_has_private_globals_and_only_explicit_rpc_exports() {
         };
         assert_eq!(state.as_deref(), Some(expected));
         helper.activate_loaded(&b);
-        helper.wait_for(BUDGET, "reactivate", |msg| {
+        let FromHelper::Activated { state, .. } = helper.wait_for(BUDGET, "reactivate", |msg| {
             matches!(msg, FromHelper::Activated { .. })
-        });
+        }) else {
+            unreachable!()
+        };
+        assert_eq!(state.as_deref(), Some(expected));
     }
 }
 
@@ -1558,14 +1527,19 @@ fn the_bundled_examples_activate_under_their_declared_limits() {
                 continue;
             };
             let mut helper = Helper::start("bundled-examples");
-            helper.activate_module(
+            let request = helper.activate_module(
                 &manifest.id,
                 &folder.join(script),
                 manifest.limits.memory_pages,
             );
-            helper.wait_for(BUDGET, manifest.id.as_str(), |message| {
-                matches!(message, FromHelper::Activated { .. })
+            let (reply, _) = helper.wait_for_frame(BUDGET, manifest.id.as_str(), |message| {
+                matches!(message, FromHelper::Activated { plugin, memory_pages, .. }
+                    if plugin == &manifest.id && *memory_pages == manifest.limits.memory_pages)
             });
+            assert_eq!(
+                reply, request,
+                "the activation reply clears its own deadline"
+            );
         }
     }
 }

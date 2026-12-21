@@ -37,10 +37,10 @@ exercise the QuickJS worker and IPC, but cannot verify these OS protections.
 ## Updating samples
 
 Edit the JavaScript fixtures in [testing/plugins](../../testing/plugins)
-directly. Rebuild both [TypeScript samples](sdk.md) after SDK changes.
+directly. Rebuild both [TypeScript samples](sdk.md) after changes to the SDK runtime or bundler.
 Run `scripts/check-plugin-fixtures --update`, review the generated changes
 and run `scripts/check-plugin-fixtures`. The offline check compares hashes of
-the sources, bundles, manifests and package assets. CI also type-checks and
+the sample sources, SDK build inputs, bundles, manifests and package assets. CI also type-checks and
 rebundles the TypeScript examples before comparing them to the committed files.
 
 ## Measurements

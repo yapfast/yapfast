@@ -43,7 +43,7 @@ pub(super) fn first_unissued_call() -> u64 {
 
 /// The host functions and timers of one loaded module.
 pub struct Channel {
-    plugin: PluginId,
+    pub(super) plugin: PluginId,
     outbox: mpsc::Sender<FromHelper>,
     /// Where a wait is reported, once the scheduler has asked to hear of them. A
     /// channel with none — a runtime built without a scheduler — costs only the

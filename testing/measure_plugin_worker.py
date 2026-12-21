@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure a fresh Linux worker. Optionally compare an archived API 1 executable."""
+"""Measure a fresh Linux QuickJS worker with synthetic events and optional catalog activation."""
 import argparse
 import hashlib
 import json
@@ -97,15 +97,12 @@ def catalog_activation(binary, repo, folder):
         return result
 
 
-def measure(binary, folder, source, api, events):
+def measure(binary, folder, source, events, handoff_bytes):
     args = [binary, "run", "--store", folder]
-    env = {}
-    load = {"script": str(source), "memory_pages": 256,
-            "script_sha256": hashlib.sha256(source.read_bytes()).hexdigest()}
-    if api == 1:
-        args += ["--cache", folder / "cache"]
-        env["RAYON_NUM_THREADS"] = "2"
-        load = {"wasm": str(source), "wasi": False, "memory_pages": 256}
+    load = dict(script=str(source), memory_pages=256,
+                script_sha256=hashlib.sha256(source.read_bytes()).hexdigest())
+    if handoff_bytes:
+        load["state"] = "a" * handoff_bytes
     plugins = [f"org.example.echo{i}" for i in range(50)]
     event = dict(kind="message_create", room="100", network="discord", at=1000000,
                  author="42", own=False, payload=dict(id="200000", author="42", body="x" * 1024))
@@ -113,18 +110,20 @@ def measure(binary, folder, source, api, events):
                 for i in range(events)]
     result = {"bytes": binary.stat().st_size}
     start = perf_counter_ns()
-    with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env) as child:
+    with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env={}) as child:
         def exchange(request, wanted):
             child.stdin.write(request)
             child.stdin.flush()
             return receive(child.stdout, wanted)
 
-        exchange(frame(HELLO, 1, dict(t="hello", api=api)), "ready")
+        exchange(frame(HELLO, 1, dict(t="hello", api=2)), "ready")
         result["ready_ms"] = (perf_counter_ns() - start) / 1e6
         result["ready_MiB"] = memory(child.pid)
         start = perf_counter_ns()
         for i, plugin in enumerate(plugins):
-            exchange(frame(REQUEST, i + 2, dict(t="activate", plugin=plugin, load=load)), "activated")
+            reply = exchange(frame(REQUEST, i + 2, dict(t="activate", plugin=plugin, load=load)), "activated")
+            if reply["plugin"] != plugin or reply.get("state") != load.get("state"):
+                raise RuntimeError(f"unexpected activation reply for {plugin}")
             if i == 0:
                 result["first_ms"] = (perf_counter_ns() - start) / 1e6
                 result["one_MiB"] = memory(child.pid)
@@ -147,29 +146,26 @@ def measure(binary, folder, source, api, events):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("helper", type=Path)
-    parser.add_argument("--baseline", type=Path)
+    parser.add_argument("--handoff-bytes", type=int, default=0,
+                        help="Initial state per echo plugin, up to 256 KiB")
     parser.add_argument("--catalog", type=Path, help="Also activate 50 bundles from a built API 2 catalog")
     parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("--events", type=int, default=10000)
     args = parser.parse_args()
-    builds = [(2, args.helper, "echo.js", (ROOT / "testing/plugins/echo.js").read_bytes())]
-    if args.baseline:
-        old = subprocess.check_output(
-            ["git", "show", "a55b3e606c3c0ffeec359a34f2f63c34bd4f26d3:testing/plugins/echo.wasm"],
-            cwd=ROOT)
-        builds.append((1, args.baseline, "echo.wasm", old))
-    results = {api: [] for api, *_ in builds}
+    if not 0 <= args.handoff_bytes <= 256 * 1024:
+        parser.error("--handoff-bytes must be between 0 and 262144")
+    if args.runs < 1 or args.events < 2:
+        parser.error("need at least one run and two events")
+    samples = []
     for _ in range(args.runs):
-        for api, binary, name, data in builds:
-            with tempfile.TemporaryDirectory() as work:
-                source = Path(work) / name
-                source.write_bytes(data)
-                sample = measure(binary.resolve(), Path(work), source, api, args.events)
-                results[api].append(sample)
-                print(api, json.dumps(sample), flush=True)
-        builds.reverse()
-    for api, samples in results.items():
-        print(api, "median", {k: statistics.median(s[k] for s in samples) for k in samples[0]})
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            source = folder / "echo.js"
+            source.write_bytes((ROOT / "testing/plugins/echo.js").read_bytes())
+            sample = measure(args.helper.resolve(), folder, source, args.events, args.handoff_bytes)
+            samples.append(sample)
+            print("echo", json.dumps(sample), flush=True)
+    print("echo median", {k: statistics.median(s[k] for s in samples) for k in samples[0]})
     if args.catalog:
         samples = []
         for _ in range(args.runs):

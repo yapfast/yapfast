@@ -170,71 +170,32 @@ uses the specified worker for the preview.
 
 ## Plugin worker measurements
 
-These are Linux x86-64 medians of five fresh processes per build, alternating
-order on a Ryzen 9 9900X, Linux 6.18.55. Both are dedicated production workers.
-The baseline is the archived locked build of
-`a55b3e606c3c0ffeec359a34f2f63c34bd4f26d3`. The current build embeds QuickJS
-through rquickjs 0.15.0. One MiB is 1,048,576 bytes.
-
-| Measurement | API 1 baseline | API 2 QuickJS |
-| --- | ---: | ---: |
-| Stripped helper, bytes | 28,217,008 | 14,070,696 |
-| Stripped helper, MiB | 26.91 | 13.42 |
-| Spawn to Ready, ms | 1.23 | 1.08 |
-| First activation after Ready, ms | 4.44 | 0.58 |
-| All 50 activations including first, ms | 15.65 | 14.82 |
-| Anonymous memory at Ready, MiB | 0.94 | 0.66 |
-| With one active plugin, MiB | 1.86 | 0.90 |
-| With 50 active plugins, MiB | 7.47 | 10.47 |
-| After 10,000 events, MiB | 7.49 | 10.49 |
-| Worker CPU for 10,000 events, seconds | 0.19 | 0.20 |
-| Event round trip p99, µs | 27.04 | 24.98 |
-
-The executable shrank by 50.1%. With 50 minimal instances the new worker
-used 3.00 MiB more anonymous memory. Each plugin owns a separate runtime.
-The CPU difference was one clock tick. The runs do not establish a CPU win.
-The test deliberately repeats a tiny handler, so it leaves out most of a
-real plugin's workload. In a separate four-instance eviction run the new
-worker had seven threads at rest and under load, and exited after the last
-eviction in three of three runs.
-
-In a separate test, 50 different bundles from the API 2 catalog at
-`80cdf5a` activated together in one worker. Median activation time after
-Ready was 233.59 ms for all 50, with 25.19 MiB of anonymous memory. The
-worker exited after eviction in all five runs. This sample forces sequential
-activation with default settings, empty storage and each manifest's memory
-limit. Other host calls receive an unsupported response. It measures startup
-without subsequent message traffic. There is no matching API 1 catalog run.
-
-### Reproduce
-
-Build the helper in each checkout with its locked dependencies. Save the
-baseline executable outside the build tree. Use the same toolchain for both.
+Build each revision with the same toolchain and profile. Save each worker
+outside the build tree before switching revisions. On Linux, run
+[the benchmark](../../testing/measure_plugin_worker.py) on an idle machine.
 
 ```sh
-nix develop path:./nix --command env CARGO_PROFILE_MEASURE_CODEGEN_UNITS=1 CARGO_PROFILE_MEASURE_LTO=thin CARGO_PROFILE_MEASURE_STRIP=symbols CARGO_PROFILE_MEASURE_INCREMENTAL=false cargo build --locked --profile measure -j8 -p yapfast-plugin-host
-python3 -B testing/measure_plugin_worker.py target/measure/yapfast-plugins --baseline /tmp/yapfast-sizes/bin/wasm
-python3 -B testing/measure_plugins.py --helper target/measure/yapfast-plugins --plugin testing/plugins/echo.js --settle 0.1 --timeout 5
+nix develop path:./nix --command cargo build --locked --profile measure -p yapfast-plugin-host --bin yapfast-plugins
+strip -o /tmp/yapfast-worker target/measure/yapfast-plugins
+python3 -B testing/measure_plugin_worker.py /tmp/yapfast-worker --catalog /path/to/yapfast-plugins
+python3 -B testing/measure_plugin_worker.py /tmp/yapfast-worker --handoff-bytes 262144
 ```
 
-For the mixed sample, add `--catalog /path/to/yapfast-plugins` to the
-first Python command. The directory must contain the built API 2 packages.
-The script fixes the sample and order in `CATALOG` and stages the scripts
-in a temporary store before starting the timer.
+Each run starts a fresh worker and measures 50 copies of the echo plugin
+with a 16 MiB budget each. The driver sends 10,000 synthetic message events
+with 1 KiB bodies over the real pipe, one request at a time in round-robin
+order. Timing excludes request generation. CPU uses worker user and system
+ticks from `/proc/PID/stat`. Memory samples use `Anonymous` from
+`smaps_rollup`, which excludes mapped code. These are point samples.
+The reported binary size is the size of the file supplied to the driver.
 
-[The benchmark](../../testing/measure_plugin_worker.py) also runs without
-`--baseline`. The comparison needs the base commit in Git for its echo
-fixture. Each worker starts with a fresh store and the baseline gets a fresh
-compile cache. Each id loads the same echo fixture for its API, with a 16 MiB
-budget. The driver sends one request at a time over the real pipe and awaits
-each answer. The 50 activations include a memory sample after the first.
-Events are synthetic message creates with a 1 KiB body, round-robin across
-50 ids. Time covers the request and response, excluding request generation.
-CPU is worker user plus system ticks from `/proc/PID/stat` over the event loop,
-at 10 ms resolution here. Memory is `Anonymous` from `smaps_rollup`, excluding
-mapped code. These are point samples, not peaks. OS file caches were warm.
+The optional catalog run activates a fixed sample of 50 different bundles
+with default settings, empty storage and their declared memory limits.
+Other host calls receive an unsupported response. Use the same built
+catalog revision for both workers. The catalog timer starts after Ready
+and stops after the last activation reply.
 
-This exercise does not measure full catalog behavior, parent UI latency,
-packaged downloads, live service traffic or Windows. Hardware scheduling
-and background load affect the timings. Use a representative plugin workload
-before extrapolating these numbers to a full catalog.
+Use `--handoff-bytes` to test retained state separately. The final command
+above supplies the maximum 256 KiB to every echo instance, a stress case
+for updates. The default supplies no state. Compare medians across repeated
+runs and report the catalog revision, host, profile and run count.

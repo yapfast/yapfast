@@ -81,16 +81,27 @@ class Helper:
         self.stdin.write(frame(kind, id, message))
         self.stdin.flush()
 
+    def _read(self, size):
+        # A buffered read can pull in the next frame and leave select waiting
+        # on an empty pipe. Read only the requested bytes, including short reads.
+        data = bytearray()
+        while len(data) < size:
+            chunk = os.read(self.stdout.fileno(), size - len(data))
+            if not chunk:
+                break
+            data.extend(chunk)
+        return data
+
     def recv(self, timeout):
         """One frame, or None when nothing arrived within `timeout`."""
         ready, _, _ = select.select([self.stdout], [], [], timeout)
         if not ready:
             return None
-        header = self.stdout.read(HEADER.size)
+        header = self._read(HEADER.size)
         if len(header) < HEADER.size:
             return 'closed'
         length, kind, id = HEADER.unpack(header)
-        payload = self.stdout.read(length) if length else b''
+        payload = self._read(length)
         if len(payload) < length:
             return 'closed'
         if not payload:
@@ -133,11 +144,8 @@ class Helper:
         load = {'script': str(script.resolve()), 'memory_pages': pages,
                 'script_sha256': hashlib.sha256(script.read_bytes()).hexdigest()}
         self.send(REQUEST, self.next, {'t': 'activate', 'plugin': plugin, 'load': load})
-        # The answer to the request, or the status report that says the same
-        # thing: which of the two a helper sends is its business, and both mean
-        # the instance holds its memory by the time this returns.
         self.wait(lambda m: m.get('t') == 'activated'
-                  or (m.get('t') == 'status' and m.get('status') == 'active'),
+                  and m.get('plugin') == plugin,
                   120, f'Activated for {plugin}')
 
     def evict(self, plugin):

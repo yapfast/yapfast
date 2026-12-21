@@ -367,6 +367,19 @@ fn module(
         // module; there is nothing to write and nothing to load.
         return Ok(None);
     };
+    let (relative, bytes) = script(snapshot, manifest, named)?;
+    crate::runtime::validate(&bytes, manifest.limits.memory_pages)
+        .with_context(|| format!("invalid JavaScript in {}", named.display()))?;
+    write(out, &relative, &bytes).map(Some)
+}
+
+/// Resolve and bound the script identically for installs and catalog checks.
+/// The catalog checks the pinned digest before parsing these bytes.
+fn script(
+    snapshot: &git::Snapshot,
+    manifest: &PluginManifest,
+    named: &Path,
+) -> anyhow::Result<(PathBuf, Vec<u8>)> {
     let shown = named.display().to_string();
     let relative = manifest.resolve(named).with_context(|| {
         format!("`{MANIFEST_FILE}` names `{shown}`, which isn't a path inside the plugin's folder")
@@ -374,9 +387,7 @@ fn module(
     let bytes = snapshot
         .file(&relative, MODULE_CAP)?
         .with_context(|| format!("`{MANIFEST_FILE}` names `{shown}`, which isn't in the plugin"))?;
-    crate::runtime::validate(&bytes, manifest.limits.memory_pages)
-        .with_context(|| format!("invalid JavaScript in {shown}"))?;
-    write(out, &relative, &bytes).map(Some)
+    Ok((relative, bytes))
 }
 
 /// Writes the icon the manifest names under `out`, and returns its path.

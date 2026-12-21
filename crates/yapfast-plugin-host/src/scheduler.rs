@@ -29,9 +29,9 @@ use yapfast_plugin_api::call::{CommandInvocation, CommandOutcome, HostReturn, ba
 use yapfast_plugin_api::guest::CallResult;
 use yapfast_plugin_api::hook::{HookKind, HookOutcome, HookRequest, Lane};
 use yapfast_plugin_api::limits;
-use yapfast_plugin_api::message::{Fault, FaultKind, FromHelper, PluginStatus};
+use yapfast_plugin_api::message::{Activation, Fault, FaultKind, FromHelper, PluginStatus};
 
-use crate::backend::{Backend, CancelToken, Events, HookRun, LoadSpec, Wait, Waits};
+use crate::backend::{Backend, CancelToken, Events, HookRun, Wait, Waits};
 use crate::pipe::{Outbox, Waker};
 
 /// The most work one plugin's background lane holds.
@@ -134,11 +134,6 @@ const RE_FIRE: Duration = Duration::from_millis(1);
 /// quarter of the lateness, from [`RE_FIRE`] up to this.
 const RE_FIRE_MAX: Duration = Duration::from_millis(50);
 
-/// How long loading a module may take: a cold compile of a large module on a
-/// slow machine, which no cancel can stop, so this only decides when a load
-/// that is still going counts as a fault.
-const LOAD_BUDGET: Duration = Duration::from_secs(20);
-
 /// Bytes in a page of guest memory, for the helper's own budget.
 const PAGE_BYTES: u64 = 64 << 10;
 
@@ -186,20 +181,14 @@ impl Config {
 /// What the parent asked for, once its frame is decoded.
 #[derive(Clone, Debug)]
 pub enum Message {
-    /// Take a module and its limits, without activating it.
-    Load { spec: LoadSpec },
     /// Drop a module and its instance, keeping nothing.
     Unload { plugin: PluginId },
     /// Load the module first when `load` is there, then instantiate and call
     /// `yf_activate`; answered with [`FromHelper::Activated`].
-    ///
-    /// The two jobs are queued back to back in the plugin's own mailbox, so its
-    /// module is loaded and its instance started as one step of the phase, while
-    /// other plugins' loads run on other workers meanwhile.
     Activate {
         id: u64,
         plugin: PluginId,
-        load: Option<LoadSpec>,
+        load: Option<Activation>,
     },
     /// Call `yf_deactivate`; answered with [`FromHelper::Deactivated`].
     Deactivate { id: u64, plugin: PluginId },
@@ -428,8 +417,8 @@ struct Shared<B> {
 
 /// One worker: claim a task, run it, let go of its plugins.
 fn work<B: Backend + 'static>(shared: Arc<Shared<B>>, take_background: bool) {
-    while let Some(task) = shared.next(take_background) {
-        shared.run(&task);
+    while let Some(mut task) = shared.next(take_background) {
+        shared.run(&mut task);
         shared.finished(&task);
     }
 }
@@ -487,8 +476,7 @@ fn watch<B: Backend + 'static>(shared: Arc<Shared<B>>) {
             // A plugin in a hook chain keeps its instance: the next hook has
             // tens of milliseconds, which a fresh instance would spend before
             // the guest ran. Memory is still the budget's to take back.
-            let hooked = slot.loaded.as_ref().is_some_and(|loaded| loaded.hooks);
-            if !slot.live || slot.busy || slot.has_work() || !slot.unheld() || hooked {
+            if !slot.live || slot.busy || slot.has_work() || !slot.unheld() || slot.hooks {
                 continue;
             }
             let at = slot.last_call + idle_after;
@@ -541,7 +529,7 @@ fn watch<B: Backend + 'static>(shared: Arc<Shared<B>>) {
 
 impl<B: Backend + 'static> Shared<B> {
     /// The next task this worker may run, waiting until one is ready.
-    fn next(&self, take_background: bool) -> Option<Arc<Task>> {
+    fn next(&self, take_background: bool) -> Option<Box<Task>> {
         let mut state = lock(&self.state);
         loop {
             if state.stopping {
@@ -586,14 +574,6 @@ impl<B: Backend + 'static> Shared<B> {
     fn enqueue(&self, message: Message) {
         let mut state = lock(&self.state);
         match message {
-            Message::Load { spec } => {
-                let slot = state.slot_for(&spec.plugin);
-                state.slots[slot].pending = true;
-                // A load is on the path to the plugin's first call, so it goes
-                // where that call goes: queued behind it, activation would
-                // overtake the module and find nothing to instantiate.
-                state.push(slot, Lane::Interactive, 0, Job::Load(spec));
-            }
             // Unloading, evicting or answering a plugin the helper has never
             // seen has nothing to act on, and making a slot for it would keep
             // one for the rest of the helper's life.
@@ -604,13 +584,7 @@ impl<B: Backend + 'static> Shared<B> {
             }
             Message::Activate { id, plugin, load } => {
                 let slot = state.slot_for(&plugin);
-                // A module to give it: the load goes in the same mailbox, behind
-                // whatever the plugin is doing and ahead of its activation.
-                if let Some(spec) = load {
-                    state.slots[slot].pending = true;
-                    state.push(slot, Lane::Interactive, 0, Job::Load(spec));
-                }
-                state.push(slot, Lane::Interactive, id, Job::Activate);
+                state.push(slot, Lane::Interactive, id, Job::Activate(load));
             }
             Message::Deactivate { id, plugin } => {
                 let slot = state.slot_for(&plugin);
@@ -620,14 +594,14 @@ impl<B: Backend + 'static> Shared<B> {
                 let slot = state.slot_for(&plugin);
                 // A kick queued behind another joins it: one call says every
                 // timer that fired since, each named once.
-                let joined = state.slots[slot]
-                    .background
-                    .iter_mut()
-                    .filter_map(Arc::get_mut)
-                    .find_map(|task| match &mut task.job {
-                        Job::Kick(timers) => Some(timers),
-                        _ => None,
-                    });
+                let joined =
+                    state.slots[slot]
+                        .background
+                        .iter_mut()
+                        .find_map(|task| match &mut task.job {
+                            Job::Kick(timers) => Some(timers),
+                            _ => None,
+                        });
                 match joined {
                     Some(timers) => {
                         if let Some(timer) = timer
@@ -799,14 +773,14 @@ impl<B: Backend + 'static> Shared<B> {
                 // one `yf_event` carries them all, rather than one guest call
                 // each. Only an answer at the back of the lane is joined, so
                 // nothing queued between two answers is overtaken.
-                let joined = state.slots[slot]
-                    .interactive
-                    .back_mut()
-                    .and_then(Arc::get_mut)
-                    .and_then(|task| match &mut task.job {
-                        Job::Return { results } => Some(results),
-                        _ => None,
-                    });
+                let joined =
+                    state.slots[slot]
+                        .interactive
+                        .back_mut()
+                        .and_then(|task| match &mut task.job {
+                            Job::Return { results } => Some(results),
+                            _ => None,
+                        });
                 match joined {
                     Some(results) => results.push(result),
                     None => state.push(
@@ -867,12 +841,11 @@ impl<B: Backend + 'static> Shared<B> {
     }
 
     /// Runs one task on this worker.
-    fn run(&self, task: &Task) {
-        match &task.job {
-            Job::Load(spec) => self.load(spec),
-            Job::Unload => self.unload(task.owner()),
+    fn run(&self, task: &mut Task) {
+        let slot = task.owner();
+        match task.job {
+            Job::Unload => self.unload(slot),
             Job::Evict => {
-                let slot = task.owner();
                 if self.is_live(slot) {
                     self.evict(slot);
                 }
@@ -880,55 +853,41 @@ impl<B: Backend + 'static> Shared<B> {
             // A lowered budget's victim, checked against the world as it is
             // now rather than as it was when the victim was chosen, and
             // dropped in the same breath as the check.
-            Job::EvictIfIdle => self.evict_for_limits(task.owner()),
-            Job::Activate => self.activate(task.owner(), task.id),
-            Job::Deactivate => self.deactivate(task.owner(), task.id),
-            Job::Kick(timers) => self.kick(task.owner(), timers),
-            Job::Event(events) => self.event(task, events),
-            Job::Hook(request, blockers) => self.hook(task, request, blockers),
-            Job::Command(command) => self.command(task, command),
+            Job::EvictIfIdle => self.evict_for_limits(slot),
+            Job::Activate(ref mut load) => self.activate(slot, task.id, load.take()),
+            Job::Deactivate => self.deactivate(slot, task.id),
+            Job::Kick(ref timers) => self.kick(slot, timers),
+            Job::Event(ref events) => self.event(task, events),
+            Job::Hook(ref request, ref blockers) => self.hook(task, request, blockers),
+            Job::Command(ref command) => self.command(task, command),
             Job::Invoke {
-                function,
-                args_base64,
+                ref function,
+                ref args_base64,
             } => self.invoke(task, function, args_base64),
-            Job::Decorate { message, request } => self.decorate(task, message, request),
-            Job::DecorateMember { member, request } => self.decorate_member(task, member, request),
-            Job::Input { input } => self.input(task, input),
+            Job::Decorate {
+                ref message,
+                ref request,
+            } => self.decorate(task, message, request),
+            Job::DecorateMember {
+                ref member,
+                ref request,
+            } => self.decorate_member(task, member, request),
+            Job::Input { ref input } => self.input(task, input),
             Job::Identity {
-                person,
-                server,
-                request,
+                ref person,
+                ref server,
+                ref request,
             } => self.identity(task, person, server.as_deref(), request),
             Job::CodeBlock {
-                block,
-                text,
-                request,
+                ref block,
+                ref text,
+                ref request,
             } => self.code_block(task, block, text, request),
-            Job::Return { results } => self.answer(task.owner(), results),
+            Job::Return { ref results } => self.answer(slot, results),
         }
     }
 
     // Everything below runs on a worker, with no lock held on the way in.
-
-    /// Takes a module into the runtime. Loading instantiates nothing, so it
-    /// isn't a status the page shows; a module that won't load is a fault.
-    fn load(&self, spec: &LoadSpec) {
-        let slot = self.slot(&spec.plugin);
-        let (result, late) = self.call(&[slot], slack(LOAD_BUDGET), |backend| {
-            backend.load(spec.clone())
-        });
-        {
-            let mut state = lock(&self.state);
-            let entry = &mut state.slots[slot];
-            entry.memory_pages = spec.memory_pages;
-            entry.loaded = result.is_ok().then(|| spec.clone());
-        }
-        if late {
-            self.discard(slot, deadline_fault("loading the module"), None);
-        } else if let Err(fault) = result {
-            self.discard(slot, fault, None);
-        }
-    }
 
     /// Runs a plugin's `yf_input`: what the person did with something it drew.
     ///
@@ -971,8 +930,7 @@ impl<B: Backend + 'static> Shared<B> {
             let entry = &mut state.slots[slot];
             entry.live = false;
             entry.waiting.clear();
-            entry.pending = false;
-            entry.loaded = None;
+            entry.loaded = false;
             // Timers belong to the parent and an eviction leaves them alone,
             // but a module leaving takes the record of them with it, and the
             // parent forgets them with the plugin.
@@ -983,7 +941,7 @@ impl<B: Backend + 'static> Shared<B> {
     }
 
     /// Instantiates and calls `yf_activate`, answering the parent's request.
-    fn activate(&self, slot: usize, id: u64) {
+    fn activate(&self, slot: usize, id: u64, load: Option<Activation>) {
         // Before anything else: a parent that asks for an activation is a person
         // turning the plugin on again, and that is the one thing that lifts a
         // suspension. Without it the status stayed `suspended` for the life of
@@ -991,18 +949,29 @@ impl<B: Backend + 'static> Shared<B> {
         // was refused with the reason that caused it, which the parent counts
         // as another strike.
         self.resume(slot);
-        lock(&self.state).slots[slot].pending = false;
+        if let Some(spec) = load {
+            let pages = spec.memory_pages;
+            let hooks = spec.hooks;
+            self.backend.load(&self.id(slot), spec);
+            let mut state = lock(&self.state);
+            let entry = &mut state.slots[slot];
+            // The new package needs admission at its own cap. The previous
+            // runtime, if any, has already been released by the backend.
+            entry.live = false;
+            entry.waiting.clear();
+            entry.timer = false;
+            entry.memory_pages = pages;
+            entry.hooks = hooks;
+            entry.loaded = true;
+        }
         match self.ensure_active(slot) {
             Some(handoff) => {
-                let pages = self
-                    .memory_pages(slot)
-                    .unwrap_or_else(|| self.cap_pages(slot));
                 let _ = self.reply(
                     id,
                     &FromHelper::Activated {
                         plugin: self.plugin(slot),
                         state: handoff,
-                        memory_pages: pages,
+                        memory_pages: self.cap_pages(slot),
                     },
                 );
             }
@@ -1658,7 +1627,7 @@ impl<B: Backend + 'static> Shared<B> {
                 entry.id.clone(),
                 matches!(entry.status, PluginStatus::Suspended { .. }),
                 entry.live,
-                entry.loaded.is_some(),
+                entry.loaded,
             )
         };
         if suspended {
@@ -1809,7 +1778,6 @@ impl<B: Backend + 'static> Shared<B> {
                 return;
             }
             let entry = &mut state.slots[slot];
-            entry.pending = false;
             entry.live = false;
             Arc::clone(&entry.id)
         };
@@ -1822,7 +1790,6 @@ impl<B: Backend + 'static> Shared<B> {
     /// Drops an instance because it has been idle, which is how its guest
     /// memory comes back: JavaScript can't shrink.
     fn evict(&self, slot: usize) {
-        lock(&self.state).slots[slot].pending = false;
         self.drop_instance(slot);
         self.status(slot, PluginStatus::Enabled);
         self.check_empty();
@@ -1889,11 +1856,11 @@ impl<B: Backend + 'static> Shared<B> {
     /// Stops a plugin for the session. Work already queued is answered as
     /// failed, so the parent isn't left waiting on a reply that will never come.
     fn suspend(&self, slot: usize) {
-        let abandoned: Vec<Arc<Task>> = {
+        let abandoned: VecDeque<Box<Task>> = {
             let mut state = lock(&self.state);
             let entry = &mut state.slots[slot];
-            let mut abandoned: Vec<Arc<Task>> = entry.interactive.drain(..).collect();
-            abandoned.extend(entry.background.drain(..));
+            let mut abandoned = std::mem::take(&mut entry.interactive);
+            abandoned.append(&mut entry.background);
             entry.queued = false;
             entry.overflowing = false;
             abandoned
@@ -1933,7 +1900,7 @@ impl<B: Backend + 'static> Shared<B> {
         let plugin = self.plugin(slot);
         let suspended = "the plugin is suspended".to_string();
         match &task.job {
-            Job::Activate => {
+            Job::Activate(_) => {
                 let _ = self.reply(
                     task.id,
                     &FromHelper::Fault {
@@ -2065,10 +2032,9 @@ impl<B: Backend + 'static> Shared<B> {
                     },
                 );
             }
-            // Nothing answers an input, a load, an unload, a tick, an eviction
+            // Nothing answers an input, an unload, a tick, an eviction
             // or an answer: there is no one waiting on any of them.
-            Job::Load(_)
-            | Job::Unload
+            Job::Unload
             | Job::Evict
             | Job::EvictIfIdle
             | Job::Kick(_)
@@ -2087,7 +2053,7 @@ impl<B: Backend + 'static> Shared<B> {
                 && !state
                     .slots
                     .iter()
-                    .any(|slot| slot.live || slot.has_work() || slot.busy || slot.pending)
+                    .any(|slot| slot.live || slot.has_work() || slot.busy)
                 && state.running.is_empty()
         };
         if empty {
@@ -2267,14 +2233,6 @@ impl<B: Backend + 'static> Shared<B> {
 
     // Small helpers that keep the call sites readable.
 
-    /// The slot for a plugin, making one if the parent named a plugin the
-    /// scheduler hasn't seen: its mailbox exists before its module does, so work
-    /// that arrives first still keeps its order.
-    fn slot(&self, plugin: &PluginId) -> usize {
-        let mut state = lock(&self.state);
-        state.slot_for(plugin)
-    }
-
     fn id(&self, slot: usize) -> Arc<PluginId> {
         lock(&self.state).slots[slot].id.clone()
     }
@@ -2298,10 +2256,6 @@ impl<B: Backend + 'static> Shared<B> {
 
     fn cap_pages(&self, slot: usize) -> u32 {
         lock(&self.state).slots[slot].memory_pages
-    }
-
-    fn memory_pages(&self, slot: usize) -> Option<u32> {
-        self.backend.memory_pages(&self.id(slot))
     }
 
     fn last_fault(&self, slot: usize) -> Option<Fault> {
@@ -2453,13 +2407,12 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// The work in a plugin's queue.
 enum Job {
-    Load(LoadSpec),
     Unload,
     Evict,
     /// A lowered budget's eviction, dropped only if the instance is still one
     /// the budget may take when a worker reaches it.
     EvictIfIdle,
-    Activate,
+    Activate(Option<Activation>),
     Deactivate,
     Kick(Vec<String>),
     Event(Events),
@@ -2554,26 +2507,18 @@ impl Occupied {
 struct Slot {
     id: Arc<PluginId>,
     /// Work the person is waiting for: hooks, commands, clicks, activation.
-    interactive: VecDeque<Arc<Task>>,
+    interactive: VecDeque<Box<Task>>,
     /// Work nobody is waiting for: events, timer ticks, loading.
-    background: VecDeque<Arc<Task>>,
+    background: VecDeque<Box<Task>>,
     /// Whether it is in the rotation already.
     queued: bool,
     /// Whether a worker or an admission's in-progress eviction holds it, 0 or 1.
     busy: bool,
     /// Whether an instance is up, or an activation in progress has reserved its cap.
     live: bool,
-    /// The module in the runtime, once the parent has loaded it.
-    loaded: Option<LoadSpec>,
-    /// A module the parent loaded and hasn't activated yet.
-    ///
-    /// Loading and activating are two phases: the parent loads a plugin's whole
-    /// dependency closure in parallel and then activates it, so between the
-    /// two there is a slot with a module in the runtime and no instance. That
-    /// is work in progress, not an idle helper: counting it as idle let the
-    /// helper leave in the gap, and the activation that arrived a moment later
-    /// reached a closed pipe.
-    pending: bool,
+    /// The backend owns the script path, digest and handoff, even after eviction.
+    loaded: bool,
+    hooks: bool,
     /// The pages its manifest allows, which is what admission control sums: a
     /// ceiling, not what the instance touched.
     memory_pages: u32,
@@ -2615,8 +2560,8 @@ impl Slot {
             queued: false,
             busy: false,
             live: false,
-            loaded: None,
-            pending: false,
+            loaded: false,
+            hooks: false,
             memory_pages: limits::DEFAULT_MEMORY_PAGES,
             strikes: VecDeque::new(),
             status: PluginStatus::Installed,
@@ -2637,11 +2582,14 @@ impl Slot {
 
     /// The task the mailbox would run next: the interactive lane first, FIFO
     /// within a lane.
-    fn head(&self) -> Option<&Arc<Task>> {
-        self.interactive.front().or_else(|| self.background.front())
+    fn head(&self) -> Option<&Task> {
+        self.interactive
+            .front()
+            .or_else(|| self.background.front())
+            .map(Box::as_ref)
     }
 
-    fn pop(&mut self) -> Option<Arc<Task>> {
+    fn pop(&mut self) -> Option<Box<Task>> {
         if self.interactive.is_empty() {
             let task = self.background.pop_front();
             if self.background.is_empty() {
@@ -2735,7 +2683,7 @@ struct State {
     stopping: bool,
     /// Work a full background lane pushed out during one enqueue, answered as
     /// "nothing" once the lock is let go.
-    dropped: Vec<Arc<Task>>,
+    dropped: VecDeque<Box<Task>>,
 }
 
 impl State {
@@ -2749,7 +2697,7 @@ impl State {
             idle_after,
             budget_bytes,
             stopping: false,
-            dropped: Vec::new(),
+            dropped: VecDeque::new(),
         }
     }
 
@@ -2815,7 +2763,7 @@ impl State {
     /// Queues a task and makes sure its mailbox is in the rotation.
     fn push_task(&mut self, slot: usize, task: Task) {
         let entry = &mut self.slots[slot];
-        let task = Arc::new(task);
+        let task = Box::new(task);
         match task.lane {
             Lane::Interactive => entry.interactive.push_back(task),
             Lane::Background => {
@@ -2833,7 +2781,7 @@ impl State {
                             "a plugin's background work is past {BACKGROUND_CAP} jobs; the oldest are answered as nothing until it catches up"
                         );
                     }
-                    self.dropped.push(dropped);
+                    self.dropped.push_back(dropped);
                 }
                 entry.background.push_back(task);
             }
@@ -2847,7 +2795,7 @@ impl State {
 
     /// The next claimable task: interactive work first, whoever queued it, then
     /// background work from a plugin's own place in the rotation.
-    fn claim(&mut self, take_background: bool) -> Option<Arc<Task>> {
+    fn claim(&mut self, take_background: bool) -> Option<Box<Task>> {
         loop {
             // A fault can empty a mailbox while its plugin is in the rotation.
             if let Some(position) = self

@@ -11,11 +11,10 @@ RECORD = ROOT / "testing/plugins/fixtures.sha256"
 
 
 def files():
-    yield from (ROOT / "sdk").glob("*.ts")
-    for folder in ("src", "cli"):
-        yield from (ROOT / "sdk" / folder).glob("*.ts")
-    for name in ("package.json", "tsconfig.json", "bun.lock"):
-        yield ROOT / "sdk" / name
+    sdk = ROOT / "sdk"
+    yield from (sdk / "src").glob("*.ts")
+    for name in ("index.ts", "build.ts", "cli/build.ts", "package.json", "tsconfig.json", "bun.lock"):
+        yield sdk / name
     yield from (ROOT / "testing/plugins").glob("*.js")
     for folder in ("plugins", "testing/plugins"):
         for path in (ROOT / folder).glob("*/yapfast-plugin.json"):

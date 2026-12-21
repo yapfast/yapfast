@@ -24,10 +24,10 @@ use yapfast_plugin_api::event::{EventEnvelope, TopicEvent};
 use yapfast_plugin_api::guest::{ActivatePayload, CallResult, DeactivatePayload};
 use yapfast_plugin_api::hook::{HookOutcome, HookRequest};
 use yapfast_plugin_api::limits::{MAX_HANDOFF_BYTES, MAX_PAYLOAD_BYTES};
-use yapfast_plugin_api::message::{Fault, FaultKind, FromHelper};
+use yapfast_plugin_api::message::{Activation, Fault, FaultKind, FromHelper};
 use yapfast_plugin_api::{API_VERSION, PluginId};
 
-use crate::backend::{Backend, Events, LoadSpec, Waits};
+use crate::backend::{Backend, Events, Waits};
 
 const MAX_REASON_BYTES: usize = 1024;
 pub type CancelToken = Arc<dyn Fn() + Send + Sync>;
@@ -72,20 +72,12 @@ impl QuickJsBackend {
 }
 
 impl Backend for QuickJsBackend {
-    fn load(&self, spec: LoadSpec) -> Result<(), Fault> {
-        if self
-            .slot(&spec.plugin)
-            .is_some_and(|s| s.lock().spec == spec)
-        {
-            return Ok(());
-        }
-        module::check(&spec)?;
+    fn load(&self, plugin: &PluginId, spec: Activation) {
         let waits = self
             .waits
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
-        let plugin = spec.plugin.clone();
         let cancelled = Arc::new(AtomicBool::new(false));
         let loaded = Loaded {
             channel: Arc::new(host::Channel::new(
@@ -93,7 +85,6 @@ impl Backend for QuickJsBackend {
                 self.outbox.clone(),
                 waits,
             )),
-            state: spec.state.clone(),
             cancelled: cancelled.clone(),
             instance: None,
             spec,
@@ -105,8 +96,7 @@ impl Backend for QuickJsBackend {
         self.loaded
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(plugin, slot);
-        Ok(())
+            .insert(plugin.clone(), slot);
     }
 
     fn unload(&self, plugin: &PluginId) {
@@ -123,7 +113,7 @@ impl Backend for QuickJsBackend {
         let mut guard = slot.lock();
         let loaded = &mut *guard;
         loaded.ensure()?;
-        Ok(loaded.state.clone())
+        Ok(loaded.spec.state.clone())
     }
 
     fn deactivate(&self, plugin: &PluginId) -> Result<Option<String>, Fault> {
@@ -148,7 +138,7 @@ impl Backend for QuickJsBackend {
         let state = payload
             .and_then(|payload| payload.state)
             .map(|state| cut(state, MAX_HANDOFF_BYTES));
-        loaded.state.clone_from(&state);
+        loaded.spec.state.clone_from(&state);
         Ok(state)
     }
 
@@ -166,7 +156,22 @@ impl Backend for QuickJsBackend {
     }
 
     fn hook(&self, plugin: &PluginId, request: &HookRequest) -> Result<HookOutcome, Fault> {
-        self.one_hook(plugin, request)
+        let bytes = encode(request)?;
+        // What a hook answers goes on to the next plugin and then to the
+        // server, so an answer over the payload cap is a bad answer, refused
+        // before it is parsed: the chain goes on with the subject as it was,
+        // and a plugin whose manifest says `on_failure: "block"` holds the
+        // message back. Nothing is cut, since a cut message would go out
+        // shorter than the person wrote it. A question already over the cap
+        // raises it to its own size, so a plugin may still answer about it.
+        let cap = hook_answer_cap(bytes.len());
+        // A guest that returns nothing handled nothing, which is the ABI's
+        // `unchanged` and the common case for a plugin subscribed to one hook
+        // and asked about another. Hooks fail open, so nothing else is worth
+        // stopping a send over.
+        Ok(self
+            .ask::<HookOutcome>(plugin, "yf_hook", &bytes, cap)?
+            .unwrap_or(HookOutcome::Unchanged))
     }
 
     fn command(
@@ -175,7 +180,7 @@ impl Backend for QuickJsBackend {
         command: &CommandInvocation,
     ) -> Result<CommandOutcome, Fault> {
         let bytes = encode(command)?;
-        self.ask::<CommandOutcome>(plugin, "yf_command", &bytes)?
+        self.ask::<CommandOutcome>(plugin, "yf_command", &bytes, usize::MAX)?
             // A command the person typed is waiting on this answer, so nothing
             // at all is a bad answer rather than an empty one.
             .ok_or_else(|| Fault {
@@ -244,12 +249,6 @@ impl Backend for QuickJsBackend {
         loaded.instance.as_ref().is_some_and(|i| i.has(export))
     }
 
-    fn memory_pages(&self, plugin: &PluginId) -> Option<u32> {
-        let slot = self.slot(plugin)?;
-        let loaded = slot.lock();
-        loaded.instance.as_ref().map(|_| loaded.spec.memory_pages)
-    }
-
     fn memory_bytes(&self, plugin: &PluginId) -> Option<u64> {
         // The watchdog samples usage once per second. Never wait for a guest.
         let slot = self.slot(plugin)?;
@@ -271,39 +270,8 @@ impl Backend for QuickJsBackend {
 }
 
 impl QuickJsBackend {
-    /// One plugin's answer to one hook, with the subject the chain carries.
-    fn one_hook(&self, plugin: &PluginId, request: &HookRequest) -> Result<HookOutcome, Fault> {
-        let bytes = encode(request)?;
-        // What a hook answers goes on to the next plugin and then to the
-        // server, so an answer over the payload cap is a bad answer, refused
-        // before it is parsed: the chain goes on with the subject as it was,
-        // and a plugin whose manifest says `on_failure: "block"` holds the
-        // message back. Nothing is cut, since a cut message would go out
-        // shorter than the person wrote it. A question already over the cap
-        // raises it to its own size, so a plugin may still answer about it.
-        let cap = hook_answer_cap(bytes.len());
-        // A guest that returns nothing handled nothing, which is the ABI's
-        // `unchanged` and the common case for a plugin subscribed to one hook
-        // and asked about another. Hooks fail open, so nothing else is worth
-        // stopping a send over.
-        Ok(self
-            .ask_within::<HookOutcome>(plugin, "yf_hook", &bytes, cap)?
-            .unwrap_or(HookOutcome::Unchanged))
-    }
-
-    /// Encodes a payload, instantiates the guest if it has to, and parses the
-    /// answer.
+    /// Refuse oversized answers before parsing them.
     fn ask<T: DeserializeOwned>(
-        &self,
-        plugin: &PluginId,
-        export: &str,
-        input: &[u8],
-    ) -> Result<Option<T>, Fault> {
-        self.ask_within(plugin, export, input, usize::MAX)
-    }
-
-    /// [`Self::ask`], refusing an answer over `cap` bytes before it is parsed.
-    fn ask_within<T: DeserializeOwned>(
         &self,
         plugin: &PluginId,
         export: &str,
@@ -319,11 +287,10 @@ impl QuickJsBackend {
 }
 
 struct Loaded {
-    spec: LoadSpec,
+    spec: Activation,
     channel: Arc<host::Channel>,
     cancelled: Arc<AtomicBool>,
     instance: Option<Instance>,
-    state: Option<String>,
 }
 
 impl Loaded {
@@ -335,10 +302,12 @@ impl Loaded {
         self.instance = Some(Instance::start(self)?);
         let payload = ActivatePayload {
             api: API_VERSION,
-            plugin: self.spec.plugin.clone(),
-            state: self.state.clone(),
+            plugin: self.channel.plugin.clone(),
+            state: self.spec.state.take(),
         };
-        let bytes = encode(&payload)?;
+        let bytes = encode(&payload);
+        self.spec.state = payload.state;
+        let bytes = bytes?;
         match self.call::<()>("yf_activate", &bytes) {
             Ok(_) => Ok(()),
             Err(fault) => {
@@ -380,10 +349,7 @@ impl Loaded {
         input: &[u8],
         cap: usize,
     ) -> Result<Option<T>, Fault> {
-        let plugin = self.spec.plugin.clone();
-        self.call_raw(export, input, |bytes| {
-            read_answer(&plugin, export, bytes, cap)
-        })
+        self.call_raw(export, input, |bytes| read_answer(bytes, cap))
     }
 
     /// Calls one export and keeps the bytes it answered, which is what
@@ -399,7 +365,7 @@ impl Loaded {
         input: &[u8],
         read: impl FnOnce(&[u8]) -> Result<T, Fault>,
     ) -> Result<Option<T>, Fault> {
-        let plugin = &self.spec.plugin;
+        let plugin = &self.channel.plugin;
         let instance = self.instance.as_ref().ok_or_else(|| not_loaded(plugin))?;
         self.cancelled.store(false, Ordering::Relaxed);
         let result = instance.call(export, input, read);
@@ -438,24 +404,16 @@ fn hook_answer_cap(question: usize) -> usize {
 }
 
 /// Parses a guest's answer, refusing one over `cap` bytes before parsing it.
-fn read_answer<T: DeserializeOwned>(
-    plugin: &PluginId,
-    export: &str,
-    bytes: &[u8],
-    cap: usize,
-) -> Result<T, Fault> {
+fn read_answer<T: DeserializeOwned>(bytes: &[u8], cap: usize) -> Result<T, Fault> {
     if bytes.len() > cap {
         return Err(Fault {
             kind: FaultKind::BadAnswer,
-            reason: format!(
-                "`{plugin}`'s {export} answered {} bytes, over its {cap}",
-                bytes.len()
-            ),
+            reason: format!("answered {} bytes, over its {cap}", bytes.len()),
         });
     }
     serde_json::from_slice(bytes).map_err(|error| Fault {
         kind: FaultKind::BadAnswer,
-        reason: format!("`{plugin}`'s {export} answered something else than the ABI says: {error}"),
+        reason: format!("answered something else than the ABI says: {error}"),
     })
 }
 
@@ -616,16 +574,16 @@ mod tests {
         let (outbox, _inbox) = mpsc::channel();
         let backend = QuickJsBackend::new(outbox);
         let plugin = PluginId::parse("com.example.evicted").unwrap();
-        backend
-            .load(LoadSpec {
-                plugin: plugin.clone(),
+        backend.load(
+            &plugin,
+            Activation {
                 script: script.clone(),
                 script_sha256: crate::hex(&Sha256::digest(bytes)),
                 memory_pages: 64,
                 state: None,
                 hooks: false,
-            })
-            .unwrap();
+            },
+        );
         backend.activate(&plugin).unwrap();
         backend.evict(&plugin);
         std::fs::write(script, "yapfast.register({})").unwrap();
@@ -647,9 +605,9 @@ mod tests {
                 include_bytes!("../../../testing/plugins/slow_host.js"),
             )
             .unwrap();
-            backend
-                .load(LoadSpec {
-                    plugin: id.clone(),
+            backend.load(
+                &id,
+                Activation {
                     script_sha256: {
                         use sha2::{Digest, Sha256};
                         crate::hex(&Sha256::digest(std::fs::read(&script).unwrap()))
@@ -658,8 +616,8 @@ mod tests {
                     memory_pages: 64,
                     state: None,
                     hooks: false,
-                })
-                .unwrap();
+                },
+            );
             backend.activate(&id).unwrap();
         };
         // This fixture makes one call on every event, including a result batch.
@@ -707,7 +665,7 @@ mod tests {
         let plugin = PluginId::parse("com.example.word-filter").unwrap();
         let fault = backend.activate(&plugin).unwrap_err();
         assert_eq!(fault.kind, FaultKind::BadModule);
-        assert!(backend.memory_pages(&plugin).is_none());
+        assert!(backend.memory_bytes(&plugin).is_none());
         backend.unload(&plugin);
         backend.evict(&plugin);
         assert!(
@@ -759,7 +717,6 @@ mod tests {
     /// chain then goes on with the draft as it was, as for any bad answer.
     #[test]
     fn a_hook_answer_over_the_payload_cap_is_a_bad_answer() {
-        let plugin = PluginId::parse("com.example.word-filter").unwrap();
         let question = serde_json::to_vec(&request()).unwrap();
         let cap = hook_answer_cap(question.len());
         assert_eq!(cap, MAX_PAYLOAD_BYTES, "a small question leaves the cap");
@@ -770,14 +727,14 @@ mod tests {
         draft.body = "x".repeat(MAX_PAYLOAD_BYTES);
         let answer = serde_json::to_vec(&HookOutcome::Changed(big.subject.clone())).unwrap();
         assert!(answer.len() > cap);
-        let fault = read_answer::<HookOutcome>(&plugin, "yf_hook", &answer, cap).unwrap_err();
+        let fault = read_answer::<HookOutcome>(&answer, cap).unwrap_err();
         assert_eq!(fault.kind, FaultKind::BadAnswer);
         assert!(fault.reason.contains("over its"), "{}", fault.reason);
 
         // A draft that fits is read as ever.
         let small = serde_json::to_vec(&HookOutcome::Changed(request().subject)).unwrap();
         assert_eq!(
-            read_answer::<HookOutcome>(&plugin, "yf_hook", &small, cap).unwrap(),
+            read_answer::<HookOutcome>(&small, cap).unwrap(),
             HookOutcome::Changed(request().subject)
         );
 

@@ -565,5 +565,5 @@ in the window changes.
 
 Git installs and registry verification compile the JavaScript in a temporary
 runtime with the declared heap budget. They do not invoke the bundle. Local
-files are checked for size and encoding, then compiled at worker load.
+files are checked for size and encoding, then compiled on activation.
 Registration and callback behavior are checked in the sandbox at runtime.

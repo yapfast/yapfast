@@ -83,8 +83,7 @@ pub enum LogLevel {
     Trace,
 }
 
-/// What to load before activating a plugin: the fields [`ToHelper::Load`]
-/// carries, for the one request that both loads and activates.
+/// The verified package and limits supplied on first activation.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Activation {
     pub script: PathBuf,
@@ -121,13 +120,6 @@ pub enum ToHelper {
     /// steps, and one that isn't is snapped to the nearest step rather than
     /// refused.
     Limits { memory_mib: u32, idle_minutes: u32 },
-    /// Load a module and its limits, without activating it.
-    Load {
-        plugin: PluginId,
-        script: PathBuf,
-        script_sha256: String,
-        memory_pages: u32,
-    },
     /// Drop an instance, keeping nothing.
     Unload { plugin: PluginId },
     /// A plugin's settings, and its storage when the helper answers its reads:
@@ -145,12 +137,7 @@ pub enum ToHelper {
     /// Load this plugin's module if the helper hasn't been given it, then call
     /// `yf_activate`: one request for the whole phase.
     ///
-    /// It is one request and not a `Load` followed by an `Activate` because the
-    /// two are one phase. Between them the helper holds a module with no
-    /// instance, which looks exactly like an idle plugin, and on a busy machine
-    /// it left in that gap — the activation that arrived a moment later found a
-    /// closed pipe, and the parent waited out its deadline. `load` is `None` for
-    /// a module the helper already has.
+    /// Omit `load` when the helper already has this package.
     Activate {
         plugin: PluginId,
         #[serde(default, skip_serializing_if = "Option::is_none")]

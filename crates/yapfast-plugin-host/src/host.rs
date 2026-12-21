@@ -20,7 +20,7 @@ use yapfast_plugin_api::frame::{Frame, FrameKind};
 use yapfast_plugin_api::limits::Limits;
 use yapfast_plugin_api::message::{FromHelper, Sandbox, ToHelper};
 
-use crate::backend::{Backend, Events, LoadSpec};
+use crate::backend::{Backend, Events};
 use crate::pipe::{Pipe, Signal};
 use crate::runtime::QuickJsBackend;
 use crate::scheduler::{Config, Message, Scheduler};
@@ -108,13 +108,7 @@ pub fn run(options: Options) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// How long the helper waits before it believes nothing is left to do.
-///
-/// The parent sends `Load` and then `Activate`, two frames: the scheduler finds
-/// nothing running between them and says it is done, and on a busy machine the
-/// activation is still on its way when it says so. Leaving then lost the
-/// activation, and the parent waited out its load deadline for a helper that had
-/// already gone. A quiet moment is much cheaper than that.
+/// Allow for requests already in flight when the last plugin goes idle.
 const IDLE_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Whether the loop goes on after a frame, and what to tell the parent if not.
@@ -213,24 +207,6 @@ fn dispatch(
             apply_limits(scheduler, memory_mib, idle_minutes);
             After::Continue
         }
-        ToHelper::Load {
-            plugin,
-            script,
-            script_sha256,
-            memory_pages,
-        } => {
-            scheduler.send(Message::Load {
-                spec: LoadSpec {
-                    plugin,
-                    script: module_path(dev, script),
-                    script_sha256,
-                    memory_pages,
-                    state: None,
-                    hooks: false,
-                },
-            });
-            After::Continue
-        }
         ToHelper::Decorate {
             plugin,
             request: decorate,
@@ -293,13 +269,9 @@ fn dispatch(
             After::Continue
         }
         ToHelper::Activate { plugin, load } => {
-            let load = load.map(|load| LoadSpec {
-                plugin: plugin.clone(),
-                script: module_path(dev, load.script),
-                script_sha256: load.script_sha256,
-                memory_pages: load.memory_pages,
-                state: load.state,
-                hooks: load.hooks,
+            let load = load.map(|mut spec| {
+                spec.script = module_path(dev, spec.script);
+                spec
             });
             scheduler.send(Message::Activate { id, plugin, load });
             After::Continue

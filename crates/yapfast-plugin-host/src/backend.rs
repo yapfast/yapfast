@@ -6,7 +6,6 @@
 //! priorities. Keeping the two apart is also what lets the scheduler's tests
 //! drive it with a fake backend that traps or sleeps on cue.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::value::RawValue;
@@ -15,7 +14,7 @@ use yapfast_plugin_api::call::{CommandInvocation, CommandOutcome};
 use yapfast_plugin_api::event::{EventEnvelope, TopicEvent};
 use yapfast_plugin_api::guest::CallResult;
 use yapfast_plugin_api::hook::{HookOutcome, HookRequest};
-use yapfast_plugin_api::message::Fault;
+use yapfast_plugin_api::message::{Activation, Fault};
 
 /// One batch of events and published topics, as the JSON the parent wrote.
 ///
@@ -137,24 +136,6 @@ pub enum Wait {
 /// from the thread running a guest.
 pub type Waits = Arc<dyn Fn(&PluginId, Wait) + Send + Sync>;
 
-/// A module to load, with the limits its manifest gave it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LoadSpec {
-    pub plugin: PluginId,
-    /// The `.js` in the content store, already hash-checked by the caller.
-    pub script: PathBuf,
-    pub script_sha256: String,
-    /// Pages of guest memory, 64 KiB each.
-    pub memory_pages: u32,
-    /// The hand-off its last `yf_deactivate` left, when this load replaces a
-    /// running version: the state crosses the swap, so an update doesn't cost
-    /// the plugin its memory of where it was.
-    pub state: Option<String>,
-    /// Whether it sits in a hook chain, which keeps its instance from idle
-    /// eviction: see [`yapfast_plugin_api::message::Activation::hooks`].
-    pub hooks: bool,
-}
-
 /// Runs one plugin's calls.
 ///
 /// Every method is called from one worker at a time for a given plugin, so the
@@ -163,7 +144,7 @@ pub struct LoadSpec {
 pub trait Backend: Send + Sync {
     /// Takes a module and its limits; an instance is made on activation, so
     /// a loaded script needs only its metadata and digest.
-    fn load(&self, spec: LoadSpec) -> Result<(), Fault>;
+    fn load(&self, plugin: &PluginId, spec: Activation);
 
     /// Drops a module, and any instance of it.
     fn unload(&self, plugin: &PluginId);
@@ -222,9 +203,6 @@ pub trait Backend: Send + Sync {
     /// Drops an instance, keeping nothing. Used for idle eviction, for the
     /// memory budget, and after a fault.
     fn evict(&self, plugin: &PluginId);
-
-    /// The pages an instance holds now, for the page and the budget.
-    fn memory_pages(&self, plugin: &PluginId) -> Option<u32>;
 
     /// What a plugin's instances hold in heap memory now, in bytes, for its
     /// page; `None` where the runtime can't tell. Read from the watchdog's

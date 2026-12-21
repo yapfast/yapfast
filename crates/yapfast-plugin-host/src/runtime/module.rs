@@ -4,14 +4,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use rquickjs::{CatchResultExt, Context, Ctx, Exception, Function, Runtime, Value};
+use rquickjs::{CatchResultExt, Context, Ctx, Exception, Function, Runtime, Value, qjs};
 use sha2::{Digest, Sha256};
 use yapfast_plugin_api::call::base64;
 use yapfast_plugin_api::guest::source;
 use yapfast_plugin_api::limits::{self, MAX_CALL_BYTES, MAX_SCRIPT_BYTES};
-use yapfast_plugin_api::message::{EXPORTS, Fault, FaultKind};
+use yapfast_plugin_api::message::{Activation, EXPORTS, Fault, FaultKind};
 
-use super::{LoadSpec, Loaded, host, summarize, utf8};
+use super::{Loaded, host, summarize, utf8};
 
 fn bad(reason: impl ToString) -> Fault {
     Fault {
@@ -29,16 +29,12 @@ pub(crate) fn read_script(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
 }
 
 /// Recheck on every activation. Evicted instances retain no script bytes.
-fn verified_script(spec: &LoadSpec) -> Result<Vec<u8>, Fault> {
+fn verified_script(spec: &Activation) -> Result<Vec<u8>, Fault> {
     let bytes = read_script(&spec.script).map_err(bad)?;
     if crate::hex(&Sha256::digest(&bytes)) != spec.script_sha256 {
         return Err(bad("the script differs from the verified package"));
     }
     Ok(bytes)
-}
-
-pub(super) fn check(spec: &LoadSpec) -> Result<(), Fault> {
-    validate(&verified_script(spec)?, spec.memory_pages).map_err(bad)
 }
 
 fn runtime(pages: u32) -> anyhow::Result<Runtime> {
@@ -52,12 +48,27 @@ fn runtime(pages: u32) -> anyhow::Result<Runtime> {
     Ok(rt)
 }
 
-/// Calling the built-in Function constructor parses the body without invoking it.
-/// Fetch and registry verification have filesystem and network access, so they
-/// must never run even a bundle's initialization code.
-fn compile<'js>(ctx: &Ctx<'js>, source: &str) -> rquickjs::Result<Function<'js>> {
-    let constructor: Function<'_> = ctx.globals().get("Function")?;
-    constructor.call(("yapfast", source))
+/// Parse the same function body for installation and activation. Only the
+/// sandboxed worker may evaluate the resulting program. The Function constructor
+/// uses evaluation internally, so it isn't a syntax-only check.
+fn compile<'js>(ctx: &Ctx<'js>, source: &str) -> rquickjs::Result<Value<'js>> {
+    let program = format!("(function(yapfast){{\n{source}\n}})\0");
+    // SAFETY: Context::with holds the runtime lock. JS_Eval borrows the
+    // NUL-terminated input for this call and returns an owned value in ctx.
+    let result = unsafe {
+        let raw = qjs::JS_Eval(
+            ctx.as_raw().as_ptr(),
+            program.as_ptr().cast(),
+            (program.len() - 1) as _,
+            c"plugin.js".as_ptr(),
+            qjs::JS_EVAL_FLAG_COMPILE_ONLY as _,
+        );
+        Value::from_raw(ctx.clone(), raw)
+    };
+    if result.is_exception() {
+        return Err(rquickjs::Error::Exception);
+    }
+    Ok(result)
 }
 
 pub(crate) fn validate(bytes: &[u8], pages: u32) -> anyhow::Result<()> {
@@ -65,7 +76,7 @@ pub(crate) fn validate(bytes: &[u8], pages: u32) -> anyhow::Result<()> {
     let rt = runtime(pages)?;
     Context::full(&rt)?.with(|ctx| {
         compile(&ctx, source)
-            .map(|_| ())
+            .map(drop)
             .catch(&ctx)
             .map_err(|error| anyhow::anyhow!("{}", summarize(error.to_string())))
     })
@@ -93,7 +104,21 @@ impl Instance {
         };
         let channel = loaded.channel.clone();
         instance.handlers = instance.run(|ctx| {
-            let bundle = compile(&ctx, source)?;
+            let program = match compile(&ctx, source).catch(&ctx) {
+                Ok(program) => program,
+                Err(error) => return Ok(Err(bad(error))),
+            };
+            // SAFETY: JS_EvalFunction consumes an owned reference to the
+            // program just compiled in this context, under the interrupt guard.
+            let bundle = unsafe {
+                let raw = ctx.as_raw().as_ptr();
+                let result = qjs::JS_EvalFunction(raw, qjs::JS_DupValue(raw, program.as_raw()));
+                Value::from_raw(ctx.clone(), result)
+            };
+            if bundle.is_exception() {
+                return Err(rquickjs::Error::Exception);
+            }
+            let bundle = Function::from_value(bundle)?;
             let bridge = Function::new(
                 ctx.clone(),
                 move |ctx: Ctx<'_>, post: bool, text: rquickjs::String<'_>| {
@@ -104,8 +129,10 @@ impl Instance {
             )?;
             let start: Function<'_> = ctx.eval(include_str!("bootstrap.js"))?;
             let codecs = utf8::loader(&ctx, loaded.cancelled.clone())?;
-            start.call((bundle, bridge, EXPORTS.to_vec(), codecs))
-        })?;
+            start
+                .call((bundle, bridge, EXPORTS.to_vec(), codecs))
+                .map(Ok)
+        })??;
         Ok(instance)
     }
 

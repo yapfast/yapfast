@@ -28,7 +28,6 @@ while installed plugins need only Yapfast and its helper.
 | Pipe reader | 1 | The helper |
 | Workers | 2, or 1 on a machine with two cores or fewer | The helper |
 | Watchdog | 1, asleep unless there is a deadline | The helper |
-| Load pool | up to 4, or the core count | Ends after a load batch |
 
 The scheduler serializes a plugin's callbacks, even when they move between
 workers. Each runtime has a separate interrupt flag, so the watchdog can stop
@@ -84,8 +83,8 @@ now rather than from the last look.
 | `toast_pre_show` | Interactive | 50 ms per plugin, 150 ms for the chain |
 | A batch of events | Background | 250 ms |
 | A command | Interactive | 2 s |
-| Loading a module | Interactive | 20 s |
-| `yf_activate`, `yf_deactivate` | Interactive | 2 s |
+| Activation including compilation | Interactive | 2 s |
+| `yf_deactivate` | Interactive | 100 ms |
 
 A hook's chain is run one plugin at a time, and each plugin has its own
 deadline as well as the chain having one: the plugin gets the smaller of its own
@@ -320,14 +319,16 @@ real start without the app. macOS isn't supported.
 
 ## Loading a bundle
 
-Git fetch and catalog verification check the source by compiling a function
-body in a disposable runtime. They never invoke it. Local installs check the
-source encoding and size. The parent sends the verified script SHA-256 with
-the load request. The worker checks the bytes against that digest before
-syntax validation and on each fresh instantiation. It compiles the source in
-the plugin's own runtime and calls the bundle with the
-frozen SDK object. Only this process runs plugin code. There is no on-disk
-code cache. Windows still uses a private scratch directory for sandbox setup.
+Git fetch and catalog verification use QuickJS in compile-only mode in a
+disposable runtime with the declared memory limit. Local installs check the
+source encoding and size. Neither path runs the bundle.
+
+On the first activation the parent sends the script path, SHA-256, memory
+limit, hook membership and any handoff state in one request. The worker keeps
+the package details across eviction. Each time it creates a runtime, it
+checks the bytes against the digest, compiles once and runs the result with
+the frozen SDK object under the activation deadline. There is no on-disk
+code cache. Windows uses a private scratch directory for sandbox setup.
 
 ## When it crashes, or isn't there
 
