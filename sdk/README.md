@@ -114,7 +114,7 @@ test("the signature uses the current setting", () => {
 | --- | --- |
 | `bun test` | Runs the TypeScript starter's tests |
 | `bun dev` | Watches the TypeScript entry and its imports |
-| `bun run build` | Checks types and writes a single script, manifest and declared assets to dist for TypeScript |
+| `bun run build` | Checks types and writes a minified script, manifest and declared assets to dist for TypeScript |
 | `bun run check` | Builds, validates the manifest with the Rust installer parser and activates the script in a local QuickJS worker |
 | `bun run pack` | Builds and archives the manifest, script, icon and named assets in a local tar.gz file |
 

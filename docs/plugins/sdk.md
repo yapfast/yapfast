@@ -80,7 +80,9 @@ bun sdk/build.ts plugins/signature/plugin.ts
 bun sdk/build.ts plugins/copy-user-mention/plugin.ts
 ```
 
-The build writes a single self-contained `plugin.js` beside each entry.
+The build writes a single minified, self-contained `plugin.js` beside each entry.
+Use explicit strings for handler and command names. The bundler can rename
+local functions and classes.
 Ship the bundle, manifest and named assets. Rebuild after edits and
 [test in the actual worker](testing.md). The bundler does not validate
 QuickJS behavior. Direct JavaScript works without any build tools.

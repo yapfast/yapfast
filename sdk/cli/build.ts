@@ -6,7 +6,7 @@ import { manifest } from "../src/manifest";
 export async function bundle(entry: string, files?: Record<string, string>) {
     const result = await Bun.build({
         entrypoints: [entry], files, throw: false, target: "browser", format: "iife", splitting: false, sourcemap: "none",
-        minify: { whitespace: false, syntax: true, identifiers: false },
+        minify: true,
     });
     if (!result.success || result.outputs.length !== 1 || result.outputs[0].kind !== "entry-point")
         throw Error("Expected one self-contained script. " + result.logs.join("\n"));
