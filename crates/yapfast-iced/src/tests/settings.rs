@@ -3041,23 +3041,22 @@ fn a_search_finds_a_setting_and_opens_its_page_at_it() {
     change(&mut app, |state| state.discord_linked = true);
     open(&mut app, Section::Account);
     let _ = app.update(crate::app::settings(Event::Search(
-        "packet priority".into(),
+        "microphone boost".into(),
     )));
     assert!(shows(&app, "Search results"));
-    assert!(shows(&app, "Quality of Service high packet priority"));
+    assert!(shows(&app, "Microphone boost"));
     assert!(
         !shows(&app, "Noise suppression"),
         "only what matches is listed"
     );
     interact(&mut app, |ui| {
-        ui.click("Quality of Service high packet priority")
-            .expect("the result");
+        ui.click("Microphone boost").expect("the result");
     });
     let settings = app.win.settings.get().expect("still open");
     assert_eq!(settings.section(), Section::Voice);
     assert_eq!(
         settings.found,
-        Some(crate::settings::Found::Setting(Key::PacketPriority))
+        Some(crate::settings::Found::Setting(Key::MicrophoneBoost))
     );
     assert!(settings.query.is_empty(), "the search is over");
     assert!(
