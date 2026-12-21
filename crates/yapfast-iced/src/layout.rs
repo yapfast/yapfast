@@ -449,6 +449,9 @@ pub struct Prefs {
     /// skipped, and the last told of in a notification.
     pub check_for_updates: bool,
     pub update_nightlies: bool,
+    pub update_channel: Option<crate::desktop::UpdateChannel>,
+    pub auto_install: bool,
+    pub update_when_idle: bool,
     pub skipped_update: Option<String>,
     pub announced_update: Option<String>,
 }

@@ -258,7 +258,12 @@ impl App {
                     Request::DiscordBar(on) => crate::window_bar::show_discord_bar(self, on),
                     Request::SeeThrough => tasks.push(self.see_through_changed()),
                     Request::LookForUpdates(announce) => {
-                        crate::updates::look_for_updates(self, announce);
+                        if let Some(updates) = crate::desktop::desktop().updates() {
+                            updates.discard();
+                        }
+                        if self.layout.prefs.check_for_updates {
+                            crate::updates::look_for_updates(self, announce);
+                        }
                     }
                     Request::Ask => tasks.push(self.ask()),
                     Request::KeepEmoji { near, first } => {

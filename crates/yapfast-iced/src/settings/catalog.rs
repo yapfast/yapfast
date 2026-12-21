@@ -467,7 +467,9 @@ catalog! {
 
     // About.
     CheckUpdates in Updates: later("Check for updates"), later("Checks for new versions every 6 hours."), "", "upgrade";
-    Nightlies in Updates: later("Include nightly builds"), later("Get the newest features before release. Expect some bugs."), "", "beta prerelease";
+    UpdateChannel in Updates: later("Update channel"), "", "", "beta prerelease stable nightly git source";
+    AutoInstall in Updates: later("Install updates automatically"), "", "", "download";
+    ApplyTiming in Updates: later("Apply timing"), "", "", "idle restart";
 }
 
 impl Key {
@@ -487,7 +489,9 @@ impl Key {
     pub fn tag(self) -> Option<&'static str> {
         match self {
             Key::CheckUpdates => Some("check-updates"),
-            Key::Nightlies => Some("update-nightlies"),
+            Key::UpdateChannel => Some("update-nightlies"),
+            Key::AutoInstall => Some("auto-install"),
+            Key::ApplyTiming => Some("apply-timing"),
             _ => None,
         }
     }

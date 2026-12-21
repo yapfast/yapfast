@@ -17,16 +17,18 @@ use yapfast_core::{
     runtime::BackgroundRuntime,
 };
 use yapfast_iced::{
-    Autostart, Heard, IconChoice, IconTarget, Offered, Tell, TrayChoice, UpdateChoices,
-    UpdateStatus, UpdatesShown,
+    Autostart, Heard, IconChoice, IconTarget, Offered, Tell, TrayChoice, UpdateChannel,
+    UpdateChoices, UpdateStatus, UpdatesShown,
 };
 
 use crate::{
     icon::Artwork,
     keybinds, paste,
     update::{
-        self, Outcome, Release, Version,
+        self, Outcome, Release, UpdateError, Version,
+        install::pending,
         install::{self, Prepared, Progress, Stage},
+        rebuild,
     },
 };
 
@@ -35,6 +37,9 @@ pub struct Shell {
     runtime: Arc<BackgroundRuntime>,
     /// The preview offers neither starting at sign-in nor Discord's links.
     preview: bool,
+    root: PathBuf,
+    manager: String,
+    supported: bool,
     instance: Mutex<crate::instance::Instance>,
     tell: OnceLock<Tell>,
     updates: Arc<Mutex<Updating>>,
@@ -48,14 +53,16 @@ pub struct Shell {
 /// tasks write their results here.
 #[derive(Default)]
 struct Updating {
-    /// The releases GitHub listed, or why it couldn't.
-    found: Option<Result<Vec<Release>, String>>,
-    checking: bool,
-    /// The last look's task and the last update's: dropping one stops it,
-    /// and a finished one is replaced by the next.
-    look: Option<yapfast_core::runtime::BackgroundTask<()>>,
-    install: Option<yapfast_core::runtime::BackgroundTask<()>>,
-    installing: Option<Arc<Progress>>,
+    status: UpdateStatus,
+    error: String,
+    offer: Option<Offer>,
+    checked: Option<std::time::SystemTime>,
+    flight: Flight,
+    task: Option<yapfast_core::runtime::BackgroundTask<()>>,
+    cleanup: Option<yapfast_core::runtime::BackgroundTask<()>>,
+    progress: Option<Arc<Progress>>,
+    auto_start: bool,
+    staged: bool,
     install_error: String,
     /// An update that is ready for `main` to finish once the window closes.
     prepared: Option<Prepared>,
@@ -66,10 +73,22 @@ impl Shell {
         runtime: Arc<BackgroundRuntime>,
         preview: bool,
         instance: crate::instance::Instance,
+        root: PathBuf,
     ) -> Arc<Self> {
         Arc::new(Self {
             runtime,
             preview,
+            root,
+            manager: tr(update::source().manager().unwrap_or_default()).to_owned(),
+            supported: if default_channel() == UpdateChannel::Source {
+                rebuild::program().is_ok()
+            } else {
+                update::source() == update::Source::AppImage
+                    || (cfg!(windows)
+                        && update::source().manager().is_none()
+                        && std::env::current_exe()
+                            .is_ok_and(|p| p.with_file_name("unins000.exe").is_file()))
+            },
             instance: Mutex::new(instance),
             tell: OnceLock::new(),
             updates: Arc::default(),
@@ -129,6 +148,7 @@ fn the_replacement_can_claim_the_folder_before_the_old_process_exits() {
         Arc::new(BackgroundRuntime::new().expect("background workers")),
         false,
         instance,
+        root.path().to_owned(),
     );
     yapfast_iced::Desktop::start(&*shell, Arc::new(|_| {}));
     assert!(matches!(claim(), Start::Handed));
@@ -511,17 +531,143 @@ pub fn release_memory() {
     tracing::info!("memory released");
 }
 
-/// What the releases mean for this build under the layout's choices.
-fn outcome(choices: &UpdateChoices, found: &[Release]) -> Option<Outcome> {
+fn default_channel() -> UpdateChannel {
+    use crate::build_info::Channel;
+    match crate::build_info::current().channel() {
+        Channel::Nightly => UpdateChannel::Nightly,
+        Channel::Development => UpdateChannel::Source,
+        _ => UpdateChannel::Stable,
+    }
+}
+
+#[derive(Default)]
+struct Flight(std::sync::atomic::AtomicBool);
+
+impl Flight {
+    fn begin(&self) -> bool {
+        !self.0.swap(true, std::sync::atomic::Ordering::AcqRel)
+    }
+    fn end(&self) {
+        self.0.store(false, std::sync::atomic::Ordering::Release);
+    }
+}
+
+#[test]
+fn only_one_update_worker_can_enter() {
+    let flight = Flight::default();
+    std::thread::scope(|scope| {
+        let other = scope.spawn(|| flight.begin());
+        let here = flight.begin();
+        assert_ne!(here, other.join().ok() == Some(true));
+    });
+    flight.end();
+    assert!(flight.begin());
+}
+
+#[derive(Default)]
+struct Offer {
+    tag: String,
+    notes: String,
+    page: String,
+    note: String,
+    can_install: bool,
+    release: Option<Release>,
+}
+
+fn check(
+    runtime: &BackgroundRuntime,
+    choices: &UpdateChoices,
+    progress: &Progress,
+) -> Result<Option<Offer>, UpdateError> {
+    if choices.channel == UpdateChannel::Source {
+        return Ok(rebuild::latest()?.map(|tag| Offer {
+            page: format!("https://github.com/yapfast/yapfast/commit/{tag}"),
+            tag,
+            can_install: true,
+            ..Offer::default()
+        }));
+    }
+    let releases = update::retry(|| runtime.block_on(update::check()), progress)?;
     let build = crate::build_info::current();
-    let current = Version::parse(build.version())?;
-    Some(update::decide(
-        found,
-        &current,
-        build.channel(),
-        choices.nightlies,
-        choices.skipped.as_deref(),
-    ))
+    let version = Version::parse(build.version()).ok_or(UpdateError::Invalid)?;
+    let Outcome::Available(mut release) = update::decide(
+        &releases,
+        &version,
+        crate::build_info::Channel::Stable,
+        choices.channel == UpdateChannel::Nightly,
+        None,
+    ) else {
+        return Ok(None);
+    };
+    let (can_install, note) = if default_channel() == UpdateChannel::Source {
+        (false, tr("Choose Source to rebuild this copy.").to_owned())
+    } else {
+        install_offer(&release)
+    };
+    Ok(Some(Offer {
+        tag: release.tag.clone(),
+        page: release.page.clone(),
+        notes: std::mem::take(&mut release.notes),
+        note,
+        can_install,
+        release: Some(release),
+    }))
+}
+
+fn staged_path(root: &Path) -> PathBuf {
+    rebuild::program().map_or_else(
+        |_| pending::folder(root),
+        |exe| exe.with_extension("update"),
+    )
+}
+
+fn resume(runtime: &BackgroundRuntime, root: &Path) -> Result<Option<Prepared>, UpdateError> {
+    pending::cleanup(root);
+    if default_channel() != UpdateChannel::Source {
+        pending::previous_install(root, crate::build_info::current().version())?;
+    }
+    if let Ok(exe) = rebuild::program() {
+        let _ = std::fs::remove_file(exe.with_extension("update.old"));
+    }
+    let path = staged_path(root);
+    if !path.is_dir() {
+        return Ok(None);
+    }
+    let choices = yapfast_iced::saved_update_choices(root, default_channel());
+    let result = if !choices.automatic {
+        Ok(None)
+    } else if choices.channel == UpdateChannel::Source && default_channel() == UpdateChannel::Source
+    {
+        rebuild::program()
+            .and_then(|exe| rebuild::apply(&exe))
+            .map(Some)
+    } else {
+        runtime.block_on(pending::resume(root, runtime, &choices))
+    };
+    if pending::discard(&path).is_err() {
+        tracing::warn!("could not remove staged update files");
+    }
+    result
+}
+
+impl Shell {
+    pub fn resume_update(&self) -> Option<Prepared> {
+        let root = self.root.clone();
+        let runtime = self.runtime.clone();
+        let task = self.runtime.spawn_blocking(move || resume(&runtime, &root));
+        match self
+            .runtime
+            .block_on(task)
+            .unwrap_or(Err(UpdateError::Storage))
+        {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                tracing::warn!(reason = error.kind(), "could not apply staged update");
+                self.lock_updates().install_error = error.message();
+                None
+            }
+        }
+    }
 }
 
 /// Whether Update and restart is offered for `release`, and the line under it:
@@ -542,24 +688,60 @@ fn install_offer(release: &Release) -> (bool, String) {
 }
 
 impl yapfast_iced::Updates for Shell {
-    fn look(&self) {
+    fn default_channel(&self) -> UpdateChannel {
+        default_channel()
+    }
+
+    fn look(&self, choices: UpdateChoices) {
         let mut updating = self.lock_updates();
-        if updating.checking {
+        if updating.staged || updating.prepared.is_some() || !updating.flight.begin() {
             return;
         }
-        updating.checking = true;
-        let (shared, tell) = (self.updates.clone(), self.tell.get().cloned());
-        updating.look = Some(self.runtime.spawn(async move {
-            let found = update::check().await;
-            if let Err(error) = &found {
-                tracing::warn!(%error, "could not look for a newer release");
-            }
-            let mut updating = shared
+        let startup_failure = updating.checked.is_none() && !updating.install_error.is_empty();
+        if !startup_failure {
+            updating.install_error.clear();
+        }
+        updating.status = UpdateStatus::Checking;
+        updating.offer = None;
+        let progress = Arc::new(Progress::default());
+        updating.progress = Some(progress.clone());
+        let (shared, tell, runtime) = (
+            self.updates.clone(),
+            self.tell.get().cloned(),
+            self.runtime.clone(),
+        );
+        updating.task = Some(self.runtime.spawn_blocking(move || {
+            progress.record("Checking");
+            let result = check(&runtime, &choices, &progress);
+            let mut state = shared
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            updating.checking = false;
-            updating.found = Some(found);
-            drop(updating);
+            state.checked = Some(std::time::SystemTime::now());
+            state.progress = None;
+            state.status = match result {
+                Ok(offer) => {
+                    state.auto_start = choices.automatic
+                        && !startup_failure
+                        && offer.as_ref().is_some_and(|o| {
+                            o.can_install && Some(&o.tag) != choices.skipped.as_ref()
+                        });
+                    state.offer = offer;
+                    progress.record("Idle");
+                    if state.offer.is_some() {
+                        UpdateStatus::Available
+                    } else {
+                        UpdateStatus::Current
+                    }
+                }
+                Err(error) => {
+                    progress.record("Failed");
+                    tracing::warn!(reason = error.kind(), "update check failed");
+                    state.error = error.message();
+                    UpdateStatus::Failed
+                }
+            };
+            state.flight.end();
+            drop(state);
             if let Some(tell) = tell {
                 tell(Heard::Updates);
             }
@@ -568,45 +750,60 @@ impl yapfast_iced::Updates for Shell {
         self.tell(Heard::Updates);
     }
 
+    fn staged(&self) -> bool {
+        self.lock_updates().staged
+    }
+    fn start_automatically(&self) -> bool {
+        std::mem::take(&mut self.lock_updates().auto_start)
+    }
+
+    fn discard(&self) {
+        let mut updating = self.lock_updates();
+        updating.auto_start = false;
+        if std::mem::take(&mut updating.staged) {
+            let root = self.root.clone();
+            updating.cleanup = Some(self.runtime.spawn_blocking(move || {
+                let _ = pending::discard(&staged_path(&root));
+            }));
+        }
+    }
+
     fn installing(&self) -> bool {
-        let updating = self.lock_updates();
-        updating.installing.is_some() || updating.prepared.is_some()
+        let state = self.lock_updates();
+        state.status != UpdateStatus::Checking
+            && (state.progress.is_some() || state.prepared.is_some())
     }
 
     fn shown(&self, choices: &UpdateChoices) -> UpdatesShown {
         let updating = self.lock_updates();
+        let source_build = choices.channel == UpdateChannel::Source;
         let mut shown = UpdatesShown {
-            manager: tr(update::source().manager().unwrap_or_default()).to_owned(),
+            source_build,
+            supported: !self.preview
+                && self.supported
+                && source_build == (default_channel() == UpdateChannel::Source),
+            checked: updating.checked,
+            staged: updating.staged,
+            manager: self.manager.clone(),
+            status: updating.status,
+            error: updating.error.clone(),
             install_error: updating.install_error.clone(),
-            installing: updating.installing.is_some() || updating.prepared.is_some(),
+            installing: updating.status != UpdateStatus::Checking
+                && (updating.progress.is_some() || updating.prepared.is_some()),
             ..UpdatesShown::default()
         };
-        shown.status = match &updating.found {
-            _ if updating.checking => UpdateStatus::Checking,
-            None => UpdateStatus::Idle,
-            Some(Err(why)) => {
-                shown.error.clone_from(why);
-                UpdateStatus::Failed
+        if let Some(offer) = &updating.offer {
+            if choices.skipped.as_ref() == Some(&offer.tag) {
+                shown.status = UpdateStatus::Skipped;
             }
-            Some(Ok(found)) => match outcome(choices, found) {
-                None | Some(Outcome::UpToDate) => UpdateStatus::Current,
-                Some(Outcome::FromSource) => UpdateStatus::Source,
-                Some(Outcome::Available(release)) => {
-                    let (can_install, note) = install_offer(&release);
-                    shown.can_install = can_install && updating.installing.is_none();
-                    shown.install_note = note;
-                    shown.latest = release.tag;
-                    shown.notes = release.notes;
-                    UpdateStatus::Available
-                }
-                Some(Outcome::Skipped(release)) => {
-                    shown.latest = release.tag;
-                    shown.notes = release.notes;
-                    UpdateStatus::Skipped
-                }
-            },
-        };
-        if let Some(installing) = &updating.installing {
+            shown.latest.clone_from(&offer.tag);
+            shown.notes.clone_from(&offer.notes);
+            shown.can_install = offer.can_install && !shown.installing && !self.preview;
+            if !shown.staged {
+                shown.install_note.clone_from(&offer.note);
+            }
+        }
+        if let Some(installing) = &updating.progress {
             let (stage, fraction) = installing.read();
             (shown.install_text, shown.install_progress) = match (stage, fraction) {
                 (Stage::Starting, _) => (tr("Preparing…").to_owned(), -1.0),
@@ -616,10 +813,15 @@ impl yapfast_iced::Updates for Shell {
                 ),
                 (Stage::Downloading, None) => (tr("Downloading").to_owned(), -1.0),
                 (Stage::Testing, _) => (tr("Checking the update…").to_owned(), -1.0),
+                (Stage::Staged, _) => (
+                    tr("Update staged. It will apply on the next launch.").to_owned(),
+                    1.0,
+                ),
                 (Stage::Installing, _) => (tr("Restarting…").to_owned(), 1.0),
                 (Stage::Cancelled, _) => (String::new(), -1.0),
             };
-            shown.can_cancel = matches!(stage, Stage::Starting | Stage::Downloading);
+            shown.can_cancel =
+                !source_build && matches!(stage, Stage::Starting | Stage::Downloading);
         } else if updating.prepared.is_some() {
             (shown.install_text, shown.install_progress) = (tr("Restarting…").to_owned(), 1.0);
         }
@@ -627,99 +829,106 @@ impl yapfast_iced::Updates for Shell {
     }
 
     fn offered(&self, choices: &UpdateChoices) -> Option<Offered> {
-        let updating = self.lock_updates();
-        let Some(Ok(found)) = &updating.found else {
-            return None;
-        };
-        let (release, skipped) = match outcome(choices, found)? {
-            Outcome::Available(release) => (release, false),
-            Outcome::Skipped(release) => (release, true),
-            Outcome::UpToDate | Outcome::FromSource => return None,
-        };
+        let state = self.lock_updates();
+        let offer = state.offer.as_ref()?;
         Some(Offered {
-            tag: release.tag,
-            page: release.page,
-            skipped,
+            tag: offer.tag.clone(),
+            page: offer.page.clone(),
+            skipped: choices.skipped.as_ref() == Some(&offer.tag),
         })
     }
 
-    fn install(&self, choices: &UpdateChoices) {
-        let mut updating = self.lock_updates();
-        if updating.installing.is_some() || updating.prepared.is_some() {
+    fn install(&self, choices: &UpdateChoices, automatic: bool) {
+        let mut state = self.lock_updates();
+        let Some(offer) = state.offer.as_ref() else {
+            return;
+        };
+        if self.preview
+            || !offer.can_install
+            || choices.skipped.as_ref() == Some(&offer.tag)
+            || state.staged
+            || state.prepared.is_some()
+            || (offer.release.is_none() != (choices.channel == UpdateChannel::Source))
+            || !state.flight.begin()
+        {
             return;
         }
-        let Some(Ok(found)) = &updating.found else {
-            return;
-        };
-        let Some(Outcome::Available(release)) = outcome(choices, found) else {
-            return;
-        };
-        updating.install_error.clear();
-        let started = install::target(&release)
-            .and_then(|target| update::client().map(|client| (target, client)));
-        let (target, client) = match started {
-            Ok(started) => started,
-            Err(why) => {
-                updating.install_error = why;
-                drop(updating);
-                self.tell(Heard::Updates);
-                return;
-            }
-        };
+        let release = offer.release.clone();
+        let tag = offer.tag.clone();
+        state.install_error.clear();
         let progress = Arc::new(Progress::default());
-        let (runtime, shared, tell) = (
-            self.runtime.clone(),
+        state.progress = Some(progress.clone());
+        let (shared, tell, runtime, root) = (
             self.updates.clone(),
             self.tell.get().cloned(),
+            self.runtime.clone(),
+            self.root.clone(),
         );
-        let reading = progress.clone();
-        updating.install = Some(self.runtime.spawn(async move {
-            let result =
-                install::prepare(&runtime, &client, &release, &target, reading.clone()).await;
-            let mut updating = shared
+        state.task = Some(self.runtime.spawn_blocking(move || {
+            progress.record("Starting");
+            let result = (|| -> Result<Option<Prepared>, UpdateError> {
+                if let Some(release) = release {
+                    let target = install::target(&release)?;
+                    let client = update::client()?;
+                    if automatic {
+                        update::retry(
+                            || {
+                                runtime.block_on(pending::stage(
+                                    &root, &client, &release, &target, &progress,
+                                ))
+                            },
+                            &progress,
+                        )?;
+                        Ok(None)
+                    } else {
+                        Ok(Some(runtime.block_on(install::prepare(
+                            &runtime,
+                            &client,
+                            &release,
+                            &target,
+                            progress.clone(),
+                        ))?))
+                    }
+                } else {
+                    rebuild::build(&tag, &progress)?;
+                    if automatic {
+                        return Ok(None);
+                    }
+                    let exe = rebuild::program()?;
+                    progress.stage(Stage::Installing)?;
+                    let prepared = rebuild::apply(&exe);
+                    let _ = pending::discard(&exe.with_extension("update"));
+                    prepared.map(Some)
+                }
+            })();
+            let mut state = shared
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if !updating
-                .installing
-                .as_ref()
-                .is_some_and(|active| Arc::ptr_eq(active, &reading))
-            {
-                return;
-            }
-            updating.installing = None;
+            state.progress = None;
             match result {
-                Ok(prepared) => {
-                    tracing::info!(?prepared, "the update is ready; restarting to finish it");
-                    updating.prepared = Some(prepared);
-                }
+                Ok(Some(prepared)) => state.prepared = Some(prepared),
+                Ok(None) => state.staged = true,
+                Err(_) if progress.read().0 == Stage::Cancelled => progress.record("Cancelled"),
                 Err(error) => {
-                    tracing::warn!(%error, "the update failed");
-                    updating.install_error = error;
+                    progress.record("Failed");
+                    tracing::warn!(reason = error.kind(), "update installation failed");
+                    state.install_error = error.message();
                 }
             }
-            drop(updating);
+            state.flight.end();
+            drop(state);
             if let Some(tell) = tell {
                 tell(Heard::Updates);
             }
         }));
-        updating.installing = Some(progress);
-        drop(updating);
+        drop(state);
         self.tell(Heard::Updates);
     }
 
     fn cancel(&self) {
-        let mut updating = self.lock_updates();
-        let Some(installing) = &updating.installing else {
-            return;
-        };
-        // Past the download, the new version is being tried, and goes on.
-        if !installing.cancel() {
-            return;
+        if let Some(progress) = &self.lock_updates().progress {
+            progress.cancel();
         }
-        updating.installing = None;
-        updating.install = None;
-        drop(updating);
-        self.tell(Heard::Updates);
     }
 
     fn ready(&self) -> bool {

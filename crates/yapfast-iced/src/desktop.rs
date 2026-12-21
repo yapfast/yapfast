@@ -106,6 +106,10 @@ pub trait Notifier {
 /// What About shows of the releases.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct UpdatesShown {
+    pub checked: Option<std::time::SystemTime>,
+    pub staged: bool,
+    pub source_build: bool,
+    pub supported: bool,
     pub status: UpdateStatus,
     /// The release offered or skipped.
     pub latest: String,
@@ -138,9 +142,20 @@ pub enum UpdateStatus {
 }
 
 /// The choices about updates the layout keeps.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateChannel {
+    #[default]
+    Stable,
+    Nightly,
+    Source,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UpdateChoices {
-    pub nightlies: bool,
+    pub channel: UpdateChannel,
+    pub automatic: bool,
+    pub idle: bool,
     pub skipped: Option<String>,
 }
 
@@ -157,7 +172,11 @@ pub struct Offered {
 pub trait Updates {
     /// Asks GitHub for the releases, unless a look is under way; tells
     /// [`Heard::Updates`] when it's done.
-    fn look(&self);
+    fn default_channel(&self) -> UpdateChannel;
+    fn look(&self, choices: UpdateChoices);
+    fn staged(&self) -> bool;
+    fn start_automatically(&self) -> bool;
+    fn discard(&self);
     fn shown(&self, choices: &UpdateChoices) -> UpdatesShown;
     /// An update is downloading or ready, which About shows the progress
     /// of: what [`Updates::shown`] says as `installing`, without working
@@ -167,7 +186,7 @@ pub trait Updates {
     fn offered(&self, choices: &UpdateChoices) -> Option<Offered>;
     /// Downloads the offered release and checks it; tells [`Heard::Updates`]
     /// as it goes, and once it's [`Updates::ready`].
-    fn install(&self, choices: &UpdateChoices);
+    fn install(&self, choices: &UpdateChoices, automatic: bool);
     fn cancel(&self);
     /// The update is ready for Yapfast to end and finish it.
     fn ready(&self) -> bool;

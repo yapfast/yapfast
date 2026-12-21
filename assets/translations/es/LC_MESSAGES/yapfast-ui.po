@@ -1307,6 +1307,10 @@ msgstr "Aplicar"
 msgid "Apply Filters"
 msgstr "Aplicar filtros"
 
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Apply timing"
+msgstr "Cuándo instalar"
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Apply, update or remove the themes you have."
 msgstr "Aplica, actualiza o elimina los temas que tengas."
@@ -1414,6 +1418,10 @@ msgstr "Mueve automáticamente a los miembros a este canal y los silencia cuando
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Automatically open Yapfast when your computer starts up"
 msgstr "Abre automáticamente Yapfast cuando inicies tu computadora"
+
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Automatically when idle"
+msgstr "Automáticamente durante la inactividad"
 
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "AutoMod Block Message"
@@ -1683,6 +1691,10 @@ msgstr "Tarjetas para enlaces, videos y bots bajo los mensajes. Las imágenes en
 msgid "Careful — you have unsaved changes!"
 msgstr "Cuidado, ¡tienes cambios sin guardar!"
 
+#: src/update.rs
+msgid "Cargo couldn't build the update. Check your build tools."
+msgstr "Cargo no pudo compilar la actualización. Revisa las herramientas de compilación."
+
 #: crates/yapfast-iced/src/server_dialogs.rs
 msgid "category"
 msgstr "Categoría"
@@ -1750,6 +1762,10 @@ msgstr "Cambiar el apodo de {}"
 #: crates/yapfast-iced/src/call/popups/share.rs
 msgid "Changes apply immediately"
 msgstr "Los cambios se aplican inmediatamente"
+
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Changing channels turns off automatic installation."
+msgstr "Cambiar de canal desactiva la instalación automática."
 
 #: crates/yapfast-iced/src/forward.rs crates/yapfast-iced/src/switcher.rs
 msgid "Channel"
@@ -1903,6 +1919,10 @@ msgstr "Elige uno."
 msgid "Choose Role Icon"
 msgstr "Elegir icono de rol"
 
+#: src/desktop.rs
+msgid "Choose Source to rebuild this copy."
+msgstr "Elige el código fuente para recompilar esta copia."
+
 #: crates/yapfast-iced/src/call/stage/layout.rs
 msgid "Choose what to share"
 msgstr "Elige lo que compartir"
@@ -2022,6 +2042,10 @@ msgstr "Los colores y efectos no se muestran en servidores y pueden parecer dife
 #: crates/yapfast-iced/src/settings/theme_page.rs
 msgid "Colours, fonts, shapes and spacing only: no theme animation, effect or motion."
 msgstr "Colores, fuentes, formas y espaciado solo: sin animaciones, efectos ni movimiento de tema."
+
+#: src/update.rs
+msgid "Commit or stash local edits before rebuilding."
+msgstr "Confirma o guarda temporalmente los cambios locales antes de recompilar."
 
 #: crates/yapfast-iced/src/settings/pages/accessibility.rs
 msgid "Compact"
@@ -2191,6 +2215,10 @@ msgstr "No se pudo cargar la lista de deseos."
 msgid "Couldn't play the sound. {}"
 msgstr "No se pudo reproducir el sonido. {}"
 
+#: src/update.rs
+msgid "Couldn't reach the update server."
+msgstr "No se pudo acceder al servidor de actualizaciones."
+
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Couldn't read the file: {}"
 msgstr "No se pudo leer el archivo: {}"
@@ -2214,6 +2242,10 @@ msgstr "No se pudo guardar el archivo de tema: {}"
 #: crates/yapfast-iced/src/settings/updates.rs
 msgid "Couldn't update: {}"
 msgstr "No se pudo actualizar: {}"
+
+#: src/update.rs
+msgid "Couldn't write the update. Check free space and file permissions."
+msgstr "No se pudo guardar la actualización. Comprueba el espacio y los permisos."
 
 #: crates/yapfast-iced/src/channel_settings.rs
 msgid "Couldn’t load available voice regions."
@@ -2839,6 +2871,10 @@ msgstr "No volver a mostrar"
 msgid "Done"
 msgstr "Listo"
 
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Download and install verified updates automatically."
+msgstr "Descargar e instalar automáticamente las actualizaciones verificadas."
+
 #: src/desktop.rs
 msgid "Downloading"
 msgstr "Descargando"
@@ -3243,6 +3279,10 @@ msgstr "Exportado a {}."
 msgid "EXPRESSION"
 msgstr "Expresión"
 
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Fast-forward a clean main checkout and run Cargo to rebuild Yapfast."
+msgstr "Avanzar la rama main sin cambios locales y recompilar Yapfast con Cargo."
+
 #: crates/yapfast-iced/src/picker/emoji.rs crates/yapfast-iced/src/picker/gifs.rs crates/yapfast-iced/src/rail.rs crates/yapfast-iced/src/sidebar/rows.rs
 msgid "Favorites"
 msgstr "Favoritos"
@@ -3547,10 +3587,6 @@ msgstr "Permisos generales del servidor"
 msgid "Generate a new link"
 msgstr "Generar un nuevo enlace"
 
-#: crates/yapfast-iced/src/settings/catalog.rs
-msgid "Get the newest features before release. Expect some bugs."
-msgstr "Obtén las nuevas funciones antes de su lanzamiento. Espera algunos errores."
-
 #: crates/yapfast-iced/src/server_settings/soundboard.rs
 msgid "Get the party started by uploading a sound"
 msgstr "Sube un sonido y que empiece la fiesta"
@@ -3570,6 +3606,10 @@ msgstr "Gg"
 #: crates/yapfast-iced/src/picker/kit.rs
 msgid "GIFs"
 msgstr "GIFs"
+
+#: src/update.rs
+msgid "GitHub refused the request. Try again later."
+msgstr "GitHub rechazó la solicitud. Vuelve a intentarlo más tarde."
 
 #: crates/yapfast-core/src/application/channel_settings/mod.rs
 msgid "Give it a name."
@@ -3835,6 +3875,10 @@ msgstr "Íconos de Solar por 480 Design (CC BY 4.0), muchos adaptados, y de Luci
 msgid "Idle"
 msgstr "Ausente"
 
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Idle waits for a minute without input, calls, streams or a message draft."
+msgstr "Espera un minuto sin actividad, llamadas, transmisiones ni borradores de mensajes."
+
 #: crates/yapfast-iced/src/mfa.rs
 msgid "If you do not have access to any other methods, the button below will activate in {} seconds."
 msgstr "Si no tienes acceso a otros métodos, el botón a continuación se activará en {} segundos."
@@ -3916,10 +3960,6 @@ msgid "Inbox"
 msgstr "Bandeja de entrada"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
-msgid "Include nightly builds"
-msgstr "Incluir versiones nocturnas"
-
-#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Include seconds in message timestamps."
 msgstr "Incluir los segundos en la hora de los mensajes."
 
@@ -3959,7 +3999,7 @@ msgstr "Sensibilidad de entrada"
 msgid "Install a theme from its GitHub repository."
 msgstr "Instalar un tema desde su repositorio de GitHub."
 
-#: crates/yapfast-iced/src/settings/pages/about.rs
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/about.rs
 msgid "Install updates automatically"
 msgstr "Instalar actualizaciones automáticamente"
 
@@ -4258,6 +4298,10 @@ msgstr "Idioma y hora"
 #: crates/yapfast-iced/src/header_popovers.rs
 msgid "Last active {}"
 msgstr "Activo por última vez {}"
+
+#: crates/yapfast-iced/src/settings/updates.rs
+msgid "Last checked: {}"
+msgstr "Última comprobación: {}"
 
 #: crates/yapfast-iced/src/call/details.rs
 msgid "Last ping:"
@@ -5159,7 +5203,7 @@ msgstr "Apodo"
 msgid "Nickname for {}"
 msgstr "Apodo para {}"
 
-#: src/build_info.rs
+#: src/build_info.rs crates/yapfast-iced/src/settings/pages/about.rs
 msgid "Nightly"
 msgstr "Nocturna"
 
@@ -5459,10 +5503,6 @@ msgstr "No es un color"
 msgid "Not all members are shown, use Search to find specific members"
 msgstr "No se muestran todos los miembros, busca para encontrar miembros específicos"
 
-#: crates/yapfast-iced/src/settings/pages/about.rs
-msgid "Not available yet."
-msgstr "Todavía no está disponible"
-
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Not in stage channels. A server's own sound comes before the one for all servers. Choosing one needs Nitro."
 msgstr "No en canales de escena. El sonido del servidor se muestra antes que el de todos los servidores. Se requiere Nitro para seleccionarlo."
@@ -5674,6 +5714,10 @@ msgstr "en @{}"
 #: crates/yapfast-iced/src/settings/pages/accessibility.rs
 msgid "On hover"
 msgstr "Al pasar el ratón"
+
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "On next launch"
+msgstr "En el próximo inicio"
 
 #: crates/yapfast-iced/src/signin.rs
 msgid "On your phone, open Discord, go to Settings, tap Scan QR Code, and point the camera here. A new code replaces this one after a couple of minutes."
@@ -6337,6 +6381,14 @@ msgstr "¿Todo listo para empezar la llamada?"
 msgid "Reason (optional)"
 msgstr "Razón (opcional)"
 
+#: crates/yapfast-iced/src/settings/updates.rs
+msgid "Rebuild and restart"
+msgstr "Recompilar y reiniciar"
+
+#: src/update.rs
+msgid "Rebuilding requires a clean main branch tracking the official Yapfast repository."
+msgstr "Se requiere una rama main limpia que siga el repositorio oficial de Yapfast."
+
 #: crates/yapfast-iced/src/profile/full.rs
 msgid "Recent activity"
 msgstr "Actividad reciente"
@@ -6605,7 +6657,7 @@ msgstr "Reiniciando…"
 msgid "Restore"
 msgstr "Restaurar"
 
-#: crates/yapfast-iced/src/message/mod.rs crates/yapfast-iced/src/onboarding.rs
+#: crates/yapfast-iced/src/message/mod.rs crates/yapfast-iced/src/onboarding.rs crates/yapfast-iced/src/settings/updates.rs
 msgid "Retry"
 msgstr "Reintentar"
 
@@ -7501,6 +7553,14 @@ msgstr "Sonidos"
 msgid "Source"
 msgstr "Fuente"
 
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Source (git rebuild)"
+msgstr "Código fuente (Git)"
+
+#: crates/yapfast-iced/src/settings/updates.rs
+msgid "Source rebuilds need a local Cargo build from the official repository."
+msgstr "Se requiere una compilación local con Cargo desde el repositorio oficial."
+
 #: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/accessibility.rs
 msgid "Space between message groups"
 msgstr "Espacio entre grupos de mensajes"
@@ -7541,7 +7601,7 @@ msgstr "Usa todo el bit rate en cada momento, incluso en silencio, en lugar de e
 msgid "SPOILER"
 msgstr "ESPOLIO"
 
-#: src/build_info.rs
+#: src/build_info.rs crates/yapfast-iced/src/settings/pages/about.rs
 msgid "Stable"
 msgstr "Estable"
 
@@ -8053,10 +8113,6 @@ msgstr "La firma de la versión es para otra versión, por lo que nada se instal
 msgid "The release's sums are too large to be right."
 msgstr "Las sumas de la versión son demasiado grandes para ser correctas."
 
-#: src/update/install.rs
-msgid "The release's sums aren't text."
-msgstr "Las sumas de la versión no son texto."
-
 #: crates/yapfast-iced/src/custom_sounds.rs
 msgid "The selected file {}."
 msgstr "Archivo seleccionado: {}"
@@ -8077,6 +8133,10 @@ msgstr "La barra de progreso del boost del servidor sobre sus canales."
 msgid "The soft edge a theme puts round text."
 msgstr "El borde suave que un tema pone alrededor del texto."
 
+#: src/update.rs
+msgid "The staged update couldn't be verified."
+msgstr "No se pudo verificar la actualización preparada."
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "The tag and its badge beside people's names."
 msgstr "La etiqueta y su insignia al lado de los nombres de las personas."
@@ -8088,6 +8148,10 @@ msgstr "El arte, colores y disposición del tema permanecen."
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "The theme's sounds for messages, mentions and calls, in place of Yapfast's."
 msgstr "Los sonidos del tema para mensajes, menciones y llamadas, en lugar de Yapfast."
+
+#: src/update.rs
+msgid "The update request timed out."
+msgstr "Se agotó el tiempo de espera de la solicitud de actualización."
 
 #: src/update/install.rs
 msgid "The update stopped partway."
@@ -8216,6 +8280,10 @@ msgstr "Pensando en cooperar después de las nueve, si la gente lo desea."
 #: crates/yapfast-iced/src/settings/pages/connected_apps.rs
 msgid "This action will remove the link between your Discord account and {}"
 msgstr "Esta acción eliminará el enlace entre tu cuenta de Discord y {}"
+
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "This channel cannot install updates for this copy."
+msgstr "Este canal no puede instalar actualizaciones para esta copia."
 
 #: crates/yapfast-iced/src/header_popovers.rs
 msgid "This channel doesn't have any pinned messages yet."
@@ -8729,6 +8797,10 @@ msgstr "Actualización disponible · {}"
 msgid "Update Channel"
 msgstr "Actualizar canal"
 
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Update channel"
+msgstr "Canal de actualización"
+
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "Update Channel Permissions"
 msgstr "Actualizar permisos de canal"
@@ -8792,6 +8864,10 @@ msgstr "Actualizar sonido del panel de sonidos"
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "Update Stage"
 msgstr "Actualizar escenario"
+
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Update staged. It will apply on the next launch."
+msgstr "Actualización preparada. Se instalará en el próximo inicio."
 
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "Update Sticker"
@@ -9666,10 +9742,6 @@ msgstr "Estás aquí solo. Puedes quedarte tanto tiempo como quieras; otros pued
 #: crates/yapfast-iced/src/settings/pages/account.rs
 msgid "You're in the preview"
 msgstr "Estás en la vista previa"
-
-#: crates/yapfast-iced/src/settings/updates.rs
-msgid "You're running a build from source, so there's nothing to update."
-msgstr "Estás ejecutando una versión desde fuente, así que no hay nada que actualizar."
 
 #: crates/yapfast-iced/src/composer.rs
 msgid "You're timed out in this server until {}."

@@ -232,19 +232,18 @@ hours while it runs, with one request for the list of releases
 asked for tells of a newer release in a notification, once for each release
 (`announced_update` in `layout.json`), unless notifications are off or the
 release was skipped; clicking it opens About. Check now looks once, whatever
-the switch says, and doesn't notify. Nightlies count as newer only with
-Include nightly builds, so a stable install isn't offered one. A build from
-source is never offered an update: its version is that of the release it grew
-from, so every later release would look new. A nightly is offered the stable
-release that follows it.
+the switch says, and doesn't notify. The update channel follows the build unless changed.
+Nightly also considers newer stable releases. Changing the channel or
+turning off checks clears consent for automatic installation.
 
 `src/update.rs` compares versions as SemVer does and decides from the list
 what to offer, in functions the tests call without a network;
-`src/desktop.rs` keeps the last list for the session (its `Updates`), and
+`src/desktop.rs` keeps the latest offer for the session (its `Updates`), and
 `crates/yapfast-iced/src/updates.rs` asks for a look on its timer and shows
 what was found, which About draws (`settings/updates.rs`). The saved choices
-are `check_for_updates`,
-`update_nightlies` and `skipped_update` in `layout.json`.
+are `check_for_updates`, `update_channel`, `auto_install`, `update_when_idle`
+and `skipped_update` in `layout.json`. Older layouts keep their opt-in to
+nightlies through `update_nightlies`.
 
 It also works out how Yapfast was installed, from the program's path and the
 `APPIMAGE` and `FLATPAK_ID` variables: Scoop, Chocolatey, WinGet, the Microsoft
@@ -264,9 +263,21 @@ page has the rest.
 
 ### Updating itself
 
-Update and restart is shown only when this copy can replace itself, and
-installs only what a person asked for: there is no automatic install, and
-About's "Install updates automatically" switch stays greyed out and off.
+Update and restart applies a checked release immediately. Install updates
+automatically is off by default. With it on, the worker streams the asset
+in blocks of at most 64 KiB and publishes it with its signed sums in
+`update.pending` under the data folder. On the next launch, before opening
+a window, Yapfast checks the saved choices, version, signature and hash
+again. A failed check leaves the running copy alone.
+
+Source (git rebuild) checks the official HTTPS origin's main branch for a
+local Cargo build under the checkout's target directory. Enabling automatic
+installation here authorizes running upstream code. Only a clean main
+tracking origin/main can fast-forward. Cargo builds with
+`cargo build --release --locked` under `target/auto-update` so the running
+file stays in place. Before replacing it, the updater checks the checkout
+and staged digest again and runs the built program's smoke test.
+
 `src/update/install.rs` does the work, for two installs:
 
 - **A Linux AppImage** that the person can write to. The release's AppImage

@@ -1307,6 +1307,10 @@ msgstr "Uygula"
 msgid "Apply Filters"
 msgstr "Filtreleri uygula"
 
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Apply timing"
+msgstr "Uygulama zamanı"
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Apply, update or remove the themes you have."
 msgstr "Kullanabileceğiniz temaları uygulayın, güncelleyin veya kaldırın."
@@ -1414,6 +1418,10 @@ msgstr "Aktif olmama zaman aşımından daha uzun süre etkin olmayan üyeleri o
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Automatically open Yapfast when your computer starts up"
 msgstr "Bilgisayarınızın başlangıcında Yapfast'ı otomatik açar"
+
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Automatically when idle"
+msgstr "Boştayken otomatik olarak"
 
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "AutoMod Block Message"
@@ -1683,6 +1691,10 @@ msgstr "Mesajların altındaki bağlantılar, videolar ve botlar için kartlar. 
 msgid "Careful — you have unsaved changes!"
 msgstr "Dikkat — kaydetmediğin değişiklikler var!"
 
+#: src/update.rs
+msgid "Cargo couldn't build the update. Check your build tools."
+msgstr "Cargo güncellemeyi derleyemedi. Derleme araçlarını kontrol et."
+
 #: crates/yapfast-iced/src/server_dialogs.rs
 msgid "category"
 msgstr "Kategori"
@@ -1750,6 +1762,10 @@ msgstr "{}'nin nickname'ini değiştir"
 #: crates/yapfast-iced/src/call/popups/share.rs
 msgid "Changes apply immediately"
 msgstr "Değişiklikler hemen uygulanır"
+
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Changing channels turns off automatic installation."
+msgstr "Kanalı değiştirmek otomatik kurulumu kapatır."
 
 #: crates/yapfast-iced/src/forward.rs crates/yapfast-iced/src/switcher.rs
 msgid "Channel"
@@ -1903,6 +1919,10 @@ msgstr "Sadece birini seçin."
 msgid "Choose Role Icon"
 msgstr "Rol İkonunu Seç"
 
+#: src/desktop.rs
+msgid "Choose Source to rebuild this copy."
+msgstr "Bu kopyayı yeniden derlemek için Kaynak seçeneğini seç."
+
 #: crates/yapfast-iced/src/call/stage/layout.rs
 msgid "Choose what to share"
 msgstr "Paylaşılacak şeyi seç"
@@ -2022,6 +2042,10 @@ msgstr "Renkler ve etkiler sunucularda görünmez ve Discord'ta farklı görüle
 #: crates/yapfast-iced/src/settings/theme_page.rs
 msgid "Colours, fonts, shapes and spacing only: no theme animation, effect or motion."
 msgstr "Renkler, yazı tipleri, şekiller ve boşluklar sadece: tema animasyonu, etki veya hareket yok."
+
+#: src/update.rs
+msgid "Commit or stash local edits before rebuilding."
+msgstr "Yeniden derlemeden önce yerel değişiklikleri kaydet veya git stash ile sakla."
 
 #: crates/yapfast-iced/src/settings/pages/accessibility.rs
 msgid "Compact"
@@ -2191,6 +2215,10 @@ msgstr "İstediğiniz listeyi yükleyemiyoruz."
 msgid "Couldn't play the sound. {}"
 msgstr "Ses çalınamadı. {}"
 
+#: src/update.rs
+msgid "Couldn't reach the update server."
+msgstr "Güncelleme sunucusuna ulaşılamadı."
+
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Couldn't read the file: {}"
 msgstr "Dosya okunamadı: {}"
@@ -2214,6 +2242,10 @@ msgstr "Tema dosyası kaydedilemedi: {}"
 #: crates/yapfast-iced/src/settings/updates.rs
 msgid "Couldn't update: {}"
 msgstr "Güncelleme yapılamadı: {}"
+
+#: src/update.rs
+msgid "Couldn't write the update. Check free space and file permissions."
+msgstr "Güncelleme yazılamadı. Boş alanı ve dosya izinlerini kontrol et."
 
 #: crates/yapfast-iced/src/channel_settings.rs
 msgid "Couldn’t load available voice regions."
@@ -2839,6 +2871,10 @@ msgstr "Bir daha gösterme"
 msgid "Done"
 msgstr "Bitti"
 
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Download and install verified updates automatically."
+msgstr "Doğrulanmış güncellemeleri otomatik olarak indir ve kur."
+
 #: src/desktop.rs
 msgid "Downloading"
 msgstr "İndiriliyor"
@@ -3243,6 +3279,10 @@ msgstr "{}'a aktarıldı."
 msgid "EXPRESSION"
 msgstr "İfade"
 
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Fast-forward a clean main checkout and run Cargo to rebuild Yapfast."
+msgstr "Temiz main dalını ileri sar ve Yapfast’ı Cargo ile yeniden derle."
+
 #: crates/yapfast-iced/src/picker/emoji.rs crates/yapfast-iced/src/picker/gifs.rs crates/yapfast-iced/src/rail.rs crates/yapfast-iced/src/sidebar/rows.rs
 msgid "Favorites"
 msgstr "Favoriler"
@@ -3547,10 +3587,6 @@ msgstr "Genel Sunucu İzinleri"
 msgid "Generate a new link"
 msgstr "Yeni Bir Bağlantı Oluştur"
 
-#: crates/yapfast-iced/src/settings/catalog.rs
-msgid "Get the newest features before release. Expect some bugs."
-msgstr "Yeni özelliklerin çıkış öncesi alın. Bazı hatalar olabilir."
-
 #: crates/yapfast-iced/src/server_settings/soundboard.rs
 msgid "Get the party started by uploading a sound"
 msgstr "Partiye bir ses yükleyerek başla"
@@ -3570,6 +3606,10 @@ msgstr "Gg"
 #: crates/yapfast-iced/src/picker/kit.rs
 msgid "GIFs"
 msgstr "GIFs"
+
+#: src/update.rs
+msgid "GitHub refused the request. Try again later."
+msgstr "GitHub isteği reddetti. Daha sonra tekrar dene."
 
 #: crates/yapfast-core/src/application/channel_settings/mod.rs
 msgid "Give it a name."
@@ -3835,6 +3875,10 @@ msgstr "Solar'dan (480 Design, CC BY 4.0), bazıları uyarlanarak ve Lucide'den 
 msgid "Idle"
 msgstr "Boşta"
 
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Idle waits for a minute without input, calls, streams or a message draft."
+msgstr "Giriş, arama, yayın veya mesaj taslağı olmadan bir dakika bekler."
+
 #: crates/yapfast-iced/src/mfa.rs
 msgid "If you do not have access to any other methods, the button below will activate in {} seconds."
 msgstr "Başka bir yöntemle erişiminiz yoksa, aşağıdaki düğme {} saniye sonra etkinleşecek."
@@ -3916,10 +3960,6 @@ msgid "Inbox"
 msgstr "Gelen Kutusu"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
-msgid "Include nightly builds"
-msgstr "Gece sürümünü dahil et"
-
-#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Include seconds in message timestamps."
 msgstr "Mesaj saatlerinde saniyeleri de göster."
 
@@ -3959,7 +3999,7 @@ msgstr "Giriş duyarlılığı"
 msgid "Install a theme from its GitHub repository."
 msgstr "GitHub deposundan bir tema kur"
 
-#: crates/yapfast-iced/src/settings/pages/about.rs
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/about.rs
 msgid "Install updates automatically"
 msgstr "Güncellemeleri otomatik olarak kur"
 
@@ -4258,6 +4298,10 @@ msgstr "Dil ve saat"
 #: crates/yapfast-iced/src/header_popovers.rs
 msgid "Last active {}"
 msgstr "Son aktivite: {}"
+
+#: crates/yapfast-iced/src/settings/updates.rs
+msgid "Last checked: {}"
+msgstr "Son kontrol: {}"
 
 #: crates/yapfast-iced/src/call/details.rs
 msgid "Last ping:"
@@ -5159,7 +5203,7 @@ msgstr "Ek ad"
 msgid "Nickname for {}"
 msgstr "{} için isim"
 
-#: src/build_info.rs
+#: src/build_info.rs crates/yapfast-iced/src/settings/pages/about.rs
 msgid "Nightly"
 msgstr "Gecikmeli"
 
@@ -5459,10 +5503,6 @@ msgstr "Renk değil"
 msgid "Not all members are shown, use Search to find specific members"
 msgstr "Tüm üyeler gösterilmiyor, özel bir üye bulmak için aramayı dene"
 
-#: crates/yapfast-iced/src/settings/pages/about.rs
-msgid "Not available yet."
-msgstr "Henüz Mevcut Değil"
-
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Not in stage channels. A server's own sound comes before the one for all servers. Choosing one needs Nitro."
 msgstr "Sahne kanallarında değil. Sunucunun kendi sesi, tüm sunucuların sesinden önce gelir. Seçmek için Nitro gerekir."
@@ -5674,6 +5714,10 @@ msgstr "@{}'de"
 #: crates/yapfast-iced/src/settings/pages/accessibility.rs
 msgid "On hover"
 msgstr "Gözüyle"
+
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "On next launch"
+msgstr "Sonraki açılışta"
 
 #: crates/yapfast-iced/src/signin.rs
 msgid "On your phone, open Discord, go to Settings, tap Scan QR Code, and point the camera here. A new code replaces this one after a couple of minutes."
@@ -6337,6 +6381,14 @@ msgstr "Arama başlatmaya hazır mısın?"
 msgid "Reason (optional)"
 msgstr "Neden (isteğe bağlı)"
 
+#: crates/yapfast-iced/src/settings/updates.rs
+msgid "Rebuild and restart"
+msgstr "Yeniden derle ve başlat"
+
+#: src/update.rs
+msgid "Rebuilding requires a clean main branch tracking the official Yapfast repository."
+msgstr "Yeniden derleme için resmi Yapfast deposunu izleyen temiz bir main dalı gerekir."
+
 #: crates/yapfast-iced/src/profile/full.rs
 msgid "Recent activity"
 msgstr "Son Etkinlik"
@@ -6605,7 +6657,7 @@ msgstr "Yeniden başlatılıyor…"
 msgid "Restore"
 msgstr "Kurtar"
 
-#: crates/yapfast-iced/src/message/mod.rs crates/yapfast-iced/src/onboarding.rs
+#: crates/yapfast-iced/src/message/mod.rs crates/yapfast-iced/src/onboarding.rs crates/yapfast-iced/src/settings/updates.rs
 msgid "Retry"
 msgstr "Yeniden Dene"
 
@@ -7501,6 +7553,14 @@ msgstr "Sesler"
 msgid "Source"
 msgstr "Kaynak"
 
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Source (git rebuild)"
+msgstr "Kaynak (Git ile derleme)"
+
+#: crates/yapfast-iced/src/settings/updates.rs
+msgid "Source rebuilds need a local Cargo build from the official repository."
+msgstr "Resmi depodan Cargo ile yerel olarak derlenmiş bir sürüm gerekir."
+
 #: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/accessibility.rs
 msgid "Space between message groups"
 msgstr "Mesaj Grupları Arasındaki Boşluk"
@@ -7541,7 +7601,7 @@ msgstr "Her anı, sessiz anları da dahil, bit hızını tamamen harcıyor, orta
 msgid "SPOILER"
 msgstr "SPOILER"
 
-#: src/build_info.rs
+#: src/build_info.rs crates/yapfast-iced/src/settings/pages/about.rs
 msgid "Stable"
 msgstr "Kararlı"
 
@@ -8053,10 +8113,6 @@ msgstr "Açıklamanın imzası başka bir sürüm için olduğu için hiçbir ş
 msgid "The release's sums are too large to be right."
 msgstr "Yayının toplamları doğru olamaz kadar büyük."
 
-#: src/update/install.rs
-msgid "The release's sums aren't text."
-msgstr "Açıklamanın toplamı metin değil."
-
 #: crates/yapfast-iced/src/custom_sounds.rs
 msgid "The selected file {}."
 msgstr "Seçilen dosya {}"
@@ -8077,6 +8133,10 @@ msgstr "Sunucunun kanallarında bulunan yükseltme ilerleme çubuğu."
 msgid "The soft edge a theme puts round text."
 msgstr "Bir tema ile metin etrafına verilen yumuşak kenar."
 
+#: src/update.rs
+msgid "The staged update couldn't be verified."
+msgstr "Hazırlanan güncelleme doğrulanamadı."
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "The tag and its badge beside people's names."
 msgstr "Kişilerin adının yanında bulunan etiket ve etiket belgesi."
@@ -8088,6 +8148,10 @@ msgstr "Temanın sanatı, renkleri ve düzeni korunur."
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "The theme's sounds for messages, mentions and calls, in place of Yapfast's."
 msgstr "Mesajlar, atıflar ve arayüzler için tema sesleri, Yapfast'ın yerine kullanılır."
+
+#: src/update.rs
+msgid "The update request timed out."
+msgstr "Güncelleme isteği zaman aşımına uğradı."
 
 #: src/update/install.rs
 msgid "The update stopped partway."
@@ -8216,6 +8280,10 @@ msgstr "Dokuzdan sonra birlikte düşünüyoruz, eğer kullanıcılar istiyorsa.
 #: crates/yapfast-iced/src/settings/pages/connected_apps.rs
 msgid "This action will remove the link between your Discord account and {}"
 msgstr "Bu işlem, Discord hesabınla {} arasındaki bağlantıyı kaldıracak."
+
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "This channel cannot install updates for this copy."
+msgstr "Bu kanal bu kopyaya güncelleme kuramaz."
 
 #: crates/yapfast-iced/src/header_popovers.rs
 msgid "This channel doesn't have any pinned messages yet."
@@ -8729,6 +8797,10 @@ msgstr "Güncelleme mevcut · {}"
 msgid "Update Channel"
 msgstr "Kanalı Güncelle"
 
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Update channel"
+msgstr "Güncelleme kanalı"
+
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "Update Channel Permissions"
 msgstr "Kanal İzinlerini Güncelle"
@@ -8792,6 +8864,10 @@ msgstr "Ses Paneli Sesini Güncelle"
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "Update Stage"
 msgstr "Sahneyi Güncelle"
+
+#: crates/yapfast-iced/src/settings/pages/about.rs
+msgid "Update staged. It will apply on the next launch."
+msgstr "Güncelleme hazır. Sonraki açılışta uygulanacak."
 
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "Update Sticker"
@@ -9666,10 +9742,6 @@ msgstr "Sadece buradasınız. Ne kadar uzun kalmak isterseniz, diğerlerinin dah
 #: crates/yapfast-iced/src/settings/pages/account.rs
 msgid "You're in the preview"
 msgstr "Önizlemedeysiniz"
-
-#: crates/yapfast-iced/src/settings/updates.rs
-msgid "You're running a build from source, so there's nothing to update."
-msgstr "Kaynaklardan derlenen bir sürüm kullanıyorsunuz, bu yüzden güncelleme yok."
 
 #: crates/yapfast-iced/src/composer.rs
 msgid "You're timed out in this server until {}."

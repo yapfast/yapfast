@@ -138,6 +138,11 @@ impl App {
                     .map(|_| Message::Updates(crate::updates::Event::Due)),
             );
         }
+        if crate::updates::waiting_for_idle(self) {
+            subscriptions.push(iced::time::every(Duration::from_secs(15)).map(|_| {
+                Message::Shell(crate::shell::Event::Heard(crate::desktop::Heard::Updates))
+            }));
+        }
         if crate::updates::updates_installing(self) {
             subscriptions.push(iced::time::every(Duration::from_millis(200)).map(|_| {
                 Message::Shell(crate::shell::Event::Heard(crate::desktop::Heard::Updates))
