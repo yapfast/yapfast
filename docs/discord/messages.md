@@ -243,8 +243,19 @@ Yapfast is back, rather than showing an error.
   The rail applies the move immediately from the last known server list.
   The update replaces the `guild_folders` field. A failed save restores the
   previous arrangement unless Discord has since sent a newer one.
-  A folder's menu leaves out Discord's Move to and Folder Settings; what it
-  offers is in [Notification settings](#notification-settings).
+  A folder's menu leaves out Discord's Move to; what it offers is in
+  [Notification settings](#notification-settings) and Folder settings.
+  Folder settings, while Discord is connected, opens a dialog with the
+  folder's name (up to 100 characters; blank names it by its servers) and its
+  colour: Discord's 21 swatches, the first its default, and a colour another
+  client picked that isn't a swatch as a swatch of its own. Done saves both in
+  one write of the same `guild_folders` field, and the rail applies them at
+  once; a refused write puts the list back as it was and the dialog says why
+  and stays open. Delete folder takes the folder apart: its servers stay in
+  their places, each on its own, as dragging every server out does. The core
+  keeps the dialog in `AppState::folder_settings` (`application/rail_folders.rs`)
+  and sends `DiscordCommand::EditFolder`; `tracker::edit_folder` applies it
+  before Discord confirms it, and `Discord::edit_folder` saves it.
 - A server out of reach in a Discord outage (`GUILD_DELETE` with
   `unavailable`, or READY listing it so) stays in the rail, faded, as last
   known, until its `GUILD_CREATE` brings it back. Only a `GUILD_DELETE`

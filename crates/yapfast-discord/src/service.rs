@@ -805,6 +805,13 @@ enum Request {
         before: Option<bool>,
         reply: oneshot::Sender<Option<ServerListWrite>>,
     },
+    EditFolder {
+        folder: String,
+        name: Option<String>,
+        color: Option<u32>,
+        delete: bool,
+        reply: oneshot::Sender<Option<ServerListWrite>>,
+    },
     RestoreServerList(ServerListWrite),
     Favorites(String),
     /// A thread about to open, from its channel object, for the tracker to
@@ -3430,6 +3437,38 @@ impl Discord {
             target: target.to_owned(),
             folder,
             before,
+            reply,
+        });
+        let Some(change) = changed.await.context("Discord isn't connected right now")? else {
+            return Ok(());
+        };
+        let result = self.api.set_user_settings(&change.patch).await;
+        if result.is_err() {
+            let _ = self.requests.send(Request::RestoreServerList(change));
+        }
+        result
+    }
+
+    /// Renames or recolours the folder `folder`, by its Discord id: `name`,
+    /// none for no name, and `color` as RGB, none for Discord's default. With
+    /// `delete` set it takes the folder apart instead, leaving its servers in
+    /// their places, each on its own. The rail follows at once, and Discord's
+    /// settings take the change as its update arrives; a refused write puts
+    /// the list back as it was.
+    pub async fn edit_folder(
+        &self,
+        folder: &str,
+        name: Option<&str>,
+        color: Option<u32>,
+        delete: bool,
+    ) -> Result<()> {
+        let _turn = self.folder_writes.lock().await;
+        let (reply, changed) = oneshot::channel();
+        let _ = self.requests.send(Request::EditFolder {
+            folder: folder.to_owned(),
+            name: name.map(str::to_owned),
+            color,
+            delete,
             reply,
         });
         let Some(change) = changed.await.context("Discord isn't connected right now")? else {
