@@ -474,7 +474,7 @@ impl Closes for Picker {
             // asking Windows to release unused pages off the UI thread.
             cx.client.runtime().handle().spawn(async {
                 tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-                let _ = tokio::task::spawn_blocking(release_picker_pages).await;
+                drop(tokio::task::spawn_blocking(release_picker_pages).await);
             });
         }
         if why != Why::Window {

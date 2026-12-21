@@ -298,7 +298,7 @@ impl Decoder {
                         *handle = paint::emoji_png(png, job.size).map(pictures::handle);
                     }
                     // A late result belongs only to the view that asked.
-                    let _ = job.reply.send(job.items);
+                    drop(job.reply.send(job.items));
                 }
             })
             .ok()?;
@@ -393,12 +393,12 @@ impl Emoji {
         let (reply, done) = mpsc::channel();
         for helper in helpers {
             let items = missing.split_off(missing.len().saturating_sub(batch));
-            let _ = helper.send.try_send(Job {
+            drop(helper.send.try_send(Job {
                 items,
                 size,
                 deadline,
                 reply: reply.clone(),
-            });
+            }));
         }
         drop(reply);
         for (_, png, handle) in &mut missing {
