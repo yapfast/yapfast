@@ -33,6 +33,12 @@ yapfast.register({
 
 The worker injects the lexical binding `yapfast`. Register once. Scripts have no module loader, DOM, Bun, Node, filesystem or direct network API. Browser-compatible dependencies must bundle into the script and work in QuickJS.
 
+## Text and bytes
+
+Use `encodeUtf8(text)` and `decodeUtf8(bytes)` from `@yapfast/sdk` inside a callback. Plain JavaScript uses `yapfast.encodeUtf8` and `yapfast.decodeUtf8`. The worker converts text locally without permissions or IPC. Use the matching worker for these helpers. Older development builds of API 2 lack them.
+
+Encoding returns a fresh `Uint8Array`. Keep it typed and use `subarray` to read part of a buffer. Decoding returns `undefined` for invalid UTF-8. For previews, `decodeUtf8(bytes, true)` replaces malformed sequences with U+FFFD. Decoding keeps a leading BOM. QuickJS encodes isolated UTF-16 surrogates as three bytes each, which strict decoding rejects.
+
 ## A typed message hook
 
 Replace the TypeScript entry with this example. The SDK generates the manifest, including the setting, activation triggers and explicitly declared permission. It refuses to generate the manifest if the hook's permission is missing. Update the generated greeting test when replacing the command.

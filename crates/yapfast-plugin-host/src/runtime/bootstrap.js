@@ -1,5 +1,5 @@
 // Compiled into the worker. The bundle only receives this frozen API.
-(bundle, bridge, names) => {
+(bundle, bridge, names, loadCodecs) => {
     "use strict";
     const { parse, stringify } = JSON;
     const handlers = Object.create(null);
@@ -8,7 +8,16 @@
     const entries = Object.entries;
     let registered = false;
     let mask = 0;
+    const apply = Reflect.apply;
+    const { slice, charCodeAt } = String.prototype;
+    let codecs;
     const api = Object.freeze({
+        get encodeUtf8() {
+            return (codecs ??= loadCodecs(apply, slice, charCodeAt)).encodeUtf8;
+        },
+        get decodeUtf8() {
+            return (codecs ??= loadCodecs(apply, slice, charCodeAt)).decodeUtf8;
+        },
         call(method, payload = {}) {
             return parse(bridge(false, stringify({ method, payload })));
         },

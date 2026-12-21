@@ -112,4 +112,8 @@ export interface Plugin {
     exports?: Record<string, (base64: string) => string | void>;
 }
 export type Host = { call: Call; post: Post };
-export type Yapfast = Host & { register(plugin: Plugin): void };
+export type Yapfast = Host & {
+    register(plugin: Plugin): void;
+    encodeUtf8(text: string): Uint8Array;
+    decodeUtf8(bytes: Uint8Array, lossy?: boolean): string | undefined;
+};

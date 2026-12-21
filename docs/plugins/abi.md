@@ -122,6 +122,16 @@ The two host methods are `yapfast.call(method, payload)` and
 `yapfast.post(method, payload)`. The SDK exposes them as `call` and `post`.
 An unknown method returns `"unsupported"`. See [the SDK](sdk.md) for examples.
 
+The frozen API also provides two local conversions. Neither invokes the parent
+or grants a capability. `yapfast.encodeUtf8(text)` returns a new `Uint8Array`.
+It preserves embedded NULs and represents isolated UTF-16 surrogates as
+three bytes each (WTF-8). `yapfast.decodeUtf8(bytes, lossy = false)` reads
+only the supplied `Uint8Array` view and preserves a leading BOM. It returns
+`undefined` for malformed UTF-8, including encoded surrogates. Pass `true`
+to substitute U+FFFD instead. Invalid or detached views throw. The runtime
+charges the input and result to the plugin heap and checks cancellation
+between chunks. Use standard Base64 for binary data crossing the JSON boundary.
+
 ### The payloads
 
 Arguments and results must be representable as JSON. Omit a return value to

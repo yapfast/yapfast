@@ -11,7 +11,7 @@ use yapfast_plugin_api::guest::source;
 use yapfast_plugin_api::limits::{self, MAX_CALL_BYTES, MAX_SCRIPT_BYTES};
 use yapfast_plugin_api::message::{EXPORTS, Fault, FaultKind};
 
-use super::{LoadSpec, Loaded, host, summarize};
+use super::{LoadSpec, Loaded, host, summarize, utf8};
 
 fn bad(reason: impl ToString) -> Fault {
     Fault {
@@ -103,7 +103,8 @@ impl Instance {
                 },
             )?;
             let start: Function<'_> = ctx.eval(include_str!("bootstrap.js"))?;
-            start.call((bundle, bridge, EXPORTS.to_vec()))
+            let codecs = utf8::loader(&ctx, loaded.cancelled.clone())?;
+            start.call((bundle, bridge, EXPORTS.to_vec(), codecs))
         })?;
         Ok(instance)
     }

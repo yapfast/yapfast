@@ -14,6 +14,11 @@ export const post: Yapfast["post"] = (method: string, payload?: unknown) => {
     send(method, payload);
 };
 
+/** Encode locally into a fresh byte array. Isolated surrogates retain their three-byte representation. */
+export const encodeUtf8: Yapfast["encodeUtf8"] = text => yapfast.encodeUtf8(text);
+/** Decode a byte view. Invalid UTF-8 returns undefined unless lossy replacement is requested. */
+export const decodeUtf8: Yapfast["decodeUtf8"] = (bytes, lossy = false) => yapfast.decodeUtf8(bytes, lossy);
+
 export function setting(key: string, fallback: boolean): boolean;
 export function setting(key: string, fallback: number): number;
 export function setting(key: string, fallback: string): string;

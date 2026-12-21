@@ -308,6 +308,41 @@ fn a_spinning_activation_is_cancelled() {
 }
 
 #[test]
+fn utf8_conversions_preserve_views_and_obey_the_event_deadline() {
+    let mut helper = Helper::start("utf8");
+    let id = plugin("utf8");
+    helper.activate(&id, "utf8.js", PAGES);
+    helper.wait_for(BUDGET, "UTF-8 checks", |message| {
+        matches!(message, FromHelper::Activated { .. })
+    });
+    helper.event(&id, an_event());
+    helper.wait_for_fault(BUDGET, FaultKind::Deadline);
+    let echo = plugin("echo");
+    helper.activate(&echo, "echo.js", PAGES);
+    helper.wait_for(
+        BUDGET,
+        "activation after cancellation",
+        |message| matches!(message, FromHelper::Activated { plugin, .. } if *plugin == echo),
+    );
+}
+
+#[test]
+fn utf8_output_counts_towards_the_plugins_page_limit() {
+    let mut helper = Helper::start("utf8-memory");
+    let path = helper.cache.join("utf8-memory.js");
+    std::fs::write(
+        &path,
+        r#"yapfast.register({ activate() {
+            const text = "a".repeat(65536), blocks = [];
+            for (let i = 0; i < 80; i++) blocks.push(yapfast.encodeUtf8(text));
+        } });"#,
+    )
+    .unwrap();
+    helper.activate_module(&plugin("utf8-memory"), &path, 64);
+    helper.wait_for_fault(BUDGET, FaultKind::OutOfMemory);
+}
+
+#[test]
 fn an_allocation_past_the_page_limit_is_an_out_of_memory_fault() {
     let mut helper = Helper::start("hog");
     let hog = plugin("hog");

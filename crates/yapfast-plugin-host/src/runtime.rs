@@ -6,6 +6,7 @@ mod host;
 pub(crate) mod kept;
 mod module;
 pub(crate) mod settle;
+mod utf8;
 
 use module::Instance;
 pub(crate) use module::{read_script, validate};
