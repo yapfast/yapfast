@@ -85,10 +85,22 @@ pub fn read(plugin: &PluginId, call: &HostCall) -> Option<HostReturn> {
     }
 }
 
-/// A write a plugin made, mirrored here once the parent took it, or will:
-/// `pending` means it is on its way, and a refusal changes nothing.
+pub fn invalidate_write(plugin: &PluginId, call: &HostCall) {
+    if matches!(
+        call.method.as_str(),
+        method::STORAGE_SET | method::STORAGE_DELETE | method::STORAGE_CLEAR
+    ) && let Some(cache) = kept().get_mut(plugin)
+    {
+        cache.storage = None;
+    }
+}
+
+/// Mirror confirmed writes only. Fall back to the parent if it hasn't answered yet.
 pub fn wrote(plugin: &PluginId, call: &HostCall, answer: &HostReturn) {
-    if !matches!(answer, HostReturn::Ok(_) | HostReturn::Pending { .. }) {
+    if matches!(answer, HostReturn::Pending { .. }) {
+        invalidate_write(plugin, call);
+    }
+    if !matches!(answer, HostReturn::Ok(_)) {
         return;
     }
     let mut kept = kept();
@@ -158,13 +170,17 @@ mod tests {
             Some(HostReturn::Ok(Value::Null)),
             "a refused write changes nothing"
         );
-        wrote(&plugin, &set, &HostReturn::Pending { tag: String::new() });
+        wrote(&plugin, &set, &HostReturn::Ok(Value::Bool(true)));
         assert_eq!(read(&plugin, &stored), Some(HostReturn::Ok(Value::from(1))));
         let list = call(method::STORAGE_LIST, serde_json::json!({}));
         assert_eq!(
             read(&plugin, &list),
             Some(HostReturn::Ok(serde_json::json!(["a"])))
         );
+        wrote(&plugin, &set, &HostReturn::Pending { tag: String::new() });
+        assert_eq!(read(&plugin, &stored), None);
+        assert_eq!(read(&plugin, &list), None);
+        assert!(read(&plugin, &get).is_some());
         forget(&plugin);
         assert_eq!(read(&plugin, &get), None);
     }

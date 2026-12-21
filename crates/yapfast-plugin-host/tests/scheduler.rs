@@ -1,6 +1,6 @@
 //! What the scheduler guarantees, driven by a fake backend.
 //!
-//! The real backend runs WebAssembly; this one records what it was asked to do
+//! The real backend runs JavaScript; this one records what it was asked to do
 //! and can block, sleep or trap on cue, which is what makes ordering and
 //! deadlines observable without a guest. Everything here goes through the same
 //! public surface the helper uses: [`Message`] in, [`FromHelper`] frames out.
@@ -1859,9 +1859,9 @@ impl Harness {
         self.send(Message::Load {
             spec: LoadSpec {
                 plugin: plugin.clone(),
-                wasm: PathBuf::from("/dev/null"),
+                script: PathBuf::from("/dev/null"),
+                script_sha256: String::new(),
                 memory_pages,
-                wasi: false,
                 state: None,
                 hooks,
             },
@@ -2283,9 +2283,9 @@ fn the_helper_finishes_once_the_last_instance_is_gone() {
     scheduler.send(Message::Load {
         spec: LoadSpec {
             plugin: plugin.clone(),
-            wasm: PathBuf::from("/dev/null"),
+            script: PathBuf::from("/dev/null"),
+            script_sha256: String::new(),
             memory_pages: 256,
-            wasi: false,
             state: None,
             hooks: false,
         },

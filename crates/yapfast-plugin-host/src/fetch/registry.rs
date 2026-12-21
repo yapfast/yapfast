@@ -503,7 +503,7 @@ fn verify_plugin(entry: &Entry, snapshot: &Snapshot) -> anyhow::Result<String> {
     }
 
     // The module the entry pins, hashed as the parent hashes what it installs.
-    let Some(named) = &manifest.wasm else {
+    let Some(named) = &manifest.script else {
         bail!("a listed plugin has a module, and this manifest names none");
     };
     let relative = manifest.resolve(named).with_context(|| {
@@ -527,8 +527,8 @@ fn verify_plugin(entry: &Entry, snapshot: &Snapshot) -> anyhow::Result<String> {
             entry.sha256
         );
     }
-    // The imports are checked the same way an install checks them.
-    super::imports::check(&module, &named.display().to_string(), manifest.wasi)?;
+    // Parse without invoking the bundle, just as a Git install does.
+    crate::runtime::validate(&module, manifest.limits.memory_pages)?;
     Ok(sha256)
 }
 
@@ -702,14 +702,7 @@ fn names(source: &str, repo: &str) -> bool {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        out.push(char::from_digit(u32::from(byte >> 4), 16).unwrap_or('0'));
-        out.push(char::from_digit(u32::from(byte & 0xf), 16).unwrap_or('0'));
-    }
-    out
-}
+use crate::hex;
 
 #[cfg(test)]
 mod tests {
@@ -718,7 +711,7 @@ mod tests {
     fn entry_text(id: &str) -> String {
         format!(
             r#"{{
-                "api": 1,
+                "api": 2,
                 "id": "{id}",
                 "name": "Word Filter",
                 "version": "1.4.0",
@@ -827,8 +820,8 @@ mod tests {
 
         let with = |kind: &str| {
             old.replacen(
-                "\"api\": 1,",
-                &format!("\"api\": 1, \"kind\": \"{kind}\","),
+                "\"api\": 2,",
+                &format!("\"api\": 2, \"kind\": \"{kind}\","),
                 1,
             )
         };

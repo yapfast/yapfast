@@ -1,7 +1,7 @@
-//! What the scheduler asks of a WebAssembly runtime, and nothing more.
+//! What the scheduler asks of a JavaScript runtime, and nothing more.
 //!
 //! The scheduler decides *when* and *in what order* plugins run: its own lanes,
-//! mailboxes and deadlines. What runs them is a [`Backend`], which the Extism
+//! mailboxes and deadlines. What runs them is a [`Backend`], which the QuickJS
 //! implementation in `runtime` provides and which needs no knowledge of
 //! priorities. Keeping the two apart is also what lets the scheduler's tests
 //! drive it with a fake backend that traps or sleeps on cue.
@@ -31,7 +31,7 @@ pub struct Events {
     topics: Option<Box<RawValue>>,
     /// The timers that fired, by tag, for a tick: left out of the batch when
     /// none did.
-    timers: Vec<String>,
+    pub(crate) timers: Vec<String>,
 }
 
 impl Events {
@@ -65,8 +65,7 @@ impl Events {
         self
     }
 
-    /// Nothing in it at all: a timer's tick, which the parent sends as an empty
-    /// batch.
+    /// No events, published topics or named ticks.
     pub fn is_empty(&self) -> bool {
         empty(&self.events) && self.topics.is_none() && self.timers.is_empty()
     }
@@ -142,12 +141,11 @@ pub type Waits = Arc<dyn Fn(&PluginId, Wait) + Send + Sync>;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LoadSpec {
     pub plugin: PluginId,
-    /// The `.wasm` in the content store, already hash-checked by the caller.
-    pub wasm: PathBuf,
+    /// The `.js` in the content store, already hash-checked by the caller.
+    pub script: PathBuf,
+    pub script_sha256: String,
     /// Pages of guest memory, 64 KiB each.
     pub memory_pages: u32,
-    /// Whether the guest needs WASI, as Go and JavaScript builds do.
-    pub wasi: bool,
     /// The hand-off its last `yf_deactivate` left, when this load replaces a
     /// running version: the state crosses the swap, so an update doesn't cost
     /// the plugin its memory of where it was.
@@ -164,7 +162,7 @@ pub struct LoadSpec {
 /// returns a [`Fault`], which the scheduler counts as a strike.
 pub trait Backend: Send + Sync {
     /// Takes a module and its limits; an instance is made on activation, so
-    /// loading many modules costs memory only for their compiled code.
+    /// a loaded script needs only its metadata and digest.
     fn load(&self, spec: LoadSpec) -> Result<(), Fault>;
 
     /// Drops a module, and any instance of it.
@@ -228,7 +226,7 @@ pub trait Backend: Send + Sync {
     /// The pages an instance holds now, for the page and the budget.
     fn memory_pages(&self, plugin: &PluginId) -> Option<u32>;
 
-    /// What a plugin's instances hold in linear memory now, in bytes, for its
+    /// What a plugin's instances hold in heap memory now, in bytes, for its
     /// page; `None` where the runtime can't tell. Read from the watchdog's
     /// thread while a call may hold the plugin, so it takes no lock a call
     /// holds.
@@ -281,7 +279,7 @@ impl HookRun {
 /// Host calls answered while the guest waits for them.
 ///
 /// A guest's `yf_call` used to answer `pending` for everything, with the real
-/// answer only in the next `yf_event` batch, which left a PDK's plain reads —
+/// answer only in the next `yf_event` batch, which left a SDK's plain reads —
 /// a setting, a stored value, the open room — unable to return anything.
 /// Most calls are answered by the parent in well under a millisecond, so the
 /// thread running the guest now waits for the answer, up to [`SYNC_WAIT`] and

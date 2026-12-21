@@ -22,16 +22,13 @@ use yapfast_plugin_api::message::{FromHelper, Sandbox, ToHelper};
 
 use crate::backend::{Backend, Events, LoadSpec};
 use crate::pipe::{Pipe, Signal};
-use crate::runtime::ExtismBackend;
+use crate::runtime::QuickJsBackend;
 use crate::scheduler::{Config, Message, Scheduler};
 
 /// What `run` was asked to do.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Options {
-    /// Where wasmtime keeps its compiled modules.
-    pub cache: Option<PathBuf>,
-    /// The plugin store the modules are read from: the one folder outside the
-    /// cache the sandbox lets the helper read.
+    /// The store the worker can read.
     pub store: Option<PathBuf>,
     /// A folder a plugin is loaded from while its author works on it.
     pub dev: Option<PathBuf>,
@@ -42,15 +39,11 @@ pub struct Options {
 }
 
 impl Options {
-    /// Reads `--cache DIR` and `--dev DIR`, refusing anything else.
+    /// Parses the arguments for the sandboxed worker.
     pub fn parse(mut arguments: impl Iterator<Item = String>) -> anyhow::Result<Self> {
         let mut options = Options::default();
         while let Some(argument) = arguments.next() {
             match argument.as_str() {
-                "--cache" => {
-                    let path = arguments.next().context("`--cache` needs a directory")?;
-                    options.cache = Some(PathBuf::from(path));
-                }
                 "--store" => {
                     let path = arguments.next().context("`--store` needs a directory")?;
                     options.store = Some(PathBuf::from(path));
@@ -75,23 +68,6 @@ pub fn run(options: Options) -> anyhow::Result<()> {
     // Before any thread allocates: see `tune_allocator`.
     crate::runtime::settle::tune_allocator();
 
-    // First, before a pipe, a subscriber or the runtime starts a thread: a
-    // switch left in the environment would let a guest write into the frame
-    // stream, and the parent's cleared environment is no help to a helper
-    // started by hand or by the measurement harness.
-    //
-    // Safety: nothing else in this process exists to read the environment yet.
-    let dropped = unsafe { crate::environment::clear_extism_variables() };
-
-    // Without a cache directory the runtime compiles every module from cold,
-    // which costs about eight times as much; the parent passes one, and a
-    // helper started by hand gets a directory that outlives the run.
-    let cache = options
-        .cache
-        .clone()
-        .unwrap_or_else(|| std::env::temp_dir().join("yapfast-plugins-cache"));
-    // The sandbox grants folders that exist, so the cache is made first.
-    let _ = std::fs::create_dir_all(&cache);
     // Still one thread: Landlock binds this thread and every thread it starts,
     // which is all of them once the pipe and the workers are up.
     let paths = crate::sandbox::Paths {
@@ -101,7 +77,7 @@ pub fn run(options: Options) -> anyhow::Result<()> {
             .chain(options.dev.iter())
             .cloned()
             .collect(),
-        write: vec![cache.clone()],
+        write: Vec::new(),
         level: options.level,
     };
     // Safety: as above, nothing has started a thread yet.
@@ -112,24 +88,10 @@ pub fn run(options: Options) -> anyhow::Result<()> {
     // frames: the subscriber files them under their plugin instead of letting
     // them reach the terminal as if the helper had said them.
     crate::logging::init(pipe.reports());
-    if dropped > 0 {
-        warn!(dropped, "dropped Extism's environment switches");
-    }
     for reason in &sandbox.missing {
         warn!("OS sandbox: {reason}");
     }
-    if options.cache.is_none() {
-        // Yapfast always names its cache; one that is missing means the helper
-        // was started some other way, and the sandbox may not let it write the
-        // default under the temporary folder.
-        warn!(
-            cache = %cache.display(),
-            arguments = ?std::env::args().skip(1).collect::<Vec<_>>(),
-            "no --cache was given, so the compile cache is the temporary folder's"
-        );
-    }
-    let backend =
-        ExtismBackend::new(&cache, pipe.reports()).context("starting the WebAssembly runtime")?;
+    let backend = QuickJsBackend::new(pipe.reports());
     let mut scheduler = Scheduler::start(backend, pipe.outbox(), pipe.waker(), Config::default())
         .context("starting the plugin workers")?;
 
@@ -165,7 +127,7 @@ enum After {
 /// Reads frames until the helper has a reason to stop, and gives it.
 fn serve(
     pipe: &Pipe,
-    scheduler: &Scheduler<ExtismBackend>,
+    scheduler: &Scheduler<QuickJsBackend>,
     dev: Option<&Path>,
     sandbox: &crate::sandbox::Report,
 ) -> Option<FromHelper> {
@@ -208,7 +170,7 @@ fn serve(
 fn dispatch(
     frame: Frame,
     pipe: &Pipe,
-    scheduler: &Scheduler<ExtismBackend>,
+    scheduler: &Scheduler<QuickJsBackend>,
     dev: Option<&Path>,
     sandbox: &crate::sandbox::Report,
 ) -> After {
@@ -253,16 +215,16 @@ fn dispatch(
         }
         ToHelper::Load {
             plugin,
-            wasm,
+            script,
+            script_sha256,
             memory_pages,
-            wasi,
         } => {
             scheduler.send(Message::Load {
                 spec: LoadSpec {
                     plugin,
-                    wasm: module_path(dev, wasm),
+                    script: module_path(dev, script),
+                    script_sha256,
                     memory_pages,
-                    wasi,
                     state: None,
                     hooks: false,
                 },
@@ -333,9 +295,9 @@ fn dispatch(
         ToHelper::Activate { plugin, load } => {
             let load = load.map(|load| LoadSpec {
                 plugin: plugin.clone(),
-                wasm: module_path(dev, load.wasm),
+                script: module_path(dev, load.script),
+                script_sha256: load.script_sha256,
                 memory_pages: load.memory_pages,
-                wasi: load.wasi,
                 state: load.state,
                 hooks: load.hooks,
             });
@@ -445,7 +407,7 @@ pub fn apply_limits<B: Backend + 'static>(
 
 /// Answers the parent's opening frame with what this helper speaks.
 fn hello(pipe: &Pipe, api: u32, id: u64, sandbox: &crate::sandbox::Report) -> After {
-    if api > API_VERSION {
+    if api != API_VERSION {
         // Loading a plugin written for a newer ABI would fail at
         // instantiation, where nobody could explain it; saying so here is the
         // one thing the helper can do about it.
@@ -470,10 +432,10 @@ fn hello(pipe: &Pipe, api: u32, id: u64, sandbox: &crate::sandbox::Report) -> Af
 /// A module path from the parent. With `--dev`, a relative one names a plugin
 /// its author is working on, so it resolves inside that folder rather than in
 /// the working directory Yapfast happened to start the helper in.
-fn module_path(dev: Option<&Path>, wasm: PathBuf) -> PathBuf {
+fn module_path(dev: Option<&Path>, script: PathBuf) -> PathBuf {
     match dev {
-        Some(folder) if wasm.is_relative() => folder.join(wasm),
-        _ => wasm,
+        Some(folder) if script.is_relative() => folder.join(script),
+        _ => script,
     }
 }
 

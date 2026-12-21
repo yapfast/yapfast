@@ -1,13 +1,10 @@
 //! The operating system's half of the helper's sandbox (PLAN.md §9.5).
 //!
-//! Wasmtime is the first wall: a guest has no filesystem, no sockets and no
-//! host function that reaches either. This is the second, for the day a
-//! wasmtime or Cranelift bug lets guest code run as the helper itself. `run`
-//! needs no network and reads only the plugin store, writing only its compile
-//! cache, so that is all it keeps:
+//! The worker has no direct network access. The only native operation
+//! scripts receive is a channel to the parent, which enforces permissions.
 //!
-//! * **Landlock** limits the filesystem to the store (read), the compile cache
-//!   (read and write) and the system's library folders (read). On a kernel with
+//! * **Landlock** allows reads from the plugin store, dev directory and
+//!   system library folders. No writable directories are needed. With
 //!   Landlock ABI 4 it also refuses every TCP bind and connect, and from ABI 6
 //!   it can't signal processes outside itself or reach abstract Unix sockets.
 //!   Nothing may be executed: no rule grants `EXECUTE`.
@@ -22,7 +19,7 @@
 //!
 //! A part that can't be applied (an old kernel, an architecture without a
 //! filter here, a store that isn't there) is left out and named in the
-//! [`Report`]; the helper still runs under wasmtime's sandbox, and the
+//! [`Report`]; the helper still runs under QuickJS's sandbox, and the
 //! Plugins page says what is missing.
 //!
 //! Windows has no call a process confines itself with, so there the strong
@@ -56,7 +53,7 @@ impl Report {
 pub struct Paths {
     /// Read only: the plugin store, and a development folder.
     pub read: Vec<PathBuf>,
-    /// Read and write: the compile cache.
+    /// Read and write: the sandbox scratch folder.
     pub write: Vec<PathBuf>,
     /// Windows: how much the helper puts on itself (see `host::Options::level`).
     pub level: u8,
@@ -280,8 +277,8 @@ mod linux {
         Ok(())
     }
 
-    /// Adds one path to the ruleset. A missing path the helper needs is an
-    /// error; a missing system folder is skipped.
+    /// A store can disappear during startup. Leave missing paths out of the
+    /// allowlist so a missing directory never disables filesystem confinement.
     fn allow(ruleset: libc::c_int, path: &Path, access: u64, needed: bool) -> Result<(), String> {
         let Ok(name) = CString::new(path.as_os_str().as_bytes()) else {
             return Err(format!("`{}` has a NUL in it", path.display()));
@@ -289,11 +286,11 @@ mod linux {
         // Safety: a NUL-terminated path and plain flags.
         let fd = unsafe { libc::open(name.as_ptr(), libc::O_PATH | libc::O_CLOEXEC) };
         if fd < 0 {
-            return if needed {
+            let error = std::io::Error::last_os_error();
+            return if needed && error.kind() != std::io::ErrorKind::NotFound {
                 Err(format!(
-                    "`{}` could not be opened ({}), so the helper's files are not confined",
-                    path.display(),
-                    std::io::Error::last_os_error()
+                    "`{}` could not be opened ({error}), so the helper's files are not confined",
+                    path.display()
                 ))
             } else {
                 Ok(())
@@ -471,7 +468,11 @@ pub fn selftest(arguments: Vec<String>) -> i32 {
     };
     let paths = Paths {
         read: vec![PathBuf::from(store)],
-        write: vec![PathBuf::from(cache)],
+        write: if cfg!(windows) {
+            vec![PathBuf::from(cache)]
+        } else {
+            Vec::new()
+        },
         level: level.parse().unwrap_or(0),
     };
     // Safety: `main` calls this before anything starts a thread.
@@ -511,24 +512,28 @@ pub fn canary(store: &Path) -> Result<(), (std::io::Error, PathBuf)> {
 /// The tests run it in a process of its own, because a sandbox can't be taken
 /// off the test runner again.
 ///
-/// `WASM`, a module inside `STORE`, is compiled last the way `run` compiles
-/// one, through the compile cache in `CACHE`, and `compile=` says `ok` or why
-/// not: the sandbox must not cost a plugin its start.
+/// An optional script exercises the compiler under the same token.
 pub fn check(arguments: Vec<String>) -> i32 {
-    let (store, cache, outside, send_to, wasm) = match arguments.as_slice() {
+    let (store, cache, outside, send_to, script) = match arguments.as_slice() {
         [store, cache, outside] => (store, cache, outside, "127.0.0.1:9", None),
         [store, cache, outside, send_to] => (store, cache, outside, send_to.as_str(), None),
-        [store, cache, outside, send_to, wasm] => {
-            (store, cache, outside, send_to.as_str(), Some(wasm))
+        [store, cache, outside, send_to, script] => {
+            (store, cache, outside, send_to.as_str(), Some(script))
         }
         _ => {
-            eprintln!("usage: yapfast-plugins sandbox-check STORE CACHE OUTSIDE [SEND_TO [WASM]]");
+            eprintln!(
+                "usage: yapfast-plugins sandbox-check STORE CACHE OUTSIDE [SEND_TO [SCRIPT]]"
+            );
             return 2;
         }
     };
     let paths = Paths {
         read: vec![PathBuf::from(store)],
-        write: vec![PathBuf::from(cache)],
+        write: if cfg!(windows) {
+            vec![PathBuf::from(cache)]
+        } else {
+            Vec::new()
+        },
         level: 0,
     };
     // Safety: `main` calls this before anything starts a thread.
@@ -581,35 +586,21 @@ pub fn check(arguments: Vec<String>) -> i32 {
     println!("sent={sent}");
     println!("exec={exec}");
     println!("thread={thread}");
-    if let Some(wasm) = wasm {
-        println!(
-            "compile={}",
-            compile_probe(Path::new(cache), Path::new(wasm))
-        );
+    if let Some(script) = script {
+        println!("compile={}", compile_probe(Path::new(script)));
     }
     0
 }
 
-/// Compiles `wasm` as `run` would, through the cache under `cache`.
-fn compile_probe(cache: &Path, wasm: &Path) -> String {
-    use crate::backend::{Backend, LoadSpec};
-    let (outbox, _inbox) = std::sync::mpsc::channel();
-    let backend = match crate::runtime::ExtismBackend::new(cache, outbox) {
-        Ok(backend) => backend,
-        Err(error) => return format!("{error:#}"),
+/// Compiles the script inside the sandbox.
+fn compile_probe(script: &Path) -> String {
+    let bytes = match crate::runtime::read_script(script) {
+        Ok(bytes) => bytes,
+        Err(error) => return error.to_string(),
     };
-    let spec = LoadSpec {
-        plugin: yapfast_plugin_api::PluginId::parse("com.example.sandbox-check")
-            .expect("a valid plugin id"),
-        wasm: wasm.to_path_buf(),
-        memory_pages: 256,
-        wasi: false,
-        state: None,
-        hooks: false,
-    };
-    match backend.load(spec) {
+    match crate::runtime::validate(&bytes, 256) {
         Ok(()) => "ok".to_owned(),
-        Err(fault) => fault.reason,
+        Err(error) => error.to_string(),
     }
 }
 

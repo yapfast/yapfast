@@ -13,7 +13,7 @@ use std::{path::PathBuf, sync::Arc};
 use super::settings::{Edit, Form};
 use yapfast_plugin_api::capability::Capability;
 
-/// The default memory cap of one plugin instance, in 64 KiB WebAssembly
+/// The default memory cap of one plugin instance, in 64 KiB JavaScript
 /// pages: 16 MiB.
 pub const DEFAULT_PAGES: u32 = 256;
 
@@ -23,6 +23,7 @@ pub struct View {
     pub helper: Helper,
     /// The installed plugins, in the order they're listed.
     pub installed: Vec<Installed>,
+    pub hook_orders: Arc<[super::registry::HookOrder]>,
     pub catalog: Catalog,
     /// Installing from a git URL, or the review of a marketplace entry that
     /// is open.
@@ -605,8 +606,7 @@ pub struct Advanced {
     pub memory_budget: u32,
     /// Minutes without calls before an instance is evicted.
     pub idle_minutes: u32,
-    /// The helper can't apply the OS sandbox here, and runs under
-    /// wasmtime's alone.
+    /// The helper reported incomplete OS sandbox restrictions.
     pub sandbox_unavailable: bool,
     /// What the helper reported of its sandbox, written out as lines, for the
     /// Sandbox check. Empty while no helper has started this session.
@@ -648,6 +648,7 @@ pub enum Request {
     Close,
     /// Fetch the marketplace's catalog, if its `HEAD` moved.
     LoadCatalog,
+    EditHook(super::registry::HookEdit),
     /// Takes effect at once.
     SetEnabled {
         plugin: String,
@@ -733,12 +734,12 @@ pub enum Request {
         id: String,
         value: String,
     },
-    /// Install a `.wasm` file the person picked, with the manifest beside it
+    /// Install a `.js` file the person picked, with the manifest beside it
     /// when there is one and a manifest made from its name when there isn't. It
     /// shows up installed and off: enabling it is the person's next choice.
-    InstallWasm(PathBuf),
+    InstallScript(PathBuf),
     /// Load a plugin from a folder, and reload it when its files change. The
-    /// development loop, for writing one; the page offers `InstallWasm` instead.
+    /// development loop, for writing one; the page offers `InstallScript` instead.
     LoadFolder(PathBuf),
     SetMemoryBudget(u32),
     SetIdleMinutes(u32),
@@ -1670,7 +1671,7 @@ impl Fixture {
             return Err(FetchError::NoManifest);
         }
         if tail.ends_with("/lfs") {
-            return Err(FetchError::LfsPointer("plugin.wasm".into()));
+            return Err(FetchError::LfsPointer("plugin.js".into()));
         }
         if tail.ends_with("/huge") {
             return Err(FetchError::TooLarge);
@@ -1887,7 +1888,7 @@ impl Source for Fixture {
             Request::SettingWidget { .. } => {}
             // The fixture has no store to install into: what a picked file
             // becomes is the runtime's to say.
-            Request::InstallWasm(_) => {}
+            Request::InstallScript(_) => {}
             Request::LoadFolder(folder) => {
                 let name = folder
                     .file_name()
@@ -1905,6 +1906,7 @@ impl Source for Fixture {
                     ..Installed::default()
                 });
             }
+            Request::EditHook(_) => {} // Preview has no running hooks.
             Request::SetMemoryBudget(mib) => self.view.advanced.memory_budget = mib,
             Request::SetIdleMinutes(minutes) => self.view.advanced.idle_minutes = minutes,
             Request::TurnAllOff => {
@@ -2307,8 +2309,8 @@ mod tests {
             "That repository has no yapfast-plugin.json."
         );
         assert_eq!(
-            FetchError::LfsPointer("plugin.wasm".into()).text(),
-            "plugin.wasm is a Git LFS pointer; check in the file itself."
+            FetchError::LfsPointer("plugin.js".into()).text(),
+            "plugin.js is a Git LFS pointer; check in the file itself."
         );
         assert_eq!(
             memory(256),

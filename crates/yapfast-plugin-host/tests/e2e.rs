@@ -1,13 +1,13 @@
 //! End-to-end runs of the helper, as the parent runs it: the real binary, the
-//! real pipe and the real Extism runtime, driven by the frames in
+//! real pipe and the real QuickJS runtime, driven by the frames in
 //! [`yapfast_plugin_api::frame`] and [`yapfast_plugin_api::message`].
 //!
 //! Every test starts `yapfast-plugins run` itself, so a scenario that hangs is
 //! that test's problem alone: each wait has a budget, and the child is killed
 //! when the test ends, whether it passed or not.
 //!
-//! The modules are the text fixtures in `testing/plugins/`, which wasmtime
-//! compiles at load, so nothing here needs a WebAssembly toolchain.
+//! The modules are the text fixtures in `testing/plugins/`, which QuickJS
+//! compiles at load, so nothing here needs a JavaScript toolchain.
 
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
@@ -52,15 +52,13 @@ fn the_handshake_is_answered_with_ready() {
 }
 
 /// PLAN.md 14: a guest's standard output can't reach the pipe. The helper's
-/// stdout is the frame stream, so a WASI guest's write landing there would turn
-/// every later frame into garbage; each frame still reads as a `FromHelper`,
-/// which `wait_for` checks, and the helper goes on serving.
+/// The guest has no stdout or environment bindings that could corrupt the pipe.
 #[test]
 fn a_guests_stdout_never_reaches_the_pipe() {
     let mut helper = Helper::start("stdout");
     let talker = plugin("stdout");
-    let wasm = fixtures().join("stdout.wasm");
-    helper.activate_with(&talker, &wasm, PAGES, true);
+    let script = fixtures().join("stdout.js");
+    helper.activate_module(&talker, &script, PAGES);
     helper.wait_for(BUDGET, "Activated", |message| {
         matches!(message, FromHelper::Activated { .. })
     });
@@ -71,7 +69,7 @@ fn a_guests_stdout_never_reaches_the_pipe() {
         });
     }
     let echo = plugin("echo");
-    helper.activate(&echo, "echo.wat", PAGES);
+    helper.activate(&echo, "echo.js", PAGES);
     helper.wait_for(
         BUDGET,
         "Activated",
@@ -83,7 +81,7 @@ fn a_guests_stdout_never_reaches_the_pipe() {
 fn a_plugin_activates_and_runs_an_event() {
     let mut helper = Helper::start("activate");
     let echo = plugin("echo");
-    helper.activate(&echo, "echo.wat", PAGES);
+    helper.activate(&echo, "echo.js", PAGES);
     match helper.wait_for(BUDGET, "Activated", |message| {
         matches!(message, FromHelper::Activated { .. })
     }) {
@@ -142,13 +140,13 @@ fn a_plugin_activates_and_runs_an_event() {
 }
 
 /// What a plugin costs reaches the parent: its calls, its processor time and,
-/// on Linux, the linear memory its instance holds, counted by the memories the
+/// on Linux, the heap memory its instance holds, counted by the memories the
 /// runtime makes for it.
 #[test]
 fn a_plugins_calls_and_memory_are_told_to_the_parent() {
     let mut helper = Helper::start("usage");
     let echo = plugin("echo");
-    helper.activate(&echo, "echo.wat", PAGES);
+    helper.activate(&echo, "echo.js", PAGES);
     helper.wait_for(BUDGET, "Activated", |message| {
         matches!(message, FromHelper::Activated { .. })
     });
@@ -183,17 +181,17 @@ fn a_plugins_calls_and_memory_are_told_to_the_parent() {
     }
 }
 
-/// The repository's sample plugin, built with the PDK, answers every hook the
+/// The repository's sample plugin, built with the SDK, answers every hook the
 /// parent can put it in front of without trapping. A module built from an
-/// older PDK traps on a subject it doesn't know, which is how a stale
-/// `plugin.wasm` showed itself: its `yf_hook` refused `typing`.
+/// older SDK traps on a subject it doesn't know, which is how a stale
+/// `plugin.js` showed itself: its `yf_hook` refused `typing`.
 #[test]
 fn the_sample_plugin_answers_every_kind_of_hook() {
     use yapfast_plugin_api::hook::{AttachmentPending, TypingPending};
     let mut helper = Helper::start("ping-hooks");
     let ping = plugin("ping");
-    let wasm = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/ping/plugin.wasm");
-    helper.activate_module(&ping, &wasm, PAGES);
+    let script = repository().join("plugins/ping/plugin.js");
+    helper.activate_module(&ping, &script, PAGES);
     helper.wait_for(BUDGET, "Activated", |message| {
         matches!(message, FromHelper::Activated { .. })
     });
@@ -247,7 +245,7 @@ fn the_sample_plugin_answers_every_kind_of_hook() {
 /// A plugin reads one of its settings inside a hook and gets the value, not
 /// `pending`: the guest's `yf_call` waits for the parent's answer within the
 /// hook's own deadline. Before, every forwarded call answered `pending` and a
-/// PDK's `settings::get` could never return.
+/// SDK's `settings::get` could never return.
 #[test]
 fn a_setting_read_inside_a_hook_is_answered_in_the_same_call() {
     let mut helper = Helper::start("settings-hook");
@@ -267,7 +265,7 @@ fn a_setting_read_inside_a_hook_is_answered_in_the_same_call() {
             storage: None,
         },
     );
-    helper.activate(&signer, "settings_hook.wat", PAGES);
+    helper.activate(&signer, "settings_hook.js", PAGES);
     helper.wait_for(BUDGET, "Activated", |message| {
         matches!(message, FromHelper::Activated { .. })
     });
@@ -304,7 +302,7 @@ fn a_setting_read_inside_a_hook_is_answered_in_the_same_call() {
 fn a_spinning_activation_is_cancelled() {
     let mut helper = Helper::start("spin");
     let spin = plugin("spin");
-    helper.activate(&spin, "spin.wat", PAGES);
+    helper.activate(&spin, "spin.js", PAGES);
     let fault = helper.wait_for_fault(BUDGET, FaultKind::Deadline);
     assert_eq!(fault.kind, FaultKind::Deadline);
 }
@@ -314,7 +312,7 @@ fn an_allocation_past_the_page_limit_is_an_out_of_memory_fault() {
     let mut helper = Helper::start("hog");
     let hog = plugin("hog");
     // 64 pages is 4 MiB, and the fixture grows past whatever it is given.
-    helper.activate(&hog, "hog.wat", 64);
+    helper.activate(&hog, "hog.js", 64);
     let fault = helper.wait_for_fault(BUDGET, FaultKind::OutOfMemory);
     assert_eq!(fault.kind, FaultKind::OutOfMemory);
 }
@@ -323,7 +321,7 @@ fn an_allocation_past_the_page_limit_is_an_out_of_memory_fault() {
 fn a_trap_is_a_trap_fault() {
     let mut helper = Helper::start("trap");
     let trapped = plugin("trap");
-    helper.activate(&trapped, "trap.wat", PAGES);
+    helper.activate(&trapped, "trap.js", PAGES);
     let fault = helper.wait_for_fault(BUDGET, FaultKind::Trap);
     assert_eq!(fault.kind, FaultKind::Trap);
 }
@@ -332,7 +330,7 @@ fn a_trap_is_a_trap_fault() {
 fn a_plugin_that_refuses_to_activate_is_a_fault() {
     let mut helper = Helper::start("bad-activate");
     let bad = plugin("bad-activate");
-    helper.activate(&bad, "bad_activate.wat", PAGES);
+    helper.activate(&bad, "bad_activate.js", PAGES);
     let fault = helper.wait_for_fault(BUDGET, FaultKind::ActivateFailed);
     assert_eq!(fault.kind, FaultKind::ActivateFailed);
 }
@@ -341,13 +339,9 @@ fn a_plugin_that_refuses_to_activate_is_a_fault() {
 fn a_guest_call_reaches_the_parent_and_is_answered() {
     let mut helper = Helper::start("call");
     let slow = plugin("slow-host");
-    // A plugin whose `yf_event` answers nothing, which is what the ABI says an
-    // event call answers: `echo.wat` copies its batch back, and the runtime
-    // refuses that as an answer an event doesn't take, so it would fault while
-    // this test waited for its `EventDone`.
     let other = plugin("other");
-    helper.activate(&slow, "slow_host.wat", PAGES);
-    helper.activate(&other, "bad_answer.wat", PAGES);
+    helper.activate(&slow, "slow_host.js", PAGES);
+    helper.activate(&other, "bad_answer.js", PAGES);
     for _ in [&slow, &other] {
         helper.wait_for(BUDGET, "Activated", |message| {
             matches!(message, FromHelper::Activated { .. })
@@ -413,7 +407,7 @@ fn a_guest_call_reaches_the_parent_and_is_answered() {
 fn a_ui_call_reaches_the_parent_rather_than_answering_unsupported() {
     let mut helper = Helper::start("ui-slot");
     let slots = plugin("slots");
-    let folder = tempfile::tempdir().expect("a folder for the rewritten module");
+    let folder = tempfile::tempdir_in(&helper.cache).unwrap();
     let module = asking_for(
         &folder,
         r#"{"method":"ui.set_slot","payload":{"slot":"banner","tree":{}}}"#,
@@ -475,7 +469,7 @@ fn a_ui_call_reaches_the_parent_rather_than_answering_unsupported() {
 fn the_showcase_decorates_and_its_new_calls_reach_the_parent() {
     let mut helper = Helper::start("showcase");
     let showcase = plugin("showcase");
-    let module = fixtures().join("showcase").join("plugin.wasm");
+    let module = fixtures().join("showcase").join("plugin.js");
     helper.activate_module(&showcase, &module, PAGES);
     helper.wait_for(BUDGET, "Activated", |message| {
         matches!(message, FromHelper::Activated { .. })
@@ -577,7 +571,7 @@ fn the_showcase_decorates_and_its_new_calls_reach_the_parent() {
 fn the_controls_sample_turns_keys_and_buttons_into_its_calls() {
     let mut helper = Helper::start("controls");
     let controls = plugin("controls");
-    let module = fixtures().join("controls").join("plugin.wasm");
+    let module = fixtures().join("controls").join("plugin.js");
     helper.activate_module(&controls, &module, PAGES);
     let mut drawn = Vec::new();
     for _ in 0..2 {
@@ -688,7 +682,7 @@ fn the_controls_sample_turns_keys_and_buttons_into_its_calls() {
 fn a_hook_that_answers_nonsense_fails_open() {
     let mut helper = Helper::start("bad-answer");
     let bad = plugin("bad-answer");
-    helper.activate(&bad, "bad_answer.wat", PAGES);
+    helper.activate(&bad, "bad_answer.js", PAGES);
     helper.wait_for(BUDGET, "Activated", |message| {
         matches!(message, FromHelper::Activated { .. })
     });
@@ -739,7 +733,7 @@ fn a_hook_that_answers_nonsense_fails_open() {
 fn a_hung_hook_is_cancelled_and_the_chain_answers_without_it() {
     let mut helper = Helper::start("hung-hook");
     let hung = plugin("hung-hook");
-    helper.activate(&hung, "spin_hook.wat", PAGES);
+    helper.activate(&hung, "spin_hook.js", PAGES);
     helper.wait_for(BUDGET, "Activated", |message| {
         matches!(message, FromHelper::Activated { .. })
     });
@@ -811,7 +805,7 @@ fn a_late_host_answer_never_faults_the_input_waiting_for_it() {
     // Unstretched: the 250 ms an input gets is what this is about.
     let mut helper = Helper::start_with_slack("late-input", 1);
     let late = plugin("late-input");
-    helper.activate(&late, "late_input.wat", PAGES);
+    helper.activate(&late, "late_input.js", PAGES);
     helper.wait_for(BUDGET, "Activated", |message| {
         matches!(message, FromHelper::Activated { .. })
     });
@@ -860,7 +854,7 @@ fn a_late_host_answer_never_faults_the_input_waiting_for_it() {
 }
 
 /// What JSON costs a hook round trip, for plan §10.2: the exchange through the
-/// pipe, the scheduler and Extism, against encoding and decoding the same two
+/// pipe, the scheduler and QuickJS, against encoding and decoding the same two
 /// messages. MessagePack is only worth adding if JSON is over a fifth of it.
 ///
 /// It is a test rather than a benchmark so that it runs where the rest do: the
@@ -872,7 +866,7 @@ fn the_json_in_a_hook_is_a_small_part_of_the_round_trip() {
 
     let mut helper = Helper::start("json-cost");
     let echo = plugin("json-cost");
-    helper.activate(&echo, "echo.wat", PAGES);
+    helper.activate(&echo, "echo.js", PAGES);
     helper.wait_for(BUDGET, "Activated", |message| {
         matches!(message, FromHelper::Activated { .. })
     });
@@ -963,43 +957,23 @@ fn plugin(name: &str) -> PluginId {
     PluginId::parse(&format!("com.example.{name}")).expect("a valid plugin id")
 }
 
-/// The folder the text fixtures live in.
-fn fixtures() -> PathBuf {
+/// Resolve the drive as well as the directory before passing paths to a
+/// Windows worker. Its development folder can be on another drive.
+fn repository() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../testing/plugins")
+        .join("../..")
         .canonicalize()
-        .expect("the fixture folder is in the repository")
+        .expect("the repository")
 }
 
-/// A module that asks the parent for `request`, made from the fixture that asks
-/// it for an `http.fetch`.
-///
-/// A fixture of its own would need a WebAssembly toolchain, and the helper loads
-/// compiled modules only, so a test that wants a guest to name another method
-/// rewrites the request in the one that already makes a call: it is a data
-/// segment, the module copies a fixed count of its own bytes into an
-/// allocation, and the replacement is padded to that count with spaces, which
-/// JSON reads as the end of the value.
+fn fixtures() -> PathBuf {
+    repository().join("testing/plugins")
+}
+
+/// A guest that makes the requested host call on each event.
 fn asking_for(folder: &TempDir, request: &str) -> PathBuf {
-    /// The request `slow_host.wat` carries, as its data segment holds it.
-    const ASKED: &str = r#"{"method":"http.fetch","payload":{"method":"GET","url":"https://api.example.com/version"}}"#;
-    assert!(
-        request.len() <= ASKED.len(),
-        "a rewritten request has to fit the {} bytes the fixture copies, and this one is {}",
-        ASKED.len(),
-        request.len()
-    );
-    let mut bytes = std::fs::read(fixtures().join("slow_host.wasm"))
-        .expect("the fixture module is in the repository");
-    let at = bytes
-        .windows(ASKED.len())
-        .position(|window| window == ASKED.as_bytes())
-        .expect("`slow_host.wasm` holds the request it copies");
-    let mut padded = request.to_owned();
-    padded.push_str(&" ".repeat(ASKED.len() - request.len()));
-    bytes[at..at + ASKED.len()].copy_from_slice(padded.as_bytes());
-    let module = folder.path().join("request.wasm");
-    std::fs::write(&module, bytes).expect("the rewritten module is written");
+    let module = folder.path().join("request.js");
+    std::fs::write(&module, format!("yapfast.register({{ event() {{ const q = {request}; yapfast.call(q.method, q.payload); }} }});")).unwrap();
     module
 }
 
@@ -1045,10 +1019,7 @@ struct Helper {
 }
 
 impl Helper {
-    /// Starts `yapfast-plugins run` with a cache directory of its own.
-    ///
-    /// A cache shared between tests would let one test's compile hide a module
-    /// the next one cannot compile.
+    /// Each worker reads the repository and a private fixture folder.
     fn start(name: &str) -> Helper {
         Helper::start_with_slack(name, 4)
     }
@@ -1061,7 +1032,9 @@ impl Helper {
         std::fs::create_dir_all(&cache).expect("a cache directory for the helper");
         let mut child = Command::new(env!("CARGO_BIN_EXE_yapfast-plugins"))
             .arg("run")
-            .arg("--cache")
+            .arg("--store")
+            .arg(repository())
+            .arg("--dev")
             .arg(&cache)
             // A plugin's own budgets (250 ms for an input) are wall clock; on
             // a machine compiling beside the tests a first call misses them.
@@ -1118,9 +1091,9 @@ impl Helper {
             id,
             &ToHelper::Load {
                 plugin: plugin.clone(),
-                wasm: fixtures().join(fixture).with_extension("wasm"),
+                script: fixtures().join(fixture).with_extension("js"),
+                script_sha256: script_digest(&fixtures().join(fixture).with_extension("js")),
                 memory_pages,
-                wasi: false,
             },
         );
     }
@@ -1130,12 +1103,7 @@ impl Helper {
     ///
     /// Loading and activating are one phase, which is why the request carries
     /// both.
-    fn activate_module(&mut self, plugin: &PluginId, wasm: &Path, memory_pages: u32) {
-        self.activate_with(plugin, wasm, memory_pages, false);
-    }
-
-    /// The same, saying whether the module asked for WASI.
-    fn activate_with(&mut self, plugin: &PluginId, wasm: &Path, memory_pages: u32, wasi: bool) {
+    fn activate_module(&mut self, plugin: &PluginId, script: &Path, memory_pages: u32) {
         let id = self.next_id();
         self.send(
             FrameKind::Request,
@@ -1143,9 +1111,9 @@ impl Helper {
             &ToHelper::Activate {
                 plugin: plugin.clone(),
                 load: Some(Activation {
-                    wasm: wasm.to_path_buf(),
+                    script: script.to_path_buf(),
+                    script_sha256: script_digest(script),
                     memory_pages,
-                    wasi,
                     state: None,
                     hooks: false,
                 }),
@@ -1155,8 +1123,8 @@ impl Helper {
 
     /// Activates one of the fixtures, giving it its module in the same request.
     fn activate(&mut self, plugin: &PluginId, fixture: &str, memory_pages: u32) {
-        let wasm = fixtures().join(fixture).with_extension("wasm");
-        self.activate_module(plugin, &wasm, memory_pages);
+        let script = fixtures().join(fixture).with_extension("js");
+        self.activate_module(plugin, &script, memory_pages);
     }
 
     /// Activates a plugin whose module the helper was given earlier, by a `load`.
@@ -1372,7 +1340,7 @@ impl Drop for Helper {
 fn a_load_that_waits_a_moment_for_its_activation_is_not_the_end() {
     let mut helper = Helper::start("slow-load");
     let plugin = plugin("echo");
-    helper.load(&plugin, "bad_answer.wat", PAGES);
+    helper.load(&plugin, "bad_answer.js", PAGES);
     // Longer than the helper's own grace, so this proves the slot is counted as
     // work in progress rather than the exit merely being late.
     std::thread::sleep(Duration::from_secs(3));
@@ -1390,7 +1358,7 @@ fn a_load_that_waits_a_moment_for_its_activation_is_not_the_end() {
 fn the_split_sample_marks_a_row_and_answers_its_clicks() {
     let mut helper = Helper::start("split");
     let split = plugin("split");
-    let module = fixtures().join("split").join("plugin.wasm");
+    let module = fixtures().join("split").join("plugin.js");
     helper.activate_module(&split, &module, PAGES);
     let FromHelper::Call { request, .. } = helper.wait_for(BUDGET, "ui.mark_row", |message| {
         matches!(message, FromHelper::Call { .. })
@@ -1432,4 +1400,273 @@ fn the_split_sample_marks_a_row_and_answers_its_clicks() {
     });
     assert_eq!(join.method, "voice.join");
     assert_eq!(join.payload["room"], "discord:1:9");
+}
+
+#[test]
+fn each_runtime_has_private_globals_and_only_explicit_rpc_exports() {
+    let mut helper = Helper::start("isolation");
+    let script = helper.cache.join("private.js");
+    std::fs::write(
+        &script,
+        r#"
+        if (globalThis.owner) throw Error("shared global");
+        globalThis.owner = true;
+        let state;
+        yapfast.register({
+            activate(input) { state = input.state ?? "fresh"; },
+            deactivate() { return { state: state + "!" }; },
+            exports: { echo(bytes) { return bytes; } }
+        });
+    "#,
+    )
+    .unwrap();
+    let a = plugin("first");
+    let b = plugin("second");
+    for id in [&a, &b] {
+        helper.activate_module(id, &script, PAGES);
+        helper.wait_for(BUDGET, "activation", |msg| {
+            matches!(msg, FromHelper::Activated { .. })
+        });
+    }
+    for (name, allowed) in [("echo", true), ("yf_event", false), ("constructor", false)] {
+        let id = helper.next_id();
+        helper.send(
+            FrameKind::Request,
+            id,
+            &ToHelper::Invoke {
+                plugin: a.clone(),
+                function: name.into(),
+                args_base64: "AP8=".into(),
+            },
+        );
+        let FromHelper::Invoked {
+            answer_base64,
+            fault,
+        } = helper.wait_for(BUDGET, name, |msg| {
+            matches!(msg, FromHelper::Invoked { .. })
+        })
+        else {
+            unreachable!()
+        };
+        assert_eq!(fault.is_none(), allowed, "{fault:?}");
+        assert_eq!(answer_base64.as_deref(), allowed.then_some("AP8="));
+    }
+    for expected in ["fresh!", "fresh!!"] {
+        let id = helper.next_id();
+        helper.send(
+            FrameKind::Request,
+            id,
+            &ToHelper::Deactivate { plugin: b.clone() },
+        );
+        let FromHelper::Deactivated { state, .. } = helper.wait_for(BUDGET, "deactivate", |msg| {
+            matches!(msg, FromHelper::Deactivated { .. })
+        }) else {
+            unreachable!()
+        };
+        assert_eq!(state.as_deref(), Some(expected));
+        helper.activate_loaded(&b);
+        helper.wait_for(BUDGET, "reactivate", |msg| {
+            matches!(msg, FromHelper::Activated { .. })
+        });
+    }
+}
+
+#[test]
+fn initialization_and_recursive_calls_are_bounded() {
+    for (name, source, kind) in [
+        ("top-spin", "for (;;) {}", FaultKind::Deadline),
+        ("recursion", "function f(){f()} f()", FaultKind::Trap),
+        (
+            "bad-init",
+            "yapfast.register({invalid(){}})",
+            FaultKind::Trap,
+        ),
+        ("missing", "void 0", FaultKind::Trap),
+        (
+            "promise",
+            "yapfast.register({async activate(){}})",
+            FaultKind::Trap,
+        ),
+        ("malformed", "yapfast.register({", FaultKind::BadModule),
+    ] {
+        let mut helper = Helper::start_with_slack(name, 1);
+        let script = helper.cache.join("bad.js");
+        std::fs::write(&script, source).unwrap();
+        helper.activate_module(&plugin(name), &script, PAGES);
+        helper.wait_for_fault(BUDGET, kind);
+    }
+}
+
+#[test]
+fn the_bundled_examples_activate_under_their_declared_limits() {
+    let fixtures = fixtures();
+    let examples = repository().join("plugins");
+    for directory in [fixtures, examples] {
+        for entry in std::fs::read_dir(directory).unwrap() {
+            let folder = entry.unwrap().path();
+            let path = folder.join("yapfast-plugin.json");
+            if !path.is_file() {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            // The window also owns preview-only data fixtures here.
+            if serde_json::from_str::<serde_json::Value>(&text)
+                .unwrap()
+                .get("script")
+                .is_none()
+            {
+                continue;
+            }
+            let manifest = yapfast_plugin_api::manifest::PluginManifest::parse(&text)
+                .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+            let Some(script) = manifest.script else {
+                continue;
+            };
+            let mut helper = Helper::start("bundled-examples");
+            helper.activate_module(
+                &manifest.id,
+                &folder.join(script),
+                manifest.limits.memory_pages,
+            );
+            helper.wait_for(BUDGET, manifest.id.as_str(), |message| {
+                matches!(message, FromHelper::Activated { .. })
+            });
+        }
+    }
+}
+
+fn script_digest(path: &std::path::Path) -> String {
+    use sha2::{Digest, Sha256};
+    yapfast_plugin_host::hex(&Sha256::digest(std::fs::read(path).unwrap()))
+}
+
+#[test]
+fn a_script_replaced_after_verification_is_refused_before_compilation() {
+    let mut helper = Helper::start("digest");
+    let script = helper.cache.join("changed.js");
+    std::fs::write(&script, "yapfast.register({})").unwrap();
+    let script_sha256 = script_digest(&script);
+    std::fs::write(&script, "not valid source!").unwrap();
+    let id = helper.next_id();
+    helper.send(
+        FrameKind::Request,
+        id,
+        &ToHelper::Activate {
+            plugin: plugin("changed"),
+            load: Some(Activation {
+                script,
+                script_sha256,
+                memory_pages: PAGES,
+                state: None,
+                hooks: false,
+            }),
+        },
+    );
+    let fault = helper.wait_for_fault(BUDGET, FaultKind::BadModule);
+    assert!(fault.reason.contains("verified package"), "{fault:?}");
+}
+
+#[test]
+fn a_trapped_rpc_cannot_leak_partially_mutated_state() {
+    let mut helper = Helper::start("rpc-trap");
+    let script = helper.cache.join("rpc.js");
+    std::fs::write(
+        &script,
+        r#"
+        let dirty = false;
+        yapfast.register({ exports: {
+            fail() { dirty = true; throw Error("failed"); },
+            state() { return dirty ? "AQ==" : "AA=="; }
+        }});
+    "#,
+    )
+    .unwrap();
+    let plugin = plugin("rpc");
+    helper.activate_module(&plugin, &script, PAGES);
+    helper.wait_for(BUDGET, "activation", |msg| {
+        matches!(msg, FromHelper::Activated { .. })
+    });
+    for function in ["fail", "state"] {
+        let id = helper.next_id();
+        helper.send(
+            FrameKind::Request,
+            id,
+            &ToHelper::Invoke {
+                plugin: plugin.clone(),
+                function: function.into(),
+                args_base64: String::new(),
+            },
+        );
+        let result = helper.wait_for(BUDGET, "RPC", |msg| {
+            matches!(msg, FromHelper::Invoked { .. })
+        });
+        let FromHelper::Invoked {
+            answer_base64,
+            fault,
+        } = result
+        else {
+            unreachable!()
+        };
+        if function == "fail" {
+            assert_eq!(fault.unwrap().kind, FaultKind::Trap);
+            helper.wait_for_fault(BUDGET, FaultKind::Trap);
+            helper.activate_loaded(&plugin);
+            helper.wait_for(BUDGET, "reactivation", |msg| {
+                matches!(msg, FromHelper::Activated { .. })
+            });
+        } else {
+            assert_eq!(answer_base64.as_deref(), Some("AA=="), "{fault:?}");
+        }
+    }
+}
+
+#[test]
+fn fired_timers_no_longer_pin_instances_under_memory_pressure() {
+    let mut helper = Helper::start("timer-budget");
+    helper.send(
+        FrameKind::Request,
+        0,
+        &ToHelper::Limits {
+            memory_mib: 128,
+            idle_minutes: 5,
+        },
+    );
+    let script = helper.cache.join("once.js");
+    std::fs::write(
+        &script,
+        r#"
+        yapfast.register({
+            activate() { yapfast.post("timers.after", {tag:"once", interval_ms:100}); },
+            event(batch) {
+                if (batch.timers?.includes("once")) yapfast.post("log", {message:"fired"});
+            }
+        });
+    "#,
+    )
+    .unwrap();
+    // Two instances fill the worker budget. The third needs a spent timer's slot.
+    for name in ["one", "two", "three"] {
+        let id = plugin(name);
+        helper.activate_module(&id, &script, 1024);
+        helper.wait_for(BUDGET, "activation", |msg| {
+            matches!(msg, FromHelper::Activated { .. })
+        });
+        helper.send(
+            FrameKind::Request,
+            0,
+            &ToHelper::Kick {
+                plugin: id.clone(),
+                timer: Some("once".into()),
+            },
+        );
+        helper.wait_for(
+            BUDGET,
+            "tick",
+            |msg| matches!(msg, FromHelper::Log { plugin, .. } if plugin == &id),
+        );
+        helper.event(&id, an_event());
+        helper.wait_for(BUDGET, "idle", |msg| {
+            matches!(msg, FromHelper::EventDone { .. })
+        });
+    }
 }

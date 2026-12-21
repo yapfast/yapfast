@@ -1,11 +1,9 @@
 # The ABI
 
-There are two boundaries. Yapfast and the helper speak a frame protocol over the
-helper's stdin and stdout; the helper and a guest speak JSON through five exports
-and two imports of the ABI's own, on top of the ones Extism supplies to a guest.
-Both boundaries are described by
-[`crates/yapfast-plugin-api`](../../crates/yapfast-plugin-api), which carries
-`serde` and nothing else, because both processes build it.
+Yapfast and the helper exchange framed JSON on stdin and stdout. The
+[shared crate](../../crates/yapfast-plugin-api) defines the wire types.
+Inside the worker a JavaScript callback takes an ordinary value and returns
+an ordinary value. Only a plugin's custom RPC exports exchange base64 strings.
 
 ## Frames on the pipe
 
@@ -51,7 +49,7 @@ Every payload is a JSON object with a `t` naming the variant. The first is
 | --- | --- | --- |
 | `hello` | `api` | Which API the parent speaks |
 | `limits` | `memory_mib`, `idle_minutes` | What the person allows the helper: the whole memory budget in MiB and the idle timeout in minutes, 256 and five by default. Sent right after `Ready` and again whenever the person changes one, with id `0` and no answer; a number that isn't an offered step is snapped to the nearest one |
-| `load` | `plugin`, `wasm`, `memory_pages`, `wasi` | Load a module and its limits, without activating it |
+| `load` | `plugin`, `script`, `memory_pages` | Load a module and its limits, without activating it |
 | `unload` | `plugin` | Drop an instance, keeping nothing |
 | `activate` | `plugin`, `load` | Load the module when `load` is there, then instantiate and call `yf_activate`: one request for the whole phase, so the helper is never between a module and its instance. A `load` that replaces a running version carries the hand-off its `yf_deactivate` left, which is how a plugin's state crosses an update |
 | `deactivate` | `plugin` | Call `yf_deactivate`, which may hand state to the next activation |
@@ -68,9 +66,10 @@ Every payload is a JSON object with a `t` naming the variant. The first is
 | `evict` | `plugin` | Evict now: the idle clock ran out or the memory budget is full |
 | `shutdown` | | The parent is going away; exit |
 
-A hook's `chain` is the plugin ids in activation order, dependencies first and
-then by id, so the whole chain is one exchange with the parent rather than one
-round trip per plugin. Each plugin in it sees the previous one's subject.
+The parent sends a hook's `chain` as one ordered list of plugin ids in a
+single exchange. The default follows activation order, dependencies first
+and then by id within each layer. [Hook order](settings.md#hook-order) can
+change this for one hook. Each plugin sees the previous one's subject.
 
 The helper runs that chain one plugin at a time, and gives each its own
 deadline: 25 ms for `message_pre_send`, and the chain as a whole 100 ms. A
@@ -103,7 +102,7 @@ given a fresh one.
 | `status` | `plugin`, `status` | A plugin's state changed, for the page and the registry |
 | `fault` | `plugin`, `fault` | An instance was discarded, and why |
 | `log` | `plugin`, `record` | One line of a plugin's log |
-| `usage` | `plugin`, `cpu_micros`, `calls`, `memory_bytes`? | The processor time a plugin's code has taken since the helper started, how many calls into it ran, and the linear memory its instances hold now (Linux only; left out elsewhere), for its page and the devtools; at most once a second a plugin, and once more within a second of its last call or of its instance going |
+| `usage` | `plugin`, `cpu_micros`, `calls`, `memory_bytes`? | The processor time a plugin's code has taken since the helper started, how many calls into it ran, and the allocated bytes of its QuickJS runtime when available, for its page and the devtools; at most once a second a plugin, and once more within a second of its last call or of its instance going |
 | `bye` | `reason` | The helper is exiting, and why |
 
 `status` is one of `installed`, `enabled`, `active`,
@@ -115,36 +114,18 @@ the milliseconds since the Unix epoch.
 
 ## The guest's side
 
-The guest ABI is deliberately small, so growing the API never changes the link
-surface. The method is a name inside the payload, an unknown method answers
-`unsupported`, and `api` in the manifest changes only for a breaking change.
-
-| Direction | Name | Purpose |
-| --- | --- | --- |
-| Guest export | `yf_activate` | Start, given [`ActivatePayload`](#the-payloads) |
-| | `yf_deactivate` | Stop, and hand state to the next activation |
-| | `yf_event` | A batch of events and of finished host calls |
-| | `yf_hook` | A hook, for a plugin that intercepts |
-| | `yf_command` | A command the person typed |
-| Host import | `yf_call(request) -> answer` | Ask Yapfast something, and get its answer |
-| | `yf_post(message)` | Say something and don't wait |
-
-A guest that doesn't export one of those five is a `bad_module` fault at
-activation, so a PDK that forgets `yf_event` fails early and clearly rather than
-on the first message. Five more exports are the interface's half of the API, and
-optional: `yf_decorate` draws under a message, `yf_member_decorate` marks people
-in the member list, `yf_identity` says how one person looks, `yf_code_block`
-colours one block, and `yf_input` is told what the person did with something the
-plugin drew. A module that declares one is asked for it and one that doesn't is
-left alone — the helper reads the export section and calls only what is there,
-so a missing one is a plugin that chose not to listen rather than a fault — so a
-plugin that draws nothing, marks nobody, says nothing about how people look,
-colours no code and ignores clicks exports none of the five.
+A UTF-8 JavaScript bundle calls `yapfast.register` once with an object of
+synchronous callbacks. Each callback is optional. Unknown keys and non-functions
+fail activation. The worker uses names such as `yf_event` internally, shown
+in the tables below. **Drop the `yf_` prefix when registering callbacks**.
+The two host methods are `yapfast.call(method, payload)` and
+`yapfast.post(method, payload)`. The SDK exposes them as `call` and `post`.
+An unknown method returns `"unsupported"`. See [the SDK](sdk.md) for examples.
 
 ### The payloads
 
-Every one is JSON, because every PDK language has it and a payload can be read in
-a log.
+Arguments and results must be representable as JSON. Omit a return value to
+give no answer where allowed.
 
 | Call | Argument | Answer |
 | --- | --- | --- |
@@ -158,8 +139,8 @@ a log.
 | `yf_identity` | `IdentityRequest { person, server, name, username, own }` | An `Identity`, or `null` for none |
 | `yf_code_block` | `CodeBlockRequest { block, language, text }` | A list of spans, or `null` for none |
 | `yf_input` | `InputEvent`, one of `menu` (`{ action, target, room?, emoji? }`: `room` the conversation open when the row was chosen, `emoji` an emoji menu's `{ key, id?, name, animated, url? }`), `widget`, `dismissed`, `keybind`, `clicked`, `overlay_frame`, `overlay_click` `row_click` (`{ room, click }`, a click on a sidebar row the manifest's `row_clicks` takes) or `row_drop` (`{ room, zone }`, a sidebar row dragged onto a drop zone the manifest's `row_drags` names and let go there, the person's gesture) | Nothing |
-| `yf_call` | `HostCall { method, payload }` | `HostReturn` |
-| `yf_post` | `HostCall` | Nothing |
+| `yapfast.call` | `HostCall { method, payload }` | `HostReturn` |
+| `yapfast.post` | `HostCall` | Nothing |
 
 A `HostCall` is at most 1 MiB less 16 KiB, so it fits one frame to the parent,
 and a plugin makes at most 1,024 calls and posts in a second. Past either, the
@@ -220,9 +201,7 @@ timeline shows (names for mentions, `:name:` for a custom emoji, a time as its
 date), and `body_raw` is Discord's (`<@id>`, `<@&role>`, `<#channel>`,
 `<:name:id>`, `<a:name:id>`); a `<t:…>` time of a message read from the room on
 screen is its date in both, since the timeline keeps no other. A plugin that
-writes Discord's text from ids uses the PDK's `discord` helpers
-(`user_mention`, `channel_mention`, `role_mention`, `message_link`,
-`Emoji::markup`, `timestamp`) rather than its own. A plugin that starts while
+writes Discord's text from ids can construct these strings directly. A plugin that starts while
 a conversation is open is told which with a `room_selected` whose payload says
 `start: true`, before whatever started it, and a menu row's input names the
 open room too.
@@ -665,7 +644,7 @@ input of a widget one of its settings draws when that was what the person used.
 
 ### Host calls
 
-`yf_call` takes a method name and a payload, and its answer is one of:
+`yapfast.call` takes a method name and a payload, and its answer is one of:
 
 | Answer | Meaning |
 | --- | --- |
@@ -1214,33 +1193,31 @@ sentence saying its size and what one answer carries, rather than read back as
 
 | Method | Payload | Answer |
 | --- | --- | --- |
-| `timers.after` | `{ interval_ms, tag }` | `true`: wakes it once, after that long |
-| `timers.every` | `{ interval_ms, tag }` | `true`: wakes it every interval, which is at least 50 ms |
+| `timers.after` | `{ interval_ms, tag }` | `{ tag, interval_ms, repeating: false }` |
+| `timers.every` | `{ interval_ms, tag }` | `{ tag, interval_ms, repeating: true }` |
 | `timers.cancel` | `{ tag }` | Whether a timer with that tag was there |
 
-A timer belongs to the helper and not to the instance, so it survives an eviction
-and an instance with one pending isn't evicted under it. A plugin may hold 16.
+The parent returns the actual interval after applying the minimum of 50 ms.
+A plugin may hold 16 timers. Pending timers prevent idle eviction. A one-shot
+releases its hold before the callback runs, so that callback may reuse its tag.
 What arrives when one fires is an `yf_event` call whose `timers` names it by
 its `tag`, `{ "events": [], "results": [], "timers": ["refresh"] }`; timers that
 fire while the plugin is busy ride in one call, each named once, and a tick is
-never dropped to make room in a full lane. The PDK calls `timer` with each tag.
+never dropped to make room in a full lane. The event handler receives the tags under `timers`.
 `app.now` answers the time in Unix milliseconds, since a plugin has no clock of
 its own.
 
-**Settings and storage are read in the helper.** The parent hands the helper a
-plugin's settings, and its storage when it declares `storage` and keeps less
-than half a frame, before its module and again on every change of a setting.
-`settings.get`, `storage.get` and `storage.list` are answered from that copy in
-the same call, with no round trip, so they never come back `pending`, however
-busy Yapfast is. A plugin's own `storage.set`, `storage.delete` and
-`storage.clear` still go to the parent, which owns the file and the quota, and
-the copy follows each one the parent took or will take (`pending`); a refusal
-leaves it as it was.
+**Settings and storage reads can use a snapshot.** Before activation and
+after a settings change the parent sends settings and, for authorized plugins,
+storage smaller than half a frame. The worker serves reads from that snapshot
+and mirrors writes the parent confirms. If a write is posted or returns
+`pending`, the worker sends subsequent storage reads to the parent until
+the next snapshot. A read that needs the parent can itself return `pending`.
 
 Every other host call is a request the parent answers, because the parent holds
 the token, the network gate and the consent dialogs. Most of those answers take
 the parent well under a millisecond — the open room, a slot drawn — so the
-guest's `yf_call` waits for the answer and returns it in the same call, inside a
+guest's `yapfast.call` waits for the answer and returns it in the same call, inside a
 hook as anywhere else. The wait is at most 250 ms and never past the deadline of
 the export it is in, less 3 ms for the guest to use the answer (a
 `message_pre_send` hook has 25 ms), and an answer that hasn't come by then makes
@@ -1260,7 +1237,7 @@ person.
 
 ### How a pending call finishes
 
-1. The guest calls `yf_call` with, say, `http.fetch` and a body it wants posted.
+1. The guest calls `yapfast.call` with, say, `http.fetch` and a body it wants posted.
 2. The answer is `{ "pending": { "tag": "lookup" } }`. The host function also
    gives the call its numeric id, which the plugin keeps if it cares to.
 3. The helper sends `call` to the parent and the guest returns from its function.
@@ -1281,7 +1258,7 @@ A late reply cannot start an instance or reach a replacement.
 An `http.fetch` answer whose body is larger than one frame carries, in place of
 `body_base64`, a `body_id` with `bytes`, its size: the body is kept on disk,
 and `http.read` `{ body, offset?, length? }` answers it 512 KiB at a time as
-`{ data_base64, offset, bytes, eof }` (the PDK's `http::body` reads it whole).
+`{ data_base64, offset, bytes, eof }`.
 `http.release` `{ body }` lets it go; one left unread goes after ten minutes. A call
 answered later still counts as work: an instance with one in flight is not idle,
 and is not evicted under it.
@@ -1292,7 +1269,7 @@ A change in
 [`yapfast-plugin-api`](../../crates/yapfast-plugin-api) is a change to the plugin
 ABI, so it follows two rules.
 
-Additive changes keep `API_VERSION`, which is 1. A new host method is a name in
+Additive changes keep `API_VERSION`, which is 2. A new host method is a name in
 a payload, a new event kind is a value in `kind`, and a new optional field is one
 the other side may not send; none of them changes what a written plugin links
 against, and a plugin that doesn't know one either ignores it or gets

@@ -114,22 +114,21 @@ const CODE_BLOCK_BUDGET: Duration = Duration::from_millis(16);
 const DEACTIVATE_BUDGET: Duration = Duration::from_millis(100);
 
 /// How long instantiating a module and its `yf_activate` may take, and how long
-/// compiling one may take: both are slow on a cold cache and neither is a
-/// plugin misbehaving.
+/// compiling one may take: both include parsing the bundle.
 const START_BUDGET: Duration = Duration::from_secs(2);
 
 /// How often the watchdog fires a deadline that has already passed.
 ///
 /// A cancel reaches a guest only while the runtime is holding the call it is
 /// for: one aimed at a worker still on its way into the backend, or at a call
-/// extism hasn't started, is dropped there. So a missed deadline is fired again
+/// QuickJS hasn't started, is dropped there. So a missed deadline is fired again
 /// at this pace for as long as its call is out, which is well inside the
 /// budgets a person waits on and far inside the 30 s backstop.
 const RE_FIRE: Duration = Duration::from_millis(1);
 
 /// The slowest the watchdog re-fires a deadline that is long past.
 ///
-/// A call that ignores its cancel for good, such as a compile, which wasmtime
+/// A call that ignores its cancel for good, such as a compile, which QuickJS
 /// can't interrupt, would otherwise wake the watchdog a thousand times a second
 /// for as long as it runs. The pace backs off with how late the call is: a
 /// quarter of the lateness, from [`RE_FIRE`] up to this.
@@ -1576,22 +1575,38 @@ impl<B: Backend + 'static> Shared<B> {
             return;
         };
         let plugin = self.id(slot);
+        if !self.backend.has_export(&plugin, function) {
+            let _ = self.reply(
+                task.id,
+                &FromHelper::Invoked {
+                    answer_base64: None,
+                    fault: Some(Fault {
+                        kind: FaultKind::BadAnswer,
+                        reason: format!("missing plugin export {function}"),
+                    }),
+                },
+            );
+            return;
+        }
         let (result, late) = self.call(&[slot], slack(INVOKE_BUDGET), |backend| {
             backend.invoke(&plugin, function, &args)
         });
-        let answer = match result {
+        // Caller errors were rejected before dispatch. Faults from guest
+        // execution follow the same discard and strike policy as commands.
+        let (answer_base64, fault) = match result {
+            _ if late => (None, Some(deadline_fault("a call from another plugin"))),
             Ok(bytes) => (bytes.map(|bytes| base64::encode(&bytes)), None),
             Err(fault) => (None, Some(fault)),
         };
         let _ = self.reply(
             task.id,
             &FromHelper::Invoked {
-                answer_base64: answer.0,
-                fault: answer.1,
+                answer_base64,
+                fault: fault.clone(),
             },
         );
-        if late {
-            self.discard(slot, deadline_fault("a call from another plugin"), None);
+        if let Some(fault) = fault {
+            self.discard(slot, fault, None);
         }
     }
 
@@ -1805,7 +1820,7 @@ impl<B: Backend + 'static> Shared<B> {
     }
 
     /// Drops an instance because it has been idle, which is how its guest
-    /// memory comes back: WebAssembly can't shrink.
+    /// memory comes back: JavaScript can't shrink.
     fn evict(&self, slot: usize) {
         lock(&self.state).slots[slot].pending = false;
         self.drop_instance(slot);

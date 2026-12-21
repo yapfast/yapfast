@@ -877,7 +877,7 @@ mod tests {
     fn entry_text(id: &str) -> String {
         format!(
             r#"{{
-                "api": 1,
+                "api": 2,
                 "id": "{id}",
                 "name": "Word Filter",
                 "version": "1.4.0",
@@ -901,7 +901,7 @@ mod tests {
     fn index_text(ids: &[&str]) -> String {
         let listed: Vec<String> = ids.iter().map(|id| format!("\"{id}\"")).collect();
         format!(
-            r#"{{ "api": 1, "plugins": [{}], "delisted": [] }}"#,
+            r#"{{ "api": 2, "plugins": [{}], "delisted": [] }}"#,
             listed.join(", ")
         )
     }
@@ -965,8 +965,8 @@ mod tests {
 
         let with = |changes: &str| {
             old.replacen(
-                "\"api\": 1,",
-                &format!("\"api\": 1, \"changes\": {},", serde_json::json!(changes)),
+                "\"api\": 2,",
+                &format!("\"api\": 2, \"changes\": {},", serde_json::json!(changes)),
                 1,
             )
         };
@@ -1002,8 +1002,8 @@ mod tests {
     fn an_entry_carries_what_it_ports_and_its_import_map() {
         let file = "plugins/com.example.word-filter.json";
         let text = entry_text("com.example.word-filter").replacen(
-            "\"api\": 1,",
-            r#""api": 1,
+            "\"api\": 2,",
+            r#""api": 2,
                "ported_from": [
                    {"mod": "Vencord", "name": "WordFilter", "url": "https://example.invalid"},
                    {"mod": "oneko.js (loaded by Vencord)", "name": "oneko.js", "url": "https://example.invalid"},
@@ -1058,8 +1058,8 @@ mod tests {
 
         let with = |kind: &str| {
             old.replacen(
-                "\"api\": 1,",
-                &format!("\"api\": 1, \"kind\": \"{kind}\","),
+                "\"api\": 2,",
+                &format!("\"api\": 2, \"kind\": \"{kind}\","),
                 1,
             )
         };
@@ -1201,7 +1201,7 @@ mod tests {
     fn a_tampered_commit_or_hash_is_refused() {
         let catalog = registry(&["com.example.word-filter"]);
         let entry = catalog.entry("com.example.word-filter").expect("an entry");
-        let module = b"\0asm\x01\0\0\0".to_vec();
+        let module = b"yapfast.register({})".to_vec();
         let honest = Fetched {
             id: PluginId::parse("com.example.word-filter").expect("an id"),
             source: entry.repo.clone(),
@@ -1209,7 +1209,7 @@ mod tests {
             reference: entry.rev.clone(),
             rev: entry.rev.clone(),
             manifest:
-                r#"{"api":1,"id":"com.example.word-filter","name":"Word Filter","version":"1.4.0"}"#
+                r#"{"api":2,"id":"com.example.word-filter","name":"Word Filter","version":"1.4.0"}"#
                     .into(),
             module: Some(module.clone()),
             icon: None,
@@ -1327,7 +1327,7 @@ mod tests {
     #[test]
     fn a_security_delisting_warns_only_those_who_have_it() {
         let index = r#"{
-            "api": 1,
+            "api": 2,
             "plugins": ["com.example.word-filter"],
             "delisted": [
                 { "id": "org.example.leaky", "reason": "it sent your token to a server", "security": true },
@@ -1396,23 +1396,23 @@ mod tests {
     #[test]
     fn an_index_lists_each_plugin_once_and_speaks_this_api() {
         assert_eq!(
-            Index::parse(r#"{ "api": 2, "plugins": ["a.b"] }"#),
-            Err(Refusal::Api(Some(2)))
+            Index::parse(r#"{ "api": 3, "plugins": ["a.b"] }"#),
+            Err(Refusal::Api(Some(3)))
         );
         assert_eq!(
-            Index::parse(r#"{ "api": 1, "plugins": [] }"#),
+            Index::parse(r#"{ "api": 2, "plugins": [] }"#),
             Ok(Index::default())
         );
-        assert!(Index::parse(r#"{ "api": 1 }"#).is_err());
+        assert!(Index::parse(r#"{ "api": 2 }"#).is_err());
         assert_eq!(
-            Index::parse(r#"{ "api": 1, "plugins": ["com.example.a", "com.example.a"] }"#),
+            Index::parse(r#"{ "api": 2, "plugins": ["com.example.a", "com.example.a"] }"#),
             Err(Refusal::Duplicate("com.example.a".into()))
         );
         assert_eq!(
-            Index::parse(r#"{ "api": 1, "plugins": ["not an id"] }"#),
+            Index::parse(r#"{ "api": 2, "plugins": ["not an id"] }"#),
             Err(Refusal::Id("not an id".into()))
         );
-        assert!(Index::parse(r#"{ "api": 1, "plugins": ["com.example.a"] }"#).is_ok());
+        assert!(Index::parse(r#"{ "api": 2, "plugins": ["com.example.a"] }"#).is_ok());
     }
 
     /// A license expression is OSI-approved only if every license in it is.

@@ -40,7 +40,7 @@ pub enum PluginStatus {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FaultKind {
-    /// WebAssembly trapped.
+    /// JavaScript trapped.
     Trap,
     /// It went past its page limit, which traps as `oom`; the instance can't
     /// shrink, so it's discarded.
@@ -87,9 +87,10 @@ pub enum LogLevel {
 /// carries, for the one request that both loads and activates.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Activation {
-    pub wasm: PathBuf,
+    pub script: PathBuf,
+    /// Lowercase hex SHA-256 verified by the parent.
+    pub script_sha256: String,
     pub memory_pages: u32,
-    pub wasi: bool,
     /// What the plugin's last `yf_deactivate` handed on, when it is being
     /// replaced rather than loaded for the first time: the state crosses the
     /// swap, so an update doesn't cost the plugin's memory of where it was.
@@ -123,9 +124,9 @@ pub enum ToHelper {
     /// Load a module and its limits, without activating it.
     Load {
         plugin: PluginId,
-        wasm: PathBuf,
+        script: PathBuf,
+        script_sha256: String,
         memory_pages: u32,
-        wasi: bool,
     },
     /// Drop an instance, keeping nothing.
     Unload { plugin: PluginId },
@@ -1816,7 +1817,7 @@ pub enum FromHelper {
     Log { plugin: PluginId, record: LogRecord },
     /// The processor time a plugin's code has taken since its helper started,
     /// in microseconds, how many calls into it ran, and what its instances
-    /// hold in linear memory now, for the plugin's page. Sent at most once a
+    /// hold in heap memory now, for the plugin's page. Sent at most once a
     /// second per plugin while it runs, and once more within a second of its
     /// last call or of its instance going; a parent that doesn't show it drops
     /// it.
@@ -1826,7 +1827,7 @@ pub enum FromHelper {
         /// Calls into its code: events, hooks, decorations, answers.
         #[serde(default)]
         calls: u64,
-        /// Its linear memory in bytes, where the runtime can tell.
+        /// Its heap memory in bytes, where the runtime can tell.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         memory_bytes: Option<u64>,
     },
@@ -1834,25 +1835,19 @@ pub enum FromHelper {
     Bye { reason: String },
 }
 
-/// The guest exports the helper requires, in the order a PDK generates them.
-///
-/// A guest that doesn't export one gets [`FaultKind::BadModule`] at activation,
-/// so a PDK that forgets `yf_event` fails early and clearly rather than on the
-/// first message. `yf_decorate` is not here: drawing beside a row is the
-/// interface half of the API, which doesn't exist yet.
-pub const EXPORTS: [&str; 5] = [
+/// Reserved handler names. Other plugins can only invoke explicit RPC exports.
+pub const EXPORTS: [&str; 10] = [
     "yf_activate",
     "yf_deactivate",
     "yf_event",
     "yf_hook",
     "yf_command",
+    "yf_decorate",
+    "yf_member_decorate",
+    "yf_identity",
+    "yf_code_block",
+    "yf_input",
 ];
-
-/// The host functions a guest imports.
-///
-/// `yf_call` is a request with an answer; `yf_post` is fire and forget, so a
-/// plugin can log or publish without waiting.
-pub const IMPORTS: [&str; 2] = ["yf_call", "yf_post"];
 
 #[cfg(test)]
 mod tests {
@@ -1865,7 +1860,7 @@ mod tests {
             api: crate::API_VERSION,
         };
         let text = serde_json::to_string(&hello).unwrap();
-        assert_eq!(text, "{\"t\":\"hello\",\"api\":1}");
+        assert_eq!(text, "{\"t\":\"hello\",\"api\":2}");
         assert_eq!(serde_json::from_str::<ToHelper>(&text).unwrap(), hello);
     }
 

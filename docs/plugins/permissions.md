@@ -167,11 +167,8 @@ the tier.
 
 ### Files
 
-The guest still has no filesystem: the helper's OS sandbox refuses every path,
-and keeping it that way is worth more than WASI's preopened directories, which
-would mean punching a hole in that sandbox per plugin and restarting the helper
-whenever a folder changes. The parent reads and writes on the plugin's behalf
-instead, through `fs.list`, `fs.stat`, `fs.read`, `fs.write` and
+The guest has no filesystem bindings. The parent reads and writes on
+the plugin's behalf through `fs.list`, `fs.stat`, `fs.read`, `fs.write` and
 `fs.thumbnail` ([the ABI](abi.md#the-powerful-tiers-calls)), and every path goes
 through one resolver (`yapfast-plugins/src/files.rs`):
 
