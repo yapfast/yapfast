@@ -286,14 +286,31 @@ fn screens_and_windows() -> Vec<Shareable> {
     screens.chain(windows).collect()
 }
 
+/// The options to capture `kind` with. On macOS a screen is captured by its
+/// display id, which the patched webrtc-sys lists: libwebrtc's default there
+/// is the system's picker, which asks before each capture and lists one
+/// source under a new id every time.
+fn capturer_options(
+    kind: livekit::webrtc::desktop_capturer::DesktopCaptureSourceType,
+) -> livekit::webrtc::desktop_capturer::DesktopCapturerOptions {
+    #[cfg(target_os = "macos")]
+    let system_picker = !matches!(
+        kind,
+        livekit::webrtc::desktop_capturer::DesktopCaptureSourceType::Screen
+    );
+    #[cfg_attr(not(target_os = "macos"), expect(unused_mut))]
+    let mut options = livekit::webrtc::desktop_capturer::DesktopCapturerOptions::new(kind);
+    #[cfg(target_os = "macos")]
+    options.set_sck_system_picker(system_picker);
+    options
+}
+
 fn sources(
     kind: livekit::webrtc::desktop_capturer::DesktopCaptureSourceType,
 ) -> Vec<livekit::webrtc::desktop_capturer::CaptureSource> {
-    livekit::webrtc::desktop_capturer::DesktopCapturer::new(
-        livekit::webrtc::desktop_capturer::DesktopCapturerOptions::new(kind),
-    )
-    .map(|capturer| capturer.get_source_list())
-    .unwrap_or_default()
+    livekit::webrtc::desktop_capturer::DesktopCapturer::new(capturer_options(kind))
+        .map(|capturer| capturer.get_source_list())
+        .unwrap_or_default()
 }
 
 /// What [`Source::Screen`] shares: the pick from [`shareable`] in the share
@@ -1476,7 +1493,7 @@ impl Capture {
             return Self::camera(id, sink);
         }
         use livekit::webrtc::desktop_capturer::{
-            CaptureError, DesktopCaptureSourceType, DesktopCapturer, DesktopCapturerOptions,
+            CaptureError, DesktopCaptureSourceType, DesktopCapturer,
         };
         let portal = portal_picks();
         let what = match source {
@@ -1493,7 +1510,7 @@ impl Capture {
             Source::Window(_) => DesktopCaptureSourceType::Window,
             _ => DesktopCaptureSourceType::Screen,
         };
-        let mut options = DesktopCapturerOptions::new(kind);
+        let mut options = capturer_options(kind);
         options.set_include_cursor(include_cursor);
         let mut capturer = DesktopCapturer::new(options)
             .context("Screen sharing isn't available on this system.")?;
@@ -1730,9 +1747,9 @@ fn glance(
 /// A picture of the display or window listed by `id`, at its own size.
 fn glance_at(id: u64, window: bool, stop: &AtomicBool) -> Result<Option<I420Buffer>> {
     use livekit::webrtc::desktop_capturer::{
-        CaptureError, DesktopCaptureSourceType, DesktopCapturer, DesktopCapturerOptions,
+        CaptureError, DesktopCaptureSourceType, DesktopCapturer,
     };
-    let mut capturer = DesktopCapturer::new(DesktopCapturerOptions::new(if window {
+    let mut capturer = DesktopCapturer::new(capturer_options(if window {
         DesktopCaptureSourceType::Window
     } else {
         DesktopCaptureSourceType::Screen

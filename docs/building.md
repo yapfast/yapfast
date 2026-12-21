@@ -130,7 +130,8 @@ dependency in Cargo.toml:
 - `matrix-rtc-livekit`: Element's matrix-rust-rtc at `5831af8`, with native
   audio tracks and cancellable joins.
 - `webrtc-sys`: webrtc-sys 0.3.35 with a Windows link fix, capture leveling,
-  remote track volume and camera capture from pooled buffers.
+  remote track volume, camera capture from pooled buffers and a list of
+  macOS's displays for capture without the system picker.
 - `davey`: davey 0.1.4, keeping its key packages when a Go Live stream's group
   id changes, and reading a frame's overlong nonce without panicking.
 - `tungstenite`: tungstenite 0.26.2, giving back the read buffer a large frame
