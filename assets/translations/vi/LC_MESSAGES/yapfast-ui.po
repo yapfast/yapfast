@@ -1497,9 +1497,41 @@ msgstr "Cấm mặc định dựa trên tài khoản và IP.\nMột người dù
 msgid "Before a call connects, sends a few small packets to the voice server, then waits, as Discord Drover does. Joining a call takes the wait longer."
 msgstr "Trước khi cuộc gọi kết nối, gửi một vài gói dữ liệu nhỏ đến máy chủ âm thanh, sau đó chờ, giống như Discord Drover. Tham gia cuộc gọi sẽ làm thời gian chờ dài hơn."
 
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before editing a message"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before leaving a call"
+msgstr ""
+
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Before searching, we need to index this server. Give us a bit."
 msgstr "Trước khi tìm kiếm, chúng ta cần lập chỉ mục cho máy chủ này. Hãy chờ một chút."
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before sending a message"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before sharing your activity"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before showing a notification"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before showing a plugin notification"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before showing that you're typing"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before uploading a file"
+msgstr ""
 
 #: crates/yapfast-iced/src/onboarding.rs
 msgid "Before you can talk here..."
@@ -2845,6 +2877,10 @@ msgstr "Đang tải xuống"
 msgid "Downloading {}%"
 msgstr "Đang tải xuống {}%"
 
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Drag a handle or use the buttons to change which plugin runs first. Plugins always run after their dependencies."
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/font.rs
 msgid "Draw all of Yapfast in your own font. Code and emoji keep their fonts."
 msgstr "Vẽ toàn bộ Yapfast bằng font của bạn. Mã và biểu tượng giữ nguyên font gốc."
@@ -3750,6 +3786,10 @@ msgstr "Giữ phím \"Shift\" khi xóa mã nhúng để bỏ qua chú giải nà
 #: crates/yapfast-iced/src/signin.rs
 msgid "HOMESERVER"
 msgstr "HOMESERVER"
+
+#: crates/yapfast-iced/src/settings/pages/plugins.rs
+msgid "HOOK ORDER"
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "How far the mouse wheel or touchpad moves lists and message fields."
@@ -4935,7 +4975,7 @@ msgstr "Chuyển động"
 msgid "Move Channel"
 msgstr "Di chuyển Kênh"
 
-#: crates/yapfast-iced/src/server_settings/roles/list.rs
+#: crates/yapfast-iced/src/server_settings/roles/list.rs crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Move Down"
 msgstr "Chuyển xuống"
 
@@ -4955,7 +4995,7 @@ msgstr "Di chuyển Vai trò"
 msgid "Move to"
 msgstr "Chuyển tới"
 
-#: crates/yapfast-iced/src/server_settings/roles/list.rs
+#: crates/yapfast-iced/src/server_settings/roles/list.rs crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Move Up"
 msgstr "Chuyển lên"
 
@@ -5695,6 +5735,10 @@ msgstr "Chỉ những người bạn mời và điều phối viên mới có th
 msgid "Only people you invite and moderators can see. You can invite new people by @mentioning them."
 msgstr "Chỉ những người bạn mời và người quản trị mới có thể xem. Bạn có thể mời người mới bằng cách nhắc tên họ."
 
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Only the first plugin ranks quick switcher results."
+msgstr ""
+
 #: crates/yapfast-iced/src/person_menu.rs
 msgid "Only visible to you"
 msgstr "Chỉ hiển thị cho bạn"
@@ -6272,6 +6316,10 @@ msgstr "Câu hỏi"
 msgid "Question {0} of {1}"
 msgstr "Câu hỏi {0} của {1}"
 
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Quick switcher results"
+msgstr ""
+
 #: src/tray.rs
 msgid "Quit"
 msgstr "Đóng chương trình"
@@ -6564,7 +6612,7 @@ msgstr "Bắt buộc. Chọn một."
 msgid "Resend Code"
 msgstr "Gửi Lại Mã"
 
-#: crates/yapfast-iced/src/settings/mod.rs crates/yapfast-iced-kit/src/form.rs
+#: crates/yapfast-iced/src/settings/mod.rs crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs crates/yapfast-iced-kit/src/form.rs
 msgid "Reset"
 msgstr "Đặt lại"
 
@@ -9311,6 +9359,14 @@ msgstr "Khi bạn bè bắt đầu hoạt động — ví dụ như chơi game h
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "When GIFs, stickers, emoji and other moving pictures play."
 msgstr "Khi các hình ảnh động như GIF, sticker, biểu tượng cảm xúc và các hình ảnh khác được phát."
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "When opening a link"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "When two or more enabled plugins can handle the same action, you can change their order here."
+msgstr ""
 
 #: crates/yapfast-core/src/application/server_settings/permissions.rs
 msgid "When you put a user in timeout they will not be able to send messages in chat, reply within threads, react to messages, or speak in voice or Stage channels."
