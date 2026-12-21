@@ -665,7 +665,7 @@ pub(super) fn retry_locked<T>(mut work: impl FnMut() -> std::io::Result<T>) -> s
     for delay in [50, 100, 200, 400, 800] {
         match work() {
             Err(e) if cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32)) => {
-                std::thread::sleep(std::time::Duration::from_millis(delay))
+                std::thread::sleep(std::time::Duration::from_millis(delay));
             }
             result => return result,
         }
@@ -1250,7 +1250,7 @@ mod tests {
         std::fs::write(staged.join("tag"), "v9.9.9").unwrap();
         assert!(pending::manifest(&staged).is_err());
         assert!(staging_files(&target).is_empty());
-        assert!(BLOCK <= 65536);
+        const { assert!(BLOCK <= 64 * 1024) };
     }
 
     #[test]

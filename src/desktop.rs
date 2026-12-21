@@ -796,11 +796,11 @@ impl yapfast_iced::Updates for Shell {
             if choices.skipped.as_ref() == Some(&offer.tag) {
                 shown.status = UpdateStatus::Skipped;
             }
-            shown.latest = offer.tag.clone();
-            shown.notes = offer.notes.clone();
+            shown.latest.clone_from(&offer.tag);
+            shown.notes.clone_from(&offer.notes);
             shown.can_install = offer.can_install && !shown.installing && !self.preview;
             if !shown.staged {
-                shown.install_note = offer.note.clone();
+                shown.install_note.clone_from(&offer.note);
             }
         }
         if let Some(installing) = &updating.progress {
