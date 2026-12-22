@@ -309,6 +309,9 @@ impl Atlas {
         log::debug!("Deallocating atlas: {allocation:?}");
 
         match allocation {
+            Allocation::Texture(_) => {
+                unreachable!("Standalone texture is not in the atlas")
+            }
             Allocation::Full { layer, .. } => {
                 self.layers[*layer] = Layer::Empty;
             }

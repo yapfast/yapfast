@@ -95,6 +95,9 @@ pub struct Renderer {
     #[cfg(any(feature = "svg", feature = "image"))]
     image_cache: std::cell::RefCell<image::Cache>,
 
+    #[cfg(feature = "image")]
+    video_sources: rustc_hash::FxHashMap<core::image::Id, usize>,
+
     staging_belt: wgpu::util::StagingBelt,
 }
 
@@ -123,6 +126,9 @@ impl Renderer {
             #[cfg(any(feature = "svg", feature = "image"))]
             image_cache: std::cell::RefCell::new(engine.create_image_cache()),
 
+            #[cfg(feature = "image")]
+            video_sources: rustc_hash::FxHashMap::default(),
+
             // TODO: Resize belt smartly (?)
             // It would be great if the `StagingBelt` API exposed methods
             // for introspection to detect when a resize may be worth it.
@@ -132,6 +138,19 @@ impl Renderer {
 
             engine,
         }
+    }
+
+    /// Draws a video frame, reusing the same texture for this source.
+    #[cfg(feature = "image")]
+    pub fn draw_video(
+        &mut self,
+        source: usize,
+        image: core::Image,
+        bounds: Rectangle,
+        clip: Rectangle,
+    ) {
+        let _ = self.video_sources.insert(image.handle.id(), source);
+        core::image::Renderer::draw_image(self, image, bounds, clip);
     }
 
     fn draw(
@@ -393,6 +412,8 @@ impl Renderer {
                     encoder,
                     &mut self.image_cache.borrow_mut(),
                     &layer.images,
+                    #[cfg(feature = "image")]
+                    &self.video_sources,
                     viewport.projection(),
                     scale_factor,
                 );
@@ -716,6 +737,8 @@ impl core::Renderer for Renderer {
     }
 
     fn reset(&mut self, new_bounds: Rectangle) {
+        #[cfg(feature = "image")]
+        self.video_sources.clear();
         self.layers.reset(new_bounds);
     }
 
