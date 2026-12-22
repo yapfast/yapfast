@@ -333,6 +333,10 @@ msgstr "Một tin nhắn"
 msgid "a message"
 msgstr "một tin nhắn"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "A message in the conversation you're reading"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "A name, avatar, banner and bio for one server."
 msgstr "Tên, hình ảnh đại diện, banner và thông tin giới thiệu cho một server."
@@ -344,6 +348,10 @@ msgstr "Mã mới được tạo khi người dùng tham gia hoặc rời cuộc
 #: crates/yapfast-iced/src/profile/editor/card.rs crates/yapfast-iced/src/profile/editor/page.rs
 msgid "A nickname can be up to {} characters."
 msgstr "Tên gọi có thể lên đến {} ký tự."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "A quiet one for each new message there. Off, only other conversations make a sound."
+msgstr ""
 
 #: crates/yapfast-core/src/application/server_settings/mod.rs
 msgid "A role icon can't be animated."
@@ -2201,6 +2209,10 @@ msgstr "Không thể khởi động camera của bạn."
 msgid "Couldn't check for updates: {}"
 msgstr "Không thể kiểm tra cập nhật: {}"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Couldn't download Discord's sounds. Check your connection and try again."
+msgstr ""
+
 #: crates/yapfast-iced/src/timeline/view.rs
 msgid "Couldn't load earlier messages. Retry"
 msgstr "Không thể tải tin nhắn cũ. Thử lại"
@@ -2806,6 +2818,10 @@ msgid "Discord's own app sends the channel's bitrate, 64 kbps unless the server 
 msgstr "Ứng dụng Discord gửi tốc độ băng thông kênh, 64 kbps trừ khi server thay đổi, và tối đa 384 kbps trên một server có ba cấp nâng cao, đây là giới hạn tối đa."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Discord's sounds"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "discord:// links from other apps and shortcuts open here instead of Discord."
 msgstr "Các liên kết discord:// từ các ứng dụng và nút tắt sẽ mở ở đây thay vì trong Discord."
 
@@ -2869,6 +2885,10 @@ msgstr "Không hiển thị lại nội dung này"
 msgid "Done"
 msgstr "Xong"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Download"
+msgstr ""
+
 #: src/desktop.rs
 msgid "Downloading"
 msgstr "Đang tải xuống"
@@ -2876,6 +2896,14 @@ msgstr "Đang tải xuống"
 #: src/desktop.rs
 msgid "Downloading {}%"
 msgstr "Đang tải xuống {}%"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Downloading..."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Downloads Discord's own sounds and makes them your sound set."
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Drag a handle or use the buttons to change which plugin runs first. Plugins always run after their dependencies."
@@ -6037,6 +6065,10 @@ msgid "Play"
 msgstr "Chơi"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Play a sound in the conversation you're reading"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Play animations"
 msgstr "Chơi hiệu ứng"
 
@@ -7477,6 +7509,10 @@ msgid "Someone leaves the call"
 msgstr "Ai đó rời cuộc gọi"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Someone starts an Activity"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Someone starts streaming"
 msgstr "Ai bắt đầu phát trực tiếp"
 
@@ -8237,6 +8273,10 @@ msgid "They appear locked. Server admins hid them on purpose."
 msgstr "Chúng hiện ra bị khóa. Quản trị viên server đã ẩn chúng cố ý."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "They come straight from Discord and take about 5 MB on this device. Sound files of your own still play in place of them while Custom sound set is on."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "They get notified of your reply. Switch it for one reply with @ On on the reply bar."
 msgstr "Họ sẽ nhận được thông báo khi bạn trả lời. Chuyển đổi sang trả lời bằng cách @ trên thanh phản hồi."
 
@@ -8571,6 +8611,14 @@ msgstr "Bật loa khi tham gia cuộc gọi"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Turning it off gives them back to the app that had them."
 msgstr "Tắt tính năng này sẽ trả lại nội dung cho ứng dụng ban đầu có chúng."
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Turning your camera off"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Turning your camera on"
+msgstr ""
 
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Twitch (Integration)"
@@ -9641,6 +9689,10 @@ msgstr "Bạn chưa chặn ai."
 msgid "You installed Yapfast with {}, so update it there."
 msgstr "Bạn đã cài đặt Yapfast bằng {}, hãy cập nhật tại đó."
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "You leave the call"
+msgstr ""
+
 #: crates/yapfast-iced/src/window_bar.rs
 msgid "You made it through everything!"
 msgstr "Bạn đã hoàn thành tất cả rồi!"
@@ -9716,6 +9768,10 @@ msgstr "Bạn đang ở đây một mình. Hãy ở lại bao lâu bạn muốn;
 #: crates/yapfast-iced/src/settings/pages/account.rs
 msgid "You're in the preview"
 msgstr "Bạn đang ở chế độ xem trước"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "You're moved to another call"
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/updates.rs
 msgid "You're running a build from source, so there's nothing to update."

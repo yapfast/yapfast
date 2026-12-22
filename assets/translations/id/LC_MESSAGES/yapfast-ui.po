@@ -333,6 +333,10 @@ msgstr "Sebuah pesan"
 msgid "a message"
 msgstr "pesan"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "A message in the conversation you're reading"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "A name, avatar, banner and bio for one server."
 msgstr "Nama, avatar, banner, dan bio untuk satu server."
@@ -344,6 +348,10 @@ msgstr "Kode baru dihasilkan saat orang bergabung atau keluar dari panggilan ini
 #: crates/yapfast-iced/src/profile/editor/card.rs crates/yapfast-iced/src/profile/editor/page.rs
 msgid "A nickname can be up to {} characters."
 msgstr "Nama panggilan bisa mencapai {} karakter."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "A quiet one for each new message there. Off, only other conversations make a sound."
+msgstr ""
 
 #: crates/yapfast-core/src/application/server_settings/mod.rs
 msgid "A role icon can't be animated."
@@ -2201,6 +2209,10 @@ msgstr "Gagal memulai kamera Anda."
 msgid "Couldn't check for updates: {}"
 msgstr "Gagal memeriksa pembaruan: {}"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Couldn't download Discord's sounds. Check your connection and try again."
+msgstr ""
+
 #: crates/yapfast-iced/src/timeline/view.rs
 msgid "Couldn't load earlier messages. Retry"
 msgstr "Gagal memuat pesan sebelumnya. Coba lagi"
@@ -2806,6 +2818,10 @@ msgid "Discord's own app sends the channel's bitrate, 64 kbps unless the server 
 msgstr "Aplikasi Discord sendiri mengirimkan bitrate saluran, 64 kbps kecuali server mengubahnya, dan paling banyak 384 kbps di server dengan tiga peningkatan, yang merupakan batas maksimal."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Discord's sounds"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "discord:// links from other apps and shortcuts open here instead of Discord."
 msgstr "Tautan discord:// dari aplikasi dan pintasan lainnya membuka di sini alih-alih di Discord."
 
@@ -2869,6 +2885,10 @@ msgstr "Tidak tampilkan lagi"
 msgid "Done"
 msgstr "Selesai"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Download"
+msgstr ""
+
 #: src/desktop.rs
 msgid "Downloading"
 msgstr "Sedang mengunduh"
@@ -2876,6 +2896,14 @@ msgstr "Sedang mengunduh"
 #: src/desktop.rs
 msgid "Downloading {}%"
 msgstr "Sedang mengunduh {}%"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Downloading..."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Downloads Discord's own sounds and makes them your sound set."
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Drag a handle or use the buttons to change which plugin runs first. Plugins always run after their dependencies."
@@ -6037,6 +6065,10 @@ msgid "Play"
 msgstr "Putar"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Play a sound in the conversation you're reading"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Play animations"
 msgstr "Mainkan animasi"
 
@@ -7477,6 +7509,10 @@ msgid "Someone leaves the call"
 msgstr "Seseorang meninggalkan panggilan"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Someone starts an Activity"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Someone starts streaming"
 msgstr "Seseorang mulai tayang live"
 
@@ -8237,6 +8273,10 @@ msgid "They appear locked. Server admins hid them on purpose."
 msgstr "Mereka terlihat terkunci. Admin server menyembunyikannya secara sengaja."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "They come straight from Discord and take about 5 MB on this device. Sound files of your own still play in place of them while Custom sound set is on."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "They get notified of your reply. Switch it for one reply with @ On on the reply bar."
 msgstr "Mereka akan diberitahu tentang balasan Anda. Ubah ke balasan dengan @ pada bar balasan."
 
@@ -8571,6 +8611,14 @@ msgstr "Nyalakan mikrofon Anda saat bergabung dalam panggilan"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Turning it off gives them back to the app that had them."
 msgstr "Menonaktifkannya kembali ke aplikasi yang sebelumnya memiliki mereka."
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Turning your camera off"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Turning your camera on"
+msgstr ""
 
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Twitch (Integration)"
@@ -9641,6 +9689,10 @@ msgstr "Anda belum memblokir siapa pun."
 msgid "You installed Yapfast with {}, so update it there."
 msgstr "Anda menginstal Yapfast dengan {}, jadi perbarui di sana."
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "You leave the call"
+msgstr ""
+
 #: crates/yapfast-iced/src/window_bar.rs
 msgid "You made it through everything!"
 msgstr "Anda telah melewati semuanya!"
@@ -9716,6 +9768,10 @@ msgstr "Anda sendirian di sini. Tetap tinggal sebentar saja; orang lain bisa ber
 #: crates/yapfast-iced/src/settings/pages/account.rs
 msgid "You're in the preview"
 msgstr "Anda berada di tampilan pra-lihat"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "You're moved to another call"
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/updates.rs
 msgid "You're running a build from source, so there's nothing to update."

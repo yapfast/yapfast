@@ -343,6 +343,10 @@ msgstr "رسالة"
 msgid "a message"
 msgstr "رسالة"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "A message in the conversation you're reading"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "A name, avatar, banner and bio for one server."
 msgstr "اسم، صورة، شعار، ونبذة لخادم واحد."
@@ -354,6 +358,10 @@ msgstr "يتم إنشاء رمز جديد عند دخول أو مغادرة هذ
 #: crates/yapfast-iced/src/profile/editor/card.rs crates/yapfast-iced/src/profile/editor/page.rs
 msgid "A nickname can be up to {} characters."
 msgstr "يمكن أن يكون الاسم المُختصر حتى {} أحرف."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "A quiet one for each new message there. Off, only other conversations make a sound."
+msgstr ""
 
 #: crates/yapfast-core/src/application/server_settings/mod.rs
 msgid "A role icon can't be animated."
@@ -2211,6 +2219,10 @@ msgstr "لم يتم البدء بالكاميرا."
 msgid "Couldn't check for updates: {}"
 msgstr "لم يتم التحقق من التحديثات: {}"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Couldn't download Discord's sounds. Check your connection and try again."
+msgstr ""
+
 #: crates/yapfast-iced/src/timeline/view.rs
 msgid "Couldn't load earlier messages. Retry"
 msgstr "لم يتم تحميل الرسائل السابقة. جرب مجددًا"
@@ -2816,6 +2828,10 @@ msgid "Discord's own app sends the channel's bitrate, 64 kbps unless the server 
 msgstr "ترسل تطبيق ديسكورد الخاص بسعة القناة، 64 كيلوبس، ما لم يُغيّرها الخادم، وحد أقصى 384 كيلوبس في خادم يحتوي على ثلاث ترقية، وهذا هو الحد الأقصى."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Discord's sounds"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "discord:// links from other apps and shortcuts open here instead of Discord."
 msgstr "تفتح روابط discord:// من تطبيقات أخرى وروابط سريعة هنا بدلًا من ديسكورد."
 
@@ -2879,6 +2895,10 @@ msgstr "لا تُعرض مرة أخرى"
 msgid "Done"
 msgstr "انتهِ"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Download"
+msgstr ""
+
 #: src/desktop.rs
 msgid "Downloading"
 msgstr "يتم التحميل"
@@ -2886,6 +2906,14 @@ msgstr "يتم التحميل"
 #: src/desktop.rs
 msgid "Downloading {}%"
 msgstr "يتم التحميل {}%"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Downloading..."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Downloads Discord's own sounds and makes them your sound set."
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Drag a handle or use the buttons to change which plugin runs first. Plugins always run after their dependencies."
@@ -6062,6 +6090,10 @@ msgid "Play"
 msgstr "التشغيل"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Play a sound in the conversation you're reading"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Play animations"
 msgstr "تشغيل التأثيرات"
 
@@ -7502,6 +7534,10 @@ msgid "Someone leaves the call"
 msgstr "شخص يغادر المكالمة"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Someone starts an Activity"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Someone starts streaming"
 msgstr "يبدأ شخص ببث مباشر"
 
@@ -8262,6 +8298,10 @@ msgid "They appear locked. Server admins hid them on purpose."
 msgstr "تظهر مُقفلة. أداري الخادم أخفوها على قصد."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "They come straight from Discord and take about 5 MB on this device. Sound files of your own still play in place of them while Custom sound set is on."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "They get notified of your reply. Switch it for one reply with @ On on the reply bar."
 msgstr "يُبلغون عن ردك. اختر ردًا بـ @ على شريط الرد."
 
@@ -8596,6 +8636,14 @@ msgstr "تفعيل ميكروفونك عند الانضمام إلى المكا�
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Turning it off gives them back to the app that had them."
 msgstr "إيقافه يعيد إرجاعها إلى التطبيق الذي كان يحتوي عليها."
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Turning your camera off"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Turning your camera on"
+msgstr ""
 
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Twitch (Integration)"
@@ -9671,6 +9719,10 @@ msgstr "لم تُمنع أي شخص."
 msgid "You installed Yapfast with {}, so update it there."
 msgstr "قمت بتنزيل Yapfast باستخدام {}، لذا اذهب إلى هناك لإجراء التحديث."
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "You leave the call"
+msgstr ""
+
 #: crates/yapfast-iced/src/window_bar.rs
 msgid "You made it through everything!"
 msgstr "أنت وصلت إلى النهاية!"
@@ -9746,6 +9798,10 @@ msgstr "أنت وحيد الآن. ابقَ هنا طالما ترغب؛ يمكن
 #: crates/yapfast-iced/src/settings/pages/account.rs
 msgid "You're in the preview"
 msgstr "توجد في العرض المسبق"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "You're moved to another call"
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/updates.rs
 msgid "You're running a build from source, so there's nothing to update."

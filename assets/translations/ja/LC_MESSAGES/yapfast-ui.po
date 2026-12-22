@@ -333,6 +333,10 @@ msgstr "メッセージ"
 msgid "a message"
 msgstr "メッセージ"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "A message in the conversation you're reading"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "A name, avatar, banner and bio for one server."
 msgstr "1つのサーバーの名前、アバター、バナー、プロフィール。"
@@ -344,6 +348,10 @@ msgstr "参加または退出した際に新しいコードが生成されます
 #: crates/yapfast-iced/src/profile/editor/card.rs crates/yapfast-iced/src/profile/editor/page.rs
 msgid "A nickname can be up to {} characters."
 msgstr "ニックネームは {} 文字までです。"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "A quiet one for each new message there. Off, only other conversations make a sound."
+msgstr ""
 
 #: crates/yapfast-core/src/application/server_settings/mod.rs
 msgid "A role icon can't be animated."
@@ -2201,6 +2209,10 @@ msgstr "カメラの起動に失敗しました。"
 msgid "Couldn't check for updates: {}"
 msgstr "バージョン確認に失敗しました: {}"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Couldn't download Discord's sounds. Check your connection and try again."
+msgstr ""
+
 #: crates/yapfast-iced/src/timeline/view.rs
 msgid "Couldn't load earlier messages. Retry"
 msgstr "過去のメッセージの読み込みに失敗しました。再試行"
@@ -2806,6 +2818,10 @@ msgid "Discord's own app sends the channel's bitrate, 64 kbps unless the server 
 msgstr "Discord のアプリがチャンネルのビットレートを送信します。64 kbps で、サーバーが変更しない限り、3つのブーストがあるサーバーでは最大 384 kbps までです。"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Discord's sounds"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "discord:// links from other apps and shortcuts open here instead of Discord."
 msgstr "他のアプリやショートカットからの discord:// リンクは、Discord ではなくこちらで開きます。"
 
@@ -2869,6 +2885,10 @@ msgstr "次回から表示しない"
 msgid "Done"
 msgstr "完了"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Download"
+msgstr ""
+
 #: src/desktop.rs
 msgid "Downloading"
 msgstr "ダウンロード中"
@@ -2876,6 +2896,14 @@ msgstr "ダウンロード中"
 #: src/desktop.rs
 msgid "Downloading {}%"
 msgstr "ダウンロード中 {}%"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Downloading..."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Downloads Discord's own sounds and makes them your sound set."
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Drag a handle or use the buttons to change which plugin runs first. Plugins always run after their dependencies."
@@ -6037,6 +6065,10 @@ msgid "Play"
 msgstr "プレイ"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Play a sound in the conversation you're reading"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Play animations"
 msgstr "アニメーションを再生"
 
@@ -7477,6 +7509,10 @@ msgid "Someone leaves the call"
 msgstr "誰かが通話から離脱しました"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Someone starts an Activity"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Someone starts streaming"
 msgstr "誰かがストリーミングを開始しました"
 
@@ -8237,6 +8273,10 @@ msgid "They appear locked. Server admins hid them on purpose."
 msgstr "ロックされています。サーバー管理者が意図的に非表示にしました。"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "They come straight from Discord and take about 5 MB on this device. Sound files of your own still play in place of them while Custom sound set is on."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "They get notified of your reply. Switch it for one reply with @ On on the reply bar."
 msgstr "あなたの返信に通知されます。返信バーの「@ で返信」に変更してください。"
 
@@ -8571,6 +8611,14 @@ msgstr "カルテに参加した際にマイクをオンにします"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Turning it off gives them back to the app that had them."
 msgstr "オフにすると、元のアプリに戻ります。"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Turning your camera off"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Turning your camera on"
+msgstr ""
 
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Twitch (Integration)"
@@ -9641,6 +9689,10 @@ msgstr "誰もブロックしていません。"
 msgid "You installed Yapfast with {}, so update it there."
 msgstr "{} でYapfastをインストールしたため、その場所で更新してください。"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "You leave the call"
+msgstr ""
+
 #: crates/yapfast-iced/src/window_bar.rs
 msgid "You made it through everything!"
 msgstr "すべて読み切りました！"
@@ -9716,6 +9768,10 @@ msgstr "あなただけです。好きなだけ滞在してください。他者
 #: crates/yapfast-iced/src/settings/pages/account.rs
 msgid "You're in the preview"
 msgstr "預覧中です"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "You're moved to another call"
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/updates.rs
 msgid "You're running a build from source, so there's nothing to update."

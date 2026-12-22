@@ -335,6 +335,10 @@ msgstr "Bir mesaj"
 msgid "a message"
 msgstr "bir mesaj"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "A message in the conversation you're reading"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "A name, avatar, banner and bio for one server."
 msgstr "Bir sunucu için bir isim, avatar, banner ve biyo."
@@ -346,6 +350,10 @@ msgstr "Bu toplantıya katılan veya ayrılan kişiler için yeni bir kod oluşt
 #: crates/yapfast-iced/src/profile/editor/card.rs crates/yapfast-iced/src/profile/editor/page.rs
 msgid "A nickname can be up to {} characters."
 msgstr "Nickname en fazla {} karakter olabilir."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "A quiet one for each new message there. Off, only other conversations make a sound."
+msgstr ""
 
 #: crates/yapfast-core/src/application/server_settings/mod.rs
 msgid "A role icon can't be animated."
@@ -2203,6 +2211,10 @@ msgstr "Kamerası başlatılamadı."
 msgid "Couldn't check for updates: {}"
 msgstr "Güncelleme kontrol edilemedi: {}"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Couldn't download Discord's sounds. Check your connection and try again."
+msgstr ""
+
 #: crates/yapfast-iced/src/timeline/view.rs
 msgid "Couldn't load earlier messages. Retry"
 msgstr "Daha eski mesajlar yüklenemedi. Yeniden dene"
@@ -2808,6 +2820,10 @@ msgid "Discord's own app sends the channel's bitrate, 64 kbps unless the server 
 msgstr "Discord'ın kendi uygulaması, kanalın bit hızını gönderir, 64 kbps olur, sunucu değiştirirse, en fazla üç destekleme varsa 384 kbps olur, bu kadar olur."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Discord's sounds"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "discord:// links from other apps and shortcuts open here instead of Discord."
 msgstr "Diğer uygulamalar ve kısayolların discord:// bağlantıları buraya açılır, Discord'a değil."
 
@@ -2871,6 +2887,10 @@ msgstr "Bir daha gösterme"
 msgid "Done"
 msgstr "Bitti"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Download"
+msgstr ""
+
 #: src/desktop.rs
 msgid "Downloading"
 msgstr "İndiriliyor"
@@ -2878,6 +2898,14 @@ msgstr "İndiriliyor"
 #: src/desktop.rs
 msgid "Downloading {}%"
 msgstr "İndiriliyor {}%"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Downloading..."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Downloads Discord's own sounds and makes them your sound set."
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Drag a handle or use the buttons to change which plugin runs first. Plugins always run after their dependencies."
@@ -6042,6 +6070,10 @@ msgid "Play"
 msgstr "Oyna"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Play a sound in the conversation you're reading"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Play animations"
 msgstr "Animasyonları oynat"
 
@@ -7482,6 +7514,10 @@ msgid "Someone leaves the call"
 msgstr "Birisi arayı terk ediyor"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Someone starts an Activity"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Someone starts streaming"
 msgstr "Birisi akış başlatıyor"
 
@@ -8242,6 +8278,10 @@ msgid "They appear locked. Server admins hid them on purpose."
 msgstr "Kilitlenmiştir. Sunucu yöneticileri bunları amaçlı olarak gizledi."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "They come straight from Discord and take about 5 MB on this device. Sound files of your own still play in place of them while Custom sound set is on."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "They get notified of your reply. Switch it for one reply with @ On on the reply bar."
 msgstr "Yanıtınıza dair bilgilendirilirler. Yanıt çubuğunda \"@ On\" ile değiştirin."
 
@@ -8576,6 +8616,14 @@ msgstr "Araya katıldığınızda mikrofonu açın"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Turning it off gives them back to the app that had them."
 msgstr "Devre dışı bırakılırsa, onlar uygulamaya döner."
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Turning your camera off"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Turning your camera on"
+msgstr ""
 
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Twitch (Integration)"
@@ -9647,6 +9695,10 @@ msgstr "Kimse engellenmemiş."
 msgid "You installed Yapfast with {}, so update it there."
 msgstr "Yapfast'ı {} ile yüklediniz, bu yüzden orada güncelleyin."
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "You leave the call"
+msgstr ""
+
 #: crates/yapfast-iced/src/window_bar.rs
 msgid "You made it through everything!"
 msgstr "Buraya kadar gelmeyi başardın!"
@@ -9722,6 +9774,10 @@ msgstr "Sadece buradasınız. Ne kadar uzun kalmak isterseniz, diğerlerinin dah
 #: crates/yapfast-iced/src/settings/pages/account.rs
 msgid "You're in the preview"
 msgstr "Önizlemedeysiniz"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "You're moved to another call"
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/updates.rs
 msgid "You're running a build from source, so there's nothing to update."
