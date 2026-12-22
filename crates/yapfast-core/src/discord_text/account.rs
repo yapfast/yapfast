@@ -578,6 +578,30 @@ pub(super) fn command(
         }
         return None;
     }
+    if let Command::Discord(DiscordCommand::EditFolder {
+        folder,
+        name,
+        color,
+        delete,
+    }) = command
+    {
+        match discord {
+            Ok(discord) => {
+                let (discord, events) = (discord.clone(), events.clone());
+                tokio::spawn(async move {
+                    let result = discord
+                        .edit_folder(&folder, name.as_deref(), color, delete)
+                        .await
+                        .map_err(|error| error.to_string());
+                    let _ = events.send(Event::FolderSaved(result));
+                });
+            }
+            Err(why) => {
+                let _ = events.send(Event::FolderSaved(Err(why.into())));
+            }
+        }
+        return None;
+    }
     if let Command::Discord(DiscordCommand::FavoriteChannel { room, favorite }) = command {
         match discord {
             Ok(discord) => {

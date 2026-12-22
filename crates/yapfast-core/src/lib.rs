@@ -23,6 +23,8 @@ pub mod camera;
 pub mod chat;
 pub mod cli;
 #[cfg(feature = "discord")]
+pub mod client_sounds;
+#[cfg(feature = "discord")]
 pub mod clip;
 pub mod clock;
 pub mod clock_format;

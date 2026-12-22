@@ -238,13 +238,18 @@ impl Drop for Chat {
 impl Chat {
     /// Connects when this device has a linked account; without one, there's
     /// nothing to start.
-    pub(crate) fn start() -> anyhow::Result<Option<Self>> {
-        let token = match yapfast_discord::token::load() {
-            Ok(token) => token,
-            Err(error) if error.is::<yapfast_discord::token::NotLinked>() => return Ok(None),
-            Err(error) => return Err(error),
+    pub(crate) fn start(
+        connection: Option<crate::discord_link::Connection>,
+    ) -> anyhow::Result<Option<Self>> {
+        let discord = if let Some(connection) = connection {
+            connection.take()?.start()
+        } else {
+            match yapfast_discord::token::load() {
+                Ok(token) => Discord::start(token)?,
+                Err(error) if error.is::<yapfast_discord::token::NotLinked>() => return Ok(None),
+                Err(error) => return Err(error),
+            }
         };
-        let discord = Discord::start(token)?;
         let (done, finished) = tokio::sync::mpsc::unbounded_channel();
         Ok(Some(Self {
             states: Some(discord.snapshots()),
