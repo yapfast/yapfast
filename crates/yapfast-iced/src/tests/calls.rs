@@ -2559,8 +2559,9 @@ fn a_nitro_avatar_in_a_call_plays_only_while_speaking() {
     assert!(!wanted(&app, bob_gif) && !plays(&app, &bob_party));
     app.layout.prefs.animate = crate::layout::Animate::Always;
 
-    // Switch away to a text channel: account panel (me) and call dock (Bob)
-    // still animate while speaking.
+    // Switch away to a text channel: Bob, listed in the call dock, still
+    // plays while speaking. This account, on its panel and under the voice
+    // channel, doesn't, as in Discord's client.
     let text_room = app
         .client
         .state()
@@ -2578,7 +2579,7 @@ fn a_nitro_avatar_in_a_call_plays_only_while_speaking() {
         state.voice.participants[0].speaking = true;
         state.voice.participants[1].speaking = true;
     });
-    assert!(wanted(&app, me_gif) && plays(&app, &me_party));
+    assert!(!wanted(&app, me_gif) && !plays(&app, &me_party));
     assert!(wanted(&app, bob_gif) && plays(&app, &bob_party));
 
     // Leaving the call releases both the wanted URLs and the players.

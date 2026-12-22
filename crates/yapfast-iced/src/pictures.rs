@@ -528,12 +528,8 @@ pub struct Face<'a> {
     pub play: bool,
     /// Whether a Nitro avatar plays its GIF ([`looks::moving_avatar`]),
     /// once it has come and while pictures play: its row or message group
-    /// is pointed at, or its account is speaking in a call.
+    /// is pointed at.
     pub animate: bool,
-    /// Keeps an already-decoded Nitro avatar player warm (paused on its
-    /// still, scheduling no redraws) when `animate` is false, such as while
-    /// in a call between bursts of speech.
-    pub warm: bool,
     /// The presence dot, the ring's colour, and where the dot goes.
     pub dot: Option<(Presence, u32, Point)>,
     /// A group DM's fallback icon when `url` is `None`.
@@ -571,7 +567,6 @@ impl<'a> Face<'a> {
             decoration: None,
             play: false,
             animate: false,
-            warm: false,
             dot: None,
             group: None,
             dot_size: None,
@@ -619,10 +614,6 @@ impl<'a> Face<'a> {
 
     pub fn animate(self, animate: bool) -> Self {
         Self { animate, ..self }
-    }
-
-    pub fn warm(self, warm: bool) -> Self {
-        Self { warm, ..self }
     }
 
     pub fn dot(self, dot: Option<(Presence, u32, Point)>) -> Self {
@@ -1304,7 +1295,6 @@ impl<'a> crate::ctx::Ctx<'a> {
             decoration,
             play,
             animate,
-            warm,
             dot,
             group,
             dot_size,
@@ -1388,8 +1378,8 @@ impl<'a> crate::ctx::Ctx<'a> {
                 }
                 (None, Some(GroupFace::Pair(pair))) => self.group_pair(pair, avatar_size, opacity),
                 _ => url
-                    .filter(|_| animate || warm)
-                    .and_then(|url| self.moving_avatar(url, avatar_size, radius, opacity, !animate))
+                    .filter(|_| animate)
+                    .and_then(|url| self.moving_avatar(url, avatar_size, radius, opacity, false))
                     .unwrap_or_else(|| {
                         self.avatar_tinted_exact(
                             url,

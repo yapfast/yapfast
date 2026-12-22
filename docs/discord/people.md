@@ -923,9 +923,11 @@ same address (`looks::moving_avatar`). The GIF plays where Discord's client
 plays it: while the pointer is on it (a message's avatar while any message
 of its group is pointed at, a member list's row, a DM's row, and the
 profile card, the DM's panel and the full profile as their decoration does)
-and while someone is speaking in a call, matching the green speaking outline
-(on the call stage and popped-out tiles, in the call dock, under the voice
-channel in the sidebar, and on the account panel).
+and while someone is speaking in a call, on their tile (the stage's and
+popped-out ones) and in the call dock's list. Discord's client passes
+speaking and the window's focus to `getAvatarURL` for its call tiles and its
+row of faces in a call; the people under a voice channel (`VoiceUser`) and
+the account panel stay still there, ringed, and so they do here.
 Discord's client (module `45837` in build 676376) plays one while the
 window has the focus and the pointer is on the avatar, or on its row or
 group while `gifAutoPlay` is on and motion isn't reduced; its profile cards play it whenever they're open, its

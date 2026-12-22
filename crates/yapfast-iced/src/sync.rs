@@ -1211,13 +1211,8 @@ impl App {
                 if self.pointed.side.as_deref() == Some(room.id.as_str()) {
                     want(moving_avatar(room.avatar.as_deref()).as_deref());
                 }
-                let in_call =
-                    state.voice.active() && state.voice.room.as_deref() == Some(room.id.as_str());
                 for person in &room.people {
                     want(person.avatar.as_deref());
-                    if in_call {
-                        want(moving_avatar(person.avatar.as_deref()).as_deref());
-                    }
                 }
             }
         }
@@ -1264,9 +1259,6 @@ impl App {
             }
         }
         want(self.account.avatar.as_deref());
-        if state.voice.active() {
-            want(moving_avatar(self.account.avatar.as_deref()).as_deref());
-        }
         // The account card's decoration and nameplate, moving under the
         // pointer.
         let decoration = cosmetics.decoration(state.account_decoration.as_deref());
