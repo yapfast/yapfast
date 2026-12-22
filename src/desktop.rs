@@ -146,8 +146,12 @@ impl yapfast_iced::Tray for Tray {
         self.0.available()
     }
 
-    fn show(&self, unread: bool, call: bool) {
-        self.0.show(crate::tray::Shown { unread, call });
+    fn show(&self, unread: bool, call: bool, voice: yapfast_iced::TrayVoice) {
+        self.0.show(crate::tray::Shown {
+            unread,
+            call,
+            voice,
+        });
     }
 
     fn set_icon(&self, root: &Path, source: IconTarget, choice: &IconChoice) {

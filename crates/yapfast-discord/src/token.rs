@@ -483,6 +483,7 @@ impl Index {
 /// switcher shows of it.
 #[derive(Default, Serialize, Deserialize)]
 struct Saved {
+    /// Empty after Discord rejected this login. The row stays available for relinking.
     token: String,
     /// [`Origin::name`]; empty, or missing, when Yapfast can't tell.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -500,6 +501,7 @@ struct Saved {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Linked {
     pub id: String,
+    pub needs_login: bool,
     /// Such as `derfayberr`; empty until the account has connected once.
     pub username: String,
     pub name: String,
@@ -679,6 +681,7 @@ fn listing_in(vault: &dyn Vault) -> Result<Listing> {
         };
         accounts.push(Linked {
             id: id.clone(),
+            needs_login: saved.token.is_empty(),
             username: saved.username,
             name: saved.name,
             avatar: saved.avatar,
@@ -698,17 +701,25 @@ fn forget_in(vault: &dyn Vault, id: &str) -> Result<(bool, Option<String>)> {
     index.ids.retain(|other| other != id);
     vault.delete(&account_name(id))?;
     if was_active {
-        index.active = index.ids.first().cloned();
+        index.active = None;
+        for other in &index.ids {
+            if read_saved(vault, other)?.is_some_and(|saved| !saved.token.is_empty()) {
+                index.active = Some(other.clone());
+                break;
+            }
+        }
+        write_index(vault, &index)?;
+        return Ok((true, index.active));
     }
     write_index(vault, &index)?;
-    Ok((was_active, index.active().map(str::to_owned)))
+    Ok((false, index.active().map(str::to_owned)))
 }
 
 /// Links the account `token` belongs to, linked as `origin`, and makes it the
 /// active one; one linked already takes the login and how it came.
 pub fn store_as(token: &str, origin: Origin) -> Result<()> {
     let token = clean(token)?;
-    with_vault(|vault| link(vault, &token, true, Some(origin)).map(drop))
+    with_vault(|vault| link(vault, token, true, Some(origin)).map(drop))
 }
 
 /// Links the account `token` belongs to, and makes it the active one, not
@@ -716,22 +727,47 @@ pub fn store_as(token: &str, origin: Origin) -> Result<()> {
 /// linked, and a new one is [`Origin::Unknown`].
 pub fn store(token: &str) -> Result<()> {
     let token = clean(token)?;
-    with_vault(|vault| link(vault, &token, true, None).map(drop))
+    with_vault(|vault| link(vault, token, true, None).map(drop))
 }
 
 /// Discord refreshed the login `earlier` to `token`: its account keeps it,
 /// where it was in the list, whether it's the active one and how it was
 /// linked. Nothing is linked if the account was logged out meanwhile.
 pub fn refresh(earlier: &str, token: &str) -> Result<()> {
+    refresh_if(earlier, token, || true)
+}
+
+/// Publish the refresh under the same lock as the write, so even an immediate
+/// rejection of the new credential clears the right saved login.
+pub(crate) fn refresh_if(earlier: &str, token: &str, publish: impl FnOnce() -> bool) -> Result<()> {
     with_vault(|vault| {
-        let index = read_index(vault)?;
-        let Some(id) = locate(vault, &index, earlier)? else {
-            return Ok(());
-        };
-        let mut saved = read_saved(vault, &id)?.unwrap_or_default();
-        token.clone_into(&mut saved.token);
-        write_saved(vault, &id, &saved)
+        if publish() {
+            replace_login(vault, earlier, token)?;
+        }
+        Ok(())
     })
+}
+
+/// Forget only the rejected credential, preserving the account and its name.
+pub(crate) fn reject(token: &str) -> Result<()> {
+    with_vault(|vault| replace_login(vault, token, ""))
+}
+
+fn replace_login(vault: &dyn Vault, earlier: &str, replacement: &str) -> Result<()> {
+    let index = read_index(vault)?;
+    let Some(id) = locate(vault, &index, earlier)? else {
+        return Ok(());
+    };
+    // Two logins for the same user have the same account id. A delayed
+    // refresh or rejection belongs only to the exact login that was used.
+    if let Some(mut saved) = read_saved(vault, &id)?
+        && saved.token == earlier
+        && !earlier.is_empty()
+    {
+        replacement.clone_into(&mut saved.token);
+        write_saved(vault, &id, &saved)?;
+    }
+    Ok(())
 }
 
 /// Keeps what the account switcher shows of the account `token` belongs to,
@@ -801,14 +837,17 @@ pub fn switch(id: &str) -> Result<()> {
         if !index.ids.iter().any(|other| other == id) {
             bail!("That account isn't linked on this device.");
         }
+        if read_saved(vault, id)?.is_none_or(|saved| saved.token.is_empty()) {
+            bail!("Link that Discord account again before switching to it.");
+        }
         index.active = Some(id.to_owned());
         write_index(vault, &index)
     })
 }
 
 /// Forgets the account `id`, and the files kept for it if it was the active
-/// one. The active account after is the first left if it was, and none if
-/// that was the last; otherwise it's the one that was.
+/// one. Removing the active account selects the first remaining account
+/// with a saved login, if any.
 pub fn forget_account(id: &str) -> Result<Option<String>> {
     let (was_active, active) = with_vault(|vault| forget_in(vault, id))?;
     if was_active {
@@ -883,12 +922,12 @@ pub fn forget() -> Result<()> {
 
 /// Accept the header value as copied from browser developer tools, with or
 /// without surrounding quotes or whitespace.
-pub fn clean(token: &str) -> Result<String> {
+pub fn clean(token: &str) -> Result<&str> {
     let token = token.trim().trim_matches(['"', '\'']).trim();
     if token.is_empty() || token.contains(char::is_whitespace) {
         bail!("That doesn't look like a Discord token.");
     }
-    Ok(token.to_owned())
+    Ok(token)
 }
 
 #[cfg(test)]
@@ -1201,6 +1240,31 @@ mod tests {
         let hash = marker(Origin::Qr, "abc.def.ghi").unwrap();
         let odd = hash.replacen("qr", "phone", 1);
         assert_eq!(origin_in(Some(&odd), "abc.def.ghi"), Origin::Unknown);
+    }
+
+    #[test]
+    fn only_the_matching_login_can_be_refreshed_or_rejected() {
+        let vault = Memory::default();
+        let old = login("100000000000000001", "old");
+        let fresh = login("100000000000000001", "fresh");
+        let id = link(&vault, &old, true, Some(Origin::Pasted)).unwrap();
+        link(&vault, &fresh, true, Some(Origin::Qr)).unwrap();
+        replace_login(&vault, &old, "late").unwrap();
+        replace_login(&vault, &old, "").unwrap();
+        assert_eq!(read_saved(&vault, &id).unwrap().unwrap().token, fresh);
+        assert_eq!(origin_in_vault(&vault, &id).unwrap(), Origin::Qr);
+
+        let other = link(&vault, "other", true, None).unwrap();
+        replace_login(&vault, &fresh, "").unwrap();
+        replace_login(&vault, &fresh, "late").unwrap();
+        let listing = listing_in(&vault).unwrap();
+        assert_eq!(listing.active.as_ref(), Some(&other));
+        assert!(listing.accounts[0].needs_login);
+        assert!(!listing.accounts[1].needs_login);
+        assert!(read_saved(&vault, &id).unwrap().unwrap().token.is_empty());
+        assert_eq!(forget_in(&vault, &other).unwrap(), (true, None));
+        link(&vault, &fresh, true, Some(Origin::Qr)).unwrap();
+        assert!(!listing_in(&vault).unwrap().accounts[0].needs_login);
     }
 
     #[test]

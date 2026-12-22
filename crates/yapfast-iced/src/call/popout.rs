@@ -306,14 +306,16 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
         Focus::OwnScreen => {
             let sharing = voice.sharing.as_ref();
             let live = sharing.is_some_and(|sharing| sharing.phase == SharePhase::Live);
-            let status = stage::share_status(voice);
+            let status = stage::own_screen_status(app);
             let framed = stream(OWN_SCREEN);
             zooms = framed.is_some();
             let note = (!live && framed.is_some()).then_some(status);
             viewers =
                 sharing.and_then(|sharing| stage::stream_viewers(app, &sharing.viewers, None));
-            let content =
-                framed.unwrap_or_else(|| tile::note(look, Some(Icon::ScreenShare), status));
+            let content = framed.unwrap_or_else(|| stage::own_screen_note(app, size.height));
+            if app.call.hide_own_screen {
+                on_press = Some(Message::Call(Event::ToggleOwnScreen));
+            }
             let local = voice.participants.iter().find(|person| person.local);
             (
                 Tile::new(size, content, Some(Color::BLACK)).chip(tile::chip(
@@ -383,12 +385,13 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
                 None => {
                     let side = (size.height * 0.3).clamp(40.0, 160.0).round();
                     let opacity = if person.connected { 1.0 } else { 0.5 };
-                    let avatar = app.ctx().avatar(
+                    let avatar = app.ctx().avatar_animated(
                         person.avatar.as_deref(),
                         &person.user,
                         side,
                         side / 2.0,
                         opacity,
+                        stage::speaking(person),
                     );
                     (container(avatar).center(Length::Fill).into(), theme.raised)
                 }

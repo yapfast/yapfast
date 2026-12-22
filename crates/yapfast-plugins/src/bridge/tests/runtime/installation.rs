@@ -7,7 +7,7 @@ use super::*;
 fn plugin_folder(manifest: &str, module: &[u8]) -> tempfile::TempDir {
     let folder = tempfile::tempdir().expect("a folder");
     std::fs::write(folder.path().join("yapfast-plugin.json"), manifest).expect("a manifest");
-    std::fs::write(folder.path().join("plugin.wasm"), module).expect("a module");
+    std::fs::write(folder.path().join("plugin.js"), module).expect("a module");
     folder
 }
 
@@ -41,9 +41,14 @@ fn a_fifth_fetch_does_not_cancel_an_earlier_result() {
 fn a_folder_installs_once_and_reloads_when_its_module_changes() {
     let directory = tempfile::tempdir().expect("a data directory");
     let folder = plugin_folder(
-        r#"{"api":1,"id":"dev.local.base","name":"Base","version":"0.1.0","wasm":"plugin.wasm"}"#,
-        b"\0asm first",
+        r#"{"api":2,"id":"dev.local.base","name":"Base","version":"0.1.0","script":"custom.js"}"#,
+        b"yapfast.register({}) // first",
     );
+    std::fs::rename(
+        folder.path().join("plugin.js"),
+        folder.path().join("custom.js"),
+    )
+    .unwrap();
     let (wake, _notices) = notice_channel();
     let mut bridge = bridge(directory.path(), wake);
     let mut requests = capture_requests(&mut bridge);
@@ -67,7 +72,7 @@ fn a_folder_installs_once_and_reloads_when_its_module_changes() {
     session.active.insert(plugin.clone());
     while let Ok(request) = requests.try_recv() {
         if let Request::Watch { plugin, folder } = request {
-            session.watch(plugin, folder);
+            session.watch(&shared, plugin, folder);
         }
     }
     assert!(
@@ -75,8 +80,20 @@ fn a_folder_installs_once_and_reloads_when_its_module_changes() {
         "watching a folder writes nothing"
     );
 
-    // A save: a new module, and the poll that comes a second later.
-    std::fs::write(folder.path().join("plugin.wasm"), b"\0asm second, longer").expect("a save");
+    // A build can replace the manifest before emitting its renamed bundle.
+    let manifest = folder.path().join("yapfast-plugin.json");
+    let text = std::fs::read_to_string(&manifest).unwrap();
+    std::fs::write(manifest, text.replace("custom.js", "renamed.js")).unwrap();
+    session.poll_dev(&shared, &plugin, folder.path(), Instant::now());
+    assert!(
+        written.try_recv().is_err(),
+        "keep the old instance mid-build"
+    );
+    std::fs::write(
+        folder.path().join("renamed.js"),
+        b"yapfast.register({}) // second, longer",
+    )
+    .expect("a save");
     let watch = session.dev.get_mut(&plugin).expect("a folder watch");
     assert_eq!(watch.folder, folder.path());
     watch.due = Instant::now() - Duration::from_millis(1);
@@ -119,7 +136,7 @@ fn a_folder_installs_once_and_reloads_when_its_module_changes() {
         .and_then(|entry| entry.module.clone())
         .expect("a module");
     assert_eq!(
-        load.wasm, installed.path,
+        load.script, installed.path,
         "what runs is the file the folder holds now"
     );
 }
@@ -137,8 +154,8 @@ fn capture_requests(bridge: &mut Bridge) -> tokio::sync::mpsc::UnboundedReceiver
 }
 
 /// A plugin that may reach one host, which it declares.
-const FOLDER_FETCHER: &str = r#"{"api":1,"id":"dev.local.fetcher","name":"Fetcher","version":"0.1.0",
-        "wasm":"plugin.wasm","permissions":{"capabilities":["network"],"network":["api.example.com"]}}"#;
+const FOLDER_FETCHER: &str = r#"{"api":2,"id":"dev.local.fetcher","name":"Fetcher","version":"0.1.0",
+        "script":"plugin.js","permissions":{"capabilities":["network"],"network":["api.example.com"]}}"#;
 
 /// Settings' Load folder turns the plugin on, and on means its manifest's
 /// hosts are declared to the gate: its first request goes, rather than being
@@ -146,7 +163,7 @@ const FOLDER_FETCHER: &str = r#"{"api":1,"id":"dev.local.fetcher","name":"Fetche
 #[test]
 fn a_plugin_loaded_from_a_folder_may_reach_its_hosts_at_once() {
     let directory = tempfile::tempdir().expect("a data directory");
-    let folder = plugin_folder(FOLDER_FETCHER, b"\0asm");
+    let folder = plugin_folder(FOLDER_FETCHER, b"yapfast.register({}) //");
     let (wake, _notices) = notice_channel();
     let mut bridge = bridge(directory.path(), wake);
     let _requests = capture_requests(&mut bridge);
@@ -175,6 +192,20 @@ fn a_plugin_loaded_from_a_folder_may_reach_its_hosts_at_once() {
         Ok(crate::network::Outcome::Done(answer)) => assert_eq!(answer.response.status, 200),
         other => panic!("the folder plugin's request didn't go: {other:?}"),
     }
+
+    // Replacing an unreviewed local file switches it off and removes the
+    // declaration before a request can use the new package's permissions.
+    let replacement = crate::installing::from_folder(folder.path()).unwrap();
+    bridge.install(&replacement.into_package()).unwrap();
+    assert!(
+        runtime()
+            .block_on(gate.fetch(
+                &plugin,
+                HttpRequest::get("https://api.example.com/x"),
+                1 << 20,
+            ))
+            .is_err()
+    );
 }
 
 /// The two samples' manifests are ones this build reads whole: every change
@@ -210,4 +241,29 @@ fn the_samples_manifests_read_and_their_interface_changes_all_apply() {
     ] {
         assert!(extras.permissions.allows(capability), "{capability}");
     }
+}
+
+#[test]
+fn a_picked_replacement_cannot_inherit_execution_or_lose_the_users_data() {
+    let directory = tempfile::tempdir().unwrap();
+    let folder = plugin_folder(FOLDER_FETCHER, b"yapfast.register({})");
+    let (wake, _notices) = notice_channel();
+    let mut bridge = bridge(directory.path(), wake);
+    let _requests = capture_requests(&mut bridge);
+    let plugin = bridge.load_folder(folder.path()).unwrap();
+    assert!(bridge.enabled());
+    bridge
+        .shared
+        .store()
+        .storage_set(&plugin, "note", serde_json::json!("kept"), 1024)
+        .unwrap();
+    let more = FOLDER_FETCHER.replace("[\"network\"]", "[\"network\",\"messages.read\"]");
+    std::fs::write(folder.path().join("yapfast-plugin.json"), more).unwrap();
+    let fetched = crate::installing::from_folder(folder.path()).unwrap();
+    bridge.install(&fetched.into_package()).unwrap();
+    assert!(!bridge.enabled());
+    assert_eq!(
+        bridge.shared.store().storage_get(&plugin, "note"),
+        Some(serde_json::json!("kept"))
+    );
 }

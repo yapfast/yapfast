@@ -439,6 +439,65 @@ pub(crate) fn file_server<'a>(
     write(&entries)
 }
 
+/// The account's server list as entries like the ones [`write_server_list`]
+/// takes: each folder with its servers in their place, and each server outside
+/// a folder on its own, in the rail's order.
+fn list_entries(list: &ServerList) -> Vec<Folder> {
+    let mut membership = std::collections::HashMap::new();
+    for (index, folder) in list.folders.iter().enumerate() {
+        for id in &folder.servers {
+            membership.insert(id.as_str(), index);
+        }
+    }
+    let mut entries = Vec::new();
+    let mut emitted = std::collections::HashSet::new();
+    for id in &list.order {
+        if let Some(&index) = membership.get(id.as_str()) {
+            if emitted.insert(index) {
+                entries.push(list.folders[index].clone());
+            }
+        } else {
+            entries.push(Folder {
+                servers: vec![id.clone()],
+                ..Folder::default()
+            });
+        }
+    }
+    entries
+}
+
+/// Builds a patch that changes the folder `folder`, by its Discord id: its
+/// `name`, none for no name, and its `color` as RGB, none for Discord's
+/// default. With `delete` set, the folder is taken apart instead: its servers
+/// stay in their places, each on its own. `None` when the list has no such
+/// folder, or the folder already has that name and colour.
+pub(crate) fn edit_folder(
+    list: &ServerList,
+    folder: &str,
+    name: Option<&str>,
+    color: Option<u32>,
+    delete: bool,
+) -> Option<String> {
+    let mut entries = list_entries(list);
+    let at = entries.iter().position(|entry| entry.id == folder)?;
+    if delete {
+        let servers = std::mem::take(&mut entries[at].servers);
+        let singles = servers.into_iter().map(|server| Folder {
+            servers: vec![server],
+            ..Folder::default()
+        });
+        entries.splice(at..=at, singles);
+        return write_server_list(&entries).ok();
+    }
+    let name = name.map(str::trim).filter(|name| !name.is_empty());
+    if entries[at].name.as_deref() == name && entries[at].color == color {
+        return None;
+    }
+    entries[at].name = name.map(str::to_owned);
+    entries[at].color = color;
+    write_server_list(&entries).ok()
+}
+
 /// The values of a repeated `fixed64` field: packed, or one by one.
 fn fixed64s(value: Field<'_>) -> Vec<u64> {
     match value {
@@ -992,6 +1051,78 @@ mod tests {
 
         assert!(file_server(&list, [].into_iter(), "42", true, "2", false, Some(false)).is_none());
         assert!(file_server(&list, [].into_iter(), "42", true, "43", true, None).is_none());
+    }
+
+    #[test]
+    fn renaming_and_recolouring_a_folder_keeps_the_rest_of_the_list() {
+        let folder = |id: &str, name: Option<&str>, color, servers: &[&str]| Folder {
+            id: id.into(),
+            name: name.map(Into::into),
+            color,
+            servers: servers.iter().map(|&id| id.into()).collect(),
+        };
+        let list = ServerList {
+            order: ["30", "10", "40", "20", "50"].map(str::to_owned).into(),
+            folders: vec![
+                folder("7", Some("Games"), Some(0x5865f2), &["10", "40"]),
+                folder("8", None, None, &["20", "50"]),
+            ],
+        };
+        // A new name and colour, in place, leaving the other folder and the
+        // servers outside any folder where they were.
+        let patch = edit_folder(&list, "7", Some("  Play  "), Some(0x1abc9c), false).unwrap();
+        let edited = server_list(&patch).unwrap();
+        assert_eq!(edited.order, ["30", "10", "40", "20", "50"]);
+        assert_eq!(
+            edited.folders,
+            [
+                folder("7", Some("Play"), Some(0x1abc9c), &["10", "40"]),
+                folder("8", None, None, &["20", "50"]),
+            ]
+        );
+        // A blank name is none, and no colour is Discord's default.
+        let cleared = edit_folder(&edited, "7", Some("   "), None, false).unwrap();
+        assert_eq!(
+            server_list(&cleared).unwrap().folders[0],
+            folder("7", None, None, &["10", "40"])
+        );
+        // The same name and colour again changes nothing, and neither does
+        // a folder the list doesn't have.
+        assert!(edit_folder(&edited, "7", Some("Play"), Some(0x1abc9c), false).is_none());
+        assert!(edit_folder(&list, "99", Some("Nope"), None, false).is_none());
+    }
+
+    #[test]
+    fn taking_a_folder_apart_leaves_its_servers_in_place() {
+        let folder = Folder {
+            id: "7".into(),
+            name: Some("Games".into()),
+            color: Some(0xed4245),
+            servers: vec!["10".into(), "40".into()],
+        };
+        let list = ServerList {
+            order: ["30", "10", "40", "20"].map(str::to_owned).into(),
+            folders: vec![folder],
+        };
+        let patch = edit_folder(&list, "7", None, None, true).unwrap();
+        let taken = server_list(&patch).unwrap();
+        assert_eq!(taken.order, ["30", "10", "40", "20"]);
+        assert!(taken.folders.is_empty(), "{:?}", taken.folders);
+        // Each server is on its own again, in the same order.
+        let entries = list_entries(&taken);
+        assert_eq!(
+            entries
+                .iter()
+                .map(|entry| (entry.id.as_str(), entry.servers.clone()))
+                .collect::<Vec<_>>(),
+            [
+                ("", vec!["30".to_owned()]),
+                ("", vec!["10".to_owned()]),
+                ("", vec!["40".to_owned()]),
+                ("", vec!["20".to_owned()]),
+            ]
+        );
+        assert!(edit_folder(&list, "99", None, None, true).is_none());
     }
 
     fn status_only(status: &str) -> String {

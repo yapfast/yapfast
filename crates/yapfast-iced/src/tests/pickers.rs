@@ -400,3 +400,133 @@ fn the_emoji_pickers_animated_emoji_play_in_their_cells_until_it_closes() {
     let _ = crate::picker::close_picker(&mut app);
     assert_eq!(Arc::strong_count(&party), 1, "its player went");
 }
+
+#[test]
+fn scrolling_sticker_rail_releases_distant_covers_but_keeps_grid_pictures() {
+    use crate::picker::kit::Scroll;
+    use yapfast_core::chat::{Sticker, StickerCollection};
+    let (mut app, _folder) = super::server::discord_server(0, |_, _| {});
+    change(&mut app, |state| {
+        state.selected = Some("discord:10:11".into());
+        state.room_ready = true;
+    });
+    let _ = app.update(Message::OpenPicker(Target::Composer, Tab::Stickers));
+    change(&mut app, |state| {
+        state.stickers.packs = (0..20)
+            .map(|pack| StickerCollection {
+                id: (1000 + pack).to_string(),
+                name: format!("Pack {pack}"),
+                cover: (10000 + pack * 100).to_string(),
+                stickers: (0..30)
+                    .map(|i| {
+                        let id = 10000 + pack * 100 + i;
+                        Sticker {
+                            id: id.to_string(),
+                            name: format!("Sticker {id}"),
+                            picture: format!(
+                                "https://media.discordapp.net/stickers/{id}.gif?size=96"
+                            ),
+                            format: ready::STICKER_GIF,
+                            tags: String::new(),
+                            usable: true,
+                        }
+                    })
+                    .collect(),
+            })
+            .collect();
+    });
+    let held = |app: &App, pack: usize| {
+        let stickers = &app.client.state().stickers;
+        stickers
+            .pictures
+            .contains_key(&stickers.packs[pack].stickers[0].picture)
+    };
+    assert!(held(&app, 1) && !held(&app, 19));
+    let _ = app.update(Message::Picker(Event::StickerRail(Scroll {
+        top: 500.,
+        height: 300.,
+    })));
+    assert!(held(&app, 0) && !held(&app, 1) && held(&app, 19));
+    let _ = app.update(Message::Picker(Event::StickerRail(Scroll::default())));
+    assert!(held(&app, 1) && !held(&app, 19));
+}
+
+/// A tap brings the pointer onto a sticker as it presses it, so the star
+/// comes between the press and the finger's lift.
+#[test]
+fn a_tap_on_a_sticker_sends_it_though_its_star_comes_mid_press() {
+    use iced::{Event as Input, advanced::renderer::Headless, touch, window};
+    use iced_runtime::{UserInterface, user_interface::Cache};
+    use yapfast_core::chat::{Sticker, StickerCollection};
+    let (mut app, _folder) = super::server::discord_server(0, |_, _| {});
+    change(&mut app, |state| {
+        state.selected = Some("discord:10:11".into());
+        state.room_ready = true;
+    });
+    let _ = app.update(Message::OpenPicker(Target::Composer, Tab::Stickers));
+    change(&mut app, |state| {
+        state.stickers.packs = vec![StickerCollection {
+            id: "1000".into(),
+            name: "Pack".into(),
+            cover: "10000".into(),
+            stickers: vec![Sticker {
+                id: "10000".into(),
+                name: "Wave".into(),
+                picture: "https://media.discordapp.net/stickers/10000.gif?size=96".into(),
+                format: ready::STICKER_GIF,
+                tags: String::new(),
+                usable: true,
+            }],
+        }];
+    });
+    let mut at = Point::ORIGIN;
+    interact(&mut app, |ui| {
+        let heading = ui.find("Pack").expect("the pack's heading").bounds();
+        at = Point::new(heading.x + 40.0, heading.y + heading.height + 50.0);
+    });
+    let mut renderer = iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
+        iced::Font::DEFAULT,
+        iced::Pixels(16.0),
+        None,
+    ))
+    .expect("a headless renderer");
+    let mut cache = Cache::default();
+    let mut picked = false;
+    let id = touch::Finger(0);
+    for (event, cursor) in [
+        (
+            Input::Window(window::Event::RedrawRequested(std::time::Instant::now())),
+            mouse::Cursor::Unavailable,
+        ),
+        (
+            Input::Touch(touch::Event::FingerPressed { id, position: at }),
+            mouse::Cursor::Available(at),
+        ),
+        // The button takes the press, so the pointer comes onto the tile
+        // with the redraw that follows.
+        (
+            Input::Window(window::Event::RedrawRequested(std::time::Instant::now())),
+            mouse::Cursor::Available(at),
+        ),
+        (
+            Input::Touch(touch::Event::FingerLifted { id, position: at }),
+            mouse::Cursor::Available(at),
+        ),
+    ] {
+        let mut messages = Vec::new();
+        let mut ui = UserInterface::build(app.view(), app.shell.frame, cache, &mut renderer);
+        let _ = ui.update(
+            &[event],
+            cursor,
+            &mut renderer,
+            &mut iced::advanced::clipboard::Null,
+            &mut messages,
+        );
+        cache = ui.into_cache();
+        for message in messages {
+            picked |= matches!(message, Message::Picker(Event::Pick(_)));
+            let _ = app.update(message);
+        }
+    }
+    assert!(picked, "the tap sends the sticker");
+}
