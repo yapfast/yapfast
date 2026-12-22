@@ -1677,6 +1677,10 @@ msgstr "{} との通話中..."
 msgid "Calling..."
 msgstr "通話中..."
 
+#: crates/yapfast-iced/src/call/popups/device.rs
+msgid "CAMERA"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Camera"
 msgstr "カメラ"
@@ -5259,6 +5263,10 @@ msgstr "カメラが見つかりません。接続してから再試行してく
 msgid "No camera found. Connect one, then refresh."
 msgstr "カメラが見つかりません。接続した後、再読み込みしてください。"
 
+#: crates/yapfast-iced/src/call/popups/device.rs
+msgid "No cameras found. Connect one, then reopen this menu."
+msgstr ""
+
 #: crates/yapfast-iced/src/browse_channels.rs
 msgid "No channel's name matches that."
 msgstr "名前が一致するチャンネルがありません。"
@@ -7332,6 +7340,10 @@ msgstr "もっと表示"
 msgid "Show My Own Camera"
 msgstr "自分自身のカメラを表示"
 
+#: crates/yapfast-iced/src/call/popups/person.rs
+msgid "Show My Screen Share"
+msgstr "自分の画面共有を表示"
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Show name styles"
 msgstr "名前スタイルを表示"
@@ -8432,6 +8444,10 @@ msgstr "このサーバーにはすべてのブースト特典が含まれてい
 msgid "This setting has been automatically disabled because of your Reduced Motion setting."
 msgstr "Reduced Motion設定のため、この設定は自動的に無効になっています。"
 
+#: crates/yapfast-iced/src/call/stage/mod.rs
+msgid "This stream has been hidden."
+msgstr "この配信は非表示になりました。"
+
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "This theme doesn't set a window look, so yours shows."
 msgstr "このテーマは窓の外観を設定していませんので、あなたの設定が表示されます。"
@@ -9252,7 +9268,7 @@ msgstr "音声"
 msgid "Voice & Video"
 msgstr "音声・ビデオ"
 
-#: crates/yapfast-iced/src/call/popups/mod.rs
+#: crates/yapfast-iced/src/call/popups/device.rs crates/yapfast-iced/src/call/popups/mod.rs
 msgid "Voice & Video Settings"
 msgstr "音声・ビデオ設定"
 

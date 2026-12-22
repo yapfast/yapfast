@@ -1679,6 +1679,10 @@ msgstr "در حال تماس با {}..."
 msgid "Calling..."
 msgstr "در حال تماس..."
 
+#: crates/yapfast-iced/src/call/popups/device.rs
+msgid "CAMERA"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Camera"
 msgstr "دوربین"
@@ -5263,6 +5267,10 @@ msgstr "دوربین یافت نشد. یک دوربین متصل کن و دوب�
 msgid "No camera found. Connect one, then refresh."
 msgstr "دوربین یافت نشد. یک دوربین متصل کن و دوباره بارگذاری کن."
 
+#: crates/yapfast-iced/src/call/popups/device.rs
+msgid "No cameras found. Connect one, then reopen this menu."
+msgstr ""
+
 #: crates/yapfast-iced/src/browse_channels.rs
 msgid "No channel's name matches that."
 msgstr "نامی از کانال مطابق نمی‌باشد."
@@ -7337,6 +7345,10 @@ msgstr "نمایش بیشتر"
 msgid "Show My Own Camera"
 msgstr "نمایش کامرای خود"
 
+#: crates/yapfast-iced/src/call/popups/person.rs
+msgid "Show My Screen Share"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Show name styles"
 msgstr "نمایش سبک‌های نام"
@@ -8437,6 +8449,10 @@ msgstr "این سرور همه مزایای ارتقا را دارد."
 msgid "This setting has been automatically disabled because of your Reduced Motion setting."
 msgstr "این تنظیم به دلیل تنظیم کاهش حرکت شما، خودکار غیرفعال شده است."
 
+#: crates/yapfast-iced/src/call/stage/mod.rs
+msgid "This stream has been hidden."
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "This theme doesn't set a window look, so yours shows."
 msgstr "این تیم شکل پنجره را تعیین نمی‌کند، بنابراین شکل شما نمایش داده می‌شود."
@@ -9257,7 +9273,7 @@ msgstr "صدا"
 msgid "Voice & Video"
 msgstr "صدا و تصویر"
 
-#: crates/yapfast-iced/src/call/popups/mod.rs
+#: crates/yapfast-iced/src/call/popups/device.rs crates/yapfast-iced/src/call/popups/mod.rs
 msgid "Voice & Video Settings"
 msgstr "تنظیمات صوت و ویدیو"
 
