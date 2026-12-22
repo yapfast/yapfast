@@ -142,7 +142,7 @@ impl Output {
         status(unsafe { yapfast_audio_write(queue.0.as_ptr(), samples.as_ptr(), samples.len()) })
     }
 
-    pub fn drain(&mut self) -> Result<()> {
+    pub fn drain(&self) -> Result<()> {
         match &self.queue {
             // SAFETY: The output queue is open and owned by self.
             Some(queue) => status(unsafe { yapfast_audio_drain(queue.0.as_ptr()) }),
