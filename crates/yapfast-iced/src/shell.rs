@@ -150,6 +150,9 @@ pub enum Event {
     Placed(window::Id),
     /// Where the window's frame is, as the desktop read it.
     At(window::Id, Option<[i32; 2]>),
+    /// The desktop set the window's size, the same one or another, so it may
+    /// be full screen or maximized now; heard on Linux only.
+    Configured(window::Id),
     /// The scale of the monitor the window is on, as the desktop read it.
     MonitorScaled(window::Id, Option<f32>),
     /// The banner that the GPU failed to start, dismissed.
@@ -337,6 +340,13 @@ impl App {
                 Task::none()
             }
             Event::Placed(id) => Task::batch([Self::read_monitor_scale(id), Self::read_place(id)]),
+            Event::Configured(id) => {
+                if self.shell.window == Some(id) {
+                    crate::window_bar::read_window_state(self)
+                } else {
+                    Task::none()
+                }
+            }
             Event::At(id, at) => {
                 // None while it's maximized, minimized or full screen: the
                 // place it goes back to stands.
@@ -1349,6 +1359,11 @@ impl App {
                 if cfg!(windows) =>
             {
                 Some(Message::Shell(Event::Placed(id)))
+            }
+            // Wayland's compositor answers full screen later, and says so
+            // with a resize even where the size stays.
+            iced::Event::Window(window::Event::Resized(_)) if cfg!(target_os = "linux") => {
+                Some(Message::Shell(Event::Configured(id)))
             }
             _ => None,
         })
