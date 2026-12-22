@@ -274,6 +274,22 @@ pub enum Close {
 }
 
 impl Motion {
+    /// Nothing moves: popups and toasts come and go at once, and nothing
+    /// lifts, grows, glows or sinks under the pointer.
+    pub fn still(self) -> Self {
+        Self {
+            quick: Duration::ZERO,
+            popup: Duration::ZERO,
+            hover_in: Duration::ZERO,
+            hover_out: Duration::ZERO,
+            hover: Hover::None,
+            press: Press::None,
+            open: Transition::None,
+            close: Close::None,
+            ..self
+        }
+    }
+
     pub fn hover_duration(self, entering: bool) -> Duration {
         if self.hover == Hover::None {
             Duration::ZERO
@@ -909,9 +925,17 @@ impl Theme {
             .map_or_else(Spacing::default, |metrics| metrics.spacing)
     }
 
+    /// How popups, toasts and what's under the pointer move: the
+    /// package's way or the stock one, and not at all with Reduce motion.
     pub fn motion(&self) -> Motion {
-        self.metrics()
-            .map_or_else(Motion::default, |metrics| metrics.motion)
+        let motion = self
+            .metrics()
+            .map_or_else(Motion::default, |metrics| metrics.motion);
+        if self.reduced_motion {
+            motion.still()
+        } else {
+            motion
+        }
     }
 
     /// A text role's face and weight. Readable text restores Wired's face

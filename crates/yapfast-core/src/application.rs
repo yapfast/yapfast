@@ -202,7 +202,7 @@ pub struct NewDm {
 pub enum DiscordLink {
     /// Yapfast is asking Discord for a code.
     Starting,
-    /// Discord is checking a pasted token.
+    /// Waiting for Discord to confirm the login, including the first Gateway READY.
     Checking,
     /// The code to scan, as the address it carries.
     Code(String),
@@ -777,9 +777,8 @@ pub struct AppState {
     pub discord_accounts: Vec<chat::DiscordAccount>,
     pub discord_active: String,
     pub manage_accounts: Option<ManageAccounts>,
-    /// The account last unlinked was linked with a pasted token, whose
-    /// session in the app or browser it came from stays signed in, as the
-    /// sign-in screen says until linking starts again.
+    /// Yapfast skipped remote logout for the last account unlinked. The
+    /// sign-in screen explains why until linking starts again.
     pub discord_session_kept: bool,
     pub add_friend: Option<AddFriend>,
     /// A screen of the DM list open in place of a conversation.
@@ -5873,6 +5872,18 @@ impl Application {
             | Event::CommandIndex { .. }
             | Event::CommandIndexChanged { .. }
             | Event::AutocompleteChoices { .. } => return self.command_event(event),
+            Event::DiscordActivityStarted(channel) => {
+                let voice = &self.state.voice;
+                let here = voice.phase == Phase::Connected
+                    && voice
+                        .room
+                        .as_deref()
+                        .and_then(crate::discord::parse_room)
+                        .is_some_and(|(_, room)| room == channel);
+                if here {
+                    return vec![Effect::Sound(crate::sounds::Sound::ActivityStart)];
+                }
+            }
             Event::Voice(state) => {
                 let sounds = call_sounds(&self.state.voice, &state);
                 // Someone moved the call to another channel, as a bot does

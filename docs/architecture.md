@@ -197,9 +197,9 @@ contract: the frames, the payloads a guest's exports and imports carry, the
 manifest, the capabilities and the limits, with `serde` and no other dependency
 because both processes build it. [`yapfast-plugin-host`](../crates/yapfast-plugin-host)
 is the helper: `host.rs` is its main loop, `scheduler.rs` its mailboxes, lanes and
-deadlines, `runtime.rs` the Extism and wasmtime side, `pipe.rs` the frames on
+deadlines, `runtime.rs` the QuickJS side, `pipe.rs` the frames on
 stdin and stdout, `logging.rs` the rule that the helper's own lines go to stderr,
-and `fetch/` the git install. The helper links Extism, wasmtime and `gix`
+and `fetch/` the git install. The helper links QuickJS and `gix`
 and runs only when needed.
 
 The parent's half is two crates. `crates/yapfast-plugins/` is what the plugin
@@ -282,13 +282,12 @@ behavior without claiming the native backend already runs on the web or Android.
 
 `yapfast-plugins` is a second executable, built from
 [`crates/yapfast-plugin-host`](../crates/yapfast-plugin-host). Plugins run in it
-rather than in Yapfast's process, so wasmtime, Cranelift and a guest's memory are
-not Yapfast's to carry; [plugins](plugins/README.md) has the lifecycle and the
-reasoning behind the split.
+so the engine and plugin heaps leave with the worker.
+[Plugins](plugins/README.md) describes the lifecycle.
 
 Inside, the pipe owns the frames, the scheduler owns when and in what order a
-plugin runs, and `runtime` is Extism behind both. A module's file is checked for
-the `\0asm` magic, version 1 and its imports and exports before it is compiled.
+plugin runs, and `runtime` creates a QuickJS runtime and context per active
+plugin. Only bounded UTF-8 source bundles can be loaded.
 The frames, envelopes and manifest are in
 [`crates/yapfast-plugin-api`](../crates/yapfast-plugin-api), which both
 processes build; [the ABI](plugins/abi.md) describes them.
@@ -325,8 +324,8 @@ implement their own drafts, send handling or voice lifecycle.
 
 `scripts/check` checks the whole workspace, including the headless build
 (`--no-default-features --features matrix,discord`), and then builds and tests
-the plugin helper with Extism on, assembles its fixtures and runs the
-measurement harness's tests; see [building](building.md#checks). Ignored chat
+the plugin helper against the committed JavaScript fixtures.
+See [building](building.md#checks). Ignored chat
 and voice tests belong to `yapfast-core`, so select them with
 `cargo test -p yapfast-core`.
 
