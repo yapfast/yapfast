@@ -3739,7 +3739,9 @@ function gatewayMessage(ws: Socket, text: string) {
     case 31:
       // Request soundboard sounds: one SOUNDBOARD_SOUNDS for each server.
       for (const id of d.guild_ids ?? []) {
-        send(ws, 0, { guild_id: id, soundboard_sounds: id === GUILD ? serverSounds : [] }, "SOUNDBOARD_SOUNDS");
+        // The list names its server. Each sound can omit that field.
+        const sounds = id === GUILD ? serverSounds.map(({ guild_id: _, ...sound }) => sound) : [];
+        send(ws, 0, { guild_id: id, soundboard_sounds: sounds }, "SOUNDBOARD_SOUNDS");
       }
       break;
     case 43: {

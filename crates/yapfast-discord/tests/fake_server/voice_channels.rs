@@ -58,6 +58,8 @@ async fn plays_the_soundboard() {
     .await;
     let names: Vec<&str> = sounds.iter().map(|sound| sound.name.as_str()).collect();
     assert_eq!(names, ["Bob's laugh", "Applause"]);
+    // The list alone names the server needed to play its sounds elsewhere.
+    assert_eq!(sounds[0].guild.as_deref(), Some(guild.as_str()));
     assert_eq!(sounds[0].emoji_id.as_deref(), Some("1400000000000000300"));
 
     // Playing one takes being in the call; then everyone there hears of

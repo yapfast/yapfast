@@ -762,6 +762,59 @@ fn the_input_menu_measures_the_microphone_only_while_it_shows() {
 }
 
 #[test]
+fn the_soundboard_plays_for_the_call_unless_the_speaker_is_clicked() {
+    use crate::app::Message;
+
+    let (mut app, _folder, _) = in_call();
+    super::change(&mut app, |state| {
+        state.voice.soundboard = Some(
+            [voice::SoundGroup {
+                name: "Default".into(),
+                sounds: vec![voice::SoundChoice {
+                    id: "1".into(),
+                    name: "Quack".into(),
+                    emoji: "🦆".into(),
+                    picture: None,
+                    favorite: false,
+                    guild: None,
+                }],
+            }]
+            .into(),
+        );
+    });
+    let _ = app.update(Message::Call(Event::Open(Popup::Soundboard)));
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+    let label = ui.click("Quack").expect("the sound's name").bounds();
+    // The emoji sits 8 px before the label. The two 26 px buttons start
+    // 4 px after it, with a 2 px gap between them.
+    let end = label.x + label.width;
+    for x in [label.x - 17.0, end + 17.0, end + 45.0] {
+        ui.point_at(Point::new(x, label.center_y()));
+        ui.simulate(iced_test::simulator::click());
+    }
+    let actions: Vec<_> = ui
+        .into_messages()
+        .filter_map(|message| match message {
+            Message::Call(action) => Some(action),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        matches!(
+            actions.as_slice(),
+            [
+                Event::Play(_),
+                Event::Play(_),
+                Event::Preview(_),
+                Event::Favorite(_, true)
+            ]
+        ),
+        "{actions:?}"
+    );
+}
+
+#[test]
 fn the_camera_menu_lists_the_cameras_and_choosing_one_films_with_it() {
     let (mut app, _folder, _) = in_call();
     super::change(&mut app, |state| {
