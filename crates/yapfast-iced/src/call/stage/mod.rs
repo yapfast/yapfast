@@ -334,7 +334,7 @@ pub fn place_videos(app: &mut App) {
                 .is_some();
         // In a window of its own it shows whichever window has the focus.
         let window = out.contains(&Focus::OwnScreen);
-        let visible = in_sight || corner == Pip::Shared || window;
+        let visible = !app.call.hide_own_screen && (in_sight || corner == Pip::Shared || window);
         sharing
             .frames
             .set_preview_paused(!visible || !(app.shell.focused || window));
@@ -382,6 +382,11 @@ pub fn focus_tile(app: &mut App, place: Option<usize>) {
     if app.call.focus.is_none() {
         app.call.full = false;
     }
+    // A click on this account's hidden stream shows it again, as Discord's
+    // client does.
+    if app.call.focus == Some(Focus::OwnScreen) {
+        app.call.hide_own_screen = false;
+    }
     place_videos(app);
 }
 
@@ -401,6 +406,9 @@ pub(crate) fn zoomed_frame<'a>(
     corners: Option<(u32, u32)>,
     zoom: StreamZoom,
 ) -> Option<Element<'a, Message>> {
+    if key == OWN_SCREEN && app.call.hide_own_screen {
+        return None;
+    }
     app.video.has(key).then(|| {
         let video = Video::new(&app.video, key, Color::BLACK)
             .scale(app.device_scale())
@@ -892,7 +900,7 @@ fn stage_tile(
         Slot::OwnScreen => {
             let sharing = voice.sharing.as_ref();
             let live = sharing.is_some_and(|sharing| sharing.phase == SharePhase::Live);
-            let status = share_status(voice);
+            let status = own_screen_status(app);
             right = voice
                 .participants
                 .iter()
@@ -902,9 +910,8 @@ fn stage_tile(
             zooms = framed.is_some();
             let note = (!live && framed.is_some()).then_some(status);
             viewers = sharing.and_then(|sharing| stream_viewers(app, &sharing.viewers, None));
-            let content =
-                framed.unwrap_or_else(|| tile::note(app.look(), Some(Icon::ScreenShare), status));
-            let content = if live && !app.shell.focused {
+            let content = framed.unwrap_or_else(|| own_screen_note(app, size.height));
+            let content = if live && !app.shell.focused && !app.call.hide_own_screen {
                 paused_share_preview(content)
             } else {
                 content
@@ -1534,6 +1541,36 @@ fn call_controls(app: &App) -> Element<'_, Message> {
 
 /// The frames of the screen this account shares, by their key.
 pub const OWN_SCREEN: &str = "share:own";
+
+/// What this account's own stream says in place of its picture.
+pub fn own_screen_status(app: &App) -> &'static str {
+    if app.call.hide_own_screen {
+        tr("This stream has been hidden.")
+    } else {
+        share_status(&app.client.state().voice)
+    }
+}
+
+/// This account's own stream without a picture: what it's doing, or that
+/// it's hidden, with Watch stream under that where a tile `height` tall has
+/// the room.
+pub(super) fn own_screen_note(app: &App, height: f32) -> Element<'_, Message> {
+    let status = own_screen_status(app);
+    if !app.call.hide_own_screen || height < 200.0 {
+        return tile::note(app.look(), Some(Icon::ScreenShare), status);
+    }
+    let column = column![
+        app.look().glyph(Icon::ScreenShare, 30, NOTE),
+        text(status).size(14).color(NOTE).align_x(Alignment::Center),
+        watch_pill(app),
+    ]
+    .spacing(10)
+    .align_x(Alignment::Center);
+    container(column)
+        .padding([0, 16])
+        .center(Length::Fill)
+        .into()
+}
 
 /// Who watches a stream, over its top right: an eye and how many, the first
 /// three's avatars overlapping and how many more; their names in a tooltip.

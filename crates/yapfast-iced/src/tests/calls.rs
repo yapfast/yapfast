@@ -2128,6 +2128,7 @@ fn everyone_in_a_call_of_nine_shows_by_name_over_the_controls() {
 
 #[test]
 fn the_own_stream_preview_follows_its_tile_and_the_corner() {
+    use crate::app::Message;
     use crate::call::stage::{self, OWN_SCREEN};
     use std::sync::Arc;
     use yapfast_core::frames::Frames;
@@ -2158,6 +2159,46 @@ fn the_own_stream_preview_follows_its_tile_and_the_corner() {
     app.call.stage_seen.set(Some(Size::new(640.0, 180.0)));
     let _ = crate::call::update(&mut app, Event::Focus(None));
     assert!(app.video.looks_at(OWN_SCREEN));
+    let room = app.client.state().voice.room.clone().unwrap();
+    let user = app.client.state().voice.participants[0].id.clone();
+    for checked in [true, false] {
+        let _ = crate::call::update(
+            &mut app,
+            Event::TileMenu(
+                room.clone(),
+                user.clone(),
+                stage::Focus::OwnScreen,
+                Point::new(200.0, 100.0),
+            ),
+        );
+        let menu = app.win.menu.as_ref().unwrap();
+        let (index, row) = menu
+            .rows
+            .iter()
+            .enumerate()
+            .find(|(_, row)| row.label == "Show My Screen Share")
+            .unwrap();
+        assert_eq!(row.check, crate::controls::Check::Box(checked));
+        let _ = app.update(Message::Menu(crate::menus::Event::Choose(index)));
+        assert_eq!(app.video.looks_at(OWN_SCREEN), !checked);
+        assert!(app.client.state().voice.sharing.is_some());
+        if checked {
+            assert!(shows(&app, "This stream has been hidden."));
+        }
+    }
+    // Hidden while large, it goes back to the grid; a click on its tile shows it
+    // again, large.
+    let _ = crate::call::update(&mut app, Event::Focus(Some(0)));
+    assert_eq!(app.call.focus, Some(stage::Focus::OwnScreen));
+    let _ = crate::call::update(&mut app, Event::ToggleOwnScreen);
+    assert_eq!(app.call.focus, None);
+    assert!(!app.video.looks_at(OWN_SCREEN));
+    let _ = crate::call::update(&mut app, Event::Focus(Some(0)));
+    assert!(!app.call.hide_own_screen);
+    assert!(app.video.looks_at(OWN_SCREEN));
+    let _ = crate::call::update(&mut app, Event::Focus(None));
+
+    app.call.stage_seen.set(Some(Size::new(640.0, 180.0)));
     let (_, _, tiles, content) = stage::stage(&app);
     let scroll = content - stage::stage_size(&app).height;
     assert!(scroll >= tiles[0].y + tiles[0].height);
@@ -2173,6 +2214,27 @@ fn the_own_stream_preview_follows_its_tile_and_the_corner() {
     let _ = crate::call::update(&mut app, Event::Full(false));
     app.client.dispatch(Action::SelectRoom("general".into()));
     let _ = app.sync();
+    assert!(app.video.looks_at(OWN_SCREEN));
+    let _ = crate::call::update(&mut app, Event::ToggleOwnScreen);
+    assert!(!app.video.looks_at(OWN_SCREEN));
+    assert!(shows(&app, "This stream has been hidden."));
+    let _ = crate::call::update(&mut app, Event::ToggleOwnScreen);
+    assert!(app.video.looks_at(OWN_SCREEN));
+
+    let _ = crate::call::update(&mut app, Event::PopOut(stage::Focus::OwnScreen));
+    let id = app.call.popouts[0].id;
+    let _ = crate::call::update(
+        &mut app,
+        Event::PopoutMenu(id, room, user, Point::new(40.0, 40.0)),
+    );
+    let rows = &app.win.menu.as_ref().unwrap().rows;
+    assert_eq!(rows[0].label, "Show My Screen Share");
+    assert_eq!(rows[0].check, crate::controls::Check::Box(true));
+    let _ = app.update(Message::Menu(crate::menus::Event::Choose(0)));
+    assert!(!app.video.looks_at(OWN_SCREEN));
+    assert_eq!(app.call.popouts[0].id, id);
+    assert!(app.client.state().voice.sharing.is_some());
+    let _ = crate::call::update(&mut app, Event::ToggleOwnScreen);
     assert!(app.video.looks_at(OWN_SCREEN));
 }
 
