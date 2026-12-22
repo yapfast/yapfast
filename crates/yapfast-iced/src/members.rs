@@ -652,12 +652,13 @@ impl crate::widgets::Hooks<Message> for Reveal {
             let child = child(limits);
             return Node::with_children(child.size(), vec![child]);
         }
-        let shown = limits.width(self.shown).max().width;
-        let full = self.full;
+        // As wide as it stands still, with the room a theme's art reserves
+        // beside the rows, and as much of that as shows.
         let child = child(&Limits::new(
-            Size::new(full, limits.min().height),
-            Size::new(full, limits.max().height),
+            Size::new(0.0, limits.min().height),
+            limits.max(),
         ));
+        let shown = child.size().width * self.shown / self.full;
         Node::with_children(Size::new(shown, child.size().height), vec![child])
     }
 

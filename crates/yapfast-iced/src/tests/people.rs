@@ -1310,6 +1310,36 @@ fn member_pane_expands_on_hover_and_snaps_in_light_mode() {
     assert!(crate::members::pane_subscription(&app).is_none());
 }
 
+/// Part closed, the pane still has the room a theme's art reserves beside
+/// its rows, so it doesn't jump by it as it starts and stops.
+#[test]
+fn a_moving_member_pane_keeps_the_room_a_theme_reserves_in_it() {
+    let (mut app, _folder) = super::themed(
+        serde_json::json!({ "art": { "surfaces": {
+            "members": { "texture": "paper", "reserve": { "left": 24 } }
+        } } }),
+        &[],
+    );
+    app.layout.sync_reduced_motion = false;
+    app.layout.reduce_motion = false;
+    app.show_roster(false);
+    let name = |app: &mut crate::app::App| {
+        let mut at = 0.0;
+        interact(app, |ui| at = last(ui, "Riley").x);
+        at
+    };
+    let still = name(&mut app);
+    let full = crate::members::shown_width(&app);
+    let _ = app.update(Message::Members(crate::members::Event::Toggle));
+    let half = std::time::Instant::now() + app.theme.motion().popup / 2;
+    let _ = app.update(Message::Members(crate::members::Event::PaneFrame(half)));
+    let shown = crate::members::shown_width(&app);
+    assert!(shown > 0.0 && shown < full);
+    let moved = name(&mut app) - still;
+    let expected = (full + 24.0) * (1.0 - shown / full);
+    assert!((moved - expected).abs() < 1.0, "{moved}, not {expected}");
+}
+
 #[test]
 fn a_narrow_window_opens_the_member_list_over_the_chat() {
     let (mut app, _folder) = preview();
