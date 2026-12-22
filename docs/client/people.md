@@ -200,8 +200,9 @@ member list, the DMs, and the lists still to come build on it.
   with their presence, voice channel (a click goes to it) and status,
   their avatar decoration (animated while pointed at), ruled apart from 6 px in to
   20 px short of the right, with a message button and a kebab that opens
-  their menu; a click opens their DM, a right click their menu. Only
-  the rows in view are built. In a window wider than 1200 px,
+  their menu; a click opens their DM, a right click their menu. The menu's
+  Profile action is available for every friend, including those without an
+  open DM. Only the rows in view are built. In a window wider than 1200 px,
   Active Now (`active_now.rs`) stands beside it, in a column 30% of the
   page wide, from 360 to 420 px: friends together in a
   voice channel, in one game party, or each doing something Discord can

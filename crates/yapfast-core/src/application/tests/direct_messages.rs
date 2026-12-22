@@ -350,20 +350,31 @@ fn discord_friends_are_listed_and_messaged() {
         [Effect::Backend(Command::Discord(DiscordCommand::Pictures(urls)))] if urls == &["3.png"]
     ));
 
-    // With no conversation open, only a friend's DM has their profile.
-    assert_eq!(
-        app.state.person_choices("2"),
-        [
-            MenuChoice::Profile,
-            MenuChoice::Message,
-            MenuChoice::Block,
-            MenuChoice::CopyId
-        ]
-    );
-    assert_eq!(
-        app.state.person_choices("3"),
-        [MenuChoice::Message, MenuChoice::Block, MenuChoice::CopyId]
-    );
+    // Both friends have Profile in their menu, even though only Ann has a DM.
+    for user in ["2", "3"] {
+        assert_eq!(
+            app.state.person_choices(user),
+            [
+                MenuChoice::Profile,
+                MenuChoice::Message,
+                MenuChoice::Block,
+                MenuChoice::CopyId
+            ]
+        );
+    }
+    let effects = app.dispatch(Action::ShowProfile {
+        user: "3".into(),
+        large: true,
+    });
+    let view = app.state.profile.as_ref().expect("Bob's profile opened");
+    assert_eq!(view.profile.id, "3");
+    assert_eq!(view.profile.name, "Bob");
+    assert!(effects.iter().any(|effect| matches!(
+        effect,
+        Effect::Backend(Command::Discord(DiscordCommand::Profile { room, user, .. }))
+            if room == "discord:@me:0" && user == "3"
+    )));
+    assert_eq!(app.state.selected, None);
 
     // A friend with a DM opens it; one without has it started.
     app.dispatch(Action::MessagePerson("2".into()));
