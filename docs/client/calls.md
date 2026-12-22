@@ -89,6 +89,11 @@ The call's views and what they do are in `call/`.
   as it's drawn, and the noise suppression kind. Right-clicking deafen
   opens the output menu, as Discord's does, and right-clicking the
   soundboard button opens Discord's Soundboard volume slider on its own.
+  Right-clicking the camera button, on the stage or in the dock, opens
+  the camera menu: the cameras there are, the one filming ticked, and
+  Voice & Video Settings. Choosing one films with it at once, in place
+  of the one before, and keeps it for the next call, as Settings'
+  choice does.
 - Go Live's menu (`call/popups/share.rs`) lists what to share: screen and
   window previews two to a row, the system dialog where supported and the
   available cameras, which scroll past two rows of previews. The preview
@@ -146,8 +151,13 @@ The call's views and what they do are in `call/`.
   Server mute, Server deafen and Disconnect appear directly below when
   permitted. Your own menu offers mute and deafen.
 - Right-click a stream to watch it, stop watching or pop it out. Your
-  own stream offers Stop sharing and Stream Quality. Someone else's
-  stream puts Stream volume first, then User volume for their voice.
+  own stream offers Show My Screen Share, Stop sharing and Stream Quality.
+  Uncheck Show My Screen Share to replace your preview with a hidden-stream
+  notice, including in the corner and pop-out. This pauses local preview
+  frame processing while the outgoing stream continues. Check it again, or
+  click the notice on the stage or in the pop-out, to restore the preview.
+  The choice stays in effect while Yapfast runs.
+  Someone else's stream puts Stream volume first, then User volume for their voice.
   Each slider sits above
   its mute control in the same menu, including in pop-outs. Mute Stream
   appears while watching and affects only that stream. Yapfast remembers
