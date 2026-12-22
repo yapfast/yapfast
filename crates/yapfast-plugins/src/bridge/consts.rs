@@ -15,14 +15,11 @@ pub(super) const BATCH_MAX_BYTES: usize = 256 << 10;
 
 /// How long the helper has to answer the hello, and each kind of request after
 /// that. The hook budgets come from the contract; the rest are wide enough for a
-/// module to compile on a cold cache and narrow enough that a wedged helper is
+/// script to compile and narrow enough that a wedged helper is
 /// noticed in seconds.
 pub(super) const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// How long an activation gets. It carries the module, so this covers compiling
-/// it into wasmtime's cache the first time — work on a cold cache and a busy
-/// machine — and then `yf_activate`, which the helper also cancels itself if it
-/// runs long. This is the budget for the whole phase.
+/// Covers compilation and activation, including synchronous host calls.
 pub(super) const ACTIVATE_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub(super) const DEACTIVATE_TIMEOUT: Duration = Duration::from_millis(100);

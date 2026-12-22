@@ -1052,8 +1052,8 @@ impl App {
         Task::batch(tasks)
     }
 
-    /// A new message the core says to tell of: it sounds unless it's in the
-    /// conversation in front (a call rings instead); while Yapfast isn't in
+    /// A new message the core says to tell of: it sounds, in the conversation
+    /// in front only if asked for (a call rings instead); while Yapfast isn't in
     /// front, a notification shows, as the settings allow, and on Windows
     /// the taskbar flashes with it, as Discord's client flashes only there
     /// and only with a notification. Linux skips the attention request: on
@@ -1066,10 +1066,13 @@ impl App {
         // Streamer mode may keep notifications back, or let them say only
         // that something came, and may silence their sounds.
         let (kept_back, anonymous) = crate::privacy::notifications(self);
-        if !alert.call && !reading && !alert.quiet {
+        let sounds = !reading || self.layout.prefs.sound_in_current_channel;
+        if !alert.call && !alert.quiet && sounds {
             crate::call::play_at(
                 self,
-                if alert.mention {
+                if reading {
+                    Sound::CurrentChannel
+                } else if alert.mention {
                     Sound::Mention
                 } else {
                     Sound::Message

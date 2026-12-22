@@ -269,6 +269,7 @@ pub fn conversation(app: &App) -> Element<'_, Message> {
         screen_view = screen_view
             .push(crate::friends::friends_header(app.ctx(), screen))
             .push(line)
+            .push(crate::banners::discord_stopped(app.ctx()))
             .push(column(friends_strips(app.ctx())))
             .push(page);
         if let Some(tabs) = plugin_tabs(app, false) {

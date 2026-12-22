@@ -143,15 +143,14 @@ it only works in servers that install the bot, and bots can't join DM calls.
 
 Link by QR code, the method mautrix-discord uses. Yapfast shows a code from
 Discord's remote login service, and the person scans it with the Discord phone
-app. "Use a token" takes a token copied from another app or a browser
-instead, once `GET /users/@me` accepts it; email/password login isn't
-offered. A build with Matrix links from Settings, under Discord; one without
-Matrix links on its sign-in screen, and signing out there unlinks. Either way,
-Yapfast first says that Discord doesn't allow third-party clients, so linking
-puts the account at risk, and shows the code only when asked. It also says
-that a pasted token can make Discord sign the app it came from out, as the
-same session suddenly speaks as another client, and that the code is the
-safe way.
+app. "Use a token" accepts a pasted token after checking it with
+`GET /users/@me` and confirming the same user in Gateway READY. QR sign-in
+is safer because reusing a session can sign the original app out.
+Yapfast offers no email/password login. A build with Matrix
+links from Settings, under Discord. One without Matrix links on its sign-in
+screen, and signing out there unlinks. Both explain that Discord doesn't
+allow third-party clients and linking puts the account at risk. The code
+appears only when asked.
 
 HTTPS requests and WebSockets alike trust the certificates the system trusts,
 through `rustls-platform-verifier`, so a reverse proxy whose CA is in the
@@ -172,6 +171,11 @@ Discord's web origin) works as Discord's own login page does,
    to the key), and Yapfast shows "Confirm on your phone".
 5. Confirming sends a ticket, which `POST /users/@me/remote-auth/login` trades
    for the login, encrypted to the key again.
+6. For either login method, before storing or activating the login, Yapfast
+   waits up to a minute for the main Gateway to send READY with the
+   account's user ID. If this fails, the previous account stays active.
+   The chat actor takes over the same connection, including any token
+   refresh in READY, without a second IDENTIFY.
 
 The gateway closes the connection when the QR session times out, and Yapfast
 connects again for a new code while the code is on screen. Saying no on
@@ -222,7 +226,7 @@ any Discord call and deletes the account's token; with other accounts linked,
 the next one connects in its place (see below). For a QR login it also ends
 the session with `POST /auth/logout`. A pasted token's session is the app or
 browser it came from, which that would sign out, so Yapfast only forgets it,
-and when no account is left, says the other app stays signed in.
+and when no account is left, says it didn't ask Discord to sign out the other app.
 
 ### Several accounts
 
@@ -233,8 +237,7 @@ check on the active one, and Manage Accounts; pressing it opens Manage
 Accounts. That dialog (`crates/yapfast-iced/src/accounts.rs`) has a row for
 each account, with "Active account" under the one in use, Switch on the
 others and a menu with Log out on each, and "Add an account", which links
-another by the same QR code or token as the first. Adding an account switches
-to it. The words are Discord's client's.
+another by QR code or token. Adding an account switches to it.
 
 Each account has an entry of its own in the credential store
 (`discord-account-<id>`), with an index of the ids and the active one
@@ -247,18 +250,27 @@ one, or with one for another token, it counts as pasted. The name and picture ea
 account once it has connected, so the list is complete without connecting
 every account. `crates/yapfast-discord/src/token.rs` holds all of it; a login
 Discord refreshes (`auth_token` in READY) goes to the account it belongs to,
-whichever is active by then.
+whichever is active by then. A late refresh or refusal can only replace the
+exact credential that was used, even after relinking the same user.
 
-Only the active account is connected. Switching drops its session and starts
+A Gateway close of 4004 or an authenticated API response of HTTP 401 with
+Discord code 0 stops both the Gateway and authenticated HTTP requests. Yapfast
+clears the rejected credential locally and keeps the account row for "Link
+again". It cannot switch to or restore that login. This sends no logout
+request. Other 401 codes, including MFA challenges, apply to one operation.
+Gateway closes 4010–4014 stop the connection with an update notice and leave
+the credential intact.
+
+Only the active account stays connected. Switching drops its session and starts
 the other's, and the chat actor (`DiscordCommand::SwitchAccount` in
 `crates/yapfast-core/src/chat.rs`) drops the old session before the new one
 starts, so the old one saves what it kept under its own login. What Yapfast
 keeps to show while it connects holds one account at a time, labelled by its
 login: after a switch the other account's files are deleted, and the first
 connect fills them again. Logging out of the account in use ends its session
-on Discord, if it was a QR login, and activates the next one; logging out of
-another ends its session with that account's own token, again only for a QR
-login, and leaves the connection alone. Logging out of the last one is
+on Discord if it was a QR login, and activates the next one with a login.
+Logging out of another ends its session with that account's own token,
+again only for a QR login, and leaves the connection alone. Logging out of the last one is
 unlinking.
 
 A switch goes Home, to the friends list, and drops the way back to the other

@@ -333,6 +333,10 @@ msgstr "Sebuah pesan"
 msgid "a message"
 msgstr "pesan"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "A message in the conversation you're reading"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "A name, avatar, banner and bio for one server."
 msgstr "Nama, avatar, banner, dan bio untuk satu server."
@@ -344,6 +348,10 @@ msgstr "Kode baru dihasilkan saat orang bergabung atau keluar dari panggilan ini
 #: crates/yapfast-iced/src/profile/editor/card.rs crates/yapfast-iced/src/profile/editor/page.rs
 msgid "A nickname can be up to {} characters."
 msgstr "Nama panggilan bisa mencapai {} karakter."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "A quiet one for each new message there. Off, only other conversations make a sound."
+msgstr ""
 
 #: crates/yapfast-core/src/application/server_settings/mod.rs
 msgid "A role icon can't be animated."
@@ -1497,9 +1505,41 @@ msgstr "Pemblokiran secara default berlaku berdasarkan akun dan IP.\nSeorang pen
 msgid "Before a call connects, sends a few small packets to the voice server, then waits, as Discord Drover does. Joining a call takes the wait longer."
 msgstr "Sebelum panggilan terhubung, mengirim beberapa paket kecil ke server suara, lalu menunggu, seperti Discord Drover. Bergabung dalam panggilan memperpanjang waktu tunggu."
 
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before editing a message"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before leaving a call"
+msgstr ""
+
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Before searching, we need to index this server. Give us a bit."
 msgstr "Sebelum mencari, kita perlu mengindeks server ini. Beri sedikit waktu."
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before sending a message"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before sharing your activity"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before showing a notification"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before showing a plugin notification"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before showing that you're typing"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before uploading a file"
+msgstr ""
 
 #: crates/yapfast-iced/src/onboarding.rs
 msgid "Before you can talk here..."
@@ -1821,10 +1861,6 @@ msgstr "Periksa speaker Anda, atau pilih yang lain."
 msgid "Checking for updates…"
 msgstr "Memeriksa pembaruan..."
 
-#: crates/yapfast-iced/src/signin.rs
-msgid "Checking the token..."
-msgstr "Memeriksa token..."
-
 #: src/desktop.rs
 msgid "Checking the update…"
 msgstr "Memeriksa pembaruan…"
@@ -2073,6 +2109,10 @@ msgstr "Aplikasi Terhubung"
 msgid "Connected on another client"
 msgstr "Terhubung di klien lain"
 
+#: crates/yapfast-iced/src/signin.rs
+msgid "Connecting to Discord..."
+msgstr "Menghubungkan ke Discord..."
+
 #: crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Connecting to {}'s stream..."
 msgstr "Menghubungkan ke aliran {}..."
@@ -2172,6 +2212,10 @@ msgstr "Gagal memulai kamera Anda."
 #: crates/yapfast-iced/src/settings/updates.rs
 msgid "Couldn't check for updates: {}"
 msgstr "Gagal memeriksa pembaruan: {}"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Couldn't download Discord's sounds. Check your connection and try again."
+msgstr ""
 
 #: crates/yapfast-iced/src/timeline/view.rs
 msgid "Couldn't load earlier messages. Retry"
@@ -2778,6 +2822,10 @@ msgid "Discord's own app sends the channel's bitrate, 64 kbps unless the server 
 msgstr "Aplikasi Discord sendiri mengirimkan bitrate saluran, 64 kbps kecuali server mengubahnya, dan paling banyak 384 kbps di server dengan tiga peningkatan, yang merupakan batas maksimal."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Discord's sounds"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "discord:// links from other apps and shortcuts open here instead of Discord."
 msgstr "Tautan discord:// dari aplikasi dan pintasan lainnya membuka di sini alih-alih di Discord."
 
@@ -2841,6 +2889,10 @@ msgstr "Tidak tampilkan lagi"
 msgid "Done"
 msgstr "Selesai"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Download"
+msgstr ""
+
 #: src/desktop.rs
 msgid "Downloading"
 msgstr "Sedang mengunduh"
@@ -2848,6 +2900,18 @@ msgstr "Sedang mengunduh"
 #: src/desktop.rs
 msgid "Downloading {}%"
 msgstr "Sedang mengunduh {}%"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Downloading..."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Downloads Discord's own sounds and makes them your sound set."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Drag a handle or use the buttons to change which plugin runs first. Plugins always run after their dependencies."
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/font.rs
 msgid "Draw all of Yapfast in your own font. Code and emoji keep their fonts."
@@ -3755,6 +3819,10 @@ msgstr "Tekan Shift saat menghapus embed untuk melewati modal ini."
 msgid "HOMESERVER"
 msgstr "SERVER UTAMA"
 
+#: crates/yapfast-iced/src/settings/pages/plugins.rs
+msgid "HOOK ORDER"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "How far the mouse wheel or touchpad moves lists and message fields."
 msgstr "Jarak pergerakan mouse wheel atau touchpad untuk daftar dan field pesan."
@@ -4371,7 +4439,7 @@ msgstr "Hubungkan"
 msgid "Link a Discord account first."
 msgstr "Hubungkan akun Discord terlebih dahulu."
 
-#: crates/yapfast-iced/src/composer.rs
+#: crates/yapfast-iced/src/accounts.rs crates/yapfast-iced/src/banners.rs crates/yapfast-iced/src/status.rs
 msgid "Link again"
 msgstr "Kirim tautan lagi"
 
@@ -4379,7 +4447,7 @@ msgstr "Kirim tautan lagi"
 msgid "Link your Discord account to see its servers and DMs in Yapfast, and join its calls. The login stays on this computer."
 msgstr "Hubungkan akun Discord Anda untuk melihat server dan pesan pribadi di Yapfast, serta bergabung dengan panggilan. Login tetap ada di komputer ini."
 
-#: crates/yapfast-iced/src/signin.rs
+#: crates/yapfast-iced/src/accounts.rs crates/yapfast-iced/src/signin.rs
 msgid "Link your Discord account with your phone."
 msgstr "Hubungkan akun Discord Anda dengan ponsel Anda."
 
@@ -4402,6 +4470,10 @@ msgstr "Tampilan Daftar"
 #: crates/yapfast-iced/src/call/popout.rs crates/yapfast-iced/src/call/stage/layout.rs
 msgid "Listening"
 msgstr "Mendengarkan"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Lists glide as you turn the mouse wheel."
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Lists the first eight people in your call at the sidebar's foot."
@@ -4939,7 +5011,7 @@ msgstr "Gerakan"
 msgid "Move Channel"
 msgstr "Pindahkan Saluran"
 
-#: crates/yapfast-iced/src/server_settings/roles/list.rs
+#: crates/yapfast-iced/src/server_settings/roles/list.rs crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Move Down"
 msgstr "Pindah Ke Bawah"
 
@@ -4959,7 +5031,7 @@ msgstr "Pindahkan Peran"
 msgid "Move to"
 msgstr "Pindahkan ke"
 
-#: crates/yapfast-iced/src/server_settings/roles/list.rs
+#: crates/yapfast-iced/src/server_settings/roles/list.rs crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Move Up"
 msgstr "Pindah Ke Atas"
 
@@ -5703,6 +5775,10 @@ msgstr "Hanya orang yang Anda undang dan moderator yang bisa melihat"
 msgid "Only people you invite and moderators can see. You can invite new people by @mentioning them."
 msgstr "Hanya orang yang Anda undang dan moderator yang bisa melihat. Anda bisa mengundang orang baru dengan menyebutkan mereka."
 
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Only the first plugin ranks quick switcher results."
+msgstr ""
+
 #: crates/yapfast-iced/src/person_menu.rs
 msgid "Only visible to you"
 msgstr "Hanya terlihat untuk Anda"
@@ -6001,6 +6077,10 @@ msgid "Play"
 msgstr "Putar"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Play a sound in the conversation you're reading"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Play animations"
 msgstr "Mainkan animasi"
 
@@ -6260,6 +6340,10 @@ msgstr "Tombol push to talk"
 msgid "Push to talk release delay"
 msgstr "Waktu penundaan pelepasan push to talk"
 
+#: crates/yapfast-iced/src/signin.rs
+msgid "QR sign-in is safer. Reusing a token can sign you out of the original app."
+msgstr "Masuk dengan kode QR lebih aman. Menggunakan kembali token bisa membuatmu keluar dari aplikasi asal."
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Quality of Service high packet priority"
 msgstr "Kualitas Layanan prioritas paket tinggi"
@@ -6275,6 +6359,10 @@ msgstr "PERTANYAAN"
 #: crates/yapfast-iced/src/onboarding.rs
 msgid "Question {0} of {1}"
 msgstr "Pertanyaan {0} dari {1}"
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Quick switcher results"
+msgstr ""
 
 #: src/tray.rs
 msgid "Quit"
@@ -6391,6 +6479,10 @@ msgstr "Kurangi gerakan"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Reduced motion follows whether your desktop turns its animations off."
 msgstr "Gerakan terkurangi mengikuti apakah desktop Anda mematikan animasi"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Reduced motion turns it off, but you can turn it back on here."
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Reduces animations, hover effects and other moving effects."
@@ -6568,7 +6660,7 @@ msgstr "Wajib. Pilih satu."
 msgid "Resend Code"
 msgstr "Kirim ulang kode"
 
-#: crates/yapfast-iced/src/settings/mod.rs crates/yapfast-iced-kit/src/form.rs
+#: crates/yapfast-iced/src/settings/mod.rs crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs crates/yapfast-iced-kit/src/form.rs
 msgid "Reset"
 msgstr "Atur ulang"
 
@@ -7393,6 +7485,10 @@ msgid "Smileys & emotion"
 msgstr "Emoji & perasaan"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Smooth scrolling"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "So you can see them from anywhere in the app."
 msgstr "Jadi Anda bisa melihat mereka dari mana saja di aplikasi ini"
 
@@ -7431,6 +7527,10 @@ msgstr "Seseorang bergabung dalam panggilan"
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Someone leaves the call"
 msgstr "Seseorang meninggalkan panggilan"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Someone starts an Activity"
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Someone starts streaming"
@@ -8193,6 +8293,10 @@ msgid "They appear locked. Server admins hid them on purpose."
 msgstr "Mereka terlihat terkunci. Admin server menyembunyikannya secara sengaja."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "They come straight from Discord and take about 5 MB on this device. Sound files of your own still play in place of them while Custom sound set is on."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "They get notified of your reply. Switch it for one reply with @ On on the reply bar."
 msgstr "Mereka akan diberitahu tentang balasan Anda. Ubah ke balasan dengan @ pada bar balasan."
 
@@ -8527,6 +8631,14 @@ msgstr "Nyalakan mikrofon Anda saat bergabung dalam panggilan"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Turning it off gives them back to the app that had them."
 msgstr "Menonaktifkannya kembali ke aplikasi yang sebelumnya memiliki mereka."
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Turning your camera off"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Turning your camera on"
+msgstr ""
 
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Twitch (Integration)"
@@ -9316,6 +9428,14 @@ msgstr "Ketika teman mulai aktivitas — seperti bermain game atau berbicara di 
 msgid "When GIFs, stickers, emoji and other moving pictures play."
 msgstr "Saat GIF, stiker, emoji, dan gambar bergerak lainnya diputar."
 
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "When opening a link"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "When two or more enabled plugins can handle the same action, you can change their order here."
+msgstr ""
+
 #: crates/yapfast-core/src/application/server_settings/permissions.rs
 msgid "When you put a user in timeout they will not be able to send messages in chat, reply within threads, react to messages, or speak in voice or Stage channels."
 msgstr "Ketika Anda memasukkan pengguna ke dalam timeout, mereka tidak akan dapat mengirim pesan di obrolan, merespons di thread, bereaksi terhadap pesan, atau berbicara di saluran suara atau Stage."
@@ -9423,6 +9543,10 @@ msgstr "Yapfast tidak bisa memantau tombol di aplikasi lain"
 #: crates/yapfast-iced/src/settings/pages/window.rs
 msgid "Yapfast doesn't open when your computer starts."
 msgstr "Yapfast tidak membuka saat komputer dimulai."
+
+#: crates/yapfast-iced/src/signin.rs
+msgid "Yapfast forgot this login locally without asking Discord to sign out the original app."
+msgstr "Yapfast menghapus data login ini dari perangkat tanpa meminta Discord untuk mengeluarkanmu dari aplikasi asal."
 
 #: src/update/install.rs
 msgid "Yapfast has no folder."
@@ -9585,6 +9709,10 @@ msgstr "Anda belum memblokir siapa pun."
 msgid "You installed Yapfast with {}, so update it there."
 msgstr "Anda menginstal Yapfast dengan {}, jadi perbarui di sana."
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "You leave the call"
+msgstr ""
+
 #: crates/yapfast-iced/src/window_bar.rs
 msgid "You made it through everything!"
 msgstr "Anda telah melewati semuanya!"
@@ -9660,6 +9788,10 @@ msgstr "Anda sendirian di sini. Tetap tinggal sebentar saja; orang lain bisa ber
 #: crates/yapfast-iced/src/settings/pages/account.rs
 msgid "You're in the preview"
 msgstr "Anda berada di tampilan pra-lihat"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "You're moved to another call"
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/updates.rs
 msgid "You're running a build from source, so there's nothing to update."

@@ -79,23 +79,35 @@ fn push_to_talk_sounds_activate_and_deactivate_only_while_unmuted_in_ptt_call() 
     let _ = app.sync();
     assert!(!app.client.state().voice.muted);
 
+    use yapfast_core::push_to_talk::Key;
+    let talk = |held| crate::app::Message::TalkKey(Key::Talk(held));
+    let mute = |held| crate::app::Message::TalkKey(Key::Mute(held));
+
     // Voice activity mode: pressing PTT does not trigger PTT sound state.
     app.layout.voice.input_mode = crate::layout::InputMode::VoiceActivity;
-    let _ = app.update(crate::app::Message::PushToTalk(true));
+    let _ = app.update(talk(true));
     assert!(!app.call.ptt_sounded);
+
+    // Push-to-mute sounds there, and not in push-to-talk.
+    let _ = app.update(mute(true));
+    assert!(app.call.mute_sounded);
+    let _ = app.update(mute(false));
+    assert!(!app.call.mute_sounded);
 
     // Push-to-talk mode: pressing activates, releasing deactivates.
     app.layout.voice.input_mode = crate::layout::InputMode::PushToTalk;
-    let _ = app.update(crate::app::Message::PushToTalk(true));
+    let _ = app.update(mute(true));
+    assert!(!app.call.mute_sounded);
+    let _ = app.update(talk(true));
     assert!(app.call.ptt_sounded);
-    let _ = app.update(crate::app::Message::PushToTalk(false));
+    let _ = app.update(talk(false));
     assert!(!app.call.ptt_sounded);
 
     // While muted, pressing PTT does not activate.
     app.client
         .dispatch(Action::Voice(voice::Command::Mute(true)));
     let _ = app.sync();
-    let _ = app.update(crate::app::Message::PushToTalk(true));
+    let _ = app.update(talk(true));
     assert!(!app.call.ptt_sounded);
 }
 

@@ -9,8 +9,10 @@ cancel; in a channel this account may not write in, Discord's one bar
 saying so; on the strip over it, why it can't send (timed out until a
 time in the clock Settings chose, Discord disconnected) when it can't,
 and in a build with Matrix why a Matrix room can't be written in (this
-device not verified, or the room unencrypted and so read only). The
-field writes the core's
+device not verified, or the room unencrypted and so read only). When
+Discord stops reconnecting, a banner over the conversation or Friends
+explains why. It offers "Link again" if Discord rejected the login.
+The field writes the core's
 draft for the open room, which
 also tells the room this account is typing; its outline lightens while
 it has the keys. Enter sends, Shift+Enter breaks the line, Up in an
@@ -166,7 +168,8 @@ who else is typing, or why this account can't send when it can't. The
 typing line has three dots under the avatars, 24 px from the chat's edge,
 that pulse in turn as Discord's do (each from 80% and a third of the text
 colour to full and back in the first half of its 1.2 s), drawn in their
-own widget at twenty frames a second while they show; then, where the
+own widget at twenty frames a second while they show, and still with
+Reduce Motion; then, where the
 messages' text starts, the core's `typing_line` in 12 px, the names
 semibold in the text colour and the rest medium in the secondary one:
 "**Sam** is typing...", "**Sam** and **Riley** are typing...", "**A**,

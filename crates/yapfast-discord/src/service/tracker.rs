@@ -145,6 +145,8 @@ pub(super) struct Tracker {
     /// Where each user is in voice, by server and user id; DM and group DM
     /// calls go under [`PRIVATE`].
     voice: HashMap<(String, String), VoiceEntry>,
+    /// The Discord Activities going on, by instance.
+    embedded_activities: HashSet<String>,
     /// When each busy server voice channel's session started, in Unix
     /// seconds, by channel id; shared with snapshots while it stays the
     /// same.
@@ -290,6 +292,7 @@ impl Tracker {
             kept: Kept::default(),
             names,
             voice: HashMap::new(),
+            embedded_activities: HashSet::new(),
             voice_started: Arc::default(),
             heard: None,
             calls: HashMap::new(),
@@ -558,6 +561,7 @@ impl Tracker {
                 for state in states {
                     self.voice_state(&server.id, state, event);
                 }
+                self.seed_embedded_activities(data);
                 for member in data["members"].as_array().into_iter().flatten() {
                     self.learn_member(&server.id, member);
                 }
@@ -1197,6 +1201,33 @@ impl Tracker {
         }
     }
 
+    /// Takes in the Activities already going on in a server as it's listed.
+    fn seed_embedded_activities(&mut self, guild: &Value) {
+        self.embedded_activities.extend(
+            guild["activity_instances"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|activity| activity["composite_instance_id"].as_str())
+                .map(str::to_owned),
+        );
+    }
+
+    /// The channel an Activity started in, once an instance: people joining
+    /// or leaving one update it too, and its end leaves no one in it.
+    pub(super) fn embedded_activity(&mut self, data: &Value) -> Option<String> {
+        let id = data["composite_instance_id"].as_str()?;
+        let empty = data["participants"].as_array().is_none_or(Vec::is_empty);
+        if empty {
+            self.embedded_activities.remove(id);
+            return None;
+        }
+        let channel = data["location"]["channel_id"].as_str()?;
+        self.embedded_activities
+            .insert(id.to_owned())
+            .then(|| channel.to_owned())
+    }
+
     /// The voice channel this account is in, in `guild`.
     pub(super) fn voice_channel(&self, guild: &str) -> Option<&str> {
         self.voice
@@ -1242,6 +1273,7 @@ impl Tracker {
     /// `guilds`.
     fn guild_voice_states(&mut self, event: &Event, guilds: &Value) {
         for guild in guilds.as_array().into_iter().flatten() {
+            self.seed_embedded_activities(guild);
             let (Some(id), Some(states)) = (guild["id"].as_str(), guild["voice_states"].as_array())
             else {
                 continue;
@@ -2484,6 +2516,33 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn an_embedded_activity_starts_once() {
+        let mut activity = json!({
+            "composite_instance_id": "i-30-gc-10-11",
+            "location": {"channel_id": "11", "guild_id": "10", "kind": "gc"},
+            "participants": [{"user_id": "2", "session_id": "voice-2", "nonce": null}],
+        });
+        let ready = json!({
+            "guilds": [{"id": "10", "voice_states": [], "activity_instances": [activity.clone()]}],
+        });
+        let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
+        assert_eq!(
+            tracker.embedded_activity(&activity),
+            None,
+            "going on at READY"
+        );
+        activity["composite_instance_id"] = json!("i-31-gc-10-11");
+        assert_eq!(tracker.embedded_activity(&activity).as_deref(), Some("11"));
+        activity["participants"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"user_id": "3", "session_id": "voice-3", "nonce": null}));
+        assert_eq!(tracker.embedded_activity(&activity), None, "someone joined");
+        activity["participants"] = json!([]);
+        assert_eq!(tracker.embedded_activity(&activity), None, "ended");
+    }
 
     /// The voice server says who is in the call where the gateway's voice
     /// states miss them; the gateway's state, once it comes, stands.
