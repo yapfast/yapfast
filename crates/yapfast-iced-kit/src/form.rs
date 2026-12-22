@@ -874,7 +874,9 @@ pub fn entry<'a, M: Clone + 'a>(
     placeholder: &'a str,
     value: &'a str,
 ) -> text_input::TextInput<'a, M> {
-    controls::field(theme, id, placeholder, value, false, true)
+    text_input(placeholder, value)
+        .id(id)
+        .size(16)
         .padding([9.6, 12.0])
         .style(controls::field_style_with_border(
             theme,
