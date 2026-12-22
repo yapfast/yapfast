@@ -16,6 +16,7 @@ use iced::{
 use yapfast_core::{
     application::{Action, AppState, ClearAfter},
     chat::{AccountPresence, Activities, DiscordAccount},
+    i18n::{self, later, tr},
 };
 
 use crate::{
@@ -44,22 +45,35 @@ const FLYOUT: f32 = 220.0;
 const FLYOUT_GAP: f32 = 4.0;
 pub const FIELD: &str = "status-text";
 /// What Clear After offers, as minutes where it's a time.
-const CLEAR: [&str; 5] = ["Never", "30 min", "1 hour", "4 hours", "Today"];
+const CLEAR: [&str; 5] = [
+    later("Never"),
+    later("30 min"),
+    later("1 hour"),
+    later("4 hours"),
+    later("Today"),
+];
 /// Discord's statuses, their labels and descriptions.
 const STATUSES: [(AccountPresence, &str, &str); 4] = [
-    (AccountPresence::Online, "Online", ""),
-    (AccountPresence::Idle, "Idle", ""),
+    (AccountPresence::Online, later("Online"), ""),
+    (AccountPresence::Idle, later("Idle"), ""),
     (
         AccountPresence::DoNotDisturb,
-        "Do Not Disturb",
-        "You won't get message notifications.",
+        later("Do Not Disturb"),
+        later("You won't get message notifications."),
     ),
     (
         AccountPresence::Invisible,
-        "Invisible",
-        "You'll appear offline.",
+        later("Invisible"),
+        later("You'll appear offline."),
     ),
 ];
+
+pub fn presence_label(status: AccountPresence) -> &'static str {
+    STATUSES
+        .iter()
+        .find(|(key, ..)| *key == status)
+        .map_or("Online", |(_, name, _)| name)
+}
 
 #[derive(Clone, Debug)]
 pub enum Event {
@@ -378,9 +392,12 @@ impl<'a> View<'a> {
                     .cover(crate::privacy::Detail::Statuses, self.playing_card(playing)),
             );
         }
-        let mut first =
-            column![self.popover_row("Edit Profile", Icon::Pencil, message(Event::EditProfile))]
-                .spacing(4);
+        let mut first = column![self.popover_row(
+            tr("Edit Profile"),
+            Icon::Pencil,
+            message(Event::EditProfile)
+        )]
+        .spacing(4);
         let line = theme.line;
         first = first.push(
             container(Space::new())
@@ -392,15 +409,15 @@ impl<'a> View<'a> {
         if popover.expanded {
             let mut options = column![].spacing(2);
             for (key, name, note) in STATUSES {
-                options = options.push(self.status_option(key, name, note, key == status));
+                options = options.push(self.status_option(key, tr(name), tr(note), key == status));
             }
             first = first.push(options);
         }
         first = first.push(self.popover_row(
             if custom {
-                "Change custom status"
+                tr("Change custom status")
             } else {
-                "Set a custom status"
+                tr("Set a custom status")
             },
             Icon::SmilePlus,
             message(Event::CustomStatus),
@@ -416,11 +433,14 @@ impl<'a> View<'a> {
             );
         }
         if state.discord_user.is_some() {
-            second =
-                second.push(self.popover_row("Copy User ID", Icon::Copy, message(Event::CopyId)));
+            second = second.push(self.popover_row(
+                tr("Copy User ID"),
+                Icon::Copy,
+                message(Event::CopyId),
+            ));
         }
         second = second.push(self.popover_row(
-            "User Settings",
+            tr("User Settings"),
             Icon::Settings,
             message(Event::Settings),
         ));
@@ -464,7 +484,7 @@ impl<'a> View<'a> {
     fn switch_row(self, open: bool) -> Element<'a, Message> {
         mouse_area(self.cx.look.menu_item_sized(
             Item {
-                label: "Switch Accounts".into(),
+                label: tr("Switch Accounts").into(),
                 icon: Some(Icon::UserCircle),
                 danger: false,
                 slot: false,
@@ -507,7 +527,7 @@ impl<'a> View<'a> {
             .push(
                 button(
                     container(
-                        text("Manage Accounts")
+                        text(tr("Manage Accounts"))
                             .size(14)
                             .font(BOLD)
                             .color(theme.text)
@@ -548,7 +568,9 @@ impl<'a> View<'a> {
         ]
         .spacing(8)
         .align_y(Alignment::Center);
-        if in_use {
+        if account.needs_login {
+            line = line.push(text(tr("Link again")).size(12).color(theme.secondary));
+        } else if in_use {
             line = line.push(active_tick(self.cx));
         }
         let active = theme.active;
@@ -560,7 +582,11 @@ impl<'a> View<'a> {
         .padding([0, 8])
         .height(ROW)
         .width(Length::Fill)
-        .on_press(message(Event::SwitchTo(account.id.clone())))
+        .on_press(message(if account.needs_login {
+            Event::Manage
+        } else {
+            Event::SwitchTo(account.id.clone())
+        }))
         .style(controls::lit_style(None, active, 4.0))
         .into()
     }
@@ -685,7 +711,10 @@ impl<'a> View<'a> {
     fn playing_card(self, playing: &'a yapfast_core::chat::Playing) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
         let mut lines = column![
-            text("Playing").size(12).font(BOLD).color(theme.secondary),
+            text(tr("Playing"))
+                .size(12)
+                .font(BOLD)
+                .color(theme.secondary),
             crate::elide::elide(playing.name.as_str())
                 .size(15)
                 .font(crate::fonts::SEMIBOLD)
@@ -727,10 +756,7 @@ impl<'a> View<'a> {
     /// The status as it is, which shows the others to choose.
     fn status_row(self, status: AccountPresence, expanded: bool) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
-        let name = STATUSES
-            .iter()
-            .find(|(key, ..)| *key == status)
-            .map_or("Online", |(_, name, _)| name);
+        let name = tr(presence_label(status));
         let mut line = row![].spacing(8).align_y(Alignment::Center);
         if let Some(dot) = self
             .cx
@@ -842,22 +868,25 @@ impl<'a> View<'a> {
         let head = self
             .cx
             .look
-            .dialog_head("Set a custom status", message(Event::Cancel));
+            .dialog_head(tr("Set a custom status"), message(Event::Cancel));
         let emoji = crate::dialogs::emoji_slot(
             self.cx,
             draft.emoji.as_deref(),
             message(Event::Emoji),
             message(Event::RemoveEmoji),
         );
-        let field = form::field(theme, FIELD, "What's happening?", &draft.text)
+        let field = form::field(theme, FIELD, tr("What's happening?"), &draft.text)
             .padding(10)
             .on_input(|text| message(Event::Text(text)))
             .on_submit(message(Event::Save));
         let mut body = column![
             head,
             row![emoji, field].spacing(8).align_y(Alignment::Center),
-            text("CLEAR AFTER").size(12).font(BOLD).color(theme.muted),
-            controls::choices(theme, &CLEAR, draft.clear, |index| message(
+            text(tr("CLEAR AFTER"))
+                .size(12)
+                .font(BOLD)
+                .color(theme.muted),
+            controls::choices(theme, &CLEAR.map(tr), draft.clear, |index| message(
                 Event::ClearAfter(index)
             )),
         ]
@@ -870,7 +899,7 @@ impl<'a> View<'a> {
         if self.cx.state.custom_status.is_some() {
             foot = foot.push(action(
                 theme,
-                "Clear status",
+                tr("Clear status"),
                 Kind::Ghost,
                 (!editor.saving).then(|| message(Event::Clear)),
             ));
@@ -879,13 +908,17 @@ impl<'a> View<'a> {
             .push(Space::new().width(Length::Fill))
             .push(action(
                 theme,
-                "Cancel",
+                tr("Cancel"),
                 Kind::Ghost,
                 Some(message(Event::Cancel)),
             ))
             .push(action(
                 theme,
-                if editor.saving { "Saving..." } else { "Save" },
+                if editor.saving {
+                    tr("Saving...")
+                } else {
+                    tr("Save")
+                },
                 Kind::Primary,
                 (!editor.saving).then(|| message(Event::Save)),
             ));
@@ -922,9 +955,9 @@ fn group(rows: iced::widget::Column<'_, Message>, raised: iced::Color) -> Elemen
 fn played_for(elapsed_ms: u64) -> String {
     let minutes = elapsed_ms / 60_000;
     match (minutes / 60, minutes % 60) {
-        (0, 0) => "less than a minute".into(),
-        (0, minutes) => format!("{minutes} min"),
-        (hours, 0) => format!("{hours} hr"),
-        (hours, minutes) => format!("{hours} hr {minutes} min"),
+        (0, 0) => tr("less than a minute").into(),
+        (0, minutes) => i18n::fill(tr("{} min"), &[&minutes]),
+        (hours, 0) => i18n::fill(tr("{} hr"), &[&hours]),
+        (hours, minutes) => i18n::fill(tr("{0} hr {1} min"), &[&hours, &minutes]),
     }
 }

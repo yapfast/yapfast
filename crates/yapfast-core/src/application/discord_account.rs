@@ -344,15 +344,18 @@ impl Application {
             }
             Progress::NoKeyring => *link = DiscordLink::NoKeyring,
             Progress::Failed(error) => *link = DiscordLink::Failed(error),
-            Progress::Linked => {
+            Progress::Checking => *link = DiscordLink::Checking,
+            Progress::Linked(connection) => {
                 self.state.discord_link = None;
                 self.state.discord_linked = true;
                 // A running Yapfast connects the account; one without Matrix
                 // signs in with it.
                 return if self.state.account.is_some() {
-                    vec![Effect::Backend(Command::Discord(DiscordCommand::Start))]
+                    vec![Effect::Backend(Command::Discord(DiscordCommand::Start(
+                        connection,
+                    )))]
                 } else {
-                    self.start(chat::Start::Restore)
+                    self.start(chat::Start::Discord(connection))
                 };
             }
         }
@@ -680,6 +683,15 @@ impl Application {
         self.state.discord_online = snapshot.status == yapfast_discord::service::Status::Online;
         self.state.discord_stopped = match &snapshot.status {
             yapfast_discord::service::Status::Stopped { reason, relink } => {
+                if *relink
+                    && let Some(account) = self
+                        .state
+                        .discord_accounts
+                        .iter_mut()
+                        .find(|account| account.id == self.state.discord_active)
+                {
+                    account.needs_login = true;
+                }
                 Some(super::DiscordStopped {
                     reason: reason.clone(),
                     relink: *relink,

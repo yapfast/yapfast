@@ -84,6 +84,7 @@ impl Shared {
         let permissions = self
             .registry()
             .entry(plugin)
+            .filter(|entry| entry.runs())
             .map(|entry| entry.manifest.permissions.clone());
         match permissions {
             Some(permissions) => gate.declare(plugin, permissions),

@@ -202,7 +202,7 @@ pub struct NewDm {
 pub enum DiscordLink {
     /// Yapfast is asking Discord for a code.
     Starting,
-    /// Discord is checking a pasted token.
+    /// Waiting for Discord to confirm the login, including the first Gateway READY.
     Checking,
     /// The code to scan, as the address it carries.
     Code(String),
@@ -777,9 +777,8 @@ pub struct AppState {
     pub discord_accounts: Vec<chat::DiscordAccount>,
     pub discord_active: String,
     pub manage_accounts: Option<ManageAccounts>,
-    /// The account last unlinked was linked with a pasted token, whose
-    /// session in the app or browser it came from stays signed in, as the
-    /// sign-in screen says until linking starts again.
+    /// Yapfast skipped remote logout for the last account unlinked. The
+    /// sign-in screen explains why until linking starts again.
     pub discord_session_kept: bool,
     pub add_friend: Option<AddFriend>,
     /// A screen of the DM list open in place of a conversation.
@@ -3510,6 +3509,9 @@ pub struct Application {
 enum SentDraft {
     /// Clear the composer on acknowledgement only if it still has this text.
     Visible(String),
+    /// A sticker's replacement text was never in the composer.
+    #[cfg(feature = "plugins")]
+    Separate,
     /// A hold already emptied the composer. Recover the original on failure.
     #[cfg(feature = "plugins")]
     Cleared(String),
@@ -5870,6 +5872,18 @@ impl Application {
             | Event::CommandIndex { .. }
             | Event::CommandIndexChanged { .. }
             | Event::AutocompleteChoices { .. } => return self.command_event(event),
+            Event::DiscordActivityStarted(channel) => {
+                let voice = &self.state.voice;
+                let here = voice.phase == Phase::Connected
+                    && voice
+                        .room
+                        .as_deref()
+                        .and_then(crate::discord::parse_room)
+                        .is_some_and(|(_, room)| room == channel);
+                if here {
+                    return vec![Effect::Sound(crate::sounds::Sound::ActivityStart)];
+                }
+            }
             Event::Voice(state) => {
                 let sounds = call_sounds(&self.state.voice, &state);
                 // Someone moved the call to another channel, as a bot does
@@ -6811,55 +6825,116 @@ impl Application {
     /// Each server's custom emoji, each saying whether this account may use
     /// it in `room`.
     pub fn emoji_sets_for(&self, room: Option<&str>) -> Vec<chat::EmojiSet> {
+        self.emoji_sets_as(room, false)
+    }
+
+    /// Each server's custom emoji as the message composer offers them in
+    /// `room`: as [`Self::emoji_sets_for`], and while a plugin asked for
+    /// them (`ui.picker_options` `locked_emoji`, FakeNitro's), those this
+    /// account can't use there offered as usable too, with those a server's
+    /// boosts no longer cover, as Discord's client offers them with
+    /// FakeNitro. A send then names them to the plugin
+    /// ([`Self::locked_emoji_in`]). Reactions, a status and a poll keep
+    /// [`Self::emoji_sets_for`].
+    pub fn chat_emoji_sets_for(&self, room: Option<&str>) -> Vec<chat::EmojiSet> {
+        let unlock = self.unlocks_emoji();
+        let mut sets = self.emoji_sets_as(room, unlock);
+        if unlock {
+            for emoji in sets.iter_mut().flat_map(|set| &mut set.emoji) {
+                emoji.usable = true;
+            }
+        }
+        sets
+    }
+
+    /// The custom emoji the composer offers in the selected room
+    /// ([`Self::chat_emoji_sets_for`]) that may be sent there, which the `:`
+    /// suggestions offer.
+    pub fn chat_usable_emoji(&self) -> Vec<chat::EmojiSet> {
+        Self::only_usable(self.chat_emoji_sets_for(self.state.selected.as_deref()))
+    }
+
+    /// Whether a running plugin asked for the emoji this account can't use to
+    /// be offered (`ui.picker_options` `locked_emoji`).
+    pub fn unlocks_emoji(&self) -> bool {
+        #[cfg(feature = "plugins")]
+        return self.plugin_picker().locked_emoji == Some(true);
+        #[cfg(not(feature = "plugins"))]
+        false
+    }
+
+    /// Whether a running plugin asked for the stickers this account can't
+    /// send to be offered (`ui.picker_options` `locked_stickers`).
+    pub fn unlocks_stickers(&self) -> bool {
+        #[cfg(feature = "plugins")]
+        return self.plugin_picker().locked_stickers == Some(true);
+        #[cfg(not(feature = "plugins"))]
+        false
+    }
+
+    /// Keep Discord's usability flags even when listing unavailable emoji.
+    /// Sending needs them to prefer usable emoji with the same name.
+    fn emoji_sets_as(&self, room: Option<&str>, unlock: bool) -> Vec<chat::EmojiSet> {
         #[cfg(feature = "discord")]
         if let Some(snapshot) = &self.discord {
+            let usable = self.emoji_rule(room);
             let here = room.and_then(discord::parse_room).map(|(guild, _)| guild);
-            let nitro = snapshot
-                .account
-                .as_ref()
-                .is_some_and(|account| account.premium_type > 0);
-            // Another server's emoji need Nitro, and in a server's channel
-            // Use External Emojis too, as Discord's client has them.
-            let external =
-                nitro && self.may_use_external_in(room, chat::Permission::UseExternalEmojis);
             let mut servers: Vec<_> = snapshot.servers.iter().collect();
             servers.sort_by_key(|server| Some(server.id.as_str()) != here);
             return servers
                 .into_iter()
-                .map(|server| {
-                    let ours = Some(server.id.as_str()) == here;
-                    chat::EmojiSet {
-                        id: server.id.clone(),
-                        server: server.name.clone(),
-                        icon: server.icon.clone(),
-                        emoji: server
-                            .emojis
-                            .iter()
-                            .filter(|emoji| emoji.available)
-                            .map(|emoji| chat::CustomEmoji {
-                                text: format!(":{}:", emoji.name),
-                                id: emoji.id.clone(),
-                                animated: emoji.animated,
-                                usable: if ours {
-                                    nitro || !emoji.animated
-                                } else {
-                                    external
-                                },
-                                picture: yapfast_discord::ready::custom_emoji(
-                                    &emoji.id,
-                                    emoji.animated,
-                                    chat::EMOJI_PICTURE_SIZE,
-                                ),
-                            })
-                            .collect(),
-                    }
+                .map(|server| chat::EmojiSet {
+                    id: server.id.clone(),
+                    server: server.name.clone(),
+                    icon: server.icon.clone(),
+                    emoji: server
+                        .emojis
+                        .iter()
+                        .filter(|emoji| emoji.available || unlock)
+                        .map(|emoji| chat::CustomEmoji {
+                            text: format!(":{}:", emoji.name),
+                            id: emoji.id.clone(),
+                            animated: emoji.animated,
+                            usable: usable(&server.id, emoji),
+                            picture: yapfast_discord::ready::custom_emoji(
+                                &emoji.id,
+                                emoji.animated,
+                                chat::EMOJI_PICTURE_SIZE,
+                            ),
+                        })
+                        .collect(),
                 })
                 .filter(|set| !set.emoji.is_empty())
                 .collect();
         }
         #[cfg(not(feature = "discord"))]
-        let _ = room;
+        let _ = (room, unlock);
         vec![]
+    }
+
+    /// Whether this account may use a server's custom emoji in `room`, as
+    /// Discord's client has it: one its server's boosts no longer cover
+    /// never; the room's own server's without Nitro if it is still; another
+    /// server's with Nitro, and in a server's channel Use External Emojis
+    /// too.
+    #[cfg(feature = "discord")]
+    fn emoji_rule(
+        &self,
+        room: Option<&str>,
+    ) -> impl Fn(&str, &yapfast_discord::ready::Emoji) -> bool {
+        let here = room
+            .and_then(discord::parse_room)
+            .map(|(guild, _)| guild.to_owned());
+        let nitro = self.discord_nitro();
+        let external = nitro && self.may_use_external_in(room, chat::Permission::UseExternalEmojis);
+        move |server: &str, emoji: &yapfast_discord::ready::Emoji| {
+            emoji.available
+                && if here.as_deref() == Some(server) {
+                    nitro || !emoji.animated
+                } else {
+                    external
+                }
+        }
     }
 
     /// Emoji in the timeline and thread rows reported by the UI's viewports.
@@ -6950,8 +7025,12 @@ impl Application {
     /// room's own server first: with Nitro every server's, and without it only
     /// that server's, none animated.
     pub fn usable_emoji(&self) -> Vec<chat::EmojiSet> {
-        self.emoji_sets()
-            .into_iter()
+        Self::only_usable(self.emoji_sets())
+    }
+
+    /// `sets` with the emoji that may be used alone, and no set left empty.
+    fn only_usable(sets: Vec<chat::EmojiSet>) -> Vec<chat::EmojiSet> {
+        sets.into_iter()
             .map(|set| chat::EmojiSet {
                 emoji: set.emoji.into_iter().filter(|emoji| emoji.usable).collect(),
                 ..set

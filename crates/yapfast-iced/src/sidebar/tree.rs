@@ -27,6 +27,7 @@ use iced::{
     widget::{Space, column, container, mouse_area, operation, row, scrollable::AbsoluteOffset},
 };
 use yapfast_core::application::{Action, Navigation};
+use yapfast_core::i18n::tr;
 
 use crate::{
     app::{App, Message, key},
@@ -267,9 +268,9 @@ fn fold_of(app: &App, room: &str) -> Option<String> {
             .unwrap_or(&room.category)
             .to_owned()
     } else if room.voice {
-        "VOICE CHANNELS".to_owned()
+        tr("VOICE CHANNELS").to_owned()
     } else {
-        "TEXT CHANNELS".to_owned()
+        tr("TEXT CHANNELS").to_owned()
     })
 }
 

@@ -368,10 +368,9 @@ impl App {
             client.dispatch(action);
         }
         layout.remember(&mut client.app);
-        // How calls send and play, as Voice's settings keep it; message
-        // times on the clock Messages chose; the games named by hand.
+        // Restore voice, language and clock settings before drawing the window.
         layout.voice.apply();
-        layout.prefs.apply_clock();
+        layout.prefs.apply_language();
         yapfast_core::discord::set_custom_games(&layout.prefs.game_executables);
         layout.prefs.apply_blocked_games();
         client.share_typing = layout.prefs.share_typing.unwrap_or(true);
@@ -1125,8 +1124,8 @@ impl App {
             Message::Settings(event) => self.settings_event(*event),
             Message::Updates(event) => crate::updates::update(self, event),
             Message::Keybinds(count, told) => crate::keybinds::keybinds_told(self, count, told),
-            Message::PushToTalk(held) => {
-                crate::call::push_to_talk(self, held);
+            Message::TalkKey(key) => {
+                crate::call::talk_key(self, key);
                 Task::none()
             }
             Message::WindowKey(physical, held) => crate::keybinds::window_key(self, physical, held),

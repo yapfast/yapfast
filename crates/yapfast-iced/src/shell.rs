@@ -335,6 +335,7 @@ impl App {
             }
             Event::Resized(size) => {
                 let columns = crate::discover::columns(self.window.width);
+                let members = crate::header::members_shown(self);
                 self.shell.frame = size;
                 // Glass shows its old blur stretched, and bakes the new one
                 // off the window's thread once the size rests.
@@ -361,8 +362,12 @@ impl App {
                     && crate::friends::dm_screen(self)
                         == Some(yapfast_core::application::DmScreen::Discover);
                 let active_changed = crate::active_now::active_now_fits(self.ctx()) != fitted;
-                if !active_changed && !reflow {
+                let members_changed = crate::header::members_shown(self) != members;
+                if !active_changed && !reflow && !members_changed {
                     return Task::batch([glass, crate::window_bar::read_window_state(self)]);
+                }
+                if members_changed {
+                    self.show_roster(false);
                 }
                 if active_changed {
                     crate::active_now::active_now_sync(self);
@@ -1047,8 +1052,8 @@ impl App {
         Task::batch(tasks)
     }
 
-    /// A new message the core says to tell of: it sounds unless it's in the
-    /// conversation in front (a call rings instead); while Yapfast isn't in
+    /// A new message the core says to tell of: it sounds, in the conversation
+    /// in front only if asked for (a call rings instead); while Yapfast isn't in
     /// front, a notification shows, as the settings allow, and on Windows
     /// the taskbar flashes with it, as Discord's client flashes only there
     /// and only with a notification. Linux skips the attention request: on
@@ -1061,10 +1066,13 @@ impl App {
         // Streamer mode may keep notifications back, or let them say only
         // that something came, and may silence their sounds.
         let (kept_back, anonymous) = crate::privacy::notifications(self);
-        if !alert.call && !reading && !alert.quiet {
+        let sounds = !reading || self.layout.prefs.sound_in_current_channel;
+        if !alert.call && !alert.quiet && sounds {
             crate::call::play_at(
                 self,
-                if alert.mention {
+                if reading {
+                    Sound::CurrentChannel
+                } else if alert.mention {
                     Sound::Mention
                 } else {
                     Sound::Message

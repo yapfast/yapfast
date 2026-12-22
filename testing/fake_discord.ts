@@ -47,6 +47,7 @@
 // /_control/burst tells how many it has posted. POST /_control/speakers-start
 // makes Bob, Carol and Dave speak a tone without pause in every call Alice is
 // in, and /_control/speakers-stop stops them.
+// POST /_control/webhook posts as two names on one webhook in #general.
 // POST /_control/chat-start makes Bob post in
 // #general every 2 s; POST /_control/chat-stop stops him. POST
 // /_control/activity-stale says the member list's Activity feed is stale, and
@@ -166,6 +167,10 @@
 // as `since` on each relationship says. GET /users/{id}/badges gives Bob's playing time its level,
 // GET /_control/badge-reads counts those requests, and /assets/content/ serves
 // the level's SVGs.
+// POST /_control/voice-activity?user=bob&instance=ID starts a Discord Activity
+// where someone is in voice, with EMBEDDED_ACTIVITY_UPDATE_V2, and with ?stop
+// ends it. /assets/{hash}.mp3, where the web client's own sounds are, serves
+// testing/fixtures' MP3 tone.
 // Bob's Factorio has two Rich Presence buttons, "Join the factory" and "Mod
 // list", whose labels alone his presence carries, with its session_id, as
 // others' presences mostly come. GET
@@ -480,6 +485,8 @@ const BEA: User = { id: "1400000000000000099", username: "bea", global_name: "Be
 // changes through the next READY.
 let apiToken = TOKEN;
 let refreshingTo: string | null = null;
+// Reject just the next Identify, even when REST still accepts the same login.
+let rejectIdentify = false;
 /** Whether Alice has Nitro: `--nitro`, or POST /_control/nitro, with ?off
  *  to take it away again, which tells her session with USER_UPDATE. */
 let nitro = args.nitro;
@@ -1422,6 +1429,7 @@ type Message = {
   id: string;
   channel: string;
   author: User;
+  webhook?: boolean;
   content: string;
   type: number;
   nonce?: string;
@@ -1535,6 +1543,7 @@ function wireMessage(message: Message, origin: string, nested = false): Record<s
     flags: (threads.has(message.id) && message.channel !== message.id ? 1 << 5 : 0) | (message.flags ?? 0),
     components: message.components?.(origin) ?? [],
   };
+  if (message.webhook) wire.webhook_id = message.author.id;
   if (message.nonce) wire.nonce = message.nonce;
   if (message.interaction) {
     wire.application_id = message.interaction.application;
@@ -1698,6 +1707,7 @@ function previewUpdate(message: Message, origin: string) {
 /** A message as the gateway dispatches it: with the server and the author's member. */
 function dispatched(message: Message, origin: string) {
   if (privates.has(message.channel)) return wireMessage(message, origin);
+  if (message.webhook) return { ...wireMessage(message, origin), ...guildOf(message.channel) };
   const { user: _, ...profile } = memberIn(guildOf(message.channel).guild_id, message.author);
   return { ...wireMessage(message, origin), ...guildOf(message.channel), member: profile };
 }
@@ -3553,6 +3563,11 @@ function gatewayMessage(ws: Socket, text: string) {
       send(ws, 11, null);
       break;
     case 2: // Identify
+      if (rejectIdentify) {
+        rejectIdentify = false;
+        ws.close(4004, "Authentication failed.");
+        return;
+      }
       if (d.token !== apiToken && d.token !== SECOND_TOKEN) {
         console.error("gateway: identify with an unexpected token; closing");
         ws.close(4004, "Authentication failed.");
@@ -9953,6 +9968,25 @@ const server = Bun.serve<SocketData>({
       setTimeout(name, 40);
       return new Response(`moved Alice to ${to}\n`);
     }
+    if (req.method === "POST" && path === "/_control/voice-activity") {
+      const user = users[url.searchParams.get("user") ?? "bob"];
+      const state = user && voice.get(user.id);
+      if (!state) return new Response("name someone in a call\n", { status: 400 });
+      const instance = url.searchParams.get("instance") ?? "1420621242070732950";
+      const kind = state.guild ? "gc" : "pc";
+      const id = [kind, state.guild, state.channel].filter(Boolean).join("-");
+      dispatch("EMBEDDED_ACTIVITY_UPDATE_V2", {
+        application_id: "1211781489931452447",
+        composite_instance_id: `i-${instance}-${id}`,
+        launch_id: instance,
+        guild_id: state.guild,
+        location: { id, kind, channel_id: state.channel, guild_id: state.guild },
+        participants: url.searchParams.has("stop")
+          ? []
+          : [{ user_id: user.id, session_id: state.session, nonce: null }],
+      });
+      return new Response("updated voice activity\n");
+    }
     if (req.method === "POST" && path === "/_control/voice-kick") {
       // Someone disconnects Alice from voice: her voice state has no
       // channel, and the voice server closes her call with 4014.
@@ -10035,6 +10069,9 @@ const server = Bun.serve<SocketData>({
     if (path === "/_control/list-requests") return Response.json(listRequests);
     if (path === "/_control/note-reads") return Response.json(noteReads);
     if (path === "/_control/badge-reads") return Response.json(badgeReads);
+    if (/^\/assets\/[0-9a-f]{16}\.mp3$/.test(path)) {
+      return new Response(soundFiles.mp3, { headers: { "Content-Type": "audio/mpeg" } });
+    }
     if (path === "/_control/activity-metadata-reads") return Response.json(activityMetadataReads);
     if (path === "/_control/collectible-animations") return Response.json(collectibleAnimations);
     if (req.method === "POST" && path === "/_control/note-elsewhere") {
@@ -10111,6 +10148,25 @@ const server = Bun.serve<SocketData>({
         send(ws, 7, null);
       }
       return new Response("asked gateways to reconnect\n");
+    }
+    if (req.method === "POST" && path === "/_control/reject-identify") {
+      rejectIdentify = true;
+      return new Response("next Identify will fail\n");
+    }
+    if (req.method === "POST" && path === "/_control/reject-login") {
+      const via = await req.text();
+      if (via === "rest") {
+        // Leave the Gateway running until the client notices the REST refusal.
+        apiToken = "revoked";
+      } else {
+        const configuration = via === "configuration";
+        for (const ws of sockets) {
+          if (ws.data.identified && !ws.data.bea) {
+            ws.close(configuration ? 4012 : 4004, configuration ? "Invalid API version." : "Authentication failed.");
+          }
+        }
+      }
+      return new Response("rejected login\n");
     }
     if (req.method === "POST" && path === "/_control/refresh-token") {
       refreshingTo = (await req.text()).trim();
@@ -10229,6 +10285,20 @@ const server = Bun.serve<SocketData>({
     }
     if (req.method === "POST" && path === "/_control/components") {
       return new Response(`${postComponents(origin)}\n`);
+    }
+    if (req.method === "POST" && path === "/_control/webhook") {
+      const speak = (username: string, avatar: string, text: string) => {
+        const author = { id: "1400000000000000888", username, global_name: null, avatar, bot: true };
+        const message = post(GENERAL, author, text, Date.now(), { webhook: true });
+        dispatch("MESSAGE_CREATE", dispatched(message, origin));
+        return message;
+      };
+      const first = speak("Robin", "robin", "Are we still meeting at the station?");
+      speak("Sam", "sam", "Yes, at six.");
+      speak("Sam", "sam", "I'll bring the tickets.");
+      const reply = post(GENERAL, users.bob, "See you there!", Date.now(), { reply: first.id });
+      dispatch("MESSAGE_CREATE", dispatched(reply, origin));
+      return new Response(first.id);
     }
     if (req.method === "POST" && path === "/_control/unlooked-reply") {
       const channel = url.searchParams.get("channel") ?? GENERAL;

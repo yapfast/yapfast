@@ -1,0 +1,24 @@
+{
+  "name": "@yapfast/sdk",
+  "version": "0.1.0",
+  "description": "Typed JavaScript and TypeScript plugin tools for Yapfast API 2",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./global": "./global.d.ts",
+    "./testing": "./testing.ts"
+  },
+  "bin": {
+    "yapfast-plugin": "./cli/main.ts"
+  },
+  "files": ["index.ts", "src", "global.d.ts", "testing.ts", "cli", "README.md", "LICENSE"],
+  "scripts": {
+    "check": "tsc -p . && tsc -p tsconfig.tools.json",
+    "test": "bun test tests"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.3",
+    "typescript": "5.9.3"
+  }
+}

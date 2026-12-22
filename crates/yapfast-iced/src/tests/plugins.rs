@@ -24,16 +24,16 @@ fn folder_plugin() -> tempfile::TempDir {
 fn folder_plugin_with(more: &str) -> tempfile::TempDir {
     let source = tempfile::tempdir_in(local()).expect("plugin source");
     std::fs::copy(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testing/plugins/echo.wasm"),
-        source.path().join("plugin.wasm"),
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testing/plugins/echo.js"),
+        source.path().join("plugin.js"),
     )
     .expect("a module");
     std::fs::write(
         source.path().join("yapfast-plugin.json"),
         format!(
             r#"{{
-            "api": 1, "id": "local.window-test", "name": "Window Test",
-            "version": "0.1.0", "wasm": "plugin.wasm", {more}
+            "api": 2, "id": "local.window-test", "name": "Window Test",
+            "version": "0.1.0", "script": "plugin.js", {more}
             "header_buttons": [{{ "label": "Wave hello", "action": "wave" }}]
         }}"#
         ),
@@ -1249,6 +1249,56 @@ fn a_discord_cdn_picture_in_a_cell_comes_through_the_picture_store() {
         !app.plugin_kept.images.contains_key(&key),
         "and lets go of it with the store"
     );
+    // The other order: a drawing disappears before its source is evicted.
+    super::change(&mut app, |state| {
+        state.pictures.insert(
+            AVATAR.to_owned(),
+            std::sync::Arc::new(yapfast_core::chat::Picture {
+                width: 4,
+                height: 4,
+                rgba: yapfast_core::chat::Pixels::new(4, 4, vec![200; 64]),
+                ..Default::default()
+            }),
+        );
+    });
+    assert!(app.plugin_kept.images.contains_key(&key));
+    draw(
+        &mut app,
+        Slot::Banner,
+        r#"{ "rows": [{ "cells": [{ "kind":"text","text":"done" }] }] }"#,
+    );
+    assert!(!app.plugin_kept.images.contains_key(&key));
+}
+
+/// A folder preview has no plugin store. Its toast keeps its asset until
+/// the last frame of the closing animation.
+#[test]
+fn a_preview_toast_keeps_its_picture_until_the_fade_ends() {
+    let (mut app, _data) = preview();
+    assert!(app.client.state().plugins.is_none());
+    app.client
+        .app
+        .enable_plugins(vec![yapfast_core::plugins::ui::PluginName {
+            id: PLUGIN.into(),
+            name: "Preview".into(),
+        }]);
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testing/plugins/widgets");
+    app.plugin_kept.folders.insert(PLUGIN.into(), folder);
+    draw(
+        &mut app,
+        Slot::Toast,
+        r#"{ "rows": [{ "cells": [{ "kind": "image", "src": "asset:art/chart.png" }] }] }"#,
+    );
+    let key = crate::plugin_tree::image_key(PLUGIN, "asset:art/chart.png");
+    assert!(matches!(app.plugin_kept.images.get(&key), Some(Some(_))));
+    super::change(&mut app, |state| {
+        let slots = state.plugin_slots.as_mut().expect("preview slots");
+        assert!(slots.clear(PLUGIN, Slot::Toast));
+    });
+    assert!(matches!(app.plugin_kept.images.get(&key), Some(Some(_))));
+    app.plugin_kept.toasts.finish();
+    let _ = app.sync();
+    assert!(!app.plugin_kept.images.contains_key(&key));
 }
 
 /// A decoration's `hide` takes its row out of the timeline, and `hide_media`
@@ -2092,7 +2142,7 @@ fn marketplace_of(app: &mut App, count: usize) {
         .enumerate()
         .map(|(at, id)| {
             let written = serde_json::json!({
-                "api": 1,
+                "api": 2,
                 "id": id,
                 "name": format!("Sample {at}"),
                 "version": "1.0.0",
@@ -2110,7 +2160,7 @@ fn marketplace_of(app: &mut App, count: usize) {
             (format!("plugins/{id}.json"), written.to_string())
         })
         .collect();
-    let index = serde_json::json!({ "api": 1, "plugins": ids, "delisted": [] });
+    let index = serde_json::json!({ "api": 2, "plugins": ids, "delisted": [] });
     let catalog = marketplace::Catalog::read(
         marketplace::REGISTRY,
         &"a".repeat(40),
@@ -2286,6 +2336,7 @@ fn the_review_names_the_camera_the_screen_and_link_previews() {
             name: "Random Voice".into(),
             version: "1.1.1".into(),
             capabilities: vec![
+                "messages.read".into(),
                 "voice.control".into(),
                 "voice.camera".into(),
                 "voice.screen".into(),
@@ -2299,10 +2350,11 @@ fn the_review_names_the_camera_the_screen_and_link_previews() {
     );
     assert!(present(&app, "Camera and screen"), "a kind of its own");
     for line in [
-        "Can turn on your camera in calls without asking you each time; you're asked the first time",
-        "Can share your screen or a window in calls without asking you each time; you're asked the first time",
-        "Connects to the sites it lists, and can have Discord open links to them as you",
+        "Can turn on your camera in calls. Yapfast asks only the first time.",
+        "Can share your screen or a window in calls. Yapfast asks only the first time.",
+        "Can request link previews using your Discord account",
         "Connects to example.com",
+        "This plugin could send your messages to the site listed below.",
     ] {
         assert!(present(&app, line), "{line}");
     }
@@ -2469,6 +2521,8 @@ fn an_install_review_is_a_dialog_over_settings() {
             capabilities: vec!["messages.read".into()],
             reviewed: true,
             source: "https://codeberg.org/ada/word-filter".into(),
+            path: "packages/filter".into(),
+            commit: "1234567890abcdef".into(),
             ..Review::default()
         },
     );
@@ -2476,6 +2530,11 @@ fn an_install_review_is_a_dialog_over_settings() {
     assert!(present(&app, "Word Filter") && present(&app, "by Ada"));
     assert!(present(&app, "Hides words you'd rather not read."));
     assert!(present(&app, "Reads your messages"), "its permissions");
+    assert!(present(&app, "Reviewed by marketplace maintainers"));
+    assert!(present(
+        &app,
+        "https://codeberg.org/ada/word-filter · packages/filter · 1234567890ab"
+    ));
     assert!(present(&app, "Cancel"));
     assert!(!present(&app, "Update"), "a new install says Install");
 
@@ -2517,6 +2576,37 @@ fn an_install_review_is_a_dialog_over_settings() {
         rows,
         "and none that says Install"
     );
+}
+
+/// A long description must not push an unreviewed origin or either action
+/// below the first screen of a short window.
+#[test]
+fn a_url_review_shows_the_source_before_the_plugins_description() {
+    use yapfast_core::plugins::page::Review;
+
+    let (mut app, _data) = super::preview();
+    app.shell.frame = iced::Size::new(740.0, 480.0);
+    reviewing(
+        &mut app,
+        Review {
+            name: "Word Filter".into(),
+            version: "1.1.0".into(),
+            source: "https://codeberg.org/ada/word-filter".into(),
+            description: "Hides words you choose. ".repeat(100),
+            ..Review::default()
+        },
+    );
+    for label in [
+        "Unreviewed source",
+        "https://codeberg.org/ada/word-filter",
+        "Cancel",
+        "Install",
+    ] {
+        assert!(shows(&app, label), "{label}");
+    }
+    assert!(!present(&app, "Reviewed by marketplace maintainers"));
+    assert!(present(&app, "Permissions"), "the review continues below");
+    assert!(!shows(&app, "Permissions"));
 }
 
 /// Installing from the marketplace leaves the person where they are: the tab
@@ -3080,4 +3170,114 @@ fn a_custom_emoji_in_a_messages_text_takes_the_emoji_rows() {
     app.win.menu = None;
     let _ = crate::timeline::update(&mut app, Event::RowMenu(item.clone(), at));
     assert!(clone_rows(&app).is_empty());
+}
+
+#[test]
+fn hook_order_in_advanced_moves_one_chain_and_resets_it() {
+    use crate::settings::{Event, PluginEvent, PluginTab, Section};
+    let (mut app, _data) = preview();
+    let mut folders = Vec::new();
+    for name in ["alpha", "beta"] {
+        let folder =
+            folder_plugin_with(r#""permissions":{"capabilities":["messages.intercept"]},"#);
+        let path = folder.path().join("yapfast-plugin.json");
+        let text = std::fs::read_to_string(&path)
+            .unwrap()
+            .replace("window-test", name)
+            .replace("Window Test", name);
+        std::fs::write(path, text).unwrap();
+        load(&mut app, folder.path());
+        folders.push(folder);
+    }
+    app.shell.frame.width = 920.0;
+    app.shell.frame.height = 1800.0;
+    crate::window_bar::fit_window(&mut app);
+    let _ = app.update(crate::app::settings(Event::Open(Section::Plugins)));
+    assert!(!present(&app, "Hook order"));
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
+        PluginTab::Advanced,
+    ))));
+    assert!(shows(&app, "HOOK ORDER"));
+    let send = "Before sending a message";
+    let edit = "Before editing a message";
+    assert!(shows(&app, send));
+    assert!(!present(&app, edit));
+    assert!(!present(&app, "Move Down"));
+    let caret = |app: &mut App, id: &str, down: bool| {
+        interact(app, |ui| {
+            use iced::mouse;
+            // Each 28 px caret follows the label with a 6 px gap.
+            let label = ui.find(id).unwrap().bounds();
+            let x = label.x + label.width + 6.0 + 14.0 + if down { 34.0 } else { 0.0 };
+            ui.point_at(iced::Point::new(x, label.center_y()));
+            ui.simulate([
+                iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+                iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+            ]);
+        });
+    };
+    caret(&mut app, "local.alpha", false);
+    assert!(!app.client.app.plugins_page().hook_orders[0].custom);
+    caret(&mut app, "local.alpha", true);
+    let view = app.client.app.plugins_page();
+    assert_eq!(view.hook_orders[0].rows[0].id.as_str(), "local.beta");
+    assert_eq!(view.hook_orders[1].rows[0].id.as_str(), "local.alpha");
+    let select = |app: &mut App, from: &str, to: &str| {
+        interact(app, |ui| {
+            ui.click(from).unwrap();
+        });
+        assert!(!present(app, "Before uploading a file"));
+        interact(app, |ui| {
+            ui.click(to).unwrap();
+        });
+        assert!(shows(app, to));
+        assert!(!present(app, from));
+    };
+    select(&mut app, send, edit);
+    let alpha_first = |app: &mut App, expected: bool| {
+        interact(app, |ui| {
+            let alpha = ui.find("local.alpha").unwrap().bounds();
+            let beta = ui.find("local.beta").unwrap().bounds();
+            assert_eq!(alpha.y < beta.y, expected);
+        });
+    };
+    alpha_first(&mut app, true);
+    caret(&mut app, "local.beta", false);
+    alpha_first(&mut app, false);
+    assert_eq!(
+        app.client.app.plugins_page().hook_orders[1].rows[0]
+            .id
+            .as_str(),
+        "local.beta"
+    );
+    interact(&mut app, |ui| {
+        ui.click("Reset").unwrap();
+    });
+    alpha_first(&mut app, true);
+    select(&mut app, edit, send);
+    alpha_first(&mut app, false);
+    interact(&mut app, |ui| {
+        ui.click("Reset").unwrap();
+    });
+    let view = app.client.app.plugins_page();
+    assert_eq!(view.hook_orders[0].rows[0].id.as_str(), "local.alpha");
+    assert!(!view.hook_orders[0].custom);
+
+    interact(&mut app, |ui| {
+        use iced::mouse;
+        let from = ui.find("⠿").expect("the top drag handle").bounds().center();
+        let to = iced::Point::new(from.x, ui.find("local.beta").unwrap().bounds().center_y());
+        ui.point_at(from);
+        ui.simulate([iced::Event::Mouse(mouse::Event::ButtonPressed(
+            mouse::Button::Left,
+        ))]);
+        ui.point_at(to);
+        ui.simulate([
+            iced::Event::Mouse(mouse::Event::CursorMoved { position: to }),
+            iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        ]);
+    });
+    let view = app.client.app.plugins_page();
+    assert_eq!(view.hook_orders[0].rows[0].id.as_str(), "local.beta");
+    assert_eq!(view.hook_orders[1].rows[0].id.as_str(), "local.alpha");
 }
