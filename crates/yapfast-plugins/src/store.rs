@@ -1294,7 +1294,8 @@ mod tests {
         assert!(!entry.manifest.on_failure.blocks());
         assert_eq!(entry.subscriptions.mask(), 0);
         assert_eq!(registry.summary(), Default::default());
-        let accepted = registry.accepted(&old.id).unwrap();
+        let listed = registry.listed();
+        let accepted = listed[0].retired.as_ref().unwrap();
         assert_eq!(accepted.permissions.capabilities.len(), 2);
         assert_eq!(accepted.permissions.network.len(), 1);
         assert_eq!((accepted.memory_pages, accepted.blocks), (64, true));

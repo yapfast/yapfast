@@ -119,10 +119,16 @@ impl Bridge {
             .map(|entry| entry.manifest.permissions.clone())
     }
 
-    /// What the person had accepted for an installed plugin, to compare an
-    /// update with: for an API 1 install, what it had before it was retired.
-    pub fn accepted(&self, plugin: &PluginId) -> Option<crate::registry::Accepted> {
-        self.shared.registry().accepted(plugin)
+    /// An update needs review if it expands access or we can't verify prior consent.
+    pub fn expands_access(
+        &self,
+        plugin: &PluginId,
+        next: &yapfast_plugin_api::capability::Permissions,
+    ) -> bool {
+        self.shared
+            .registry()
+            .accepted_permissions(plugin)
+            .is_none_or(|old| crate::powerful::expands(old, next))
     }
 
     /// What the person allowed one plugin of the powerful tier.

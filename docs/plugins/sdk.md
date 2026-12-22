@@ -133,8 +133,9 @@ API 2 replaces the Wasm guest contract. Existing API 1 installs are suspended
 and shown by id with an upgrade message. The app preserves the lock record,
 settings and storage. Install a reviewed update using the same id, source and
 path to keep the existing association and enablement preference. The update is
-compared with what the API 1 manifest asked for, so only something new needs
-review; the suspended plugin itself holds no permission. Back up
+compared with what the API 1 manifest asked for. If the manifest's hash is
+missing from the lock file or doesn't match, the update always needs review.
+The suspended plugin itself holds no permission. Back up
 plugin data before testing a port. Removing an install is unnecessary.
 Old code caches are never executed.
 

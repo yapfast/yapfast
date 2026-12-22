@@ -938,10 +938,7 @@ impl Application {
                 .state
                 .plugins
                 .as_ref()
-                .and_then(|plugins| plugins.accepted(&fetched.id))
-                .is_none_or(|old| {
-                    crate::plugins::powerful::expands(&old.permissions, &permissions)
-                });
+                .is_none_or(|plugins| plugins.expands_access(&fetched.id, &permissions));
             // A host is reach as much as a capability is: a new one in
             // the manifest would be granted by the one click, and with
             // `messages.read` it is where messages could go. So is more
@@ -2474,10 +2471,12 @@ mod tests {
     #[test]
     fn an_api_1_install_is_reviewed_before_it_gains_anything() {
         type Ask = fn(&mut serde_json::Value);
-        let asks: [(&str, Ask); 5] = [
+        let asks: [(&str, Ask); 6] = [
             ("a capability", |manifest| {
-                manifest["permissions"]["capabilities"] =
-                    serde_json::json!(["fs.full", "messages.read"]);
+                manifest["permissions"]["capabilities"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push("messages.read".into());
             }),
             ("a host", |manifest| {
                 manifest["permissions"]["network"] = serde_json::json!(["example.com"]);
@@ -2490,19 +2489,27 @@ mod tests {
                 manifest["limits"]["memory_pages"] = 65.into();
             }),
             ("blocking sends", |manifest| {
-                manifest["permissions"]["capabilities"] =
-                    serde_json::json!(["fs.full", "messages.intercept"]);
                 manifest["on_failure"] = "block".into();
             }),
+            ("another link scheme", |manifest| {
+                manifest["permissions"]["schemes"] = serde_json::json!(["spotify", "steam"]);
+            }),
         ];
+        let original = ["fs.full", "messages.intercept", "links.offer"];
         for source in CATALOGS {
             for (what, ask) in asks {
                 let id = "org.example.asks";
-                let old = from_catalog(fetched_plugin(id, "Asks", &["fs.full"]));
+                let mut old = from_catalog(fetched_plugin(id, "Asks", &[]));
+                let mut manifest: serde_json::Value = serde_json::from_str(&old.manifest).unwrap();
+                manifest["permissions"] = serde_json::json!({
+                    "capabilities": original,
+                    "link-hosts": ["open.spotify.com"],
+                    "schemes": ["spotify"]
+                });
+                old.manifest = manifest.to_string();
                 let directory = tempfile::tempdir().unwrap();
                 api_1_install(directory.path(), &old, source, true);
                 let mut new = old;
-                let mut manifest: serde_json::Value = serde_json::from_str(&new.manifest).unwrap();
                 ask(&mut manifest);
                 new.manifest = manifest.to_string();
                 let capabilities = new.review().capabilities;
@@ -2515,7 +2522,7 @@ mod tests {
                 let mut app = page_over(directory.path(), catalog);
                 let added: Vec<String> = capabilities
                     .iter()
-                    .filter(|capability| *capability != "fs.full")
+                    .filter(|capability| !original.contains(&capability.as_str()))
                     .cloned()
                     .collect();
                 let view = app.plugins_page();
@@ -2548,6 +2555,49 @@ mod tests {
                 assert_eq!(plugin.version, "1.0.0", "{source}: {what}");
                 assert!(plugin.enabled, "{source}: the switch is kept");
             }
+        }
+    }
+
+    #[test]
+    fn an_unverified_api_1_manifest_cannot_skip_update_review() {
+        let id = "org.example.unverified";
+        // Even a plugin with no capabilities needs review when the lock
+        // can't establish what the person accepted.
+        for (missing, capabilities) in [(false, &["storage"][..]), (true, &[][..])] {
+            let directory = tempfile::tempdir().unwrap();
+            let fetched = from_catalog(fetched_plugin(id, "Unverified", capabilities));
+            api_1_install(directory.path(), &fetched, CATALOGS[0], true);
+            let store = crate::plugins::store::Store::open(directory.path()).unwrap();
+            let path = store.lock_path();
+            let mut lock: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            let entry = &mut lock["plugins"][id];
+            if missing {
+                entry.as_object_mut().unwrap().remove("manifest_sha256");
+            } else {
+                entry["manifest_sha256"] = "0".repeat(64).into();
+            }
+            std::fs::write(path, lock.to_string()).unwrap();
+            let catalog = listing_at(
+                marketplace::REGISTRY,
+                "packages/sample",
+                &[(&fetched, "Unverified", capabilities)],
+            );
+            let mut app = page_over(directory.path(), catalog);
+            let view = app.plugins_page();
+            let plugin = view.plugin(id).unwrap();
+            assert!(!plugin.enabled);
+            assert_eq!(plugin.update.as_ref().unwrap().adds, capabilities);
+            app.plugins_page_request(Request::UpdateAll);
+            if !capabilities.is_empty() {
+                assert!(app.plugin_page.asks.is_empty());
+                app.plugins_page_request(Request::Update { plugin: id.into() });
+            }
+            let url = app.plugin_page.asks.keys().next().unwrap().clone();
+            app.plugins_fetched(url, Ok(fetched));
+            let view = app.plugins_page();
+            assert_eq!(view.progress.get(id), Some(&Progress::Waiting));
+            assert_eq!(view.plugin(id).unwrap().version, "0.9.0");
         }
     }
 
