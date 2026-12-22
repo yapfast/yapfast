@@ -422,6 +422,31 @@ fn settings_open_and_close_as_a_popup() {
     assert!(app.popups_moving().is_empty());
 }
 
+/// With motion reduced, by the switch or by the desktop, popups come and go
+/// at once and nothing moves under the pointer, whichever theme shows.
+#[test]
+fn reduced_motion_opens_and_closes_popups_at_once() {
+    let (mut app, _folder) = preview();
+    assert!(!app.theme.motion().duration(false).is_zero());
+    app.layout.sync_reduced_motion = true;
+    let _ = app.update(Message::Shell(crate::shell::Event::SystemMotion(Some(
+        true,
+    ))));
+    open(&mut app, Section::Account);
+    let still = |app: &App| {
+        let motion = app.theme.motion();
+        motion == motion.still() && motion.duration(false).is_zero()
+    };
+    assert!(still(&app));
+    let _ = app.update(crate::settings::appearance_event(
+        crate::settings::ThemeEvent::Choose("sakura".into()),
+    ));
+    assert!(still(&app), "another theme too");
+    // Going, they show nothing more and say so on the next frame.
+    let _ = app.update(crate::app::settings(Event::Close));
+    assert!(app.theme.motion().duration(true).is_zero());
+}
+
 /// Settings opened again as they close are the new ones, opening: the
 /// ones going go at once.
 #[test]

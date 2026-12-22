@@ -247,9 +247,11 @@ place leads to the page and no further.
   bubbles or cards) keeps its layout, and the display's hint says so.
   Then the Motion card: Enable Reduced Motion, the
   `reduce_motion` the Themes page's switch keeps too, which skips the
-  brief crossfade when applying a different theme and stills installed
+  brief crossfade when applying a different theme, stills installed
   themes' animations, effects, hover motion and transitions
-  ([themes](../themes.md)) and, as Discord's client overrides its
+  ([themes](../themes.md)), opens and closes popups, toasts, submenus and
+  plugins' folded panes at once, holds the typing dots, a ringing call's
+  ring and plugins' moving words still and, as Discord's client overrides its
   animation settings, GIFs, emoji and stickers (`animate_stilled`), with
   Discord's note under their choice, until they're chosen again or
   reduced motion goes; Sync with computer setting (`sync_reduced_motion`,
