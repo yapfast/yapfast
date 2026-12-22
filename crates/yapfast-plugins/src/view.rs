@@ -218,17 +218,17 @@ impl Bridge {
                     path: entry.path.clone(),
                     commit: entry.rev.clone(),
                     reference: entry.reference,
-                    blocks: listed.manifest.on_failure.blocks(),
+                    blocks: listed.accepted.blocks,
                     license: listed.manifest.license.clone().unwrap_or_default(),
                     capabilities: listed
-                        .manifest
+                        .accepted
                         .permissions
                         .capabilities
                         .iter()
                         .map(Capability::to_string)
                         .collect(),
                     grants: granted(grants, &listed),
-                    memory_pages: listed.manifest.limits.memory_pages,
+                    memory_pages: listed.accepted.memory_pages,
                     quiet_denials: grants.quiet_denials(&listed.manifest.id),
                     settings,
                     log: listed
@@ -306,7 +306,7 @@ fn suspension(reason: &str) -> Suspension {
 /// asking.
 fn granted(grants: &Grants, listed: &Listed) -> Vec<Grant> {
     let allowed = grants.allowed(&listed.manifest.id);
-    let declared = &listed.manifest.permissions.network;
+    let declared = &listed.accepted.permissions.network;
     let mut rows: Vec<Grant> = declared
         .iter()
         .map(|host| Grant {

@@ -441,6 +441,12 @@ impl PluginState {
         self.bridge.permissions(plugin)
     }
 
+    /// What the person had accepted for an installed plugin, to compare an
+    /// update with.
+    pub fn accepted(&self, plugin: &PluginId) -> Option<crate::plugins::registry::Accepted> {
+        self.bridge.accepted(plugin)
+    }
+
     /// What the person allowed a plugin of the powerful tier.
     pub fn powerful_granted(&self, plugin: &PluginId) -> crate::plugins::powerful::Granted {
         self.bridge.powerful_granted(plugin)

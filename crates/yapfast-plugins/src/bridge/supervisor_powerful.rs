@@ -119,6 +119,12 @@ impl Bridge {
             .map(|entry| entry.manifest.permissions.clone())
     }
 
+    /// What the person had accepted for an installed plugin, to compare an
+    /// update with: for an API 1 install, what it had before it was retired.
+    pub fn accepted(&self, plugin: &PluginId) -> Option<crate::registry::Accepted> {
+        self.shared.registry().accepted(plugin)
+    }
+
     /// What the person allowed one plugin of the powerful tier.
     pub fn powerful_granted(&self, plugin: &PluginId) -> crate::powerful::Granted {
         let mut granted = self.shared.powerful.granted(plugin);
