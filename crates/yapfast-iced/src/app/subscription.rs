@@ -287,6 +287,7 @@ impl App {
         subscriptions.extend(crate::rail::drag_subscription(self));
         subscriptions.extend(crate::row_drag::subscription(self));
         subscriptions.extend(crate::pane_fold::subscription(self));
+        subscriptions.extend(crate::members::pane_subscription(self));
         #[cfg(feature = "plugins")]
         subscriptions.extend(crate::plugin_tabs::drag_subscription(self));
         subscriptions.extend(crate::uploads::follow_subscription(self));

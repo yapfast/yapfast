@@ -755,6 +755,9 @@ impl App {
     /// cards or pictures, and builds none as the roster churns. A group
     /// DM's list shows as a server channel's does.
     fn roster_source(&self) -> Option<Arc<Vec<yapfast_core::chat::ChatMember>>> {
+        if crate::members::closing(self) {
+            return self.roster.members.clone();
+        }
         match &self.client.state().members {
             Some(Ok(members)) if crate::header::members_shown(self) => Some(members.clone()),
             _ => None,
