@@ -58,6 +58,7 @@ pub enum Tab {
 pub enum Event {
     Field(field::Event),
     Scrolled(Viewport),
+    StickerRail(Scroll),
     /// The pointer came onto a tile, by its place, or left it.
     Hover(usize),
     Left(usize),
@@ -107,6 +108,9 @@ pub struct Picker {
     /// The rail's section the pointer is on, which the foot names.
     rail_hover: Option<usize>,
     emoji: Option<emoji::Emoji>,
+    previews: crate::animated::Players,
+    #[cfg(windows)]
+    scrolled: bool,
     gifs: Option<gifs::Gifs>,
     stickers: Option<stickers::Stickers>,
     /// What the layout was built for, so one built again for the same is
@@ -146,6 +150,7 @@ impl Picker {
     /// A tab shows, its field saying the core's search: the GIFs' and the
     /// stickers' are kept while the picker is shut, as Discord's are.
     fn show(&mut self, tab: Tab, query: &str) {
+        self.previews.clear();
         self.tab = tab;
         self.field.reset(query);
         self.scroll = Scroll::default();
@@ -177,6 +182,9 @@ impl Picker {
             hover: None,
             rail_hover: None,
             emoji: None,
+            previews: Default::default(),
+            #[cfg(windows)]
+            scrolled: false,
             gifs: None,
             stickers: None,
             built: 0,
@@ -282,9 +290,25 @@ impl Picker {
                 self.plugin_tab = Some(plugin);
                 Task::none()
             }
+            Event::StickerRail(scroll) => {
+                if let Some(stickers) = &mut self.stickers {
+                    stickers.rail = scroll;
+                    self.ask_stickers(cx);
+                }
+                Task::none()
+            }
             Event::Scrolled(viewport) => {
+                let top = viewport.absolute_offset().y;
+                #[cfg(windows)]
+                if top != self.scroll.top {
+                    self.scrolled = true;
+                }
+                if tab == Tab::Stickers && (top - self.scroll.top).abs() > viewport.bounds().height
+                {
+                    self.previews.jumped();
+                }
                 self.scroll = Scroll {
-                    top: viewport.absolute_offset().y,
+                    top,
                     height: viewport.bounds().height,
                 };
                 match tab {
@@ -409,8 +433,10 @@ impl Picker {
             Tab::Gifs => None,
         };
         tasks.push(self.scroll_grid(top.unwrap_or(0.0)));
-        if self.tab == Tab::Emoji {
-            self.emoji_reach(cx);
+        match self.tab {
+            Tab::Emoji => self.emoji_reach(cx),
+            Tab::Stickers => self.ask_stickers(cx),
+            Tab::Gifs => {}
         }
         Task::batch(tasks)
     }
@@ -437,14 +463,62 @@ impl Closes for Picker {
             close_tab(self.tab, cx);
         }
         // What its tabs held goes before the heap is given back.
+        self.previews.clear();
         self.emoji = None;
         self.gifs = None;
         self.stickers = None;
         crate::control_file::trim();
+        #[cfg(windows)]
+        if self.scrolled && why != Why::Window {
+            // Allow the next paint to drop the last image handles before
+            // asking Windows to release unused pages off the UI thread.
+            cx.client.runtime().handle().spawn(async {
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                drop(tokio::task::spawn_blocking(release_picker_pages).await);
+            });
+        }
         if why != Why::Window {
             cx.request(Request::Focus(Focus::Default));
         }
         cx.touch();
+    }
+}
+
+/// Best effort, on the process heap used by Rust allocations. Leave the
+/// working set and other heaps alone.
+#[cfg(windows)]
+fn release_picker_pages() {
+    use std::ffi::c_void;
+
+    #[repr(C)]
+    struct HeapOptimizeResourcesInformation {
+        version: u32,
+        flags: u32,
+    }
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetProcessHeap() -> *mut c_void;
+        fn HeapSetInformation(heap: *mut c_void, class: i32, info: *mut c_void, len: usize) -> i32;
+    }
+
+    const HEAP_OPTIMIZE_RESOURCES: i32 = 3;
+    let mut info = HeapOptimizeResourcesInformation {
+        version: 1,
+        flags: 0,
+    };
+    // SAFETY: the process heap stays valid for the call. The version-one
+    // structure matches winnt.h and remains writable for its full size.
+    unsafe {
+        let heap = GetProcessHeap();
+        if !heap.is_null() {
+            HeapSetInformation(
+                heap,
+                HEAP_OPTIMIZE_RESOURCES,
+                (&raw mut info).cast(),
+                size_of_val(&info),
+            );
+        }
     }
 }
 
@@ -642,7 +716,10 @@ pub fn picker_room(app: &App) -> f32 {
 
 /// The picker, framed, with its tabs when it has them.
 pub fn view<'a>(picker: &'a Picker, cx: Ctx<'a>) -> Element<'a, Message> {
-    View { s: picker, cx }.view()
+    picker.previews.begin();
+    let view = View { s: picker, cx }.view();
+    picker.previews.end();
+    view
 }
 
 /// The picker's state and what it reads, as its tabs draw them.

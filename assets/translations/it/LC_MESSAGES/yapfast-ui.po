@@ -1679,6 +1679,10 @@ msgstr "In chiamata con {}..."
 msgid "Calling..."
 msgstr "In chiamata..."
 
+#: crates/yapfast-iced/src/call/popups/device.rs
+msgid "CAMERA"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Camera"
 msgstr "Webcam"
@@ -5263,6 +5267,10 @@ msgstr "Nessuna webcam trovata. Connetti una e riprova."
 msgid "No camera found. Connect one, then refresh."
 msgstr "Nessuna webcam trovata. Connetti una e rifai il caricamento."
 
+#: crates/yapfast-iced/src/call/popups/device.rs
+msgid "No cameras found. Connect one, then reopen this menu."
+msgstr ""
+
 #: crates/yapfast-iced/src/browse_channels.rs
 msgid "No channel's name matches that."
 msgstr "Nessun nome di canale corrisponde a quello."
@@ -7337,6 +7345,10 @@ msgstr "Mostra altro"
 msgid "Show My Own Camera"
 msgstr "Mostra la mia webcam"
 
+#: crates/yapfast-iced/src/call/popups/person.rs
+msgid "Show My Screen Share"
+msgstr "Mostra la mia condivisione schermo"
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Show name styles"
 msgstr "Mostra stili dei nomi"
@@ -8437,6 +8449,10 @@ msgstr "Questo server ha tutti i benefici di boost."
 msgid "This setting has been automatically disabled because of your Reduced Motion setting."
 msgstr "Questa impostazione è stata disattivata automaticamente a causa della tua impostazione Ridotta Motività."
 
+#: crates/yapfast-iced/src/call/stage/mod.rs
+msgid "This stream has been hidden."
+msgstr "Questo streaming è stato nascosto."
+
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "This theme doesn't set a window look, so yours shows."
 msgstr "Questo tema non definisce l'aspetto della finestra, quindi ne mostra il tuo."
@@ -9257,7 +9273,7 @@ msgstr "Voce"
 msgid "Voice & Video"
 msgstr "Voce e video"
 
-#: crates/yapfast-iced/src/call/popups/mod.rs
+#: crates/yapfast-iced/src/call/popups/device.rs crates/yapfast-iced/src/call/popups/mod.rs
 msgid "Voice & Video Settings"
 msgstr "Impostazioni video e vocali"
 

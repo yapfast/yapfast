@@ -735,6 +735,23 @@ impl Session<'_> {
                 let _ = reply.send(change);
                 Ok(())
             }
+            Request::EditFolder {
+                folder,
+                name,
+                color,
+                delete,
+                reply,
+            } => {
+                let change = self
+                    .tracker
+                    .edit_folder(&folder, name.as_deref(), color, delete);
+                if change.is_some() {
+                    self.publisher
+                        .publish(&mut self.tracker, &self.shared.lists);
+                }
+                let _ = reply.send(change);
+                Ok(())
+            }
             Request::Favorites(encoded) => {
                 self.tracker.favorite_settings(&encoded);
                 self.publisher
