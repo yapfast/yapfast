@@ -1619,6 +1619,7 @@ pub fn area<'a, M: Clone + 'a>(
         placeholder: theme.token_colour("placeholder", theme.muted),
         selection: theme.token_colour("selection", theme.selection),
     };
+    let border = theme.surface_border("field", AREA_RADIUS, 1.0, theme.form_outline);
     let field = crate::field::Field::new(
         draft,
         iced::widget::Id::new(id),
@@ -1631,14 +1632,17 @@ pub fn area<'a, M: Clone + 'a>(
     .font(theme.font("body", REGULAR))
     .line_height(AREA_LINE)
     .lines(AREA_LINES)
-    .padding(iced::Padding::from([8.0, 10.0]))
+    // The outline shares the padding so all four lines still fit.
+    .padding(iced::Padding::from([
+        8.0 - border.width,
+        10.0 - border.width,
+    ]))
     .radius(AREA_RADIUS)
     .ring(crate::style::faded(
         theme.token_colour("focus-ring", theme.accent),
         0.8,
     ));
     let sunken = theme.sunken;
-    let border = theme.surface_border("field", AREA_RADIUS, 1.0, theme.form_outline);
     let count = if left < 0 {
         text(crate::words::say_with("Too long by {}", -left))
             .size(12)
