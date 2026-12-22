@@ -1409,12 +1409,19 @@ impl App {
         {
             want(Some(url));
         }
+        // Someone in the call has their GIF asked for once they speak, and
+        // kept from then on, so that it goes on at once the next time.
+        let speaking_avatar = |person: &yapfast_core::voice::Participant| {
+            moving_avatar(person.avatar.as_deref()).filter(|gif| {
+                crate::call::speaking(person) || state.pictures.contains_key(gif.as_str())
+            })
+        };
         if crate::call::stage::stage_shown(self) || !self.call.popouts.is_empty() {
             for person in &state.voice.participants {
                 want(person.avatar.as_deref());
-                want(moving_avatar(person.avatar.as_deref()).as_deref());
+                want(speaking_avatar(person).as_deref());
             }
-        } else if state.voice.active() {
+        } else if state.voice.active() && self.layout.dock_people {
             for person in state
                 .voice
                 .participants
@@ -1423,7 +1430,7 @@ impl App {
                 .take(crate::call::dock::LISTED)
             {
                 want(person.avatar.as_deref());
-                want(moving_avatar(person.avatar.as_deref()).as_deref());
+                want(speaking_avatar(person).as_deref());
             }
         }
         for url in crate::search_popout::pictures(self)

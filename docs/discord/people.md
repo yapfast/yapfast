@@ -924,10 +924,10 @@ plays it: while the pointer is on it (a message's avatar while any message
 of its group is pointed at, a member list's row, a DM's row, and the
 profile card, the DM's panel and the full profile as their decoration does)
 and while someone is speaking in a call, on their tile (the stage's and
-popped-out ones) and in the call dock's list. Discord's client passes
-speaking and the window's focus to `getAvatarURL` for its call tiles and its
-row of faces in a call; the people under a voice channel (`VoiceUser`) and
-the account panel stay still there, ringed, and so they do here.
+popped-out ones) and in the call dock's list, while that shows. Discord's
+client does so for its call tiles and its row of faces in a call, while the
+window has the focus; the people under a voice channel (`VoiceUser`) and the
+account panel stay still there, ringed, and so they do here.
 Discord's client (module `45837` in build 676376) plays one while the
 window has the focus and the pointer is on the avatar, or on its row or
 group while `gifAutoPlay` is on and motion isn't reduced; its profile cards play it whenever they're open, its
@@ -937,11 +937,10 @@ says (`pictures::plays`), and Never holds them still; a card plays its
 avatar only while pointed at, and a selected row's holds still, as
 decorations do.
 
-The GIF is asked for only while it's to play (`pictures_shown`, or while a
-participant is in the active call so speech starts without a fetch stall), at
-128 pixels as other avatars, and decodes the frame showing; its player, which
-keeps the frames it made within the shared 32 MiB
-(`SHARED_FRAME_CACHE_BYTES`), goes with the first view that no longer plays
+The GIF is asked for only while it's to play (`pictures_shown`), or in a call
+once its owner first speaks, at 128 pixels as other avatars, and decodes the
+frame showing; its player, which keeps the frames it made within the shared
+32 MiB (`SHARED_FRAME_CACHE_BYTES`), goes with the first view that no longer plays
 it (for pointer-hovered avatars) or when leaving the call (for call avatars,
 which pause on their still with no redraws while silent so resuming speech
 doesn't re-decode from disk). The GIF's file and first frame then go with the

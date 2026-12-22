@@ -2498,9 +2498,6 @@ fn a_nitro_avatar_in_a_call_plays_only_while_speaking() {
         bob.muted = false;
         bob.connected = true;
         state.voice.participants.push(bob);
-
-        state.pictures.insert(me_gif.into(), me_party.clone());
-        state.pictures.insert(bob_gif.into(), bob_party.clone());
     });
     app.layout.prefs.animate = crate::layout::Animate::Always;
 
@@ -2528,17 +2525,28 @@ fn a_nitro_avatar_in_a_call_plays_only_while_speaking() {
     };
     let wanted = |app: &App, gif: &str| app.pictures_shown(false).iter().any(|url| url == gif);
 
-    // Silent in call: GIFs are prefetched so speech starts without a fetch
-    // stall, but no players are created until someone speaks.
-    assert!(wanted(&app, me_gif) && !plays(&app, &me_party));
-    assert!(wanted(&app, bob_gif) && !plays(&app, &bob_party));
+    // Silent in the call: no GIF is asked for.
+    assert!(!wanted(&app, me_gif) && !wanted(&app, bob_gif));
 
-    // Bob speaks on the call stage: Bob's player starts; mine still has none.
+    // Bob speaks on the call stage: his GIF is asked for and, once it has
+    // come, plays; mine isn't.
     super::change(&mut app, |state| {
         state.voice.participants[1].speaking = true;
     });
+    assert!(wanted(&app, bob_gif) && !wanted(&app, me_gif));
+    super::change(&mut app, |state| {
+        state.pictures.insert(bob_gif.into(), bob_party.clone());
+    });
     assert!(plays(&app, &bob_party));
-    assert!(!plays(&app, &me_party));
+
+    // Quiet again, it's kept for the next time.
+    super::change(&mut app, |state| {
+        state.voice.participants[1].speaking = false;
+    });
+    assert!(wanted(&app, bob_gif));
+    super::change(&mut app, |state| {
+        state.voice.participants[1].speaking = true;
+    });
 
     // Muted cancels speaking: Bob's player pauses (holds its frame index
     // warm for smooth resumption without advancing) just like the green outline.
@@ -2559,9 +2567,9 @@ fn a_nitro_avatar_in_a_call_plays_only_while_speaking() {
     assert!(!wanted(&app, bob_gif) && !plays(&app, &bob_party));
     app.layout.prefs.animate = crate::layout::Animate::Always;
 
-    // Switch away to a text channel: Bob, listed in the call dock, still
-    // plays while speaking. This account, on its panel and under the voice
-    // channel, doesn't, as in Discord's client.
+    // Switch away to a text channel: the rows under the voice channel and
+    // this account's panel hold still, as in Discord's client. Bob plays
+    // while speaking once the call dock lists people.
     let text_room = app
         .client
         .state()
@@ -2576,9 +2584,13 @@ fn a_nitro_avatar_in_a_call_plays_only_while_speaking() {
     assert!(!crate::call::stage::stage_shown(&app));
 
     super::change(&mut app, |state| {
+        state.pictures.insert(me_gif.into(), me_party.clone());
         state.voice.participants[0].speaking = true;
         state.voice.participants[1].speaking = true;
     });
+    assert!(!wanted(&app, me_gif) && !plays(&app, &me_party));
+    assert!(!wanted(&app, bob_gif) && !plays(&app, &bob_party));
+    app.layout.dock_people = true;
     assert!(!wanted(&app, me_gif) && !plays(&app, &me_party));
     assert!(wanted(&app, bob_gif) && plays(&app, &bob_party));
 
