@@ -32,7 +32,7 @@ pub struct Cache {
 
 impl Cache {
     pub fn new(
-        device: &wgpu::Device,
+        _device: &wgpu::Device,
         _queue: &wgpu::Queue,
         backend: wgpu::Backend,
         layout: wgpu::BindGroupLayout,
@@ -40,12 +40,12 @@ impl Cache {
     ) -> Self {
         #[cfg(all(feature = "image", not(target_arch = "wasm32")))]
         let worker =
-            Worker::new(device, _queue, backend, layout.clone(), _shell);
+            Worker::new(_device, _queue, backend, layout.clone(), _shell);
 
         Self {
             #[cfg(feature = "image")]
             video: super::video::Cache::new(backend, layout.clone()),
-            atlas: Atlas::new(device, backend, layout),
+            atlas: Atlas::new(backend, layout),
             #[cfg(feature = "image")]
             raster: Raster {
                 cache: crate::image::raster::Cache::default(),
@@ -301,7 +301,7 @@ impl Cache {
         {
             return Some((
                 entry,
-                bind_group.as_ref().unwrap_or(self.atlas.bind_group()),
+                bind_group.as_ref().unwrap_or_else(|| self.atlas.bind_group()),
             ));
         }
 

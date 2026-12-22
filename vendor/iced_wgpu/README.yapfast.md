@@ -8,6 +8,9 @@ The iced client draws with it when its GPU setting is on
 
 Changes, marked `Yapfast port` in the source:
 
+- `src/image/atlas.rs`: create the texture and its bind group on the
+  first image upload, with enough layers for that upload.
+
 - `src/shader/image.wgsl`: an image's rounded edge at `0.5 - d`, as the quad
   shader and tiny-skia have it. Stock, `1.0 - d` put the edge half a pixel
   outside the box, and round avatars came out with flat sides.

@@ -373,7 +373,6 @@ impl Instance {
             },
         );
         let mut atlas = Atlas::with_size(
-            &self.device,
             self.backend,
             self.texture_layout.clone(),
             width.max(height),

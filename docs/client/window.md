@@ -19,6 +19,8 @@ Settings → Advanced → Render with the GPU, off by default, unless
 `--renderer gpu|software` says otherwise for that start.
 The window system allows one renderer per process, so a changed setting
 applies from the next start, which Advanced's Restart Yapfast makes.
+The GPU renderer allocates its image atlas when it first uploads an
+image or a rasterized SVG.
 `renderer::choose` lets only the chosen renderer start (each vendored one
 has a switch, as iced's own choice between them reads only
 `ICED_BACKEND`), before any picture is made, as each takes pictures in its
