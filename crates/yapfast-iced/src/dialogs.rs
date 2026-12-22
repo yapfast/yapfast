@@ -526,7 +526,8 @@ impl DeletePreview {
             }
             if cx.layout.prefs.link_previews.unwrap_or(true) {
                 let width = WIDTH.min(cx.look.window.width - 48.0) - 116.0;
-                for (place, (embed, laid)) in message.embeds.iter().zip(&self.embeds).enumerate() {
+                let mut next_part = crate::message::EMBED_PARTS;
+                for (place, laid) in self.embeds.iter().take(message.embeds.len()).enumerate() {
                     preview = preview.push(
                         cx.cover_message(
                             crate::message::embed::embed(
@@ -534,8 +535,8 @@ impl DeletePreview {
                                 usize::MAX,
                                 message,
                                 place,
-                                embed,
                                 laid,
+                                &mut next_part,
                                 width,
                             )
                             .map(|_| Message::Nothing),

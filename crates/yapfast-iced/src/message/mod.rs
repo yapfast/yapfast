@@ -422,11 +422,19 @@ pub fn message_content<'a>(
         content = content.push(crate::polls::view(ctx, message, poll));
     }
     if link_previews {
-        for (place, embed) in message.embeds.iter().enumerate() {
+        let mut next_part = EMBED_PARTS;
+        for place in 0..message.embeds.len() {
             if let Some(laid) = look.body.embeds.get(place) {
                 let width = content_width_of(ctx, index);
-                let card =
-                    crate::message::embed::embed(ctx, index, message, place, embed, laid, width);
+                let card = crate::message::embed::embed(
+                    ctx,
+                    index,
+                    message,
+                    place,
+                    laid,
+                    &mut next_part,
+                    width,
+                );
                 content = content.push(ctx.cover_message(if message.can_suppress_embeds {
                     embed::with_suppress(ctx, index, card, width)
                 } else {
