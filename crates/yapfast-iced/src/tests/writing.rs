@@ -705,8 +705,8 @@ fn the_timed_out_line_follows_the_twelve_hour_clock() {
     ));
 }
 
-/// Discord refused the saved login: the strip says so, not that Yapfast
-/// reconnects, and "Link again" opens Manage Accounts on Add Account. A
+/// Discord refused the saved login. The banner on chat and Friends offers
+/// "Link again", which opens the linking steps in Manage Accounts. A
 /// connection stopped for another reason says why, with no button.
 #[test]
 fn a_refused_login_says_to_link_again() {
@@ -735,6 +735,7 @@ fn a_refused_login_says_to_link_again() {
     ));
     app.client.apply(Event::DiscordAccounts {
         accounts: vec![yapfast_core::chat::DiscordAccount {
+            needs_login: false,
             id: "1".into(),
             username: "alex_main".into(),
             name: "alex_main".into(),
@@ -742,12 +743,20 @@ fn a_refused_login_says_to_link_again() {
         }],
         active: "1".into(),
     });
+    super::change(&mut app, |state| {
+        use yapfast_core::application::{DmScreen, Navigation};
+        state.navigation = Navigation::DirectMessages;
+        state.selected = None;
+        state.dm_screen = Some(DmScreen::Friends);
+    });
     let _ = app.sync();
+    assert!(shows(&app, refused));
     interact(&mut app, |ui| {
         ui.click("Link again").expect("Link again");
     });
     assert!(app.client.state().manage_accounts.is_some());
-    assert!(shows(&app, "Add Account"), "on the linking steps");
+    assert!(shows(&app, "Link your Discord account with your phone."));
+    assert!(!shows(&app, "Add Account"));
 }
 
 /// With Matrix, the strip over the composer says nothing of encryption

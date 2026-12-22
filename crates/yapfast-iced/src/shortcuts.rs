@@ -6,6 +6,7 @@ use std::sync::LazyLock;
 use iced::{
     Task,
     keyboard::{Key, Modifiers, key},
+    window,
 };
 use serde::Deserialize;
 use yapfast_core::application::Navigation;
@@ -19,6 +20,7 @@ use crate::{
 #[serde(rename_all = "snake_case")]
 pub enum Shortcut {
     Help,
+    Fullscreen,
     Mute,
     Deafen,
     Pins,
@@ -77,6 +79,7 @@ fn deserialize_modifiers<'de, D: serde::Deserializer<'de>>(
     #[serde(rename_all = "snake_case")]
     enum Chord {
         Alt,
+        None,
         Ctrl,
         CtrlShift,
         CtrlAlt,
@@ -85,6 +88,7 @@ fn deserialize_modifiers<'de, D: serde::Deserializer<'de>>(
     let ctrl = Modifiers::CTRL;
     Ok(match Chord::deserialize(deserializer)? {
         Chord::Alt => Modifiers::ALT,
+        Chord::None => Modifiers::empty(),
         Chord::Ctrl => ctrl,
         Chord::CtrlShift => ctrl | Modifiers::SHIFT,
         Chord::CtrlAlt => ctrl | Modifiers::ALT,
@@ -103,6 +107,7 @@ enum BoundKey {
 #[serde(rename_all = "snake_case")]
 enum NamedKey {
     Enter,
+    F11,
     ArrowUp,
     ArrowDown,
 }
@@ -119,6 +124,7 @@ impl BoundKey {
             Self::Named(named) => {
                 let expected = match named {
                     NamedKey::Enter => key::Named::Enter,
+                    NamedKey::F11 => key::Named::F11,
                     NamedKey::ArrowUp => key::Named::ArrowUp,
                     NamedKey::ArrowDown => key::Named::ArrowDown,
                 };
@@ -180,15 +186,20 @@ pub fn heard(
     physical: key::Physical,
     modifiers: Modifiers,
     status: iced::event::Status,
+    window: window::Id,
 ) -> Option<Message> {
     pressed(key, physical, modifiers)
         .filter(|shortcut| *shortcut != Shortcut::Emoji || status == iced::event::Status::Ignored)
-        .map(|shortcut| Message::Shortcut(shortcut, physical, modifiers))
+        .map(|shortcut| Message::Shortcut(shortcut, physical, modifiers, window))
 }
 
 /// Exact modifiers keep AltGr, text editing and larger chords separate.
 pub fn pressed(key: &Key, physical: key::Physical, modifiers: Modifiers) -> Option<Shortcut> {
-    if !(modifiers.control() || modifiers == Modifiers::ALT) || modifiers.logo() {
+    if modifiers.logo()
+        || !(modifiers.control()
+            || modifiers == Modifiers::ALT
+            || (modifiers.is_empty() && matches!(key, Key::Named(_))))
+    {
         return None;
     }
     let latin = key
@@ -203,7 +214,13 @@ pub fn pressed(key: &Key, physical: key::Physical, modifiers: Modifiers) -> Opti
 
 pub fn update(app: &mut App, shortcut: Shortcut) -> Task<Message> {
     use Shortcut::*;
-    if !crate::signin::workspace(app) || app.recording_keybind() {
+    if app.recording_keybind() {
+        return Task::none();
+    }
+    if shortcut == Fullscreen {
+        return crate::window_bar::update(app, crate::window_bar::Event::ToggleFullscreen);
+    }
+    if !crate::signin::workspace(app) {
         return Task::none();
     }
     // Voice controls work while a dialog is open, like the account buttons.
@@ -309,6 +326,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn fullscreen_matches_plain_f11_even_when_a_widget_has_focus() {
+        let key = Key::Named(key::Named::F11);
+        let physical = key::Physical::Code(key::Code::F11);
+        let id = window::Id::unique();
+        assert!(matches!(
+            heard(&key, physical, Modifiers::empty(), iced::event::Status::Captured, id),
+            Some(Message::Shortcut(Shortcut::Fullscreen, _, _, source)) if source == id
+        ));
+        assert_eq!(pressed(&key, physical, Modifiers::CTRL), None);
+        assert_eq!(pressed(&key, physical, Modifiers::ALT), None);
+    }
+
+    #[test]
     fn shortcuts_require_exact_modifiers_and_follow_non_latin_layouts() {
         let m = Key::Character("m".into());
         let physical = key::Physical::Code(key::Code::KeyM);
@@ -356,7 +386,8 @@ mod tests {
         use iced::event::Status;
         let e = Key::Character("e".into());
         let physical = key::Physical::Code(key::Code::KeyE);
-        let shortcut = |key: &Key, status| match heard(key, physical, Modifiers::CTRL, status) {
+        let id = window::Id::unique();
+        let shortcut = |key: &Key, status| match heard(key, physical, Modifiers::CTRL, status, id) {
             Some(Message::Shortcut(shortcut, ..)) => Some(shortcut),
             _ => None,
         };

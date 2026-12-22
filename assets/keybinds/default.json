@@ -1,5 +1,6 @@
 {
   "bindings": [
+    { "modifiers": "none", "key": "f11", "action": "fullscreen" },
     { "modifiers": "ctrl", "key": "/", "action": "help" },
     { "modifiers": "ctrl_shift", "key": "/", "action": "help" },
     { "modifiers": "ctrl", "key": "'", "action": "start_call" },
@@ -99,7 +100,8 @@
         ["Zoom in", "Ctrl + + or Ctrl + ="],
         ["Zoom out", "Ctrl + - or Ctrl + _"],
         ["Reset zoom to 100%", "Ctrl + 0"],
-        ["Turn off the active theme package", "Ctrl + Shift + T"]
+        ["Turn off the active theme package", "Ctrl + Shift + T"],
+        ["Toggle fullscreen", "F11"]
       ]
     }
   ]

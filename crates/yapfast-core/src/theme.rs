@@ -170,7 +170,7 @@ pub const YAP: Theme = Theme {
     edge: rgb(0x0c0d0f),
     text: rgb(0xeef0f4),
     secondary: rgb(0xb5b8c1),
-    muted: rgb(0x8d919c),
+    muted: rgb(0x8e929d),
     faint: rgb(0x5c606a),
     accent: rgb(0xffbf47),
     accent_hover: rgb(0xffcd70),
@@ -255,7 +255,7 @@ const CATPPUCCIN_MOCHA: Theme = Theme {
     edge: rgb(0x11111b),
     text: rgb(0xcdd6f4),
     secondary: rgb(0xbac2de),
-    muted: rgb(0x9399b2),
+    muted: rgb(0x959bb4),
     faint: rgb(0x6c7086),
     accent: rgb(0xcba6f7),
     accent_hover: rgb(0xccb4f6),
@@ -382,7 +382,7 @@ const NORD: Theme = Theme {
     edge: rgb(0x1f232c),
     text: rgb(0xeceff4),
     secondary: rgb(0xd8dee9),
-    muted: rgb(0x99a1b0),
+    muted: rgb(0xa8afbc),
     faint: rgb(0x616e88),
     accent: rgb(0x88c0d0),
     accent_hover: rgb(0xa6cedb),
@@ -393,7 +393,7 @@ const NORD: Theme = Theme {
     on_danger: rgb(0x090b10),
     live: rgb(0xa3be8c),
     loud: rgb(0xd08770),
-    link: rgb(0x81a1c1),
+    link: rgb(0x96b1cc),
     button_default: rgb(0x434c5e),
     button_default_hover: rgb(0x4c566a),
     overlay: rgb(0xffffff),
@@ -507,8 +507,8 @@ const ROSE_PINE_DAWN: Theme = Theme {
     outline_field: rgb(0xc8bec4),
     edge: rgb(0xcecacd),
     text: rgb(0x484365),
-    secondary: rgb(0x66617e),
-    muted: rgb(0x686380),
+    secondary: rgb(0x615c78),
+    muted: rgb(0x625d78),
     faint: rgb(0x9893a5),
     accent: rgb(0xd7827e),
     accent_hover: rgb(0xc9767c),
@@ -519,7 +519,7 @@ const ROSE_PINE_DAWN: Theme = Theme {
     on_danger: rgb(0xfffaf3),
     live: rgb(0x56949f),
     loud: rgb(0xea9d34),
-    link: rgb(0x286983),
+    link: rgb(0x276780),
     button_default: rgb(0xc8c0c6),
     button_default_hover: rgb(0xc1b7c1),
     overlay: rgb(0x575279),
@@ -561,7 +561,7 @@ const SAKURA: Theme = Theme {
     on_danger: rgb(0xffffff),
     live: rgb(0x2f9e6e),
     loud: rgb(0xee8a45),
-    link: rgb(0x6a5ad0),
+    link: rgb(0x6354c1),
     button_default: rgb(0xe3bacb),
     button_default_hover: rgb(0xd5a8bd),
     overlay: rgb(0x6b2d4a),
@@ -590,7 +590,7 @@ const CATPPUCCIN_FRAPPE: Theme = Theme {
     outline: rgb(0x414559),
     outline_chat: rgb(0x414559),
     outline_field: rgb(0x414559),
-    text: rgb(0xc6d0f5),
+    text: rgb(0xd0d9f8),
     secondary: rgb(0xb5bfe2),
     muted: rgb(0xaeb7d9),
     faint: rgb(0x838ba7),
@@ -603,9 +603,9 @@ const CATPPUCCIN_FRAPPE: Theme = Theme {
     on_danger: rgb(0x232634),
     live: rgb(0xa6d189),
     loud: rgb(0xef9f76),
-    link: rgb(0x8caaee),
+    link: rgb(0x98b3f0),
     button_default: rgb(0x51576d),
-    button_default_hover: rgb(0x626880),
+    button_default_hover: rgb(0x575d74),
     overlay: rgb(0xffffff),
     shimmer: rgba(0xffffff10),
     reply_spine: rgb(0x626880),
@@ -647,7 +647,7 @@ const CATPPUCCIN_MACCHIATO: Theme = Theme {
     loud: rgb(0xf5a97f),
     link: rgb(0x8aadf4),
     button_default: rgb(0x494d64),
-    button_default_hover: rgb(0x5b6078),
+    button_default_hover: rgb(0x55596e),
     overlay: rgb(0xffffff),
     shimmer: rgba(0xffffff10),
     reply_spine: rgb(0x5b6078),
@@ -716,7 +716,7 @@ const ONE_DARK: Theme = Theme {
     outline: rgb(0x313640),
     outline_chat: rgb(0x313640),
     outline_field: rgb(0x313640),
-    text: rgb(0xabb2bf),
+    text: rgb(0xb6bdc9),
     secondary: rgb(0xa4acba),
     muted: rgb(0x9ca5b4),
     faint: rgb(0x727c8f),
@@ -731,7 +731,7 @@ const ONE_DARK: Theme = Theme {
     loud: rgb(0xd19a66),
     link: rgb(0x56b6c2),
     button_default: rgb(0x3a404b),
-    button_default_hover: rgb(0x495162),
+    button_default_hover: rgb(0x434a58),
     overlay: rgb(0xffffff),
     shimmer: rgba(0xffffff10),
     reply_spine: rgb(0x495162),
@@ -838,7 +838,7 @@ const SOLARIZED_LIGHT: Theme = Theme {
     on_danger: rgb(0xfdf6e3),
     live: rgb(0x657600),
     loud: rgb(0x9e6700),
-    link: rgb(0x106aa2),
+    link: rgb(0x10669d),
     button_default: rgb(0xcec1a3),
     button_default_hover: rgb(0xbeaf8a),
     overlay: rgb(0x000000),
@@ -1709,6 +1709,33 @@ pub fn shown(theme: &Theme) -> Theme {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn built_in_text_and_plain_button_labels_are_readable() {
+        use crate::themes::check::contrast;
+
+        for built_in in BUILT_IN {
+            let theme = built_in.theme;
+            let check = |ink: Colour, ground: Colour| {
+                let ratio = contrast(ink.argb(), ground.argb());
+                assert!(
+                    ratio >= 4.5,
+                    "{}: {} on {} has contrast {ratio:.2}:1",
+                    built_in.name,
+                    hex(ink),
+                    hex(ground),
+                );
+            };
+            for ink in [theme.text, theme.secondary, theme.muted, theme.link] {
+                for ground in [theme.sidebar, theme.panel, theme.chat, theme.field] {
+                    check(ink, ground);
+                }
+            }
+            for ground in [theme.button_default, theme.button_default_hover] {
+                check(theme.text, ground);
+            }
+        }
+    }
 
     #[test]
     fn light_settings_panels_keep_controls_visible() {
