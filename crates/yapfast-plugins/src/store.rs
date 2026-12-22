@@ -229,9 +229,16 @@ impl Store {
             // One id, one install: two folders of a monorepo that declare the
             // same id are refused rather than overwriting each other, which is
             // how a copied template escapes review.
-            let source = entry.get("source").and_then(Value::as_str).unwrap_or("");
-            let path = entry.get("path").and_then(Value::as_str).unwrap_or("");
-            if source != package.source || path != package.path {
+            // The marketplace's own move to another address is the one
+            // exception.
+            let field = |name| entry.get(name).and_then(Value::as_str).unwrap_or("");
+            let same = crate::marketplace::same_repository(
+                field("source"),
+                field("ref"),
+                field("rev"),
+                &package.source,
+            );
+            if !same || field("path") != package.path {
                 anyhow::bail!("another plugin already uses {id}");
             }
         }
@@ -1257,7 +1264,13 @@ mod tests {
             .manifest
             .replace("\"api\":2", "\"api\":1")
             .replace("script", "wasm")
-            .replace("plugin.js", "plugin.wasm");
+            .replace("plugin.js", "plugin.wasm")
+            .replace(
+                "\"name\"",
+                r#""permissions":{"capabilities":["messages.read","messages.intercept"],"network":["example.com"]},
+                "limits":{"memory_pages":64},"on_failure":"block",
+                "activation":{"on":["startup","event:message_create","decorate"]},"name""#,
+            );
         store.install(&old).unwrap();
         store.set_enabled(&old.id, true).unwrap();
         let path = store.lock_path();
@@ -1275,6 +1288,17 @@ mod tests {
         let mut registry = crate::registry::Registry::load(&store);
         let entry = registry.entry(&old.id).unwrap();
         assert!(!entry.enabled && !entry.runs());
+        // What it had been allowed is there to compare an update with, and
+        // nowhere it would count as a permission.
+        assert_eq!(entry.manifest.permissions, Default::default());
+        assert!(!entry.manifest.on_failure.blocks());
+        assert_eq!(entry.subscriptions.mask(), 0);
+        assert_eq!(registry.summary(), Default::default());
+        let listed = registry.listed();
+        let accepted = listed[0].retired.as_ref().unwrap();
+        assert_eq!(accepted.permissions.capabilities.len(), 2);
+        assert_eq!(accepted.permissions.network.len(), 1);
+        assert_eq!((accepted.memory_pages, accepted.blocks), (64, true));
         assert!(
             registry
                 .set_enabled(&old.id, true, &store)
@@ -1585,6 +1609,40 @@ mod tests {
         // The same folder under the same source is an update, not a second
         // plugin.
         store.install(&first).expect("it updates");
+    }
+
+    /// The registry moved to another address: what was installed from the old
+    /// one is replaced from the new, never the other way, and nothing else is.
+    #[test]
+    fn an_install_follows_the_registry_to_its_new_address_only() {
+        let old = "https://github.com/6gah/yapfast-plugins-catalog";
+        let new = crate::marketplace::REGISTRY;
+        let fork = "https://github.com/ada/yapfast-plugins-catalog";
+        for (from, reference, to, path, follows) in [
+            (old, "1.0.0", new, "packages/ping", true),
+            (old, "HEAD", new, "packages/ping", true),
+            (old, "stable", new, "packages/ping", false),
+            (old, "1.0.0", new, "packages/pong", false),
+            (old, "1.0.0", fork, "packages/ping", false),
+            (fork, "1.0.0", new, "packages/ping", false),
+            (new, "1.0.0", old, "packages/ping", false),
+        ] {
+            let (_directory, mut store) = store();
+            let mut first = package("com.example.ping", "1.0.0", b"module one");
+            first.source = from.to_owned();
+            first.path = "packages/ping".to_owned();
+            first.reference = reference.to_owned();
+            store.install(&first).expect("it installs");
+            store.set_enabled(&first.id, true).expect("switched on");
+            let mut second = package("com.example.ping", "2.0.0", b"module two");
+            second.source = to.to_owned();
+            second.path = path.to_owned();
+            let what = format!("{from} at {reference} to {to} {path}");
+            assert_eq!(store.install(&second).is_ok(), follows, "{what}");
+            let kept = entry(&store, &first.id);
+            assert_eq!(kept.source, if follows { to } else { from }, "{what}");
+            assert!(kept.enabled, "{what}");
+        }
     }
 
     #[test]

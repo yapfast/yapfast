@@ -441,6 +441,15 @@ impl PluginState {
         self.bridge.permissions(plugin)
     }
 
+    /// Whether an update exceeds the permissions we know were accepted.
+    pub fn expands_access(
+        &self,
+        plugin: &PluginId,
+        next: &yapfast_plugin_api::capability::Permissions,
+    ) -> bool {
+        self.bridge.expands_access(plugin, next)
+    }
+
     /// What the person allowed a plugin of the powerful tier.
     pub fn powerful_granted(&self, plugin: &PluginId) -> crate::plugins::powerful::Granted {
         self.bridge.powerful_granted(plugin)
