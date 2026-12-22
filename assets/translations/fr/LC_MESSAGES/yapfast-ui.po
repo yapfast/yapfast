@@ -1679,6 +1679,10 @@ msgstr "Appel de {}..."
 msgid "Calling..."
 msgstr "Appel en cours..."
 
+#: crates/yapfast-iced/src/call/popups/device.rs
+msgid "CAMERA"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Camera"
 msgstr "Caméra"
@@ -5263,6 +5267,10 @@ msgstr "Aucune caméra trouvée. Branchez-en une et réessayez."
 msgid "No camera found. Connect one, then refresh."
 msgstr "Aucune caméra trouvée. Branchez-en une, puis actualisez."
 
+#: crates/yapfast-iced/src/call/popups/device.rs
+msgid "No cameras found. Connect one, then reopen this menu."
+msgstr ""
+
 #: crates/yapfast-iced/src/browse_channels.rs
 msgid "No channel's name matches that."
 msgstr "Aucun nom de salon ne correspond."
@@ -7337,6 +7345,10 @@ msgstr "Afficher plus"
 msgid "Show My Own Camera"
 msgstr "Afficher ma caméra"
 
+#: crates/yapfast-iced/src/call/popups/person.rs
+msgid "Show My Screen Share"
+msgstr "Afficher mon partage d'écran"
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Show name styles"
 msgstr "Afficher les styles de nom"
@@ -8437,6 +8449,10 @@ msgstr "Ce serveur a tous les avantages de boost."
 msgid "This setting has been automatically disabled because of your Reduced Motion setting."
 msgstr "Ce paramètre a été désactivé automatiquement à cause de votre réglage de réduction des animations."
 
+#: crates/yapfast-iced/src/call/stage/mod.rs
+msgid "This stream has been hidden."
+msgstr "Le stream a été masqué."
+
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "This theme doesn't set a window look, so yours shows."
 msgstr "Ce thème ne définit pas d'apparence de fenêtre, la vôtre s'affiche donc."
@@ -9257,7 +9273,7 @@ msgstr "Vocal"
 msgid "Voice & Video"
 msgstr "Voix et vidéo"
 
-#: crates/yapfast-iced/src/call/popups/mod.rs
+#: crates/yapfast-iced/src/call/popups/device.rs crates/yapfast-iced/src/call/popups/mod.rs
 msgid "Voice & Video Settings"
 msgstr "Paramètres voix et vidéo"
 

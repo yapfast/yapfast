@@ -14,6 +14,7 @@ pub const DEFAULT_SIZE: u32 = 2048;
 pub const MAX_SIZE: u32 = 2048;
 
 use crate::core::Size;
+use crate::core::time::{Duration, Instant};
 use crate::graphics::color;
 
 use std::sync::Arc;
@@ -27,6 +28,7 @@ pub struct Atlas {
     texture_bind_group: Arc<wgpu::BindGroup>,
     texture_layout: wgpu::BindGroupLayout,
     layers: Vec<Layer>,
+    last_resize: Instant,
 }
 
 impl Atlas {
@@ -100,6 +102,7 @@ impl Atlas {
             texture_bind_group: Arc::new(texture_bind_group),
             texture_layout,
             layers,
+            last_resize: Instant::now(),
         }
     }
 
@@ -121,8 +124,9 @@ impl Atlas {
             let entry = self.allocate(width, height)?;
 
             // We grow the internal texture after allocating if necessary
-            let new_layers = self.layers.len() - current_size;
-            self.grow(new_layers, device, encoder, self.backend);
+            if self.layers.len() > current_size {
+                self.resize(device, encoder, current_size);
+            }
 
             entry
         };
@@ -177,6 +181,22 @@ impl Atlas {
                     self.deallocate(&fragment.allocation);
                 }
             }
+        }
+    }
+
+    // Yapfast port: reclaim trailing empty layers without changing the
+    // indices of any live entries. Keep room for new images and avoid
+    // repeatedly resizing while a stream or a scrolling list fills the atlas.
+    pub fn trim(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+    ) {
+        if let Some(keep) = layers_to_keep(self.backend, &self.layers)
+            && self.last_resize.elapsed() >= Duration::from_secs(2)
+        {
+            self.layers.truncate(keep);
+            self.resize(device, encoder, keep);
         }
     }
 
@@ -441,23 +461,18 @@ impl Atlas {
         );
     }
 
-    fn grow(
+    fn resize(
         &mut self,
-        amount: usize,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        backend: wgpu::Backend,
+        copy_layers: usize,
     ) {
-        if amount == 0 {
-            return;
-        }
-
         // On the GL backend if layers.len() is a multiple of 6 we need to help wgpu figure out that this texture
         // is still a `GL_TEXTURE_2D_ARRAY` rather than `GL_TEXTURE_CUBE_MAP` or `GL_TEXTURE_CUBE_ARRAY`.
         // This will over-allocate some unused memory on GL, but it's better than not being able to
         // grow the atlas past multiples of 6!
         // https://github.com/gfx-rs/wgpu/blob/004e3efe84a320d9331371ed31fa50baa2414911/wgpu-hal/src/gles/mod.rs#L371
-        let depth_or_array_layers = match backend {
+        let depth_or_array_layers = match self.backend {
             wgpu::Backend::Gl if self.layers.len().is_multiple_of(6) => {
                 self.layers.len() as u32 + 1
             }
@@ -485,11 +500,7 @@ impl Atlas {
             view_formats: &[],
         });
 
-        let amount_to_copy = self.layers.len() - amount;
-
-        for (i, layer) in
-            self.layers.iter_mut().take(amount_to_copy).enumerate()
-        {
+        for (i, layer) in self.layers.iter().take(copy_layers).enumerate() {
             if layer.is_empty() {
                 continue;
             }
@@ -541,5 +552,213 @@ impl Atlas {
                     ),
                 }],
             }));
+        self.last_resize = Instant::now();
+    }
+}
+
+fn layers_to_keep(backend: wgpu::Backend, layers: &[Layer]) -> Option<usize> {
+    let minimum = if backend == wgpu::Backend::Gl { 2 } else { 1 };
+    let used = layers.iter().rposition(|layer| !layer.is_empty());
+    let Some(last) = used else {
+        return (layers.len() > minimum).then_some(minimum);
+    };
+
+    // Leave one spare layer after the last live allocation. Copying the live
+    // layers is worthwhile only if at least four layers and half the atlas
+    // can be released.
+    let keep = (last + 2).max(minimum);
+    (layers.len().saturating_sub(keep) >= 4 && keep <= layers.len() / 2)
+        .then_some(keep)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_atlas_keeps_the_backend_minimum() {
+        let layers = [Layer::Empty, Layer::Empty, Layer::Empty];
+        assert_eq!(layers_to_keep(wgpu::Backend::Dx12, &layers), Some(1));
+        assert_eq!(layers_to_keep(wgpu::Backend::Gl, &layers), Some(2));
+        assert_eq!(layers_to_keep(wgpu::Backend::Gl, &layers[..2]), None);
+    }
+
+    #[test]
+    fn shrink_only_reclaims_a_large_empty_tail() {
+        let mut layers = [
+            Layer::Full,
+            Layer::Empty,
+            Layer::Empty,
+            Layer::Empty,
+            Layer::Empty,
+            Layer::Empty,
+            Layer::Empty,
+            Layer::Empty,
+        ];
+        assert_eq!(layers_to_keep(wgpu::Backend::Dx12, &layers), Some(2));
+        assert_eq!(layers_to_keep(wgpu::Backend::Dx12, &layers[..5]), None);
+
+        layers[3] = Layer::Full;
+        assert_eq!(layers_to_keep(wgpu::Backend::Dx12, &layers), None);
+        layers[7] = Layer::Full;
+        assert_eq!(layers_to_keep(wgpu::Backend::Dx12, &layers), None);
+    }
+
+    #[test]
+    #[ignore = "requires a graphics adapter"]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn shrinks_a_gpu_atlas_and_preserves_live_pixels() {
+        use crate::graphics::futures::futures::executor::block_on;
+
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::from_env()
+                .unwrap_or(wgpu::Backends::PRIMARY),
+            ..Default::default()
+        });
+        let adapter = block_on(
+            instance.request_adapter(&wgpu::RequestAdapterOptions::default()),
+        )
+        .expect("GPU adapter");
+        let (device, queue) =
+            block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+                memory_hints: wgpu::MemoryHints::MemoryUsage,
+                ..Default::default()
+            }))
+            .expect("GPU device");
+        let backend = adapter.get_info().backend;
+        let layout =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: None,
+                entries: &[wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float {
+                            filterable: true,
+                        },
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                    count: None,
+                }],
+            });
+        let mut atlas = Atlas::new(&device, backend, layout);
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let mut belt = wgpu::util::StagingBelt::new(1024 * 1024);
+        let pixels = vec![0x5a; (DEFAULT_SIZE * DEFAULT_SIZE * 4) as usize];
+        let live = atlas
+            .upload(
+                &device,
+                &mut encoder,
+                &mut belt,
+                DEFAULT_SIZE,
+                DEFAULT_SIZE,
+                &pixels,
+            )
+            .expect("live image");
+
+        let original_layers = atlas.layers.len();
+        let discarded: Vec<_> = (0..7)
+            .map(|_| {
+                atlas
+                    .allocate(DEFAULT_SIZE, DEFAULT_SIZE)
+                    .expect("image allocation")
+            })
+            .collect();
+        atlas.resize(&device, &mut encoder, original_layers);
+        belt.finish();
+        let submission = queue.submit([encoder.finish()]);
+        belt.recall();
+        let _ = device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(submission),
+                timeout: None,
+            })
+            .unwrap();
+        drop(belt);
+
+        for entry in &discarded {
+            atlas.remove(entry);
+        }
+        let before = atlas.texture.size().depth_or_array_layers;
+        assert_eq!(before, 8);
+        let allocation_before = device.generate_allocator_report();
+
+        let mut encoder = device.create_command_encoder(&Default::default());
+        atlas.last_resize = Instant::now();
+        atlas.trim(&device, &mut encoder);
+        assert_eq!(
+            atlas.texture.size().depth_or_array_layers,
+            before,
+            "resize cooldown"
+        );
+        atlas.last_resize = Instant::now() - Duration::from_secs(2);
+        let started = Instant::now();
+        atlas.trim(&device, &mut encoder);
+        let after = atlas.texture.size().depth_or_array_layers;
+        assert_eq!(after, 2);
+        let submission = queue.submit([encoder.finish()]);
+        let _ = device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(submission),
+                timeout: None,
+            })
+            .unwrap();
+        let allocation_after = device.generate_allocator_report();
+        println!(
+            "{backend:?}: atlas layers {before} -> {after} (128 MiB -> 32 MiB), resize and wait {:?}",
+            started.elapsed()
+        );
+        if let (Some(before), Some(after)) =
+            (allocation_before, allocation_after)
+        {
+            println!(
+                "GPU allocator live bytes {} -> {}; reserved bytes {} -> {}",
+                before.total_allocated_bytes,
+                after.total_allocated_bytes,
+                before.total_reserved_bytes,
+                after.total_reserved_bytes
+            );
+        }
+
+        let readback = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 256,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            atlas.texture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: None,
+                    rows_per_image: None,
+                },
+            },
+            wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+        );
+        let submission = queue.submit([encoder.finish()]);
+        let slice = readback.slice(..);
+        let (sender, receiver) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |result| {
+            sender.send(result).unwrap()
+        });
+        let _ = device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(submission),
+                timeout: None,
+            })
+            .unwrap();
+        receiver.recv().unwrap().unwrap();
+        assert_eq!(&slice.get_mapped_range()[..4], &[0x5a; 4]);
+        readback.unmap();
+        atlas.remove(&live);
     }
 }
