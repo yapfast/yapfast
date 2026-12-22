@@ -130,7 +130,7 @@ place leads to the page and no further.
   this run.
 - Profiles (`pages/profiles.rs`, the form in `profile/editor/page.rs`), as
   Discord's page: a Main Profile tab and a Per-server Profiles tab with a
-  dropdown of the account's servers, each field under its heading with the
+  dropdown of the account's servers, each outlined field under its heading with the
   card it makes beside it as a preview, and the bar that asks to save over its foot
   (it shakes, and the page stays, when a tab, a server, another section, Close
   or Escape would lose what's written). It opens the core's profile editor
@@ -307,14 +307,15 @@ place leads to the page and no further.
   Developer has Developer Mode, Open Discord links in Yapfast (outside
   the preview) and the log's level; the Log card under it shows the log
   with Copy and Clear.
-- Appearance (`appearance.rs`): each theme as a small window in its own
-  colours, as many 150 px or wider across as fit, grouped by family with
-  a separate group for custom themes. Each group is sorted by name, with
+- Appearance (`appearance.rs`): each theme as an outlined tile showing a small
+  window in its own colours. Tiles are at least 150 px wide and grouped by family,
+  with a separate group for custom themes. Each group is sorted by name, with
   Yap pinned first.
   Long names end in an ellipsis.
   All, Dark and Light filter the tiles
   and hide empty groups. A click shows and keeps the theme, and its preview
-  gains a check. Its full name stays beside the filter. New theme opens the
+  gains a check. Its full name stays beside the filter, above a divider
+  that stays visible on the raised card. New theme opens the
   editor on a copy of the theme shown (Start
   from takes another, and its name unless it was renamed); each custom
   theme's pencil edits it. A colour's swatch opens its `ColourPad` card and

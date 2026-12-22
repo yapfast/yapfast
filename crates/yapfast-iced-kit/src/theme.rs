@@ -494,6 +494,12 @@ macro_rules! declare_theme {
             pub composer: Color,
             pub placeholder: Color,
             pub danger_text: Color,
+            /// A divider on a raised settings card.
+            pub raised_line: Color,
+            /// An idle form field's outline on the settings pane.
+            pub form_outline: Color,
+            /// An interactive control's outline on a raised settings card.
+            pub raised_control_outline: Color,
             /// The channel list's inks: a read channel's name, glyph and a
             /// category's name, and the open or unread channel's name. Bonfire
             /// draws Discord's, measured; other themes the muted and text
@@ -541,6 +547,9 @@ macro_rules! declare_theme {
                     composer: Color::TRANSPARENT,
                     placeholder: Color::TRANSPARENT,
                     danger_text: Color::TRANSPARENT,
+                    raised_line: Color::TRANSPARENT,
+                    form_outline: Color::TRANSPARENT,
+                    raised_control_outline: Color::TRANSPARENT,
                     channel_read: Color::TRANSPARENT,
                     channel_white: Color::TRANSPARENT,
                     nav_read: Color::TRANSPARENT,
@@ -1090,6 +1099,9 @@ impl Theme {
                 self.chat,
                 4.5,
             ),
+            raised_line: readable_on(self.line, self.raised, 1.3),
+            form_outline: readable_on(self.outline, self.panel, 3.0),
+            raised_control_outline: readable_on(self.line, self.raised, 3.0),
             channel_read: if self.bonfire {
                 crate::style::hex(0x81828a)
             } else {
