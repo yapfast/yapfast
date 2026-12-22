@@ -7342,6 +7342,10 @@ msgstr "Pokaż więcej"
 msgid "Show My Own Camera"
 msgstr "Pokaż moją kamerę"
 
+#: crates/yapfast-iced/src/call/popups/person.rs
+msgid "Show My Screen Share"
+msgstr "Pokaż współdzielony przeze mnie ekran"
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Show name styles"
 msgstr "Pokaż styl nazw"
@@ -8441,6 +8445,10 @@ msgstr "Ten serwer ma wszystkie korzyści z podwyższenia."
 #: crates/yapfast-iced/src/settings/pages/accessibility.rs
 msgid "This setting has been automatically disabled because of your Reduced Motion setting."
 msgstr "Ustawienie zostało automatycznie wyłączone z powodu ustawienia Reduced Motion."
+
+#: crates/yapfast-iced/src/call/stage/mod.rs
+msgid "This stream has been hidden."
+msgstr "Ten stream został ukryty."
 
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "This theme doesn't set a window look, so yours shows."
