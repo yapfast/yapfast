@@ -831,7 +831,9 @@ impl<'a> View<'a> {
         .into()
     }
 
-    /// The status as it is, which expands upward to show the others to choose.
+    /// The status as it is, which shows the others to choose under it. Closed,
+    /// its arrow points right, as Switch Accounts' does and as Discord's
+    /// client has both.
     fn status_row(self, status: AccountPresence, expanded: bool) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
         let name = tr(presence_label(status));
@@ -854,7 +856,7 @@ impl<'a> View<'a> {
                 if expanded {
                     Icon::ChevronDown
                 } else {
-                    Icon::ChevronUp
+                    Icon::ChevronRight
                 },
                 controls::SUBMENU_ARROW,
                 theme.text,
