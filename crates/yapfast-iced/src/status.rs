@@ -40,11 +40,12 @@ const BANNER: f32 = 80.0;
 const ROW: f32 = 40.0;
 const DOT: f32 = 20.0;
 const DIALOG: f32 = 460.0;
-/// The accounts' list's width, the gap between it and the card, and how long
-/// the list stays open after the pointer leaves the row or list so crossing
-/// the gap doesn't close it.
+/// The accounts' list's width, the gap between it and the card, how far the
+/// card goes on past its rows (its padding and their group's), and how long
+/// the list stays open after the pointer leaves both the row and the list.
 const FLYOUT: f32 = 220.0;
 const FLYOUT_GAP: f32 = 4.0;
+const FLYOUT_REACH: f32 = 24.0;
 const FLYOUT_CLOSE_DELAY: std::time::Duration = std::time::Duration::from_millis(180);
 pub const FIELD: &str = "status-text";
 /// What Clear After offers, as minutes where it's a time.
@@ -539,10 +540,10 @@ impl<'a> View<'a> {
             };
             let group = usize::from(custom) + cards + 1;
             place = place.beside(
-                opaque(self.flyout()),
+                self.flyout(),
                 vec![0, 0, 1, group, 0, 0],
                 0.0,
-                FLYOUT_GAP,
+                -FLYOUT_REACH,
             );
         }
         Some(place.into())
@@ -572,7 +573,9 @@ impl<'a> View<'a> {
     }
 
     /// Switch Accounts' list: the accounts linked here, the one in use
-    /// ticked, and Manage Accounts under them.
+    /// ticked, and Manage Accounts under them. The bare strip between the
+    /// row's end and the list counts as the list, so the pointer can cross
+    /// it at any speed.
     fn flyout(self) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
         let state = self.cx.state;
@@ -614,7 +617,8 @@ impl<'a> View<'a> {
                 .style(controls::lit_style(None, active, 4.0)),
             );
         let panel = theme.panel;
-        mouse_area(container(list).style(move |_| crate::style::panel(panel, line, 8.0)))
+        let list = container(list).style(move |_| crate::style::panel(panel, line, 8.0));
+        mouse_area(container(opaque(list)).padding(Padding::ZERO.left(FLYOUT_REACH + FLYOUT_GAP)))
             .on_enter(message(Event::AccountsFlyout(true)))
             .on_exit(message(Event::AccountsFlyout(false)))
             .into()

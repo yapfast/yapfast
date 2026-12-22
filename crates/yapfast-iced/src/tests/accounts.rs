@@ -137,6 +137,29 @@ fn old_switch_accounts_timer_cannot_close_a_reopened_popover() {
 }
 
 #[test]
+fn the_pointer_can_rest_between_switch_accounts_and_its_list() {
+    let (mut app, _folder) = preview();
+    two(&mut app);
+    let _ = app.update(Message::Status(StatusEvent::Toggle));
+    let _ = app.update(Message::Status(StatusEvent::Accounts));
+    // Past the row's end, still over the card's padding.
+    interact(&mut app, |ui| {
+        let row = ui.find("Switch Accounts").expect("the row");
+        let row = row.visible_bounds().expect("in view");
+        let at = iced::Point::new(crate::account::INSET + 288.0, row.center_y());
+        ui.point_at(at);
+        ui.simulate([iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+            position: at,
+        })]);
+    });
+    let _ = app.update(Message::Status(StatusEvent::AccountsRowExit));
+    for seq in 0..10 {
+        let _ = app.update(Message::Status(StatusEvent::AccountsLeaveDue(seq)));
+    }
+    assert!(shows(&app, "Manage Accounts"));
+}
+
+#[test]
 fn pressing_switch_accounts_opens_manage_accounts() {
     let (mut app, _folder) = preview();
     two(&mut app);
