@@ -119,6 +119,7 @@ pub fn action<'a, M: Clone + 'a>(
         motion: theme.motion(),
         small: false,
         icon: None,
+        icon_opacity: 1.0,
         // As Slint's ActionButton: the window's own face, 14 or 15 px bold,
         // whatever the theme's labels are (Bubblegum's pixel caps read as
         // section titles, not buttons).
@@ -143,8 +144,9 @@ pub struct Action<'a, M> {
     shadow: Shadow,
     motion: crate::theme::Motion,
     small: bool,
-    /// An icon before its label, drawn in its ink.
+    /// An icon before its label, drawn in its ink, and how strong.
     icon: Option<iced::advanced::image::Handle>,
+    icon_opacity: f32,
     label_font: iced::Font,
     small_size: f32,
     large_size: f32,
@@ -177,6 +179,22 @@ impl<M: Clone> Action<'_, M> {
     /// An icon before the label (16 px small, else 18), drawn in its ink.
     pub fn icon(mut self, icon: iced::advanced::image::Handle) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    /// While disabled, its rest face and ink at half strength, as Discord
+    /// draws a card's button it can't use, rather than the flat disabled
+    /// face.
+    pub fn faint(mut self, theme: &Theme) -> Self {
+        if self.message.is_none() {
+            let half = |color: Color| Color {
+                a: color.a * 0.5,
+                ..color
+            };
+            self.faces.ground = [half(theme.button_default); 2];
+            self.faces.ink = [half(theme.text); 2];
+            self.icon_opacity = 0.5;
+        }
         self
     }
 
@@ -221,11 +239,15 @@ impl<'a, M: Clone + 'a> From<Action<'a, M>> for Element<'a, M> {
                     })
                     .font(action.label_font);
                 let side = if action.small { 16.0 } else { 18.0 };
+                let icon_opacity = action.icon_opacity;
                 match action.icon {
                     Some(icon) => Element::from(
-                        row![crate::widgets::Pic::square(icon, side), label]
-                            .spacing(8)
-                            .align_y(Alignment::Center),
+                        row![
+                            crate::widgets::Pic::square(icon, side).opacity(icon_opacity),
+                            label
+                        ]
+                        .spacing(8)
+                        .align_y(Alignment::Center),
                     ),
                     None => label.into(),
                 }
