@@ -647,8 +647,8 @@ mod tests {
         for rgb in [[24, 24, 24], [127, 127, 127], [220, 45, 93], [0, 255, 0]] {
             let mut captured = [0u8; 40]; // 4x2 BGRA with padded rows.
             let mut preview = [0u8; 32];
-            for row in captured.chunks_exact_mut(20) {
-                for pixel in row[..16].chunks_exact_mut(4) {
+            for row in captured.as_chunks_mut::<20>().0 {
+                for pixel in row[..16].as_chunks_mut::<4>().0 {
                     pixel.copy_from_slice(&[rgb[2], rgb[1], rgb[0], 0]);
                 }
             }
@@ -656,20 +656,34 @@ mod tests {
                 desktop_to_rgba(&captured, 20, (4, 2), &mut preview, (4, 2));
                 assert!(
                     preview
-                        .chunks_exact(4)
-                        .all(|p| p == [rgb[0], rgb[1], rgb[2], 255])
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .all(|p| *p == [rgb[0], rgb[1], rgb[2], 255])
                 );
                 let mut smaller = [0; 16];
                 desktop_to_rgba(&captured, 20, (4, 2), &mut smaller, (2, 2));
                 assert!(
                     smaller
-                        .chunks_exact(4)
-                        .all(|p| p == [rgb[0], rgb[1], rgb[2], 255]),
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .all(|p| *p == [rgb[0], rgb[1], rgb[2], 255]),
                     "scaled {rgb:?} to {smaller:?}"
                 );
                 // Capture the displayed preview again in desktop byte order.
-                for (from, to) in preview.chunks_exact(16).zip(captured.chunks_exact_mut(20)) {
-                    for (from, to) in from.chunks_exact(4).zip(to.chunks_exact_mut(4)) {
+                for (from, to) in preview
+                    .as_chunks::<16>()
+                    .0
+                    .iter()
+                    .zip(captured.as_chunks_mut::<20>().0)
+                {
+                    for (from, to) in from
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .zip(to.as_chunks_mut::<4>().0)
+                    {
                         to.copy_from_slice(&[from[2], from[1], from[0], 0]);
                     }
                 }
