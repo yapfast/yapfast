@@ -812,7 +812,13 @@ async fn keep_for(
     while !ended {
         ended = snapshots.changed().await.is_err();
         if !ended {
-            tokio::time::sleep_until(next_save(saved, tokio::time::Instant::now())).await;
+            let due = next_save(saved, tokio::time::Instant::now());
+            // The service ended meanwhile. Whatever ended it, a switch or
+            // logging out, deletes the files or starts another service that
+            // writes them, over which this one's must not go later.
+            if !wait_to_save(&mut snapshots, due).await {
+                return;
+            }
         }
         let snapshot = snapshots.borrow_and_update().clone();
         if snapshot.status != Status::Online {
@@ -848,6 +854,21 @@ fn next_save(
 ) -> tokio::time::Instant {
     let soonest = now + SAVE_DELAY;
     saved.map_or(soonest, |saved| soonest.max(saved + SAVE_INTERVAL))
+}
+
+/// Waits until `due`, when it's time to save; false as soon as the service
+/// ends before then.
+async fn wait_to_save(
+    snapshots: &mut watch::Receiver<Arc<Snapshot>>,
+    due: tokio::time::Instant,
+) -> bool {
+    loop {
+        match tokio::time::timeout_at(due, snapshots.changed()).await {
+            Err(_) => return true,
+            Ok(Ok(())) => {}
+            Ok(Err(_)) => return false,
+        }
+    }
 }
 
 /// Where a channel's messages are kept. Channel ids are numbers, which keeps
@@ -1600,6 +1621,20 @@ mod tests {
             now - SAVE_DELAY + SAVE_INTERVAL,
             "saved lately"
         );
+    }
+
+    #[tokio::test]
+    async fn waiting_to_save_ends_with_the_service() {
+        let (service, mut snapshots) = watch::channel(Arc::new(Snapshot::default()));
+        let now = tokio::time::Instant::now();
+        assert!(wait_to_save(&mut snapshots, now).await, "time to save");
+        service.send_replace(Arc::default());
+        drop(service);
+        let waited = tokio::time::timeout(
+            Duration::from_secs(10),
+            wait_to_save(&mut snapshots, now + SAVE_INTERVAL),
+        );
+        assert_eq!(waited.await, Ok(false));
     }
 
     #[test]
