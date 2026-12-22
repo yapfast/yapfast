@@ -51,7 +51,7 @@ Message requests come from people outside the account's DMs. The screen
 lists each person once, under "Requests": their friend request, with Accept
 and Ignore, and under it the latest message of their message request, which
 opens the conversation; an unread one is marked New. Clicking a person's
-avatar or name opens their profile card. Discord's own client
+avatar or name opens their full profile. Discord's own client
 keeps the two apart, friend requests under Friends and message requests on a
 screen of their own; Yapfast puts them together, as one person's asking.
 Friend requests this account sent follow under "Sent". Those Discord marks
