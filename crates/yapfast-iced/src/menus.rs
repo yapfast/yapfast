@@ -494,9 +494,9 @@ pub fn folds(layout: &crate::layout::Layout) -> bool {
     !layout.submenus_beside.unwrap_or(SUBMENUS_BESIDE)
 }
 
-/// Whether a folding list slides, or snaps.
+/// Whether a folding list slides, or snaps, as it does with Reduce motion.
 fn slides(layout: &crate::layout::Layout) -> bool {
-    layout.submenus_slide.unwrap_or(true)
+    layout.submenus_slide.unwrap_or(true) && !layout.reduced_motion()
 }
 
 /// Frames while a list folding down is moving, and only then.

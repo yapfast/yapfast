@@ -193,7 +193,7 @@ The call's views and what they do are in `call/`.
   in it with Join the call, or Accept and Decline while it rings. A call
   ringing in a DM that isn't open shows a card at the window's top, its
   ring round the caller pulsing once a second (`call::dm::Pulse`, drawn
-  anew 30 times a second only while it rings), and
+  anew 30 times a second only while it rings, steady with Reduce Motion), and
   switching calls asks first (Escape cancels, Enter confirms). The DM's
   header starts a call or a video call, its buttons greyed while the call
   can't be joined (Discord offline, another call joining or leaving).
