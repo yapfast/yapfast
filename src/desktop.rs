@@ -146,10 +146,16 @@ impl yapfast_iced::Tray for Tray {
         self.0.available()
     }
 
-    fn show(&self, unread: u8, call: bool) {
+    fn show(&self, unread: u8, call: bool, voice: yapfast_iced::TrayVoice) {
         #[cfg(not(target_os = "macos"))]
         let unread = unread > 0;
-        self.0.show(crate::tray::Shown { unread, call });
+        #[cfg(target_os = "macos")]
+        let voice = yapfast_iced::TrayVoice::Disconnected;
+        self.0.show(crate::tray::Shown {
+            unread,
+            call,
+            voice,
+        });
     }
 
     fn set_icon(&self, root: &Path, source: IconTarget, choice: &IconChoice) {
