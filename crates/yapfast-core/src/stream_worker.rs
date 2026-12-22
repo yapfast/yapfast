@@ -298,7 +298,10 @@ fn capturer_options(
         kind,
         livekit::webrtc::desktop_capturer::DesktopCaptureSourceType::Screen
     );
-    #[cfg_attr(not(target_os = "macos"), expect(unused_mut))]
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(unused_mut, reason = "Only macOS configures the system picker")
+    )]
     let mut options = livekit::webrtc::desktop_capturer::DesktopCapturerOptions::new(kind);
     #[cfg(target_os = "macos")]
     options.set_sck_system_picker(system_picker);
