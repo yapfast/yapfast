@@ -32,7 +32,7 @@ impl Tray for Kept {
         self.available
     }
 
-    fn show(&self, unread: bool, _call: bool) {
+    fn show(&self, unread: bool, _call: bool, _voice: crate::TrayVoice) {
         self.shown.lock().expect("shown").push(unread);
     }
 }
@@ -88,6 +88,63 @@ fn only_a_continuously_minimized_window_forgets_pictures() {
             .iter()
             .any(|command| matches!(command, Command::Discord(DiscordCommand::ReleasePreviews)))
     );
+}
+
+#[test]
+fn tray_voice_follows_local_speech_and_mute_with_the_window_closed() {
+    use crate::TrayVoice;
+    use std::time::Instant;
+    let (mut app, _folder) = preview();
+    with_tray(&mut app, true);
+    for _ in 0..2 {
+        app.client
+            .dispatch(yapfast_core::application::Action::SelectRoom(
+                "lounge".into(),
+            ));
+        let _ = app.sync();
+    }
+    let id = app.shell.window.expect("the window");
+    let _ = app.update(Message::Shell(Event::CloseRequested(id)));
+    assert!(app.shell.window.is_none());
+    change(&mut app, |state| {
+        state.voice.muted = false;
+        state.voice.deafened = false;
+        let local = state
+            .voice
+            .participants
+            .iter_mut()
+            .find(|person| person.local)
+            .unwrap();
+        local.muted = false;
+        local.connected = true;
+        local.speaking = true;
+    });
+    assert_eq!(app.shell.tray_voice, TrayVoice::Speaking);
+    change(&mut app, |state| {
+        let local = &mut state.voice.participants[0];
+        local.speaking = false;
+        let mut remote = local.clone();
+        remote.local = false;
+        remote.id = "remote".into();
+        remote.person = "remote".into();
+        remote.speaking = true;
+        state.voice.participants.push(remote);
+    });
+    assert_eq!(app.shell.tray_voice, TrayVoice::Speaking);
+    assert!(app.shell.tray_voice_until.is_some());
+    app.shell.tray_voice_until = Some(Instant::now());
+    let _ = app.shell_event(Event::TrayVoiceExpired);
+    assert_eq!(app.shell.tray_voice, TrayVoice::Idle);
+    change(&mut app, |state| state.voice.muted = true);
+    assert_eq!(app.shell.tray_voice, TrayVoice::Muted);
+    change(&mut app, |state| state.voice.deafened = true);
+    assert_eq!(app.shell.tray_voice, TrayVoice::Deafened);
+    change(&mut app, |state| state.voice.deafened = false);
+    assert_eq!(app.shell.tray_voice, TrayVoice::Muted);
+    change(&mut app, |state| {
+        state.voice.phase = yapfast_core::voice::Phase::Disconnected;
+    });
+    assert_eq!(app.shell.tray_voice, TrayVoice::Disconnected);
 }
 
 #[test]

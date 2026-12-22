@@ -21,3 +21,19 @@ pub fn choose(gpu: bool) {
 pub fn gpu() -> bool {
     GPU.load(Ordering::Relaxed)
 }
+
+/// Draws a frame with a texture tied to its video source on the GPU.
+pub fn draw_video(
+    renderer: &mut iced::Renderer,
+    source: usize,
+    image: iced::advanced::image::Image,
+    bounds: iced::Rectangle,
+    clip: iced::Rectangle,
+) {
+    use iced::advanced::image::Renderer as _;
+
+    match renderer {
+        iced::Renderer::Primary(renderer) => renderer.draw_video(source, image, bounds, clip),
+        iced::Renderer::Secondary(renderer) => renderer.draw_image(image, bounds, clip),
+    }
+}

@@ -336,6 +336,7 @@ impl Application {
     /// with the click, rather than only when the statuses arrive.
     pub fn plugins_page_request(&mut self, request: Request) -> Vec<AppEffect> {
         let mut effects = self.plugins_page_answer(request);
+        self.watch_gateway(self.plugins_on());
         effects.extend(self.plugins_interface_moved());
         effects
     }
@@ -423,7 +424,7 @@ impl Application {
                 delete_data,
             } => self.plugins_remove(&plugin, delete_data),
             Request::RollBack { plugin } => self.plugins_roll_back(&plugin),
-            Request::InstallWasm(path) => self.plugins_install_wasm(&path),
+            Request::InstallScript(path) => self.plugins_install_script(&path),
             // Taking something back from a plugin's page takes effect on its
             // next request, not on the next start: the gate asks every time.
             Request::Revoke { plugin, permission } => self.plugins_revoke(&plugin, &permission),
@@ -456,6 +457,14 @@ impl Application {
             } => {
                 self.plugins_setting_widget(&plugin, &key, &id, &value);
                 Vec::new()
+            }
+            Request::EditHook(edit) => {
+                if let Some(plugins) = self.state.plugins.as_mut()
+                    && let Err(error) = plugins.edit_hook(edit)
+                {
+                    self.state.notice = Some(format!("Couldn't change hook order. {error:#}"));
+                }
+                vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
             }
             // Advanced's two pickers. Each changes one number of the pair the
             // runtime holds, and the page draws itself again so it shows the
@@ -1042,6 +1051,7 @@ impl Application {
                         enabled: true,
                     })));
                 }
+                self.watch_gateway(self.plugins_on());
                 effects.extend(self.plugins_interface_moved());
                 true
             }
@@ -1582,12 +1592,12 @@ impl Application {
         vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
     }
 
-    /// Writes a `.wasm` file the person picked into the store.
+    /// Writes a `.js` file the person picked into the store.
     ///
     /// The plugin it becomes is installed and off: nothing runs until they
     /// enable it, which is the choice the row offers next.
-    fn plugins_install_wasm(&mut self, path: &std::path::Path) -> Vec<AppEffect> {
-        let fetched = match installing::from_wasm(path) {
+    fn plugins_install_script(&mut self, path: &std::path::Path) -> Vec<AppEffect> {
+        let fetched = match installing::from_script(path) {
             Ok(fetched) => fetched,
             Err(error) => {
                 self.state.notice = Some(error);
@@ -1690,16 +1700,16 @@ mod tests {
         assert!(matches!(view.helper, Helper::Stopped | Helper::Missing));
     }
 
-    /// A picked `.wasm` becomes a row: installed, not enabled, and drawn again
+    /// A picked `.js` becomes a row: installed, not enabled, and drawn again
     /// at once.
     #[test]
     fn a_picked_file_shows_up_installed_and_off() {
         let directory = tempfile::tempdir().expect("a data directory");
         let source = tempfile::tempdir().expect("a folder to pick from");
-        let module = source.path().join("echo.wasm");
+        let module = source.path().join("echo.js");
         std::fs::copy(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../testing/plugins/bad_answer.wasm"),
+                .join("../../testing/plugins/bad_answer.js"),
             &module,
         )
         .expect("a module");
@@ -1708,8 +1718,8 @@ mod tests {
         std::fs::write(
             source.path().join("yapfast-plugin.json"),
             r#"{
-                "api": 1, "id": "local.echo", "name": "Echo", "version": "0.1.0",
-                "wasm": "echo.wasm", "limits": { "memory_pages": 64 },
+                "api": 2, "id": "local.echo", "name": "Echo", "version": "0.1.0",
+                "script": "echo.js", "limits": { "memory_pages": 64 },
                 "permissions": { "capabilities": [], "network": [] }
             }"#,
         )
@@ -1719,7 +1729,7 @@ mod tests {
         let (events, _received) = tokio::sync::mpsc::unbounded_channel();
         app.open_plugins(directory.path(), "0.3.0", events);
 
-        let effects = app.plugins_page_request(Request::InstallWasm(module));
+        let effects = app.plugins_page_request(Request::InstallScript(module));
         assert_eq!(effects.len(), 1, "the page draws itself again");
 
         let view = app.plugins_page();
@@ -1838,8 +1848,8 @@ mod tests {
     /// form is the manifest's, so it exists without anything running.
     fn settings_plugin() -> installing::Fetched {
         let manifest = r#"{
-            "api": 1, "id": "local.settings", "name": "Settings", "version": "0.1.0",
-            "wasm": "plugin.wasm", "limits": { "memory_pages": 64 },
+            "api": 2, "id": "local.settings", "name": "Settings", "version": "0.1.0",
+            "script": "plugin.js", "limits": { "memory_pages": 64 },
             "permissions": { "capabilities": [], "network": [] },
             "settings": [
                 { "key": "mode", "type": "select", "label": "When a word matches",
@@ -1999,7 +2009,7 @@ mod tests {
                 "revision" => fetched.rev = "b".repeat(40),
                 "module" => {
                     fetched.module =
-                        Some(include_bytes!("../../../../../testing/plugins/echo.wasm").to_vec());
+                        Some(include_bytes!("../../../../../testing/plugins/echo.js").to_vec());
                 }
                 "permissions" | "powerful" => {
                     fetched.manifest = fetched
@@ -2257,16 +2267,16 @@ mod tests {
         let source = tempfile::tempdir().expect("a folder");
         std::fs::copy(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../testing/plugins/bad_answer.wasm"),
-            source.path().join("plugin.wasm"),
+                .join("../../testing/plugins/bad_answer.js"),
+            source.path().join("plugin.js"),
         )
         .expect("a module");
         let capabilities = serde_json::json!(capabilities);
         std::fs::write(
             source.path().join("yapfast-plugin.json"),
             serde_json::json!({
-                "api": 1, "id": id, "name": name, "version": "1.0.0",
-                "wasm": "plugin.wasm", "limits": { "memory_pages": 64 },
+                "api": 2, "id": id, "name": name, "version": "1.0.0",
+                "script": "plugin.js", "limits": { "memory_pages": 64 },
                 "permissions": { "capabilities": capabilities, "network": [] }
             })
             .to_string(),
@@ -2300,7 +2310,7 @@ mod tests {
         for (fetched, name, listed) in plugins {
             let id = fetched.id.to_string();
             let written = serde_json::json!({
-                "api": 1, "id": id, "name": name, "version": "1.0.0",
+                "api": 2, "id": id, "name": name, "version": "1.0.0",
                 "repo": "https://codeberg.org/ada/sample", "path": "",
                 "rev": fetched.rev,
                 "sha256": crate::plugins::store::sha256(fetched.module.as_deref().unwrap_or_default()),
@@ -2313,7 +2323,7 @@ mod tests {
         let catalog = crate::plugins::marketplace::Catalog::read(
             marketplace::REGISTRY,
             &"a".repeat(40),
-            &serde_json::json!({ "api": 1, "plugins": ids, "delisted": [] }).to_string(),
+            &serde_json::json!({ "api": 2, "plugins": ids, "delisted": [] }).to_string(),
             &entries,
             &[],
         )
@@ -2702,7 +2712,7 @@ mod tests {
     /// and the icons a closed page has to let go of.
     fn registry(icon: Option<Vec<u8>>) -> crate::plugins::marketplace::Catalog {
         let mut written = serde_json::json!({
-            "api": 1,
+            "api": 2,
             "id": "com.example.word-filter",
             "name": "Word Filter",
             "version": "1.4.0",
@@ -2721,7 +2731,7 @@ mod tests {
         crate::plugins::marketplace::Catalog::read(
             marketplace::REGISTRY,
             &"a".repeat(40),
-            r#"{ "api": 1, "plugins": ["com.example.word-filter"], "delisted": [] }"#,
+            r#"{ "api": 2, "plugins": ["com.example.word-filter"], "delisted": [] }"#,
             &[(
                 "plugins/com.example.word-filter.json".to_owned(),
                 written.to_string(),
@@ -2753,7 +2763,7 @@ mod tests {
     ) -> crate::plugins::marketplace::Catalog {
         let id = fetched.id.to_string();
         let written = serde_json::json!({
-            "api": 1, "id": id, "name": "Alpha", "version": "1.0.0",
+            "api": 2, "id": id, "name": "Alpha", "version": "1.0.0",
             "repo": "https://codeberg.org/ada/sample", "path": "",
             "rev": rev,
             "sha256": crate::plugins::store::sha256(fetched.module.as_deref().unwrap_or_default()),
@@ -2763,7 +2773,7 @@ mod tests {
         crate::plugins::marketplace::Catalog::read(
             marketplace::REGISTRY,
             &"a".repeat(40),
-            &serde_json::json!({ "api": 1, "plugins": [id], "delisted": [] }).to_string(),
+            &serde_json::json!({ "api": 2, "plugins": [id], "delisted": [] }).to_string(),
             &[(format!("plugins/{id}.json"), written.to_string())],
             &[],
         )

@@ -645,7 +645,7 @@ mod tests {
     fn reads_an_index_into_installable_folders() {
         let index = parse_index(
             REPO,
-            r#"{"api": 1, "plugins": ["plugins/word-filter", "plugins/quiet-hours"]}"#,
+            r#"{"api": 2, "plugins": ["plugins/word-filter", "plugins/quiet-hours"]}"#,
         )
         .unwrap();
         assert_eq!(
@@ -663,7 +663,7 @@ mod tests {
         // An index read at a ref offers its folders at that ref.
         let pinned = parse_index(
             &format!("{REPO}@v2"),
-            r#"{"api": 1, "plugins": ["plugins/a"]}"#,
+            r#"{"api": 2, "plugins": ["plugins/a"]}"#,
         )
         .unwrap();
         assert_eq!(pinned.plugins, [spec(REPO, Some("v2"), "plugins/a")]);
@@ -671,7 +671,7 @@ mod tests {
         assert_eq!(
             parse_index(
                 REPO,
-                r#"{"api": 1, "name": "ada's", "plugins": ["plugins/a"]}"#
+                r#"{"api": 2, "name": "ada's", "plugins": ["plugins/a"]}"#
             )
             .unwrap(),
             Index {
@@ -686,34 +686,34 @@ mod tests {
         assert!(matches!(refused("not json"), Error::IndexNotJson(_)));
         assert!(matches!(refused("[]"), Error::IndexNotJson(_)));
         assert!(matches!(
-            refused(r#"{"api": 1, "plugins": [1]}"#),
+            refused(r#"{"api": 2, "plugins": [1]}"#),
             Error::IndexNotJson(_)
         ));
         assert_eq!(
-            refused(r#"{"api": 2, "plugins": ["a"]}"#),
-            Error::IndexApi(Some(2))
+            refused(r#"{"api": 3, "plugins": ["a"]}"#),
+            Error::IndexApi(Some(3))
         );
         assert_eq!(refused(r#"{"plugins": ["a"]}"#), Error::IndexApi(None));
-        assert_eq!(refused(r#"{"api": 1}"#), Error::IndexEmpty);
-        assert_eq!(refused(r#"{"api": 1, "plugins": []}"#), Error::IndexEmpty);
-        assert_eq!(refused(r#"{"api": 1, "plugins": "a"}"#), Error::IndexEmpty);
+        assert_eq!(refused(r#"{"api": 2}"#), Error::IndexEmpty);
+        assert_eq!(refused(r#"{"api": 2, "plugins": []}"#), Error::IndexEmpty);
+        assert_eq!(refused(r#"{"api": 2, "plugins": "a"}"#), Error::IndexEmpty);
         assert_eq!(
-            refused(r#"{"api": 1, "plugins": ["../elsewhere"]}"#),
+            refused(r#"{"api": 2, "plugins": ["../elsewhere"]}"#),
             Error::Path("../elsewhere".to_owned())
         );
         assert_eq!(
-            refused(r#"{"api": 1, "plugins": ["plugins/a", "plugins/a"]}"#),
+            refused(r#"{"api": 2, "plugins": ["plugins/a", "plugins/a"]}"#),
             Error::IndexDuplicate("plugins/a".to_owned())
         );
         // Two spellings of one folder are one folder.
         assert_eq!(
-            refused(r#"{"api": 1, "plugins": ["plugins/a", "./plugins/a"]}"#),
+            refused(r#"{"api": 2, "plugins": ["plugins/a", "./plugins/a"]}"#),
             Error::IndexDuplicate("plugins/a".to_owned())
         );
         // An index is at the repository's root, not in a folder.
         let error = parse_index(
             "https://github.com/owner/repo#path=plugins/a",
-            r#"{"api": 1, "plugins": ["plugins/a"]}"#,
+            r#"{"api": 2, "plugins": ["plugins/a"]}"#,
         )
         .unwrap_err();
         assert_eq!(error, Error::IndexSource);
@@ -743,7 +743,7 @@ mod tests {
             Error::StrayRef,
             Error::IndexSource,
             Error::IndexNotJson("expected value at line 1 column 1".to_owned()),
-            Error::IndexApi(Some(2)),
+            Error::IndexApi(Some(3)),
             Error::IndexApi(None),
             Error::IndexEmpty,
             Error::IndexDuplicate("plugins/a".to_owned()),

@@ -4,7 +4,7 @@ An MCP server inside Yapfast, so a local MCP client — Claude Desktop, Claude
 Code, or anything else that speaks the Model Context Protocol — can read the
 conversations you can see and, if you allow it, send messages for you. This
 folder holds the manifest the plugin would ship with and the design; the module
-itself is the next step, written against the Rust PDK in `pdk/rust`.
+itself is the next step, written against the [TypeScript SDK](../../docs/plugins/sdk.md).
 
 ## What it is made of
 

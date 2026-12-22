@@ -579,8 +579,8 @@ impl Application {
     ///
     /// It is read from the same number the bridge reads before it writes an
     /// event, so the gateway builds a payload for exactly the kinds that would
-    /// be handed on. The enabled set is the only thing that changes it, and the
-    /// two places that change that call [`Self::watch_gateway`].
+    /// be handed on. Replacing a manifest can change this mask even when
+    /// the enabled switch stays on.
     #[cfg(feature = "discord")]
     fn plugin_kinds(&self) -> u64 {
         let Some(plugins) = self.state.plugins.as_deref() else {

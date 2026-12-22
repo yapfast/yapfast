@@ -964,6 +964,10 @@ impl PluginState {
         self.bridge.scope(plugin)
     }
 
+    pub fn edit_hook(&mut self, edit: crate::plugins::registry::HookEdit) -> anyhow::Result<()> {
+        self.bridge.edit_hook(edit)
+    }
+
     /// Changes where a plugin runs, kept in `scopes.json`; true when it
     /// changed. An error is a change that applies and couldn't be written down.
     pub fn set_scope(
