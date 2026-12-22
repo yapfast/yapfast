@@ -5265,6 +5265,8 @@ pub enum Event {
         result: Result<(), String>,
     },
     Voice(voice::State),
+    /// Someone started a Discord Activity in this Discord channel.
+    DiscordActivityStarted(String),
     /// A profile [`DiscordCommand::Profile`] asked for, or why Discord didn't give it.
     Profile {
         user: String,

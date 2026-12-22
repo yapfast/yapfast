@@ -1479,7 +1479,8 @@ impl<'a> crate::ctx::Ctx<'a> {
                 Some(Presence::Online | Presence::Mobile) | None => theme.live,
             };
             let scale = dot_size.unwrap_or(16.0).max(1.0) / 16.0;
-            layers = layers.push(crate::typing::badge(fill, hex(ring), self.plays, scale, at));
+            let plays = self.plays && !self.layout.reduced_motion();
+            layers = layers.push(crate::typing::badge(fill, hex(ring), plays, scale, at));
         } else if let Some((presence, ring, at)) = dot
             && let Some(dot) = self.mark(Mark::Dot(presence, ring))
         {

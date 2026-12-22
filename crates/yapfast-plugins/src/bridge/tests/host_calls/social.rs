@@ -5,8 +5,8 @@ use super::*;
 #[test]
 fn the_activities_are_published_as_the_chain_leaves_them() {
     use crate::bridge::more_calls::MoreNotice;
-    const FILTER: &str = r#"{"api":1,"id":"com.example.activities","name":"Activities",
-        "version":"1.0.0","wasm":"plugin.wasm",
+    const FILTER: &str = r#"{"api":2,"id":"com.example.activities","name":"Activities",
+        "version":"1.0.0","script":"plugin.js",
         "activation":{"on":["event:app_focus"]},
         "permissions":{"capabilities":["presence.write"]}}"#;
     let activities = serde_json::json!([{ "type": 0, "name": "Game" }]);
@@ -46,8 +46,8 @@ fn the_activities_are_published_as_the_chain_leaves_them() {
 #[test]
 fn overwrites_and_hidden_channels_need_servers_read() {
     use crate::bridge::more_calls::MoreCall;
-    const VIEWER: &str = r#"{"api":1,"id":"com.example.permissions","name":"Permissions",
-        "version":"1.0.0","wasm":"plugin.wasm",
+    const VIEWER: &str = r#"{"api":2,"id":"com.example.permissions","name":"Permissions",
+        "version":"1.0.0","script":"plugin.js",
         "permissions":{"capabilities":["servers.read"]}}"#;
     let (_directory, plugin, shared, notices) = setup(VIEWER);
     for (method, payload) in [
@@ -86,8 +86,8 @@ fn overwrites_and_hidden_channels_need_servers_read() {
 #[test]
 fn friends_change_behind_a_click() {
     use crate::bridge::more_calls::MoreCall;
-    const FRIENDLY: &str = r#"{"api":1,"id":"com.example.friends","name":"Friends",
-        "version":"1.0.0","wasm":"plugin.wasm",
+    const FRIENDLY: &str = r#"{"api":2,"id":"com.example.friends","name":"Friends",
+        "version":"1.0.0","script":"plugin.js",
         "permissions":{"capabilities":["relationships.write"]}}"#;
     let (_directory, plugin, shared, notices) = setup(FRIENDLY);
     let add = serde_json::json!({ "username": "ann" });
@@ -135,8 +135,8 @@ fn friends_change_behind_a_click() {
 #[test]
 fn a_channel_is_made_with_discords_body() {
     use crate::bridge::more_calls::MoreCall;
-    const MANAGER: &str = r#"{"api":1,"id":"com.example.manage","name":"Manage",
-        "version":"1.0.0","wasm":"plugin.wasm",
+    const MANAGER: &str = r#"{"api":2,"id":"com.example.manage","name":"Manage",
+        "version":"1.0.0","script":"plugin.js",
         "permissions":{"capabilities":["servers.manage","servers.read"]}}"#;
     let (_directory, plugin, shared, notices) = setup(MANAGER);
     shared.gesture(&plugin);
