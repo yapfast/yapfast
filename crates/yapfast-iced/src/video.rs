@@ -888,8 +888,10 @@ mod frame_tests {
             }));
             assert!(
                 target
-                    .chunks_exact(4)
-                    .all(|pixel| pixel == [93, 45, 220, 255])
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .all(|pixel| *pixel == [93, 45, 220, 255])
             );
         }
         unregister(address);
