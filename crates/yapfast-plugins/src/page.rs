@@ -575,6 +575,11 @@ const HARMLESS: [&str; 12] = [
 ];
 
 impl Review {
+    /// Explain what the combination of message and network access allows.
+    pub fn message_risk(&self) -> Option<Line> {
+        risk(&self.capabilities, &self.network)
+    }
+
     /// Whether it asks for anything risky: a powerful permission, a host to
     /// connect to, or any capability that reads, sends, shares or saves what
     /// is yours (every one that isn't in [`HARMLESS`]).
@@ -902,14 +907,15 @@ pub fn permission_groups(capabilities: &[String], hosts: &[String]) -> Vec<Permi
             lines.push(line);
         }
     };
-    for name in capabilities {
-        add(Reach::of(name), capability(name));
-    }
+    // Name the destinations before describing general network access.
     for host in hosts {
         add(
             Reach::Network,
-            (format!("Connects to {host}"), Tone::Normal),
+            (format!("Connects to {host}"), Tone::Strong),
         );
+    }
+    for name in capabilities {
+        add(Reach::of(name), capability(name));
     }
     groups
 }
@@ -2037,8 +2043,8 @@ mod tests {
         assert_eq!(
             kinds[2].lines,
             [
-                ("Can send your data to any website".to_owned(), Tone::Danger),
-                ("Connects to api.example.com".to_owned(), Tone::Normal)
+                ("Connects to api.example.com".to_owned(), Tone::Strong),
+                ("Can send your data to any website".to_owned(), Tone::Danger)
             ]
         );
         assert!(

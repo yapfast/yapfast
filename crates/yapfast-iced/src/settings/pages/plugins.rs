@@ -5035,7 +5035,7 @@ fn reach_title(reach: Reach) -> &'static str {
         Reach::Sound => "Sound and voice",
         Reach::Camera => "Camera and screen",
         Reach::Files => "Files",
-        Reach::Other => "Also",
+        Reach::Other => "Other access",
     }
 }
 /// `content` with a tooltip of `lines` under it, in the window's tooltip look.
