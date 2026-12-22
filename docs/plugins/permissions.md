@@ -13,14 +13,9 @@ manifests, kept in `grants.json`, and shown at install.
 
 ## The capabilities
 
-The dialog lists them in this order, which is the contract crate's order and not
-the order the manifest happens to write. A capability the manifest doesn't
-declare isn't shown, because the plugin can't use it. Every capability below
-has something behind it; changing the voice that goes into a call is the one
-part of the microphone still a design ([audio processing](audio-processing.md)).
-
-The last column is the dialog's own wording, a sentence each except the two
-audio capabilities, which share one line.
+The install dialog groups the permissions the plugin requests by what they
+let it do. The last column shows the text for each permission. Changing your
+voice in a call is still a design ([audio processing](audio-processing.md)).
 
 | Name | Grants | Shown as |
 | --- | --- | --- |
@@ -30,55 +25,56 @@ audio capabilities, which share one line.
 | `messages.send` | Send, within limits | Can send messages as you |
 | `messages.send.background` | Send without a recent user gesture | Sends messages automatically, without you doing anything. Automated sending can get your Discord account banned. |
 | `messages.retain` | Keep deleted messages visible | Keeps messages after they're deleted |
-| `messages.filter` | Hide messages from view, and show a message's words as other words on this screen (a decoration's `replace`) | Can hide messages from you, or change what they say on your screen |
+| `messages.filter` | Hide messages from view, and show a message's words as other words on this screen (a decoration's `replace`) | Can hide or edit messages on your screen |
 | `people.read` | Profiles, members, friends, presence, and how people look | Reads people's profiles |
 | `servers.read` | Servers, channels, roles, permissions | Reads server details |
 | `servers.manage` | Actions the person already has permission for, on their servers | Can change servers you manage |
 | `presence.write` | Status, custom status, activity | Changes your status |
-| `notifications.manage` | Mute, mark as read | Can mute and mark things read |
+| `notifications.manage` | Mute, mark as read | Can mute notifications and mark messages as read |
 | `typing.intercept` | Stop the typing indicator being sent | Can hide that you're typing |
-| `uploads.intercept` | Rename, withhold, read or replace files before upload, or send them to its own host | Can read and change files you upload, or send them somewhere else |
+| `uploads.intercept` | Rename, withhold, read or replace files before upload, or send them to its own host | Can read or change uploads and send them to another site |
 | `media.read` | Bytes of attachments, avatars and emoji | Reads attachments and pictures |
 | `files.save` | Hand the person a file to save, through the system's save dialog | Saves files where you choose |
-| `files.open` | Read a file the person picks in the system's open dialog, up to 64 MB, copied for it | Reads files you pick for it |
-| `voice.read` | The call: who is in it, who speaks, mute, deafen, screens and cameras; the person's microphone, speakers, volumes and noise suppression | Sees your calls |
-| `voice.control` | Change the microphone and speakers, their volumes and noise suppression, as the Voice & video page does, how loud each person and their stream sound (`voice.set_person_volume`); join a call (`voice.join`, on a click) and leave it; turn this account's camera off and stop its share (`voice.set_camera` with `on: false`, `voice.stop_live`). Turning the camera on and sharing are `voice.camera` and `voice.screen` | Changes your microphone, speakers, their volumes and noise suppression, and can join or leave calls for you |
-| `voice.camera` | Turn this account's camera on in its call (`voice.set_camera`, `voice.join` with `video`) or share a camera as a stream (`voice.go_live` with a `camera` source), with nobody at the keyboard; asked about the first time, in the dialog the powerful tier's first use opens | Can turn on your camera in calls without asking you each time; you're asked the first time |
-| `voice.screen` | Share a screen or a window in its call (`voice.go_live`), with nobody at the keyboard, picking it by id or name where the system's own dialog doesn't; stop it (`voice.stop_live`); asked about the first time, in the same dialog | Can share your screen or a window in calls without asking you each time; you're asked the first time |
-| `audio.play`, `audio.speak` | Play a sound, speak text through the OS | Plays sounds and speech |
-| `microphone` | Record the microphone as Ogg Opus or PCM, asked about the first time, with a red bar while it does | Records your microphone when it asks: you're asked the first time, and a red bar shows while it does, with Stop |
+| `files.open` | Read a file the person picks in the system's open dialog, up to 64 MB, copied for it | Reads files you choose |
+| `voice.read` | The call: who is in it, who speaks, mute, deafen, screens and cameras; the person's microphone, speakers, volumes and noise suppression | Sees who's in your calls and who's speaking |
+| `voice.control` | Change the microphone and speakers, their volumes and noise suppression, as the Voice & video page does, how loud each person and their stream sound (`voice.set_person_volume`); join a call (`voice.join`, on a click) and leave it; turn this account's camera off and stop its share (`voice.set_camera` with `on: false`, `voice.stop_live`). Turning the camera on and sharing are `voice.camera` and `voice.screen` | Can join or leave calls and change your microphone, speakers, volume and noise suppression |
+| `voice.camera` | Turn this account's camera on in its call (`voice.set_camera`, `voice.join` with `video`) or share a camera as a stream (`voice.go_live` with a `camera` source), with nobody at the keyboard; asked about the first time, in the dialog the powerful tier's first use opens | Can turn on your camera in calls. Yapfast asks only the first time. |
+| `voice.screen` | Share a screen or a window in its call (`voice.go_live`), with nobody at the keyboard, picking it by id or name where the system's own dialog doesn't; stop it (`voice.stop_live`); asked about the first time, in the same dialog | Can share your screen or a window in calls. Yapfast asks only the first time. |
+| `audio.play` | Play a sound | Plays sounds |
+| `audio.speak` | Speak text through the OS | Reads text aloud |
+| `microphone` | Record the microphone as Ogg Opus or PCM, asked about the first time, with a red bar while it does | Can record your microphone after you approve it once. Use Stop in the red bar to end recording. |
 | `notifications` | OS notifications | Shows notifications |
-| `clipboard.write` | Write text to the clipboard, up to 1 MB, on a gesture | Copy text to your clipboard when you click something in it. |
+| `clipboard.write` | Write text to the clipboard, up to 1 MB, on a gesture | Copies text to your clipboard when you click |
 | `ui.modify` | Change, hide or replace named parts of the interface, and hide, rename, picture, dot, tint or reorder the rail's places and the friends page's rows (`ui.mark_place`), how the expression picker and the `:` suggestions behave (`ui.picker_options`), how the picture viewer and the players do (`ui.media_options`), the pattern messages' times show in (`ui.time_options`), and the channel and member lists folded to a sliver that unrolls under the pointer, and pinned open (`ui.fold_panes`, `ui.pin_pane`) | Can change Yapfast's interface |
-| `network` | HTTPS to the hosts the manifest lists, and to no other; and `discord.unfurl`, Discord's servers opening links on those hosts as the account | Connects to the sites it lists, and can have Discord open links to them as you |
+| `network` | HTTPS to the hosts the manifest lists, and to no other; and `discord.unfurl`, Discord's servers opening links on those hosts as the account | Can request link previews using your Discord account |
 | `network.local` | One exact loopback port, which the manifest names | Connects to an app on this computer |
 | `open.app` | Open other applications through listed URI schemes | Opens other apps |
-| `messages.attach` | Send files it made, fetched, or its own assets, with the messages it sends | Sends files it makes with the messages it sends, as you |
-| `activity.set` | An activity of its own on the account's presence | Shows an activity of its own on your profile, which everyone who sees you on Discord sees |
-| `profile.write` | The bio, the pronouns and the custom status, asked about the first time | Can change your bio, pronouns and custom status; you're asked the first time |
-| `keybinds` | Named actions the person binds to keys in Settings → Keybinds, everywhere the desktop lets Yapfast watch keys or, with a keybind's `"scope": "window"`, only inside Yapfast's window (and with `when`, only while a room shows in split view), so it may suggest keys every app uses | Offers actions you can bind to keys; it never sees your keys |
-| `sounds.replace` | Its own sound assets in place of Yapfast's sound events, from the manifest's `sounds`, and `sounds.replace` and `sounds.clear` while it runs: a file of its own or the person's, another of Yapfast's sounds, and a volume for each | Replaces Yapfast's sounds with its own, and sets how loud they play |
-| `messages.search` | Discord's search, as the search box asks it | Searches your messages through Discord's search, as the search box does |
-| `drafts.read` | The drafts the person left unsent, and `composer_change` as they type | Reads what you type before you send it, and the drafts you left |
-| `account.sessions` | The devices signed in to the account, read-only | Sees the devices signed in to your account and where they are |
-| `spotify.control` | The linked Spotify's playback: what plays, and its controls | Sees and controls what your Spotify plays |
-| `links.offer` | Be asked about a link the person clicks on one of the `link-hosts` it lists, and offer an app to open it in, through one of its `schemes` | Offers to open links you click in other apps |
-| `window.title` | A few words after the window's title | Adds a few words to the window's title |
-| `switcher.rank` | See the quick switcher's search and what it found, and reorder or leave out places | Sees what you search in the quick switcher, and can reorder it |
-| `app.timing` | `startup_timing`, once a session | Reads how long Yapfast took to start |
-| `relationships.read` | `relationship_add`, `relationship_remove`, `relationship_request` and `relationships.affinities` | Sees friends being added and removed, friend requests, and who Discord ranks you closest to |
-| `images.web` | Pictures from the HTTPS hosts in `network`, in what it draws | Shows pictures from the sites it lists |
-| `overlay` | A layer of its own pictures over the window, which clicks go through, and frames at the pace it asks | Draws moving pictures over Yapfast's window; clicks go through them |
-| `oauth.login` | Sign the person in to the services its `oauth` names, in their browser, with its own app, and use the account through `http.fetch` | Asks you to sign in to another site in your browser, and uses that account |
+| `messages.attach` | Send files it made, fetched, or its own assets, with the messages it sends | Can attach files to messages it sends as you |
+| `activity.set` | An activity of its own on the account's presence | Shows a custom activity on your Discord profile |
+| `profile.write` | The bio, the pronouns and the custom status, asked about the first time | Can change your bio, pronouns and custom status. Yapfast asks only the first time. |
+| `keybinds` | Named actions the person binds to keys in Settings → Keybinds, everywhere the desktop lets Yapfast watch keys or, with a keybind's `"scope": "window"`, only inside Yapfast's window (and with `when`, only while a room shows in split view), so it may suggest keys every app uses | Adds shortcuts without seeing which keys you press |
+| `sounds.replace` | Its own sound assets in place of Yapfast's sound events, from the manifest's `sounds`, and `sounds.replace` and `sounds.clear` while it runs: a file of its own or the person's, another of Yapfast's sounds, and a volume for each | Replaces Yapfast's sounds and adjusts their volume |
+| `messages.search` | Discord's search, as the search box asks it | Searches your messages on Discord |
+| `drafts.read` | The drafts the person left unsent, and `composer_change` as they type | Reads your drafts and what you type before sending |
+| `account.sessions` | The devices signed in to the account, read-only | Sees your signed-in devices and their locations |
+| `spotify.control` | The linked Spotify's playback: what plays, and its controls | Sees and controls Spotify playback |
+| `links.offer` | Be asked about a link the person clicks on one of the `link-hosts` it lists, and offer an app to open it in, through one of its `schemes` | Sees when you click links to supported sites and offers to open them in another app |
+| `window.title` | A few words after the window's title | Adds text to the window title |
+| `switcher.rank` | See the quick switcher's search and what it found, and reorder or leave out places | Sees your quick switcher searches and can reorder or hide results |
+| `app.timing` | `startup_timing`, once a session | Checks how long Yapfast took to start |
+| `relationships.read` | `relationship_add`, `relationship_remove`, `relationship_request` and `relationships.affinities` | Sees friend requests, changes to your friends list and who Discord ranks closest to you |
+| `images.web` | Pictures from the HTTPS hosts in `network`, in what it draws | Loads images from approved sites |
+| `overlay` | A layer of its own pictures over the window, which clicks go through, and frames at the pace it asks | Draws over Yapfast without blocking clicks |
+| `oauth.login` | Sign the person in to the services its `oauth` names, in their browser, with its own app, and use the account through `http.fetch` | Can use your account on another site after you sign in through your browser |
 | `activity.read` | `game_start` and `game_stop`, the game Yapfast sees this account playing | Sees which game you're playing, even when you hide it |
-| `notifications.intercept` | The `notification_pre_show` hook: each notification about a message, its author and text, before it shows, to retitle, rewrite, add up to 3 buttons of its own to, keep back or show through Do Not Disturb; and `toast_pre_show`, the same for other plugins' toasts and notifications | Sees your notifications about messages and other plugins' toasts, and can change them, add buttons to them, keep them back or show them through Do Not Disturb |
-| `relationships.write` | Send, accept, ignore and cancel friend requests, end friendships, and make, list and revoke friend invites, each behind a click | Adds and removes friends, answers friend requests and makes friend invites |
-| `startup.open` | `discord.open_room`, `ui.open_beside` or `ui.open_page` once without a click, in the first minute after Yapfast starts | Opens a conversation or page of its choice when Yapfast starts |
-| `ui.lock` | `ui.open_dialog` with `lock`: a dialog with no close button that Escape and a click outside don't close, until the plugin clears it or is turned off; a passcode lock, say. Shown in the warning tone: the review says plainly that Settings > Plugins always gets the person out | Can cover Yapfast with a dialog you can't close until it lets you (turning the plugin off in Settings > Plugins always does) |
-| `servers.arrange` | `servers.arrange`: move servers, and make, rename, recolour and take apart folders, in the server list every client of the account shows | Can rearrange your server list and its folders, on every device you use |
-| `channels.decorate` | `ui.mark_beside`, a dot by the name of the room in split view; the manifest's `row_drags`, the channel, thread and DM rows dragged onto the conversation's right half it hears as `row_drop`; `ui.mark_row` and `ui.clear_rows`: badges, a tooltip and buttons on the channel list's rows and on the people under a voice channel, and rows kept out of the list; and the manifest's `row_clicks`, the Ctrl, Shift, Alt and middle clicks on a channel or DM row it takes in place of the room opening | Marks, explains or hides rows in your channel list, the people in voice channels and the room in split view, and hears rows you drag beside the conversation |
+| `notifications.intercept` | The `notification_pre_show` hook: each notification about a message, its author and text, before it shows, to retitle, rewrite, add up to 3 buttons of its own to, keep back or show through Do Not Disturb; and `toast_pre_show`, the same for other plugins' toasts and notifications | Can read, edit or hide notifications, add buttons and bypass Do Not Disturb |
+| `relationships.write` | Send, accept, ignore and cancel friend requests, end friendships, and make, list and revoke friend invites, each behind a click | Manages friends, friend requests and invites |
+| `startup.open` | `discord.open_room`, `ui.open_beside` or `ui.open_page` once without a click, in the first minute after Yapfast starts | Opens a conversation or page when Yapfast starts |
+| `ui.lock` | `ui.open_dialog` with `lock`: a dialog with no close button that Escape and a click outside don't close, until the plugin clears it or is turned off; a passcode lock, say. Shown in the warning tone: the review says plainly that Settings > Plugins always gets the person out | Can lock Yapfast behind a dialog. Turn the plugin off in Settings > Plugins to unlock it. |
+| `servers.arrange` | `servers.arrange`: move servers, and make, rename, recolour and take apart folders, in the server list every client of the account shows | Rearranges servers and folders across your devices |
+| `channels.decorate` | `ui.mark_beside`, a dot by the name of the room in split view; the manifest's `row_drags`, the channel, thread and DM rows dragged onto the conversation's right half it hears as `row_drop`; `ui.mark_row` and `ui.clear_rows`: badges, a tooltip and buttons on the channel list's rows and on the people under a voice channel, and rows kept out of the list; and the manifest's `row_clicks`, the Ctrl, Shift, Alt and middle clicks on a channel or DM row it takes in place of the room opening | Can label or hide channels and call participants, mark the split view and see which rows you drag into it |
 | `privacy.override` | `privacy.request` with `on: false`: streamer mode kept off while the screen is shared, a capture app runs or another plugin holds it on, so what it covers shows on stream | Can keep streamer mode off, even while you share your screen |
-| `voice.soundboard` | `voice.soundboard_play`: a soundboard sound into the call the account is in, and the `voice_pre_leave` hook to play one as the person leaves, as the soundboard's button plays it, which everyone there hears; and `http.fetch` of a soundboard sound's file on Discord's CDN, `https://cdn.discordapp.com/soundboard-sounds/<id>`, the one form the soundboard downloads it in, to play here (Discord's ExitSounds previews a sound so). Shown in the danger tone: others hear it | Plays soundboard sounds into your calls, which everyone in the call hears |
+| `voice.soundboard` | `voice.soundboard_play`: a soundboard sound into the call the account is in, and the `voice_pre_leave` hook to play one as the person leaves, as the soundboard's button plays it, which everyone there hears; and `http.fetch` of a soundboard sound's file on Discord's CDN, `https://cdn.discordapp.com/soundboard-sounds/<id>`, the one form the soundboard downloads it in, to play here (Discord's ExitSounds previews a sound so). Shown in the danger tone: others hear it | Plays soundboard sounds for everyone in the call |
 | `keys.read` | `key_down` and `key_up`: every key pressed and let go while a Yapfast window has the keyboard, wherever the focus is in it, named as the web's `KeyboardEvent.code` (and `KeyboardEvent.key` for a key that types nothing), never the character typed; nothing pressed in another app. Shown in the danger tone: what is typed in Yapfast could be spelled out from the keys | Sees which keys you press anywhere in Yapfast (not what you type into other apps) |
 
 Six of those sentences are shown in the dialog's danger tone, red and heavier:
@@ -117,7 +113,7 @@ their own, and every one of them is behind four things at once:
 1. **The manifest declares it**, and the install review shows each one as a red
    sentence in plain words — *This plugin can read every file in a folder you
    choose*, *This plugin can send your data to any website* — in a red box the
-   person has to tick, *I understand what this plugin will be able to do*,
+   person has to tick, *I understand what this plugin can do*,
    before Install does anything.
 2. **A switch in Settings → Plugins → Advanced**, *Allow powerful plugins*, off
    until the person turns it on. While it is off every powerful call is refused
@@ -152,12 +148,12 @@ and nothing powerful is allowed. The marketplace lists no powerful plugin as
 
 | Name | Grants | Shown as |
 | --- | --- | --- |
-| `fs.folder` | Read, or with `"files": { "write": true }` read and write, one folder the person picks | Can read the files in a folder you choose |
-| `fs.full` | The same over the home folder, or with `"scope": "disk"` the whole disk | Can read every file in your home folder |
+| `fs.folder` | Read, or with `"files": { "write": true }` read and write, one folder the person picks | Reads the files in a folder you choose |
+| `fs.full` | The same over the home folder, or with `"scope": "disk"` the whole disk | Reads every file in your home folder or disk |
 | `net.any` | `http.fetch` to any public HTTPS host, not only the listed ones | Can send your data to any website |
 | `net.listen` | An HTTP endpoint on `127.0.0.1` and `::1`, behind a token | Lets apps on this computer connect to it |
-| `messages.send.agent` | Sending without a keystroke, at `agent-per-minute` (1 to 20, six unsaid) | Sends messages as you without you pressing a key |
-| `net.socket` | Raw TCP, TLS over it, or a WebSocket, out; with `"socket-local": true` this computer and its network too | Can open raw connections to any server |
+| `messages.send.agent` | Sending without a keystroke, at `agent-per-minute` (1 to 20, six unsaid) | Can automatically send messages as you. Automated sending can get your Discord account banned. |
+| `net.socket` | Raw TCP, TLS over it, or a WebSocket, out; with `"socket-local": true` this computer and its network too | Can send data directly to any server |
 
 `messages.attach` is not powerful: it sends files the plugin made, fetched
 (with `http.fetch`) or its own assets, with a message, on the rails every send takes
@@ -167,11 +163,8 @@ the tier.
 
 ### Files
 
-The guest still has no filesystem: the helper's OS sandbox refuses every path,
-and keeping it that way is worth more than WASI's preopened directories, which
-would mean punching a hole in that sandbox per plugin and restarting the helper
-whenever a folder changes. The parent reads and writes on the plugin's behalf
-instead, through `fs.list`, `fs.stat`, `fs.read`, `fs.write` and
+The guest has no filesystem bindings. The parent reads and writes on
+the plugin's behalf through `fs.list`, `fs.stat`, `fs.read`, `fs.write` and
 `fs.thumbnail` ([the ABI](abi.md#the-powerful-tiers-calls)), and every path goes
 through one resolver (`yapfast-plugins/src/files.rs`):
 
@@ -594,8 +587,9 @@ address carries goes with it. So it is checked as `http.fetch` is, before
 anything is sent: `network` declared and every link's host on the manifest's
 `network` list (matched as above, `http` links too, since Discord opens those),
 or `net.any` behind its switch and the person's first yes. `messages.read` alone
-reaches nothing. The review's `network` line says so: *Connects to the sites it
-lists, and can have Discord open links to them as you*.
+reaches nothing. The review names each site once, then says *Can request
+link previews using your Discord account*. With no sites declared, it says
+*Can ask to connect to websites*.
 
 ## Grants
 
@@ -681,18 +675,14 @@ helper, no request, no dialog.
 
 Two things in the dialog are more than a list of lines.
 
-The first is a plugin that reads messages and reaches a network, which is the
-real threat a plugin poses: it can send what it reads to a server it names.
-Listing that as two unrelated lines hides it, so the dialog says instead:
+A plugin with `messages.read` and access to a site gets a warning.
 
-> It reads your messages and connects to api.example.com, so it could send your
-> messages to that server.
+> This plugin could send your messages to the site listed below.
 
-The hosts are the ones allowed, a declared one being granted by the install itself
-and the rest by the popup, joined as a list: "that server" for one and "those
-servers" for more, and no line at all when none is allowed. Reading here means
-`messages.read` and nothing else, so a plugin that holds `messages.send` or
-`messages.intercept` without it gets no such line either.
+The install dialog lists the sites under Network. The installed plugin's
+page names the allowed sites in the warning itself, including sites you
+approved later. It leaves out sites you denied. Without an allowed site or
+`messages.read`, there is no warning.
 
 The second is the danger tone's sentences, above: a plugin that sends without the
 person, records the microphone, turns the camera on or shares the screen says so
