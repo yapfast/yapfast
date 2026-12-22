@@ -246,7 +246,7 @@ Yapfast is back, rather than showing an error.
   A folder's menu leaves out Discord's Move to; what it offers is in
   [Notification settings](#notification-settings) and Folder settings.
   Folder settings, while Discord is connected, opens a dialog with the
-  folder's name (up to 100 characters; blank names it by its servers) and its
+  folder's name (up to 32 characters; blank names it by its servers) and its
   colour: Discord's 21 swatches, the first its default, and a colour another
   client picked that isn't a swatch as a swatch of its own. Done saves both in
   one write of the same `guild_folders` field, and the rail applies them at

@@ -161,6 +161,16 @@ fn folder_settings_rename_recolour_and_take_a_folder_apart() {
             .count(),
         FOLDER_NAME_LIMIT
     );
+    // A longer one another client gave it stays, and can be cut down.
+    let long = "B".repeat(FOLDER_NAME_LIMIT + 8);
+    app.state.folder_settings.as_mut().expect("open").name = long.clone();
+    app.dispatch(Action::FolderSettingsName(format!("{long}C")));
+    assert_eq!(app.state.folder_settings.as_ref().expect("open").name, long);
+    app.dispatch(Action::FolderSettingsName(long[1..].into()));
+    assert_eq!(
+        app.state.folder_settings.as_ref().expect("open").name,
+        long[1..]
+    );
     app.dispatch(Action::FolderSettingsName("Games".into()));
 
     // Delete folder takes it apart, leaving its servers where they are.

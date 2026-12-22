@@ -6,8 +6,9 @@
 
 use super::*;
 
-/// The most characters a folder's name may have, as Discord's own folders.
-pub const FOLDER_NAME_LIMIT: usize = 100;
+/// The most characters Folder Settings takes for a folder's name, as in
+/// Discord's client.
+pub const FOLDER_NAME_LIMIT: usize = 32;
 
 /// The colours Folder Settings offers, as Discord's: its default first,
 /// then the role colours, bright and dark.
@@ -66,7 +67,7 @@ impl Application {
     }
 
     /// Types a folder's name in Folder Settings, up to [`FOLDER_NAME_LIMIT`]
-    /// characters.
+    /// characters. A longer name another client gave it can only get shorter.
     pub(super) fn folder_settings_name(&mut self, name: String) -> Vec<Effect> {
         if let Some(dialog) = self
             .state
@@ -74,7 +75,8 @@ impl Application {
             .as_mut()
             .filter(|dialog| !dialog.saving)
         {
-            dialog.name = name.chars().take(FOLDER_NAME_LIMIT).collect();
+            let limit = FOLDER_NAME_LIMIT.max(dialog.name.chars().count());
+            dialog.name = name.chars().take(limit).collect();
             dialog.error = None;
         }
         vec![]

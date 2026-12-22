@@ -952,7 +952,7 @@ impl<'a> View<'a> {
                 message(Event::CloseFolder),
             ),
             form::heading(theme, tr("FOLDER NAME")),
-            form::field(theme, FOLDER_FIELD, "", &dialog.name)
+            form::field(theme, FOLDER_FIELD, tr("Server Folder"), &dialog.name)
                 .padding([8.0, 10.0])
                 .on_input(|name| message(Event::FolderName(name)))
                 .on_submit(message(Event::SaveFolder))
