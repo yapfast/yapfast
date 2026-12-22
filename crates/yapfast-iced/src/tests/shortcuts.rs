@@ -53,6 +53,7 @@ fn alt_arrows_switch_channels_even_when_captured_by_a_widget() {
     };
 
     let (mut app, _folder) = preview();
+    let window = app.shell.window.expect("preview window");
     let selected = |app: &crate::app::App| app.client.state().selected.clone();
     let up = || {
         shortcuts::heard(
@@ -60,6 +61,7 @@ fn alt_arrows_switch_channels_even_when_captured_by_a_widget() {
             Physical::Code(Code::ArrowUp),
             Modifiers::ALT,
             Status::Captured,
+            window,
         )
         .expect("previous channel")
     };
@@ -69,6 +71,7 @@ fn alt_arrows_switch_channels_even_when_captured_by_a_widget() {
             Physical::Code(Code::ArrowDown),
             Modifiers::ALT,
             Status::Ignored,
+            window,
         )
         .expect("next channel")
     };
