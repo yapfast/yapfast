@@ -4101,6 +4101,17 @@ pub enum DiscordCommand {
         folder: bool,
         before: Option<bool>,
     },
+    /// Changes a Discord folder's name and colour, by its Discord id: its
+    /// name, none for no name, and its colour as RGB, none for Discord's
+    /// default. With `delete` set the folder is taken apart instead, its
+    /// servers staying in their places, each on its own.
+    /// [`Event::FolderSaved`] follows.
+    EditFolder {
+        folder: String,
+        name: Option<String>,
+        color: Option<u32>,
+        delete: bool,
+    },
     /// Share the game the Discord account plays, or stop;
     /// [`Event::ShowGameSet`] follows.
     ShowGame(bool),
@@ -5421,6 +5432,9 @@ pub enum Event {
     StatusSet(Result<(), String>),
     /// Whether the account's server folders were saved.
     ServerFiled(Result<(), String>),
+    /// Whether [`DiscordCommand::EditFolder`] saved the folder's name and
+    /// colour, or took it apart, or why not.
+    FolderSaved(Result<(), String>),
     /// Whether [`DiscordCommand::FavoriteChannel`] was saved, or why not.
     ChannelFavorited(Result<(), String>),
     /// Whether [`DiscordCommand::ShowGame`] changed it, or why not.

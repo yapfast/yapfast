@@ -1697,6 +1697,30 @@ impl Tracker {
         })
     }
 
+    /// Renames or recolours the folder `folder`, by its Discord id, or takes
+    /// it apart with `delete`, in the server list the account's settings keep.
+    pub(super) fn edit_folder(
+        &mut self,
+        folder: &str,
+        name: Option<&str>,
+        color: Option<u32>,
+        delete: bool,
+    ) -> Option<super::ServerListWrite> {
+        let patch = settings::edit_folder(&self.server_list, folder, name, color, delete)?;
+        let shown = settings::server_list(&patch)?;
+        if *self.server_list == shown {
+            return None;
+        }
+        let shown = Arc::new(shown);
+        let previous = self.server_list.clone();
+        self.set_server_list(shown.clone());
+        Some(super::ServerListWrite {
+            patch,
+            previous,
+            shown,
+        })
+    }
+
     pub(super) fn restore_server_list(&mut self, change: super::ServerListWrite) -> bool {
         if !Arc::ptr_eq(&self.server_list, &change.shown) {
             return false;
@@ -3400,6 +3424,73 @@ mod tests {
             order(&tracker),
             ["Alpha", "Bravo", "Charlie", "Delta", "Echo"]
         );
+    }
+
+    #[test]
+    fn edits_and_takes_apart_a_folder_before_discord_confirms_it() {
+        let guild = |id: &str| json!({"id": id, "name": format!("S{id}"), "joined_at": "2026-01-01T00:00:00+00:00", "channels": [], "roles": []});
+        let games = settings::Folder {
+            id: "7".into(),
+            name: Some("Games".into()),
+            color: Some(0x5865f2),
+            servers: vec!["10".into(), "20".into()],
+        };
+        let ready = json!({
+            "user": {"id": "1", "username": "me"},
+            "guilds": [guild("10"), guild("20"), guild("30")],
+            "user_settings_proto": settings::write_server_list(&[
+                games.clone(),
+                settings::Folder { servers: vec!["30".into()], ..Default::default() },
+            ]).unwrap(),
+        });
+        let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
+        let names = |tracker: &Tracker| -> Vec<String> {
+            tracker
+                .servers
+                .iter()
+                .map(|server| server.name.clone())
+                .collect()
+        };
+        assert_eq!(names(&tracker), ["S10", "S20", "S30"]);
+
+        // A new name and colour shows before Discord confirms it, with the
+        // servers where they were...
+        let change = tracker
+            .edit_folder("7", Some("Play"), Some(0x1abc9c), false)
+            .unwrap();
+        assert_eq!(names(&tracker), ["S10", "S20", "S30"]);
+        let folder = &tracker.snapshot().folders[0];
+        assert_eq!(
+            (folder.name.as_deref(), folder.color),
+            (Some("Play"), Some(0x1abc9c))
+        );
+        // ...and goes back as it was when Discord refuses.
+        assert!(tracker.restore_server_list(change));
+        let folder = &tracker.snapshot().folders[0];
+        assert_eq!(
+            (folder.name.as_deref(), folder.color),
+            (Some("Games"), Some(0x5865f2))
+        );
+
+        // Taking it apart leaves its servers where they were, on their own.
+        let change = tracker.edit_folder("7", None, None, true).unwrap();
+        assert_eq!(names(&tracker), ["S10", "S20", "S30"]);
+        assert!(tracker.snapshot().folders.is_empty());
+        assert!(tracker.restore_server_list(change));
+        assert_eq!(tracker.snapshot().folders, [games]);
+        // Nothing to change writes nothing, and neither does a folder the
+        // list doesn't have.
+        assert!(
+            tracker
+                .edit_folder("7", Some("Games"), Some(0x5865f2), false)
+                .is_none()
+        );
+        assert!(
+            tracker
+                .edit_folder("99", Some("Nope"), None, false)
+                .is_none()
+        );
+        assert!(tracker.edit_folder("99", None, None, true).is_none());
     }
 
     #[test]

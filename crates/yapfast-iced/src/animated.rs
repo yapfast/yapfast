@@ -3,7 +3,7 @@
 //! that has fallen due, decoded by its [`Player`].
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
     sync::{
         Arc,
@@ -144,12 +144,20 @@ pub struct Players {
     // All picker tiles get the same redraw timestamp, even when the view
     // is rebuilt between input and paint.
     preview_work: RefCell<PreviewWork>,
+    /// Shown by what was built after its view ended: `responsive` content,
+    /// built as it's laid out, and other windows. The next view can't see
+    /// them coming, so it keeps their players, and the one after lets go
+    /// of those that weren't built again.
+    late: RefCell<HashSet<PlayKey>>,
+    /// Whether a view is being built.
+    building: Cell<bool>,
 }
 
 impl Players {
     /// A view begins: what it shows is noted afresh.
     pub fn begin(&self) {
-        self.shown.borrow_mut().clear();
+        *self.shown.borrow_mut() = self.late.take();
+        self.building.set(true);
     }
 
     /// `picture` playing in the view being built, drawn at `at` within a
@@ -164,12 +172,18 @@ impl Players {
         media: MediaLook,
     ) -> Animated<'_> {
         let animated = Animated::new(picture.clone(), size, at, cover, media, self);
-        self.shown.borrow_mut().insert(animated.key());
+        let shown = if self.building.get() {
+            &self.shown
+        } else {
+            &self.late
+        };
+        shown.borrow_mut().insert(animated.key());
         animated
     }
 
     /// A view was built: the players of what it didn't show go.
     pub fn end(&self) {
+        self.building.set(false);
         let shown = self.shown.borrow();
         self.playing
             .borrow_mut()
@@ -189,6 +203,7 @@ impl Players {
         *self.preview_work.borrow_mut() = PreviewWork::default();
         self.playing.borrow_mut().clear();
         self.shown.borrow_mut().clear();
+        self.late.borrow_mut().clear();
     }
 
     #[cfg(test)]
@@ -228,6 +243,7 @@ pub struct Animated<'a> {
     opacity: f32,
     on_hover: bool,
     preview: bool,
+    paused: bool,
     /// What shows until the first frame.
     still: Option<Handle>,
     media: MediaLook,
@@ -252,6 +268,7 @@ impl<'a> Animated<'a> {
             opacity: 1.0,
             on_hover: false,
             preview: false,
+            paused: false,
             still: None,
             media,
             players,
@@ -288,12 +305,20 @@ impl<'a> Animated<'a> {
         self
     }
 
+    /// Holds the still frame and schedules no redraws while `paused` is
+    /// true, keeping any already-decoded frames warm until playback resumes.
+    pub fn paused(mut self, paused: bool) -> Self {
+        self.paused = paused;
+        self
+    }
+
     /// Whether it plays now, laid out at `origin`: always, or for one
     /// that plays on hover, while `cursor` is over it in `viewport`.
     fn active(&self, origin: Point, viewport: &Rectangle, cursor: mouse::Cursor) -> bool {
-        !self.on_hover
-            || (cursor.is_over(*viewport)
-                && cursor.is_over(self.at + Vector::new(origin.x, origin.y)))
+        !self.paused
+            && (!self.on_hover
+                || (cursor.is_over(*viewport)
+                    && cursor.is_over(self.at + Vector::new(origin.x, origin.y))))
     }
 
     pub fn preview(mut self, preview: bool) -> Self {
@@ -482,7 +507,7 @@ impl Animated<'_> {
                     };
                     (Player::preview(&self.picture, now)?, Some(handle))
                 } else {
-                    (Player::new(&self.picture)?, None)
+                    (Player::new(&self.picture, now)?, None)
                 };
                 let frame_bytes = (to_width as usize) * (to_height as usize) * 4;
                 let total_bytes = total_frames.saturating_mul(frame_bytes);
@@ -664,7 +689,7 @@ mod tests {
             )
             .unwrap(),
         );
-        let mut normal = Player::new(&picture).unwrap();
+        let mut normal = Player::new(&picture, Instant::now()).unwrap();
         let mut now = normal.due().unwrap();
         let mut preview = Player::preview(&picture, now).unwrap();
         let _ = normal.next(now).unwrap();
@@ -677,9 +702,12 @@ mod tests {
         let players = Players::default();
         let size = Size::new(96., 96.);
         let at = Rectangle::with_size(size);
+        // Built within its view, as the picker's tiles are.
+        players.begin();
         let tile = players
             .animated(&picture, size, at, false, MediaLook::default())
             .preview(true);
+        players.end();
         let held = frame_cache_held().load(Ordering::Relaxed);
         for _ in 0..picture.animation.as_ref().unwrap().delays.len() {
             now = tile.step(Point::ORIGIN, &at, now).unwrap();
