@@ -5901,6 +5901,18 @@ impl Application {
             | Event::CommandIndex { .. }
             | Event::CommandIndexChanged { .. }
             | Event::AutocompleteChoices { .. } => return self.command_event(event),
+            Event::DiscordActivityStarted(channel) => {
+                let voice = &self.state.voice;
+                let here = voice.phase == Phase::Connected
+                    && voice
+                        .room
+                        .as_deref()
+                        .and_then(crate::discord::parse_room)
+                        .is_some_and(|(_, room)| room == channel);
+                if here {
+                    return vec![Effect::Sound(crate::sounds::Sound::ActivityStart)];
+                }
+            }
             Event::Voice(state) => {
                 let sounds = call_sounds(&self.state.voice, &state);
                 // Someone moved the call to another channel, as a bot does

@@ -679,6 +679,10 @@ pub enum Live {
     /// Discord asked for a captcha on an API request: `Some(url)` opens the
     /// local challenge page in the browser, and `None` signals waiting ended.
     Captcha(Option<String>),
+    /// Someone started a Discord Activity in `channel`.
+    ActivityStarted {
+        channel: String,
+    },
     /// This account is in `channel`, a voice channel of `guild`: where it
     /// joined, or where someone such as a bot moved it.
     VoiceChannel {

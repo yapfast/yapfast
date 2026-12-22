@@ -239,7 +239,7 @@ and tell me there.
 ### Not for you?
 
 - [Vesktop](https://vesktop.dev) if you want Vencord's plugin set as it is.
-  Yapfast's plugins are its own: WebAssembly modules installed from a git URL,
+  Yapfast's plugins are its own: JavaScript bundles installed from a git URL,
   each with a permission list you agree to at install. See
   [plugins](docs/plugins/README.md).
 - [Ripcord](https://cancel.fm/ripcord/) if you want something even plainer.
@@ -412,7 +412,7 @@ that.
 <br>
 
 Nope. They need a JavaScript runtime, and Yapfast's insides look nothing like
-what they expect. Yapfast's own plugins are WebAssembly modules installed from a
+what they expect. Yapfast's own plugins are JavaScript bundles installed from a
 git URL, with a small JSON API and a permission list shown at install; see
 [plugins](docs/plugins/README.md). An open source Vencord plugin could be ported
 to one.

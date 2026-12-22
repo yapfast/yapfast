@@ -223,6 +223,8 @@ impl Application {
                 insert,
             }) => self.plugins_upload_finished(id, file, name, insert),
             News::Notice(Notice::Status { plugin, status }) => {
+                // A development reload can replace subscriptions without a page action.
+                self.watch_gateway(self.plugins_on());
                 let mut effects = vec![AppEffect::Plugin(Effect::Status { plugin, status })];
                 effects.extend(self.plugins_interface_moved());
                 effects

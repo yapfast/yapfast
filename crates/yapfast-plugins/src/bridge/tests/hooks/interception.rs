@@ -27,8 +27,8 @@ fn typing(room: &str) -> HookSubject {
     })
 }
 
-const TYPING_MANIFEST: &str = r#"{"api":1,"id":"com.example.typing","name":"Typing","version":"1.0.0",
-        "wasm":"plugin.wasm",
+const TYPING_MANIFEST: &str = r#"{"api":2,"id":"com.example.typing","name":"Typing","version":"1.0.0",
+        "script":"plugin.js",
         "permissions":{"capabilities":["typing.intercept"]}}"#;
 
 #[test]
