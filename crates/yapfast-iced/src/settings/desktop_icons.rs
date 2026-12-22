@@ -55,7 +55,7 @@ impl Icons {
             return None;
         }
         Some(Self {
-            application: (!prefs.application_icon_follows_theme)
+            application: (!prefs.application_icon_follows_theme())
                 .then(|| Grid::new(root, IconTarget::Application)),
             tray: (!prefs.tray_uses_application_icon()).then(|| Grid::new(root, IconTarget::Tray)),
             picker: None,
@@ -127,7 +127,7 @@ impl Settings {
         }
         let (target, choice) = match event {
             Event::FollowTheme(on) => {
-                cx.layout.prefs.application_icon_follows_theme = on;
+                cx.layout.prefs.application_icon_follows_theme = Some(on);
                 cx.keep("application_icon_follows_theme", on);
                 icons.application =
                     (!on).then(|| Grid::new(cx.client.root(), IconTarget::Application));
@@ -215,7 +215,7 @@ impl<'a> Page<'a> {
         let prefs = &self.cx.layout.prefs;
         let follows = prefs.tray_uses_application_icon();
         let enabled = icons.picker.is_none();
-        let auto = prefs.application_icon_follows_theme;
+        let auto = prefs.application_icon_follows_theme();
         let mut card = self.card(Card::AppIcon).push(
             self.switch(
                 Key::AppIconFollowsTheme,

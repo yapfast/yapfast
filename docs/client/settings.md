@@ -358,7 +358,7 @@ place leads to the page and no further.
 - Window (`pages/window.rs`): what the desktop sees of Yapfast. Icons
   (`desktop_icons.rs`): Application
   icon shows the colours of the built-in themes as preview tiles, with Yap
-  selected by default. “Match the application icon to the theme” is off by
+  selected by default. “Match the application icon to the theme” is on by
   default. When on, the selected built-in theme supplies the icon, and themes
   without a matching icon use Yap. Turning it off restores the manual choice.
   The tray uses the effective application icon by default. Turning off

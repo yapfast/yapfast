@@ -414,7 +414,7 @@ pub struct Prefs {
     /// A theme's text glow: the soft edge it puts round text, which is
     /// drawing rather than a profile's cosmetic.
     pub text_glow: Option<bool>,
-    pub application_icon_follows_theme: bool,
+    pub application_icon_follows_theme: Option<bool>,
     pub application_icon: crate::desktop::IconChoice,
     pub tray_icon: Option<crate::desktop::IconChoice>,
     pub tray_uses_application_icon: Option<bool>,
@@ -640,8 +640,12 @@ impl Prefs {
         })
     }
 
+    pub(crate) fn application_icon_follows_theme(&self) -> bool {
+        self.application_icon_follows_theme.unwrap_or(true)
+    }
+
     pub(crate) fn application_icon_theme(&self, theme: &str) -> Option<&'static str> {
-        self.application_icon_follows_theme
+        self.application_icon_follows_theme()
             .then(|| yapfast_core::theme::find(theme).map_or("yap", |preset| preset.id))
     }
 
@@ -764,6 +768,7 @@ fn tray_icon_follows_matching_presets_and_preserves_separate_choices() {
         (IconTarget::Application, Cow::Borrowed(&IconChoice::Default))
     );
     let mut prefs: Prefs = serde_json::from_value(json!({
+        "application_icon_follows_theme": false,
         "application_icon": {"theme": "dracula"},
         "tray_icon": {"theme": "dracula"}
     }))
@@ -801,20 +806,12 @@ fn application_icon_follows_the_theme_without_overwriting_the_manual_choice() {
     use crate::desktop::{IconChoice, IconTarget};
     use serde_json::json;
 
-    let saved = json!({
+    let catppuccin = "catppuccin-latte";
+    let mut saved = json!({
         "application_icon": "custom",
         "tray_icon": {"theme": "nord"}
     });
     let mut prefs: Prefs = serde_json::from_value(saved.clone()).unwrap();
-    let catppuccin = "catppuccin-latte";
-    assert_eq!(*prefs.application_artwork(catppuccin), IconChoice::Custom);
-
-    prefs = serde_json::from_value(json!({
-        "application_icon": saved["application_icon"],
-        "tray_icon": saved["tray_icon"],
-        "application_icon_follows_theme": true
-    }))
-    .unwrap();
     assert_eq!(
         *prefs.application_artwork(catppuccin),
         IconChoice::Theme(catppuccin.into())
@@ -844,7 +841,8 @@ fn application_icon_follows_the_theme_without_overwriting_the_manual_choice() {
             prefs.application_artwork(catppuccin)
         )
     );
-    prefs.application_icon_follows_theme = false;
+    saved["application_icon_follows_theme"] = json!(false);
+    prefs = serde_json::from_value(saved).unwrap();
     assert_eq!(*prefs.application_artwork(catppuccin), IconChoice::Custom);
 }
 
