@@ -37,9 +37,10 @@ The call's views and what they do are in `call/`.
   ([Go Live](../discord/go-live.md)). Each watched stream keeps its own
   tile, with its own Stop watching under the pointer, and its pictures are
   looked for only while the tile is in sight. A watched one shows large
-  with Stop
-  watching and the full-screen button under the pointer, and a double click
-  goes full screen too, the stage over the whole window and the window
+  with Stop watching, Mute Stream and the full-screen button under the pointer.
+  A double click on a streaming participant in the sidebar watches their stream.
+  Clicking a large watched stream returns to the grid without stopping playback.
+  The full-screen button opens the stage over the whole window and the window
   full screen on the desktop until Escape, the button, a double click, or
   the tile or the call going (`call::fit_screen`, after every update). A
   window the desktop had full screen already stays so after. Closed to

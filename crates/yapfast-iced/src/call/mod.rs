@@ -224,6 +224,7 @@ pub enum Event {
     WatchAlongside(String),
     /// Stop watching someone's stream, by their id.
     StopWatching(String),
+    ToggleStreamMute(String),
     /// A tile shown large, by its place, or none.
     Focus(Option<usize>),
     Full(bool),
@@ -397,6 +398,11 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::WatchAlongside(user) => Action::WatchAlongside(user),
         Event::StopWatching(user) => Action::Voice(Command::StopWatching(user)),
+        Event::ToggleStreamMute(person) => {
+            let muted = !yapfast_core::volume::muted(yapfast_core::volume::Kind::Stream, &person);
+            popups::person::set_stream_muted(app, person, muted);
+            return Task::none();
+        }
         Event::Focus(place) => {
             crate::call::stage::focus_tile(app, place);
             return Task::none();
@@ -560,7 +566,21 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             }
             return Task::none();
         }
-        Event::ShowPerson(room, user) => Action::ShowVoicePerson { room, user },
+        Event::ShowPerson(room, user) => {
+            if voice.room.as_ref() == Some(&room)
+                && voice
+                    .participants
+                    .iter()
+                    .any(|person| person.id == user && person.streaming && !person.local)
+            {
+                let focus = Focus::Stream(user.clone());
+                if app.call.focus.as_ref() != Some(&focus) {
+                    app.call.stream_zoom = crate::media_zoom::StreamZoom::default();
+                    app.call.focus = Some(focus);
+                }
+            }
+            Action::ShowVoicePerson { room, user }
+        }
         Event::Profile(user) => {
             let at = app.pressed.get();
             return app.open_card(user, at);

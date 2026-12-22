@@ -297,6 +297,7 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
             framed,
             move |notches, at| Message::Call(Event::PopoutZoom(id, notches, at)),
             move |by: Vector| Message::Call(Event::PopoutPan(id, by)),
+            None,
         ))
     };
     let mut zooms = false;
@@ -433,6 +434,12 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
     // Under the pointer, as Discord's: a stream's zoom, Stay On Top and
     // Return.
     if popout.pointed {
+        if let Focus::Stream(user) = &popout.tile
+            && voice.watching.iter().any(|watching| &watching.user == user)
+            && let Some(person) = person_of(user)
+        {
+            tile = tile.top_right(stage::stream_mute_button(app, &person.person));
+        }
         if zooms {
             tile = tile.top_right(stage::zoom_controls(app, popout.zoom, Some(id)));
         }
