@@ -24,16 +24,16 @@ fn folder_plugin() -> tempfile::TempDir {
 fn folder_plugin_with(more: &str) -> tempfile::TempDir {
     let source = tempfile::tempdir_in(local()).expect("plugin source");
     std::fs::copy(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testing/plugins/echo.wasm"),
-        source.path().join("plugin.wasm"),
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testing/plugins/echo.js"),
+        source.path().join("plugin.js"),
     )
     .expect("a module");
     std::fs::write(
         source.path().join("yapfast-plugin.json"),
         format!(
             r#"{{
-            "api": 1, "id": "local.window-test", "name": "Window Test",
-            "version": "0.1.0", "wasm": "plugin.wasm", {more}
+            "api": 2, "id": "local.window-test", "name": "Window Test",
+            "version": "0.1.0", "script": "plugin.js", {more}
             "header_buttons": [{{ "label": "Wave hello", "action": "wave" }}]
         }}"#
         ),
@@ -2142,7 +2142,7 @@ fn marketplace_of(app: &mut App, count: usize) {
         .enumerate()
         .map(|(at, id)| {
             let written = serde_json::json!({
-                "api": 1,
+                "api": 2,
                 "id": id,
                 "name": format!("Sample {at}"),
                 "version": "1.0.0",
@@ -2160,7 +2160,7 @@ fn marketplace_of(app: &mut App, count: usize) {
             (format!("plugins/{id}.json"), written.to_string())
         })
         .collect();
-    let index = serde_json::json!({ "api": 1, "plugins": ids, "delisted": [] });
+    let index = serde_json::json!({ "api": 2, "plugins": ids, "delisted": [] });
     let catalog = marketplace::Catalog::read(
         marketplace::REGISTRY,
         &"a".repeat(40),
@@ -3130,4 +3130,114 @@ fn a_custom_emoji_in_a_messages_text_takes_the_emoji_rows() {
     app.win.menu = None;
     let _ = crate::timeline::update(&mut app, Event::RowMenu(item.clone(), at));
     assert!(clone_rows(&app).is_empty());
+}
+
+#[test]
+fn hook_order_in_advanced_moves_one_chain_and_resets_it() {
+    use crate::settings::{Event, PluginEvent, PluginTab, Section};
+    let (mut app, _data) = preview();
+    let mut folders = Vec::new();
+    for name in ["alpha", "beta"] {
+        let folder =
+            folder_plugin_with(r#""permissions":{"capabilities":["messages.intercept"]},"#);
+        let path = folder.path().join("yapfast-plugin.json");
+        let text = std::fs::read_to_string(&path)
+            .unwrap()
+            .replace("window-test", name)
+            .replace("Window Test", name);
+        std::fs::write(path, text).unwrap();
+        load(&mut app, folder.path());
+        folders.push(folder);
+    }
+    app.shell.frame.width = 920.0;
+    app.shell.frame.height = 1800.0;
+    crate::window_bar::fit_window(&mut app);
+    let _ = app.update(crate::app::settings(Event::Open(Section::Plugins)));
+    assert!(!present(&app, "Hook order"));
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
+        PluginTab::Advanced,
+    ))));
+    assert!(shows(&app, "HOOK ORDER"));
+    let send = "Before sending a message";
+    let edit = "Before editing a message";
+    assert!(shows(&app, send));
+    assert!(!present(&app, edit));
+    assert!(!present(&app, "Move Down"));
+    let caret = |app: &mut App, id: &str, down: bool| {
+        interact(app, |ui| {
+            use iced::mouse;
+            // Each 28 px caret follows the label with a 6 px gap.
+            let label = ui.find(id).unwrap().bounds();
+            let x = label.x + label.width + 6.0 + 14.0 + if down { 34.0 } else { 0.0 };
+            ui.point_at(iced::Point::new(x, label.center_y()));
+            ui.simulate([
+                iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+                iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+            ]);
+        });
+    };
+    caret(&mut app, "local.alpha", false);
+    assert!(!app.client.app.plugins_page().hook_orders[0].custom);
+    caret(&mut app, "local.alpha", true);
+    let view = app.client.app.plugins_page();
+    assert_eq!(view.hook_orders[0].rows[0].id.as_str(), "local.beta");
+    assert_eq!(view.hook_orders[1].rows[0].id.as_str(), "local.alpha");
+    let select = |app: &mut App, from: &str, to: &str| {
+        interact(app, |ui| {
+            ui.click(from).unwrap();
+        });
+        assert!(!present(app, "Before uploading a file"));
+        interact(app, |ui| {
+            ui.click(to).unwrap();
+        });
+        assert!(shows(app, to));
+        assert!(!present(app, from));
+    };
+    select(&mut app, send, edit);
+    let alpha_first = |app: &mut App, expected: bool| {
+        interact(app, |ui| {
+            let alpha = ui.find("local.alpha").unwrap().bounds();
+            let beta = ui.find("local.beta").unwrap().bounds();
+            assert_eq!(alpha.y < beta.y, expected);
+        });
+    };
+    alpha_first(&mut app, true);
+    caret(&mut app, "local.beta", false);
+    alpha_first(&mut app, false);
+    assert_eq!(
+        app.client.app.plugins_page().hook_orders[1].rows[0]
+            .id
+            .as_str(),
+        "local.beta"
+    );
+    interact(&mut app, |ui| {
+        ui.click("Reset").unwrap();
+    });
+    alpha_first(&mut app, true);
+    select(&mut app, edit, send);
+    alpha_first(&mut app, false);
+    interact(&mut app, |ui| {
+        ui.click("Reset").unwrap();
+    });
+    let view = app.client.app.plugins_page();
+    assert_eq!(view.hook_orders[0].rows[0].id.as_str(), "local.alpha");
+    assert!(!view.hook_orders[0].custom);
+
+    interact(&mut app, |ui| {
+        use iced::mouse;
+        let from = ui.find("⠿").expect("the top drag handle").bounds().center();
+        let to = iced::Point::new(from.x, ui.find("local.beta").unwrap().bounds().center_y());
+        ui.point_at(from);
+        ui.simulate([iced::Event::Mouse(mouse::Event::ButtonPressed(
+            mouse::Button::Left,
+        ))]);
+        ui.point_at(to);
+        ui.simulate([
+            iced::Event::Mouse(mouse::Event::CursorMoved { position: to }),
+            iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        ]);
+    });
+    let view = app.client.app.plugins_page();
+    assert_eq!(view.hook_orders[0].rows[0].id.as_str(), "local.beta");
+    assert_eq!(view.hook_orders[1].rows[0].id.as_str(), "local.alpha");
 }

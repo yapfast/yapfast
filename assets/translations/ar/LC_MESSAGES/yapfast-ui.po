@@ -1507,9 +1507,41 @@ msgstr "يتم حظر الحسابات والعنوان IP بشكل افتراض
 msgid "Before a call connects, sends a few small packets to the voice server, then waits, as Discord Drover does. Joining a call takes the wait longer."
 msgstr "قبل الاتصال، تُرسل حزمًا صغيرًا إلى خادم الصوت، ثم تنتظر، كما يفعل Discord Drover. يأخذ الانضمام إلى مكالمة وقتًا أطول."
 
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before editing a message"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before leaving a call"
+msgstr ""
+
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Before searching, we need to index this server. Give us a bit."
 msgstr "نحتاج إلى تصفح هذا الخادم أولاً. انتظر قليلاً."
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before sending a message"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before sharing your activity"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before showing a notification"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before showing a plugin notification"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before showing that you're typing"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before uploading a file"
+msgstr ""
 
 #: crates/yapfast-iced/src/onboarding.rs
 msgid "Before you can talk here..."
@@ -2855,6 +2887,10 @@ msgstr "يتم التحميل"
 msgid "Downloading {}%"
 msgstr "يتم التحميل {}%"
 
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Drag a handle or use the buttons to change which plugin runs first. Plugins always run after their dependencies."
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/font.rs
 msgid "Draw all of Yapfast in your own font. Code and emoji keep their fonts."
 msgstr "رسم كل شيء في yapfast بخطك الخاص. يُحتفظ الخطوط للرمز والكود."
@@ -3770,6 +3806,10 @@ msgstr "اضغط على شيفت عند حذف المحتويات لتجاهل �
 #: crates/yapfast-iced/src/signin.rs
 msgid "HOMESERVER"
 msgstr "خادم المنزل"
+
+#: crates/yapfast-iced/src/settings/pages/plugins.rs
+msgid "HOOK ORDER"
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "How far the mouse wheel or touchpad moves lists and message fields."
@@ -4955,7 +4995,7 @@ msgstr "الحركة"
 msgid "Move Channel"
 msgstr "نقل القناة"
 
-#: crates/yapfast-iced/src/server_settings/roles/list.rs
+#: crates/yapfast-iced/src/server_settings/roles/list.rs crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Move Down"
 msgstr "نقل إلى الأسفل"
 
@@ -4975,7 +5015,7 @@ msgstr "نقل الدور"
 msgid "Move to"
 msgstr "نقل إلى"
 
-#: crates/yapfast-iced/src/server_settings/roles/list.rs
+#: crates/yapfast-iced/src/server_settings/roles/list.rs crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Move Up"
 msgstr "نقل إلى الأعلى"
 
@@ -5715,6 +5755,10 @@ msgstr "يمكن لأي شخص يُدعى إليه أو للمشرفين فقط 
 msgid "Only people you invite and moderators can see. You can invite new people by @mentioning them."
 msgstr "يمكن لأي شخص يُدعى إليه أو للمشرفين فقط أن يراها. يمكنك دعوة أشخاص جدد من خلال ذكرهم."
 
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Only the first plugin ranks quick switcher results."
+msgstr ""
+
 #: crates/yapfast-iced/src/person_menu.rs
 msgid "Only visible to you"
 msgstr "مُعرض فقط لك"
@@ -6297,6 +6341,10 @@ msgstr "سؤال"
 msgid "Question {0} of {1}"
 msgstr "السؤال {0} من {1}"
 
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Quick switcher results"
+msgstr ""
+
 #: src/tray.rs
 msgid "Quit"
 msgstr "الخروج"
@@ -6589,7 +6637,7 @@ msgstr "مطلوب. اختر واحدًا."
 msgid "Resend Code"
 msgstr "إرسال رمز مجددًا"
 
-#: crates/yapfast-iced/src/settings/mod.rs crates/yapfast-iced-kit/src/form.rs
+#: crates/yapfast-iced/src/settings/mod.rs crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs crates/yapfast-iced-kit/src/form.rs
 msgid "Reset"
 msgstr "إعادة تعيين"
 
@@ -9336,6 +9384,14 @@ msgstr "عندما يبدأ صديق نشاطًا — مثل لعب لعبة أ�
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "When GIFs, stickers, emoji and other moving pictures play."
 msgstr "عند تشغيل GIFs، والملصقات، والرموز والصور المتحركة الأخرى."
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "When opening a link"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "When two or more enabled plugins can handle the same action, you can change their order here."
+msgstr ""
 
 #: crates/yapfast-core/src/application/server_settings/permissions.rs
 msgid "When you put a user in timeout they will not be able to send messages in chat, reply within threads, react to messages, or speak in voice or Stage channels."

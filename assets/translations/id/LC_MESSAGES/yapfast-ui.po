@@ -1497,9 +1497,41 @@ msgstr "Pemblokiran secara default berlaku berdasarkan akun dan IP.\nSeorang pen
 msgid "Before a call connects, sends a few small packets to the voice server, then waits, as Discord Drover does. Joining a call takes the wait longer."
 msgstr "Sebelum panggilan terhubung, mengirim beberapa paket kecil ke server suara, lalu menunggu, seperti Discord Drover. Bergabung dalam panggilan memperpanjang waktu tunggu."
 
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before editing a message"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before leaving a call"
+msgstr ""
+
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Before searching, we need to index this server. Give us a bit."
 msgstr "Sebelum mencari, kita perlu mengindeks server ini. Beri sedikit waktu."
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before sending a message"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before sharing your activity"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before showing a notification"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before showing a plugin notification"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before showing that you're typing"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before uploading a file"
+msgstr ""
 
 #: crates/yapfast-iced/src/onboarding.rs
 msgid "Before you can talk here..."
@@ -2845,6 +2877,10 @@ msgstr "Sedang mengunduh"
 msgid "Downloading {}%"
 msgstr "Sedang mengunduh {}%"
 
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Drag a handle or use the buttons to change which plugin runs first. Plugins always run after their dependencies."
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/font.rs
 msgid "Draw all of Yapfast in your own font. Code and emoji keep their fonts."
 msgstr "Gambar semua Yapfast dalam font Anda sendiri. Kode dan emoji tetap menggunakan font aslinya."
@@ -3750,6 +3786,10 @@ msgstr "Tekan Shift saat menghapus embed untuk melewati modal ini."
 #: crates/yapfast-iced/src/signin.rs
 msgid "HOMESERVER"
 msgstr "SERVER UTAMA"
+
+#: crates/yapfast-iced/src/settings/pages/plugins.rs
+msgid "HOOK ORDER"
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "How far the mouse wheel or touchpad moves lists and message fields."
@@ -4935,7 +4975,7 @@ msgstr "Gerakan"
 msgid "Move Channel"
 msgstr "Pindahkan Saluran"
 
-#: crates/yapfast-iced/src/server_settings/roles/list.rs
+#: crates/yapfast-iced/src/server_settings/roles/list.rs crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Move Down"
 msgstr "Pindah Ke Bawah"
 
@@ -4955,7 +4995,7 @@ msgstr "Pindahkan Peran"
 msgid "Move to"
 msgstr "Pindahkan ke"
 
-#: crates/yapfast-iced/src/server_settings/roles/list.rs
+#: crates/yapfast-iced/src/server_settings/roles/list.rs crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Move Up"
 msgstr "Pindah Ke Atas"
 
@@ -5695,6 +5735,10 @@ msgstr "Hanya orang yang Anda undang dan moderator yang bisa melihat"
 msgid "Only people you invite and moderators can see. You can invite new people by @mentioning them."
 msgstr "Hanya orang yang Anda undang dan moderator yang bisa melihat. Anda bisa mengundang orang baru dengan menyebutkan mereka."
 
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Only the first plugin ranks quick switcher results."
+msgstr ""
+
 #: crates/yapfast-iced/src/person_menu.rs
 msgid "Only visible to you"
 msgstr "Hanya terlihat untuk Anda"
@@ -6272,6 +6316,10 @@ msgstr "PERTANYAAN"
 msgid "Question {0} of {1}"
 msgstr "Pertanyaan {0} dari {1}"
 
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Quick switcher results"
+msgstr ""
+
 #: src/tray.rs
 msgid "Quit"
 msgstr "Keluar"
@@ -6564,7 +6612,7 @@ msgstr "Wajib. Pilih satu."
 msgid "Resend Code"
 msgstr "Kirim ulang kode"
 
-#: crates/yapfast-iced/src/settings/mod.rs crates/yapfast-iced-kit/src/form.rs
+#: crates/yapfast-iced/src/settings/mod.rs crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs crates/yapfast-iced-kit/src/form.rs
 msgid "Reset"
 msgstr "Atur ulang"
 
@@ -9311,6 +9359,14 @@ msgstr "Ketika teman mulai aktivitas — seperti bermain game atau berbicara di 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "When GIFs, stickers, emoji and other moving pictures play."
 msgstr "Saat GIF, stiker, emoji, dan gambar bergerak lainnya diputar."
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "When opening a link"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "When two or more enabled plugins can handle the same action, you can change their order here."
+msgstr ""
 
 #: crates/yapfast-core/src/application/server_settings/permissions.rs
 msgid "When you put a user in timeout they will not be able to send messages in chat, reply within threads, react to messages, or speak in voice or Stage channels."

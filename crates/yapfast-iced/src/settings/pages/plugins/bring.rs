@@ -335,6 +335,14 @@ pub const BUILT_INS: &[BuiltIn] = &[
         turn: None,
         on: always,
     },
+    BuiltIn {
+        names: &[(E, "NormalizeMessageLinks")],
+        what: "Copy Message Link uses discord.com",
+        place: "message menu",
+        partly: "",
+        turn: None,
+        on: always,
+    },
 ];
 
 pub fn key_port(id: &str) -> String {

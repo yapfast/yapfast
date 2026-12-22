@@ -2,9 +2,9 @@ use super::*;
 
 /// What a folder's plugin files look like now: their modification times and
 /// lengths, which a save changes and a build changes again.
-pub(super) fn dev_stamp(folder: &Path) -> String {
+pub(super) fn dev_stamp(folder: &Path, script: Option<&Path>) -> String {
     let mut stamp = String::new();
-    for name in [crate::MANIFEST, "plugin.wasm"] {
+    for name in std::iter::once(Path::new(crate::MANIFEST)).chain(script) {
         let path = folder.join(name);
         let (length, at) = match std::fs::metadata(&path) {
             Ok(metadata) => {
@@ -19,19 +19,24 @@ pub(super) fn dev_stamp(folder: &Path) -> String {
             Err(_) => (0, 0),
         };
         use std::fmt::Write as _;
-        let _ = write!(stamp, "{name}:{length}:{at};");
+        let _ = write!(stamp, "{length}:{at};");
     }
     stamp
 }
 
 impl Session {
     /// Remembers a plugin's folder, so a save in it is noticed.
-    pub(super) fn watch(&mut self, plugin: PluginId, folder: PathBuf) {
-        let stamp = dev_stamp(&folder);
+    pub(super) fn watch(&mut self, shared: &Shared, plugin: PluginId, folder: PathBuf) {
+        let script = shared
+            .registry()
+            .entry(&plugin)
+            .and_then(|entry| entry.manifest.script.clone());
+        let stamp = dev_stamp(&folder, script.as_deref());
         self.dev.insert(
             plugin,
             DevWatch {
                 folder,
+                script,
                 stamp,
                 due: Instant::now() + DEV_POLL,
             },
@@ -54,7 +59,11 @@ impl Session {
             }
             return;
         }
-        let stamp = dev_stamp(folder);
+        let script = self
+            .dev
+            .get(plugin)
+            .and_then(|watch| watch.script.as_deref());
+        let stamp = dev_stamp(folder, script);
         let unchanged = self
             .dev
             .get(plugin)
@@ -90,21 +99,17 @@ impl Session {
                 }
             }
             Err(reason) => {
-                // A folder caught mid-save has a manifest that doesn't parse yet:
-                // the next look reads it again rather than unloading the plugin.
+                // The manifest may precede its new bundle. Retry at a bounded
+                // rate even if neither the old bundle nor the manifest changes.
                 tracing::warn!(%plugin, %reason, "a folder plugin isn't readable; keeping the running one");
                 if let Some(watch) = self.dev.get_mut(plugin) {
-                    watch.stamp = stamp;
-                    watch.due = now + DEV_POLL;
+                    watch.due = now + DEV_POLL * 2;
                 }
                 return;
             }
         }
-        if let Some(watch) = self.dev.get_mut(plugin) {
-            watch.stamp = stamp;
-            watch.due = now + DEV_POLL;
-        }
         self.reload_dev(shared, plugin);
+        self.watch(shared, plugin.clone(), folder.to_owned());
     }
 
     /// Reads the store again and swaps a folder plugin's new version in, with the
@@ -113,6 +118,7 @@ impl Session {
         let dependents = shared.registry().dependents(plugin);
         *shared.registry_mut() = Registry::load(&shared.store());
         shared.publish();
+        shared.declare(plugin);
         let start: Vec<PluginId> = dependents.iter().rev().cloned().collect();
         self.begin_swap(shared, plugin.clone(), dependents, start);
     }
