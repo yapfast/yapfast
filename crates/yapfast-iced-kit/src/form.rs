@@ -1464,7 +1464,12 @@ impl<M: Clone> Unsaved<M> {
         } = self;
         let red = shake.red;
         let (raised, edge, danger) = (theme.raised, theme.edge, theme.danger);
-        let offset = shake.offset();
+        // With Reduce motion it only goes red.
+        let offset = if theme.reduced_motion {
+            0.0
+        } else {
+            shake.offset()
+        };
         let bar = row![
             text(crate::words::say("Careful — you have unsaved changes!"))
                 .size(14)

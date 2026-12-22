@@ -149,13 +149,14 @@ impl Bridge {
         View {
             helper: helper(self.helper()),
             installed: self.installed(grants, clock),
+            hook_orders: self.shared().registry().hook_orders(),
             advanced: Advanced {
                 memory_budget: limits.memory_mib,
                 idle_minutes: limits.idle_minutes,
                 // What the helper said in its `Ready` (PLAN.md 9.5): a part of
                 // the OS sandbox it couldn't apply, on this system, is named in
                 // the log, and here the dialog says the plugins run under
-                // wasmtime's sandbox alone.
+                // QuickJS's sandbox alone.
                 sandbox_unavailable: self.shared().sandbox_unavailable(),
                 sandbox_report: self.shared().sandbox_report(),
                 powerful: self.shared().powerful.enabled(),

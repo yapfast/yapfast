@@ -185,7 +185,7 @@ mod tests {
             snapshot: Snapshot {
                 source: "source".into(),
                 rev: "rev".into(),
-                index: r#"{"api":1,"plugins":[]}"#.into(),
+                index: r#"{"api":2,"plugins":[]}"#.into(),
                 entries: vec![],
                 icons: vec![("icon".into(), vec![123; 10_000])],
             },

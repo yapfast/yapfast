@@ -1197,7 +1197,7 @@ fn a_folders_menu_changes_its_servers_together_and_lists_them() {
 fn a_categorys_menu_takes_the_category_targets_rows() {
     let (mut app, _folder) = discord_server(0, |_, _| {});
     let manifest = yapfast_core::plugins::Manifest::parse(
-        r#"{ "api": 1, "id": "local.categories", "name": "Categories", "version": "1.0.0",
+        r#"{ "api": 2, "id": "local.categories", "name": "Categories", "version": "1.0.0",
             "menus": [
                 { "target": "category", "label": "Duplicate category", "action": "duplicate" },
                 { "target": "channel", "label": "Channel thing", "action": "channel" }
@@ -1223,7 +1223,7 @@ fn a_categorys_menu_takes_the_category_targets_rows() {
 fn a_dms_menu_takes_the_dm_and_group_dm_rows() {
     let (mut app, _data) = preview();
     let manifest = yapfast_core::plugins::Manifest::parse(
-        r#"{ "api": 1, "id": "local.dms", "name": "DMs", "version": "1.0.0",
+        r#"{ "api": 2, "id": "local.dms", "name": "DMs", "version": "1.0.0",
             "menus": [
                 { "target": "dm", "label": "Pin DM", "action": "pin" },
                 { "target": "group_dm", "label": "Any DM thing", "action": "any" },
