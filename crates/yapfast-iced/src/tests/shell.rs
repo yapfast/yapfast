@@ -344,10 +344,11 @@ fn the_title_bar_hides_the_server_icon_with_its_name() {
         let mut ui =
             iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
         let (width, _, pixels) = super::drawn(&mut ui);
+        let (pixels, _) = pixels.as_chunks::<4>();
         pixels
-            .chunks_exact(4)
+            .iter()
             .take(width as usize * 2 * window_bar::HEIGHT as usize)
-            .any(|pixel| pixel == [255, 0, 255, 255])
+            .any(|pixel| *pixel == [255, 0, 255, 255])
     };
     assert!(visible(&app));
     let _ = app.update(Message::Privacy(Event::Set(Change::Cover(
