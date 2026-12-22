@@ -611,6 +611,18 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                 return Task::none();
             };
             app.bar_drag.armed = None;
+            // The call's large tile full screen goes back with the window:
+            // left as it was, it would fill a window that isn't. A window it
+            // made full screen `fit_screen` puts back.
+            if crate::call::stage::full_shown(app) {
+                let was_full = app.call.screen.is_some_and(|(_, already)| already);
+                let left = crate::call::update(app, crate::call::Event::Full(false));
+                return if was_full {
+                    left.chain(window::set_mode(id, window::Mode::Windowed))
+                } else {
+                    left
+                };
+            }
             window::mode(id).then(move |mode| match mode {
                 window::Mode::Windowed => window::set_mode(id, window::Mode::Fullscreen),
                 window::Mode::Fullscreen => window::set_mode(id, window::Mode::Windowed),

@@ -86,6 +86,8 @@ F11 fills the screen with the main window and hides its title bar and
 borders. Press F11 again to return to the previous window placement.
 Fullscreen is temporary and the window keeps its windowed placement for
 the next start.
+With a call's large tile full screen, F11 takes the tile back into the
+call and the window out of full screen.
 
 What iced doesn't do, the root crate's desktop modules do:
 `src/desktop.rs` fills in the window's `Desktop` (`desktop.rs`) with the
