@@ -4,7 +4,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use rquickjs::{CatchResultExt, Context, Ctx, Exception, Function, Runtime, Value, qjs};
+use rquickjs::{
+    CatchResultExt, CaughtError, Context, Ctx, Exception, Function, Runtime, Value, qjs,
+};
 use sha2::{Digest, Sha256};
 use yapfast_plugin_api::call::base64;
 use yapfast_plugin_api::guest::source;
@@ -168,12 +170,23 @@ impl Instance {
         })));
         let result = self.context.with(|ctx| {
             f(ctx.clone()).catch(&ctx).map_err(|error| {
-                let reason = summarize(error.to_string());
-                let kind = if reason.contains("out of memory") {
+                // QuickJS raises InternalError for a failed heap allocation.
+                // A guest's ordinary Error or stack can contain the same words.
+                let oom = match &error {
+                    CaughtError::Error(rquickjs::Error::Allocation) => true,
+                    CaughtError::Exception(e) => {
+                        e.message().as_deref() == Some("out of memory")
+                            && e.get::<_, String>("name")
+                                .is_ok_and(|name| name == "InternalError")
+                    }
+                    _ => false,
+                };
+                let kind = if oom {
                     FaultKind::OutOfMemory
                 } else {
                     FaultKind::Trap
                 };
+                let reason = summarize(error.to_string());
                 Fault { kind, reason }
             })
         });

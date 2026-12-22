@@ -28,7 +28,7 @@ export type Payloads = {
     speaking: { person: string; speaking: boolean };
     member_join: PersonName;
     member_leave: { person: string };
-    spotify_state: import("./methods").Result<"spotify.now">;
+    spotify_state: import("./methods").Song;
     startup_timing: { window_ms: number | null; ready_ms: number | null };
     relationship_add: PersonName;
     relationship_remove: PersonName & { was: "friend" | "request" };
@@ -40,9 +40,9 @@ export type Payloads = {
     game_stop: { name: string };
     composer_change: { room: string; text: string };
     profile_open: { person: string; server?: string; large: boolean; beside_dm: boolean };
-    expression_pick: { kind: "emoji" | "sticker" | "gif"; id: string; name: string; url?: string };
-    media_open: { kind: "image" | "video" | "audio" | "voice"; message: string; index: number; name?: string };
-    message_click: { message: string; clicks: number; own: boolean; ctrl: boolean; shift: boolean; alt: boolean };
+    expression_pick: { kind: "emoji" | "sticker" | "gif"; id: string; name: string; inserted: boolean; url?: string };
+    media_open: { kind: "image" | "video" | "audio" | "voice"; message: string; index: number; name?: string; url?: string; width?: number; height?: number };
+    message_click: { message: string; clicks: number; own: boolean; ctrl: boolean; shift: boolean; alt: boolean; meta: boolean };
     beside_change: { room: string | null; split: boolean; open: string | null };
     voice_join: PersonName & { room: string };
     voice_leave: { person: string; room: string };

@@ -93,8 +93,8 @@ Set `YAPFAST_PLUGINS` to the absolute path of the matching `yapfast-plugins`
 binary or put the binary on PATH. In the generated project, run `bun run check`.
 This builds the bundle, runs `check-manifest` with the install parser and
 activates it in the real QuickJS worker without a live account. Unavailable
-parent services return `"unsupported"`. Run `bun run pack` to archive only
-the bundle, manifest and named assets. Nothing is uploaded.
+parent services return `"unsupported"`. Load the generated `dist` folder for TypeScript
+or the project folder for plain JavaScript.
 
 ## Maintaining the SDK
 
@@ -103,23 +103,20 @@ event and hook permissions, method names and widget types. Run `scripts/sdk-type
 when changing those contracts. Review the [request and response map](../../sdk/src/methods.ts)
 and [event payloads](../../sdk/src/wire.ts) against the implementation. These
 associations are maintained by hand. CI checks the generated file, type tests,
-mock tests, documentation and packed starters.
+mock tests and starter projects installed from the packed SDK.
 
 ```sh
 cd sdk
 bun install --frozen-lockfile --ignore-scripts
 bun run check
 bun test tests
-bun run docs
-bun pm pack
+cd ..
+python3 -B sdk/tests/smoke.py
 ```
 
-Open `target/sdk-docs/index.html` under the repository root for the searchable
-reference. With the fast worker built, run `python3 -B sdk/tests/smoke.py`
-from the repository root to exercise the SDK archive in fresh projects.
-The separate [create-yapfast-plugin](../../sdk/create-yapfast-plugin/package.json)
-launcher depends on the matching SDK version. It is for use with `bun create`
-after both packages have been published.
+The smoke test needs the fast worker build. It packs the SDK, installs it in
+fresh JavaScript and TypeScript projects and runs the [SDK examples](../../sdk/README.md)
+against QuickJS.
 
 ## State and resource limits
 
@@ -146,17 +143,16 @@ Old code caches are never executed.
 2. Rewrite the handlers in JavaScript or TypeScript. Map `yf_event` to
    `event`, `yf_hook` to `hook` and the other standard callbacks likewise.
    Pass plain values to the SDK. Port custom exports using the base64 contract.
-3. In the separate **yapfast-plugins** repository, replace the Rust guest kit,
-   Wasm build and artifact checks in `scripts/wasm.py`, CI and author docs.
-   Update the ports harness to send API 2 activation frames with `script`.
-   Test every port's own behaviors and rerun its permission checks.
-4. Commit the reviewed bundles with the manifests. Migrate `scripts/index.py`,
-   entry and index metadata to API 2, including theme listings. Pin the new
-   commit, hash each shipped script for `sha256`, and regenerate the catalog,
-   listings and index. Retain the existing ids and paths. Run the
+3. Build the bundle and test it with the API 2 worker. Check activation,
+   permissions and the plugin's behavior with existing settings and data.
+   A successful syntax check alone cannot verify any of these.
+4. Commit the reviewed bundle and manifest together. In the separate
+   [plugin catalog](https://github.com/yapfast/plugins), pin that commit,
+   hash the shipped script for `sha256` and regenerate the listing and index.
+   Keep the package id and path. Run the
    [verification command](marketplace.md#review-and-ci) for each listing.
-   It checks syntax without invoking the bundle, so also exercise activation
-   and behavior in the sandbox before publishing.
+   It checks the digest and compiles the pinned bytes in a separate
+   [sandboxed process](host.md#loading-a-bundle).
 
-The two ports in this tree are examples. Updating and releasing the external
-catalog, including its remaining packages and tooling, is separate work.
+The two ports in this tree are examples. Catalog maintainers update the
+SDK and release their packages separately.

@@ -91,10 +91,46 @@ pub struct Store {
     dirty_since: Option<Instant>,
 }
 
+/// The Windows sandbox still uses both scratch directories. Remove only
+/// the old engine's entries and configuration, leaving their parents intact.
+fn remove_retired_caches(data_dir: &Path) {
+    fn directory(path: &Path) -> bool {
+        let Ok(metadata) = path.symlink_metadata() else {
+            return false;
+        };
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+            if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                return false;
+            }
+        }
+        metadata.is_dir()
+    }
+
+    let _ = fs::remove_file(data_dir.join("plugin-marketplace-v1.json"));
+    let root = data_dir.join("plugins");
+    let cache = root.join("cache");
+    if !directory(&root) || !directory(&cache) {
+        return;
+    }
+    for folder in [&cache, &cache.join("appcontainer")] {
+        if directory(folder) {
+            let _ = fs::remove_file(folder.join("wasmtime.toml"));
+            let entries = folder.join("wasmtime");
+            if directory(&entries) {
+                let _ = fs::remove_dir_all(entries);
+            }
+        }
+    }
+}
+
 impl Store {
     /// Points at `<data>/plugins`, creating nothing: a Yapfast with no plugins
     /// must not leave an empty directory behind for the looks of it.
     pub fn open(data_dir: &Path) -> Result<Store> {
+        remove_retired_caches(data_dir);
         Ok(Store {
             root: data_dir.join("plugins"),
             storage: BTreeMap::new(),
@@ -1134,6 +1170,57 @@ pub struct LockEntry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opening_the_store_removes_only_retired_cache_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path();
+        let retired = [
+            "plugin-marketplace-v1.json",
+            "plugins/cache/wasmtime.toml",
+            "plugins/cache/wasmtime/modules/a",
+            "plugins/cache/appcontainer/wasmtime/modules/b",
+            "plugins/cache/appcontainer/wasmtime.toml",
+        ];
+        let current = [
+            "plugin-marketplace-v2.json",
+            "plugins/cache/appcontainer/scratch",
+            "plugins/cache/other",
+            "plugins/lock.json",
+            "plugins/store/a/plugin.js",
+            "plugins/data/a/settings.json",
+            "plugins/data/a/storage.json",
+        ];
+        for file in retired.into_iter().chain(current) {
+            let path = data.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, file).unwrap();
+        }
+        for _ in 0..2 {
+            Store::open(data).unwrap();
+            for file in retired {
+                assert!(!data.join(file).exists());
+            }
+            for file in current {
+                assert_eq!(fs::read_to_string(data.join(file)).unwrap(), file);
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cache_cleanup_does_not_follow_a_redirected_folder() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path();
+        fs::create_dir(data.join("plugins")).unwrap();
+        fs::write(data.join("wasmtime.toml"), "keep").unwrap();
+        std::os::unix::fs::symlink(data, data.join("plugins/cache")).unwrap();
+        Store::open(data).unwrap();
+        assert_eq!(
+            fs::read_to_string(data.join("wasmtime.toml")).unwrap(),
+            "keep"
+        );
+    }
 
     fn store() -> (tempfile::TempDir, Store) {
         let directory = tempfile::tempdir().expect("a temporary directory");

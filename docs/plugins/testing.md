@@ -38,15 +38,21 @@ exercise the QuickJS worker and IPC, but cannot verify these OS protections.
 
 Edit the JavaScript fixtures in [testing/plugins](../../testing/plugins)
 directly. Rebuild both [TypeScript samples](sdk.md) after changes to the SDK runtime or bundler.
-Run `scripts/check-plugin-fixtures --update`, review the generated changes
-and run `scripts/check-plugin-fixtures`. The offline check compares hashes of
-the sample sources, SDK build inputs, bundles, manifests and package assets. CI also type-checks and
-rebundles the TypeScript examples before comparing them to the committed files.
+Run `scripts/check-plugin-fixtures` to check the API version and confirm
+that each manifest's script, icon and assets exist inside its own directory.
+CI type-checks and rebuilds the TypeScript examples with the pinned Bun
+version and compares them with the committed files.
 
 ## Measurements
 
 See [the worker measurements](../measurements/README.md#plugin-worker-measurements) for a Linux
-benchmark. To measure the parent in isolation, build the measure worker and
+benchmark. To see the cost of usage sampling, run
+`python3 testing/measure_plugin_worker.py target/measure/yapfast-plugins --heap-probe --runs 6`.
+The probe retains 99,000 objects under a 16 MiB limit and times two consecutive
+command replies after each idle interval. Compare both replies and their
+combined time because sampling can run between them.
+
+To measure the parent in isolation, build the measure worker and
 run the ignored parent test alone in the same profile.
 
 ```sh

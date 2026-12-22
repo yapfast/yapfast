@@ -353,6 +353,88 @@ fn an_allocation_past_the_page_limit_is_an_out_of_memory_fault() {
 }
 
 #[test]
+fn an_error_message_cannot_turn_a_guest_trap_into_an_allocation_failure() {
+    let mut helper = Helper::start("trap-message");
+    let script = helper.cache.join("error.js");
+    std::fs::write(&script, "throw Error('out of memory')").unwrap();
+    helper.activate_module(&plugin("error"), &script, PAGES);
+    helper.wait_for_fault(BUDGET, FaultKind::Trap);
+}
+
+#[test]
+fn split_emoji_are_replaced_in_calls_posts_commands_and_hooks() {
+    use yapfast_plugin_api::call::{CommandInvocation, CommandOutcome};
+
+    let mut helper = Helper::start("split-emoji");
+    let plugin = plugin("split-emoji");
+    let script = helper.cache.join("emoji.js");
+    std::fs::write(
+        &script,
+        r#"
+        const half = "😀".slice(0, 1);
+        yapfast.register({
+            command() {
+                yapfast.post("ui.toast", { text: half });
+                yapfast.call("http.fetch", { url: half });
+                return { value: half };
+            },
+            hook({subject}) {
+                return { changed: { draft: { ...subject.draft, body: half } } };
+            }
+        });
+    "#,
+    )
+    .unwrap();
+    helper.activate_module(&plugin, &script, PAGES);
+    helper.wait_for(BUDGET, "activation", |m| {
+        matches!(m, FromHelper::Activated { .. })
+    });
+    let id = helper.next_id();
+    helper.send(
+        FrameKind::Request,
+        id,
+        &ToHelper::Command {
+            plugin: plugin.clone(),
+            command: CommandInvocation {
+                name: "test".into(),
+                options: Default::default(),
+                room: None,
+            },
+        },
+    );
+    for (method, key) in [("ui.toast", "text"), ("http.fetch", "url")] {
+        let FromHelper::Call { request, .. } =
+            helper.wait_for(BUDGET, method, |m| matches!(m, FromHelper::Call { .. }))
+        else {
+            unreachable!()
+        };
+        assert_eq!(request.method, method);
+        assert_eq!(request.payload[key], "�");
+    }
+    assert_eq!(helper.command_done(), CommandOutcome::Value(json!("�")));
+    let id = helper.next_id();
+    helper.send(
+        FrameKind::Request,
+        id,
+        &ToHelper::Hook {
+            chain: vec![plugin],
+            blockers: vec![],
+            request: a_hook(),
+        },
+    );
+    let FromHelper::HookDone {
+        outcome: HookOutcome::Changed(HookSubject::Draft(draft)),
+        failures,
+        ..
+    } = helper.wait_for(BUDGET, "hook", |m| matches!(m, FromHelper::HookDone { .. }))
+    else {
+        panic!("expected a changed draft")
+    };
+    assert!(failures.is_empty());
+    assert_eq!(draft.body, "�");
+}
+
+#[test]
 fn a_trap_is_a_trap_fault() {
     let mut helper = Helper::start("trap");
     let trapped = plugin("trap");
@@ -651,22 +733,7 @@ fn the_showcase_decorates_and_its_new_calls_reach_the_parent() {
         if method == "audio.play" {
             assert_eq!(request.payload["asset"], "beep", "by its asset's name");
         }
-        // The call travels through the relay thread and the command's answer
-        // straight to the writer, so either may come first.
-        match helper
-            .seen
-            .iter()
-            .position(|message| matches!(message, FromHelper::CommandDone { .. }))
-        {
-            Some(at) => {
-                helper.seen.remove(at);
-            }
-            None => {
-                helper.wait_for(BUDGET, "CommandDone", |message| {
-                    matches!(message, FromHelper::CommandDone { .. })
-                });
-            }
-        }
+        helper.command_done();
     }
 }
 
@@ -1175,6 +1242,20 @@ impl Helper {
             next: 1,
             cache,
         }
+    }
+
+    // A host call goes through the relay while the command answer goes
+    // straight to the writer. Either can arrive first.
+    fn command_done(&mut self) -> yapfast_plugin_api::call::CommandOutcome {
+        let done = |m: &FromHelper| matches!(m, FromHelper::CommandDone { .. });
+        let message = match self.seen.iter().position(done) {
+            Some(at) => self.seen.remove(at),
+            None => self.wait_for(BUDGET, "CommandDone", done),
+        };
+        let FromHelper::CommandDone { outcome, .. } = message else {
+            unreachable!()
+        };
+        outcome
     }
 
     /// The id for the next request this test sends.

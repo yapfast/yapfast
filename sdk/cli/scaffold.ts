@@ -1,8 +1,9 @@
 import { mkdir, writeFile } from "node:fs/promises";
-import { basename, join } from "node:path";
-import { version } from "../package.json";
+import { basename, join, relative, resolve } from "node:path";
 
-export async function scaffold(folder: string, js = false, sdk = version) {
+export async function scaffold(folder: string, js = false) {
+    // Use the exact SDK that created the project, even before an npm release.
+    const sdk = "file:" + relative(folder, resolve(import.meta.dir, "..")).replaceAll("\\", "/");
     const name = basename(folder);
     if (!/^[a-z][a-z0-9-]{0,30}[a-z0-9]$/.test(name))
         throw Error("Choose a folder name with 2–32 lowercase letters, digits or hyphens");
@@ -19,7 +20,6 @@ export async function scaffold(folder: string, js = false, sdk = version) {
             dev: "yapfast-plugin dev",
             build: "tsc -p . && yapfast-plugin build",
             check: "tsc -p . && yapfast-plugin check",
-            pack: "tsc -p . && yapfast-plugin pack",
         },
         devDependencies: { "@yapfast/sdk": sdk, typescript: "5.9.3" },
     });
@@ -30,7 +30,7 @@ export async function scaffold(folder: string, js = false, sdk = version) {
         },
         include: js ? ["plugin.js", "globals.d.ts"] : ["src/**/*.ts"],
     });
-    await write(".gitignore", "node_modules/\n*.tar.gz\n");
+    await write(".gitignore", "node_modules/\n");
     if (js) {
         await write("globals.d.ts", 'import "@yapfast/sdk/global";\n');
         await write("yapfast-plugin.json", {
@@ -93,7 +93,7 @@ ${how}
 In an API 2 build of Yapfast, open Settings → Plugins → Load folder and choose ${location}. Try /${command}.
 Change the example id to your own reverse-DNS id before distributing your plugin.
 For editor types and the CLI, run bun install. Set YAPFAST_PLUGINS to the API 2 worker executable
-and run bun run check to test activation. Run bun run pack to make a local archive.
+and run bun run check to test activation.
 `);
     console.log("Created", folder, "\n" + how, "\nLoad", location, "and try /" + command);
 }

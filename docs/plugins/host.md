@@ -15,8 +15,8 @@ against the repository it pins, which is what a registry's CI runs
 ([`marketplace.md`](marketplace.md)). The SDK uses `check-manifest` to validate
 a local project before activating it in the worker.
 
-Each active plugin owns a QuickJS runtime, context and heap. Only the worker
-loads QuickJS. The parent starts it with a cleared environment, owns credentials
+Each active plugin owns a QuickJS runtime, context and heap. The parent
+starts the worker with a cleared environment, owns credentials
 and authorizes requests. A crash ends the worker and its runtimes together.
 No plugin can import native bindings, read the environment or open a socket.
 The worker links the engine statically. Authors may use Bun to bundle source,
@@ -104,12 +104,11 @@ of a second. A command has two seconds. While a host
 call it made waits for Yapfast's answer, its clock stops, and the deadline moves
 later by that wait, so Yapfast being slow to answer never faults a plugin.
 
-The parent's questions that only dress what is on screen (a message's
-decoration, a member badge, how someone looks, a code block's colours) have a
-quarter of a second too, but missing it is lateness, not a fault: the row shows
-plain until the answer comes, a late answer is still drawn, and the plugin is
-never faulted for it, so a cold start with many plugins waking together leaves
-none of them broken for the session (`session_drain::dresses`).
+The parent waits up to 250 ms for a drawing, including queueing and cold
+startup. It leaves the row plain while waiting and can still use a late reply.
+Missing this window alone costs no strike. Once the callback starts, the
+worker enforces its own 16 ms deadline. Exceeding that deadline discards
+the instance and counts as a fault.
 
 The parent holds a hook's whole-chain deadline too, and starts it when the
 person pressed send rather than when the helper had the frame: the helper's
@@ -222,7 +221,10 @@ while it is open.
 
 Each unit of `memory_pages` sets 64 KiB of QuickJS allocator budget.
 The default is 16 MiB. The native stack limit for JavaScript is 256 KiB.
-The worker samples QuickJS allocator usage while an instance is available.
+The background worker samples QuickJS heap usage between jobs, after
+sending replies, at most once per second per plugin. It reserves the slot
+during the heap walk so the next callback's deadline starts after sampling.
+The watchdog never walks a heap to report usage.
 Native IPC buffers, shared code and scheduler overhead are outside that count.
 Eviction drops the runtime, including globals and compiled functions.
 
@@ -326,9 +328,16 @@ real start without the app. macOS isn't supported.
 
 ## Loading a bundle
 
-Git fetch and catalog verification use QuickJS in compile-only mode in a
-disposable runtime with the declared memory limit. Local installs check the
-source encoding and size. Neither path runs the bundle.
+Git and local installs check the bundle's size and source encoding. The
+worker reports syntax errors at activation. Neither installer invokes QuickJS.
+
+After checking the pinned digest, `verify-entry` pipes those same bytes to a
+separate `check-script` process with an empty environment. It has ten seconds
+to compile the bundle under its declared memory limit and never executes it.
+On Linux it requires Landlock and seccomp and has no plugin directories. On
+Windows it requires Low integrity or an AppContainer and the privilege
+restrictions. The standalone checker lacks the app launcher's job and
+AppContainer setup. If confinement fails, the catalog check fails.
 
 On the first activation the parent sends the script path, SHA-256, memory
 limit, hook membership and any handoff state in one request. The worker keeps
@@ -336,6 +345,8 @@ the package details across eviction. Each time it creates a runtime, it
 checks the bytes against the digest, compiles once and runs the result with
 the frozen SDK object under the activation deadline. There is no on-disk
 code cache. Windows uses a private scratch directory for sandbox setup.
+Opening the store removes obsolete Wasmtime cache entries and the API 1
+marketplace index. It keeps plugin packages, settings and storage.
 
 ## When it crashes, or isn't there
 

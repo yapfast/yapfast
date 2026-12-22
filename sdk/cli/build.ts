@@ -13,14 +13,14 @@ export async function bundle(entry: string, files?: Record<string, string>) {
     return new Uint8Array(await result.outputs[0].arrayBuffer());
 }
 
-async function asset(name: string) {
+async function assetPath(name: string) {
     if (!name || name.split(/[\\/]/).some(part => !part || part === "." || part === "..") ||
         /[\\:]/.test(name) || ["plugin.js", "yapfast-plugin.json"].includes(name))
         throw Error("Invalid package asset path " + name);
     const path = await realpath(name);
     if (!path.startsWith(await realpath(".") + sep) || !(await stat(path)).isFile())
         throw Error("Expected a file inside the plugin project for " + name);
-    return new Uint8Array(await Bun.file(path).arrayBuffer());
+    return path;
 }
 
 async function writeOutput(name: string, contents: Uint8Array) {
@@ -50,25 +50,19 @@ export async function build() {
             yapfast.register(handlers(plugin, yapfast));`,
     });
     if (!script.length || script.length > 8 * 1024 * 1024) throw Error("Expected a non-empty script up to 8 MiB");
-    const files: Record<string, Uint8Array> = Object.create(null);
-    const assets = Object.values(meta.assets ?? {});
-    if (meta.icon) assets.push(meta.icon);
-    for (const name of new Set(assets)) files[name] = await asset(name);
-    files["plugin.js"] = script;
-    files["yapfast-plugin.json"] = new TextEncoder().encode(JSON.stringify(meta, null, 2) + "\n");
     const dir = resolve(plain ? "." : "dist");
+    // Validate every input before changing dist. Only read one asset at a time.
+    const names = Object.values(meta.assets ?? {});
+    if (meta.icon) names.push(meta.icon);
+    const assets = new Map<string, string>();
+    for (const name of new Set(names)) assets.set(name, await assetPath(name));
     if (!plain) {
-        for (const [name, contents] of Object.entries(files))
-            await writeOutput(join(dir, name), contents);
+        for (const [name, path] of assets)
+            await writeOutput(join(dir, name), await Bun.file(path).bytes());
+        await writeOutput(join(dir, "plugin.js"), script);
+        await writeOutput(join(dir, "yapfast-plugin.json"), new TextEncoder().encode(JSON.stringify(meta, null, 2) + "\n"));
     }
     console.log(meta.id, "·", script.length, "bytes ·", relative(".", dir) || ".");
     console.log("Capabilities:", meta.permissions?.capabilities?.join(", ") || "none");
-    return { dir, meta, files };
-}
-
-export async function pack(result: Awaited<ReturnType<typeof build>>) {
-    const archive = new Bun.Archive(result.files, { compress: "gzip" });
-    const path = result.meta.id + ".tar.gz";
-    await writeOutput(path, await archive.bytes());
-    console.log("Packed", path);
+    return { dir, meta };
 }

@@ -63,8 +63,9 @@ fn decode_part<'js>(
     start: usize,
 ) -> Result<Value<'js>> {
     // SAFETY: the plugin lock gives this thread exclusive use of the runtime.
-    // Buffers never cross runtimes. Copy the text before any call back into
-    // QuickJS, and borrow the actual view again on every chunk.
+    // Buffers never cross runtimes. JS_NewStringLen copies the bytes without
+    // running JS. Finish that copy before constructing the result array, then
+    // borrow the view again on each chunk.
     let Some(bytes) = (unsafe { input.as_bytes() }).and_then(|b| b.get(start..)) else {
         return Err(Exception::throw_type(
             ctx,
@@ -84,15 +85,16 @@ fn decode_part<'js>(
         }
     }
     let text = if lossy {
-        String::from_utf8_lossy(&bytes[..end]).into_owned()
+        String::from_utf8_lossy(&bytes[..end])
     } else if let Ok(valid) = std::str::from_utf8(&bytes[..end]) {
-        valid.to_owned()
+        std::borrow::Cow::Borrowed(valid)
     } else {
         return Ok(Value::new_undefined(ctx.clone()));
     };
+    let text = rquickjs::String::from_str(ctx.clone(), &text)?;
     if more {
         List((text, start + end)).into_js(ctx)
     } else {
-        text.into_js(ctx)
+        Ok(text.into_value())
     }
 }

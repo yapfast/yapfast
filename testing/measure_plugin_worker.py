@@ -8,7 +8,7 @@ import statistics
 import subprocess
 import tempfile
 from pathlib import Path
-from time import perf_counter_ns
+from time import perf_counter_ns, sleep
 
 from measure_plugins import HEADER, HELLO, REPLY, REQUEST, ROOT, frame
 
@@ -143,12 +143,55 @@ def measure(binary, folder, source, events, handoff_bytes):
     return result
 
 
+def heap_probe(binary, folder, runs):
+    """Measure consecutive replies across a usage sample on a nearly full 16 MiB heap."""
+    source = folder / "heap.js"
+    source.write_text("""
+        const a = [];
+        for (let i = 0; i < 99000; i++) a.push({i, j:i+1, k:i+2});
+        yapfast.register({command(){return {value:a.length};}});
+    """)
+    plugin = "org.example.heap"
+    load = dict(script=str(source), memory_pages=256,
+                script_sha256=hashlib.sha256(source.read_bytes()).hexdigest())
+    pairs = []
+    with subprocess.Popen([binary, "run", "--store", folder], env={},
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
+        def exchange(request, wanted):
+            child.stdin.write(request)
+            child.stdin.flush()
+            return receive(child.stdout, wanted)
+
+        exchange(frame(HELLO, 1, dict(t="hello", api=2)), "ready")
+        exchange(frame(REQUEST, 2, dict(t="activate", plugin=plugin, load=load)), "activated")
+        for i in range(runs):
+            # Leave time for the previous pair's trailing usage report.
+            sleep(2.08)
+            pair = []
+            for j in range(2):
+                request = frame(REQUEST, 3 + i * 2 + j, dict(
+                    t="command", plugin=plugin, command=dict(name="demo", options={})))
+                start = perf_counter_ns()
+                reply = exchange(request, "command_done")
+                pair.append((perf_counter_ns() - start) / 1e6)
+                if reply["outcome"] != {"value": 99000}:
+                    raise RuntimeError(reply)
+            pairs.append(pair)
+    if child.returncode:
+        raise RuntimeError(f"worker exited with {child.returncode}")
+    return {"first_ms": statistics.median(a for a, _ in pairs),
+            "second_ms": statistics.median(b for _, b in pairs),
+            "pair_ms": statistics.median(a + b for a, b in pairs)}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("helper", type=Path)
     parser.add_argument("--handoff-bytes", type=int, default=0,
                         help="Initial state per echo plugin, up to 256 KiB")
     parser.add_argument("--catalog", type=Path, help="Also activate 50 bundles from a built API 2 catalog")
+    parser.add_argument("--heap-probe", action="store_true",
+                        help="Measure pairs of commands on a nearly full heap instead of echo events")
     parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("--events", type=int, default=10000)
     args = parser.parse_args()
@@ -156,6 +199,10 @@ def main():
         parser.error("--handoff-bytes must be between 0 and 262144")
     if args.runs < 1 or args.events < 2:
         parser.error("need at least one run and two events")
+    if args.heap_probe:
+        with tempfile.TemporaryDirectory() as work:
+            print("heap median", heap_probe(args.helper.resolve(), Path(work), args.runs))
+        return
     samples = []
     for _ in range(args.runs):
         with tempfile.TemporaryDirectory() as work:

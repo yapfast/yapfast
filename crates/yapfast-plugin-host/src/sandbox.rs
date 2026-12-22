@@ -69,7 +69,7 @@ pub struct Paths {
 pub unsafe fn apply(paths: &Paths) -> Report {
     #[cfg(target_os = "linux")]
     {
-        linux::apply(paths)
+        linux::apply(paths, !paths.read.is_empty())
     }
     #[cfg(windows)]
     {
@@ -87,6 +87,39 @@ pub unsafe fn apply(paths: &Paths) -> Report {
 
 /// The job and AppContainer read back, and what a process does to itself.
 mod windows;
+
+/// Syntax checker for registry CI. It has no plugin directories or host API.
+///
+/// # Safety
+/// Run from main before any other thread starts, as required by [`apply`].
+pub unsafe fn check_script(pages: u32) -> anyhow::Result<()> {
+    use std::io::Read;
+    let paths = Paths::default();
+    #[cfg(target_os = "linux")]
+    let report = linux::apply(&paths, true);
+    #[cfg(not(target_os = "linux"))]
+    // SAFETY: the caller guarantees single-threaded startup.
+    let report = unsafe { apply(&paths) };
+    #[cfg(windows)]
+    let confined = report
+        .applied
+        .iter()
+        .any(|s| s == "low integrity" || s == "appcontainer")
+        && report.applied.iter().any(|s| s == windows::NO_PRIVILEGES);
+    #[cfg(not(windows))]
+    let confined = report.complete();
+    anyhow::ensure!(
+        confined,
+        "cannot confine script checker: {}",
+        report.missing.join(", ")
+    );
+    let mut bytes = Vec::new();
+    std::io::stdin()
+        .lock()
+        .take(yapfast_plugin_api::limits::MAX_SCRIPT_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    crate::runtime::validate(&bytes, pages)
+}
 
 /// Folders a dynamically linked helper may read libraries from, if they exist.
 #[cfg(target_os = "linux")]
@@ -147,7 +180,7 @@ mod linux {
         parent_fd: i32,
     }
 
-    pub(super) fn apply(paths: &Paths) -> Report {
+    pub(super) fn apply(paths: &Paths, confine_files: bool) -> Report {
         let mut report = Report::default();
         // Both need it, and with it set neither can be undone by exec.
         // Safety: a plain prctl with integer arguments.
@@ -158,9 +191,16 @@ mod linux {
             ));
             return report;
         }
-        match landlock(paths) {
-            Ok(abi) => report.applied.push(format!("landlock v{abi}")),
-            Err(reason) => report.missing.push(reason),
+        if !confine_files {
+            report.missing.push(
+                "the helper was not told where the plugin store is, so its files are not confined"
+                    .to_owned(),
+            );
+        } else {
+            match landlock(paths) {
+                Ok(abi) => report.applied.push(format!("landlock v{abi}")),
+                Err(reason) => report.missing.push(reason),
+            }
         }
         match seccomp() {
             Ok(()) => report.applied.push("seccomp".to_owned()),
@@ -172,12 +212,6 @@ mod linux {
     /// Confines the filesystem, and the network where the kernel can, and
     /// returns the Landlock ABI it used.
     fn landlock(paths: &Paths) -> Result<i64, String> {
-        if paths.read.is_empty() {
-            return Err(
-                "the helper was not told where the plugin store is, so its files are not confined"
-                    .to_owned(),
-            );
-        }
         // Safety: the version query takes no attribute.
         let abi = unsafe {
             libc::syscall(

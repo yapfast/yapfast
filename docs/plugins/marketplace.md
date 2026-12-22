@@ -16,6 +16,14 @@ be pointed at another one with `YAPFAST_PLUGIN_REGISTRY=<url>`, which is how a
 registry is tried before it is published, and how the tests reach a repository on
 this disk (`file:///…`).
 
+## Nightly compatibility
+
+The default registry serves API 2. Earlier nightlies reject this index when
+refreshing the marketplace. Their installed API 1 plugins can still run.
+After updating Yapfast, those plugins appear suspended until replaced with
+API 2 versions. Keep the existing installs and update them in place to
+preserve settings and storage. See [the upgrade guide](sdk.md#migrating-an-api-1-package-or-catalog).
+
 ## What a listing promises
 
 An entry pins one commit and the SHA-256 of the module at that commit, names the

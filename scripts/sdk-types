@@ -74,7 +74,7 @@ def wire_type(t):
 def records():
     # Only plain named-field serde records. Enums and custom unions live in the SDK.
     ui = "../../yapfast-plugins/src/ui.rs"
-    for module in ["call.rs", "call/more.rs", "event.rs", "hook.rs", ui]:
+    for module in ["call.rs", "call/more.rs", "event.rs", "hook.rs", "account.rs", ui]:
         src = (api / module).read_text()
         if module == ui:
             for enum in ["Kind", "Tone", "Variant"]:
@@ -83,6 +83,8 @@ def records():
                 values = [re.sub(r"(?<!^)([A-Z])", r"_\1", v).lower() for v in variants]
                 yield f"export type {enum} = " + " | ".join(map(json.dumps, values)) + ";"
         for name, body in re.findall(r"pub struct (\w+) \{\n(.*?)\n\}", src, re.S):
+            if module == "account.rs" and name not in {"OAuthRequest", "OAuthToken", "SearchRequest", "SearchPage", "SearchHit"}:
+                continue
             if module == ui and name not in {"Tree", "Cell", "Row", "Pane"}:
                 continue
             if name in {"HostCall", "EventEnvelope", "SubscriptionFilter", "HookRequest", "Budget"}:
@@ -109,7 +111,10 @@ def records():
                 if "flatten" in attrs:
                     bases.append(wire_type(t))
                 else:
-                    optional = "?" if t.startswith("Option<") or "default" in attrs or "skip_serializing_if" in attrs else ""
+                    # Defaults make a request field optional on input. The host
+                    # still serializes defaulted fields in its replies.
+                    defaulted_input = "default" in attrs and name not in {"OAuthToken", "SearchPage"}
+                    optional = "?" if t.startswith("Option<") or defaulted_input or "skip_serializing_if" in attrs else ""
                     fields.append(f"    {key}{optional}: {wire_type(t)};")
                 attrs = ""
             yield "export type " + name + " = " + "".join(b + " & " for b in bases) + "{\n" + "\n".join(fields) + "\n};"

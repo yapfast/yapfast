@@ -93,18 +93,23 @@ impl Backend for QuickJsBackend {
             loaded: Mutex::new(loaded),
             cancelled,
         });
-        self.loaded
+        let previous = self
+            .loaded
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(plugin.clone(), slot);
+        // Free the heap after releasing the map lock shared by every plugin.
+        drop(previous);
     }
 
     fn unload(&self, plugin: &PluginId) {
         let _job = self.settle.job();
-        self.loaded
+        let previous = self
+            .loaded
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(plugin);
+        drop(previous);
     }
 
     fn activate(&self, plugin: &PluginId) -> Result<Option<String>, Fault> {
@@ -250,7 +255,7 @@ impl Backend for QuickJsBackend {
     }
 
     fn memory_bytes(&self, plugin: &PluginId) -> Option<u64> {
-        // The watchdog samples usage once per second. Never wait for a guest.
+        // Sample only between guest calls.
         let slot = self.slot(plugin)?;
         let loaded = slot.loaded.try_lock().ok()?;
         Some(loaded.instance.as_ref().map_or(0, Instance::bytes))
@@ -356,7 +361,13 @@ impl Loaded {
     /// `plugin.call` is: the two plugins agree on what those bytes mean, and
     /// the runtime only carries them.
     fn call_bytes(&mut self, export: &str, input: &[u8]) -> Result<Option<Vec<u8>>, Fault> {
-        self.call_raw(export, input, |bytes| Ok(bytes.to_vec()))
+        self.call_raw(export, input, |bytes| {
+            if export.starts_with("yf_") {
+                Ok(json_bytes(bytes).into_owned())
+            } else {
+                Ok(bytes.to_vec())
+            }
+        })
     }
 
     fn call_raw<T>(
@@ -403,6 +414,50 @@ fn hook_answer_cap(question: usize) -> usize {
     MAX_PAYLOAD_BYTES.max(question)
 }
 
+/// JSON.stringify escapes isolated UTF-16 halves (for example after slice).
+/// serde_json needs Unicode scalars. Repair only genuine unpaired escapes,
+/// preserving literal backslashes, paired escapes and the original byte count.
+fn json_bytes(bytes: &[u8]) -> std::borrow::Cow<'_, [u8]> {
+    fn surrogate(bytes: &[u8]) -> Option<u8> {
+        match bytes {
+            [b'\\', b'u', b'd' | b'D', digit, _, _, ..] => Some(digit.to_ascii_lowercase()),
+            _ => None,
+        }
+    }
+
+    let mut result = std::borrow::Cow::Borrowed(bytes);
+    let mut offset = 0;
+    while let Some(at) = bytes
+        .get(offset..)
+        .and_then(|tail| tail.iter().position(|&b| b == b'\\'))
+    {
+        offset += at;
+        let tail = &bytes[offset..];
+        match surrogate(tail) {
+            Some(b'8' | b'9' | b'a' | b'b')
+                if matches!(surrogate(&tail[6..]), Some(b'c'..=b'f')) =>
+            {
+                offset += 12;
+            }
+            Some(b'8' | b'9' | b'a'..=b'f') => {
+                result.to_mut()[offset..offset + 6].copy_from_slice(br"\ufffd");
+                offset += 6;
+            }
+            _ => offset += 2,
+        }
+    }
+    result
+}
+
+#[test]
+fn json_repairs_only_unpaired_surrogates() {
+    let source = br#"["\\ud800","\uD83D\uDE00","\ud800\ud800\udc00\udfff"]"#;
+    assert_eq!(
+        json_bytes(source).as_ref(),
+        br#"["\\ud800","\uD83D\uDE00","\ufffd\ud800\udc00\ufffd"]"#
+    );
+}
+
 /// Parses a guest's answer, refusing one over `cap` bytes before parsing it.
 fn read_answer<T: DeserializeOwned>(bytes: &[u8], cap: usize) -> Result<T, Fault> {
     if bytes.len() > cap {
@@ -411,7 +466,7 @@ fn read_answer<T: DeserializeOwned>(bytes: &[u8], cap: usize) -> Result<T, Fault
             reason: format!("answered {} bytes, over its {cap}", bytes.len()),
         });
     }
-    serde_json::from_slice(bytes).map_err(|error| Fault {
+    serde_json::from_slice(&json_bytes(bytes)).map_err(|error| Fault {
         kind: FaultKind::BadAnswer,
         reason: format!("answered something else than the ABI says: {error}"),
     })

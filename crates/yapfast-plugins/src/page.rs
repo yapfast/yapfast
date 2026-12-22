@@ -13,8 +13,7 @@ use std::{path::PathBuf, sync::Arc};
 use super::settings::{Edit, Form};
 use yapfast_plugin_api::capability::Capability;
 
-/// The default memory cap of one plugin instance, in 64 KiB JavaScript
-/// pages: 16 MiB.
+/// The default 16 MiB heap cap, expressed in 64 KiB units.
 pub const DEFAULT_PAGES: u32 = 256;
 
 /// Everything the page shows.

@@ -1,6 +1,5 @@
 #!/usr/bin/env bun
-import { resolve, sep } from "node:path";
-import { build, pack } from "./build";
+import { build } from "./build";
 import { scaffold } from "./scaffold";
 import { check } from "./worker";
 
@@ -10,8 +9,7 @@ try {
         case "init": {
             const folder = args.find(arg => arg !== "--js");
             if (!folder) throw Error("Usage: yapfast-plugin init my-plugin [--js]");
-            const local = resolve(import.meta.dir, "..");
-            await scaffold(folder, args.includes("--js"), local.split(sep).includes("node_modules") ? undefined : "file:" + local);
+            await scaffold(folder, args.includes("--js"));
             break;
         }
         case "dev": {
@@ -27,9 +25,8 @@ try {
         }
         case "build": await build(); break;
         case "check": await check(await build()); break;
-        case "pack": await pack(await build()); break;
         default:
-            console.log("Usage: yapfast-plugin init <folder> [--js] | build | dev | check | pack");
+            console.log("Usage: yapfast-plugin init <folder> [--js] | build | dev | check");
             if (command && command !== "--help" && command !== "-h") process.exitCode = 1;
     }
 } catch (error) {

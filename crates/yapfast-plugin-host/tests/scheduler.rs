@@ -555,6 +555,49 @@ fn resumed_at(reports: &[FromHelper], plugin: &PluginId) -> Option<usize> {
     })
 }
 
+#[test]
+fn a_heap_walk_holds_neither_the_reply_nor_another_plugins_deadline() {
+    let harness = Harness::new(config(2));
+    let a = plugin("a");
+    let b = plugin("b");
+    harness.live(&b, 101, 256);
+    let (sampling, release) = harness.block_sample(&a);
+    harness.activate(&a, 102, Some(spec(256)));
+    sampling.recv_timeout(PATIENCE).unwrap();
+    harness.wait_for_reply(102);
+    harness.hold(true);
+    harness.send(Message::Hook {
+        blockers: vec![],
+        id: 103,
+        chain: vec![b],
+        request: HookRequest {
+            hook: HookKind::TypingPreSend,
+            subject: HookSubject::Draft(Draft::default()),
+        },
+    });
+    harness.wait_log("cancel:com.example.b");
+    assert!(!harness.saw_log("cancel:com.example.a"));
+    harness.hold(false);
+    release.send(()).unwrap();
+    harness.wait_for_reply(103);
+    harness.finish();
+}
+
+#[test]
+fn a_heap_sample_does_not_protect_an_idle_plugin_from_a_lower_budget() {
+    let harness = Harness::new(config(2));
+    let a = plugin("sampled");
+    let (sampling, release) = harness.block_sample(&a);
+    harness.live(&a, 101, 1024);
+    sampling.recv_timeout(PATIENCE).unwrap();
+    harness
+        .scheduler
+        .set_limits(Duration::from_secs(60), 32 << 20);
+    release.send(()).unwrap();
+    harness.wait_log("evict:com.example.sampled");
+    harness.finish();
+}
+
 /// Usage is told at most once a second, and the calls inside that second are
 /// told when it is up, rather than waiting for a call that may never come.
 #[test]
@@ -1822,6 +1865,20 @@ impl Harness {
         self.wait_for_reply(id);
     }
 
+    fn block_sample(
+        &self,
+        plugin: &PluginId,
+    ) -> (std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>) {
+        let (started, sampling) = std::sync::mpsc::channel();
+        let (release, blocked) = std::sync::mpsc::channel();
+        *lock(&self.fake.sample) = Some(BlockedSample {
+            plugin: plugin.clone(),
+            started,
+            blocked,
+        });
+        (sampling, release)
+    }
+
     fn hold(&self, holding: bool) {
         let mut h = lock(&self.fake.holding);
         *h = holding;
@@ -2008,10 +2065,17 @@ struct Entry {
     call: String,
 }
 
+struct BlockedSample {
+    plugin: PluginId,
+    started: std::sync::mpsc::Sender<()>,
+    blocked: std::sync::mpsc::Receiver<()>,
+}
+
 /// What the fake backend records, and what it is told to do.
 #[derive(Default)]
 struct FakeLog {
     calls: Mutex<Vec<Entry>>,
+    sample: Mutex<Option<BlockedSample>>,
     /// While set, every call waits here, holding its worker.
     holding: Mutex<bool>,
     released: Condvar,
@@ -2095,6 +2159,18 @@ struct Fake {
 }
 
 impl Backend for Fake {
+    fn memory_bytes(&self, plugin: &PluginId) -> Option<u64> {
+        let mut sample = lock(&self.calls.sample);
+        if let Some(BlockedSample {
+            started, blocked, ..
+        }) = sample.take_if(|s| &s.plugin == plugin)
+        {
+            started.send(()).unwrap();
+            blocked.recv_timeout(PATIENCE).unwrap();
+        }
+        None
+    }
+
     /// The fake writes every optional export unless a test says otherwise, so
     /// one that hands it an input exercises the call rather than the skip.
     fn has_export(&self, _plugin: &PluginId, _export: &str) -> bool {

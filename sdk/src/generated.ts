@@ -1648,6 +1648,38 @@ export type TypingPending = {
     room: string;
 };
 
+export type SearchRequest = {
+    place: string;
+    query: string;
+    offset?: number;
+};
+
+export type SearchPage = {
+    total: number;
+    hits: Array<SearchHit>;
+    indexing: boolean;
+};
+
+export type SearchHit = {
+    room: string;
+    message: string;
+    author: string;
+    body: string;
+    at: number;
+};
+
+export type OAuthRequest = {
+    provider: string;
+};
+
+export type OAuthToken = {
+    provider: string;
+    access_token: string;
+    token_type: string;
+    expires_at_ms: number;
+    scopes: Array<string>;
+};
+
 export type Kind = "text" | "heading" | "caption" | "title" | "item" | "empty" | "setting" | "muted" | "code" | "badge" | "icon" | "image" | "button" | "link" | "toggle" | "select" | "segmented" | "input" | "slider" | "progress" | "divider" | "spacer" | "dropdown" | "number" | "textarea" | "color" | "swatch" | "spinner" | "list" | "table" | "tabs" | "section" | "grid" | "tile" | "settings_form";
 
 export type Tone = "normal" | "muted" | "accent" | "success" | "warning" | "danger" | "link" | "status_online" | "status_idle" | "status_dnd";

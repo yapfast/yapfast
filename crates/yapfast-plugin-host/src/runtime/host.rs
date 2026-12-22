@@ -317,7 +317,7 @@ pub fn bridge(channel: &Channel, post: bool, text: &str) -> Result<Option<String
         text.len() <= MAX_HOST_CALL_BYTES,
         "host call exceeds {MAX_HOST_CALL_BYTES} bytes"
     );
-    let call: HostCall = serde_json::from_str(text)?;
+    let call: HostCall = serde_json::from_slice(&super::json_bytes(text.as_bytes()))?;
     if post {
         posted(channel, call)?;
         return Ok(None);
@@ -326,14 +326,10 @@ pub fn bridge(channel: &Channel, post: bool, text: &str) -> Result<Option<String
         // A settings or storage read this process holds the answer to.
         answer
     } else if forwards(&call.method) {
-        let write = matches!(
-            call.method.as_str(),
-            method::STORAGE_SET | method::STORAGE_DELETE | method::STORAGE_CLEAR
-        )
-        .then(|| call.clone());
+        let write = super::kept::write(&channel.plugin, &call);
         let answer = channel.request(call)?;
         if let Some(write) = write {
-            super::kept::wrote(&channel.plugin, &write, &answer);
+            super::kept::wrote(&channel.plugin, write, &answer);
         }
         answer
     } else {

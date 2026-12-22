@@ -4,7 +4,7 @@ Write a JavaScript or TypeScript plugin for Yapfast API 2. Plugins run in QuickJ
 
 ## Create a project
 
-From the Yapfast source checkout, use Bun 1.4.3 to create a project outside the repository. No registry release is required. The scaffold points to this checkout's SDK.
+From the Yapfast source checkout, use Bun 1.4.3 to create a project outside the repository. No registry release is required. The generated project uses a relative file dependency on the SDK that ran `init`. Keep that SDK in place or update the dependency if you move the project.
 
 ```sh
 bun sdk/cli/main.ts init ../my-plugin
@@ -122,8 +122,7 @@ test("the signature uses the current setting", () => {
 | `bun dev` | Watches the TypeScript entry and its imports |
 | `bun run build` | Checks types and writes a minified script, manifest and declared assets to dist for TypeScript |
 | `bun run check` | Builds, validates the manifest with the Rust installer parser and activates the script in a local QuickJS worker |
-| `bun run pack` | Builds and archives the manifest, script, icon and named assets in a local tar.gz file |
 
 For **check**, put the matching API 2 `yapfast-plugins` executable on PATH or set `YAPFAST_PLUGINS` to its absolute path. It must support the `check-manifest` subcommand. The worker gets default settings and no live account. Unavailable parent services reply `"unsupported"`. Test actions needing the application in a disposable development profile. A successful activation does not exercise every callback.
 
-**Build only trusted source projects.** The TypeScript build imports the author's module in Bun to read the definition. Top-level code and dependencies run with your developer account's privileges. Keep side effects inside callbacks. Use Yapfast's install flow for third-party bundles. Review the generated manifest before distribution. Extract archives before loading a folder. No CLI command publishes a package.
+**Build only trusted source projects.** The TypeScript build imports the author's module in Bun to read the definition. Top-level code and dependencies run with your developer account's privileges. Keep side effects inside callbacks. Use Yapfast's install flow for third-party bundles. Review the generated manifest before distribution. No CLI command publishes a package.

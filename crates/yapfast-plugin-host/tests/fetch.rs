@@ -409,12 +409,13 @@ fn a_failure_is_one_json_object_and_a_non_zero_status() {
 }
 
 #[test]
-fn fetching_parses_the_bundle_without_running_it() {
+fn fetching_checks_source_format_but_leaves_parsing_to_the_worker() {
     for (source, valid) in [
         ("throw Error('must never run while fetching');", true),
-        ("yapfast.register({", false),
-        ("import fs from 'node:fs';", false),
+        ("yapfast.register({", true),
+        ("import fs from 'node:fs';", true),
         ("\0asm", false),
+        ("   ", false),
     ] {
         let repository = Repository::new();
         let text = manifest("plugin.js", None);

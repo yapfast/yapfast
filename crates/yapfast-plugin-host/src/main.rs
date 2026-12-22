@@ -70,6 +70,14 @@ fn run() -> anyhow::Result<()> {
         Some("fetch") => std::process::exit(fetch::run(arguments.collect())),
         Some("catalog") => std::process::exit(fetch::run_catalog(arguments.collect())),
         Some("verify-entry") => std::process::exit(fetch::run_verify(arguments.collect())),
+        Some("check-script") => {
+            let pages = arguments
+                .next()
+                .ok_or_else(|| anyhow::anyhow!("missing memory budget"))?
+                .parse()?;
+            // SAFETY: no threads start before dispatch.
+            unsafe { sandbox::check_script(pages) }
+        }
         Some("check-manifest") => {
             let Some(file) = arguments.next().filter(|_| arguments.next().is_none()) else {
                 anyhow::bail!("usage: yapfast-plugins check-manifest <FILE>");

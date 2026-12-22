@@ -16,7 +16,7 @@
 //! interactive send needs. Whichever worker frees up still takes the person's
 //! work first, which is what the lanes buy on top of that.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::io;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
@@ -406,7 +406,7 @@ fn work<B: Backend + 'static>(shared: Arc<Shared<B>>, take_background: bool) {
     }
 }
 
-/// The watchdog: the only thread that measures time rather than waiting.
+/// The watchdog enforces guest deadlines and idle eviction.
 ///
 /// It sleeps until the earliest deadline it holds, which may be a running
 /// call's or an idle instance's, and does nothing in between. A helper with no
@@ -421,7 +421,6 @@ fn watch<B: Backend + 'static>(shared: Arc<Shared<B>>) {
         let idle_after = state.idle_after;
         let mut overdue: Vec<u64> = Vec::new();
         let mut idle: Vec<usize> = Vec::new();
-        let mut untold: Vec<(PluginId, Duration, u64)> = Vec::new();
         let mut next: Option<Instant> = None;
         let mut latest_overdue: Option<Instant> = None;
         for running in &state.running {
@@ -442,24 +441,17 @@ fn watch<B: Backend + 'static>(shared: Arc<Shared<B>>) {
                 next = earliest(next, deadline);
             }
         }
-        for slot in &mut state.slots {
-            if !slot.usage_untold {
-                continue;
-            }
-            let at = slot.cpu_told.map_or(now, |told| told + USAGE_EVERY);
-            if at <= now {
-                slot.usage_untold = false;
-                slot.cpu_told = Some(now);
-                untold.push((PluginId::clone(&slot.id), slot.cpu, slot.calls));
-            } else {
-                next = earliest(next, at);
-            }
-        }
         for (index, slot) in state.slots.iter_mut().enumerate() {
             // A plugin in a hook chain keeps its instance: the next hook has
             // tens of milliseconds, which a fresh instance would spend before
             // the guest ran. Memory is still the budget's to take back.
-            if !slot.live || slot.busy || slot.has_work() || !slot.unheld() || slot.hooks {
+            if !slot.live
+                || slot.busy
+                || slot.sampling
+                || slot.has_work()
+                || !slot.unheld()
+                || slot.hooks
+            {
                 continue;
             }
             let at = slot.last_call + idle_after;
@@ -483,9 +475,8 @@ fn watch<B: Backend + 'static>(shared: Arc<Shared<B>>) {
             let pace = ((now - latest) / 4).clamp(RE_FIRE, RE_FIRE_MAX);
             next = earliest(next, now + pace);
         }
-        if !overdue.is_empty() || !idle.is_empty() || !untold.is_empty() {
+        if !overdue.is_empty() || !idle.is_empty() {
             drop(state);
-            shared.tell_usage(std::mem::take(&mut untold));
             for serial in &overdue {
                 shared.fire(*serial);
             }
@@ -521,10 +512,47 @@ impl<B: Backend + 'static> Shared<B> {
             if let Some(task) = state.claim(take_background) {
                 return Some(task);
             }
-            state = self
-                .work
-                .wait(state)
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            // QuickJS walks the heap to count bytes. Only the background
+            // worker samples, between jobs and after replies. Reserve one
+            // idle slot so a new callback can't start its clock behind us.
+            if take_background {
+                let now = Instant::now();
+                let due = state
+                    .samples
+                    .iter()
+                    .copied()
+                    .find(|&(_, i)| !state.slots[i].busy);
+                if let Some((at, index)) = due {
+                    if at > now {
+                        state = self
+                            .work
+                            .wait_timeout(state, at - now)
+                            .unwrap_or_else(|e| e.into_inner())
+                            .0;
+                        continue;
+                    }
+                    state.samples.remove(&(at, index));
+                    let slot = &mut state.slots[index];
+                    slot.sampling = true;
+                    slot.sample_at = now + USAGE_EVERY;
+                    let plugin = PluginId::clone(&slot.id);
+                    let calls = slot.calls;
+                    let cpu_micros = u64::try_from(slot.cpu.as_micros()).unwrap_or(u64::MAX);
+                    drop(state);
+                    self.report(&FromHelper::Usage {
+                        memory_bytes: self.backend.memory_bytes(&plugin),
+                        plugin,
+                        cpu_micros,
+                        calls,
+                    });
+                    state = lock(&self.state);
+                    state.slots[index].sampling = false;
+                    self.work.notify_all();
+                    self.watch.notify_all();
+                    continue;
+                }
+            }
+            state = self.work.wait(state).unwrap_or_else(|e| e.into_inner());
         }
     }
 
@@ -1361,6 +1389,12 @@ impl<B: Backend + 'static> Shared<B> {
                 }
                 let victim = victim.map(|(index, _)| index);
                 if let Some(victim) = victim {
+                    // A heap sample doesn't make an idle plugin ineligible.
+                    // Retry admission after the walk, before any guest clock starts.
+                    if state.slots[victim].sampling {
+                        drop(self.work.wait(state).unwrap_or_else(|e| e.into_inner()));
+                        continue;
+                    }
                     // Reserve this drop too, so two workers cannot select the
                     // same idle instance and count its room twice. Keeping the
                     // victim busy until the backend drop returns also stops its
@@ -1450,8 +1484,7 @@ impl<B: Backend + 'static> Shared<B> {
         self.check_empty();
     }
 
-    /// Drops an instance because it has been idle, which is how its guest
-    /// memory comes back: JavaScript can't shrink.
+    /// Releases the entire runtime and its reserved budget after inactivity.
     fn evict(&self, slot: usize) {
         self.drop_instance(slot);
         self.status(slot, PluginStatus::Enabled);
@@ -1719,87 +1752,38 @@ impl<B: Backend + 'static> Shared<B> {
         let value = crate::backend::answers::within(Instant::now() + budget, Some(clock), || {
             call(&self.backend)
         });
-        self.charge(slots, thread_cpu().saturating_sub(started));
+        let spent = thread_cpu().saturating_sub(started);
         let mut state = lock(&self.state);
-        match state.running.iter().position(|r| r.serial == serial) {
-            Some(index) => {
-                let running = state.running.remove(index);
-                drop(state);
-                if running.fired {
-                    // Fired once more now that the worker is back. A cancel the
-                    // runtime had nowhere to put — the deadline passed before the
-                    // guest was inside the call — was dropped there, and this is
-                    // the cheapest way to say "stop" to an instance that is about
-                    // to be discarded anyway rather than only throwing it away.
-                    for trigger in running.triggers.as_slice() {
-                        trigger();
-                    }
-                }
-                (value, running.fired)
-            }
-            None => (value, false),
-        }
-    }
-
-    /// Adds the processor time a call took to its plugins, split evenly
-    /// between a hook chain's, and tells the parent each one's totals and
-    /// memory at most once a second. A call inside that second is told by the
-    /// watchdog when the second is up.
-    fn charge(&self, slots: &[usize], spent: Duration) {
-        if slots.is_empty() {
-            return;
-        }
-        let share = spent / slots.len() as u32;
-        let mut due = Vec::new();
-        let mut later = false;
-        {
-            let mut state = lock(&self.state);
-            let now = Instant::now();
-            for &slot in slots {
-                let Some(entry) = state.slots.get_mut(slot) else {
-                    continue;
-                };
-                entry.cpu += share;
-                entry.calls += 1;
-                if entry
-                    .cpu_told
-                    .is_none_or(|told| now.duration_since(told) >= USAGE_EVERY)
-                {
-                    entry.cpu_told = Some(now);
-                    entry.usage_untold = false;
-                    due.push((PluginId::clone(&entry.id), entry.cpu, entry.calls));
-                } else {
-                    later |= !entry.usage_untold;
-                    entry.usage_untold = true;
-                }
+        let running = state
+            .running
+            .iter()
+            .position(|r| r.serial == serial)
+            .map(|index| state.running.swap_remove(index));
+        if !slots.is_empty() {
+            let share = spent / slots.len() as u32;
+            for &index in slots {
+                let slot = &mut state.slots[index];
+                slot.cpu += share;
+                slot.calls += 1;
+                state.schedule_sample(index);
             }
         }
-        if later {
-            self.watch.notify_all();
-        }
-        self.tell_usage(due);
-    }
-
-    /// Tells the parent these plugins' totals, each with its memory now.
-    fn tell_usage(&self, due: Vec<(PluginId, Duration, u64)>) {
-        for (plugin, cpu, calls) in due {
-            let memory_bytes = self.backend.memory_bytes(&plugin);
-            self.report(&FromHelper::Usage {
-                plugin,
-                cpu_micros: u64::try_from(cpu.as_micros()).unwrap_or(u64::MAX),
-                calls,
-                memory_bytes,
-            });
+        drop(state);
+        if let Some(running) = running.filter(|running| running.fired) {
+            // A cancellation before the guest entered the call may have
+            // been swallowed. Stop the instance before discarding it.
+            for trigger in running.triggers.as_slice() {
+                trigger();
+            }
+            (value, true)
+        } else {
+            (value, false)
         }
     }
 
-    /// Something about a plugin's usage moved outside a call, as its instance
-    /// going: the watchdog tells the parent within the second.
+    /// The worker that releases the slot wakes the sampler.
     fn usage_moved(&self, slot: usize) {
-        if let Some(entry) = lock(&self.state).slots.get_mut(slot) {
-            entry.usage_untold = true;
-        }
-        self.watch.notify_all();
+        lock(&self.state).schedule_sample(slot);
     }
 
     /// Fires a deadline that has passed.
@@ -1934,7 +1918,6 @@ fn deadline_fault(what: &str) -> Fault {
     }
 }
 
-/// The earlier of two wakeups.
 /// How often a plugin's processor time is told to the parent at most.
 const USAGE_EVERY: Duration = Duration::from_secs(1);
 
@@ -2169,6 +2152,8 @@ struct Slot {
     queued: bool,
     /// Whether a worker or an admission's in-progress eviction holds it, 0 or 1.
     busy: bool,
+    /// Blocks guest calls during measurement without changing eviction order.
+    sampling: bool,
     /// Whether an instance is up, or an activation in progress has reserved its cap.
     live: bool,
     /// The backend owns the script path, digest and handoff, even after eviction.
@@ -2195,15 +2180,10 @@ struct Slot {
     /// once rather than for every job; cleared when the lane empties.
     overflowing: bool,
     /// The processor time its code has taken, how many calls into it ran,
-    /// and when the parent was last told.
+    /// and when it may next be sampled.
     cpu: Duration,
     calls: u64,
-    cpu_told: Option<Instant>,
-    /// Something moved since the parent was last told (a call inside the
-    /// second since, an instance dropped), which the watchdog tells once that
-    /// second is up: a plugin that stops being called still has its last
-    /// second counted, and its memory going back to nothing is seen.
-    usage_untold: bool,
+    sample_at: Instant,
 }
 
 impl Slot {
@@ -2214,6 +2194,7 @@ impl Slot {
             background: VecDeque::new(),
             queued: false,
             busy: false,
+            sampling: false,
             live: false,
             loaded: false,
             hooks: false,
@@ -2226,8 +2207,7 @@ impl Slot {
             overflowing: false,
             cpu: Duration::ZERO,
             calls: 0,
-            cpu_told: None,
-            usage_untold: false,
+            sample_at: Instant::now(),
         }
     }
 
@@ -2329,6 +2309,8 @@ struct State {
     /// Plugins with queued work, in the order they were given it: the rotation
     /// is what gives two busy plugins a turn each.
     ready: VecDeque<usize>,
+    /// At most one sample per plugin, including its final update after a burst.
+    samples: BTreeSet<(Instant, usize)>,
     running: Vec<Running>,
     serial: u64,
     idle_after: Duration,
@@ -2342,11 +2324,16 @@ struct State {
 }
 
 impl State {
+    fn schedule_sample(&mut self, index: usize) {
+        self.samples.insert((self.slots[index].sample_at, index));
+    }
+
     fn new(idle_after: Duration, budget_bytes: u64) -> Self {
         State {
             slots: Vec::new(),
             index: HashMap::new(),
             ready: VecDeque::new(),
+            samples: BTreeSet::new(),
             running: Vec::with_capacity(2),
             serial: 0,
             idle_after,
@@ -2482,7 +2469,7 @@ impl State {
                         .slots
                         .as_slice()
                         .iter()
-                        .any(|&busy| self.slots[busy].busy)
+                        .any(|&i| self.slots[i].busy || self.slots[i].sampling)
                     {
                         continue;
                     }

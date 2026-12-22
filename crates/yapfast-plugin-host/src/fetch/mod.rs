@@ -368,7 +368,10 @@ fn module(
         return Ok(None);
     };
     let (relative, bytes) = script(snapshot, manifest, named)?;
-    crate::runtime::validate(&bytes, manifest.limits.memory_pages)
+    // This process has network and filesystem access. Leave parsing to the
+    // worker after the user approves the plugin.
+    yapfast_plugin_api::guest::source(&bytes)
+        .map_err(anyhow::Error::msg)
         .with_context(|| format!("invalid JavaScript in {}", named.display()))?;
     write(out, &relative, &bytes).map(Some)
 }

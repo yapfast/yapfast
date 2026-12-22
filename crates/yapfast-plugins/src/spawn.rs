@@ -46,9 +46,8 @@ const PROGRAM: &str = if cfg!(windows) {
 };
 
 /// What the job object's commit limit allows the helper above the plugin
-/// budget: QuickJS's compiled code, its runtime, the pipe's buffers and the
-/// helper's own heap. 256 MiB, which a helper running 128 plugins stays well
-/// under; the budget itself counts only the guests' linear memories.
+/// budget for QuickJS, pipe buffers and the helper's own heap. The plugin
+/// budget itself counts only the guests' heap limits.
 pub const JOB_HEADROOM_BYTES: u64 = 256 << 20;
 
 /// The job's commit limit for a plugin budget.

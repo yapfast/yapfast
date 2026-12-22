@@ -514,9 +514,50 @@ fn verify_plugin(entry: &Entry, snapshot: &Snapshot) -> anyhow::Result<String> {
             entry.sha256
         );
     }
-    // Parse without invoking the bundle, just as a Git install does.
-    crate::runtime::validate(&module, manifest.limits.memory_pages)?;
+    yapfast_plugin_api::guest::source(&module).map_err(anyhow::Error::msg)?;
+    check_syntax(&module, manifest.limits.memory_pages)?;
     Ok(sha256)
+}
+
+/// Keep the native parser out of the networked Git process. Send only the
+/// pinned bytes, never a path that could change between hashing and parsing.
+fn check_syntax(source: &[u8], pages: u32) -> anyhow::Result<()> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    let mut child = Command::new(std::env::current_exe()?)
+        .arg("check-script")
+        .arg(pages.to_string())
+        .env_clear()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()?;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut stdin = child.stdin.take().context("missing script pipe")?;
+    std::thread::scope(|scope| {
+        let writer = scope.spawn(move || stdin.write_all(source));
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    anyhow::ensure!(status.success(), "sandboxed JavaScript check failed");
+                    writer
+                        .join()
+                        .map_err(|_| anyhow::anyhow!("script writer panicked"))??;
+                    return Ok(());
+                }
+                Ok(None) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                result => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    result?;
+                    bail!("sandboxed JavaScript check timed out");
+                }
+            }
+        }
+    })
 }
 
 /// The entry's icon, which every kind may have.

@@ -1,9 +1,0 @@
-{
-  "name": "create-yapfast-plugin",
-  "version": "0.1.0",
-  "description": "Create a JavaScript or TypeScript plugin for Yapfast",
-  "license": "GPL-3.0-or-later",
-  "type": "module",
-  "bin": { "create-yapfast-plugin": "index.ts" },
-  "dependencies": { "@yapfast/sdk": "0.1.0" }
-}

@@ -205,9 +205,8 @@ pub trait Backend: Send + Sync {
     fn evict(&self, plugin: &PluginId);
 
     /// What a plugin's instances hold in heap memory now, in bytes, for its
-    /// page; `None` where the runtime can't tell. Read from the watchdog's
-    /// thread while a call may hold the plugin, so it takes no lock a call
-    /// holds.
+    /// page; `None` where the runtime can't tell. Sampled by the background
+    /// worker with the slot reserved between jobs.
     fn memory_bytes(&self, _plugin: &PluginId) -> Option<u64> {
         None
     }

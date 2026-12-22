@@ -4,11 +4,31 @@ import type { Json, Fields, Answer } from "./wire";
 export type Read<T> = [undefined, T];
 export type TimerRegistration = { tag: string; interval_ms: number; repeating: boolean };
 export type Write<T = undefined> = [T, boolean];
-export type Provider = { provider: string };
-export type Token = Provider & { access_token: string; token_type: string; expires_at_ms?: number };
+export type Provider = W.OAuthRequest;
+export type Token = W.OAuthToken;
 export type Piece = { data_base64: string; offset: number; bytes: number; eof: boolean };
-export type Privacy = { on: boolean; why: string; level: string; surfaces: string[]; sounds_silenced: boolean; notifications_silenced: boolean };
-export type Song = { playing: boolean; track?: string; artists?: string[]; album?: string; album_art?: string; uri?: string; duration_ms?: number; position_ms?: number };
+export type Privacy = {
+    on: boolean;
+    why: ("hand" | "sharing" | "capture_app" | "plugin")[];
+    level?: number;
+    surfaces: Record<string, number>;
+    sounds_silenced: boolean;
+    notifications_silenced: boolean;
+};
+export type Song = {
+    playing: boolean;
+    track?: string;
+    artists?: string[];
+    album?: string;
+    album_art?: string;
+    uri?: string;
+    duration_ms?: number;
+    position_ms?: number;
+    shuffle?: boolean;
+    repeat?: "off" | "track" | "context";
+    volume?: number;
+    device?: string;
+};
 export type LogLevel = "info" | "error" | "warn" | "debug" | "trace";
 
 // Each pair is the request and its successful result. Pending results travel
@@ -125,10 +145,10 @@ export type Methods = {
     "activity.set": Write<{ name: string; [key: string]: Json }>;
     "activity.clear": Write;
     "profile.set": Write<{ bio?: string; pronouns?: string; custom_status?: { text: string; emoji?: string } }>;
-    "messages.search": [{ place: string; query: string; offset?: number }, { total: number; hits: Fields[] }];
+    "messages.search": [W.SearchRequest, W.SearchPage];
     "drafts.list": Read<{ room: string; body: string }[]>;
     "account.sessions": Read<Fields[]>;
-    "spotify.now": Read<Song>;
+    "spotify.now": Read<Song | null>;
     "spotify.play": Write;
     "spotify.pause": Write;
     "spotify.next": Write;
@@ -157,7 +177,7 @@ export type Methods = {
     "ui.set_suggestions": Write<W.SetSuggestions>;
     "ui.media_options": Write<W.MediaOptions>;
     "messages.suppress_embeds": Write<W.SuppressEmbeds>;
-    "discord.unfurl": [W.Unfurl, Fields[]];
+    "discord.unfurl": [W.Unfurl, { links: { url: string; embeds: W.EmbedView[] }[]; other: W.EmbedView[] }];
     "messages.reveal_spoilers": Write<W.RevealSpoilers>;
     "messages.pin": Write<W.PinMessage>;
     "voice.set_person_volume": Write<W.PersonVolume>;
@@ -205,7 +225,7 @@ export type Methods = {
     "audio.load": [W.LoadSound, W.LoadedSound];
     "ui.focus_beside": Write<W.UiFocusBeside>;
     "ui.mark_beside": Write<W.UiMarkBeside>;
-    "ui.fold_panes": Write<W.UiFoldPanes>;
+    "ui.fold_panes": [W.UiFoldPanes, boolean | { refused: Record<string, string> }];
     "ui.pin_pane": Write<W.UiPinPane>;
 };
 

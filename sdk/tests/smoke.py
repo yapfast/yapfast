@@ -5,7 +5,6 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import tarfile
 import tempfile
 
 SDK = Path(__file__).resolve().parents[1]
@@ -74,12 +73,16 @@ with tempfile.TemporaryDirectory(prefix="yapfast-sdk-") as tmp:
         package.write_text(json.dumps(config))
         bun(project, "install", "--ignore-scripts")
         if not js:
+            # The installed CLI must also work before the SDK is published.
+            bun(project, "run", "yapfast-plugin", "init", "nested")
+            nested = project / "nested"
+            dep = json.loads((nested / "package.json").read_text())["devDependencies"]["@yapfast/sdk"]
+            assert dep.startswith("file:") and (nested / dep[5:] / "index.ts").is_file(), dep
+            bun(nested, "install", "--ignore-scripts")
+            bun(nested, "run", "check")
             bun(project, "test")
         bun(project, "run", "check")
         exercise(project if js else project / "dist")
-        bun(project, "run", "pack")
-        with tarfile.open(project / ("com.example." + name + ".tar.gz")) as packed:
-            assert set(packed.getnames()) == {"plugin.js", "yapfast-plugin.json"}
         if js:
             path = project / "plugin.js"
             path.write_text("yapfast.register({ activate() { throw Error('bad activation') } });")
