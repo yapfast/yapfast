@@ -149,8 +149,9 @@ The call's views and what they do are in `call/`.
   own stream offers Show My Screen Share, Stop sharing and Stream Quality.
   Uncheck Show My Screen Share to replace your preview with a hidden-stream
   notice, including in the corner and pop-out. This pauses local preview
-  frame processing while the outgoing stream continues. Check it again to
-  restore the preview. The choice stays in effect while Yapfast runs.
+  frame processing while the outgoing stream continues. Check it again, or
+  click the notice on the stage or in the pop-out, to restore the preview.
+  The choice stays in effect while Yapfast runs.
   Someone else's stream puts Stream volume first, then User volume for their voice.
   Each slider sits above
   its mute control in the same menu, including in pop-outs. Mute Stream

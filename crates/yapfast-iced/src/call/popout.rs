@@ -312,8 +312,10 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
             let note = (!live && framed.is_some()).then_some(status);
             viewers =
                 sharing.and_then(|sharing| stage::stream_viewers(app, &sharing.viewers, None));
-            let content =
-                framed.unwrap_or_else(|| tile::note(look, Some(Icon::ScreenShare), status));
+            let content = framed.unwrap_or_else(|| stage::own_screen_note(app, size.height));
+            if app.call.hide_own_screen {
+                on_press = Some(Message::Call(Event::ToggleOwnScreen));
+            }
             let local = voice.participants.iter().find(|person| person.local);
             (
                 Tile::new(size, content, Some(Color::BLACK)).chip(tile::chip(

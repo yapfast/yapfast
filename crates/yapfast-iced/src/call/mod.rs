@@ -114,6 +114,7 @@ pub struct Call {
     /// and joining again, as Discord's client keeps it.
     pub members_hidden: HashSet<String>,
     pub hide_own_camera: bool,
+    /// This account's own stream shows a notice in place of its preview.
     pub hide_own_screen: bool,
     pub hide_non_video: bool,
     last_stream_audio: Option<voice::StreamAudio>,
@@ -362,7 +363,12 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::StopSharing => Action::Voice(Command::StopLive),
         Event::ToggleOwnScreen => {
             app.call.hide_own_screen = !app.call.hide_own_screen;
-            stage::place_videos(app);
+            // Hidden, it isn't large any more, as in Discord's client.
+            if app.call.hide_own_screen && app.call.focus == Some(Focus::OwnScreen) {
+                stage::focus_tile(app, None);
+            } else {
+                stage::place_videos(app);
+            }
             return Task::none();
         }
         Event::StreamQuality => return popups::share::open_quality(app),

@@ -2183,9 +2183,21 @@ fn the_own_stream_preview_follows_its_tile_and_the_corner() {
         assert_eq!(app.video.looks_at(OWN_SCREEN), !checked);
         assert!(app.client.state().voice.sharing.is_some());
         if checked {
-            assert!(shows(&app, "This stream has been hidden"));
+            assert!(shows(&app, "This stream has been hidden."));
         }
     }
+    // Hidden while large, it goes back to the grid; a click on its tile shows it
+    // again, large.
+    let _ = crate::call::update(&mut app, Event::Focus(Some(0)));
+    assert_eq!(app.call.focus, Some(stage::Focus::OwnScreen));
+    let _ = crate::call::update(&mut app, Event::ToggleOwnScreen);
+    assert_eq!(app.call.focus, None);
+    assert!(!app.video.looks_at(OWN_SCREEN));
+    let _ = crate::call::update(&mut app, Event::Focus(Some(0)));
+    assert!(!app.call.hide_own_screen);
+    assert!(app.video.looks_at(OWN_SCREEN));
+    let _ = crate::call::update(&mut app, Event::Focus(None));
+
     app.call.stage_seen.set(Some(Size::new(640.0, 180.0)));
     let (_, _, tiles, content) = stage::stage(&app);
     let scroll = content - stage::stage_size(&app).height;
@@ -2205,7 +2217,7 @@ fn the_own_stream_preview_follows_its_tile_and_the_corner() {
     assert!(app.video.looks_at(OWN_SCREEN));
     let _ = crate::call::update(&mut app, Event::ToggleOwnScreen);
     assert!(!app.video.looks_at(OWN_SCREEN));
-    assert!(shows(&app, "This stream has been hidden"));
+    assert!(shows(&app, "This stream has been hidden."));
     let _ = crate::call::update(&mut app, Event::ToggleOwnScreen);
     assert!(app.video.looks_at(OWN_SCREEN));
 

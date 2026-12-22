@@ -382,6 +382,11 @@ pub fn focus_tile(app: &mut App, place: Option<usize>) {
     if app.call.focus.is_none() {
         app.call.full = false;
     }
+    // A click on this account's hidden stream shows it again, as Discord's
+    // client does.
+    if app.call.focus == Some(Focus::OwnScreen) {
+        app.call.hide_own_screen = false;
+    }
     place_videos(app);
 }
 
@@ -905,8 +910,7 @@ fn stage_tile(
             zooms = framed.is_some();
             let note = (!live && framed.is_some()).then_some(status);
             viewers = sharing.and_then(|sharing| stream_viewers(app, &sharing.viewers, None));
-            let content =
-                framed.unwrap_or_else(|| tile::note(app.look(), Some(Icon::ScreenShare), status));
+            let content = framed.unwrap_or_else(|| own_screen_note(app, size.height));
             let content = if live && !app.shell.focused && !app.call.hide_own_screen {
                 paused_share_preview(content)
             } else {
@@ -1538,12 +1542,34 @@ fn call_controls(app: &App) -> Element<'_, Message> {
 /// The frames of the screen this account shares, by their key.
 pub const OWN_SCREEN: &str = "share:own";
 
+/// What this account's own stream says in place of its picture.
 pub fn own_screen_status(app: &App) -> &'static str {
     if app.call.hide_own_screen {
-        tr("This stream has been hidden")
+        tr("This stream has been hidden.")
     } else {
         share_status(&app.client.state().voice)
     }
+}
+
+/// This account's own stream without a picture: what it's doing, or that
+/// it's hidden, with Watch stream under that where a tile `height` tall has
+/// the room.
+pub(super) fn own_screen_note(app: &App, height: f32) -> Element<'_, Message> {
+    let status = own_screen_status(app);
+    if !app.call.hide_own_screen || height < 200.0 {
+        return tile::note(app.look(), Some(Icon::ScreenShare), status);
+    }
+    let column = column![
+        app.look().glyph(Icon::ScreenShare, 30, NOTE),
+        text(status).size(14).color(NOTE).align_x(Alignment::Center),
+        watch_pill(app),
+    ]
+    .spacing(10)
+    .align_x(Alignment::Center);
+    container(column)
+        .padding([0, 16])
+        .center(Length::Fill)
+        .into()
 }
 
 /// Who watches a stream, over its top right: an eye and how many, the first
