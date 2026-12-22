@@ -530,15 +530,25 @@ pub(super) fn hits_in(
         .collect()
 }
 
-/// The custom emoji in a message's text and reactions.
+/// The custom emoji in a message's text, embeds, components and reactions.
 pub(super) fn custom_emoji(message: &Message) -> Vec<CustomEmoji> {
     let mut found = emoji_in(&message.content);
-    for card in &message.components {
-        for text in card.texts().chain(card.rows.iter().flat_map(button_emoji)) {
-            for emoji in emoji_in(text) {
-                if !found.iter().any(|known| known.id == emoji.id) {
-                    found.push(emoji);
-                }
+    let texts = message
+        .components
+        .iter()
+        .flat_map(|card| card.texts().chain(card.rows.iter().flat_map(button_emoji)));
+    let embeds = message.embeds.iter().flat_map(|embed| {
+        embed.description.iter().map(String::as_str).chain(
+            embed
+                .fields
+                .iter()
+                .flat_map(|field| [field.name.as_str(), field.value.as_str()]),
+        )
+    });
+    for text in texts.chain(embeds) {
+        for emoji in emoji_in(text) {
+            if !found.iter().any(|known| known.id == emoji.id) {
+                found.push(emoji);
             }
         }
     }
@@ -1137,6 +1147,38 @@ mod tests {
             still[0].picture.contains("/emojis/8.png"),
             "{}",
             still[0].picture
+        );
+    }
+
+    #[test]
+    fn embeds_custom_emoji_are_collected_for_their_text() {
+        use yapfast_discord::embed::{Embed, Field};
+        let message = Message {
+            content: "hi <:talk:8>".into(),
+            embeds: vec![Embed {
+                description: Some("98 <:kakera:42>".into()),
+                fields: vec![Field {
+                    name: "<a:coin:43>".into(),
+                    value: "<:gem:44> and <:kakera:42>".into(),
+                    inline: true,
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let emoji = custom_emoji(&message);
+        let ids: Vec<&str> = emoji.iter().map(|emoji| emoji.id.as_str()).collect();
+        assert_eq!(ids, ["8", "42", "43", "44"]);
+        assert!(
+            emoji[1].picture.contains("/emojis/42.png"),
+            "{}",
+            emoji[1].picture
+        );
+        assert!(emoji[2].animated);
+        assert!(
+            emoji[2].picture.contains("/emojis/43.gif"),
+            "{}",
+            emoji[2].picture
         );
     }
 
