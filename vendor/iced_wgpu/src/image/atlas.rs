@@ -110,6 +110,15 @@ impl Atlas {
         &self.texture_bind_group
     }
 
+    #[cfg(all(feature = "image", not(target_arch = "wasm32")))]
+    pub(super) fn texture_bytes(&self) -> usize {
+        let size = self.texture.size();
+        (size.width as usize)
+            .saturating_mul(size.height as usize)
+            .saturating_mul(size.depth_or_array_layers as usize)
+            .saturating_mul(4)
+    }
+
     pub fn upload(
         &mut self,
         device: &wgpu::Device,

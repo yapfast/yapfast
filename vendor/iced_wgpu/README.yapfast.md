@@ -16,6 +16,13 @@ Changes, marked `Yapfast port` in the source:
   radius, so a banner round at the top was round at the bottom.
 - `src/image/cache.rs`: pictures up to 4K (`MAX_SYNC_SIZE`) are uploaded in
   the frame that draws them.
+- `src/image/cache/worker.rs`: waiting image jobs and completed uploads each
+  have a 64 MiB payload budget and an item limit. The result budget counts
+  the retained handle and the texture size. An otherwise empty queue can
+  admit one oversized image; the single active worker's decode and upload
+  buffers are separate. Deferred visible requests retry when capacity is
+  freed. Unseen draw requests are cancelled; layout-only requests and
+  accepted explicit allocation callbacks can complete.
 - `src/image/video.rs`, `Renderer::draw_video`: video sources upload into
   reusable textures outside the image atlas. The image pipeline still
   handles filtering, clipping and compositing.
