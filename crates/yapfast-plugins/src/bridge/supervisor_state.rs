@@ -313,6 +313,18 @@ impl Bridge {
         Ok(())
     }
 
+    /// Only publish a preference after it is durable. No registry lock is
+    /// held while writing. A concurrent reload uses the new graph on apply.
+    pub fn edit_hook(&mut self, edit: crate::registry::HookEdit) -> anyhow::Result<()> {
+        let Some(next) = self.shared.registry().edited_hooks(edit)? else {
+            return Ok(());
+        };
+        let root = self.shared.store().root().to_owned();
+        next.save(&root)?;
+        self.shared.registry_mut().apply_hooks(next);
+        Ok(())
+    }
+
     /// Changes where a plugin runs (`scopes.rs`), and writes it down in
     /// `scopes.json` at once. The rows on screen are asked about again, so
     /// what it draws where it is on now comes; taking away what it drew where

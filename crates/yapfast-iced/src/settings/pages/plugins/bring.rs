@@ -335,6 +335,14 @@ pub const BUILT_INS: &[BuiltIn] = &[
         turn: None,
         on: always,
     },
+    BuiltIn {
+        names: &[(E, "NormalizeMessageLinks")],
+        what: "Copy Message Link uses discord.com",
+        place: "message menu",
+        partly: "",
+        turn: None,
+        on: always,
+    },
 ];
 
 pub fn key_port(id: &str) -> String {
@@ -1198,20 +1206,16 @@ impl<'a> Page<'a> {
                     .size(14)
                     .font(BOLD)
                     .color(danger),
-                text(
-                    "They reach past the sandbox every other plugin runs in. They work only \
-                     while powerful plugins are on in Advanced, and each asks you again the \
-                     first time it is used.",
-                )
-                .size(12)
-                .color(theme.secondary),
+                text(super::modals::POWERFUL_NOTICE)
+                    .size(12)
+                    .color(theme.secondary),
                 row![
                     form::toggle(
                         theme,
                         confirmed,
                         Some(bring_message(BringEvent::Powerful(!confirmed)))
                     ),
-                    text("I understand what these plugins will be able to do")
+                    text("I understand what these plugins can do")
                         .size(13)
                         .color(theme.text),
                 ]

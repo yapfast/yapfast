@@ -1127,8 +1127,8 @@ impl App {
             Message::Settings(event) => self.settings_event(*event),
             Message::Updates(event) => crate::updates::update(self, event),
             Message::Keybinds(count, told) => crate::keybinds::keybinds_told(self, count, told),
-            Message::PushToTalk(held) => {
-                crate::call::push_to_talk(self, held);
+            Message::TalkKey(key) => {
+                crate::call::talk_key(self, key);
                 Task::none()
             }
             Message::WindowKey(physical, held) => crate::keybinds::window_key(self, physical, held),

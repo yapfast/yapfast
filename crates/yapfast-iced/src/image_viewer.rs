@@ -207,7 +207,7 @@ impl Viewed {
                 }
             }
             Event::Zoom(change, room) => {
-                self.zoom.apply(change, room, !cx.layout.reduce_motion);
+                self.zoom.apply(change, room, !cx.layout.reduced_motion());
             }
             Event::ZoomSettled(start) => self.zoom.settle(start),
             Event::Saved(item, index, path) => {
