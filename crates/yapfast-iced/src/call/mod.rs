@@ -114,6 +114,8 @@ pub struct Call {
     /// and joining again, as Discord's client keeps it.
     pub members_hidden: HashSet<String>,
     pub hide_own_camera: bool,
+    /// This account's own stream shows a notice in place of its preview.
+    pub hide_own_screen: bool,
     pub hide_non_video: bool,
     last_stream_audio: Option<voice::StreamAudio>,
     /// How far the stage is scrolled, and the tile the pointer is on, by its
@@ -188,6 +190,8 @@ pub struct Resize {
 pub enum Popup {
     Input,
     Output,
+    /// The cameras to film with, from the camera button.
+    Camera,
     Share,
     Soundboard,
     SoundboardVolume,
@@ -210,6 +214,7 @@ pub enum Event {
     /// The dock's noise suppression, off or back on.
     Noise,
     StopSharing,
+    ToggleOwnScreen,
     StreamQuality,
     StreamSettings,
     InviteToVoice,
@@ -242,6 +247,9 @@ pub enum Event {
     /// the microphone's or the speakers', by its row.
     List,
     Device(bool, usize),
+    /// A camera chosen in the camera menu, by its row: the call films
+    /// with it from now on, in place of the one it was filming with.
+    CameraDevice(usize),
     /// A device menu's volume, the microphone's or the speakers', and
     /// whether it's the drag's last.
     DeviceVolume(bool, u32, bool),
@@ -358,6 +366,16 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             return Task::none();
         }
         Event::StopSharing => Action::Voice(Command::StopLive),
+        Event::ToggleOwnScreen => {
+            app.call.hide_own_screen = !app.call.hide_own_screen;
+            // Hidden, it isn't large any more, as in Discord's client.
+            if app.call.hide_own_screen && app.call.focus == Some(Focus::OwnScreen) {
+                stage::focus_tile(app, None);
+            } else {
+                stage::place_videos(app);
+            }
+            return Task::none();
+        }
         Event::StreamQuality => return popups::share::open_quality(app),
         Event::StreamSettings => return popups::share::open_stream_settings(app),
         Event::InviteToVoice => {
@@ -451,6 +469,14 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             } else {
                 Command::Speaker(id)
             })
+        }
+        Event::CameraDevice(index) => {
+            let Some(device) = voice.cameras.get(index) else {
+                return Task::none();
+            };
+            let id = device.id.clone();
+            popups::close_popup(app);
+            Action::Voice(Command::Camera(id))
         }
         Event::DeviceVolume(input, value, done) => {
             crate::call::popups::device::device_volume(app, input, value, done);
@@ -711,7 +737,13 @@ pub fn call_sync(app: &mut App) -> Task<Message> {
         app.call.full = false;
         if matches!(
             app.call.popup,
-            Some(Popup::Share | Popup::Soundboard | Popup::SoundboardVolume | Popup::MoreOptions)
+            Some(
+                Popup::Camera
+                    | Popup::Share
+                    | Popup::Soundboard
+                    | Popup::SoundboardVolume
+                    | Popup::MoreOptions,
+            )
         ) || app.call.share_listing.is_some()
         {
             crate::call::popups::close_popup(app);

@@ -203,13 +203,15 @@ fn worker_upload_renders_and_completes_an_explicit_allocation() {
             "/../../assets/twemoji/72x72/1f17f.png"
         ))));
     {
+        let device = &renderer.engine.device;
+        let mut encoder = device.create_command_encoder(&Default::default());
         let mut cache = renderer.image_cache.borrow_mut();
         assert!(cache.measure_image(&encoded).is_none());
         let began = Instant::now();
         // A layout-only image has no draw calls until its dimensions arrive.
         // Repeated trims must not cancel that request.
         while !cache.raster.cache.contains(&encoded) {
-            cache.trim();
+            cache.trim(device, &mut encoder);
             assert!(
                 began.elapsed() < Duration::from_secs(5),
                 "encoded image measurement did not finish"
@@ -300,8 +302,8 @@ fn worker_upload_renders_and_completes_an_explicit_allocation() {
         );
     }
     assert_eq!(live.load(Ordering::Relaxed), 36 * 1024 * 1024);
-    cache.trim();
-    cache.trim();
+    cache.trim(device, &mut encoder);
+    cache.trim(device, &mut encoder);
     assert_eq!(live.load(Ordering::Relaxed), 0);
     assert!(cache.raster.pending.is_empty());
 
@@ -320,8 +322,8 @@ fn worker_upload_renders_and_completes_an_explicit_allocation() {
         rejected.try_recv(),
         Ok(Err(image::Error::OutOfMemory))
     ));
-    cache.trim();
-    cache.trim();
+    cache.trim(device, &mut encoder);
+    cache.trim(device, &mut encoder);
     assert!(accepted.try_recv().is_err());
     drop(cache);
     drop(renderer);

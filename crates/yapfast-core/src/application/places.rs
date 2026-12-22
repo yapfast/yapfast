@@ -251,7 +251,8 @@ impl Application {
 
     /// A rail folder's menu: marking it read, as Discord's does, then the
     /// notifications of all its servers at once, while Discord is connected
-    /// and knows each one's. Unmute shows once every one of them is muted.
+    /// and knows each one's, and Folder Settings. Unmute shows once every one
+    /// of them is muted.
     fn folder_choices(&self, id: &str, mut listed: Vec<MenuChoice>) -> Vec<MenuChoice> {
         let notifications: Option<Vec<_>> = self
             .folder_notifications(id)
@@ -266,6 +267,9 @@ impl Application {
                 MenuChoice::MuteFolder
             });
             listed.push(MenuChoice::FolderNotifications);
+        }
+        if self.state.discord_online {
+            listed.push(MenuChoice::FolderSettings);
         }
         listed
     }

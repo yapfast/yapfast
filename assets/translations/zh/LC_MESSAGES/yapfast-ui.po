@@ -1677,6 +1677,10 @@ msgstr "正在呼叫 {}..."
 msgid "Calling..."
 msgstr "正在呼叫..."
 
+#: crates/yapfast-iced/src/call/popups/device.rs
+msgid "CAMERA"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Camera"
 msgstr "相机"
@@ -5259,6 +5263,10 @@ msgstr "未找到摄像头。请连接摄像头后重试。"
 msgid "No camera found. Connect one, then refresh."
 msgstr "未找到摄像头。请连接摄像头，然后刷新。"
 
+#: crates/yapfast-iced/src/call/popups/device.rs
+msgid "No cameras found. Connect one, then reopen this menu."
+msgstr ""
+
 #: crates/yapfast-iced/src/browse_channels.rs
 msgid "No channel's name matches that."
 msgstr "未找到匹配的频道。"
@@ -7332,6 +7340,10 @@ msgstr "显示更多"
 msgid "Show My Own Camera"
 msgstr "显示我的视频画面"
 
+#: crates/yapfast-iced/src/call/popups/person.rs
+msgid "Show My Screen Share"
+msgstr "显示我的屏幕共享"
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Show name styles"
 msgstr "显示名称样式"
@@ -8432,6 +8444,10 @@ msgstr "该服务器拥有所有提升福利"
 msgid "This setting has been automatically disabled because of your Reduced Motion setting."
 msgstr "由于您的“减少运动”设置，此设置已自动关闭。"
 
+#: crates/yapfast-iced/src/call/stage/mod.rs
+msgid "This stream has been hidden."
+msgstr "该直播已被隐藏。"
+
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "This theme doesn't set a window look, so yours shows."
 msgstr "该主题不设置窗口外观，因此显示的是你的设置。"
@@ -9252,7 +9268,7 @@ msgstr "语音"
 msgid "Voice & Video"
 msgstr "语音和视频"
 
-#: crates/yapfast-iced/src/call/popups/mod.rs
+#: crates/yapfast-iced/src/call/popups/device.rs crates/yapfast-iced/src/call/popups/mod.rs
 msgid "Voice & Video Settings"
 msgstr "语音和视频设置"
 

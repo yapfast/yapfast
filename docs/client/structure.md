@@ -144,10 +144,13 @@ what costs is kept out of the view:
 - Video (`video.rs`, `call/`): cameras' frames are made in the client's
   own memory (`picture::set_frame_buffers`) at their tile's size, and a
   watched stream's frames come from the stream worker's shared mapping.
-  The renderer's hook (patch 13 in `vendor/iced_tiny_skia`'s
+  The CPU renderer's hook (patch 13 in `vendor/iced_tiny_skia`'s
   `README.yapfast.md`, see [the toolkit](toolkit.md)) copies or scales
-  them into the window with libyuv. The core wakes the client for each
-  frame made
+  them into the window with libyuv. The GPU renderer uploads new frames
+  into a texture per visible source and window. It reuses the texture
+  until the frame size changes, and drops it after a draw that omits that
+  source. Both paths use the same placement and clipping. The core wakes
+  the client for each frame made
   (`picture::set_frame_wake`): a camera's as it's decoded, and a stream
   worker's as the worker says so on its reports' pipe, a line per frame it
   writes only for a client that asked to be woken. Nothing looks for
