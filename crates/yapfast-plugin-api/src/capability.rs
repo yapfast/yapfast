@@ -428,11 +428,8 @@ impl Capability {
         }
     }
 
-    /// The line the consent dialog shows beside this capability.
-    ///
-    /// The four sentences in capitals are the ones the consent dialog shows in
-    /// the danger tone; a caller decides how to draw them, not this crate.
-    pub fn summary(self) -> &'static str {
+    /// The permission text shared by the install review and the plugin's page.
+    pub const fn summary(self) -> &'static str {
         match self {
             Capability::Storage => "Keeps its own data",
             Capability::MessagesRead => "Reads your messages",
@@ -443,108 +440,93 @@ impl Capability {
                  Automated sending can get your Discord account banned."
             }
             Capability::MessagesRetain => "Keeps messages after they're deleted",
-            Capability::MessagesFilter => {
-                "Can hide messages from you, or change what they say on your screen"
-            }
+            Capability::MessagesFilter => "Can hide or edit messages on your screen",
             Capability::PeopleRead => "Reads people's profiles",
             Capability::ServersRead => "Reads server details",
             Capability::ServersManage => "Can change servers you manage",
             Capability::PresenceWrite => "Changes your status",
-            Capability::NotificationsManage => "Can mute and mark things read",
+            Capability::NotificationsManage => "Can mute notifications and mark messages as read",
             Capability::TypingIntercept => "Can hide that you're typing",
             Capability::UploadsIntercept => {
-                "Can read and change files you upload, or send them somewhere else"
+                "Can read or change uploads and send them to another site"
             }
             Capability::MediaRead => "Reads attachments and pictures",
             Capability::FilesSave => "Saves files where you choose",
-            Capability::FilesOpen => "Reads files you pick for it",
-            Capability::VoiceRead => "Sees your calls",
+            Capability::FilesOpen => "Reads files you choose",
+            Capability::VoiceRead => "Sees who's in your calls and who's speaking",
             Capability::VoiceControl => {
-                "Changes your microphone, speakers and their volumes, and can join or leave calls for you"
+                "Can join or leave calls and change your microphone, speakers, volume and noise suppression"
             }
             Capability::VoiceCamera => {
-                "Can turn on your camera in calls without asking you each time; you're asked the first time"
+                "Can turn on your camera in calls. Yapfast asks only the first time."
             }
             Capability::VoiceScreen => {
-                "Can share your screen or a window in calls without asking you each time; you're asked the first time"
+                "Can share your screen or a window in calls. Yapfast asks only the first time."
             }
             Capability::AudioPlay => "Plays sounds",
-            Capability::AudioSpeak => "Speaks out loud",
+            Capability::AudioSpeak => "Reads text aloud",
             Capability::Microphone => {
-                "Records your microphone when it asks, once you say yes, while a red bar says so"
+                "Can record your microphone after you approve it once. Use Stop in the red bar to end recording."
             }
             Capability::Notifications => "Shows notifications",
-            Capability::ClipboardWrite => {
-                "Copy text to your clipboard when you click something in it."
-            }
+            Capability::ClipboardWrite => "Copies text to your clipboard when you click",
             Capability::UiModify => "Can change Yapfast's interface",
             Capability::Network => {
-                "Connects to the sites it lists, and can have Discord open links to them as you"
+                "Can connect to approved sites and request link previews using your Discord account"
             }
             Capability::NetworkLocal => "Connects to an app on this computer",
-            Capability::OpenApp => "Opens other applications",
-            Capability::MessagesAttach => "Sends files it makes with the messages it sends",
+            Capability::OpenApp => "Opens other apps",
+            Capability::MessagesAttach => "Can attach files to messages it sends as you",
             Capability::MessagesSendAgent => {
-                "Sends messages as you without you pressing a key, as an agent. Automated \
-                 sending can get your Discord account banned."
+                "Can automatically send messages as you. Automated sending can get your Discord account banned."
             }
-            Capability::FsFolder => "Can read the files in a folder you choose",
-            Capability::FsFull => "Can read every file in your home folder",
+            Capability::FsFolder => "Reads the files in a folder you choose",
+            Capability::FsFull => "Reads every file in your home folder or disk",
             Capability::NetAny => "Can send your data to any website",
-            Capability::NetSocket => "Can open raw connections to any server",
+            Capability::NetSocket => "Can send data directly to any server",
             Capability::NetListen => "Lets apps on this computer connect to it",
-            Capability::ActivitySet => "Shows an activity of its own on your profile",
+            Capability::ActivitySet => "Shows a custom activity on your Discord profile",
             Capability::ProfileWrite => {
-                "Can change your bio, pronouns and custom status, once you say yes"
+                "Can change your bio, pronouns and custom status. Yapfast asks only the first time."
             }
-            Capability::Keybinds => "Offers actions you can bind to keys",
-            Capability::SoundsReplace => {
-                "Replaces Yapfast's sounds with its own, and sets how loud they play"
+            Capability::Keybinds => "Adds shortcuts without seeing which keys you press",
+            Capability::SoundsReplace => "Replaces Yapfast's sounds and adjusts their volume",
+            Capability::MessagesSearch => "Searches your messages on Discord",
+            Capability::DraftsRead => "Reads your drafts and what you type before sending",
+            Capability::AccountSessions => "Sees your signed-in devices and their locations",
+            Capability::SpotifyControl => "Sees and controls Spotify playback",
+            Capability::LinksOffer => {
+                "Sees when you click links to supported sites and offers to open them in another app"
             }
-            Capability::MessagesSearch => "Searches your messages",
-            Capability::DraftsRead => {
-                "Reads what you type before you send it, and the drafts you left"
-            }
-            Capability::AccountSessions => "Sees the devices signed in to your account",
-            Capability::SpotifyControl => "Sees and controls what your Spotify plays",
-            Capability::LinksOffer => "Offers to open links you click in other apps",
-            Capability::WindowTitle => "Adds a few words to the window's title",
+            Capability::WindowTitle => "Adds text to the window title",
             Capability::SwitcherRank => {
-                "Sees what you search in the quick switcher, and can reorder it"
+                "Sees your quick switcher searches and can reorder or hide results"
             }
-            Capability::AppTiming => "Reads how long Yapfast took to start",
+            Capability::AppTiming => "Checks how long Yapfast took to start",
             Capability::RelationshipsRead => {
-                "Sees friends being added and removed, friend requests, and who Discord ranks you closest to"
+                "Sees friend requests, changes to your friends list and who Discord ranks closest to you"
             }
-            Capability::ImagesWeb => "Shows pictures from the sites it lists",
+            Capability::ImagesWeb => "Loads images from approved sites",
             Capability::ActivityRead => "Sees which game you're playing, even when you hide it",
-            Capability::Overlay => "Draws moving pictures over Yapfast's window",
-            Capability::VoiceSoundboard => {
-                "Plays soundboard sounds into your calls, which everyone in the call hears"
-            }
-            Capability::RelationshipsWrite => {
-                "Adds and removes friends, answers friend requests and makes friend invites"
-            }
+            Capability::Overlay => "Draws over Yapfast without blocking clicks",
+            Capability::VoiceSoundboard => "Plays soundboard sounds for everyone in the call",
+            Capability::RelationshipsWrite => "Manages friends, friend requests and invites",
             Capability::NotificationsIntercept => {
-                "Sees your notifications about messages and can change them, add buttons to them, keep them back or show them through Do Not Disturb"
+                "Can read, edit or hide notifications, add buttons and bypass Do Not Disturb"
             }
-            Capability::StartupOpen => {
-                "Opens a conversation or page of its choice when Yapfast starts"
-            }
+            Capability::StartupOpen => "Opens a conversation or page when Yapfast starts",
             Capability::PrivacyOverride => {
                 "Can keep streamer mode off, even while you share your screen"
             }
             Capability::UiLock => {
-                "Can cover Yapfast with a dialog you can't close until it lets you (turning the plugin off in Settings > Plugins always does)"
+                "Can lock Yapfast behind a dialog. Turn the plugin off in Settings > Plugins to unlock it."
             }
-            Capability::ServersArrange => {
-                "Can rearrange your server list and its folders, on every device you use"
-            }
+            Capability::ServersArrange => "Rearranges servers and folders across your devices",
             Capability::ChannelsDecorate => {
-                "Marks, explains or hides rows in your channel list, the people in voice channels and the room in split view, and hears rows you drag beside the conversation"
+                "Can label or hide channels and call participants, mark the split view and see which rows you drag into it"
             }
             Capability::OAuthLogin => {
-                "Asks you to sign in to another site in your browser, and uses that account"
+                "Can use your account on another site after you sign in through your browser"
             }
             Capability::KeysRead => KEYS_READ,
         }

@@ -13,6 +13,7 @@ use crate::{
 
 fn account(id: &str, name: &str) -> DiscordAccount {
     DiscordAccount {
+        needs_login: false,
         id: id.into(),
         username: name.into(),
         name: name.into(),
@@ -118,6 +119,24 @@ fn manage_accounts_opens_from_the_list_and_logs_an_account_out() {
     escape(&mut app);
     assert!(app.client.state().manage_accounts.is_none());
     assert!(!shows(&app, "Manage Accounts"));
+}
+
+#[test]
+#[cfg(not(feature = "matrix"))]
+fn a_rejected_login_offers_to_link_again_instead_of_switching() {
+    let (mut app, _folder) = preview();
+    two(&mut app);
+    app.client.app.state.discord_accounts[1].needs_login = true;
+    app.client
+        .dispatch(yapfast_core::application::Action::OpenManageAccounts);
+    let _ = app.sync();
+    assert!(!shows(&app, "Switch"));
+    interact(&mut app, |ui| {
+        ui.click("Link again").expect("relink rejected login");
+    });
+    assert!(shows(&app, "Show the code"));
+    assert!(shows(&app, "Link your Discord account with your phone."));
+    assert!(shows(&app, "Use a token"));
 }
 
 #[test]

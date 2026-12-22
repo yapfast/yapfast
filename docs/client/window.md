@@ -114,8 +114,8 @@ clipboard worker.
   counts as read only with its newest message in view and the window in
   front (`App::reads`), said with each of the timeline's reports and as
   the focus changes, so what comes while Yapfast is behind stays unread.
-- New messages: a sound unless it's
-  the conversation in front; while Yapfast isn't in front a notification
+- New messages: a sound, which in the conversation in front is one of its
+  own and only if Settings → Sounds asks for it; while Yapfast isn't in front a notification
   shows, as the settings allow, and on Windows the taskbar flashes with
   it ("Flash the taskbar", on by default), as Discord's client flashes
   only on Windows and only with a notification. Linux skips the attention
@@ -252,7 +252,10 @@ clipboard worker.
   drops its motion, and moved by (rows measured above what's read) it
   keeps on. Frames are asked for only while it moves. A list held to its
   foot (the timeline, the thread beside) counts the other way round. No
-  rubber band at the ends.
+  rubber band at the ends. With Smooth scrolling off, as Reduce Motion
+  has it unless it's turned back on, a notch moves the list its whole
+  distance at once (`flick::set_smooth`); with Reduce Motion the scroll
+  bar thickens at once.
 - A list's scroll bar (`widgets/smooth/bar.rs`) is a thumb drawn over
   what the list holds, 2 px in from its right edge (its foot, for a list
   that scrolls across), and takes no room from it: iced's own bar is left
