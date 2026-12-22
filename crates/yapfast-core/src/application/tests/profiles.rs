@@ -1236,9 +1236,52 @@ fn a_friend_request_opens_its_profile_without_a_selected_room() {
     assert!(
         effects.iter().any(|effect| matches!(
             effect,
-            Effect::Backend(Command::Discord(DiscordCommand::Profile { user, .. }))
-                if user == "42"
+            Effect::Backend(Command::Discord(DiscordCommand::Profile { room, user, .. }))
+                if room == "discord:@me:0" && user == "42"
         )),
-        "asks Discord for the full profile"
+        "asks Discord for their main profile"
     );
+}
+
+/// Someone who isn't a friend but has a DM is named by it, and the open
+/// server's profile is still the one asked for.
+#[cfg(feature = "discord")]
+#[test]
+fn a_dm_names_someone_without_taking_over_the_open_server() {
+    use yapfast_discord::service::{Conversation, Snapshot, Status};
+    let mut app = Application::default();
+    app.apply(discord_event(Snapshot {
+        status: Status::Online,
+        conversations: vec![Arc::new(Conversation {
+            id: "30".into(),
+            name: "Ann".into(),
+            avatar: Some("ann.png".into()),
+            person: Some("7".into()),
+            people: 2,
+            ..Default::default()
+        })],
+        ..Default::default()
+    }));
+    let channel = ChatRoom {
+        id: "discord:5:50".into(),
+        name: "general".into(),
+        direct: false,
+        person: None,
+        ..(*app.state.rooms[0]).clone()
+    };
+    app.state.rooms.push(Arc::new(channel));
+    app.state.selected = Some("discord:5:50".into());
+    assert!(app.state.selected_room().is_some(), "the channel is open");
+    let effects = app.dispatch(Action::ShowProfile {
+        user: "7".into(),
+        large: true,
+    });
+    assert!(effects.iter().any(|effect| matches!(
+        effect,
+        Effect::Backend(Command::Discord(DiscordCommand::Profile { room, user, .. }))
+            if room == "discord:5:50" && user == "7"
+    )));
+    let view = app.state.profile.as_ref().expect("profile opened");
+    assert_eq!(view.profile.name, "Ann");
+    assert_eq!(view.profile.avatar.as_deref(), Some("ann.png"));
 }
