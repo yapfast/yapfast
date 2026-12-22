@@ -2,7 +2,7 @@
 //!
 //! Nothing here runs: this crate is the contract between the parent
 //! (`yapfast-core`) and `yapfast-plugins`, and between a guest and the host
-//! functions it imports. It carries `serde` and no other dependency, because
+//! functions it calls. It carries `serde` and no other dependency, because
 //! both processes build it.
 //!
 //! A change here is a change to the plugin ABI. Additive changes keep
@@ -35,7 +35,7 @@ pub mod text;
 ///
 /// This is the `api` field of a manifest. A plugin built for a higher version
 /// is refused with a message, never loaded and left to fail at instantiation.
-pub const API_VERSION: u32 = 1;
+pub const API_VERSION: u32 = 2;
 
 pub use ids::PluginId;
 pub use manifest::PluginManifest;

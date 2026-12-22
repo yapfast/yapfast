@@ -41,13 +41,19 @@ impl Layer {
         &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        belt: &mut wgpu::util::StagingBelt,
+        belt: &mut crate::staging::Belt,
         instances: &[Solid],
     ) {
-        let _ = self.instances.resize(device, instances.len());
-        let _ = self.instances.write(device, encoder, belt, 0, instances);
+        let _ = self.instances.resize(device, instances.len(), belt);
+        if !instances.is_empty() {
+            let _ = self.instances.write(device, encoder, belt, 0, instances);
+        }
 
         self.instance_count = instances.len();
+    }
+
+    pub(super) fn capacity(&self) -> u64 {
+        self.instances.capacity()
     }
 }
 

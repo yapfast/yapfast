@@ -125,9 +125,17 @@ pub(super) fn live_events(
             .collect(),
         Event::SoundboardSounds | Event::GuildSoundboardSoundsUpdate => data["guild_id"]
             .as_str()
-            .map(|guild| Live::SoundboardSounds {
-                guild: guild.to_owned(),
-                sounds: crate::soundboard::parse_all(&data["soundboard_sounds"]),
+            .map(|guild| {
+                let mut sounds = crate::soundboard::parse_all(&data["soundboard_sounds"]);
+                // Discord can name the source server only on the list. Without
+                // it an external sound would be sent as one of Discord's own.
+                for sound in &mut sounds {
+                    sound.guild.get_or_insert_with(|| guild.to_owned());
+                }
+                Live::SoundboardSounds {
+                    guild: guild.to_owned(),
+                    sounds,
+                }
             })
             .into_iter()
             .collect(),

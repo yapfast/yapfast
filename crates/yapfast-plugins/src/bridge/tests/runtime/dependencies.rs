@@ -2,12 +2,12 @@ use super::*;
 
 /// A manifest for a plugin that declares the base plugin as a dependency, so
 /// it may call it.
-const BASE_MANIFEST: &str = r#"{"api":1,"id":"com.example.base","name":"Base","version":"1.0.0",
-        "wasm":"plugin.wasm",
+const BASE_MANIFEST: &str = r#"{"api":2,"id":"com.example.base","name":"Base","version":"1.0.0",
+        "script":"plugin.js",
         "permissions":{"capabilities":[]}}"#;
 
-const TOP_MANIFEST: &str = r#"{"api":1,"id":"com.example.top","name":"Top","version":"1.0.0",
-        "wasm":"plugin.wasm",
+const TOP_MANIFEST: &str = r#"{"api":2,"id":"com.example.top","name":"Top","version":"1.0.0",
+        "script":"plugin.js",
         "dependencies":{"com.example.base":"^1"},
         "permissions":{"capabilities":[]}}"#;
 
@@ -113,8 +113,8 @@ fn a_call_that_would_come_back_around_names_the_chain() {
     let ids = install_all(
         directory.path(),
         &[
-            r#"{"api":1,"id":"com.example.base","name":"Base","version":"1.0.0",
-                    "wasm":"plugin.wasm","dependencies":{"com.example.top":"^1"},
+            r#"{"api":2,"id":"com.example.base","name":"Base","version":"1.0.0",
+                    "script":"plugin.js","dependencies":{"com.example.top":"^1"},
                     "permissions":{"capabilities":[]}}"#,
             TOP_MANIFEST,
         ],

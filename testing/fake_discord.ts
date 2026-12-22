@@ -167,6 +167,10 @@
 // as `since` on each relationship says. GET /users/{id}/badges gives Bob's playing time its level,
 // GET /_control/badge-reads counts those requests, and /assets/content/ serves
 // the level's SVGs.
+// POST /_control/voice-activity?user=bob&instance=ID starts a Discord Activity
+// where someone is in voice, with EMBEDDED_ACTIVITY_UPDATE_V2, and with ?stop
+// ends it. /assets/{hash}.mp3, where the web client's own sounds are, serves
+// testing/fixtures' MP3 tone.
 // Bob's Factorio has two Rich Presence buttons, "Join the factory" and "Mod
 // list", whose labels alone his presence carries, with its session_id, as
 // others' presences mostly come. GET
@@ -3735,7 +3739,9 @@ function gatewayMessage(ws: Socket, text: string) {
     case 31:
       // Request soundboard sounds: one SOUNDBOARD_SOUNDS for each server.
       for (const id of d.guild_ids ?? []) {
-        send(ws, 0, { guild_id: id, soundboard_sounds: id === GUILD ? serverSounds : [] }, "SOUNDBOARD_SOUNDS");
+        // The list names its server. Each sound can omit that field.
+        const sounds = id === GUILD ? serverSounds.map(({ guild_id: _, ...sound }) => sound) : [];
+        send(ws, 0, { guild_id: id, soundboard_sounds: sounds }, "SOUNDBOARD_SOUNDS");
       }
       break;
     case 43: {
@@ -9964,6 +9970,25 @@ const server = Bun.serve<SocketData>({
       setTimeout(name, 40);
       return new Response(`moved Alice to ${to}\n`);
     }
+    if (req.method === "POST" && path === "/_control/voice-activity") {
+      const user = users[url.searchParams.get("user") ?? "bob"];
+      const state = user && voice.get(user.id);
+      if (!state) return new Response("name someone in a call\n", { status: 400 });
+      const instance = url.searchParams.get("instance") ?? "1420621242070732950";
+      const kind = state.guild ? "gc" : "pc";
+      const id = [kind, state.guild, state.channel].filter(Boolean).join("-");
+      dispatch("EMBEDDED_ACTIVITY_UPDATE_V2", {
+        application_id: "1211781489931452447",
+        composite_instance_id: `i-${instance}-${id}`,
+        launch_id: instance,
+        guild_id: state.guild,
+        location: { id, kind, channel_id: state.channel, guild_id: state.guild },
+        participants: url.searchParams.has("stop")
+          ? []
+          : [{ user_id: user.id, session_id: state.session, nonce: null }],
+      });
+      return new Response("updated voice activity\n");
+    }
     if (req.method === "POST" && path === "/_control/voice-kick") {
       // Someone disconnects Alice from voice: her voice state has no
       // channel, and the voice server closes her call with 4014.
@@ -10046,6 +10071,9 @@ const server = Bun.serve<SocketData>({
     if (path === "/_control/list-requests") return Response.json(listRequests);
     if (path === "/_control/note-reads") return Response.json(noteReads);
     if (path === "/_control/badge-reads") return Response.json(badgeReads);
+    if (/^\/assets\/[0-9a-f]{16}\.mp3$/.test(path)) {
+      return new Response(soundFiles.mp3, { headers: { "Content-Type": "audio/mpeg" } });
+    }
     if (path === "/_control/activity-metadata-reads") return Response.json(activityMetadataReads);
     if (path === "/_control/collectible-animations") return Response.json(collectibleAnimations);
     if (req.method === "POST" && path === "/_control/note-elsewhere") {
