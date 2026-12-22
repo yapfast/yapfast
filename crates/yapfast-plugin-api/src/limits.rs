@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-/// A `.wasm` file larger than this is refused before it is compiled.
-pub const MAX_WASM_BYTES: u64 = 8 << 20;
+/// A `.js` file larger than this is refused before it is compiled.
+pub const MAX_SCRIPT_BYTES: u64 = 8 << 20;
 
 /// The most one event or hook payload carries. An event's payload over it is
 /// truncated and flagged rather than refused, so a plugin still sees the event;
@@ -26,7 +26,7 @@ pub const MAX_CLIPBOARD_BYTES: usize = 1 << 20;
 
 /// Pages of guest memory an instance gets when its manifest doesn't say: 16 MiB.
 pub const DEFAULT_MEMORY_PAGES: u32 = 256;
-/// Fewer pages than this can't hold a Rust PDK plugin and its input.
+/// Minimum QuickJS heap budget, in 64 KiB units.
 pub const MIN_MEMORY_PAGES: u32 = 32;
 /// The most a manifest may ask for, with visible consent: 64 MiB.
 pub const MAX_MEMORY_PAGES: u32 = 1024;
