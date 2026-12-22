@@ -1,11 +1,9 @@
 # The ABI
 
-There are two boundaries. Yapfast and the helper speak a frame protocol over the
-helper's stdin and stdout; the helper and a guest speak JSON through five exports
-and two imports of the ABI's own, on top of the ones Extism supplies to a guest.
-Both boundaries are described by
-[`crates/yapfast-plugin-api`](../../crates/yapfast-plugin-api), which carries
-`serde` and nothing else, because both processes build it.
+Yapfast and the helper exchange framed JSON on stdin and stdout. The
+[shared crate](../../crates/yapfast-plugin-api) defines the wire types.
+Inside the worker a JavaScript callback takes an ordinary value and returns
+an ordinary value. Only a plugin's custom RPC exports exchange base64 strings.
 
 ## Frames on the pipe
 
@@ -50,10 +48,9 @@ Every payload is a JSON object with a `t` naming the variant. The first is
 | `t` | Fields | Meaning |
 | --- | --- | --- |
 | `hello` | `api` | Which API the parent speaks |
-| `limits` | `memory_mib`, `idle_minutes` | What the person allows the helper: the whole memory budget in MiB and the idle timeout in minutes, 256 and five by default. Sent right after `Ready` and again whenever the person changes one, with id `0` and no answer; a number that isn't an offered step is snapped to the nearest one |
-| `load` | `plugin`, `wasm`, `memory_pages`, `wasi` | Load a module and its limits, without activating it |
+| `limits` | `memory_mib`, `idle_minutes` | What the person allows the helper: the whole memory budget in MiB and the idle timeout in minutes, 2048 and five by default. Sent right after `Ready` and again whenever the person changes one, with id `0` and no answer; a number that isn't an offered step is snapped to the nearest one |
 | `unload` | `plugin` | Drop an instance, keeping nothing |
-| `activate` | `plugin`, `load` | Load the module when `load` is there, then instantiate and call `yf_activate`: one request for the whole phase, so the helper is never between a module and its instance. A `load` that replaces a running version carries the hand-off its `yf_deactivate` left, which is how a plugin's state crosses an update |
+| `activate` | `plugin`, optional `load` | Supply the script path, digest, memory limit, hook membership and any handoff state on first activation. Omit `load` to reuse the package after eviction. The worker calls `yf_activate` and replies on this request’s frame ID. |
 | `deactivate` | `plugin` | Call `yf_deactivate`, which may hand state to the next activation |
 | `kick` | `plugin` | Run an instance again with nothing new: an eviction clock's trigger |
 | `event` | `plugin`, `events` | A batch of events, already filtered and serialized |
@@ -68,9 +65,10 @@ Every payload is a JSON object with a `t` naming the variant. The first is
 | `evict` | `plugin` | Evict now: the idle clock ran out or the memory budget is full |
 | `shutdown` | | The parent is going away; exit |
 
-A hook's `chain` is the plugin ids in activation order, dependencies first and
-then by id, so the whole chain is one exchange with the parent rather than one
-round trip per plugin. Each plugin in it sees the previous one's subject.
+The parent sends a hook's `chain` as one ordered list of plugin ids in a
+single exchange. The default follows activation order, dependencies first
+and then by id within each layer. [Hook order](settings.md#hook-order) can
+change this for one hook. Each plugin sees the previous one's subject.
 
 The helper runs that chain one plugin at a time, and gives each its own
 deadline: 25 ms for `message_pre_send`, and the chain as a whole 100 ms. A
@@ -103,7 +101,7 @@ given a fresh one.
 | `status` | `plugin`, `status` | A plugin's state changed, for the page and the registry |
 | `fault` | `plugin`, `fault` | An instance was discarded, and why |
 | `log` | `plugin`, `record` | One line of a plugin's log |
-| `usage` | `plugin`, `cpu_micros`, `calls`, `memory_bytes`? | The processor time a plugin's code has taken since the helper started, how many calls into it ran, and the linear memory its instances hold now (Linux only; left out elsewhere), for its page and the devtools; at most once a second a plugin, and once more within a second of its last call or of its instance going |
+| `usage` | `plugin`, `cpu_micros`, `calls`, `memory_bytes`? | The processor time a plugin's code has taken since the helper started, how many calls into it ran, and the allocated bytes of its QuickJS runtime when available, for its page and the devtools; at most once a second a plugin, and once more within a second of its last call or of its instance going |
 | `bye` | `reason` | The helper is exiting, and why |
 
 `status` is one of `installed`, `enabled`, `active`,
@@ -115,36 +113,32 @@ the milliseconds since the Unix epoch.
 
 ## The guest's side
 
-The guest ABI is deliberately small, so growing the API never changes the link
-surface. The method is a name inside the payload, an unknown method answers
-`unsupported`, and `api` in the manifest changes only for a breaking change.
+A UTF-8 JavaScript bundle calls `yapfast.register` once with an object of
+synchronous callbacks. Each callback is optional. Unknown keys and non-functions
+fail activation. The worker uses names such as `yf_event` internally, shown
+in the tables below. **Drop the `yf_` prefix when registering callbacks**.
+The two host methods are `yapfast.call(method, payload)` and
+`yapfast.post(method, payload)`. The SDK exposes them as `call` and `post`.
+An unknown method returns `"unsupported"`. See [the SDK](sdk.md) for examples.
 
-| Direction | Name | Purpose |
-| --- | --- | --- |
-| Guest export | `yf_activate` | Start, given [`ActivatePayload`](#the-payloads) |
-| | `yf_deactivate` | Stop, and hand state to the next activation |
-| | `yf_event` | A batch of events and of finished host calls |
-| | `yf_hook` | A hook, for a plugin that intercepts |
-| | `yf_command` | A command the person typed |
-| Host import | `yf_call(request) -> answer` | Ask Yapfast something, and get its answer |
-| | `yf_post(message)` | Say something and don't wait |
+For JSON host requests and callback replies the worker replaces isolated
+UTF-16 surrogates with U+FFFD. This can happen when `slice` splits an emoji.
+Valid pairs and literal backslash sequences pass through unchanged.
 
-A guest that doesn't export one of those five is a `bad_module` fault at
-activation, so a PDK that forgets `yf_event` fails early and clearly rather than
-on the first message. Five more exports are the interface's half of the API, and
-optional: `yf_decorate` draws under a message, `yf_member_decorate` marks people
-in the member list, `yf_identity` says how one person looks, `yf_code_block`
-colours one block, and `yf_input` is told what the person did with something the
-plugin drew. A module that declares one is asked for it and one that doesn't is
-left alone — the helper reads the export section and calls only what is there,
-so a missing one is a plugin that chose not to listen rather than a fault — so a
-plugin that draws nothing, marks nobody, says nothing about how people look,
-colours no code and ignores clicks exports none of the five.
+The frozen API also provides two local conversions. Neither invokes the parent
+or grants a capability. `yapfast.encodeUtf8(text)` returns a new `Uint8Array`.
+It preserves embedded NULs and represents isolated UTF-16 surrogates as
+three bytes each (WTF-8). `yapfast.decodeUtf8(bytes, lossy = false)` reads
+only the supplied `Uint8Array` view and preserves a leading BOM. It returns
+`undefined` for malformed UTF-8, including encoded surrogates. Pass `true`
+to substitute U+FFFD instead. Invalid or detached views throw. The runtime
+charges the input and result to the plugin heap and checks cancellation
+between chunks. Use standard Base64 for binary data crossing the JSON boundary.
 
 ### The payloads
 
-Every one is JSON, because every PDK language has it and a payload can be read in
-a log.
+Arguments and results must be representable as JSON. Omit a return value to
+give no answer where allowed.
 
 | Call | Argument | Answer |
 | --- | --- | --- |
@@ -158,8 +152,8 @@ a log.
 | `yf_identity` | `IdentityRequest { person, server, name, username, own }` | An `Identity`, or `null` for none |
 | `yf_code_block` | `CodeBlockRequest { block, language, text }` | A list of spans, or `null` for none |
 | `yf_input` | `InputEvent`, one of `menu` (`{ action, target, room?, emoji? }`: `room` the conversation open when the row was chosen, `emoji` an emoji menu's `{ key, id?, name, animated, url? }`), `widget`, `dismissed`, `keybind`, `clicked`, `overlay_frame`, `overlay_click` `row_click` (`{ room, click }`, a click on a sidebar row the manifest's `row_clicks` takes) or `row_drop` (`{ room, zone }`, a sidebar row dragged onto a drop zone the manifest's `row_drags` names and let go there, the person's gesture) | Nothing |
-| `yf_call` | `HostCall { method, payload }` | `HostReturn` |
-| `yf_post` | `HostCall` | Nothing |
+| `yapfast.call` | `HostCall { method, payload }` | `HostReturn` |
+| `yapfast.post` | `HostCall` | Nothing |
 
 A `HostCall` is at most 1 MiB less 16 KiB, so it fits one frame to the parent,
 and a plugin makes at most 1,024 calls and posts in a second. Past either, the
@@ -220,9 +214,7 @@ timeline shows (names for mentions, `:name:` for a custom emoji, a time as its
 date), and `body_raw` is Discord's (`<@id>`, `<@&role>`, `<#channel>`,
 `<:name:id>`, `<a:name:id>`); a `<t:…>` time of a message read from the room on
 screen is its date in both, since the timeline keeps no other. A plugin that
-writes Discord's text from ids uses the PDK's `discord` helpers
-(`user_mention`, `channel_mention`, `role_mention`, `message_link`,
-`Emoji::markup`, `timestamp`) rather than its own. A plugin that starts while
+writes Discord's text from ids can construct these strings directly. A plugin that starts while
 a conversation is open is told which with a `room_selected` whose payload says
 `start: true`, before whatever started it, and a menu row's input names the
 open room too.
@@ -276,10 +268,8 @@ one call with several events rather than one call each.
 | `expression_pick` | `{ "kind": "emoji"\|"sticker"\|"gif", "id": …, "name": …, "url"?: …, "inserted": … }` | `drafts.read`. The person picked an emoji, a sticker or a GIF in the picker or the `:` suggestions, in the room the event names: `id` an emoji's picker key (the emoji, or `name:id`), a sticker's or GIF's id, `url` a sticker's or GIF's address, and `inserted` whether it went into the composer rather than being sent or reacted with. A gesture for the plugins told |
 | `media_open` | `{ "kind": "image"\|"video"\|"audio"\|"voice", "message": …, "index": …, "name"?: …, "url"?: …, "width"?: …, "height"?: … }` | `media.read`. A message's picture opened in the viewer, or its video, sound file or voice message started playing (a voice message from its start), `index` the attachment's place in the message and `url` its address |
 | `message_click` | `{ "message": …, "clicks": 1\|2, "own": …, "ctrl": …, "shift": …, "alt": …, "meta": … }` | `messages.read`. The person clicked a message's row (`clicks` 1, as the button comes up) or double-clicked it (2, sent as the second button comes up, then that release as a 1 again: 1, 2, 1), on its text too, with the keys they held, `own` when it is theirs. A gesture for the plugins told, so a double-click may start an edit or a reply. The timeline listens only while a plugin does, and a click on a link, a button or a picture is that one's own |
-| `message_click` | `{ "message": …, "clicks": 1\|2, "own": …, "ctrl": …, "shift": …, "alt": …, "meta": … }` | `messages.read`. The person clicked a message's row (`clicks` 1, as the button comes up) or double-clicked it (2), with the keys they held, `own` when it is theirs. A gesture for the plugins told, so a double-click may start an edit or a reply. The timeline listens only while a plugin does, and a click on a link, a button or a picture is that one's own |
 | `idle_change` | `{ "idle": true\|false, "since_ms": … }` | `presence.write`. Nobody has used Yapfast since `since_ms` (Unix milliseconds), or someone is using it again (`idle` false, `since_ms` null), as Discord is told of it: once as the absence starts and once as it ends; an absence `presence.idle_options` keeps past the return ends at `presence.wake` |  |
 | `call_incoming` | `{ "room": …, "caller": "<user id>", "caller_name": …, "group": true\|false }` | A DM's or group DM's call started ringing this account; told once per call, whether or not Do Not Disturb or `voice.ignore_call` keeps it quiet, so a plugin may `voice.decline` it. `voice.read` |  |
-| `message_click` | `{ "message": …, "clicks": 1\|2, "own": …, "ctrl": …, "shift": …, "alt": …, "meta": … }` | `messages.read`. The person clicked a message's row (`clicks` 1, as the button comes up) or double-clicked it (2), with the keys they held, `own` when it is theirs. A gesture for the plugins told, so a double-click may start an edit or a reply. The timeline listens only while a plugin does, and a click on a link, a button or a picture is that one's own |
 | `pane_fold` | `{ "pane": "sidebar"\|"members", "open": …, "pinned": … }` | `servers.read`. A pane a plugin folds (`ui.fold_panes`) unrolled, folded, was pinned or unpinned, by the pointer, the pin at its top or `ui.pin_pane`: told as it happens, so a plugin keeps the person's pin across restarts and gives it back with the fold's `pinned` |
 | `beside_focus` | `{ "beside": …, "room": …\|null }` | `servers.read`. Typing moved into the composer of the room in split view (`beside: true`, `room` that room) or out of it, by a click in a composer, Tab, or `ui.focus_beside`; told once a change. A plugin marks the split with `ui.mark_beside` while typing is on the other side, as the owner's split view does |
 | `folder_toggle` | `{ folder, open, servers: [id] }` | `servers.read`. A folder of the rail opened or closed: the person's click on the rail or a plugin's column, or a theme's tree; `servers` are its servers' bare ids in the rail's order. `servers.folders` also says which are `open` |  |
@@ -665,7 +655,7 @@ input of a widget one of its settings draws when that was what the person used.
 
 ### Host calls
 
-`yf_call` takes a method name and a payload, and its answer is one of:
+`yapfast.call` takes a method name and a payload, and its answer is one of:
 
 | Answer | Meaning |
 | --- | --- |
@@ -754,7 +744,7 @@ while nobody is there. Without one they answer `denied`.
 | `audio.play` | `{ sound_base64, volume? }`, `{ asset, volume? }`, `{ body, volume? }` or `{ sound, volume? }` | `true` | Plays a sound file on the speakers, at `volume` percent: one the call carries, one of the package's sound assets by name, a kept body (`http.fetch`'s `body_id` for an answer too large to come back inside one, `files.open`'s `body`), which stays in Yapfast, or a sound `audio.load` answered, by its `sound` |
 | `audio.load` | `{ sound_base64 }`, `{ asset }` or `{ body }` | `{ sound, duration_ms }` | Decodes a sound file once and keeps it, as a browser's `Audio` with `preload` loads its file before it plays: `sound` names it to `audio.play`, which then carries no bytes and decodes nothing. A file that isn't a sound read here is an `error` now rather than at the first play. `duration_ms` is how long it plays, at most 10 s. The plugin's loaded sounds go when it stops; past 64 MiB of decoded sound in all, the least lately played go first, and a `sound` that went is an `error` naming it, to load again. Needs `audio.play` |
 | `audio.speak` | `{ text, voice?, rate?, volume? }` | `true` | Says up to 1000 characters in the OS's speech: `voice` one of its voices by name (spd-say `-y`, `say -v`, SAPI `SelectVoice`), `rate` percent of its own pace from 50 to 200, `volume` 0 to 100 |
-| `audio.play_builtin` | `{ sound, volume? }` | `true` | Plays one of the app's own sounds as the app plays it (the person's sound set, the theme's sounds, a plugin's `sounds.replace`, Settings > Sounds' volume, quiet while deafened or while streamer mode silences sounds), at `volume` percent of that, 0 to 100. `sound` is an event (`join`, `leave`, `mute`, `unmute`, `deafen`, `undeafen`, `message`, `mention`, `viewer_join`, `viewer_leave`, `stream_start`, `stream_stop`) or Discord's own name for one, as `SoundUtils.playSound` takes it: `user_join`, `user_leave`, `disconnect`, `mute`, `unmute`, `deafen`, `undeafen`, `message1` to `message3`, `mention1` to `mention3`, `stream_user_joined`, `stream_user_left`, `stream_started`, `stream_ended`, with their `halloween_` and `winter_` forms. Discord's other sounds have none here and are an `error` naming those |
+| `audio.play_builtin` | `{ sound, volume? }` | `true` | Plays one of the app's own sounds as the app plays it (the person's sound set, the theme's sounds, a plugin's `sounds.replace`, Settings > Sounds' volume, quiet while deafened or while streamer mode silences sounds), at `volume` percent of that, 0 to 100. `sound` is an event (`join`, `leave`, `disconnect`, `moved`, `mute`, `unmute`, `deafen`, `undeafen`, `camera_on`, `camera_off`, `message`, `current_channel`, `mention`, `viewer_join`, `viewer_leave`, `stream_start`, `stream_stop`, `activity_start`, `ptt_activate`, `ptt_deactivate`) or Discord's own name for one, as `SoundUtils.playSound` takes it: `user_join`, `user_leave`, `user_moved`, `disconnect`, `mute`, `unmute`, `deafen`, `undeafen`, `message1` to `message3`, `mention1` to `mention3`, `stream_user_joined`, `stream_user_left`, `stream_started`, `stream_ended`, `activity_launch`, `ptt_start`, `ptt_stop`, `camera_on`, `camera_off`, with their `halloween_` and `winter_` forms. Discord's other sounds have none here and are an `error` naming those |
 | `sounds.replace` | `{ event, volume?, sound_base64? \| asset? \| body? \| builtin? }` | `true` | What one of the app's sounds (`event`, as above) plays from now on, while the plugin runs: a file in the call, an asset, a kept body, another of the app's sounds by the names `audio.play_builtin` takes, or none of those for the event's own sound, at `volume` percent of the event's loudness (0 to 100). It takes the place of the plugin's earlier answer for the event and of its manifest's `sounds` there; a file the person picked for the event on the plugin's page still comes first, and the first plugin in the registry's order wins an event two replace. A file that isn't a WAV, Ogg or MP3 is an `error`. Needs `sounds.replace` |
 | `sounds.clear` | `{ event? }` | `true` | Undoes the plugin's `sounds.replace` for `event`, or for every event; a plugin that stops takes its replacements with it. Needs `sounds.replace` |
 | `assets.list` | none | `[{ name, kind, bytes }]` | The pictures and sounds the package carries; `kind` is `png`, `jpeg`, `gif`, `webp`, `wav`, `ogg` or `mp3` |
@@ -813,7 +803,7 @@ answer says the voice was asked to speak, not that it finished.
 | `voice.go_live` | `{ resolution?, fps?, source?: { kind, id?, name? }, audio? }`, with `voice.screen`, or `voice.camera` for a `camera` source; either is asked about the first time, whatever picks the screen | `true`: shares in the call, `resolution` `480`, `720`, `1080`, `1440` or `source` and `fps` 1 to 120, as the encoder takes them, each left out the person's last. `source` is what: `kind` `screen`, `window` or `camera`, and which by the `id` Go Live's menu lists it with or a `name` its title (a window's, or its program's) or a camera's name holds, any case; a screen with neither is the whole screen, a camera the first. Left out, the screen or window picked last; in a Wayland session the system's dialog picks a screen or window whatever is named. `audio` is the share's sound, `all`, `off` or `window` (the shared window's program's, only with a window source), remembered as Go Live's menu remembers it; left out, the one chosen last. An error, and nothing starts, for a source that isn't there |
 | `voice.stop_live` | `{}`, with `voice.screen` or `voice.control` | `true`: stops sharing |
 | `privacy.request` | `{ on?, reason? }`: `on: true` with `ui.modify`, `on: false` with `privacy.override` | `true`: the plugin's say in streamer mode while it runs. `true` holds it on as a capture app running does; `false` keeps it off even while the screen is shared, a capture app runs or other plugins hold it on (the person's own switch still turns it on); `{}` takes the say back, as the plugin stopping does. `reason` (at most 120 characters, trimmed) shows in Settings > Streamer Mode as why. Each call takes the place of the plugin's last; `privacy_change` tells what came of it |
-| `privacy.state` | `{}`, no capability | `{ on, why, level, surfaces, sounds_silenced, notifications_silenced }`: `on`, `why` (any of `hand`, `sharing`, `capture_app`, `plugin`), `level` the default 1 Soft, 2 Strong, 3 Hidden or 4 Redacted, `surfaces` each covered detail's level by name (`usernames`, `display_names`, `avatars`, `messages`, `profiles`, `statuses`, `account`, `invites`, `servers`, `dm_previews`, `notifications`, `plugins`; one it leaves alone is absent, all are while it is off), and whether it silences sounds and notifications |
+| `privacy.state` | `{}`, no capability | `{ on, why, level?, surfaces, sounds_silenced, notifications_silenced }` with `why` a list (any of `hand`, `sharing`, `capture_app`, `plugin`), `level` absent before the first window update and otherwise the default 1 Soft, 2 Strong, 3 Hidden or 4 Redacted, `surfaces` each covered detail's level by name (`usernames`, `display_names`, `avatars`, `messages`, `profiles`, `statuses`, `account`, `invites`, `servers`, `dm_previews`, `notifications`, `plugins`; one it leaves alone is absent, all are while it is off), and whether it silences sounds and notifications |
 | `presence.idle_options` | `{ after_minutes?, stay? }`, with `presence.write` | `true`: how the account goes idle while the plugin runs, as CustomIdle has it. `after_minutes` is how long after the person's last input Discord shows them idle (Discord's client: 10; `0` never shows idle; up to 1440; left out keeps Yapfast's), and `stay` keeps them shown idle once they're back until the plugin calls `presence.wake` (or its options go: the plugin off, or `{}`). Each call takes the place of the plugin's last, and Discord hears the absence again under the new options at once; `{}` takes them back. The first plugin that asked wins while two do |
 | `presence.wake` | `{}`, with `presence.write` | `true`: the account stops showing idle as `stay` kept it, and shows as the window sees the person (also `true` when nothing was kept) |
 | `voice.hide_video` | `{ all?, people? }`, with `voice.control` | `true`: other people's cameras in the call stop showing and stop coming while the plugin runs, everyone's with `all`, else those of the `people` listed by id (bare or `discord:`, at most 256); they show as with their camera off. Each call takes the place of the plugin's last; `{}` shows them again, as turning the plugin off does. This account's own camera and screen shares stay |
@@ -1181,7 +1171,7 @@ The `ui` calls take a widget tree, the rows of cells
 | `ui.open_folder` | `{ folder, open }`, with `ui.modify`; the folder one of the rail's (`discord-folder:<n>`) | `true`: the window opens or closes the folder as a click on it would, and every plugin hears `folder_toggle` ([the column by the rail](interface.md#the-column-by-the-rail)) |
 | `ui.focus_beside` | `{ to: "beside" \| "main" \| "other" }`, no capability, behind a recent gesture (a keybind counts) | `true`: typing goes to the composer of the room in split view, the conversation's, or the other one, as Ctrl+Tab does in the owner's split view; an error while no room shows in split view |
 | `ui.mark_beside` | `{ dot: bool }`, with `channels.decorate` | `true`: a dot by the name of the room in split view, kept while the plugin runs and drawn while a split shows; `false` takes it away |
-| `ui.fold_panes` | `{ sidebar?: fold, members?: fold }`, with `ui.modify`; a fold is `{ width?: 24-96 (34, members 56), open_ms?: 0-1000 (120), close_ms?: 0-1500 (300), over?: bool (true), shadow?: bool (true), animate_ms?: 0-1000 (250, 0 snaps), sliver?: { unread?, voice?, server_icon? } (all true), pin_button?: bool (true), pinned?: bool (false) }` | `true`, or `{ refused: { pane: why } }` naming each pane the theme keeps (a server tree in place of the channel list, a member list it hides or puts on the left): the window folds those panes while the plugin runs, in place of its last ask, and `{}` unfolds them. The first plugin in the plugin list wins each pane. A width or time out of range is an error, and nothing changes |
+| `ui.fold_panes` | `{ sidebar?: fold, members?: fold }`, with `ui.modify`; a fold is `{ width?: 24-96 (34, members 56), open_ms?: 0-1000 (120), close_ms?: 0-1500 (300), over?: bool (true), shadow?: bool (true), animate_ms?: 0-1000 (250, 0 snaps, as Reduce Motion always does), sliver?: { unread?, voice?, server_icon? } (all true), pin_button?: bool (true), pinned?: bool (false) }` | `true`, or `{ refused: { pane: why } }` naming each pane the theme keeps (a server tree in place of the channel list, a member list it hides or puts on the left): the window folds those panes while the plugin runs, in place of its last ask, and `{}` unfolds them. The first plugin in the plugin list wins each pane. A width or time out of range is an error, and nothing changes |
 | `ui.pin_pane` | `{ pane: "sidebar" \| "members", pinned }`, with `ui.modify`, behind a recent gesture | `true`: the pane is pinned open, taking its room, or unpinned and folds again; an error for a pane no plugin folds. `pane_fold` tells it after |
 
 A drawing doesn't wait for the interface: the call is answered as soon as the
@@ -1214,33 +1204,31 @@ sentence saying its size and what one answer carries, rather than read back as
 
 | Method | Payload | Answer |
 | --- | --- | --- |
-| `timers.after` | `{ interval_ms, tag }` | `true`: wakes it once, after that long |
-| `timers.every` | `{ interval_ms, tag }` | `true`: wakes it every interval, which is at least 50 ms |
+| `timers.after` | `{ interval_ms, tag }` | `{ tag, interval_ms, repeating: false }` |
+| `timers.every` | `{ interval_ms, tag }` | `{ tag, interval_ms, repeating: true }` |
 | `timers.cancel` | `{ tag }` | Whether a timer with that tag was there |
 
-A timer belongs to the helper and not to the instance, so it survives an eviction
-and an instance with one pending isn't evicted under it. A plugin may hold 16.
+The parent returns the actual interval after applying the minimum of 50 ms.
+A plugin may hold 16 timers. Pending timers prevent idle eviction. A one-shot
+releases its hold before the callback runs, so that callback may reuse its tag.
 What arrives when one fires is an `yf_event` call whose `timers` names it by
 its `tag`, `{ "events": [], "results": [], "timers": ["refresh"] }`; timers that
 fire while the plugin is busy ride in one call, each named once, and a tick is
-never dropped to make room in a full lane. The PDK calls `timer` with each tag.
+never dropped to make room in a full lane. The event handler receives the tags under `timers`.
 `app.now` answers the time in Unix milliseconds, since a plugin has no clock of
 its own.
 
-**Settings and storage are read in the helper.** The parent hands the helper a
-plugin's settings, and its storage when it declares `storage` and keeps less
-than half a frame, before its module and again on every change of a setting.
-`settings.get`, `storage.get` and `storage.list` are answered from that copy in
-the same call, with no round trip, so they never come back `pending`, however
-busy Yapfast is. A plugin's own `storage.set`, `storage.delete` and
-`storage.clear` still go to the parent, which owns the file and the quota, and
-the copy follows each one the parent took or will take (`pending`); a refusal
-leaves it as it was.
+**Settings and storage reads can use a snapshot.** Before activation and
+after a settings change the parent sends settings and, for authorized plugins,
+storage smaller than half a frame. The worker serves reads from that snapshot
+and mirrors writes the parent confirms. If a write is posted or returns
+`pending`, the worker sends subsequent storage reads to the parent until
+the next snapshot. A read that needs the parent can itself return `pending`.
 
 Every other host call is a request the parent answers, because the parent holds
 the token, the network gate and the consent dialogs. Most of those answers take
 the parent well under a millisecond — the open room, a slot drawn — so the
-guest's `yf_call` waits for the answer and returns it in the same call, inside a
+guest's `yapfast.call` waits for the answer and returns it in the same call, inside a
 hook as anywhere else. The wait is at most 250 ms and never past the deadline of
 the export it is in, less 3 ms for the guest to use the answer (a
 `message_pre_send` hook has 25 ms), and an answer that hasn't come by then makes
@@ -1260,7 +1248,7 @@ person.
 
 ### How a pending call finishes
 
-1. The guest calls `yf_call` with, say, `http.fetch` and a body it wants posted.
+1. The guest calls `yapfast.call` with, say, `http.fetch` and a body it wants posted.
 2. The answer is `{ "pending": { "tag": "lookup" } }`. The host function also
    gives the call its numeric id, which the plugin keeps if it cares to.
 3. The helper sends `call` to the parent and the guest returns from its function.
@@ -1281,7 +1269,7 @@ A late reply cannot start an instance or reach a replacement.
 An `http.fetch` answer whose body is larger than one frame carries, in place of
 `body_base64`, a `body_id` with `bytes`, its size: the body is kept on disk,
 and `http.read` `{ body, offset?, length? }` answers it 512 KiB at a time as
-`{ data_base64, offset, bytes, eof }` (the PDK's `http::body` reads it whole).
+`{ data_base64, offset, bytes, eof }`.
 `http.release` `{ body }` lets it go; one left unread goes after ten minutes. A call
 answered later still counts as work: an instance with one in flight is not idle,
 and is not evicted under it.
@@ -1292,7 +1280,7 @@ A change in
 [`yapfast-plugin-api`](../../crates/yapfast-plugin-api) is a change to the plugin
 ABI, so it follows two rules.
 
-Additive changes keep `API_VERSION`, which is 1. A new host method is a name in
+Additive changes keep `API_VERSION`, which is 2. A new host method is a name in
 a payload, a new event kind is a value in `kind`, and a new optional field is one
 the other side may not send; none of them changes what a written plugin links
 against, and a plugin that doesn't know one either ignores it or gets
