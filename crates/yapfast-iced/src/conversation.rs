@@ -269,6 +269,7 @@ pub fn conversation(app: &App) -> Element<'_, Message> {
         screen_view = screen_view
             .push(crate::friends::friends_header(app.ctx(), screen))
             .push(line)
+            .push(crate::banners::discord_stopped(app.ctx()))
             .push(column(friends_strips(app.ctx())))
             .push(page);
         if let Some(tabs) = plugin_tabs(app, false) {
@@ -370,6 +371,8 @@ pub fn conversation(app: &App) -> Element<'_, Message> {
             )
         });
     let members_left = members_side == MembersSide::Left;
+    let dock = crate::header::members_fit(app);
+    let floating = if dock { None } else { members.take() };
     let mut body = row![];
     if members_left && let Some(members) = members.take() {
         body = body.push(members);
@@ -458,6 +461,28 @@ pub fn conversation(app: &App) -> Element<'_, Message> {
         let header = see_through_ground(app, header);
         whole = whole.push(header).push(line);
     }
+    // Keep the chat's widget state when the list opens over it. The
+    // header stays outside the stack so its toggle can close the list.
+    let body = body.width(Length::Fill).height(Length::Fill);
+    let body: Element<'_, Message> = if dock {
+        body.into()
+    } else {
+        let mut layers = iced::widget::stack![body];
+        if let Some(list) = floating {
+            let edge = if members_left {
+                Alignment::Start
+            } else {
+                Alignment::End
+            };
+            let panel = container(list).style(|_| crate::style::fill(app.theme.chat));
+            layers = layers.push(
+                container(iced::widget::opaque(panel))
+                    .width(Length::Fill)
+                    .align_x(edge),
+            );
+        }
+        layers.into()
+    };
     // A plugin's fold of the member list, unrolled over the chat from the
     // right edge, with the theme's shadow.
     let body: Element<'_, Message> = match app.layout.folds.members.as_ref() {
@@ -473,7 +498,7 @@ pub fn conversation(app: &App) -> Element<'_, Message> {
                 crate::members::width(&app.layout, &app.theme),
             );
             iced::widget::stack![
-                body.width(Length::Fill).height(Length::Fill),
+                body,
                 iced::widget::container(list)
                     .width(Length::Fill)
                     .height(Length::Fill)
@@ -483,7 +508,7 @@ pub fn conversation(app: &App) -> Element<'_, Message> {
             .height(Length::Fill)
             .into()
         }
-        _ => body.width(Length::Fill).height(Length::Fill).into(),
+        _ => body,
     };
     whole = whole.push(body);
     if let Some(tabs) = plugin_tabs(app, false) {
@@ -562,7 +587,8 @@ pub fn chat_left(app: &App) -> f32 {
         - right_rail(package, chrome)
         + gap * 2.0;
     navigation
-        + if crate::header::members_shown(app)
+        + if crate::header::members_fit(app)
+            && crate::header::members_shown(app)
             && app
                 .themes
                 .package_layout(&app.theme.id)
@@ -587,7 +613,8 @@ pub fn chat_right(app: &App) -> f32 {
         } else if crate::thread::aside_shown(app) || plugin_aside_shown(app) {
             // A plugin's side panel is as wide as the thread's.
             crate::thread::aside_width(app)
-        } else if crate::header::members_shown(app)
+        } else if crate::header::members_fit(app)
+            && crate::header::members_shown(app)
             && app
                 .themes
                 .package_layout(&app.theme.id)

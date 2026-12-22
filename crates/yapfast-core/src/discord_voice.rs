@@ -57,7 +57,7 @@ impl Share {
         } else {
             stream_worker::Source::Screen
         };
-        let (worker, frames, reports) = Worker::share(source, quality, state.stream_audio)?;
+        let (worker, frames, reports) = Worker::share(source, quality, state.stream_audio.clone())?;
         state.sharing = Some(Sharing {
             phase: SharePhase::Choosing,
             resolution: quality.resolution,
@@ -569,6 +569,9 @@ pub(crate) async fn call(
         // Alone in a one-to-one call since the last time this became so,
         // and the call ends when `alone_until` comes.
         let mut by_myself = false;
+        // Someone moved this account, which shows with the people there: the
+        // last channel's going after it would sound like one leaving.
+        let mut moved_here = false;
         let alone_until = tokio::time::sleep(IDLE_DISCONNECT);
         tokio::pin!(alone_until);
         loop {
@@ -594,7 +597,7 @@ pub(crate) async fn call(
                 &cameras,
             );
             cameras.ask(&mut call, participants.iter().filter(|person| !person.local).count());
-            if participants != state.participants {
+            if participants != state.participants || std::mem::take(&mut moved_here) {
                 state.participants = participants;
                 snapshots.send_replace(state.clone());
             }
@@ -746,7 +749,7 @@ pub(crate) async fn call(
                             state.camera_phase = CameraPhase::Off;
                         }
                         Some(Command::StreamAudio(audio)) => {
-                            state.share_audio(audio);
+                            state.share_audio(audio.clone());
                             Chosen::write(remembered, state);
                             if let Some(going) = share.as_mut()
                                 && let Err(error) = going.worker.tell(&stream_worker::Control::Audio(audio))
@@ -765,7 +768,9 @@ pub(crate) async fn call(
                                     {
                                         (resolution, state.quality.fps)
                                     }
-                                    Command::StreamFps(fps @ (15 | 30 | 60)) => (sharing.resolution, fps),
+                                    Command::StreamFps(fps) if StreamQuality::FRAME_RATES.contains(&fps) => {
+                                        (sharing.resolution, fps)
+                                    }
                                     _ => continue,
                                 };
                                 if (resolution, fps) != (sharing.resolution, state.quality.fps) {
@@ -1141,7 +1146,7 @@ pub(crate) async fn call(
                     Live::VoiceChannel { guild: moved, channel: to } if moved == guild && to != channel => {
                         channel = to;
                         moved_to(state, &discord_states.borrow(), guild, &channel);
-                        snapshots.send_replace(state.clone());
+                        moved_here = true;
                         // Those connected in the last channel aren't in
                         // this one; the call's connection there says who is.
                         discord.heard_in_call(guild, &channel, &[]);

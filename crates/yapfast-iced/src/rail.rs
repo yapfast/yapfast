@@ -20,6 +20,7 @@ use yapfast_core::{
     application::{Action, AppState, DmScreen, Navigation},
     chat::{ChatRoom, ChatServer, MarkKind, VoicePerson},
     discord,
+    i18n::{self, tr},
     themes::lists::{LabelPlace, PillMode, RailShape, RailTiles},
 };
 
@@ -704,7 +705,7 @@ pub fn rail(app: &App, open_folders: &BTreeSet<String>) -> Vec<RailItem> {
             0,
             RailItem {
                 id: "@favorites".into(),
-                name: "Favorites".into(),
+                name: tr("Favorites").into(),
                 icon: None,
                 group_icon: None,
                 kind: Kind::Server,
@@ -735,7 +736,7 @@ pub fn rail(app: &App, open_folders: &BTreeSet<String>) -> Vec<RailItem> {
         });
         items.push(RailItem {
             id: DISCOVER.into(),
-            name: "Discover".into(),
+            name: tr("Discover").into(),
             icon: None,
             group_icon: None,
             kind: Kind::Discover,
@@ -1134,7 +1135,6 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             }));
         }
         Event::Folder(id) => {
-            app.lists_shown = None;
             if crate::sidebar::tree::one_folder(app) {
                 // A tree that opens one folder at a time keeps it apart:
                 // the rail's open folders stay for the stock theme.
@@ -1150,6 +1150,11 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                 crate::layout::store(app.client.root(), "open_folders", &app.layout.open_folders);
             }
             app.rail.items = rail(app, &open_folders(app));
+            // The tree takes its nested rows from the rail. A folder click
+            // changes neither the selected room nor the channel list.
+            if crate::sidebar::tree::on(app) {
+                app.sidebar.tree = crate::sidebar::tree::build(app);
+            }
             #[cfg(feature = "plugins")]
             {
                 app.plugin_column.items = crate::plugin_column::items(app);
@@ -1588,7 +1593,7 @@ impl<'a> View<'a> {
         let home = self.cx.themes.label(
             &theme.id,
             yapfast_core::themes::chrome::Label::RailHome,
-            "Direct messages",
+            tr("Direct messages"),
             &[],
         );
         let tree_rail =
@@ -1842,7 +1847,7 @@ impl<'a> View<'a> {
                 container(self.action_tile(
                     DISCOVER,
                     Icon::Community,
-                    "Discover",
+                    tr("Discover"),
                     Message::Rail(Event::Discover),
                 ))
                 .width(cell_width)
@@ -2073,7 +2078,7 @@ impl<'a> View<'a> {
         container(self.tile_cell(
             String::new(),
             (
-                "Direct messages".into(),
+                tr("Direct messages").into(),
                 controls::tip(self.cx.look.theme, tip),
             ),
             face,
@@ -2820,7 +2825,10 @@ impl<'a> View<'a> {
         // A server out of reach in a Discord outage says so, besides
         // fading.
         let name = if item.unavailable {
-            Cow::Owned(format!("{} (unavailable in a Discord outage)", item.name))
+            Cow::Owned(i18n::fill(
+                tr("{} (unavailable in a Discord outage)"),
+                &[&item.name],
+            ))
         } else {
             Cow::Borrowed(item.name.as_str())
         };

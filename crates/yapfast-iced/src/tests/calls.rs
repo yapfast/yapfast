@@ -79,23 +79,35 @@ fn push_to_talk_sounds_activate_and_deactivate_only_while_unmuted_in_ptt_call() 
     let _ = app.sync();
     assert!(!app.client.state().voice.muted);
 
+    use yapfast_core::push_to_talk::Key;
+    let talk = |held| crate::app::Message::TalkKey(Key::Talk(held));
+    let mute = |held| crate::app::Message::TalkKey(Key::Mute(held));
+
     // Voice activity mode: pressing PTT does not trigger PTT sound state.
     app.layout.voice.input_mode = crate::layout::InputMode::VoiceActivity;
-    let _ = app.update(crate::app::Message::PushToTalk(true));
+    let _ = app.update(talk(true));
     assert!(!app.call.ptt_sounded);
+
+    // Push-to-mute sounds there, and not in push-to-talk.
+    let _ = app.update(mute(true));
+    assert!(app.call.mute_sounded);
+    let _ = app.update(mute(false));
+    assert!(!app.call.mute_sounded);
 
     // Push-to-talk mode: pressing activates, releasing deactivates.
     app.layout.voice.input_mode = crate::layout::InputMode::PushToTalk;
-    let _ = app.update(crate::app::Message::PushToTalk(true));
+    let _ = app.update(mute(true));
+    assert!(!app.call.mute_sounded);
+    let _ = app.update(talk(true));
     assert!(app.call.ptt_sounded);
-    let _ = app.update(crate::app::Message::PushToTalk(false));
+    let _ = app.update(talk(false));
     assert!(!app.call.ptt_sounded);
 
     // While muted, pressing PTT does not activate.
     app.client
         .dispatch(Action::Voice(voice::Command::Mute(true)));
     let _ = app.sync();
-    let _ = app.update(crate::app::Message::PushToTalk(true));
+    let _ = app.update(talk(true));
     assert!(!app.call.ptt_sounded);
 }
 
@@ -198,7 +210,10 @@ fn listed(count: u64) -> Event {
     }];
     Event::Share(ShareEvent::Listed(
         count,
-        std::sync::Arc::new(Listing(listed)),
+        std::sync::Arc::new(Listing {
+            sources: listed,
+            ..Default::default()
+        }),
     ))
 }
 
@@ -278,7 +293,10 @@ fn the_share_menu_fits_a_short_window_and_keeps_its_button() {
         &mut app,
         Event::Share(ShareEvent::Listed(
             count,
-            std::sync::Arc::new(Listing(listed)),
+            std::sync::Arc::new(Listing {
+                sources: listed,
+                ..Default::default()
+            }),
         )),
     );
     assert_eq!(app.call.popup, Some(Popup::Share));
@@ -350,7 +368,10 @@ fn open_share_menu(
     let _ = crate::call::update(app, Event::Close);
     let _ = crate::call::update(app, Event::Open(Popup::Share));
     let count = app.call.share_listing.expect("listing");
-    let listing = crate::call::Listing(listed);
+    let listing = crate::call::Listing {
+        sources: listed,
+        ..Default::default()
+    };
     let _ = crate::call::popups::share::list(app, count, &listing, applications);
     assert_eq!(app.call.popup, Some(Popup::Share));
 }
@@ -441,7 +462,7 @@ fn the_share_menus_settings_are_rows_that_open_their_choices_beside_them() {
         assert!(shows(&app, shown), "{shown}");
     }
     for hidden in [
-        "No audio", "480p", "720p", "1440p", "Source", "15 fps", "60 fps",
+        "No audio", "480p", "720p", "1440p", "Source", "5 fps", "15 fps", "60 fps",
     ] {
         assert!(!super::present(&app, hidden), "{hidden}");
     }
@@ -470,7 +491,7 @@ fn the_share_menus_settings_are_rows_that_open_their_choices_beside_them() {
     assert_eq!(side(&app), Some(Setting::FrameRate));
     assert!(!super::present(&app, "720p"));
     assert_eq!(places(&app, &parts), closed);
-    let choices = places(&app, &["15 fps", "Frame rate"]);
+    let choices = places(&app, &["5 fps", "Frame rate"]);
     assert!(choices[0].x > right && (choices[0].y - choices[1].y).abs() < 3.0);
     // A choice is taken and its list closes; the row names it.
     interact(&mut app, |ui| {
@@ -491,6 +512,16 @@ fn the_share_menus_settings_are_rows_that_open_their_choices_beside_them() {
     let share = app.call.share.as_ref().expect("the menu stays");
     assert_eq!(share.quality.resolution, voice::Resolution::Source);
     assert_eq!(share.side, None);
+    // A low frame rate keeps the chosen source resolution for sharing text.
+    point_at(&mut app, "Frame rate");
+    interact(&mut app, |ui| {
+        ui.click("5 fps").expect("the slowest frame rate");
+    });
+    let quality = app.call.share.as_ref().unwrap().quality;
+    assert_eq!(
+        (quality.resolution, quality.fps),
+        (voice::Resolution::Source, 5)
+    );
     // The audio's choices: here, without an application's.
     point_at(&mut app, "Audio");
     assert_eq!(side(&app), None);
@@ -533,7 +564,7 @@ fn the_share_menus_settings_are_rows_that_open_their_choices_beside_them() {
     point_at(&mut app, "Frame rate");
     assert_eq!(places(&app, &parts), closed);
     let left = 1200.0 - 8.0 - 496.0;
-    let choices = places(&app, &["15 fps", "Frame rate"]);
+    let choices = places(&app, &["5 fps", "Frame rate"]);
     assert!(
         choices[0].x < left,
         "left of the menu: {choices:?} {closed:?}"
@@ -560,7 +591,7 @@ fn the_share_menus_choices_open_beside_their_row_under_a_themes_outline() {
         &mut app,
         Event::Share(ShareEvent::Side(Some(Setting::FrameRate))),
     );
-    let choices = places(&app, &["15 fps", "Frame rate"]);
+    let choices = places(&app, &["5 fps", "Frame rate"]);
     assert!(choices[0].x > spot.x - 6.0 + 496.0, "{choices:?}");
     assert!((choices[0].y - choices[1].y).abs() < 3.0, "{choices:?}");
 }
@@ -604,6 +635,41 @@ fn the_share_menus_audio_is_an_application_picked_beside_its_row() {
 }
 
 #[test]
+fn the_share_menu_can_pick_playback_without_a_window() {
+    use crate::call::{Listing, ShareEvent};
+    use std::sync::Arc;
+    let size = Size::new(1200.0, 720.0);
+    let spot = Point::new(300.0, 640.0);
+    let (mut app, _folder) = share_menu(size, spot, sources(0), false);
+    let _ = crate::call::update(&mut app, Event::Close);
+    let _ = crate::call::update(&mut app, Event::Open(Popup::Share));
+    let count = app.call.share_listing.unwrap();
+    let music = Arc::new(voice::PlaybackApp {
+        name: "Music".into(),
+        program: Some("player".into()),
+    });
+    let listing = Listing {
+        sources: sources(0),
+        playback: vec![music.clone()],
+    };
+    let _ = crate::call::update(
+        &mut app,
+        Event::Share(ShareEvent::Listed(count, Arc::new(listing))),
+    );
+    interact(&mut app, |ui| {
+        ui.click("Audio").unwrap();
+    });
+    interact(&mut app, |ui| {
+        ui.click("Music").unwrap();
+    });
+    let audio = voice::StreamAudio::Playback(music);
+    assert_eq!(app.client.state().voice.stream_audio, audio);
+    open_share_menu(&mut app, size, spot, sources(0), false);
+    assert!(shows(&app, "Unavailable application"));
+    assert_eq!(app.client.state().voice.stream_audio, audio);
+}
+
+#[test]
 fn an_application_chosen_for_the_audio_is_found_again_or_everything_is_shared() {
     let size = Size::new(1200.0, 720.0);
     let spot = Point::new(300.0, 640.0);
@@ -613,7 +679,7 @@ fn an_application_chosen_for_the_audio_is_found_again_or_everything_is_shared() 
             state.voice.stream_app = Some("app2.exe".into());
         });
     };
-    let audio = |app: &App| app.client.state().voice.stream_audio;
+    let audio = |app: &App| app.client.state().voice.stream_audio.clone();
     let named = |app: &App, title: &str| {
         let named = places(app, &["Audio", title]);
         (named[0].y - named[1].y).abs() < 3.0
@@ -726,6 +792,65 @@ fn right_clicking_the_soundboard_opens_its_volume_alone() {
     assert!(shows(&app, "45%"));
     let _ = app.update(crate::app::Message::Call(Event::Close));
     assert_eq!(app.call.soundboard_volume, None);
+}
+
+/// In a narrow sidebar the dock's status gives way to its clock: the clock
+/// stays whole in the dock, with the status ending before it.
+#[test]
+fn the_docks_clock_stays_whole_in_a_narrow_sidebar() {
+    use iced::Settings;
+    use iced_test::{Simulator, selector::Candidate};
+
+    let (mut app, _folder, _room) = in_call();
+    app.layout.sidebar_width = Some(180.0);
+    // A longer status than "Preview voice", which already fits beside it.
+    super::change(&mut app, |state| {
+        state.voice.phase = voice::Phase::Reconnecting;
+    });
+    // The clock reads "0:00" as the call starts.
+    let mut ui = Simulator::with_size(Settings::default(), app.shell.frame, app.view());
+    let mut clock = None;
+    let mut status = None;
+    let _ = ui.find(|candidate: Candidate<'_>| {
+        if let Candidate::Text {
+            content,
+            bounds,
+            visible_bounds,
+            ..
+        } = candidate
+        {
+            if content.len() <= 5
+                && content.contains(':')
+                && content.chars().all(|c| c.is_ascii_digit() || c == ':')
+            {
+                clock = Some((bounds, visible_bounds));
+            }
+            // Elide may cut the first word short, depending on the font.
+            if content.starts_with("Reco") {
+                status = Some(bounds);
+            }
+        }
+        None::<()>
+    });
+    let (bounds, visible) = clock.expect("the dock's clock");
+    let visible = visible.expect("in view");
+    assert!(
+        (visible.width - bounds.width).abs() < 0.5,
+        "the clock is cut: {visible:?} of {bounds:?}"
+    );
+    // The words' room ends where the leave button and the dock's padding
+    // begin (the preview's call has no noise button).
+    let room = crate::rail::WIDTH + 180.0 - 8.0 - 32.0;
+    assert!(
+        bounds.x + bounds.width <= room,
+        "the clock reaches {} in a room to {room}",
+        bounds.x + bounds.width
+    );
+    let status = status.expect("the dock's status");
+    assert!(
+        status.x + status.width <= bounds.x,
+        "the status {status:?} runs under the clock {bounds:?}"
+    );
 }
 
 #[test]
@@ -1564,6 +1689,7 @@ fn both_live_stream_quality_menus_mark_the_current_format_and_filter_presets() {
             .collect::<Vec<_>>()
     };
     let quick = format(&app.win.menu.as_ref().expect("quality dropdown").rows);
+    assert!(quick.contains(&(MenuAct::StreamFps(5), Check::Radio(false))));
     assert!(quick.contains(&(MenuAct::StreamFps(60), Check::Radio(true))));
     assert!(quick.contains(&(
         MenuAct::StreamResolution(voice::Resolution::P720),

@@ -696,6 +696,11 @@ pub fn initials(name: &str) -> String {
 /// whether it's cut to cover the size (else stretched to it).
 pub type FitKey = (usize, u32, u32, bool);
 
+// A busy resize must not pin every source and every intermediate size.
+// If the queue fills the next view retries what is still visible.
+const FIT_JOBS: usize = 32;
+const FIT_RESULTS: usize = 4;
+
 /// A copy the fitter made.
 #[derive(Clone)]
 pub struct Fitted {
@@ -711,7 +716,7 @@ pub struct Fitted {
 /// go of once no view shows them; until a copy comes its place shows its
 /// ground. A copy made comes back as a [`Fitted`].
 pub struct Fitter {
-    jobs: std::sync::mpsc::Sender<(FitKey, Arc<Picture>, MediaLook)>,
+    jobs: std::sync::mpsc::SyncSender<(FitKey, Arc<Picture>, MediaLook)>,
     /// Copies made, by what they copy, with the picture so a copy of a
     /// picture the core let go of goes too.
     done: HashMap<FitKey, (Weak<Picture>, Handle)>,
@@ -729,8 +734,12 @@ impl Fitter {
         Self,
         impl iced::futures::Stream<Item = Fitted> + Send + 'static,
     ) {
-        let (jobs, queue) = std::sync::mpsc::channel::<(FitKey, Arc<Picture>, MediaLook)>();
-        let (made, copies) = iced::futures::channel::mpsc::unbounded();
+        let (jobs, queue) =
+            std::sync::mpsc::sync_channel::<(FitKey, Arc<Picture>, MediaLook)>(FIT_JOBS);
+        let (made, copies) = tokio::sync::mpsc::channel(FIT_RESULTS);
+        let copies = iced::futures::stream::unfold(copies, |mut receiver| async move {
+            receiver.recv().await.map(|copy| (copy, receiver))
+        });
         let spawned = std::thread::Builder::new()
             .name("fitter".into())
             .spawn(move || {
@@ -750,7 +759,7 @@ impl Fitter {
                         media,
                     };
                     drop(picture);
-                    if made.unbounded_send(fitted).is_err() {
+                    if made.blocking_send(fitted).is_err() {
                         break;
                     }
                 }
@@ -787,8 +796,8 @@ impl Fitter {
         if let Some((_, handle)) = self.done.get(&key) {
             return Some(handle.clone());
         }
-        if self.asked.insert(key) {
-            self.jobs.send((key, picture.clone(), media)).ok();
+        if self.asked.insert(key) && self.jobs.try_send((key, picture.clone(), media)).is_err() {
+            self.asked.remove(&key);
         }
         None
     }
@@ -1450,7 +1459,8 @@ impl<'a> crate::ctx::Ctx<'a> {
                 Some(Presence::Online | Presence::Mobile) | None => theme.live,
             };
             let scale = dot_size.unwrap_or(16.0).max(1.0) / 16.0;
-            layers = layers.push(crate::typing::badge(fill, hex(ring), self.plays, scale, at));
+            let plays = self.plays && !self.layout.reduced_motion();
+            layers = layers.push(crate::typing::badge(fill, hex(ring), plays, scale, at));
         } else if let Some((presence, ring, at)) = dot
             && let Some(dot) = self.mark(Mark::Dot(presence, ring))
         {
@@ -1530,6 +1540,26 @@ mod tests {
     use yapfast_core::themes::content::{Dither, Media};
 
     use super::{MediaLook, NativePixels, Player, apply_media};
+
+    #[test]
+    fn full_fit_queue_retries_visible_sizes_without_pinning_rejected_sources() {
+        let (mut fitter, _copies) = super::Fitter::new();
+        let (jobs, queue) = std::sync::mpsc::sync_channel(super::FIT_JOBS);
+        fitter.jobs = jobs;
+        let picture = Arc::new(super::Picture {
+            width: 1,
+            height: 1,
+            ..Default::default()
+        });
+        for width in 1..=1000 {
+            fitter.get(&picture, width, 1, false, MediaLook::default());
+        }
+        assert_eq!(fitter.asked.len(), super::FIT_JOBS);
+        assert_eq!(Arc::strong_count(&picture), super::FIT_JOBS + 1);
+        drop(queue.try_recv().unwrap());
+        fitter.get(&picture, 1000, 1, false, MediaLook::default());
+        assert_eq!(queue.try_iter().last().unwrap().0.1, 1000);
+    }
 
     #[test]
     fn the_renderer_reuses_the_decoders_allocation() {

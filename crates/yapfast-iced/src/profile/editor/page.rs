@@ -9,6 +9,7 @@ use iced::{
     Alignment, Element, Length,
     widget::{Space, column, container, mouse_area, row, stack},
 };
+use yapfast_core::i18n::{self, tr};
 use yapfast_core::{
     application::{BIO_LIMIT, NAME_LIMIT, PRONOUNS_LIMIT, ProfileEditor, ProfileText},
     chat::ProfilePicture,
@@ -70,15 +71,15 @@ fn picture_buttons<'a>(
     let may = core.may_picture(kind);
     let reading = core.reading.as_ref().is_some_and(|(read, _)| *read == kind);
     let change = match kind {
-        ProfilePicture::Avatar => "Change Avatar",
-        ProfilePicture::Banner => "Change Banner",
+        ProfilePicture::Avatar => tr("Change Avatar"),
+        ProfilePicture::Banner => tr("Change Banner"),
     };
     // A server's goes back to the main profile's, the main one's goes.
     let reset = match (kind, core.main()) {
-        (ProfilePicture::Avatar, true) => "Remove Avatar",
-        (ProfilePicture::Banner, true) => "Remove Banner",
-        (ProfilePicture::Avatar, false) => "Reset Avatar",
-        (ProfilePicture::Banner, false) => "Reset Banner",
+        (ProfilePicture::Avatar, true) => tr("Remove Avatar"),
+        (ProfilePicture::Banner, true) => tr("Remove Banner"),
+        (ProfilePicture::Avatar, false) => tr("Reset Avatar"),
+        (ProfilePicture::Banner, false) => tr("Reset Banner"),
     };
     let press = if may {
         (ready && core.reading.is_none()).then(|| message(Event::Pick(kind)))
@@ -106,7 +107,7 @@ fn picture_buttons<'a>(
     }
     let mut parts = vec![form::buttons(buttons)];
     if reading {
-        parts.push(form::note(theme, "Reading the picture..."));
+        parts.push(form::note(theme, tr("Reading the picture...")));
     }
     column(parts).spacing(form::TIGHT).into()
 }
@@ -114,12 +115,18 @@ fn picture_buttons<'a>(
 /// The words that say a text is too long, if it is.
 fn too_long(core: &ProfileEditor, field: ProfileText) -> Option<String> {
     (core.too_long() == Some(field)).then(|| match field {
-        ProfileText::Name if core.main() => {
-            format!("A display name can be up to {NAME_LIMIT} characters.")
+        ProfileText::Name if core.main() => i18n::fill(
+            tr("A display name can be up to {} characters."),
+            &[&NAME_LIMIT],
+        ),
+        ProfileText::Name => {
+            i18n::fill(tr("A nickname can be up to {} characters."), &[&NAME_LIMIT])
         }
-        ProfileText::Name => format!("A nickname can be up to {NAME_LIMIT} characters."),
-        ProfileText::Pronouns => format!("Pronouns can be up to {PRONOUNS_LIMIT} characters."),
-        _ => format!("The bio can be up to {BIO_LIMIT} characters."),
+        ProfileText::Pronouns => i18n::fill(
+            tr("Pronouns can be up to {} characters."),
+            &[&PRONOUNS_LIMIT],
+        ),
+        _ => i18n::fill(tr("The bio can be up to {} characters."), &[&BIO_LIMIT]),
     })
 }
 
@@ -138,9 +145,9 @@ pub(crate) fn profiles_form<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, 
         parts.push(form::note(
             theme,
             if main {
-                "Loading your profile..."
+                tr("Loading your profile...")
             } else {
-                "Loading your profile in this server..."
+                tr("Loading your profile in this server...")
             },
         ));
     }
@@ -151,10 +158,10 @@ pub(crate) fn profiles_form<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, 
     // goes by the display name while empty.
     let fallback = core.profile.as_ref().map(|own| &own.fallback);
     let (name_head, name_hint) = if main {
-        ("Display name", profile.handle.as_str())
+        (tr("Display name"), profile.handle.as_str())
     } else {
         (
-            "Server nickname",
+            tr("Server nickname"),
             fallback.map_or("", |own| own.name.as_str()),
         )
     };
@@ -170,7 +177,7 @@ pub(crate) fn profiles_form<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, 
     if !may_name && !core.loading() {
         name.push(form::note(
             theme,
-            "You can't change your nickname in this server.",
+            tr("You can't change your nickname in this server."),
         ));
     }
     name.extend(too_long(core, ProfileText::Name).map(|words| form::error(theme, words).into()));
@@ -178,7 +185,7 @@ pub(crate) fn profiles_form<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, 
     let pronoun_hint = fallback
         .map(|own| own.pronouns.as_str())
         .filter(|pronouns| !pronouns.is_empty())
-        .unwrap_or("Add your pronouns");
+        .unwrap_or(tr("Add your pronouns"));
     let mut pronouns = vec![
         form::entry(theme, PRONOUNS, pronoun_hint, &core.pronouns)
             .on_input_maybe(
@@ -189,10 +196,14 @@ pub(crate) fn profiles_form<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, 
     pronouns.extend(
         too_long(core, ProfileText::Pronouns).map(|words| form::error(theme, words).into()),
     );
-    parts.push(section(ctx, "Pronouns", false, pronouns));
+    parts.push(section(ctx, tr("Pronouns"), false, pronouns));
     parts.push(section(
         ctx,
-        if main { "Avatar" } else { "Server avatar" },
+        if main {
+            tr("Avatar")
+        } else {
+            tr("Server avatar")
+        },
         !core.may_picture(ProfilePicture::Avatar) && !core.loading(),
         vec![picture_buttons(ctx, core, ProfilePicture::Avatar, ready)],
     ));
@@ -205,7 +216,11 @@ pub(crate) fn profiles_form<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, 
     banner.push(picture_buttons(ctx, core, ProfilePicture::Banner, ready));
     parts.push(section(
         ctx,
-        if main { "Banner" } else { "Server banner" },
+        if main {
+            tr("Banner")
+        } else {
+            tr("Server banner")
+        },
         !core.may_picture(ProfilePicture::Banner) && !core.loading(),
         banner,
     ));
@@ -213,7 +228,9 @@ pub(crate) fn profiles_form<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, 
         let colour = |text: &str| super::colour::parse_colour(text).map_or(theme.raised, hex);
         let handles = row![
             column![
-                iced::widget::text("Primary").size(13).color(theme.muted),
+                iced::widget::text(tr("Primary"))
+                    .size(13)
+                    .color(theme.muted),
                 container(super::colour::theme_handle(
                     ctx,
                     editor,
@@ -225,7 +242,7 @@ pub(crate) fn profiles_form<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, 
             ]
             .spacing(6),
             column![
-                iced::widget::text("Accent").size(13).color(theme.muted),
+                iced::widget::text(tr("Accent")).size(13).color(theme.muted),
                 container(super::colour::theme_handle(
                     ctx,
                     editor,
@@ -245,9 +262,9 @@ pub(crate) fn profiles_form<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, 
                 action(
                     theme,
                     if core.upgrade() {
-                        "Upgrade Nitro"
+                        tr("Upgrade Nitro")
                     } else {
-                        "Unlock with Nitro"
+                        tr("Unlock with Nitro")
                     },
                     Kind::Primary,
                     Some(message(Event::Nitro)),
@@ -261,13 +278,13 @@ pub(crate) fn profiles_form<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, 
         } else {
             theme_parts.push(handles.into());
         }
-        parts.push(section(ctx, "Profile theme", locked, theme_parts));
+        parts.push(section(ctx, tr("Profile theme"), locked, theme_parts));
     }
     let may_bio = core.may_write(ProfileText::Bio);
     let left = BIO_LIMIT as i64 - core.bio.chars().count() as i64;
     parts.push(section(
         ctx,
-        "About me",
+        tr("About me"),
         !may_bio && !core.loading(),
         vec![
             mouse_area(form::area(
@@ -275,9 +292,9 @@ pub(crate) fn profiles_form<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, 
                 &editor.bio,
                 BIO,
                 if main {
-                    "Tell everyone a bit about yourself"
+                    tr("Tell everyone a bit about yourself")
                 } else {
-                    "Tell this server a bit about yourself"
+                    tr("Tell this server a bit about yourself")
                 },
                 left,
                 ready && may_bio,
@@ -290,7 +307,7 @@ pub(crate) fn profiles_form<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, 
     if main {
         parts.push(form::note(
             theme,
-            "Your display name style, server tag, profile effect and avatar decoration are on your profile card, under Edit Profile.",
+            tr("Your display name style, server tag, profile effect and avatar decoration are on your profile card, under Edit Profile."),
         ));
     }
     if let Some(error) = &core.error {

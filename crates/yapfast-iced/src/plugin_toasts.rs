@@ -343,6 +343,20 @@ impl Toasts {
         }
     }
 
+    /// A toast still draws its pictures while fading out after its slot clears.
+    pub fn leaving_pictures(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.leaving.iter().flat_map(|leaving| {
+            let shown = &leaving.shown;
+            shown
+                .drawn
+                .tree
+                .cells()
+                .into_iter()
+                .flat_map(yapfast_core::plugins::ui::Cell::pictures)
+                .map(move |src| (shown.name.id.as_str(), src))
+        })
+    }
+
     /// Those going gone at once, for the tests.
     #[cfg(test)]
     pub fn finish(&mut self) {
@@ -536,7 +550,6 @@ pub fn layer<'a>(ctx: Ctx<'a>) -> Option<Element<'a, Message>> {
     if newest_on_top {
         placed.reverse();
     }
-    let reduced = ctx.layout.reduced_motion();
     let width = WIDTH.min((ctx.look.window.width - 2.0 * MARGIN).max(160.0));
     let mut stack = column![]
         .spacing(GAP)
@@ -566,14 +579,12 @@ pub fn layer<'a>(ctx: Ctx<'a>) -> Option<Element<'a, Message>> {
             one.shown_by.clamp(0.0, 1.0),
             one.going,
         );
-        // In from its edge (or only faded, with Reduce motion or a theme
-        // that fades); a going card doesn't take the pointer.
-        let slide = if reduced
-            || matches!(
-                motion.open,
-                yapfast_iced_kit::theme::Transition::Fade
-                    | yapfast_iced_kit::theme::Transition::None
-            ) {
+        // In from its edge, or only faded with a theme that fades; a going
+        // card doesn't take the pointer.
+        let slide = if matches!(
+            motion.open,
+            yapfast_iced_kit::theme::Transition::Fade | yapfast_iced_kit::theme::Transition::None
+        ) {
             0.0
         } else {
             (1.0 - one.shown_by) * SLIDE

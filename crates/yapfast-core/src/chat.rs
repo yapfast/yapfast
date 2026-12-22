@@ -730,6 +730,10 @@ pub enum Permission {
     UseExternalEmojis,
     /// Sending another server's stickers here.
     UseExternalStickers,
+    /// Links sent here show their previews.
+    EmbedLinks,
+    /// Files may go with a message here.
+    AttachFiles,
     /// Create scheduled events, as Discord's client asks before showing its
     /// Events row: managing them all isn't enough on its own.
     CreateEvents,
@@ -2231,6 +2235,11 @@ pub struct Card {
     /// The RGB colour of a container's accent bar.
     pub color: Option<u32>,
     pub rows: Vec<CardRow>,
+    /// Came from a `type: "components"` link-preview embed rather than top-level
+    /// message components.
+    pub from_embed: bool,
+    /// The link was inside a spoiler, which covers the entire card.
+    pub spoiler: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2547,6 +2556,32 @@ impl ChatMessage {
     }
 }
 
+/// Whether `message` continues the group of the one `before` it, as
+/// Discord groups them: the same person within seven minutes (timestamps
+/// are seconds), not replying or answering a command, and no notice.
+/// A webhook can speak for several people under one sender ID.
+pub fn continues_group(before: &ChatMessage, message: &ChatMessage) -> bool {
+    if before.notice.is_some() || message.notice.is_some() {
+        return false;
+    }
+    fn sender(message: &ChatMessage) -> &str {
+        if message.sender.is_empty() {
+            &message.author
+        } else {
+            &message.sender
+        }
+    }
+    if before.webhook != message.webhook
+        || (message.webhook && (before.author != message.author || before.avatar != message.avatar))
+    {
+        return false;
+    }
+    let close = before.timestamp == 0
+        || message.timestamp == 0
+        || message.timestamp.abs_diff(before.timestamp) <= 7 * 60;
+    message.reply.is_none() && message.used.is_none() && sender(before) == sender(message) && close
+}
+
 /// Where a timeline's new messages start: the index of the first after
 /// `seen`, the message last read when it opened or its newest then. A
 /// Discord message is after it by its snowflake, which holds even when
@@ -2599,6 +2634,8 @@ pub enum Direction {
 
 pub enum Start {
     Restore,
+    #[cfg(feature = "discord")]
+    Discord(crate::discord_link::Connection),
     Login {
         homeserver: String,
         username: String,
@@ -4092,7 +4129,8 @@ pub enum DiscordCommand {
     /// Connect the Discord account that is active on this device, in place
     /// of the one running: after linking another, which becomes the active
     /// one. [`Event::DiscordAccounts`] follows.
-    Start,
+    #[cfg(feature = "discord")]
+    Start(crate::discord_link::Connection),
     /// Retry a disconnected gateway without resetting its limits.
     Reconnect,
     /// Make the linked Discord account with this id the active one and
@@ -5226,6 +5264,8 @@ pub enum Event {
         result: Result<(), String>,
     },
     Voice(voice::State),
+    /// Someone started a Discord Activity in this Discord channel.
+    DiscordActivityStarted(String),
     /// A profile [`DiscordCommand::Profile`] asked for, or why Discord didn't give it.
     Profile {
         user: String,
@@ -5406,7 +5446,7 @@ pub enum Event {
     DiscordSwitched,
     /// The account just unlinked, or signed out of, with none left, was
     /// linked with a pasted token, or before Yapfast kept how, so its session
-    /// stays signed in: a pasted token's is the app or browser it came from.
+    /// was left alone to avoid signing the original app out.
     DiscordSessionKept,
     /// [`DiscordCommand::Peek`]'s messages, oldest first, or why they didn't
     /// come.
@@ -6562,6 +6602,8 @@ pub fn can_restore(root: &std::path::Path) -> bool {
 /// A Discord account linked on this device, as the account switcher lists it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DiscordAccount {
+    /// Discord rejected the saved credential. Only a new login can activate it.
+    pub needs_login: bool,
     /// Discord's id for the account, or an id of Yapfast's own for a login
     /// that hasn't said whose it is yet.
     pub id: String,
@@ -6677,6 +6719,11 @@ pub async fn run(
     events: UnboundedSender<Event>,
 ) {
     let remembered = root.join(voice::DEVICES);
+    #[cfg(feature = "discord")]
+    let (start, connection) = match start {
+        Start::Discord(connection) => (Start::Restore, Some(connection)),
+        start => (start, None),
+    };
     #[cfg(feature = "matrix")]
     let session = match crate::matrix_chat::open(root, start).await {
         Ok(session) => session,
@@ -6688,7 +6735,7 @@ pub async fn run(
     // Discord connects when this device has a linked account; see docs/discord/README.md.
     // Why a linked account isn't running answers the commands that need it.
     #[cfg(feature = "discord")]
-    let (mut discord, mut discord_error) = match crate::discord_text::Chat::start() {
+    let (mut discord, mut discord_error) = match crate::discord_text::Chat::start(connection) {
         Ok(discord) => (discord, None),
         Err(error) => (None, Some(discord_failed(&error))),
     };
@@ -6701,7 +6748,7 @@ pub async fn run(
         let refused = match start {
             Start::Login { .. } => Some("This build of Yapfast has no Matrix sign-in."),
             #[cfg(feature = "discord")]
-            Start::Restore if discord.is_none() => Some(
+            Start::Restore | Start::Discord(_) if discord.is_none() => Some(
                 discord_error
                     .as_deref()
                     .unwrap_or("Link your Discord account to sign in."),
@@ -6792,10 +6839,17 @@ pub async fn run(
                 }
                 #[cfg(feature = "discord")]
                 Route::Discord => match command {
-                    Command::Discord(DiscordCommand::Start) => {
+                    Command::Discord(DiscordCommand::Start(connection)) => {
                         // Linking saved the login and made it the active one.
                         let replacing = discord.is_some();
-                        connect_discord(&mut discord, &mut discord_error, &linked, &voice, &events);
+                        connect_discord(
+                            Some(connection),
+                            &mut discord,
+                            &mut discord_error,
+                            &linked,
+                            &voice,
+                            &events,
+                        );
                         if replacing {
                             let _ = events.send(Event::DiscordSwitched);
                         }
@@ -6805,6 +6859,7 @@ pub async fn run(
                         match yapfast_discord::token::switch(&id) {
                             Ok(()) => {
                                 connect_discord(
+                                    None,
                                     &mut discord,
                                     &mut discord_error,
                                     &linked,
@@ -6834,6 +6889,7 @@ pub async fn run(
                             match remaining {
                                 Ok(Some(_)) => {
                                     connect_discord(
+                                        None,
                                         &mut discord,
                                         &mut discord_error,
                                         &linked,
@@ -6912,6 +6968,7 @@ pub async fn run(
                                     Ok(Some(_))
                                 ) {
                                     connect_discord(
+                                        None,
                                         &mut discord,
                                         &mut discord_error,
                                         &linked,
@@ -6969,6 +7026,7 @@ fn discord_failed(error: &anyhow::Error) -> String {
 /// takes its files. Why it couldn't connect answers the commands that need it.
 #[cfg(feature = "discord")]
 fn connect_discord(
+    connection: Option<crate::discord_link::Connection>,
     discord: &mut Option<crate::discord_text::Chat>,
     discord_error: &mut Option<String>,
     linked: &tokio::sync::watch::Sender<Option<yapfast_discord::service::Discord>>,
@@ -6976,7 +7034,7 @@ fn connect_discord(
     events: &UnboundedSender<Event>,
 ) {
     stop_discord(discord, linked, voice, false);
-    let started = crate::discord_text::Chat::start()
+    let started = crate::discord_text::Chat::start(connection)
         .and_then(|started| started.ok_or_else(|| anyhow::anyhow!("its login wasn't saved")));
     match started {
         Ok(started) => {
@@ -7006,6 +7064,7 @@ fn send_discord_accounts(events: &UnboundedSender<Event>) {
         .accounts
         .into_iter()
         .map(|account| DiscordAccount {
+            needs_login: account.needs_login,
             avatar: Some(account.avatar).filter(|avatar| !avatar.is_empty()),
             id: account.id,
             name: if account.name.is_empty() {
@@ -7024,8 +7083,8 @@ fn send_discord_accounts(events: &UnboundedSender<Event>) {
 
 /// Stops the running Discord account, the active one: leaves its call and,
 /// with `log_out`, ends its session on Discord if Yapfast's QR login made
-/// it. A pasted token's session is the app or browser it came from, which
-/// stays signed in; says whether it was one. Called before the account is
+/// it. Returns whether Yapfast skipped logout to protect the original app's
+/// session. Called before the account is
 /// forgotten, which takes how it was linked.
 #[cfg(feature = "discord")]
 fn stop_discord(

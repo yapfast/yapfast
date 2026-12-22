@@ -187,8 +187,8 @@ when needed. The stream connection announces the new size, frame rate and
 bitrate cap with its next frame in that format.
 
 The quality presets are 720p, 1080p, 1440p or the screen's own size
-(Source, up to 4K), at 15, 30 or 60 fps. It adds 480p, which Discord's client
-keeps for its mobile performance preset. A plugin's `voice.go_live` takes any
+(Source, up to 4K), at 5, 15, 30 or 60 fps. It adds 480p, which Discord's
+client keeps for its mobile performance preset. A plugin's `voice.go_live` takes any
 frame rate from 1 to 120, and the worker shares at the one asked. A resolution
 taller than the screen picked is disabled, as scaling never enlarges, and a remembered one that is
 shares at Source for that stream. Its "Higher quality" checkbox, which
@@ -282,7 +282,14 @@ stopping the share cancels it.
 
 The share menu's Audio choices apply before Go Live and immediately
 while sharing, independently of the video source: No audio, All applications,
-or on Windows an application selected by its window title. The latter captures
+or one application. Linux lists playback streams from the sound server when
+the menu opens, independently of the screen or window picker. It groups them
+by application name and program, excluding the call just as All applications
+does. Selecting a group shares its current and new streams. The choice is
+saved by name and program. When no matching stream is playing, the menu shows
+Unavailable application and the stream sends no sound.
+
+Windows selects an application by window title. It captures
 the window's owning process and its child processes using WASAPI's include
 process-tree mode. This shares an application's audio, not an individual browser
 tab or one window within the same process. A closed or unsupported window gives
@@ -293,7 +300,7 @@ fresh capture on the same stream connection.
 Yapfast remembers the choice with the stream's quality (`devices.json`, its
 `audio`), as Discord's client keeps its Share Audio switch with the resolution
 and frame rate (`soundshareEnabled` in its `ApplicationStreamingSettingsStore`).
-A window's id ends with its window, so an application is remembered by its
+On Windows a window's id ends with its window, so an application is remembered by its
 program's file name, such as `game.exe` (`audio_io::window_programs`, kept in
 `voice::State::stream_app`). When the share menu lists the windows, before
 going live, a window of that program becomes the choice. While the application
@@ -324,9 +331,9 @@ reports, and op 5 marks them as shared sound (speaking flag 2). Nothing is
 sent while no application plays. On Windows, WASAPI's process loopback hears
 everything but Yapfast's own process tree as one stream, from Windows 10's 2004
 update on; it can't leave other Discord clients out. Other systems share
-video only for now, and so does the test pattern. Two ignored tests check the capture against the
-machine's sound server with a quiet tone: another process's is heard, and
-Yapfast's own is not.
+video only for now, and so does the test pattern. The ignored Linux capture tests use a private PulseAudio server
+and a quiet tone. They check that another process is heard, Yapfast's own
+sound is excluded, and stopping a chosen player leaves the other one out.
 
 On Windows, the opt-in `captures_and_encodes_selected_application_audio_on_windows`
 test plays two quiet tones in separate processes and checks all-app capture,

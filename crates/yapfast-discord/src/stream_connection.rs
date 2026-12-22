@@ -1086,15 +1086,11 @@ impl Sent {
     }
 
     fn record_send(&mut self, result: std::io::Result<usize>) -> std::io::Result<bool> {
-        match result {
-            Ok(_) => Ok(true),
-            // Winsock's WSAENOBUFS: treat a full local queue as packet loss.
-            Err(error) if cfg!(windows) && error.raw_os_error() == Some(10055) => {
-                self.send_buffer_drops += 1;
-                Ok(false)
-            }
-            Err(error) => Err(error),
+        let sent = crate::net::udp_packet_sent(result)?;
+        if !sent {
+            self.send_buffer_drops += 1;
         }
+        Ok(sent)
     }
 }
 

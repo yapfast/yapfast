@@ -23,6 +23,8 @@ pub mod camera;
 pub mod chat;
 pub mod cli;
 #[cfg(feature = "discord")]
+pub mod client_sounds;
+#[cfg(feature = "discord")]
 pub mod clip;
 pub mod clock;
 pub mod clock_format;
@@ -52,6 +54,7 @@ pub mod encode;
 #[cfg(feature = "matrix")]
 pub mod experiment;
 pub mod frames;
+pub mod i18n;
 pub mod keybinds;
 pub mod layout_file;
 pub mod leveling;

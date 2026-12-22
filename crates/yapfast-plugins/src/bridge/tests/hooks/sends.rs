@@ -1,8 +1,8 @@
 use super::*;
 
 /// Only a plugin that declares this policy can block a send.
-const BLOCKING_HOOK_MANIFEST: &str = r#"{"api":1,"id":"com.example.block","name":"Block","version":"1.0.0",
-        "wasm":"plugin.wasm",
+const BLOCKING_HOOK_MANIFEST: &str = r#"{"api":2,"id":"com.example.block","name":"Block","version":"1.0.0",
+        "script":"plugin.js",
         "on_failure":"block",
         "permissions":{"capabilities":["messages.intercept"]},
         "activation":{"on":["event:typing"]}}"#;
@@ -14,6 +14,7 @@ fn draft(body: &str) -> Draft {
         reply_to: None,
         attachments: Vec::new(),
         reply_ping: None,
+        ..Default::default()
     }
 }
 

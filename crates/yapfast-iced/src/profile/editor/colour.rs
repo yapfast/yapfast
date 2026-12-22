@@ -8,6 +8,7 @@ use iced::{
 use yapfast_core::{
     application::{ProfileEditor, ProfileText},
     chat::ProfilePicture,
+    i18n::tr,
 };
 
 use crate::{
@@ -43,7 +44,7 @@ pub(super) fn banner_colour<'a>(
         .height(28)
         .style(move |_| crate::style::outlined(swatch_fill, line, 6.0));
     let (raised, danger) = (theme.raised, theme.danger);
-    let field = form::field(theme, COLOUR, "Default", &core.colour)
+    let field = form::field(theme, COLOUR, tr("Default"), &core.colour)
         .size(14)
         .padding(8)
         .width(Length::Fill)
@@ -74,7 +75,7 @@ pub(super) fn banner_colour<'a>(
         controls = controls.push(
             action(
                 theme,
-                "Default",
+                tr("Default"),
                 Kind::Ghost,
                 Some(message(Event::Write(ProfileText::Colour, String::new()))),
             )
@@ -110,7 +111,7 @@ pub(super) fn banner_colour<'a>(
         );
     }
     let mut content = column![
-        text("Banner color")
+        text(tr("Banner color"))
             .size(14)
             .font(SEMIBOLD)
             .color(theme.text),
@@ -118,7 +119,7 @@ pub(super) fn banner_colour<'a>(
     ]
     .spacing(8);
     if wrong {
-        content = content.push(text("Not a colour").size(13).color(danger));
+        content = content.push(text(tr("Not a colour")).size(13).color(danger));
     }
     let sunken = theme.sunken;
     container(content.push(swatches.wrap().vertical_spacing(6)))

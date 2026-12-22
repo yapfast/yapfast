@@ -28,6 +28,7 @@ use iced::{
 use yapfast_core::{
     application::{Action, ProfileTab, ProfileView},
     chat,
+    i18n::tr,
 };
 
 use crate::{
@@ -420,12 +421,14 @@ impl Profiles {
             Event::Pointed(pointed) => {
                 self.pointed = pointed;
                 cx.request(Request::Ask);
-                return self.point_effect(false, pointed, cx.state());
+                let reduced = cx.layout.reduced_motion();
+                return self.point_effect(false, pointed, reduced, cx.state());
             }
             Event::PanelPointed(pointed) => {
                 self.panel_pointed = pointed;
                 cx.request(Request::Ask);
-                return self.point_effect(true, pointed, cx.state());
+                let reduced = cx.layout.reduced_motion();
+                return self.point_effect(true, pointed, reduced, cx.state());
             }
             Event::EffectTick(generation) => return self.effect_tick(generation, cx.state()),
             Event::FriendSearch(words) => {
@@ -820,7 +823,7 @@ pub fn profile_panel_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Me
     let foot = container(
         action(
             theme,
-            "View Full Profile",
+            tr("View Full Profile"),
             Kind::Plain,
             Some(Message::Profile(Event::Enlarge(None, true))),
         )

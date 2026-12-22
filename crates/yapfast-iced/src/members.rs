@@ -13,6 +13,7 @@ use iced::{
 use yapfast_core::{
     application::{Action, AppState},
     chat::{ActivityKind, ChatMember, Presence},
+    i18n::{self, tr},
     themes::content::Nameplates,
 };
 
@@ -69,8 +70,8 @@ pub struct Roster {
         Option<std::sync::Arc<[yapfast_core::chat::FeedPerson]>>,
     ),
     pub scroll: crate::sync::Scroll,
-    /// The header's toggle hid the list.
-    pub hidden: bool,
+    /// The header's choice, or the window's default until toggled.
+    pub open: Option<bool>,
     /// A collapsed theme strip expands while the pointer is over it.
     pub collapsed_open: bool,
     /// The width the list had as its edge was pressed, while it's dragged.
@@ -497,7 +498,7 @@ impl Roster {
             activity_open: false,
             activity_for: (std::sync::Arc::from([]), None),
             scroll: crate::sync::Scroll::new(height),
-            hidden: false,
+            open: None,
             collapsed_open: false,
             drag: None,
             tile_spot: Default::default(),
@@ -539,9 +540,11 @@ pub fn docked_width(app: &App) -> f32 {
     }
 }
 
-/// `width` within what the list may take: 200 to 480 px, and no more than
-/// leaves the conversation 420 px.
+/// The list takes 200 to 480 px. When docked, it leaves the chat 420 px.
 fn room(app: &App, width: f32) -> f32 {
+    if !header::members_fit(app) {
+        return width.clamp(LEAST, MOST);
+    }
     // `chat_left`/`chat_right` describe the chat after the currently drawn
     // member list has taken its share. Put that share back before working
     // out how wide the dragged list may become. This is the same calculation
@@ -1038,7 +1041,7 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             Task::none()
         }
         Event::Toggle => {
-            app.roster.hidden = !app.roster.hidden;
+            app.roster.open = Some(!header::members_shown(app));
             // Hidden, the list lets its lines and pictures go.
             Task::batch([app.sync(), app.ask()])
         }
@@ -1235,10 +1238,10 @@ pub fn activity_cards(
             let activity = member.and_then(|member| doing(member, entry));
             let since = match (entry.hours, entry.tracks) {
                 (Some(hours), _) if entry.kind == Kind::TopGame => {
-                    format!("Most played: {hours}h")
+                    i18n::fill(tr("Most played: {}h"), &[&hours])
                 }
                 (_, Some(tracks)) if entry.kind == Kind::TopArtist => {
-                    format!("{tracks} tracks this week")
+                    i18n::fill(tr("{} tracks this week"), &[&tracks])
                 }
                 _ if live => running_for(
                     activity
@@ -1278,10 +1281,10 @@ pub fn activity_cards(
 fn running_for(started_ms: u64, now_ms: u64) -> String {
     let minutes = now_ms.saturating_sub(started_ms) / 60_000;
     match minutes {
-        0 => "just started".to_owned(),
-        1..=59 => format!("for {minutes} min"),
-        60..=1439 => format!("for {} hr", minutes / 60),
-        _ => format!("for {} d", minutes / 1440),
+        0 => tr("just started").to_owned(),
+        1..=59 => i18n::fill(tr("for {} min"), &[&minutes]),
+        60..=1439 => i18n::fill(tr("for {} hr"), &[&(minutes / 60)]),
+        _ => i18n::fill(tr("for {} d"), &[&(minutes / 1440)]),
     }
 }
 
@@ -1293,12 +1296,12 @@ pub fn finished_ago(at_ms: u64, now_ms: u64) -> String {
     const DAY: u64 = 24 * HOUR;
     let seconds = now_ms.saturating_sub(at_ms) / 1000;
     match seconds {
-        0..MINUTE => format!("{seconds}s ago"),
-        MINUTE..HOUR => format!("{}m ago", seconds / MINUTE),
-        _ if seconds < 12 * HOUR => format!("{}h ago", seconds / HOUR),
-        _ if seconds < 9 * DAY => format!("{}d ago", (seconds / DAY).max(1)),
-        _ if seconds < 28 * DAY => format!("{}w ago", seconds / (7 * DAY)),
-        _ => format!("{}mo ago", (seconds / (30 * DAY)).max(1)),
+        0..MINUTE => i18n::fill(tr("{}s ago"), &[&seconds]),
+        MINUTE..HOUR => i18n::fill(tr("{}m ago"), &[&(seconds / MINUTE)]),
+        _ if seconds < 12 * HOUR => i18n::fill(tr("{}h ago"), &[&(seconds / HOUR)]),
+        _ if seconds < 9 * DAY => i18n::fill(tr("{}d ago"), &[&(seconds / DAY).max(1)]),
+        _ if seconds < 28 * DAY => i18n::fill(tr("{}w ago"), &[&(seconds / (7 * DAY))]),
+        _ => i18n::fill(tr("{}mo ago"), &[&(seconds / (30 * DAY)).max(1)]),
     }
 }
 
@@ -1710,9 +1713,9 @@ impl<'a> View<'a> {
         // What the list is waiting for, or why it's empty, in a note over
         // it.
         let note = match &self.cx.state.members {
-            None => Some("Loading members..."),
+            None => Some(tr("Loading members...")),
             Some(Err(error)) => Some(*error),
-            Some(Ok(members)) if members.is_empty() => Some("No one else has joined yet."),
+            Some(Ok(members)) if members.is_empty() => Some(tr("No one else has joined yet.")),
             Some(Ok(_)) => None,
         };
         let note = note.map(|note| {
@@ -1943,9 +1946,9 @@ impl<'a> View<'a> {
         let list = iced::widget::responsive(move |size| self.grid_list(size.width));
 
         let note = match &self.cx.state.members {
-            None => Some("Loading members..."),
+            None => Some(tr("Loading members...")),
             Some(Err(error)) => Some(*error),
-            Some(Ok(members)) if members.is_empty() => Some("No one else has joined yet."),
+            Some(Ok(members)) if members.is_empty() => Some(tr("No one else has joined yet.")),
             Some(Ok(_)) => None,
         }
         .map(|note| {
@@ -3325,18 +3328,21 @@ impl<'a> View<'a> {
         let hidden = self.cx.state.activity_cards_hidden;
         let opens = self.s.activity_cards.len() > FIRST_CARDS || hidden;
         let mut head = row![
-            text(format!("Activity \u{2014} {}", self.s.activity_cards.len()))
-                .size(14.0)
-                .font(MEDIUM)
-                .color(theme.muted)
-                .width(Length::Fill),
+            text(i18n::fill(
+                tr("Activity \u{2014} {}"),
+                &[&self.s.activity_cards.len()],
+            ))
+            .size(14.0)
+            .font(MEDIUM)
+            .color(theme.muted)
+            .width(Length::Fill),
         ]
         .spacing(4)
         .align_y(Alignment::Center);
         let (eye, eye_label) = if hidden {
-            (Icon::EyeOff, "Show Activity Cards")
+            (Icon::EyeOff, tr("Show Activity Cards"))
         } else {
-            (Icon::Eye, "Hide Activity Cards")
+            (Icon::Eye, tr("Hide Activity Cards"))
         };
         head = head.push(
             self.cx
