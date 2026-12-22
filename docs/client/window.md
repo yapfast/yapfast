@@ -19,6 +19,8 @@ Settings → Advanced → Render with the GPU, off by default, unless
 `--renderer gpu|software` says otherwise for that start.
 The window system allows one renderer per process, so a changed setting
 applies from the next start, which Advanced's Restart Yapfast makes.
+The GPU renderer allocates its image atlas when it first uploads an
+image or a rasterized SVG.
 `renderer::choose` lets only the chosen renderer start (each vendored one
 has a switch, as iced's own choice between them reads only
 `ICED_BACKEND`), before any picture is made, as each takes pictures in its
@@ -29,12 +31,20 @@ again on the CPU with the reason, and that start says so in a banner
 turns the setting off. wgpu opens the Vulkan loader, `libvulkan.so.1`, as
 the window opens; the dev shell and the Nix package put Nixpkgs' on the
 library path. The tests draw with tiny-skia, as wgpu is off until chosen.
+On Windows, wgpu tries DX12 first to avoid initializing the other graphics
+runtimes. If DX12 cannot start on a hardware adapter, wgpu searches all
+available backends. `WGPU_BACKEND` overrides this choice.
 
 The CPU renderer normally sends only what changed since the previous
 frame, such as a list that scrolled. On Linux, X11 can discard a window's
 contents when it is minimized or covered. When X11 reports an exposed
 area, Yapfast sends the whole buffer again, drawing only what changed.
 If it cannot listen for exposures, it sends the whole buffer each frame.
+
+The GPU renderer stores images in a layered texture atlas. After images are
+evicted, it can release a large empty tail of this texture while keeping the
+indices of the remaining images. It leaves a spare layer and limits how often
+the texture is resized to avoid churn during scrolling and video playback.
 
 The GPU renderer gives back large staging and geometry buffers after two
 seconds of sustained smaller draws. A single deferred redraw lets a
@@ -86,6 +96,14 @@ never shows where Windows first made it. A place whose title bar would
 show on no monitor, as after one was unplugged, is left for where Windows
 made the window, and a window larger than its monitor's work area is
 shrunk to it.
+
+F11 fills the screen with the main window and hides its title bar and
+borders. Press F11 again to return to the previous window placement.
+Fullscreen is temporary and the window keeps its windowed placement for
+the next start.
+With a call's large tile full screen, F11 takes the tile back into the
+call and the window out of full screen.
+
 What iced doesn't do, the root crate's desktop modules do:
 `src/desktop.rs` fills in the window's `Desktop` (`desktop.rs`) with the
 tray, notifications, the single

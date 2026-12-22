@@ -260,7 +260,7 @@ struct View<'a> {
 enum GridLine<'a> {
     Heading(&'a str, Option<&'a str>),
     /// Its members, a placeholder for each row Discord hasn't sent.
-    Members(Vec<Option<&'a MemberLook>>),
+    Members(&'a [MemberLine]),
 }
 
 /// A grid's measures at `room` wide: as many columns as whole tiles, their
@@ -324,29 +324,24 @@ impl Grid {
 }
 
 /// The grid's lines: each heading, and its members `columns` to a row.
-fn grid_lines(lines: &[MemberLine], columns: usize) -> Vec<GridLine<'_>> {
-    let mut visual = Vec::new();
-    let mut pending = Vec::with_capacity(columns);
-    for line in lines {
-        match line {
-            MemberLine::Heading { text, icon } => {
-                if !pending.is_empty() {
-                    visual.push(GridLine::Members(std::mem::take(&mut pending)));
-                }
-                visual.push(GridLine::Heading(text, icon.as_deref()));
-            }
-            MemberLine::Member(_) | MemberLine::Placeholder => {
-                pending.push(member(line).map(AsRef::as_ref));
-                if pending.len() == columns {
-                    visual.push(GridLine::Members(std::mem::take(&mut pending)));
-                }
-            }
+fn grid_lines(
+    mut lines: &[MemberLine],
+    columns: usize,
+) -> impl Iterator<Item = GridLine<'_>> + Clone {
+    std::iter::from_fn(move || {
+        if let MemberLine::Heading { text, icon } = lines.first()? {
+            lines = &lines[1..];
+            return Some(GridLine::Heading(text, icon.as_deref()));
         }
-    }
-    if !pending.is_empty() {
-        visual.push(GridLine::Members(pending));
-    }
-    visual
+        let count = lines
+            .iter()
+            .take(columns)
+            .take_while(|line| !matches!(line, MemberLine::Heading { .. }))
+            .count();
+        let (row, rest) = lines.split_at(count);
+        lines = rest;
+        Some(GridLine::Members(row))
+    })
 }
 
 /// Whether a grid line at `at`, `height` tall, is built: in view of
@@ -419,16 +414,13 @@ pub fn lines_shown(app: &App) -> Vec<&MemberLine> {
             .filter(|room| *room > 0.0)
             .unwrap_or_else(|| width(&app.layout, &app.theme) - 1.0);
         let grid = Grid::at(&app.theme, package, room);
-        let heights: Vec<(f32, usize)> = grid_lines(lines, grid.columns)
-            .iter()
-            .map(|line| match line {
-                GridLine::Heading(..) => (grid.heading_height, 1),
-                GridLine::Members(members) => (grid.tile_height, members.len()),
-            })
-            .collect();
+        let heights = grid_lines(lines, grid.columns).map(|line| match line {
+            GridLine::Heading(..) => (grid.heading_height, 1),
+            GridLine::Members(members) => (grid.tile_height, members.len()),
+        });
         let total = TOP
             + heights
-                .iter()
+                .clone()
                 .map(|(height, _)| height + grid.gap)
                 .sum::<f32>();
         let scroll = app.roster.scroll.within(total);
@@ -942,7 +934,7 @@ pub(crate) fn rows_in_view(app: &App) -> Option<(usize, usize)> {
         let visual = grid_lines(lines, grid.columns);
         let total = TOP
             + visual
-                .iter()
+                .clone()
                 .map(|line| match line {
                     GridLine::Heading(..) => grid.heading_height + grid.gap,
                     GridLine::Members(..) => grid.tile_height + grid.gap,
@@ -951,7 +943,7 @@ pub(crate) fn rows_in_view(app: &App) -> Option<(usize, usize)> {
         let scroll = app.roster.scroll.within(total);
         let (mut top, mut at) = (TOP, 0);
         let mut shown: Option<(usize, usize)> = None;
-        for line in &visual {
+        for line in visual {
             let (height, count) = match line {
                 GridLine::Heading(..) => (grid.heading_height, 1),
                 GridLine::Members(members) => (grid.tile_height, members.len()),
@@ -2030,7 +2022,7 @@ impl<'a> View<'a> {
         let reserve = themed.map_or(0.0, |rows| rows.reserve);
         let total = TOP
             + visual
-                .iter()
+                .clone()
                 .map(|line| match line {
                     GridLine::Heading(..) => heading_height + gap,
                     GridLine::Members(..) => tile_height + gap,
@@ -2060,13 +2052,12 @@ impl<'a> View<'a> {
                 GridLine::Members(members) => {
                     let first = members
                         .iter()
-                        .flatten()
-                        .next()
+                        .find_map(member)
                         .map_or("grid", |look| look.id.as_str());
                     let mut tiles = row![].spacing(gap).height(height);
                     let count = members.len();
-                    for look in members {
-                        let tile = match look {
+                    for line in members {
+                        let tile = match member(line) {
                             Some(look) => self.grid_tile(look, package.grid.size, height),
                             None => self.placeholder_tile(package.grid.size),
                         };
@@ -3509,6 +3500,31 @@ fn group_name(heading: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn grid_rows_keep_placeholders_and_stop_at_headings() {
+        use super::{GridLine, MemberLine, grid_lines};
+        let heading = |name: &str| MemberLine::Heading {
+            text: name.into(),
+            icon: None,
+        };
+        let lines = [
+            MemberLine::Placeholder,
+            heading("one"),
+            heading("two"),
+            MemberLine::Placeholder,
+            MemberLine::Placeholder,
+            MemberLine::Placeholder,
+        ];
+        let mut rows = grid_lines(&lines, 2);
+        assert_eq!(rows.clone().count(), 5);
+        assert!(matches!(rows.next(), Some(GridLine::Members([_]))));
+        assert!(matches!(rows.next(), Some(GridLine::Heading("one", None))));
+        assert!(matches!(rows.next(), Some(GridLine::Heading("two", None))));
+        assert!(matches!(rows.next(), Some(GridLine::Members([_, _]))));
+        assert!(matches!(rows.next(), Some(GridLine::Members([_]))));
+        assert!(rows.next().is_none());
+    }
+
     use iced::Color;
     use yapfast_core::themes::content::Nameplates;
 

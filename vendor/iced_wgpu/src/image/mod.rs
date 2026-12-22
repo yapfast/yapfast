@@ -6,6 +6,9 @@ mod atlas;
 #[cfg(feature = "image")]
 mod raster;
 
+#[cfg(feature = "image")]
+mod video;
+
 #[cfg(feature = "svg")]
 mod vector;
 
@@ -251,6 +254,10 @@ impl State {
         encoder: &mut wgpu::CommandEncoder,
         cache: &mut Cache,
         images: &Batch,
+        #[cfg(feature = "image")] video_sources: &rustc_hash::FxHashMap<
+            crate::core::image::Id,
+            usize,
+        >,
         transformation: Transformation,
         scale: f32,
     ) {
@@ -275,9 +282,15 @@ impl State {
                     bounds,
                     clip_bounds,
                 } => {
-                    if let Some((atlas_entry, bind_group)) = cache
-                        .upload_raster(device, encoder, belt, &image.handle)
-                    {
+                    let uploaded = match video_sources.get(&image.handle.id()) {
+                        Some(&source) => cache.upload_video(
+                            device, encoder, belt, source, &image.handle,
+                        ),
+                        None => cache.upload_raster(
+                            device, encoder, belt, &image.handle,
+                        ),
+                    };
+                    if let Some((atlas_entry, bind_group)) = uploaded {
                         match atlas.as_mut() {
                             None => {
                                 atlas = Some(bind_group.clone());
@@ -750,7 +763,7 @@ fn add_instance(
     let (x, y) = allocation.position();
     let Size { width, height } = allocation.size();
     let layer = allocation.layer();
-    let atlas_size = allocation.atlas_size();
+    let texture = allocation.texture_size();
 
     let instance = Instance {
         _center: center,
@@ -760,12 +773,12 @@ fn add_instance(
         _rotation: rotation,
         _opacity: opacity,
         _position_in_atlas: [
-            x as f32 / atlas_size as f32,
-            y as f32 / atlas_size as f32,
+            x as f32 / texture.width as f32,
+            y as f32 / texture.height as f32,
         ],
         _size_in_atlas: [
-            width as f32 / atlas_size as f32,
-            height as f32 / atlas_size as f32,
+            width as f32 / texture.width as f32,
+            height as f32 / texture.height as f32,
         ],
         _layer: layer as u32,
         _snap: snap as u32,

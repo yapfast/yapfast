@@ -96,6 +96,9 @@ pub struct Renderer {
     #[cfg(any(feature = "svg", feature = "image"))]
     image_cache: std::cell::RefCell<image::Cache>,
 
+    #[cfg(feature = "image")]
+    video_sources: rustc_hash::FxHashMap<core::image::Id, usize>,
+
     staging_belt: crate::staging::Belt,
     trim_wake: staging::Wake,
 }
@@ -125,6 +128,9 @@ impl Renderer {
             #[cfg(any(feature = "svg", feature = "image"))]
             image_cache: std::cell::RefCell::new(engine.create_image_cache()),
 
+            #[cfg(feature = "image")]
+            video_sources: rustc_hash::FxHashMap::default(),
+
             staging_belt: crate::staging::Belt::new(
                 buffer::MAX_WRITE_SIZE as u64,
             ),
@@ -132,6 +138,19 @@ impl Renderer {
 
             engine,
         }
+    }
+
+    /// Draws a video frame, reusing the same texture for this source.
+    #[cfg(feature = "image")]
+    pub fn draw_video(
+        &mut self,
+        source: usize,
+        image: core::Image,
+        bounds: Rectangle,
+        clip: Rectangle,
+    ) {
+        let _ = self.video_sources.insert(image.handle.id(), source);
+        core::image::Renderer::draw_image(self, image, bounds, clip);
     }
 
     fn draw(
@@ -159,7 +178,11 @@ impl Renderer {
         #[cfg(any(feature = "svg", feature = "image"))]
         {
             self.image.trim(&mut self.staging_belt);
-            self.image_cache.borrow_mut().trim(&mut self.staging_belt);
+            self.image_cache.borrow_mut().trim(
+                &self.engine.device,
+                &mut encoder,
+                &mut self.staging_belt,
+            );
         }
 
         encoder
@@ -399,6 +422,8 @@ impl Renderer {
                     encoder,
                     &mut self.image_cache.borrow_mut(),
                     &layer.images,
+                    #[cfg(feature = "image")]
+                    &self.video_sources,
                     viewport.projection(),
                     scale_factor,
                 );
@@ -722,6 +747,8 @@ impl core::Renderer for Renderer {
     }
 
     fn reset(&mut self, new_bounds: Rectangle) {
+        #[cfg(feature = "image")]
+        self.video_sources.clear();
         self.layers.reset(new_bounds);
     }
 
