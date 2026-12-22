@@ -675,11 +675,11 @@ fn a_grant_is_used_until_it_is_revoked_and_not_once_more() {
 fn a_bare_wildcard_is_refused_by_the_manifest() {
     assert!(HostPattern::parse("*").is_err());
     let manifest = r#"{
-        "api": 1,
+        "api": 2,
         "id": "com.example.anywhere",
         "name": "Anywhere",
         "version": "1.0.0",
-        "wasm": "plugin.wasm",
+        "script": "plugin.js",
         "permissions": { "capabilities": ["network"], "network": ["*"] }
     }"#;
     assert!(

@@ -99,8 +99,8 @@ fn three_closed_dialogs_in_a_minute_need_a_click_for_every_later_one() {
         directory.path(),
         &[
             PAINTER_MANIFEST,
-            r#"{"api":1,"id":"com.example.other","name":"Other","version":"1.0.0",
-            "wasm":"plugin.wasm","permissions":{"capabilities":[]}}"#,
+            r#"{"api":2,"id":"com.example.other","name":"Other","version":"1.0.0",
+            "script":"plugin.js","permissions":{"capabilities":[]}}"#,
         ],
     );
     let (plugin, other) = (ids[0].clone(), ids[1].clone());
@@ -150,8 +150,8 @@ fn three_closed_dialogs_in_a_minute_need_a_click_for_every_later_one() {
 /// locks.
 #[test]
 fn a_locked_dialog_needs_ui_lock() {
-    const LOCKER: &str = r#"{"api":1,"id":"com.example.locker","name":"Locker","version":"1.0.0",
-        "wasm":"plugin.wasm","permissions":{"capabilities":["ui.lock"]}}"#;
+    const LOCKER: &str = r#"{"api":2,"id":"com.example.locker","name":"Locker","version":"1.0.0",
+        "script":"plugin.js","permissions":{"capabilities":["ui.lock"]}}"#;
     let open = |lock: bool| {
         HostCall::new(
             call::method::UI_OPEN_DIALOG,
