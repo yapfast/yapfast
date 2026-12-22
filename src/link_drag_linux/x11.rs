@@ -435,11 +435,13 @@ mod tests {
 
         let xlib = xlib::Xlib::open()?;
         let xtest = xtest::Xf86vmode::open()?;
-        // SAFETY: this test owns the Xlib connection and both calls use it
-        // only while it remains open, on this thread.
+        // SAFETY: a null display name selects the test's private X server.
         let display = NonNull::new(unsafe { (xlib.XOpenDisplay)(std::ptr::null()) })
             .ok_or_else(|| anyhow::anyhow!("no X display"))?;
+        // SAFETY: the display is non-null and remains open for the test.
         let root = unsafe { (xlib.XDefaultRootWindow)(display.as_ptr()) };
+        // SAFETY: the root belongs to this display, and the created window
+        // is used only on the same connection while it remains open.
         let origin = unsafe {
             let origin =
                 (xlib.XCreateSimpleWindow)(display.as_ptr(), root, 10, 10, 100, 100, 0, 0, 0);
@@ -490,6 +492,8 @@ mod tests {
             }
             let link = "https://example.org/a?q=one%20two#here";
             start(display.cast(), origin as u32, link)?;
+            // SAFETY: the private X display remains open and XTEST moves
+            // its pointer into the receiving window.
             unsafe {
                 (xtest.XTestFakeMotionEvent)(display.as_ptr(), -1, 230, 30, 0);
                 (xlib.XSync)(display.as_ptr(), 0);
@@ -513,6 +517,8 @@ mod tests {
                                 ),
                             )?
                             .check()?;
+                        // SAFETY: the same live X display receives the
+                        // release of the button pressed earlier by the test.
                         unsafe {
                             (xtest.XTestFakeButtonEvent)(display.as_ptr(), 1, 0, 0);
                             (xlib.XSync)(display.as_ptr(), 0);
