@@ -163,6 +163,11 @@ impl Belt {
         self.grace = Grace::default();
     }
 
+    #[cfg(all(test, feature = "image", not(target_arch = "wasm32")))]
+    pub(crate) fn capacity(&self) -> u64 {
+        self.capacity
+    }
+
     pub fn request_trim(&mut self, deadline: Instant) {
         schedule(&mut self.next_trim, deadline);
     }
