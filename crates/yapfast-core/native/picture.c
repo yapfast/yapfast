@@ -3,7 +3,6 @@
  * buffers the caller keeps, so no frame needs a buffer of its own. */
 #include "libyuv/convert_argb.h"
 #include "libyuv/scale.h"
-#include "libyuv/scale_argb.h"
 
 /* The same layout as decode.c's. */
 struct yapfast_picture {
@@ -40,19 +39,4 @@ void yapfast_i420_to_rgba(const struct yapfast_picture *picture, unsigned char *
   }
   /* libyuv's ABGR is R, G, B, A in memory. */
   I420ToABGR(y, y_stride, u, u_stride, v, v_stride, rgba, stride, width, height);
-}
-
-/* Scale the captured desktop in RGB, avoiding a lossy YUV round trip in
- * the local preview. The capture's fourth byte need not contain alpha. */
-void yapfast_desktop_to_rgba(const unsigned char* bgra, int stride, int width, int height, unsigned char* rgba,
-                             int out_width, int out_height) {
-    /* libyuv's packed bilinear scaler can darken even a solid colour.
-     * Point sampling preserves pixel values through repeated self-capture. */
-    ARGBScale(bgra, stride, width, height, rgba, out_width * 4, out_width, out_height, kFilterNone);
-    for (size_t i = 0; i < (size_t)out_width * out_height * 4; i += 4) {
-        unsigned char blue = rgba[i];
-        rgba[i] = rgba[i + 2];
-        rgba[i + 2] = blue;
-        rgba[i + 3] = 255;
-    }
 }

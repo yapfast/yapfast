@@ -43,7 +43,10 @@ use crate::{
     decode::Decoder,
     encode::{self, Effort, Encoder},
     frames::{Frames, Writer},
-    picture::{I420, Turn, fit},
+    picture::{
+        I420, Turn, fit,
+        smooth::{Packed, Scaler},
+    },
     stream_audio,
     voice::{Resolution, StreamAudio, StreamQuality, StreamStats, WatchStats},
 };
@@ -547,6 +550,7 @@ fn serve(mut input: Box<dyn BufRead + Send>, report: &mut dyn FnMut(Report)) {
                 enhanced_preview,
                 next_local_preview: None,
                 preview_scratch: Vec::new(),
+                preview_scaler: Scaler::default(),
                 started: Instant::now(),
                 streaming: false,
                 preview_due: None,
@@ -638,6 +642,7 @@ struct Sink {
     enhanced_preview: bool,
     next_local_preview: Option<Instant>,
     preview_scratch: Vec<u8>,
+    preview_scaler: Scaler,
     started: Instant,
     streaming: bool,
     /// When the stream's next preview is due: from when it starts.
@@ -723,6 +728,7 @@ impl Sink {
     fn local_preview_due(&mut self, now: Instant) -> bool {
         if self.writer.preview_paused() || self.writer.unseen() {
             self.preview_scratch = Vec::new();
+            self.preview_scaler = Scaler::default();
             return false;
         }
         if self.enhanced_preview || self.fps <= 30 {
@@ -762,14 +768,21 @@ impl Sink {
             };
             self.writer.write(w, h, |pixels| {
                 if let Some(frame) = desktop {
-                    // Keep the local preview in RGB. When it contains itself,
-                    // repeated RGB/I420 conversions accumulate colour errors.
-                    crate::picture::desktop_to_rgba(
-                        frame.data(),
-                        frame.stride(),
-                        (frame.width() as u32, frame.height() as u32),
-                        pixels,
+                    // The desktop's own pixels: the preview may be on the
+                    // screen it shows, and each trip through YUV would shift
+                    // its colours again.
+                    let desktop = Packed {
+                        pixels: frame.data(),
+                        stride: frame.stride() as usize,
+                        width: frame.width() as u32,
+                        height: frame.height() as u32,
+                    };
+                    self.preview_scaler.swapped(
+                        desktop,
                         (w, h),
+                        [0, 0, w, h],
+                        pixels,
+                        w as usize * 4,
                     );
                 } else {
                     i420(picture).to_rgba(&mut self.preview_scratch, pixels, w, h);
@@ -2418,6 +2431,7 @@ mod tests {
             enhanced_preview: false,
             next_local_preview: None,
             preview_scratch: Vec::new(),
+            preview_scaler: Scaler::default(),
             started: Instant::now(),
             streaming: false,
             preview_due: None,
@@ -2457,6 +2471,7 @@ mod tests {
             enhanced_preview: false,
             next_local_preview: None,
             preview_scratch: Vec::new(),
+            preview_scaler: Scaler::default(),
             started: Instant::now(),
             streaming: false,
             preview_due: None,
@@ -2533,6 +2548,7 @@ mod tests {
             enhanced_preview: false,
             next_local_preview: None,
             preview_scratch: Vec::new(),
+            preview_scaler: Scaler::default(),
             started: Instant::now(),
             streaming: false,
             preview_due: None,
@@ -2581,6 +2597,7 @@ mod tests {
             enhanced_preview: false,
             next_local_preview: None,
             preview_scratch: Vec::new(),
+            preview_scaler: Scaler::default(),
             started: Instant::now(),
             streaming: false,
             preview_due: None,
@@ -2623,6 +2640,7 @@ mod tests {
             enhanced_preview: false,
             next_local_preview: None,
             preview_scratch: Vec::new(),
+            preview_scaler: Scaler::default(),
             started: Instant::now(),
             streaming: false,
             preview_due: None,
@@ -2657,6 +2675,7 @@ mod tests {
             enhanced_preview: false,
             next_local_preview: None,
             preview_scratch: Vec::new(),
+            preview_scaler: Scaler::default(),
             started: Instant::now(),
             streaming: false,
             preview_due: Some(Instant::now()),

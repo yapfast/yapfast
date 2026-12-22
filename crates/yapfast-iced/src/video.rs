@@ -48,7 +48,10 @@ use iced::{
 use tokio::sync::Notify;
 use yapfast_core::{
     frames::Frames,
-    picture::{self, Feed, FrameBuffer},
+    picture::{
+        self, Feed, FrameBuffer,
+        smooth::{Packed, Scaler},
+    },
 };
 
 use crate::paint;
@@ -60,6 +63,8 @@ type Renderer = iced::Renderer;
 
 struct VideoMemory {
     owners: usize,
+    /// The preview of this account's own share, which may be on the screen
+    /// it shows.
     own_preview: bool,
 }
 
@@ -97,22 +102,14 @@ fn unregister(address: usize) {
     }
 }
 
-fn video_filter(address: usize) -> Option<i32> {
+/// Whether the video memory at `address` is the own share's preview, or
+/// none if it's no video's.
+fn own_preview(address: usize) -> Option<bool> {
     if VIDEO_COUNT.load(Ordering::Relaxed) == 0 {
         return None;
     }
-    VIDEO
-        .lock()
-        .expect("video memory")
-        .as_ref()?
-        .get(&address)
-        .map(|memory| {
-            if memory.own_preview {
-                yuv::POINT
-            } else {
-                yuv::BILINEAR
-            }
-        })
+    let video = VIDEO.lock().expect("video memory");
+    Some(video.as_ref()?.get(&address)?.own_preview)
 }
 
 /// A camera frame's pixels, written by the core's decode thread and read by
@@ -255,7 +252,6 @@ mod yuv {
 
     /// libyuv's `FilterMode`.
     pub const BILINEAR: c_int = 2;
-    pub const POINT: c_int = 0;
 
     unsafe extern "C" {
         /// Scales a 4-byte-per-pixel picture, writing only `clip` of the
@@ -287,6 +283,11 @@ mod yuv {
     }
 }
 
+thread_local! {
+    /// What scaling the own share's preview works in.
+    static SCALER: std::cell::RefCell<Scaler> = Default::default();
+}
+
 /// The renderer's hook (patch 13): a frame of ours, RGBA, copied or scaled
 /// into the BGRA window, only inside the clip; and streamer mode's blur,
 /// whose markers blur what's drawn under them (`widgets::cover`).
@@ -294,7 +295,7 @@ fn draw(draw: &mut iced_tiny_skia::video::Draw<'_>) -> bool {
     if crate::widgets::cover::blur_frame(draw) {
         return true;
     }
-    let Some(filter) = video_filter(draw.source.as_ptr() as usize) else {
+    let Some(own_preview) = own_preview(draw.source.as_ptr() as usize) else {
         return false;
     };
     let [clip_x, clip_y, clip_width, clip_height] = draw.clip;
@@ -310,6 +311,26 @@ fn draw(draw: &mut iced_tiny_skia::video::Draw<'_>) -> bool {
     if end > draw.target.len() {
         return true;
     }
+    let scaled = (draw.width, draw.height) != (draw.to_width, draw.to_height);
+    if scaled && own_preview {
+        // libyuv's scaler takes a little off every colour, which would add up
+        // when the preview is on the screen it shows.
+        SCALER.with_borrow_mut(|scaler| {
+            scaler.swapped(
+                Packed {
+                    pixels: draw.source,
+                    stride: source_stride,
+                    width: draw.width,
+                    height: draw.height,
+                },
+                (draw.to_width, draw.to_height),
+                [inner_x as u32, inner_y as u32, clip_width, clip_height],
+                &mut draw.target[at..end],
+                stride,
+            );
+        });
+        return true;
+    }
     let target = draw.target.as_mut_ptr();
     // SAFETY: libyuv reads `clip_height` rows of `clip_width` pixels from
     // the source at the clip's place within the drawn rectangle, which the
@@ -318,7 +339,7 @@ fn draw(draw: &mut iced_tiny_skia::video::Draw<'_>) -> bool {
     // which lies inside the target (checked above). Source and target
     // don't overlap: the source is a frame's memory, the target the window.
     unsafe {
-        if (draw.width, draw.height) == (draw.to_width, draw.to_height) {
+        if !scaled {
             // One to one: the swap is the copy.
             let from = draw
                 .source
@@ -350,7 +371,7 @@ fn draw(draw: &mut iced_tiny_skia::video::Draw<'_>) -> bool {
                 inner_y,
                 clip_width as _,
                 clip_height as _,
-                filter,
+                yuv::BILINEAR,
             );
             yuv::ABGRToARGB(
                 target.add(at),
@@ -833,11 +854,7 @@ impl<M> Widget<M, Theme, Renderer> for Video {
             source,
             raster::Image {
                 handle,
-                filter_method: if self.key == crate::call::stage::OWN_SCREEN {
-                    raster::FilterMethod::Nearest
-                } else {
-                    raster::FilterMethod::Linear
-                },
+                filter_method: raster::FilterMethod::Linear,
                 rotation: iced::Radians(0.0),
                 border_radius: Default::default(),
                 opacity: 1.0,
@@ -895,34 +912,43 @@ mod frame_tests {
         }
     }
 
+    /// The own share's preview, on the screen it shows: each frame is made
+    /// from the window drawn with the one before, larger or smaller.
     #[test]
-    fn own_preview_scaling_preserves_colours_in_cpu_renderer() {
-        let source = [220, 45, 93, 255].repeat(8);
-        let address = source.as_ptr() as usize;
-        register(address, true);
-        for (width, height) in [(2, 2), (4, 2), (8, 4)] {
-            let mut target = vec![0; width * height * 4];
-            assert!(draw(&mut iced_tiny_skia::video::Draw {
-                source: &source,
-                width: 4,
-                height: 2,
-                x: 0,
-                y: 0,
-                to_width: width as u32,
-                to_height: height as u32,
-                clip: [0, 0, width as u32, height as u32],
-                target: &mut target,
-                target_width: width as u32,
-            }));
-            assert!(
-                target
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .all(|pixel| *pixel == [93, 45, 220, 255])
-            );
+    fn the_own_preview_keeps_its_colours_when_the_window_scales_it() {
+        for [r, g, b] in [[49, 51, 56], [24, 24, 24], [220, 45, 93], [255, 255, 255]] {
+            for (width, height) in [(16, 8), (11, 5), (4, 2), (3, 2)] {
+                let mut frame = [r, g, b, 255].repeat(8 * 4);
+                let address = frame.as_ptr() as usize;
+                register(address, true);
+                for round in 1..=60 {
+                    let mut target = vec![0; (width * height * 4) as usize];
+                    assert!(draw(&mut iced_tiny_skia::video::Draw {
+                        source: &frame,
+                        width: 8,
+                        height: 4,
+                        x: 0,
+                        y: 0,
+                        to_width: width,
+                        to_height: height,
+                        clip: [0, 0, width, height],
+                        target: &mut target,
+                        target_width: width,
+                    }));
+                    let drawn = target.as_chunks::<4>().0;
+                    assert!(
+                        drawn.iter().all(|pixel| *pixel == [b, g, r, 255]),
+                        "{:?} at {width} by {height} in round {round}",
+                        [r, g, b]
+                    );
+                    let [b, g, r, _] = drawn[0];
+                    for pixel in frame.as_chunks_mut::<4>().0 {
+                        *pixel = [r, g, b, 255];
+                    }
+                }
+                unregister(address);
+            }
         }
-        unregister(address);
     }
 
     #[test]
