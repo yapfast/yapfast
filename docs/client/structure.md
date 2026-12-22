@@ -60,8 +60,10 @@ what costs is kept out of the view:
   picture and size however many places show it, start on the first redraw
   that finds the picture in view, and go after each view that no longer
   shows it; the window's are `Pictures::players`, and the emoji picker's
-  tab holds its own, so they go with the tab before the heap is given
-  back. A player keeps the frames it has made, fitted to the window's
+  tab holds its own, as the picker does for its GIFs and stickers, so they
+  go with the tab before the heap is given back. The picker's GIFs and
+  stickers show their first frame at once and share 1.5 ms of decoding a
+  redraw; those left over wait for the next. A player keeps the frames it has made, fitted to the window's
   pixels, and replays them without decoding once it has all of them, when
   they fit in 16 MiB and in what is left of 32 MiB shared by every player;
   one that doesn't fit decodes each frame as it falls due. A theme's media
