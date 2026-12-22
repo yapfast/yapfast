@@ -252,7 +252,9 @@ clipboard worker.
   drops its motion, and moved by (rows measured above what's read) it
   keeps on. Frames are asked for only while it moves. A list held to its
   foot (the timeline, the thread beside) counts the other way round. No
-  rubber band at the ends.
+  rubber band at the ends. With Reduce Motion a notch moves the list its
+  whole distance at once (`flick::set_reduced_motion`), and the scroll bar
+  thickens at once.
 - A list's scroll bar (`widgets/smooth/bar.rs`) is a thumb drawn over
   what the list holds, 2 px in from its right edge (its foot, for a list
   that scrolls across), and takes no room from it: iced's own bar is left

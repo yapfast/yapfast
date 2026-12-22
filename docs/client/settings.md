@@ -251,7 +251,8 @@ place leads to the page and no further.
   themes' animations, effects, hover motion and transitions
   ([themes](../themes.md)), opens and closes popups, toasts, submenus and
   plugins' folded panes at once, holds the typing dots, a ringing call's
-  ring and plugins' moving words still and, as Discord's client overrides its
+  ring and plugins' moving words still, scrolls by the wheel without a
+  glide and, as Discord's client overrides its
   animation settings, GIFs, emoji and stickers (`animate_stilled`), with
   Discord's note under their choice, until they're chosen again or
   reduced motion goes; Sync with computer setting (`sync_reduced_motion`,
