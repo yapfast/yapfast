@@ -4468,6 +4468,10 @@ msgid "Listening"
 msgstr "正在听"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Lists glide as you turn the mouse wheel."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Lists the first eight people in your call at the sidebar's foot."
 msgstr "在侧边栏底部列出通话中的前八人"
 
@@ -6469,6 +6473,10 @@ msgid "Reduced motion follows whether your desktop turns its animations off."
 msgstr "减少动态效果将跟随桌面是否关闭动画"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Reduced motion turns it off, but you can turn it back on here."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Reduces animations, hover effects and other moving effects."
 msgstr "减少动画、悬停效果和其他移动效果"
 
@@ -7467,6 +7475,10 @@ msgstr "紧凑消息显示中成员头像前显示"
 #: crates/yapfast-core/src/emoji.rs
 msgid "Smileys & emotion"
 msgstr "表情与情绪"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Smooth scrolling"
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "So you can see them from anywhere in the app."

@@ -251,8 +251,8 @@ place leads to the page and no further.
   themes' animations, effects, hover motion and transitions
   ([themes](../themes.md)), opens and closes popups, toasts, submenus and
   plugins' folded panes at once, holds the typing dots, a ringing call's
-  ring and plugins' moving words still, scrolls by the wheel without a
-  glide and, as Discord's client overrides its
+  ring and plugins' moving words still, turns Smooth
+  scrolling off and, as Discord's client overrides its
   animation settings, GIFs, emoji and stickers (`animate_stilled`), with
   Discord's note under their choice, until they're chosen again or
   reduced motion goes; Sync with computer setting (`sync_reduced_motion`,
@@ -261,7 +261,9 @@ place leads to the page and no further.
   `enable-animations`, or KDE's animation speed at 0, on Linux, "Show
   animations in Windows" there), read as the window opens and each time
   it takes the focus; turning it off keeps what the desktop said, and
-  choosing reduced motion stops it. The Moving pictures card's Play
+  choosing reduced motion stops it; Smooth scrolling (`smooth_scroll`),
+  whether the wheel's notches glide, which is on unless motion is reduced
+  until it's chosen otherwise. The Moving pictures card's Play
   animations dropdown sets playback
   to while Yapfast is focused, always, never, or while the pointer is over
   the image in a focused window (`animate`). On hover shows a still frame outside the image.

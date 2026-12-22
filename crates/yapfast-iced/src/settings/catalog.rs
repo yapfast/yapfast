@@ -343,6 +343,9 @@ catalog! {
         later("Themes' animations stay still, and animated images stop playing."), "";
     SyncReducedMotion in Motion: later("Sync with computer setting"),
         later("Reduced motion follows whether your desktop turns its animations off."), "", "";
+    SmoothScroll in Motion: later("Smooth scrolling"),
+        later("Lists glide as you turn the mouse wheel."),
+        later("Reduced motion turns it off, but you can turn it back on here."), "wheel glide";
     Animations in Animations: later("Play animations"), later("When GIFs, stickers, emoji and other moving pictures play."), "", "gif autoplay";
     AnimateGifs in Animations: later("Animate GIFs"), "", "", "";
     AnimateStickers in Animations: later("Animate stickers"), "", "", "";
@@ -836,6 +839,7 @@ pub fn restore(key: Key, layout: &Layout, state: &AppState) -> Vec<Event> {
         Key::GroupSpacing if prefs.group_spacing().is_some() => pref(Pref::GroupSpacing(None)),
         Key::ReducedMotion => back_off(layout.reduce_motion, Pref::ReducedMotion),
         Key::SyncReducedMotion => back_off(layout.sync_reduced_motion, Pref::SyncReducedMotion),
+        Key::SmoothScroll if layout.smooth_scroll.is_some() => pref(Pref::SmoothScroll(None)),
         Key::Animations if prefs.animate != Animate::default() => pref(Pref::Animate(0)),
         Key::AnimateGifs => animated(AnimationKind::Gif),
         Key::AnimateStickers => animated(AnimationKind::Sticker),

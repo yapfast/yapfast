@@ -93,6 +93,8 @@ pub enum Pref {
     /// Messages' Show user avatars, in Compact.
     CompactAvatars(bool),
     SyncReducedMotion(bool),
+    /// Accessibility's Smooth scrolling; none follows reduced motion.
+    SmoothScroll(Option<bool>),
     LinkPreviews(bool),
     CollapseLong(bool),
     PeekChannels(bool),
@@ -345,6 +347,12 @@ impl Settings {
             }
             Pref::ReducedMotion(on) => accessibility::choose_reduced_motion(cx, on),
             Pref::SyncReducedMotion(on) => accessibility::sync_reduced_motion(cx, on),
+            Pref::SmoothScroll(on) => {
+                // Chosen as reduced motion has it anyway, it follows that.
+                let follows = !cx.layout.reduced_motion();
+                cx.layout.smooth_scroll = on.filter(|on| *on != follows);
+                cx.keep("smooth_scroll", cx.layout.smooth_scroll);
+            }
             Pref::LinkPreviews(on) => {
                 prefs.link_previews = Some(on);
                 cx.keep("link_previews", on);

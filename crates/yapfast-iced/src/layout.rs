@@ -71,6 +71,9 @@ pub struct Layout {
     pub sync_reduced_motion: bool,
     #[serde(skip)]
     pub system_reduced_motion: bool,
+    /// Whether the mouse wheel's notches glide, as Accessibility's Smooth
+    /// scrolling chose; unset, they do unless motion is reduced.
+    pub smooth_scroll: Option<bool>,
     /// Reduced motion came on and stilled GIFs, emoji and stickers, as
     /// Discord's client overrides its animation settings then; choosing
     /// when they play, or reduced motion going, lets go of it.
@@ -552,6 +555,11 @@ impl Layout {
         } else {
             self.reduce_motion
         }
+    }
+
+    /// Whether the mouse wheel's notches glide.
+    pub fn smooth_scroll(&self) -> bool {
+        self.smooth_scroll.unwrap_or(!self.reduced_motion())
     }
 
     /// When GIFs, emoji and stickers play: never while reduced motion

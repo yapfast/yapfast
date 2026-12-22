@@ -2513,6 +2513,34 @@ fn reduced_motion_stills_animations_and_can_follow_the_desktop() {
     assert_eq!(layout["animate_stilled"], false);
 }
 
+/// Smooth scrolling goes with reduced motion until it's chosen apart from
+/// it, which is kept.
+#[test]
+fn smooth_scrolling_follows_reduced_motion_until_chosen() {
+    let (mut app, folder) = preview();
+    open(&mut app, Section::Accessibility);
+    let flip = |app: &mut App, name: &str| {
+        interact(app, |ui| {
+            ui.click(name).expect("the switch");
+        });
+    };
+    assert!(app.layout.smooth_scroll());
+    flip(&mut app, "Enable Reduced Motion");
+    assert!(!app.layout.smooth_scroll(), "off with it");
+    flip(&mut app, "Smooth scrolling");
+    assert!(app.layout.smooth_scroll() && app.layout.reduced_motion());
+    assert_eq!(stored(&folder)["smooth_scroll"], true);
+    assert!(start(&folder, true).layout.smooth_scroll(), "kept");
+    // Off again is as reduced motion has it, so it follows that once more.
+    flip(&mut app, "Smooth scrolling");
+    assert!(!app.layout.smooth_scroll());
+    flip(&mut app, "Enable Reduced Motion");
+    assert!(app.layout.smooth_scroll());
+    // Off without reduced motion too.
+    flip(&mut app, "Smooth scrolling");
+    assert!(!app.layout.smooth_scroll() && !app.layout.reduced_motion());
+}
+
 #[test]
 fn theme_performance_reduced_motion_and_readable_text_are_kept_in_the_layout() {
     let (mut app, folder) = preview();

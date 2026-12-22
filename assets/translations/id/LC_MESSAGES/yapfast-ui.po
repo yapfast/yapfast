@@ -4468,6 +4468,10 @@ msgid "Listening"
 msgstr "Mendengarkan"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Lists glide as you turn the mouse wheel."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Lists the first eight people in your call at the sidebar's foot."
 msgstr "Daftar delapan orang pertama dalam panggilanmu di bagian bawah sidebar"
 
@@ -6469,6 +6473,10 @@ msgid "Reduced motion follows whether your desktop turns its animations off."
 msgstr "Gerakan terkurangi mengikuti apakah desktop Anda mematikan animasi"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Reduced motion turns it off, but you can turn it back on here."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Reduces animations, hover effects and other moving effects."
 msgstr "Mengurangi animasi, efek hover, dan efek gerak lainnya"
 
@@ -7467,6 +7475,10 @@ msgstr "Avater kecil sebelum nama di tampilan pesan ringkas"
 #: crates/yapfast-core/src/emoji.rs
 msgid "Smileys & emotion"
 msgstr "Emoji & perasaan"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Smooth scrolling"
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "So you can see them from anywhere in the app."
