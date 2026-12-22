@@ -242,20 +242,15 @@ glyph cache. The card shows if the restore fails.
   (`Action::LinkDiscord`); the client runs `discord_link` on the runtime and
   hands each step to the core, and the screen shows the QR code (drawn once
   per code, whole pixels per module), who scanned it, the captcha's notice
-  with "Open it again", or the error with "Try again". "Use a token" opens
-  the field instead; Link checks it with Discord. Under the buttons, a note
-  says a pasted token can make Discord sign its app out, and that the QR
-  code is the safe way. After unlinking or signing out of the last account
-  when it was a pasted token's (the core's `discord_session_kept`), the panel
-  says Yapfast forgot the login and that the app a pasted token came from is
-  still signed in, until linking starts again. A refused token stays
-  to fix; once the account is linked it's let go, its field closed. A
-  linked account starts the workspace. Manage Accounts' "Add an account" shows
-  the same steps over the workspace (see [Dialogs](dialogs.md)), so with an
-  account in use the code and the token stay while that dialog is open.
-  The screen's secrets (token,
-  password, recovery key) are overwritten as they go and never show in a
-  log line of the screen or what's typed.
+  with "Open it again", or the error with "Try again". "Use a token"
+  opens a masked field. Both steps recommend QR sign-in because reusing a
+  token can sign the original app out. A failed link leaves the current
+  account in place. The token stays available to correct until linking
+  succeeds, the person switches to QR, or they leave the form. After
+  unlinking a pasted login, the panel explains that Yapfast forgot it
+  locally without asking Discord to sign out the original app.
+  "Connecting to Discord..." stays up until the Gateway confirms the
+  login. Manage Accounts uses the same steps (see [Dialogs](dialogs.md)).
 - Matrix, with `matrix`: the homeserver, Matrix ID and password go to the
   core's `Login`; the password is let go once it's sent. The Matrix ID
   takes the keys as the window opens and each time the screen comes back

@@ -44,10 +44,11 @@ window's pixel density, beside the status text or activity icon.
   "Add an account" swaps the accounts for Add Account's step: "Logging in to
   another account will let you easily switch between accounts on this
   device." over the sign-in screen's linking steps (`signin::link_panel`: the
-  warning, the QR code, the token's field) with Back; once another account is
-  linked the step ends. The words are Discord's client's. Escape closes the
-  menu, then the step, then the dialog; closing stops any linking and lets go
-  of the token pasted.
+  warning, the QR code or token field, and any captcha) with Back. Once
+  the Gateway confirms the new login, the step ends. A rejected login has
+  "Link again" in place of Switch. It opens the same sign-in options.
+  Escape closes the menu, then the step, then the dialog. Closing stops
+  any linking and clears the token field.
 - Set a custom status (`status.rs`): an emoji from the picker (opened over
   the dialog, beside its button; its badge takes it off), the words, and
   Clear After; it starts from the status set, and Save, Clear status and

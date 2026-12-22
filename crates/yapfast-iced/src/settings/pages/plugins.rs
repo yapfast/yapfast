@@ -36,6 +36,8 @@ use yapfast_core::plugins::settings::{
 use yapfast_iced_kit::theme_page as theme_kit;
 
 #[cfg(feature = "plugins")]
+mod hook_order;
+#[cfg(feature = "plugins")]
 mod modals;
 
 #[cfg(feature = "plugins")]
@@ -141,6 +143,9 @@ pub struct PluginPage {
     pub open: Option<String>,
     /// Which dropdown is open, by what it sets.
     pub dropdown: Option<String>,
+    /// Keep the selected action even when the order of the lists changes.
+    #[cfg(feature = "plugins")]
+    selected_hook: Option<yapfast_plugin_api::hook::HookKind>,
     /// Advanced's Sandbox check shows what the helper reported.
     pub sandbox_check: bool,
     /// Multi-line editors and incomplete colour codes, by setting key.
@@ -448,11 +453,11 @@ pub enum PluginEvent {
     SetSkipReview(bool),
     /// Advanced's switch for turning a plugin on once it is installed.
     SetTurnOnInstalled(bool),
-    /// Opens the system picker for a plugin's `.wasm` file.
-    ChooseWasm,
+    /// Opens the system picker for a plugin's `.js` file.
+    ChooseScript,
     /// Opens the system picker for a local plugin repository.
     ChooseFolder,
-    InstallWasm(std::path::PathBuf),
+    InstallScript(std::path::PathBuf),
     LoadFolder(std::path::PathBuf),
     Uninstall {
         id: String,
@@ -470,6 +475,10 @@ pub enum PluginEvent {
         id: String,
         permission: Permission,
     },
+    #[cfg(feature = "plugins")]
+    SelectHook(yapfast_plugin_api::hook::HookKind),
+    #[cfg(feature = "plugins")]
+    EditHook(yapfast_core::plugins::registry::HookEdit),
     SetMemoryBudget(u32),
     SetIdleMinutes(u32),
     /// The Installed tab's order, as `layout.json` keeps it.
@@ -735,17 +744,17 @@ fn plugin_message(event: PluginEvent) -> Message {
 #[cfg(feature = "plugins")]
 pub(in crate::settings) fn plugin_dialog(event: &PluginEvent) -> Option<Task<Message>> {
     match event {
-        PluginEvent::ChooseWasm => Some(Task::perform(
+        PluginEvent::ChooseScript => Some(Task::perform(
             async {
                 rfd::AsyncFileDialog::new()
                     .set_title("Install a plugin")
-                    .add_filter("WebAssembly plugins", &["wasm"])
+                    .add_filter("JavaScript plugins", &["js"])
                     .pick_file()
                     .await
                     .map(|file| file.path().to_owned())
             },
             |path| match path {
-                Some(path) => plugin_message(PluginEvent::InstallWasm(path)),
+                Some(path) => plugin_message(PluginEvent::InstallScript(path)),
                 None => Message::Nothing,
             },
         )),
@@ -1177,9 +1186,9 @@ impl Settings {
                     self.plugins.forget();
                 }
                 // Settings::update opens these dialogs before dispatching here.
-                PluginEvent::ChooseWasm | PluginEvent::ChooseFolder => {}
-                PluginEvent::InstallWasm(path) => {
-                    cx.plugin_request(Request::InstallWasm(path));
+                PluginEvent::ChooseScript | PluginEvent::ChooseFolder => {}
+                PluginEvent::InstallScript(path) => {
+                    cx.plugin_request(Request::InstallScript(path));
                     self.plugins.tab = Tab::Installed;
                 }
                 PluginEvent::LoadFolder(path) => {
@@ -1207,6 +1216,11 @@ impl Settings {
                         permission,
                     });
                 }
+                PluginEvent::SelectHook(hook) => {
+                    self.plugins.selected_hook = Some(hook);
+                    self.plugins.dropdown = None;
+                }
+                PluginEvent::EditHook(edit) => cx.plugin_request(Request::EditHook(edit)),
                 PluginEvent::SetMemoryBudget(mib) => {
                     cx.plugin_request(Request::SetMemoryBudget(mib));
                 }
@@ -1626,7 +1640,7 @@ impl<'a> Page<'a> {
             Tab::Marketplace => parts.extend(self.marketplace_tab(theme, &view)),
             Tab::FromUrl => parts.extend(self.url_tab(theme, &view.find)),
             Tab::FromClient => parts.extend(self.bring_tab(theme, &view)),
-            Tab::Advanced => parts.extend(self.advanced(theme, &view.advanced)),
+            Tab::Advanced => parts.extend(self.advanced(theme, &view)),
         }
         parts
     }
@@ -2360,7 +2374,8 @@ impl<'a> Page<'a> {
     }
 
     #[cfg(feature = "plugins")]
-    fn advanced(self, theme: &Theme, advanced: &Advanced) -> Vec<Element<'a, Message>> {
+    fn advanced(self, theme: &Theme, view: &page::View) -> Vec<Element<'a, Message>> {
+        let advanced = &view.advanced;
         let look = self.cx.look;
         let budgets = page::MEMORY_BUDGETS;
         let budget = advanced.memory_budget;
@@ -2428,8 +2443,8 @@ impl<'a> Page<'a> {
         if advanced.sandbox_unavailable {
             runtime.push(form::note(
                 theme,
-                "The plugin helper can't apply the operating system's sandbox here, \
-                 so plugins run under wasmtime's alone.",
+                "Some operating system restrictions are unavailable. \
+                 See the sandbox report for details.",
             ));
         }
         runtime.extend([budget_row, idle_row]);
@@ -2499,7 +2514,7 @@ impl<'a> Page<'a> {
                 [
                     form::note(
                         theme,
-                        "Install a plugin from its .wasm file, or choose a plugin repository \
+                        "Install a plugin from its .js file, or choose a plugin repository \
                          for development. A plugin installed from a file starts turned off; \
                          a development folder runs and reloads when its manifest or plugin \
                          changes.",
@@ -2509,7 +2524,7 @@ impl<'a> Page<'a> {
                             theme,
                             "Install a plugin",
                             ActionKind::Primary,
-                            Some(plugin_message(PluginEvent::ChooseWasm)),
+                            Some(plugin_message(PluginEvent::ChooseScript)),
                         ),
                         controls::action(
                             theme,
@@ -2578,6 +2593,11 @@ impl<'a> Page<'a> {
                     )
                     .view(look),
                 ],
+            ),
+            section(
+                theme,
+                yapfast_core::i18n::tr("HOOK ORDER"),
+                hook_order::sections(look, view, &self.s.plugins),
             ),
             section(
                 theme,
@@ -3353,13 +3373,13 @@ impl<'a> Page<'a> {
             |cpu| format!("{:.1} ms of processor time", cpu.as_secs_f64() * 1000.0),
         );
         let memory = yapfast_core::plugins::page::memory(plugin.memory_pages).0;
-        // The memory figure is the instance's ceiling, said as one: Extism
-        // keeps an instance's store to itself, so what it uses right now
-        // can't be read (docs/plugins/host.md).
-        let memory = memory.strip_prefix("Uses up to ").unwrap_or(&memory);
         let usage = format!(
-            "{cpu} \u{b7} {} host calls \u{b7} a ceiling of {memory} (what it uses now isn't reported)",
+            "{cpu} \u{b7} {} host calls \u{b7} {} in use, {memory}",
             kept.calls,
+            plugin
+                .usage
+                .memory
+                .map_or_else(|| "unknown".to_owned(), page::bytes),
         );
         let mut parts = vec![
             row![
@@ -5014,7 +5034,7 @@ fn reach_title(reach: Reach) -> &'static str {
         Reach::Sound => "Sound and voice",
         Reach::Camera => "Camera and screen",
         Reach::Files => "Files",
-        Reach::Other => "Also",
+        Reach::Other => "Other access",
     }
 }
 /// `content` with a tooltip of `lines` under it, in the window's tooltip look.

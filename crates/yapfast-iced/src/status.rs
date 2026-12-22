@@ -568,7 +568,9 @@ impl<'a> View<'a> {
         ]
         .spacing(8)
         .align_y(Alignment::Center);
-        if in_use {
+        if account.needs_login {
+            line = line.push(text(tr("Link again")).size(12).color(theme.secondary));
+        } else if in_use {
             line = line.push(active_tick(self.cx));
         }
         let active = theme.active;
@@ -580,7 +582,11 @@ impl<'a> View<'a> {
         .padding([0, 8])
         .height(ROW)
         .width(Length::Fill)
-        .on_press(message(Event::SwitchTo(account.id.clone())))
+        .on_press(message(if account.needs_login {
+            Event::Manage
+        } else {
+            Event::SwitchTo(account.id.clone())
+        }))
         .style(controls::lit_style(None, active, 4.0))
         .into()
     }
