@@ -11,6 +11,7 @@
 //! a key keeps its name and its meaning.
 
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, BTreeSet, HashMap},
     path::{Path, PathBuf},
     sync::{Mutex, MutexGuard, OnceLock, PoisonError, mpsc},
@@ -413,6 +414,7 @@ pub struct Prefs {
     /// A theme's text glow: the soft edge it puts round text, which is
     /// drawing rather than a profile's cosmetic.
     pub text_glow: Option<bool>,
+    pub application_icon_follows_theme: bool,
     pub application_icon: crate::desktop::IconChoice,
     pub tray_icon: Option<crate::desktop::IconChoice>,
     pub tray_uses_application_icon: Option<bool>,
@@ -638,14 +640,34 @@ impl Prefs {
         })
     }
 
-    pub fn tray_artwork(&self) -> (crate::desktop::IconTarget, &crate::desktop::IconChoice) {
+    pub(crate) fn application_icon_theme(&self, theme: &str) -> Option<&'static str> {
+        self.application_icon_follows_theme
+            .then(|| yapfast_core::theme::find(theme).map_or("yap", |preset| preset.id))
+    }
+
+    pub(crate) fn application_artwork(&self, theme: &str) -> Cow<'_, crate::desktop::IconChoice> {
+        use crate::desktop::IconChoice;
+        match self.application_icon_theme(theme) {
+            None => Cow::Borrowed(&self.application_icon),
+            Some("yap") => Cow::Owned(IconChoice::Default),
+            Some(id) => Cow::Owned(IconChoice::Theme(id.into())),
+        }
+    }
+
+    pub(crate) fn tray_artwork(
+        &self,
+        theme: &str,
+    ) -> (
+        crate::desktop::IconTarget,
+        Cow<'_, crate::desktop::IconChoice>,
+    ) {
         use crate::desktop::{IconChoice, IconTarget};
         if self.tray_uses_application_icon() {
-            (IconTarget::Application, &self.application_icon)
+            (IconTarget::Application, self.application_artwork(theme))
         } else {
             (
                 IconTarget::Tray,
-                self.tray_icon.as_ref().unwrap_or(&IconChoice::Default),
+                Cow::Borrowed(self.tray_icon.as_ref().unwrap_or(&IconChoice::Default)),
             )
         }
     }
@@ -738,36 +760,92 @@ fn tray_icon_follows_matching_presets_and_preserves_separate_choices() {
     use serde_json::json;
 
     assert_eq!(
-        Prefs::default().tray_artwork(),
-        (IconTarget::Application, &IconChoice::Default)
+        Prefs::default().tray_artwork("yap"),
+        (IconTarget::Application, Cow::Borrowed(&IconChoice::Default))
     );
     let mut prefs: Prefs = serde_json::from_value(json!({
         "application_icon": {"theme": "dracula"},
         "tray_icon": {"theme": "dracula"}
     }))
     .unwrap();
-    assert_eq!(prefs.tray_artwork().0, IconTarget::Application);
+    assert_eq!(prefs.tray_artwork("yap").0, IconTarget::Application);
 
     let separate = IconChoice::Theme("nord".into());
     prefs.tray_icon = Some(separate.clone());
-    assert_eq!(prefs.tray_artwork(), (IconTarget::Tray, &separate));
+    assert_eq!(
+        prefs.tray_artwork("yap"),
+        (IconTarget::Tray, Cow::Borrowed(&separate))
+    );
 
     prefs.application_icon = IconChoice::Custom;
     prefs.tray_icon = Some(IconChoice::Custom);
     assert_eq!(
-        prefs.tray_artwork(),
-        (IconTarget::Tray, &IconChoice::Custom)
+        prefs.tray_artwork("yap"),
+        (IconTarget::Tray, Cow::Borrowed(&IconChoice::Custom))
     );
     prefs.tray_uses_application_icon = Some(true);
     assert_eq!(
-        prefs.tray_artwork(),
-        (IconTarget::Application, &IconChoice::Custom)
+        prefs.tray_artwork("yap"),
+        (IconTarget::Application, Cow::Borrowed(&IconChoice::Custom))
     );
     prefs.tray_uses_application_icon = Some(false);
     assert_eq!(
-        prefs.tray_artwork(),
-        (IconTarget::Tray, &IconChoice::Custom)
+        prefs.tray_artwork("yap"),
+        (IconTarget::Tray, Cow::Borrowed(&IconChoice::Custom))
     );
+}
+
+#[cfg(test)]
+#[test]
+fn application_icon_follows_the_theme_without_overwriting_the_manual_choice() {
+    use crate::desktop::{IconChoice, IconTarget};
+    use serde_json::json;
+
+    let saved = json!({
+        "application_icon": "custom",
+        "tray_icon": {"theme": "nord"}
+    });
+    let mut prefs: Prefs = serde_json::from_value(saved.clone()).unwrap();
+    let catppuccin = "catppuccin-latte";
+    assert_eq!(*prefs.application_artwork(catppuccin), IconChoice::Custom);
+
+    prefs = serde_json::from_value(json!({
+        "application_icon": saved["application_icon"],
+        "tray_icon": saved["tray_icon"],
+        "application_icon_follows_theme": true
+    }))
+    .unwrap();
+    assert_eq!(
+        *prefs.application_artwork(catppuccin),
+        IconChoice::Theme(catppuccin.into())
+    );
+    assert_eq!(
+        *prefs.application_artwork("dracula"),
+        IconChoice::Theme("dracula".into())
+    );
+    assert_eq!(*prefs.application_artwork("yap"), IconChoice::Default);
+    assert_eq!(
+        *prefs.application_artwork("installed:dev.example.custom"),
+        IconChoice::Default
+    );
+    assert_eq!(
+        prefs.tray_artwork(catppuccin),
+        (
+            IconTarget::Tray,
+            Cow::Borrowed(prefs.tray_icon.as_ref().unwrap())
+        )
+    );
+
+    prefs.tray_uses_application_icon = Some(true);
+    assert_eq!(
+        prefs.tray_artwork(catppuccin),
+        (
+            IconTarget::Application,
+            prefs.application_artwork(catppuccin)
+        )
+    );
+    prefs.application_icon_follows_theme = false;
+    assert_eq!(*prefs.application_artwork(catppuccin), IconChoice::Custom);
 }
 
 /// Voice's settings in `layout.json`, which the core is told of as the

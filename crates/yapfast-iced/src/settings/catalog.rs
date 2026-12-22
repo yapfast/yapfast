@@ -419,6 +419,8 @@ catalog! {
         later("Off, a channel shows at once."), "animation fade dissolve";
 
     // Window.
+    AppIconFollowsTheme in AppIcon: later("Match the application icon to the theme"),
+        later("Use the Yapfast icon for themes without a matching icon."), "", "theme automatic logo";
     AppIcon in AppIcon: later("Application icon"), "", "", "logo";
     TrayIcon in AppIcon: later("Use the application icon in the tray"), later("Off, the tray icon has its own choice."), "", "";
     SystemTitleBar in TitleBar: later("Use the system title bar"),
