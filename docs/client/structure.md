@@ -85,7 +85,9 @@ what costs is kept out of the view:
   `panel`, `sheet::backdrop` and the placed cards and popovers) and to the
   dim (`controls::dimmed`). No message is sent and no view built for a
   frame of it. Which layers open so is `Layer::moves`; menus, the picker
-  and the viewer open at once.
+  and the viewer open at once. With Reduce Motion every popup does, and
+  closes at once: `Theme::motion` gives durations of none, for popups,
+  toasts and hover alike.
 - Settings and a server tag's card close the same way backwards: their
   screen says it's drawn going (`Closes::LEAVES`), so its slot keeps it
   once its close has run (`Slot::leaving`), and the view draws it in
