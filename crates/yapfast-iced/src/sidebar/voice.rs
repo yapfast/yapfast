@@ -128,6 +128,7 @@ impl<'a> super::View<'a> {
         } else {
             theme.secondary
         };
+        // Still while they speak too, as in Discord's client.
         let avatar = self
             .cx
             .avatar(person.avatar.as_deref(), &person.name, 22.0, 11.0, opacity);

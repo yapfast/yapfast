@@ -1,5 +1,6 @@
 {
   "bindings": [
+    { "modifiers": "none", "key": "f11", "action": "fullscreen" },
     { "modifiers": "ctrl", "key": "/", "action": "help" },
     { "modifiers": "ctrl_shift", "key": "/", "action": "help" },
     { "modifiers": "ctrl", "key": "'", "action": "start_call" },
@@ -78,7 +79,10 @@
     },
     {
       "heading": "Miscellaneous",
-      "shortcuts": [["Search", "Ctrl + F"]]
+      "shortcuts": [
+        ["Search", "Ctrl + F"],
+        ["Toggle fullscreen", "F11"]
+      ]
     }
   ]
 }
