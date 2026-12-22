@@ -9685,9 +9685,6 @@ const server = Bun.serve<SocketData>({
       if (collectible[2] === "animated") collectibleAnimations++;
       return new Response(collectiblePicture(collectible[1]!, collectible[2] === "animated"), { headers: { "content-type": "image/png" } });
     }
-    if (req.method === "GET" && /^\/app-assets\/\d+\/[a-z0-9]+\.webp$/.test(path)) {
-      return new Response(Bun.file(new URL("gifs/party.webp", fixtures)), { headers: { "content-type": "image/webp" } });
-    }
     if (req.method === "GET" && /^\/(app-icons\/\d+\/[a-z0-9]+\.png|app-assets\/\d+\/[a-z0-9]+\.png|spotify\/[A-Za-z0-9]+)$/.test(path)) {
       return new Response(picture(path), { headers: { "content-type": "image/png" } });
     }

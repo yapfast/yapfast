@@ -531,9 +531,9 @@ Discord's client opens them untrusted. The line under the
 name goes when it only names one of these. The activities come with the
 presence, from READY_SUPPLEMENTAL's `merged_presences`, PRESENCE_UPDATE and the
 member list, and the DM panel follows them live. Their pictures resolve as
-Discord's client does: an application's asset from `/app-assets/` in WebP
-with animation enabled, `mp:` keys
-through the media proxy, and `spotify:`, `youtube:` and `twitch:` keys from
+Discord's client does: an application's asset from `/app-assets/`, `mp:` keys
+through the media proxy, a GIF there as an animated WebP
+(`format=webp&animated=true`) and a WebP with `animated=true`, and `spotify:`, `youtube:` and `twitch:` keys from
 those services' image hosts, which downloads allow for this alone; keys with
 anything but plain characters show no picture. A game Discord detected has no
 pictures, so its card shows the game's icon, which Yapfast asks for once per
