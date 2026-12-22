@@ -385,12 +385,13 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
                 None => {
                     let side = (size.height * 0.3).clamp(40.0, 160.0).round();
                     let opacity = if person.connected { 1.0 } else { 0.5 };
-                    let avatar = app.ctx().avatar(
+                    let avatar = app.ctx().avatar_animated(
                         person.avatar.as_deref(),
                         &person.user,
                         side,
                         side / 2.0,
                         opacity,
+                        stage::speaking(person),
                     );
                     (container(avatar).center(Length::Fill).into(), theme.raised)
                 }

@@ -2556,3 +2556,188 @@ fn a_stream_popped_out_takes_its_frames_and_zooms_on_its_own() {
     });
     assert!(app.call.popouts.is_empty());
 }
+
+#[test]
+fn a_nitro_avatar_in_a_call_plays_only_while_speaking() {
+    use std::sync::Arc;
+
+    let (mut app, _folder, _room) = in_call();
+
+    let me_still = "https://cdn.discordapp.com/avatars/1/a_me.png?size=128";
+    let me_gif = "https://cdn.discordapp.com/avatars/1/a_me.gif?size=128";
+    let bob_still = "https://cdn.discordapp.com/avatars/2/a_bob.png?size=128";
+    let bob_gif = "https://cdn.discordapp.com/avatars/2/a_bob.gif?size=128";
+    let me_party = super::animated_emoji();
+    let bob_party = super::animated_emoji();
+
+    super::change(&mut app, |state| {
+        state.account_avatar = Some(me_still.into());
+        state.voice.participants[0].avatar = Some(me_still.into());
+        state.voice.participants[0].speaking = false;
+        state.voice.participants[0].muted = false;
+        state.voice.participants[0].connected = true;
+
+        let mut bob = state.voice.participants[0].clone();
+        bob.id = "preview-bob".into();
+        bob.user = "Bob".into();
+        bob.person = "preview-bob".into();
+        bob.local = false;
+        bob.avatar = Some(bob_still.into());
+        bob.speaking = false;
+        bob.muted = false;
+        bob.connected = true;
+        state.voice.participants.push(bob);
+    });
+    app.layout.prefs.animate = crate::layout::Animate::Always;
+
+    // Drawn twice: what the stage laid out goes with the second view after.
+    let plays = |app: &App, party: &Arc<yapfast_core::chat::Picture>| {
+        super::redraw(app);
+        super::redraw(app);
+        let at = Arc::as_ptr(party) as usize;
+        app.win
+            .pictures
+            .players
+            .keys()
+            .iter()
+            .any(|key| key.0 == at)
+    };
+    let index = |app: &App, party: &Arc<yapfast_core::chat::Picture>| {
+        let at = Arc::as_ptr(party) as usize;
+        app.win
+            .pictures
+            .players
+            .keys()
+            .into_iter()
+            .find(|key| key.0 == at)
+            .and_then(|key| app.win.pictures.players.index(&key))
+    };
+    let wanted = |app: &App, gif: &str| app.pictures_shown(false).iter().any(|url| url == gif);
+
+    // Silent in the call: no GIF is asked for.
+    assert!(!wanted(&app, me_gif) && !wanted(&app, bob_gif));
+
+    // Bob speaks on the call stage: his GIF is asked for and, once it has
+    // come, plays; mine isn't.
+    super::change(&mut app, |state| {
+        state.voice.participants[1].speaking = true;
+    });
+    assert!(wanted(&app, bob_gif) && !wanted(&app, me_gif));
+    super::change(&mut app, |state| {
+        state.pictures.insert(bob_gif.into(), bob_party.clone());
+    });
+    assert!(plays(&app, &bob_party));
+
+    // Quiet again, it's kept for the next time.
+    super::change(&mut app, |state| {
+        state.voice.participants[1].speaking = false;
+    });
+    assert!(wanted(&app, bob_gif));
+    super::change(&mut app, |state| {
+        state.voice.participants[1].speaking = true;
+    });
+
+    // Muted cancels speaking: Bob's player pauses (holds its frame index
+    // warm for smooth resumption without advancing) just like the green outline.
+    let paused_at = index(&app, &bob_party).expect("bob played");
+    super::change(&mut app, |state| {
+        state.voice.participants[1].muted = true;
+    });
+    super::redraw(&app);
+    assert_eq!(index(&app, &bob_party), Some(paused_at));
+
+    // Unmuted and speaking again, then Animate::Never holds it still and
+    // drops both the wanted URL and the player.
+    super::change(&mut app, |state| {
+        state.voice.participants[1].muted = false;
+    });
+    assert!(wanted(&app, bob_gif) && plays(&app, &bob_party));
+    app.layout.prefs.animate = crate::layout::Animate::Never;
+    assert!(!wanted(&app, bob_gif) && !plays(&app, &bob_party));
+    app.layout.prefs.animate = crate::layout::Animate::Always;
+
+    // Switch away to a text channel: the rows under the voice channel and
+    // this account's panel hold still, as in Discord's client. Bob plays
+    // while speaking once the call dock lists people.
+    let text_room = app
+        .client
+        .state()
+        .rooms
+        .iter()
+        .find(|room| !room.voice)
+        .expect("a text room")
+        .id
+        .clone();
+    app.client.dispatch(Action::SelectRoom(text_room));
+    let _ = app.sync();
+    assert!(!crate::call::stage::stage_shown(&app));
+
+    super::change(&mut app, |state| {
+        state.pictures.insert(me_gif.into(), me_party.clone());
+        state.voice.participants[0].speaking = true;
+        state.voice.participants[1].speaking = true;
+    });
+    assert!(!wanted(&app, me_gif) && !plays(&app, &me_party));
+    assert!(!wanted(&app, bob_gif) && !plays(&app, &bob_party));
+    app.layout.dock_people = true;
+    assert!(!wanted(&app, me_gif) && !plays(&app, &me_party));
+    assert!(wanted(&app, bob_gif) && plays(&app, &bob_party));
+
+    // Leaving the call releases both the wanted URLs and the players.
+    let _ = crate::call::update(&mut app, Event::Leave);
+    assert!(!wanted(&app, me_gif) && !plays(&app, &me_party));
+    assert!(!wanted(&app, bob_gif) && !plays(&app, &bob_party));
+}
+
+/// The stage lays its tiles out after the view is built: a picture playing
+/// on one goes on through the views that follow, rather than starting over
+/// at each.
+#[test]
+fn a_speaking_avatar_on_the_stage_plays_on_through_new_views() {
+    let (mut app, _folder, _room) = in_call();
+    let still = "https://cdn.discordapp.com/avatars/2/a_bob.png?size=128";
+    let gif = "https://cdn.discordapp.com/avatars/2/a_bob.gif?size=128";
+    let party = super::animated_emoji();
+    app.layout.prefs.animate = crate::layout::Animate::Always;
+    super::change(&mut app, |state| {
+        let mut bob = state.voice.participants[0].clone();
+        bob.id = "preview-bob".into();
+        bob.user = "Bob".into();
+        bob.person = "preview-bob".into();
+        bob.local = false;
+        bob.avatar = Some(still.into());
+        bob.speaking = true;
+        bob.muted = false;
+        bob.connected = true;
+        state.voice.participants.push(bob);
+        state.pictures.insert(gif.into(), party.clone());
+    });
+    assert!(crate::call::stage::stage_shown(&app));
+
+    // The stage's own player: the largest its picture is drawn at.
+    let on_stage = |app: &App| {
+        let at = std::sync::Arc::as_ptr(&party) as usize;
+        let players = &app.win.pictures.players;
+        players
+            .keys()
+            .into_iter()
+            .filter(|key| key.0 == at && key.1 >= 40)
+            .find_map(|key| players.index(&key))
+    };
+    super::redraw(&app);
+    let first = on_stage(&app).expect("it plays");
+    for _ in 0..3 {
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        super::redraw(&app);
+    }
+    let later = on_stage(&app).expect("it still plays");
+    assert!(later > first, "from frame {first} on, not {later} again");
+
+    // Gone from the stage, it goes by the second view after.
+    super::change(&mut app, |state| {
+        state.voice.participants.pop();
+    });
+    super::redraw(&app);
+    super::redraw(&app);
+    assert_eq!(on_stage(&app), None);
+}

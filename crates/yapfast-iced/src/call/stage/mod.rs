@@ -992,12 +992,13 @@ fn stage_tile(
                 }
                 let side = side.round();
                 let opacity = if person.connected { 1.0 } else { 0.5 };
-                let avatar = app.ctx().avatar(
+                let avatar = app.ctx().avatar_animated(
                     person.avatar.as_deref(),
                     &person.user,
                     side,
                     side / 2.0,
                     opacity,
+                    speaking(person),
                 );
                 let content = container(avatar).center(Length::Fill).padding(Padding {
                     bottom: below,
