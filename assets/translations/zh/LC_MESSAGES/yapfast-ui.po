@@ -1677,6 +1677,10 @@ msgstr "正在呼叫 {}..."
 msgid "Calling..."
 msgstr "正在呼叫..."
 
+#: crates/yapfast-iced/src/call/popups/device.rs
+msgid "CAMERA"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Camera"
 msgstr "相机"
@@ -5258,6 +5262,10 @@ msgstr "未找到摄像头。请连接摄像头后重试。"
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "No camera found. Connect one, then refresh."
 msgstr "未找到摄像头。请连接摄像头，然后刷新。"
+
+#: crates/yapfast-iced/src/call/popups/device.rs
+msgid "No cameras found. Connect one, then reopen this menu."
+msgstr ""
 
 #: crates/yapfast-iced/src/browse_channels.rs
 msgid "No channel's name matches that."
@@ -9260,7 +9268,7 @@ msgstr "语音"
 msgid "Voice & Video"
 msgstr "语音和视频"
 
-#: crates/yapfast-iced/src/call/popups/mod.rs
+#: crates/yapfast-iced/src/call/popups/device.rs crates/yapfast-iced/src/call/popups/mod.rs
 msgid "Voice & Video Settings"
 msgstr "语音和视频设置"
 

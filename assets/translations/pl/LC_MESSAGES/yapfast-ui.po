@@ -1681,6 +1681,10 @@ msgstr "Wywołanie {}..."
 msgid "Calling..."
 msgstr "Dzwonię..."
 
+#: crates/yapfast-iced/src/call/popups/device.rs
+msgid "CAMERA"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Camera"
 msgstr "Kamera"
@@ -5266,6 +5270,10 @@ msgstr "Kamery nie znaleziono. Podłącz kamery i spróbuj ponownie."
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "No camera found. Connect one, then refresh."
 msgstr "Nie znaleziono kamery. Podłącz kamery, potem odśwież."
+
+#: crates/yapfast-iced/src/call/popups/device.rs
+msgid "No cameras found. Connect one, then reopen this menu."
+msgstr ""
 
 #: crates/yapfast-iced/src/browse_channels.rs
 msgid "No channel's name matches that."
@@ -9270,7 +9278,7 @@ msgstr "Głosowy"
 msgid "Voice & Video"
 msgstr "Głos i wideo"
 
-#: crates/yapfast-iced/src/call/popups/mod.rs
+#: crates/yapfast-iced/src/call/popups/device.rs crates/yapfast-iced/src/call/popups/mod.rs
 msgid "Voice & Video Settings"
 msgstr "Ustawienia głosu i wideo"
 

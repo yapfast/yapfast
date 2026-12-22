@@ -762,6 +762,40 @@ fn the_input_menu_measures_the_microphone_only_while_it_shows() {
 }
 
 #[test]
+fn the_camera_menu_lists_the_cameras_and_choosing_one_films_with_it() {
+    let (mut app, _folder, _) = in_call();
+    super::change(&mut app, |state| {
+        state.voice.cameras = vec![
+            voice::Device {
+                id: "camera-a".into(),
+                name: "Integrated camera".into(),
+            },
+            voice::Device {
+                id: "camera-b".into(),
+                name: "USB camera".into(),
+            },
+        ];
+    });
+    let _ = crate::call::update(&mut app, Event::Open(Popup::Camera));
+    assert_eq!(app.call.popup, Some(Popup::Camera));
+    assert!(shows(&app, "CAMERA"));
+    assert!(shows(&app, "Integrated camera"));
+    assert!(shows(&app, "USB camera"));
+    let _ = crate::call::update(&mut app, Event::CameraDevice(1));
+    let _ = app.sync();
+    assert_eq!(app.call.popup, None, "choosing closes the menu");
+    assert_eq!(
+        app.client.state().voice.camera.as_deref(),
+        Some("camera-b"),
+        "the call films with the camera chosen"
+    );
+    // A row past the cameras chooses nothing.
+    let _ = crate::call::update(&mut app, Event::CameraDevice(9));
+    let _ = app.sync();
+    assert_eq!(app.client.state().voice.camera.as_deref(), Some("camera-b"));
+}
+
+#[test]
 fn right_clicking_the_soundboard_opens_its_volume_alone() {
     let (mut app, _folder, _) = in_call();
     super::change(&mut app, |state| {

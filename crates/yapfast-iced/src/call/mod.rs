@@ -190,6 +190,8 @@ pub struct Resize {
 pub enum Popup {
     Input,
     Output,
+    /// The cameras to film with, from the camera button.
+    Camera,
     Share,
     Soundboard,
     SoundboardVolume,
@@ -245,6 +247,9 @@ pub enum Event {
     /// the microphone's or the speakers', by its row.
     List,
     Device(bool, usize),
+    /// A camera chosen in the camera menu, by its row: the call films
+    /// with it from now on, in place of the one it was filming with.
+    CameraDevice(usize),
     /// A device menu's volume, the microphone's or the speakers', and
     /// whether it's the drag's last.
     DeviceVolume(bool, u32, bool),
@@ -464,6 +469,14 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             } else {
                 Command::Speaker(id)
             })
+        }
+        Event::CameraDevice(index) => {
+            let Some(device) = voice.cameras.get(index) else {
+                return Task::none();
+            };
+            let id = device.id.clone();
+            popups::close_popup(app);
+            Action::Voice(Command::Camera(id))
         }
         Event::DeviceVolume(input, value, done) => {
             crate::call::popups::device::device_volume(app, input, value, done);
@@ -724,7 +737,13 @@ pub fn call_sync(app: &mut App) -> Task<Message> {
         app.call.full = false;
         if matches!(
             app.call.popup,
-            Some(Popup::Share | Popup::Soundboard | Popup::SoundboardVolume | Popup::MoreOptions)
+            Some(
+                Popup::Camera
+                    | Popup::Share
+                    | Popup::Soundboard
+                    | Popup::SoundboardVolume
+                    | Popup::MoreOptions,
+            )
         ) || app.call.share_listing.is_some()
         {
             crate::call::popups::close_popup(app);
