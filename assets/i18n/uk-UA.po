@@ -339,7 +339,7 @@ msgstr "повідомлення"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "A message in the conversation you're reading"
-msgstr ""
+msgstr "Повідомлення у відкритій розмові"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "A name, avatar, banner and bio for one server."
@@ -355,7 +355,7 @@ msgstr "Нікнейм може містити до {} символів."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "A quiet one for each new message there. Off, only other conversations make a sound."
-msgstr ""
+msgstr "Тихий звук для кожного нового повідомлення в ній. Якщо вимкнено, звук лунає лише в інших розмовах."
 
 #: crates/yapfast-core/src/application/server_settings/mod.rs
 msgid "A role icon can't be animated."
@@ -1511,11 +1511,11 @@ msgstr "Перед тим, як дзвінок з'єднається, відпр
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Before editing a message"
-msgstr ""
+msgstr "Перед редагуванням повідомлення"
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Before leaving a call"
-msgstr ""
+msgstr "Перед виходом із дзвінка"
 
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Before searching, we need to index this server. Give us a bit."
@@ -1523,27 +1523,27 @@ msgstr "Перед пошуком нам потрібно індексувати
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Before sending a message"
-msgstr ""
+msgstr "Перед надсиланням повідомлення"
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Before sharing your activity"
-msgstr ""
+msgstr "Перед показом вашої активності"
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Before showing a notification"
-msgstr ""
+msgstr "Перед показом сповіщення"
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Before showing a plugin notification"
-msgstr ""
+msgstr "Перед показом сповіщення плагіна"
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Before showing that you're typing"
-msgstr ""
+msgstr "Перед показом індикатора набору тексту"
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Before uploading a file"
-msgstr ""
+msgstr "Перед завантаженням файлу"
 
 #: crates/yapfast-iced/src/onboarding.rs
 msgid "Before you can talk here..."
@@ -1683,7 +1683,7 @@ msgstr "Виклик..."
 
 #: crates/yapfast-iced/src/call/popups/device.rs
 msgid "CAMERA"
-msgstr ""
+msgstr "КАМЕРА"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Camera"
@@ -2219,7 +2219,7 @@ msgstr "Не вдалося перевірити оновлення: {}"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Couldn't download Discord's sounds. Check your connection and try again."
-msgstr ""
+msgstr "Не вдалося завантажити звуки Discord. Перевірте підключення й повторіть спробу."
 
 #: crates/yapfast-iced/src/timeline/view.rs
 msgid "Couldn't load earlier messages. Retry"
@@ -2617,6 +2617,10 @@ msgstr "Видалити питання для персоналізації"
 msgid "Delete Emoji"
 msgstr "Видалити емодзі"
 
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "Delete folder"
+msgstr "Видалити папку"
+
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "Delete Integration"
 msgstr "Видалити інтеграцію"
@@ -2827,7 +2831,7 @@ msgstr "Додаток Discord відправляє бітрейт канала,
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Discord's sounds"
-msgstr ""
+msgstr "Звуки Discord"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "discord:// links from other apps and shortcuts open here instead of Discord."
@@ -2895,7 +2899,7 @@ msgstr "Готово"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Download"
-msgstr ""
+msgstr "Завантажити"
 
 #: src/desktop.rs
 msgid "Downloading"
@@ -2907,15 +2911,15 @@ msgstr "Скачано {}%"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Downloading..."
-msgstr ""
+msgstr "Завантаження..."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Downloads Discord's own sounds and makes them your sound set."
-msgstr ""
+msgstr "Завантажує звуки Discord і використовує їх як ваш набір звуків."
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Drag a handle or use the buttons to change which plugin runs first. Plugins always run after their dependencies."
-msgstr ""
+msgstr "Перетягніть маркер або скористайтеся кнопками, щоб змінити порядок запуску плагінів. Плагіни завжди запускаються після своїх залежностей."
 
 #: crates/yapfast-iced/src/settings/font.rs
 msgid "Draw all of Yapfast in your own font. Code and emoji keep their fonts."
@@ -3427,6 +3431,18 @@ msgstr "Флута"
 msgid "Fold down"
 msgstr "Згорнути"
 
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "FOLDER COLOR"
+msgstr "КОЛІР ПАПКИ"
+
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "FOLDER NAME"
+msgstr "НАЗВА ПАПКИ"
+
+#: crates/yapfast-iced/src/place_menus.rs crates/yapfast-iced/src/server_dialogs.rs
+msgid "Folder settings"
+msgstr "Налаштування папки"
+
 #: crates/yapfast-iced/src/forum.rs
 msgid "Follow"
 msgstr "Підписатися"
@@ -3829,7 +3845,7 @@ msgstr "ЛОКАЛЬНИЙ СЕРВЕР"
 
 #: crates/yapfast-iced/src/settings/pages/plugins.rs
 msgid "HOOK ORDER"
-msgstr ""
+msgstr "ПОРЯДОК ОБРОБНИКІВ"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "How far the mouse wheel or touchpad moves lists and message fields."
@@ -4481,7 +4497,7 @@ msgstr "Слухає"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Lists glide as you turn the mouse wheel."
-msgstr ""
+msgstr "Списки плавно прокручуються коліщатком миші."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Lists the first eight people in your call at the sidebar's foot."
@@ -5273,7 +5289,7 @@ msgstr "Камера не знайдена. Підключіть її, поті�
 
 #: crates/yapfast-iced/src/call/popups/device.rs
 msgid "No cameras found. Connect one, then reopen this menu."
-msgstr ""
+msgstr "Камер не знайдено. Під'єднайте камеру й відкрийте це меню знову."
 
 #: crates/yapfast-iced/src/browse_channels.rs
 msgid "No channel's name matches that."
@@ -5785,7 +5801,7 @@ msgstr "Лише ті, хто був запрошений ви та модера
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Only the first plugin ranks quick switcher results."
-msgstr ""
+msgstr "Лише перший плагін упорядковує результати швидкого перемикання."
 
 #: crates/yapfast-iced/src/person_menu.rs
 msgid "Only visible to you"
@@ -6088,7 +6104,7 @@ msgstr "Грати"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Play a sound in the conversation you're reading"
-msgstr ""
+msgstr "Відтворювати звук у відкритій розмові"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Play animations"
@@ -6372,7 +6388,7 @@ msgstr "Питання {0} з {1}"
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Quick switcher results"
-msgstr ""
+msgstr "Результати швидкого перемикання"
 
 #: src/tray.rs
 msgid "Quit"
@@ -6492,7 +6508,7 @@ msgstr "Зменшений рух відповідає налаштування�
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Reduced motion turns it off, but you can turn it back on here."
-msgstr ""
+msgstr "Зменшення руху вимикає цю функцію, але тут її можна ввімкнути знову."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Reduces animations, hover effects and other moving effects."
@@ -7158,6 +7174,10 @@ msgstr "Сервер: вимкнути звук"
 msgid "Server Discovery"
 msgstr "Знайомство з серверами"
 
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "Server Folder"
+msgstr "Папка серверів"
+
 #: crates/yapfast-iced/src/server_settings/profile.rs
 msgid "SERVER INVITE BACKGROUND"
 msgstr "Тло запрошення до сервера"
@@ -7500,7 +7520,7 @@ msgstr "Емодзі та емоції"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Smooth scrolling"
-msgstr ""
+msgstr "Плавне прокручування"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "So you can see them from anywhere in the app."
@@ -7544,7 +7564,7 @@ msgstr "Учасник вийшов з дзвінка"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Someone starts an Activity"
-msgstr ""
+msgstr "Хтось запускає активність"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Someone starts streaming"
@@ -8308,7 +8328,7 @@ msgstr "Вони відключено. Адміністратори вони п�
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "They come straight from Discord and take about 5 MB on this device. Sound files of your own still play in place of them while Custom sound set is on."
-msgstr ""
+msgstr "Вони завантажуються безпосередньо з Discord і займають близько 5 МБ на цьому пристрої. Якщо ввімкнено власний набір звуків, замість них і далі відтворюються ваші звукові файли."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "They get notified of your reply. Switch it for one reply with @ On on the reply bar."
@@ -8652,11 +8672,11 @@ msgstr "Вимкнення цього дає їм повернення до до
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Turning your camera off"
-msgstr ""
+msgstr "Вимкнення камери"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Turning your camera on"
-msgstr ""
+msgstr "Увімкнення камери"
 
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Twitch (Integration)"
@@ -9448,11 +9468,11 @@ msgstr "Коли відтворюються GIF, стікери, емодзі т
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "When opening a link"
-msgstr ""
+msgstr "Під час відкриття посилання"
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "When two or more enabled plugins can handle the same action, you can change their order here."
-msgstr ""
+msgstr "Якщо два чи більше ввімкнених плагінів можуть обробляти ту саму дію, тут можна змінити їхній порядок."
 
 #: crates/yapfast-core/src/application/server_settings/permissions.rs
 msgid "When you put a user in timeout they will not be able to send messages in chat, reply within threads, react to messages, or speak in voice or Stage channels."
@@ -9731,7 +9751,7 @@ msgstr "Ви встановили Yapfast через {}, тому оновіть
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "You leave the call"
-msgstr ""
+msgstr "Ви виходите з дзвінка"
 
 #: crates/yapfast-iced/src/window_bar.rs
 msgid "You made it through everything!"
@@ -9811,7 +9831,7 @@ msgstr "Ви у перегляді"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "You're moved to another call"
-msgstr ""
+msgstr "Вас перемістили до іншого дзвінка"
 
 #: crates/yapfast-iced/src/settings/updates.rs
 msgid "You're running a build from source, so there's nothing to update."

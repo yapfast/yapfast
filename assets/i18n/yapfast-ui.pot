@@ -2616,6 +2616,10 @@ msgstr ""
 msgid "Delete Emoji"
 msgstr ""
 
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "Delete folder"
+msgstr ""
+
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "Delete Integration"
 msgstr ""
@@ -3422,6 +3426,18 @@ msgstr ""
 
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Fold down"
+msgstr ""
+
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "FOLDER COLOR"
+msgstr ""
+
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "FOLDER NAME"
+msgstr ""
+
+#: crates/yapfast-iced/src/place_menus.rs crates/yapfast-iced/src/server_dialogs.rs
+msgid "Folder settings"
 msgstr ""
 
 #: crates/yapfast-iced/src/forum.rs
@@ -7152,6 +7168,10 @@ msgstr ""
 
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Server Discovery"
+msgstr ""
+
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "Server Folder"
 msgstr ""
 
 #: crates/yapfast-iced/src/server_settings/profile.rs

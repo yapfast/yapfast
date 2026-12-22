@@ -7,7 +7,6 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
-
 #: crates/yapfast-iced/src/call/popups/share.rs
 msgid " (up to 4K)"
 msgstr " (최대 4K)"
@@ -334,6 +333,10 @@ msgstr "메시지"
 msgid "a message"
 msgstr "메시지"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "A message in the conversation you're reading"
+msgstr "읽고 있는 대화에 메시지가 도착함"
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "A name, avatar, banner and bio for one server."
 msgstr "하나의 서버에 대한 이름, 아바타, 배너, 바이오"
@@ -345,6 +348,10 @@ msgstr "사람들이 이 호출에 가입하거나 탈퇴할 때 새로운 코�
 #: crates/yapfast-iced/src/profile/editor/card.rs crates/yapfast-iced/src/profile/editor/page.rs
 msgid "A nickname can be up to {} characters."
 msgstr "별명은 최대 {}개의 문자를 가질 수 있습니다."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "A quiet one for each new message there. Off, only other conversations make a sound."
+msgstr "해당 대화의 새 메시지마다 조용한 소리를 재생합니다. 끄면 다른 대화에서만 소리가 납니다."
 
 #: crates/yapfast-core/src/application/server_settings/mod.rs
 msgid "A role icon can't be animated."
@@ -1498,9 +1505,41 @@ msgstr "기본 금지 사항은 계정 및 IP에 의해 발생합니다. 사용�
 msgid "Before a call connects, sends a few small packets to the voice server, then waits, as Discord Drover does. Joining a call takes the wait longer."
 msgstr "전화가 연결되기 전에, 음성 서버에 작은 패킷을 보내고, Discord 드로버처럼 기다립니다. 전화에 가입하려면 더 오래 기다려야 합니다."
 
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before editing a message"
+msgstr "메시지를 수정하기 전"
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before leaving a call"
+msgstr "통화에서 나가기 전"
+
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Before searching, we need to index this server. Give us a bit."
 msgstr "검색하기 전에 이 서버를 인덱스해야 합니다. 좀 줘"
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before sending a message"
+msgstr "메시지를 보내기 전"
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before sharing your activity"
+msgstr "내 활동을 공유하기 전"
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before showing a notification"
+msgstr "알림을 표시하기 전"
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before showing a plugin notification"
+msgstr "플러그인 알림을 표시하기 전"
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before showing that you're typing"
+msgstr "입력 중임을 표시하기 전"
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Before uploading a file"
+msgstr "파일을 업로드하기 전"
 
 #: crates/yapfast-iced/src/onboarding.rs
 msgid "Before you can talk here..."
@@ -1637,6 +1676,10 @@ msgstr "{} 전화..."
 #: crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Calling..."
 msgstr "전화해..."
+
+#: crates/yapfast-iced/src/call/popups/device.rs
+msgid "CAMERA"
+msgstr "카메라"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Camera"
@@ -2170,6 +2213,10 @@ msgstr "카메라를 켜지 못했어요"
 msgid "Couldn't check for updates: {}"
 msgstr "업데이트를 확인할 수 없었습니다: {}"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Couldn't download Discord's sounds. Check your connection and try again."
+msgstr "Discord 소리를 다운로드할 수 없습니다. 연결을 확인하고 다시 시도하세요."
+
 #: crates/yapfast-iced/src/timeline/view.rs
 msgid "Couldn't load earlier messages. Retry"
 msgstr "이전 메세지를 로드할 수 없었어요 다시 시도해 보세요"
@@ -2566,6 +2613,10 @@ msgstr "사용자 정의 질문을 삭제"
 msgid "Delete Emoji"
 msgstr "이모지 삭제"
 
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "Delete folder"
+msgstr "폴더 삭제"
+
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "Delete Integration"
 msgstr "통합을 삭제"
@@ -2775,6 +2826,10 @@ msgid "Discord's own app sends the channel's bitrate, 64 kbps unless the server 
 msgstr "Discord의 앱은 채널의 비트레이트를 전송합니다. 서버가 변경하지 않는 한 64 kbps입니다. 세 개의 부스트를 가진 서버에서 최대 384 kbps입니다"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Discord's sounds"
+msgstr "Discord 소리"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "discord:// links from other apps and shortcuts open here instead of Discord."
 msgstr "Discord://는 다른 앱의 링크와 단축키가 Discord 대신 열립니다."
 
@@ -2838,6 +2893,10 @@ msgstr "다시 나타나지 마"
 msgid "Done"
 msgstr "완료"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Download"
+msgstr "다운로드"
+
 #: src/desktop.rs
 msgid "Downloading"
 msgstr "다운로드"
@@ -2845,6 +2904,18 @@ msgstr "다운로드"
 #: src/desktop.rs
 msgid "Downloading {}%"
 msgstr "다운로드 {}%"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Downloading..."
+msgstr "다운로드 중..."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Downloads Discord's own sounds and makes them your sound set."
+msgstr "Discord의 소리를 다운로드하여 내 소리 세트로 사용합니다."
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Drag a handle or use the buttons to change which plugin runs first. Plugins always run after their dependencies."
+msgstr "핸들을 끌거나 버튼을 사용하여 플러그인 실행 순서를 변경하세요. 플러그인은 항상 종속 항목이 실행된 후 실행됩니다."
 
 #: crates/yapfast-iced/src/settings/font.rs
 msgid "Draw all of Yapfast in your own font. Code and emoji keep their fonts."
@@ -3352,6 +3423,18 @@ msgstr "플루트"
 msgid "Fold down"
 msgstr "접어라"
 
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "FOLDER COLOR"
+msgstr "폴더 색상"
+
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "FOLDER NAME"
+msgstr "폴더 이름"
+
+#: crates/yapfast-iced/src/place_menus.rs crates/yapfast-iced/src/server_dialogs.rs
+msgid "Folder settings"
+msgstr "폴더 설정"
+
 #: crates/yapfast-iced/src/forum.rs
 msgid "Follow"
 msgstr "따라와"
@@ -3751,6 +3834,10 @@ msgstr "이 모달을 건너뛰기 위해 임베디스를 클리어할 때 시 t
 #: crates/yapfast-iced/src/signin.rs
 msgid "HOMESERVER"
 msgstr "홈서버"
+
+#: crates/yapfast-iced/src/settings/pages/plugins.rs
+msgid "HOOK ORDER"
+msgstr "훅 실행 순서"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "How far the mouse wheel or touchpad moves lists and message fields."
@@ -4401,6 +4488,10 @@ msgid "Listening"
 msgstr "듣기"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Lists glide as you turn the mouse wheel."
+msgstr "마우스 휠을 돌리면 목록이 부드럽게 이동합니다."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Lists the first eight people in your call at the sidebar's foot."
 msgstr "첫 번째 8명을 나열합니다."
 
@@ -4936,7 +5027,7 @@ msgstr "제안서"
 msgid "Move Channel"
 msgstr "이동 채널"
 
-#: crates/yapfast-iced/src/server_settings/roles/list.rs
+#: crates/yapfast-iced/src/server_settings/roles/list.rs crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Move Down"
 msgstr "아래로 이동"
 
@@ -4956,7 +5047,7 @@ msgstr "이동 역할"
 msgid "Move to"
 msgstr "이동"
 
-#: crates/yapfast-iced/src/server_settings/roles/list.rs
+#: crates/yapfast-iced/src/server_settings/roles/list.rs crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Move Up"
 msgstr "위로 올라와"
 
@@ -5187,6 +5278,10 @@ msgstr "카메라가 발견되지 않았습니다. 하나 연결하고 다시 �
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "No camera found. Connect one, then refresh."
 msgstr "카메라가 발견되지 않았습니다. 1개를 연결하고, 다시 리프레쉬해"
+
+#: crates/yapfast-iced/src/call/popups/device.rs
+msgid "No cameras found. Connect one, then reopen this menu."
+msgstr "카메라를 찾을 수 없습니다. 카메라를 연결한 후 이 메뉴를 다시 여세요."
 
 #: crates/yapfast-iced/src/browse_channels.rs
 msgid "No channel's name matches that."
@@ -5696,6 +5791,10 @@ msgstr "초청자나 진행자만 볼 수 있습니다"
 msgid "Only people you invite and moderators can see. You can invite new people by @mentioning them."
 msgstr "초청자와 진행자만 볼 수 있습니다. 새로운 사람들을 초대할 수 있습니다."
 
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Only the first plugin ranks quick switcher results."
+msgstr "첫 번째 플러그인만 빠른 전환기 결과의 순위를 정합니다."
+
 #: crates/yapfast-iced/src/person_menu.rs
 msgid "Only visible to you"
 msgstr "오직 당신만 볼 수 있습니다"
@@ -5994,6 +6093,10 @@ msgid "Play"
 msgstr "재생"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Play a sound in the conversation you're reading"
+msgstr "읽고 있는 대화에서 소리 재생"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Play animations"
 msgstr "애니메이션을 재생"
 
@@ -6273,6 +6376,10 @@ msgstr "질문"
 msgid "Question {0} of {1}"
 msgstr "{1} 의 {0} 의 질문"
 
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "Quick switcher results"
+msgstr "빠른 전환기 결과"
+
 #: src/tray.rs
 msgid "Quit"
 msgstr "종료"
@@ -6388,6 +6495,10 @@ msgstr "움직임을 줄이세요"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Reduced motion follows whether your desktop turns its animations off."
 msgstr "운동이 줄어드는 것은 데스크톱에서 애니메이션을 끄는지 여부를 나타냅니다."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Reduced motion turns it off, but you can turn it back on here."
+msgstr "동작 줄이기가 이 기능을 끄지만 여기서 다시 켤 수 있습니다."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Reduces animations, hover effects and other moving effects."
@@ -6565,7 +6676,7 @@ msgstr "필요해요, 하나를 선택하세요."
 msgid "Resend Code"
 msgstr "복제 코드"
 
-#: crates/yapfast-iced/src/settings/mod.rs crates/yapfast-iced-kit/src/form.rs
+#: crates/yapfast-iced/src/settings/mod.rs crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs crates/yapfast-iced-kit/src/form.rs
 msgid "Reset"
 msgstr "초기화"
 
@@ -7053,6 +7164,10 @@ msgstr "서버에서 헤드셋 음소거"
 msgid "Server Discovery"
 msgstr "서버 발견"
 
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "Server Folder"
+msgstr "서버 폴더"
+
 #: crates/yapfast-iced/src/server_settings/profile.rs
 msgid "SERVER INVITE BACKGROUND"
 msgstr "서버 초청 배경"
@@ -7245,6 +7360,10 @@ msgstr "더 많이 보여줘"
 msgid "Show My Own Camera"
 msgstr "내 자신의 카메라를 보여줘"
 
+#: crates/yapfast-iced/src/call/popups/person.rs
+msgid "Show My Screen Share"
+msgstr "내 화면 공유 표시"
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Show name styles"
 msgstr "이름 스타일을 표시"
@@ -7390,6 +7509,10 @@ msgid "Smileys & emotion"
 msgstr "웃음과 감정"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Smooth scrolling"
+msgstr "부드러운 스크롤"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "So you can see them from anywhere in the app."
 msgstr "그래서 앱에서 어디서나 볼 수 있습니다."
 
@@ -7428,6 +7551,10 @@ msgstr "누군가가 전화에 합류합니다"
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Someone leaves the call"
 msgstr "누군가 전화를 남겼어"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Someone starts an Activity"
+msgstr "누군가 활동을 시작할 때"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Someone starts streaming"
@@ -8190,6 +8317,10 @@ msgid "They appear locked. Server admins hid them on purpose."
 msgstr "잠겨 있는 것처럼 보입니다. 서버 관리자들은 의도적으로 숨겼어요"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "They come straight from Discord and take about 5 MB on this device. Sound files of your own still play in place of them while Custom sound set is on."
+msgstr "Discord에서 직접 가져오며 이 기기에서 약 5MB를 차지합니다. 사용자 지정 소리 세트가 켜져 있으면 내 소리 파일이 계속 대신 재생됩니다."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "They get notified of your reply. Switch it for one reply with @ On on the reply bar."
 msgstr "그들은 당신의 답변에 대해 알립니다. 응답 표시줄에 @On으로 한 응답으로 전환하십시오."
 
@@ -8332,6 +8463,10 @@ msgstr "이 서버는 모든 장점을 가지고 있습니다."
 #: crates/yapfast-iced/src/settings/pages/accessibility.rs
 msgid "This setting has been automatically disabled because of your Reduced Motion setting."
 msgstr "이 설정은 Reduced Motion 설정으로 인해 자동으로 비활성화되었습니다."
+
+#: crates/yapfast-iced/src/call/stage/mod.rs
+msgid "This stream has been hidden."
+msgstr "이 스트림은 숨겨져 있습니다."
 
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "This theme doesn't set a window look, so yours shows."
@@ -8524,6 +8659,14 @@ msgstr "전화에 가입할 때 마이크를 켜세요"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Turning it off gives them back to the app that had them."
 msgstr "이 앱을 꺼내면 어플리케이션으로 되돌릴 수 있습니다."
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Turning your camera off"
+msgstr "카메라 끄기"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Turning your camera on"
+msgstr "카메라 켜기"
 
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Twitch (Integration)"
@@ -9145,7 +9288,7 @@ msgstr "음성"
 msgid "Voice & Video"
 msgstr "음성 및 비디오"
 
-#: crates/yapfast-iced/src/call/popups/mod.rs
+#: crates/yapfast-iced/src/call/popups/device.rs crates/yapfast-iced/src/call/popups/mod.rs
 msgid "Voice & Video Settings"
 msgstr "음성 및 비디오 설정"
 
@@ -9312,6 +9455,14 @@ msgstr "친구가 게임을 하거나 음성으로 어울리는 것 같은 활�
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "When GIFs, stickers, emoji and other moving pictures play."
 msgstr "GIFs, 스티커, 이모지, 그리고 다른 움직이는 사진들이 재생될 때"
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "When opening a link"
+msgstr "링크를 열 때"
+
+#: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
+msgid "When two or more enabled plugins can handle the same action, you can change their order here."
+msgstr "활성화된 플러그인 둘 이상이 같은 작업을 처리할 수 있으면 여기서 순서를 변경할 수 있습니다."
 
 #: crates/yapfast-core/src/application/server_settings/permissions.rs
 msgid "When you put a user in timeout they will not be able to send messages in chat, reply within threads, react to messages, or speak in voice or Stage channels."
@@ -9586,6 +9737,10 @@ msgstr "아무도 막지 않았어"
 msgid "You installed Yapfast with {}, so update it there."
 msgstr "Yapfast과 {}를 설치하셨어요."
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "You leave the call"
+msgstr "통화에서 나갈 때"
+
 #: crates/yapfast-iced/src/window_bar.rs
 msgid "You made it through everything!"
 msgstr "넌 모든 걸 지냈어!"
@@ -9661,6 +9816,10 @@ msgstr "여기 혼자 있어 당신이 원하는 만큼 머무르세요. 다른 
 #: crates/yapfast-iced/src/settings/pages/account.rs
 msgid "You're in the preview"
 msgstr "당신은 미리보기에 있습니다"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "You're moved to another call"
+msgstr "다른 통화로 이동됨"
 
 #: crates/yapfast-iced/src/settings/updates.rs
 msgid "You're running a build from source, so there's nothing to update."

@@ -337,7 +337,7 @@ msgstr "eine Nachricht"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "A message in the conversation you're reading"
-msgstr ""
+msgstr "Eine Nachricht in der Unterhaltung, die du gerade liest"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "A name, avatar, banner and bio for one server."
@@ -353,7 +353,7 @@ msgstr "Ein Spitzname darf bis zu {} Zeichen lang sein."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "A quiet one for each new message there. Off, only other conversations make a sound."
-msgstr ""
+msgstr "Ein leiser Sound bei jeder neuen Nachricht dort. Ist dies deaktiviert, ertönen nur Sounds in anderen Unterhaltungen."
 
 #: crates/yapfast-core/src/application/server_settings/mod.rs
 msgid "A role icon can't be animated."
@@ -1509,11 +1509,11 @@ msgstr "Sendet vor dem Verbinden eines Anrufs ein paar kleine Pakete an den Spra
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Before editing a message"
-msgstr ""
+msgstr "Vor dem Bearbeiten einer Nachricht"
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Before leaving a call"
-msgstr ""
+msgstr "Vor dem Verlassen eines Anrufs"
 
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Before searching, we need to index this server. Give us a bit."
@@ -1521,27 +1521,27 @@ msgstr "Bevor du suchen kannst, müssen wir diesen Server indexieren. Gib uns ei
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Before sending a message"
-msgstr ""
+msgstr "Vor dem Senden einer Nachricht"
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Before sharing your activity"
-msgstr ""
+msgstr "Vor dem Teilen deiner Aktivität"
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Before showing a notification"
-msgstr ""
+msgstr "Vor dem Anzeigen einer Benachrichtigung"
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Before showing a plugin notification"
-msgstr ""
+msgstr "Vor dem Anzeigen einer Plugin-Benachrichtigung"
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Before showing that you're typing"
-msgstr ""
+msgstr "Vor dem Anzeigen deiner Tippaktivität"
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Before uploading a file"
-msgstr ""
+msgstr "Vor dem Hochladen einer Datei"
 
 #: crates/yapfast-iced/src/onboarding.rs
 msgid "Before you can talk here..."
@@ -1681,7 +1681,7 @@ msgstr "Rufe an..."
 
 #: crates/yapfast-iced/src/call/popups/device.rs
 msgid "CAMERA"
-msgstr ""
+msgstr "KAMERA"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Camera"
@@ -2217,7 +2217,7 @@ msgstr "Die Suche nach Updates ist fehlgeschlagen: {}"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Couldn't download Discord's sounds. Check your connection and try again."
-msgstr ""
+msgstr "Die Sounds von Discord konnten nicht heruntergeladen werden. Prüfe deine Verbindung und versuche es erneut."
 
 #: crates/yapfast-iced/src/timeline/view.rs
 msgid "Couldn't load earlier messages. Retry"
@@ -2615,6 +2615,10 @@ msgstr "Anpassungsfrage gelöscht"
 msgid "Delete Emoji"
 msgstr "Emoji gelöscht"
 
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "Delete folder"
+msgstr "Ordner löschen"
+
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "Delete Integration"
 msgstr "Integration gelöscht"
@@ -2825,7 +2829,7 @@ msgstr "Discords eigene App sendet mit der Bitrate des Kanals, 64 kbps, sofern d
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Discord's sounds"
-msgstr ""
+msgstr "Discord-Sounds"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "discord:// links from other apps and shortcuts open here instead of Discord."
@@ -2893,7 +2897,7 @@ msgstr "Fertig"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Download"
-msgstr ""
+msgstr "Herunterladen"
 
 #: src/desktop.rs
 msgid "Downloading"
@@ -2905,15 +2909,15 @@ msgstr "Wird heruntergeladen: {}%"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Downloading..."
-msgstr ""
+msgstr "Wird heruntergeladen..."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Downloads Discord's own sounds and makes them your sound set."
-msgstr ""
+msgstr "Lädt die Sounds von Discord herunter und verwendet sie als dein Soundset."
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Drag a handle or use the buttons to change which plugin runs first. Plugins always run after their dependencies."
-msgstr ""
+msgstr "Ziehe den Griff oder verwende die Schaltflächen, um die Reihenfolge der Plugins zu ändern. Plugins werden immer nach ihren Abhängigkeiten ausgeführt."
 
 #: crates/yapfast-iced/src/settings/font.rs
 msgid "Draw all of Yapfast in your own font. Code and emoji keep their fonts."
@@ -3423,6 +3427,18 @@ msgstr "Flöte"
 msgid "Fold down"
 msgstr "Darunter aufklappen"
 
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "FOLDER COLOR"
+msgstr "ORDNERFARBE"
+
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "FOLDER NAME"
+msgstr "ORDNERNAME"
+
+#: crates/yapfast-iced/src/place_menus.rs crates/yapfast-iced/src/server_dialogs.rs
+msgid "Folder settings"
+msgstr "Ordnereinstellungen"
+
 #: crates/yapfast-iced/src/forum.rs
 msgid "Follow"
 msgstr "Folgen"
@@ -3825,7 +3841,7 @@ msgstr "HOMESERVER"
 
 #: crates/yapfast-iced/src/settings/pages/plugins.rs
 msgid "HOOK ORDER"
-msgstr ""
+msgstr "REIHENFOLGE DER HOOKS"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "How far the mouse wheel or touchpad moves lists and message fields."
@@ -4477,7 +4493,7 @@ msgstr "Hört zu"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Lists glide as you turn the mouse wheel."
-msgstr ""
+msgstr "Listen gleiten beim Drehen des Mausrads."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Lists the first eight people in your call at the sidebar's foot."
@@ -5269,7 +5285,7 @@ msgstr "Keine Kamera gefunden. Schließe eine an und aktualisiere dann."
 
 #: crates/yapfast-iced/src/call/popups/device.rs
 msgid "No cameras found. Connect one, then reopen this menu."
-msgstr ""
+msgstr "Keine Kameras gefunden. Schließe eine Kamera an und öffne dieses Menü erneut."
 
 #: crates/yapfast-iced/src/browse_channels.rs
 msgid "No channel's name matches that."
@@ -5781,7 +5797,7 @@ msgstr "Nur eingeladene Personen und Moderatoren können das sehen. Du kannst ne
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Only the first plugin ranks quick switcher results."
-msgstr ""
+msgstr "Nur das erste Plugin sortiert die Ergebnisse des Schnellwechslers."
 
 #: crates/yapfast-iced/src/person_menu.rs
 msgid "Only visible to you"
@@ -6083,7 +6099,7 @@ msgstr "Abspielen"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Play a sound in the conversation you're reading"
-msgstr ""
+msgstr "Einen Sound in der gerade gelesenen Unterhaltung abspielen"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Play animations"
@@ -6367,7 +6383,7 @@ msgstr "Frage {0} von {1}"
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Quick switcher results"
-msgstr ""
+msgstr "Ergebnisse des Schnellwechslers"
 
 #: src/tray.rs
 msgid "Quit"
@@ -6487,7 +6503,7 @@ msgstr "„Reduzierte Bewegung“ folgt, ob dein Desktop Animationen ausschaltet
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Reduced motion turns it off, but you can turn it back on here."
-msgstr ""
+msgstr "Reduzierte Bewegung deaktiviert dies, du kannst es hier aber wieder aktivieren."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Reduces animations, hover effects and other moving effects."
@@ -7153,6 +7169,10 @@ msgstr "Server-Taubschaltung"
 msgid "Server Discovery"
 msgstr "Server-Entdeckung"
 
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "Server Folder"
+msgstr "Serverordner"
+
 #: crates/yapfast-iced/src/server_settings/profile.rs
 msgid "SERVER INVITE BACKGROUND"
 msgstr "HINTERGRUND DER SERVEREINLADUNG"
@@ -7495,7 +7515,7 @@ msgstr "Smileys & Emotionen"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Smooth scrolling"
-msgstr ""
+msgstr "Sanftes Scrollen"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "So you can see them from anywhere in the app."
@@ -7539,7 +7559,7 @@ msgstr "Jemand verlässt den Anruf"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Someone starts an Activity"
-msgstr ""
+msgstr "Jemand startet eine Aktivität"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Someone starts streaming"
@@ -8303,7 +8323,7 @@ msgstr "Sie erscheinen gesperrt. Server-Admins haben sie absichtlich ausgeblende
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "They come straight from Discord and take about 5 MB on this device. Sound files of your own still play in place of them while Custom sound set is on."
-msgstr ""
+msgstr "Sie stammen direkt von Discord und belegen etwa 5 MB auf diesem Gerät. Wenn das benutzerdefinierte Soundset aktiviert ist, werden weiterhin deine eigenen Sounddateien stattdessen abgespielt."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "They get notified of your reply. Switch it for one reply with @ On on the reply bar."
@@ -8647,11 +8667,11 @@ msgstr "Beim Ausschalten gehen sie an die App zurück, die sie vorher hatte."
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Turning your camera off"
-msgstr ""
+msgstr "Kamera ausschalten"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Turning your camera on"
-msgstr ""
+msgstr "Kamera einschalten"
 
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Twitch (Integration)"
@@ -9443,11 +9463,11 @@ msgstr "Wann GIFs, Sticker, Emojis und andere bewegte Bilder laufen."
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "When opening a link"
-msgstr ""
+msgstr "Beim Öffnen eines Links"
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "When two or more enabled plugins can handle the same action, you can change their order here."
-msgstr ""
+msgstr "Wenn zwei oder mehr aktivierte Plugins dieselbe Aktion verarbeiten können, kannst du hier ihre Reihenfolge ändern."
 
 #: crates/yapfast-core/src/application/server_settings/permissions.rs
 msgid "When you put a user in timeout they will not be able to send messages in chat, reply within threads, react to messages, or speak in voice or Stage channels."
@@ -9725,7 +9745,7 @@ msgstr "Du hast Yapfast über {} installiert, aktualisiere es also dort."
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "You leave the call"
-msgstr ""
+msgstr "Du verlässt den Anruf"
 
 #: crates/yapfast-iced/src/window_bar.rs
 msgid "You made it through everything!"
@@ -9805,7 +9825,7 @@ msgstr "Du bist in der Vorschau"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "You're moved to another call"
-msgstr ""
+msgstr "Du wirst in einen anderen Anruf verschoben"
 
 #: crates/yapfast-iced/src/settings/updates.rs
 msgid "You're running a build from source, so there's nothing to update."

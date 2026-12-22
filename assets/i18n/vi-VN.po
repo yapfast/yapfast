@@ -335,7 +335,7 @@ msgstr "một tin nhắn"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "A message in the conversation you're reading"
-msgstr ""
+msgstr "Tin nhắn trong cuộc trò chuyện bạn đang đọc"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "A name, avatar, banner and bio for one server."
@@ -351,7 +351,7 @@ msgstr "Tên gọi có thể lên đến {} ký tự."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "A quiet one for each new message there. Off, only other conversations make a sound."
-msgstr ""
+msgstr "Âm thanh nhẹ cho mỗi tin nhắn mới ở đó. Khi tắt, chỉ các cuộc trò chuyện khác phát âm thanh."
 
 #: crates/yapfast-core/src/application/server_settings/mod.rs
 msgid "A role icon can't be animated."
@@ -1507,11 +1507,11 @@ msgstr "Trước khi cuộc gọi kết nối, gửi một vài gói dữ liệu
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Before editing a message"
-msgstr ""
+msgstr "Trước khi chỉnh sửa tin nhắn"
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Before leaving a call"
-msgstr ""
+msgstr "Trước khi rời cuộc gọi"
 
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Before searching, we need to index this server. Give us a bit."
@@ -1519,27 +1519,27 @@ msgstr "Trước khi tìm kiếm, chúng ta cần lập chỉ mục cho máy ch�
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Before sending a message"
-msgstr ""
+msgstr "Trước khi gửi tin nhắn"
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Before sharing your activity"
-msgstr ""
+msgstr "Trước khi chia sẻ hoạt động của bạn"
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Before showing a notification"
-msgstr ""
+msgstr "Trước khi hiển thị thông báo"
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Before showing a plugin notification"
-msgstr ""
+msgstr "Trước khi hiển thị thông báo của plugin"
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Before showing that you're typing"
-msgstr ""
+msgstr "Trước khi hiển thị rằng bạn đang nhập"
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Before uploading a file"
-msgstr ""
+msgstr "Trước khi tải tệp lên"
 
 #: crates/yapfast-iced/src/onboarding.rs
 msgid "Before you can talk here..."
@@ -1679,7 +1679,7 @@ msgstr "Đang gọi..."
 
 #: crates/yapfast-iced/src/call/popups/device.rs
 msgid "CAMERA"
-msgstr ""
+msgstr "CAMERA"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Camera"
@@ -2215,7 +2215,7 @@ msgstr "Không thể kiểm tra cập nhật: {}"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Couldn't download Discord's sounds. Check your connection and try again."
-msgstr ""
+msgstr "Không thể tải âm thanh của Discord xuống. Hãy kiểm tra kết nối và thử lại."
 
 #: crates/yapfast-iced/src/timeline/view.rs
 msgid "Couldn't load earlier messages. Retry"
@@ -2613,6 +2613,10 @@ msgstr "Xóa câu hỏi tùy chỉnh"
 msgid "Delete Emoji"
 msgstr "Xóa Emoji"
 
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "Delete folder"
+msgstr "Xóa thư mục"
+
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "Delete Integration"
 msgstr "Xóa Tích Hợp"
@@ -2823,7 +2827,7 @@ msgstr "Ứng dụng Discord gửi tốc độ băng thông kênh, 64 kbps trừ
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Discord's sounds"
-msgstr ""
+msgstr "Âm thanh của Discord"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "discord:// links from other apps and shortcuts open here instead of Discord."
@@ -2891,7 +2895,7 @@ msgstr "Xong"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Download"
-msgstr ""
+msgstr "Tải xuống"
 
 #: src/desktop.rs
 msgid "Downloading"
@@ -2903,15 +2907,15 @@ msgstr "Đang tải xuống {}%"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Downloading..."
-msgstr ""
+msgstr "Đang tải xuống..."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Downloads Discord's own sounds and makes them your sound set."
-msgstr ""
+msgstr "Tải âm thanh của Discord xuống và sử dụng làm bộ âm thanh của bạn."
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Drag a handle or use the buttons to change which plugin runs first. Plugins always run after their dependencies."
-msgstr ""
+msgstr "Kéo tay cầm hoặc dùng các nút để thay đổi thứ tự chạy plugin. Plugin luôn chạy sau các phần phụ thuộc của chúng."
 
 #: crates/yapfast-iced/src/settings/font.rs
 msgid "Draw all of Yapfast in your own font. Code and emoji keep their fonts."
@@ -3419,6 +3423,18 @@ msgstr "Flute"
 msgid "Fold down"
 msgstr "Gập xuống"
 
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "FOLDER COLOR"
+msgstr "MÀU THƯ MỤC"
+
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "FOLDER NAME"
+msgstr "TÊN THƯ MỤC"
+
+#: crates/yapfast-iced/src/place_menus.rs crates/yapfast-iced/src/server_dialogs.rs
+msgid "Folder settings"
+msgstr "Cài đặt thư mục"
+
 #: crates/yapfast-iced/src/forum.rs
 msgid "Follow"
 msgstr "Theo dõi"
@@ -3821,7 +3837,7 @@ msgstr "HOMESERVER"
 
 #: crates/yapfast-iced/src/settings/pages/plugins.rs
 msgid "HOOK ORDER"
-msgstr ""
+msgstr "THỨ TỰ HOOK"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "How far the mouse wheel or touchpad moves lists and message fields."
@@ -4473,7 +4489,7 @@ msgstr "Đang nghe"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Lists glide as you turn the mouse wheel."
-msgstr ""
+msgstr "Danh sách cuộn mượt khi bạn xoay con lăn chuột."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Lists the first eight people in your call at the sidebar's foot."
@@ -5265,7 +5281,7 @@ msgstr "Không tìm thấy máy ảnh. Kết nối một thiết bị, rồi c�
 
 #: crates/yapfast-iced/src/call/popups/device.rs
 msgid "No cameras found. Connect one, then reopen this menu."
-msgstr ""
+msgstr "Không tìm thấy camera. Hãy kết nối một camera rồi mở lại menu này."
 
 #: crates/yapfast-iced/src/browse_channels.rs
 msgid "No channel's name matches that."
@@ -5777,7 +5793,7 @@ msgstr "Chỉ những người bạn mời và người quản trị mới có t
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Only the first plugin ranks quick switcher results."
-msgstr ""
+msgstr "Chỉ plugin đầu tiên sắp xếp các kết quả của bộ chuyển đổi nhanh."
 
 #: crates/yapfast-iced/src/person_menu.rs
 msgid "Only visible to you"
@@ -6078,7 +6094,7 @@ msgstr "Chơi"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Play a sound in the conversation you're reading"
-msgstr ""
+msgstr "Phát âm thanh trong cuộc trò chuyện bạn đang đọc"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Play animations"
@@ -6362,7 +6378,7 @@ msgstr "Câu hỏi {0} của {1}"
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Quick switcher results"
-msgstr ""
+msgstr "Kết quả của bộ chuyển đổi nhanh"
 
 #: src/tray.rs
 msgid "Quit"
@@ -6482,7 +6498,7 @@ msgstr "Giảm chuyển động theo thiết lập tắt hiệu ứng chuyển �
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Reduced motion turns it off, but you can turn it back on here."
-msgstr ""
+msgstr "Giảm chuyển động sẽ tắt tính năng này, nhưng bạn có thể bật lại tại đây."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Reduces animations, hover effects and other moving effects."
@@ -7148,6 +7164,10 @@ msgstr "Tắt âm từ phòng này"
 msgid "Server Discovery"
 msgstr "Khám Phá Máy Chủ"
 
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "Server Folder"
+msgstr "Thư mục máy chủ"
+
 #: crates/yapfast-iced/src/server_settings/profile.rs
 msgid "SERVER INVITE BACKGROUND"
 msgstr "Ảnh Nền Lời Mời Vào Máy Chủ"
@@ -7490,7 +7510,7 @@ msgstr "Biểu tượng & cảm xúc"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Smooth scrolling"
-msgstr ""
+msgstr "Cuộn mượt"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "So you can see them from anywhere in the app."
@@ -7534,7 +7554,7 @@ msgstr "Ai đó rời cuộc gọi"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Someone starts an Activity"
-msgstr ""
+msgstr "Có người bắt đầu một hoạt động"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Someone starts streaming"
@@ -8298,7 +8318,7 @@ msgstr "Chúng hiện ra bị khóa. Quản trị viên server đã ẩn chúng 
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "They come straight from Discord and take about 5 MB on this device. Sound files of your own still play in place of them while Custom sound set is on."
-msgstr ""
+msgstr "Chúng đến trực tiếp từ Discord và chiếm khoảng 5 MB trên thiết bị này. Khi bật bộ âm thanh tùy chỉnh, các tệp âm thanh của bạn vẫn được phát thay thế."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "They get notified of your reply. Switch it for one reply with @ On on the reply bar."
@@ -8642,11 +8662,11 @@ msgstr "Tắt tính năng này sẽ trả lại nội dung cho ứng dụng ban 
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Turning your camera off"
-msgstr ""
+msgstr "Tắt camera của bạn"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Turning your camera on"
-msgstr ""
+msgstr "Bật camera của bạn"
 
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Twitch (Integration)"
@@ -9438,11 +9458,11 @@ msgstr "Khi các hình ảnh động như GIF, sticker, biểu tượng cảm x�
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "When opening a link"
-msgstr ""
+msgstr "Khi mở liên kết"
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "When two or more enabled plugins can handle the same action, you can change their order here."
-msgstr ""
+msgstr "Nếu hai plugin được bật trở lên có thể xử lý cùng một thao tác, bạn có thể thay đổi thứ tự của chúng tại đây."
 
 #: crates/yapfast-core/src/application/server_settings/permissions.rs
 msgid "When you put a user in timeout they will not be able to send messages in chat, reply within threads, react to messages, or speak in voice or Stage channels."
@@ -9719,7 +9739,7 @@ msgstr "Bạn đã cài đặt Yapfast bằng {}, hãy cập nhật tại đó."
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "You leave the call"
-msgstr ""
+msgstr "Bạn rời cuộc gọi"
 
 #: crates/yapfast-iced/src/window_bar.rs
 msgid "You made it through everything!"
@@ -9799,7 +9819,7 @@ msgstr "Bạn đang ở chế độ xem trước"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "You're moved to another call"
-msgstr ""
+msgstr "Bạn được chuyển sang cuộc gọi khác"
 
 #: crates/yapfast-iced/src/settings/updates.rs
 msgid "You're running a build from source, so there's nothing to update."
