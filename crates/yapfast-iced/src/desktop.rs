@@ -1,10 +1,10 @@
 //! What the window asks of the desktop beyond iced: the tray icon,
 //! notifications, a later start of Yapfast handing over, starting at sign-in,
-//! Discord's links, copied pictures, updates, the window's icon and files
-//! dragged over it on Wayland. The root crate's desktop modules do each
-//! (`src/desktop.rs`), and tell the window what they hear through a
-//! [`Tell`], from threads of their own. Without them, as in the tests, each
-//! does nothing.
+//! Discord's links, copied pictures, outgoing link drags, updates, the
+//! window's icon and files dragged over it on Wayland. The root crate's
+//! desktop modules do each (`src/desktop.rs`), and tell the window what
+//! they hear through a [`Tell`], from threads of their own. Without them, as
+//! in the tests, each does nothing.
 
 use std::{
     path::{Path, PathBuf},
@@ -320,6 +320,11 @@ pub trait Desktop: Send + Sync {
     }
     /// Puts a picture, as it was downloaded, on the clipboard.
     fn copy_picture(&self, _bytes: Vec<u8>) {}
+
+    /// Starts an outgoing web-link drag from the originating window.
+    #[cfg(any(windows, target_os = "linux"))]
+    fn drag_link(&self, _window: &dyn iced::window::Window, _link: &str) {}
+
     /// Whether the desktop asks apps for less motion, as browsers read
     /// `prefers-reduced-motion`; none where it doesn't say. It may wait on
     /// D-Bus, so the window asks off its thread.

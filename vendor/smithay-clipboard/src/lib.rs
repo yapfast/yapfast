@@ -7,6 +7,7 @@
 use std::ffi::c_void;
 use std::io::Result;
 use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex, Weak};
 
 use sctk::reexports::calloop::channel::{self, Sender};
 use sctk::reexports::client::Connection;
@@ -19,9 +20,19 @@ mod worker;
 
 pub use file_drop::{FileDrop, on_file_drop};
 
+static DRAG_WORKER: Mutex<Weak<Sender<worker::Command>>> = Mutex::new(Weak::new());
+
+/// Start a URL drag on the existing Wayland pointer seat. The surface is
+/// the address of the originating wl_surface, used only for identity.
+pub fn drag_link(surface: usize, link: String) {
+    if let Some(worker) = DRAG_WORKER.lock().ok().and_then(|worker| worker.upgrade()) {
+        let _ = worker.send(worker::Command::DragLink(surface, link));
+    }
+}
+
 /// Access to a Wayland clipboard.
 pub struct Clipboard {
-    request_sender: Sender<worker::Command>,
+    request_sender: Arc<Sender<worker::Command>>,
     request_receiver: Receiver<Result<String>>,
     clipboard_thread: Option<std::thread::JoinHandle<()>>,
 }
@@ -45,6 +56,10 @@ impl Clipboard {
 
         let name = String::from("smithay-clipboard");
         let clipboard_thread = worker::spawn(name, connection, rx_chan, clipboard_reply_sender);
+        let request_sender = Arc::new(request_sender);
+        if let Ok(mut worker) = DRAG_WORKER.lock() {
+            *worker = Arc::downgrade(&request_sender);
+        }
 
         Self { request_receiver, request_sender, clipboard_thread }
     }

@@ -210,6 +210,7 @@ impl Part {
 pub struct Piece<'a, M> {
     on_link: fn(String, Point) -> M,
     on_link_menu: Option<fn(String) -> M>,
+    on_link_drag: Option<LinkDrag<M>>,
     on_select: fn(Select) -> M,
     /// Its text in runs, a link's naming where a click on it goes.
     spans: Vec<Span<'a, &'a str, Font>>,
@@ -308,6 +309,7 @@ impl<'a, M> Piece<'a, M> {
         Self {
             on_link,
             on_link_menu: None,
+            on_link_drag: None,
             on_select,
             spans,
             stamp: hasher.finish(),
@@ -494,6 +496,16 @@ impl<'a, M> Piece<'a, M> {
                     })
                     .map(|(region, _)| (place, region))
             })
+    }
+
+    /// Export web links when dragged. A click follows the link on release.
+    pub fn link_drag(
+        mut self,
+        address: fn(&str) -> Option<&str>,
+        message: fn(String) -> M,
+    ) -> Self {
+        self.on_link_drag = Some(LinkDrag { address, message });
+        self
     }
 
     /// The link under `at`, from the piece's top left.
@@ -755,6 +767,11 @@ fn truncate_text(text: &mut Cow<'_, str>, end: usize) {
     }
 }
 
+struct LinkDrag<M> {
+    address: fn(&str) -> Option<&str>,
+    message: fn(String) -> M,
+}
+
 struct State {
     stamp: u64,
     /// The font system's version when shaped: a fallback font loaded since
@@ -770,6 +787,7 @@ struct State {
     /// reports nothing.
     reported: Option<Mark>,
     last_click: Option<mouse::Click>,
+    pressed_link: Option<Box<(String, Point)>>,
     /// The span with a hover line the pointer is on.
     tip: Option<usize>,
     hovered: bool,
@@ -816,6 +834,7 @@ impl<'a, M> Widget<M, Theme, Renderer> for Piece<'a, M> {
             light: Paragraph::default(),
             reported: None,
             last_click: None,
+            pressed_link: None,
             tip: None,
             hovered: false,
             hovered_link: None,
@@ -845,6 +864,7 @@ impl<'a, M> Widget<M, Theme, Renderer> for Piece<'a, M> {
             .version();
         if state.stamp != self.stamp {
             state.last_click = None;
+            state.pressed_link = None;
         }
         // What lays out beside it set its lead just before; a lead wider
         // than the piece leaves its text to start the next line.
@@ -1019,10 +1039,10 @@ impl<'a, M> Widget<M, Theme, Renderer> for Piece<'a, M> {
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 state.reported = None;
+                state.pressed_link = None;
                 if let Some(at) = cursor.position_over(bounds)
                     && viewport.contains(at)
                 {
-                    // A press on a link follows it.
                     if let Some(link) = self.link_at(state, at - bounds.position()) {
                         state.last_click = None;
                         // Where the pointer is in the window, for a card to open beside.
@@ -1044,7 +1064,15 @@ impl<'a, M> Widget<M, Theme, Renderer> for Piece<'a, M> {
                                 spot.set(region - (local - Point::ORIGIN));
                             }
                         }
-                        shell.publish((self.on_link)(link.to_owned(), window));
+                        if self
+                            .on_link_drag
+                            .as_ref()
+                            .is_some_and(|drag| (drag.address)(link).is_some())
+                        {
+                            state.pressed_link = Some(Box::new((link.to_owned(), window)));
+                        } else {
+                            shell.publish((self.on_link)(link.to_owned(), window));
+                        }
                         shell.capture_event();
                         return;
                     }
@@ -1088,6 +1116,21 @@ impl<'a, M> Widget<M, Theme, Renderer> for Piece<'a, M> {
                 } else {
                     state.last_click = None;
                 }
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                if let Some(pressed) = state.pressed_link.take() {
+                    let (link, window) = *pressed;
+                    if let Some(at) = cursor.position_over(bounds)
+                        && viewport.contains(at)
+                        && self.link_at(state, at - bounds.position()) == Some(link.as_str())
+                    {
+                        shell.publish((self.on_link)(link, window));
+                    }
+                    shell.capture_event();
+                }
+            }
+            Event::Window(iced::window::Event::Unfocused) => {
+                state.pressed_link = None;
             }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) => {
                 if let Some(on) = self.on_link_menu
@@ -1157,11 +1200,33 @@ impl<'a, M> Widget<M, Theme, Renderer> for Piece<'a, M> {
                 }
             }
             Event::Mouse(mouse::Event::CursorLeft) => {
+                state.pressed_link = None;
                 if state.moving_hovered.take().is_some() {
                     shell.request_redraw();
                 }
             }
             Event::Mouse(mouse::Event::CursorMoved { .. }) => {
+                // Leave room for the pointer to move slightly during a click.
+                if let Some(drag) = &self.on_link_drag
+                    && let Some(position) = cursor.land().position()
+                    && state
+                        .pressed_link
+                        .as_ref()
+                        .is_some_and(|pressed| position.distance(pressed.1) >= 5.0)
+                    && let Some(pressed) = state.pressed_link.take()
+                {
+                    let (link, _) = *pressed;
+                    if let Some(address) = (drag.address)(&link) {
+                        let address = if address == link {
+                            link
+                        } else {
+                            address.to_owned()
+                        };
+                        shell.publish((drag.message)(address));
+                    }
+                    shell.capture_event();
+                    return;
+                }
                 // Repainted only when the pointer goes onto or off one.
                 let moving_hovered = self.moving_under(state, bounds, viewport, cursor);
                 if moving_hovered != state.moving_hovered {

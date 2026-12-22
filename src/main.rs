@@ -29,6 +29,10 @@ mod idle;
 mod instance;
 #[cfg(feature = "desktop")]
 mod keybinds;
+#[cfg(all(feature = "desktop", windows))]
+mod link_drag;
+#[cfg(all(feature = "desktop", target_os = "linux"))]
+mod link_drag_linux;
 #[cfg(feature = "desktop")]
 mod motion;
 #[cfg(feature = "desktop")]

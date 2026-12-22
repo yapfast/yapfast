@@ -845,6 +845,13 @@ impl App {
                 Task::none()
             }
             Message::Link(link, at) => crate::links::follow_link(self, &link, at),
+            #[cfg(any(windows, target_os = "linux"))]
+            Message::DragLink(link) => self.shell.window.map_or_else(Task::none, |id| {
+                iced::window::run(id, move |window| {
+                    crate::desktop::desktop().drag_link(window, &link);
+                })
+                .discard()
+            }),
             Message::Members(event) => crate::members::update(self, event),
             Message::Rail(event) => crate::rail::update(self, event),
             Message::Discover(event) => crate::discover::update(self, event),
