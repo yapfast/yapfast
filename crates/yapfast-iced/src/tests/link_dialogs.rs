@@ -192,8 +192,11 @@ fn an_event_shows_when_and_where_and_marks_interest() {
                 ends_at: None,
                 room: None,
                 location: Some("The lounge".into()),
+                kind: yapfast_core::chat::EventKind::External,
+                creator_id: Some("1".into()),
                 creator: Some("Riley".into()),
                 interested_count: Some(3),
+                image: None,
                 active: false,
                 over: false,
                 interested: false,
@@ -249,4 +252,160 @@ fn link_confirmations_show_the_whole_window_in_the_stock_look() {
     change(&mut app, |state| state.gift = None);
     let _ = app.update(Message::Nothing);
     assert_eq!(app.theme.id, "nord");
+}
+
+/// An event its maker may change: Edit Event and Start Event show, starting
+/// it sends the status change, and once it is live End Event replaces Start
+/// Event; Edit Event opens the event's editor. An event somewhere else has
+/// neither Start nor End, and one this account may not change has no Edit
+/// Event.
+#[test]
+fn an_event_its_maker_may_change_offers_edit_start_and_end() {
+    use yapfast_core::{
+        application::Action,
+        chat::{Command, DiscordCommand, Event as ChatEvent, EventKind, EventPhase},
+        yapfast_discord::ready::permission,
+    };
+    let (mut app, _folder) = discord_server(permission::CREATE_EVENTS, |_, _| {});
+    let event = |kind: EventKind, active: bool| EventPreview {
+        event: "5".into(),
+        guild: "10".into(),
+        name: "Game night".into(),
+        description: Some("Bring snacks.".into()),
+        starts_at: 0,
+        ends_at: None,
+        room: (kind != EventKind::External).then(|| "discord:10:14".into()),
+        location: (kind == EventKind::External).then(|| "The lounge".into()),
+        kind,
+        creator_id: Some("1".into()),
+        creator: Some("Alice".into()),
+        interested_count: Some(3),
+        image: Some("https://cdn.example/guild-events/5/cover.png?size=1024".into()),
+        active,
+        over: false,
+        interested: false,
+    };
+    let show = |app: &mut App, preview: EventPreview, editable: bool| {
+        change(app, |state| {
+            state.scheduled_event = Some(EventDialog {
+                event: Some("5".into()),
+                preview: Some(preview),
+                editable,
+                ..Default::default()
+            });
+        });
+    };
+    show(&mut app, event(EventKind::Voice, false), true);
+    for words in [
+        "Edit Event",
+        "Start Event",
+        "Interested",
+        "Cancel",
+        "Game night",
+    ] {
+        assert!(shows(&app, words), "{words}");
+    }
+    assert!(!shows(&app, "End Event"));
+    // Its cover is among the pictures the window asks for.
+    assert!(
+        crate::link_dialogs::pictures(app.client.state())
+            .iter()
+            .any(|url| url.contains("guild-events/5/cover.png"))
+    );
+
+    // Start Event sends status 2 for its server and event.
+    interact(&mut app, |ui| {
+        ui.click("Start Event").expect("Start Event");
+    });
+    let sent: Vec<_> = std::mem::take(&mut app.client.sent)
+        .into_iter()
+        .filter_map(|command| match command {
+            Command::Discord(DiscordCommand::SetEventStatus {
+                guild,
+                event,
+                phase,
+            }) => Some((guild, event, phase)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sent, [("10".into(), "5".into(), EventPhase::Active)]);
+    assert!(
+        app.client
+            .state()
+            .scheduled_event
+            .as_ref()
+            .unwrap()
+            .changing
+    );
+
+    // Discord's answer makes it live: it says so, and End Event is offered.
+    app.client.apply(ChatEvent::EventStatusSet {
+        event: "5".into(),
+        result: Ok(event(EventKind::Voice, true)),
+    });
+    let _ = app.sync();
+    assert!(shows(&app, "This event is going on now."));
+    assert!(shows(&app, "End Event") && !shows(&app, "Start Event"));
+    interact(&mut app, |ui| {
+        ui.click("End Event").expect("End Event");
+    });
+    let sent: Vec<_> = std::mem::take(&mut app.client.sent)
+        .into_iter()
+        .filter_map(|command| match command {
+            Command::Discord(DiscordCommand::SetEventStatus {
+                guild,
+                event,
+                phase,
+            }) => Some((guild, event, phase)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sent, [("10".into(), "5".into(), EventPhase::Completed)]);
+
+    // Edit Event opens the editor on it, prefilled; its dialog gives way.
+    app.client.apply(ChatEvent::EventStatusSet {
+        event: "5".into(),
+        result: Ok(event(EventKind::Voice, false)),
+    });
+    let _ = app.sync();
+    interact(&mut app, |ui| {
+        ui.click("Edit Event").expect("Edit Event");
+    });
+    let editor = app
+        .client
+        .state()
+        .event_editor
+        .clone()
+        .expect("the editor opens");
+    assert_eq!(
+        (
+            editor.event.as_deref(),
+            editor.name.as_str(),
+            editor.channel.as_deref()
+        ),
+        (Some("5"), "Game night", Some("discord:10:14"))
+    );
+    assert!(app.client.state().scheduled_event.is_none());
+    for words in ["Update Event", "EVENT NAME", "Save Changes", "Cancel Event"] {
+        assert!(shows(&app, words), "{words}");
+    }
+    press(&mut app, key::Named::Escape);
+    assert!(app.client.state().event_editor.is_none());
+    assert!(
+        app.client.state().scheduled_event.is_some(),
+        "closing the editor comes back to the event's dialog"
+    );
+
+    // Somewhere else: no Start Event or End Event, as Discord starts and
+    // ends it on the clock.
+    show(&mut app, event(EventKind::External, false), true);
+    assert!(shows(&app, "Edit Event"));
+    assert!(!shows(&app, "Start Event") && !shows(&app, "End Event"));
+
+    // Not this account's to change: no Edit Event either.
+    show(&mut app, event(EventKind::Voice, false), false);
+    assert!(!shows(&app, "Edit Event"));
+    assert!(!shows(&app, "Start Event"));
+    assert!(shows(&app, "Interested"));
+    app.client.dispatch(Action::CloseEvent);
 }

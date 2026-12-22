@@ -741,3 +741,208 @@ fn folder_settings_keeps_a_colour_of_another_client() {
     assert!(app.client.state().folder_settings.is_none());
     assert!(app.client.sent.is_empty(), "nothing to save, nothing sent");
 }
+
+/// The scheduled-event editor: making a new event with its place, name,
+/// description and times, Discord's refusal kept in the editor, and
+/// cancelling an event after a question.
+#[test]
+fn the_event_editor_makes_a_new_event_and_cancels_one() {
+    use yapfast_core::{
+        application::{Action, EventDialog},
+        chat::{Command, DiscordCommand, Event as ChatEvent, EventKind, EventPreview},
+        yapfast_discord::ready::permission,
+    };
+    let (mut app, _folder) =
+        discord_server(permission::CREATE_EVENTS | permission::CONNECT, |_, _| {});
+    app.client
+        .dispatch(Action::OpenCreateEvent("discord:10".into()));
+    let _ = app.sync();
+    assert!(app.client.state().event_editor.is_some());
+    for words in [
+        "Create Event",
+        "EVENT LOCATION",
+        "Voice Channel",
+        "Stage Channel",
+        "Somewhere Else",
+        "VOICE CHANNEL",
+        "EVENT NAME",
+        "START DATE AND TIME",
+        "END DATE AND TIME (OPTIONAL)",
+        "DESCRIPTION",
+        "Cancel",
+    ] {
+        assert!(shows(&app, words), "{words}");
+    }
+    assert!(
+        shows(&app, "Lounge"),
+        "the server's voice channel is offered"
+    );
+    assert!(
+        !shows(&app, "LOCATION"),
+        "no place field for a voice channel"
+    );
+
+    // Somewhere else asks where, and has no channel to pick.
+    interact(&mut app, |ui| {
+        ui.click("Somewhere Else").expect("Somewhere Else");
+    });
+    assert!(shows(&app, "LOCATION") && !shows(&app, "VOICE CHANNEL"));
+    assert!(!shows(&app, "Lounge"));
+    // Back to a voice channel: the Lounge is picked again.
+    interact(&mut app, |ui| {
+        ui.click("Voice Channel").expect("Voice Channel");
+    });
+    assert!(shows(&app, "VOICE CHANNEL") && shows(&app, "Lounge"));
+
+    // Typing the name and the description, then Create Event with the times
+    // the editor started with.
+    interact(&mut app, |ui| {
+        ui.click(Id::new("event-name")).expect("the name's field");
+        ui.typewrite("Movie night");
+        ui.click(Id::new("event-description"))
+            .expect("the description's area");
+        ui.typewrite("Bring snacks.");
+    });
+    let editor = app.client.state().event_editor.clone().expect("open");
+    assert_eq!(
+        (editor.name.as_str(), editor.description.as_str()),
+        ("Movie night", "Bring snacks.")
+    );
+    app.client.sent.clear();
+    interact(&mut app, |ui| {
+        let button = last(ui, "Create Event");
+        ui.point_at(button);
+        ui.simulate(click());
+    });
+    let sent: Vec<_> = std::mem::take(&mut app.client.sent)
+        .into_iter()
+        .filter_map(|command| match command {
+            Command::Discord(DiscordCommand::SaveEvent {
+                guild,
+                event,
+                draft,
+            }) => Some((guild, event, draft)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sent.len(), 1);
+    let (guild, event, draft) = &sent[0];
+    assert_eq!((guild.as_str(), event.as_deref()), ("10", None));
+    assert_eq!(
+        (
+            draft.name.as_str(),
+            draft.description.as_deref(),
+            draft.kind,
+            draft.room.as_deref()
+        ),
+        (
+            "Movie night",
+            Some("Bring snacks."),
+            EventKind::Voice,
+            Some("discord:10:14")
+        )
+    );
+    assert!(
+        draft.starts_at.ends_with('Z')
+            && draft
+                .ends_at
+                .as_deref()
+                .is_some_and(|ends| ends.ends_with('Z'))
+    );
+    assert!(app.client.state().event_editor.as_ref().unwrap().saving);
+    // Escape doesn't close the editor while the save is under way.
+    press(&mut app, key::Named::Escape);
+    assert!(app.client.state().event_editor.is_some());
+
+    // Discord's refusal shows in the editor, which stays open.
+    app.client.apply(ChatEvent::EventSaved {
+        event: None,
+        result: Err("Couldn't save the event: Missing Permissions".into()),
+    });
+    let _ = app.sync();
+    assert!(shows(&app, "Couldn't save the event: Missing Permissions"));
+    let editor = app.client.state().event_editor.clone().expect("still open");
+    assert!(!editor.saving && editor.error.is_some());
+
+    // Closing it drops the new event.
+    press(&mut app, key::Named::Escape);
+    assert!(app.client.state().event_editor.is_none());
+    assert!(app.client.state().scheduled_event.is_none());
+
+    // An event being changed: Cancel Event asks first; Escape keeps it;
+    // pressing Cancel Event twice cancels it at Discord.
+    let preview = EventPreview {
+        event: "5".into(),
+        guild: "10".into(),
+        name: "Game night".into(),
+        description: None,
+        starts_at: 1_800_000_000,
+        ends_at: None,
+        room: Some("discord:10:14".into()),
+        location: None,
+        kind: EventKind::Voice,
+        creator_id: Some("1".into()),
+        creator: Some("Alice".into()),
+        interested_count: Some(3),
+        image: None,
+        active: false,
+        over: false,
+        interested: false,
+    };
+    change(&mut app, |state| {
+        state.scheduled_event = Some(EventDialog {
+            event: Some("5".into()),
+            preview: Some(preview),
+            editable: true,
+            ..Default::default()
+        });
+    });
+    interact(&mut app, |ui| {
+        ui.click("Edit Event").expect("Edit Event");
+    });
+    for words in ["Update Event", "Save Changes", "Game night", "Cancel Event"] {
+        assert!(shows(&app, words), "{words}");
+    }
+    // The first press asks; Escape means Keep Event.
+    interact(&mut app, |ui| {
+        ui.click("Cancel Event").expect("Cancel Event");
+    });
+    assert!(shows(&app, "Are you sure you want to cancel this event?"));
+    assert!(shows(&app, "Keep Event"));
+    press(&mut app, key::Named::Escape);
+    assert!(
+        !app.client
+            .state()
+            .event_editor
+            .as_ref()
+            .expect("still open")
+            .confirming_cancel
+    );
+    assert!(!shows(&app, "Are you sure you want to cancel this event?"));
+    // Twice, the second one cancelling it at Discord.
+    app.client.sent.clear();
+    interact(&mut app, |ui| {
+        ui.click("Cancel Event").expect("Cancel Event");
+    });
+    interact(&mut app, |ui| {
+        ui.click("Cancel Event").expect("Cancel Event again");
+    });
+    let sent: Vec<_> = std::mem::take(&mut app.client.sent)
+        .into_iter()
+        .filter_map(|command| match command {
+            Command::Discord(DiscordCommand::CancelEvent { guild, event }) => Some((guild, event)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sent, [("10".into(), "5".into())]);
+    assert!(app.client.state().event_editor.as_ref().unwrap().saving);
+    // Discord's answer closes the editor and its event's dialog.
+    app.client.apply(ChatEvent::EventCanceled {
+        event: "5".into(),
+        result: Ok(()),
+    });
+    let _ = app.sync();
+    assert!(app.client.state().event_editor.is_none());
+    assert!(app.client.state().scheduled_event.is_none());
+    assert!(!shows(&app, "Update Event"));
+}

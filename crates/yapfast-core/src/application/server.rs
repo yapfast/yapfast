@@ -67,6 +67,7 @@ fn bits(permission: Permission) -> u64 {
         Permission::EmbedLinks => permission::EMBED_LINKS,
         Permission::AttachFiles => permission::ATTACH_FILES,
         Permission::CreateEvents => permission::CREATE_EVENTS,
+        Permission::ManageEvents => permission::MANAGE_EVENTS,
         Permission::Administrator => permission::ADMINISTRATOR,
         Permission::ManageWebhooks => permission::MANAGE_WEBHOOKS,
     }

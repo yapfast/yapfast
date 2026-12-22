@@ -176,8 +176,11 @@ nicknames, time out, kick and ban. In voice, server mute, deafen and move people
 to another channel, from their menu or by dragging them there. Edit your server
 profile, and leave. Join a server by invite, from the + under your servers or a
 link in chat: the invite opens in Discord in your browser for now, and Yapfast
-takes over once you're in, with the server's onboarding and rules. Open a scheduled event from its link to mark yourself
-interested. Folders show up as they do in Discord: drag a server onto another
+takes over once you're in, with the server's onboarding and rules. Scheduled
+events: open one from its link or the Events list, mark yourself interested,
+make and change them, start and end them in voice or stage channels, and
+cancel them.
+Folders show up as they do in Discord: drag a server onto another
 to make one, and rename, recolour or delete a folder from Folder settings in
 its menu.
 

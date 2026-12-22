@@ -4,10 +4,13 @@
 //! wording.
 
 use super::{AppState, ROLE_PERMISSIONS};
-use crate::{chat::GiftPreview, links};
+use crate::{
+    chat::{EventPreview, GiftPreview},
+    links,
+};
 
 /// A scheduled event's dialog: when and where it is, what it says, and how
-/// changing interest in it goes.
+/// changing interest in it, editing it, starting or ending it goes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EventPrompt {
     pub title: &'static str,
@@ -18,9 +21,20 @@ pub struct EventPrompt {
     pub detail: String,
     /// What the event says about itself.
     pub description: String,
+    /// The address of its cover picture, when it has one.
+    pub cover: Option<String>,
     /// What the main button does, such as "Interested"; empty for none.
     pub confirm: &'static str,
     pub busy: bool,
+    /// This account may edit or cancel the event: its maker, with Create
+    /// Events, or anyone with Manage Events.
+    pub can_edit: bool,
+    /// The event is scheduled in a voice or stage channel, so it can be
+    /// started now.
+    pub can_start: bool,
+    /// The event is going on now in a voice or stage channel, so it can be
+    /// ended now.
+    pub can_end: bool,
     /// How it's going, such as "This event is going on now.".
     pub status: &'static str,
     pub error: String,
@@ -128,6 +142,9 @@ impl AppState {
         } else {
             ""
         };
+        let editable = dialog.editable;
+        let in_channel =
+            preview.is_some_and(|preview| preview.kind != crate::chat::EventKind::External);
         Some(EventPrompt {
             title: "Event",
             found: preview.is_some(),
@@ -137,8 +154,12 @@ impl AppState {
             description: preview
                 .and_then(|preview| preview.description.clone())
                 .unwrap_or_default(),
+            cover: preview.and_then(|preview| preview.image.clone()),
             confirm,
-            busy: dialog.resolving || dialog.marking,
+            busy: dialog.resolving || dialog.marking || dialog.changing,
+            can_edit: editable && !dialog.resolving,
+            can_start: editable && in_channel && preview.is_some_and(EventPreview::scheduled),
+            can_end: editable && in_channel && preview.is_some_and(|preview| preview.active),
             status,
             error: dialog.error.clone().unwrap_or_default(),
         })
