@@ -32,11 +32,30 @@ thread_local! {
     /// How far the wheel and the touchpad scroll, as a multiple of their
     /// own distance: Settings → Accessibility's Scroll Speed.
     static SCROLL_SPEED: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
+    /// Whether a wheel's notch glides, or moves the list at once: Settings
+    /// → Accessibility's Smooth scrolling.
+    static SMOOTH: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+    /// Whether motion is reduced: a list's bar thickens at once.
+    static REDUCED_MOTION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// The window's scroll distance multiplier, set on its UI thread.
 pub fn set_scroll_speed(multiplier: f32) {
     SCROLL_SPEED.set(multiplier);
+}
+
+/// Whether the wheel's notches glide, set on the window's UI thread.
+pub fn set_smooth(smooth: bool) {
+    SMOOTH.set(smooth);
+}
+
+/// Whether motion is reduced, set on the window's UI thread.
+pub fn set_reduced_motion(reduced: bool) {
+    REDUCED_MOTION.set(reduced);
+}
+
+pub(super) fn reduced_motion() -> bool {
+    REDUCED_MOTION.get()
 }
 
 /// How far a list is scrolled on one axis, and the farthest it goes
@@ -197,7 +216,8 @@ impl Flick {
         })
     }
 
-    /// Animates a mouse wheel notch, carrying over the distance still queued.
+    /// Animates a mouse wheel notch, carrying over the distance still
+    /// queued; without smooth scrolling, all of it moves the list at once.
     pub fn wheel(&mut self, now: Instant, delta: Vector, at: Point, rooms: Rooms) -> Outcome {
         if !allowed(delta, rooms) {
             return Outcome::IGNORED;
@@ -209,6 +229,16 @@ impl Flick {
         }
         if let Some(glide) = &self.glides[1] {
             delta.y += glide.remaining(now);
+        }
+        if !SMOOTH.get() {
+            self.stop();
+            self.last_scroll = Some((now, at, ScrollKind::Wheel));
+            // `moved` isn't applied yet, so the rooms are as they were.
+            let moved = Vector::new(
+                rooms.x.moved(moved.x + delta.x),
+                rooms.y.moved(moved.y + delta.y),
+            );
+            return Outcome { taken: true, moved };
         }
         let glide = |distance: f32| (distance != 0.0).then(|| Glide::wheel(now, distance));
         self.glides = [glide(delta.x), glide(delta.y)];
@@ -312,6 +342,21 @@ mod tests {
 
     fn notch(flick: &mut Flick, now: Instant, offset: f32) -> Outcome {
         flick.wheel(now, Vector::new(0.0, WHEEL_NOTCH), AT, rooms(offset))
+    }
+
+    #[test]
+    fn without_smooth_scrolling_a_notch_moves_at_once_and_stops_at_the_end() {
+        set_smooth(false);
+        let now = Instant::now();
+        let mut flick = Flick::default();
+        let first = notch(&mut flick, now, 0.0);
+        let still = !flick.moving();
+        let last = notch(&mut flick, now + ms(500), 9_990.0);
+        set_smooth(true);
+
+        assert_eq!(first.moved.y, WHEEL_NOTCH);
+        assert!(still, "no frames to ask for");
+        assert_eq!(last.moved.y, 10.0);
     }
 
     #[test]
