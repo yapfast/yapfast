@@ -1,11 +1,11 @@
 {
-  "api": 1,
+  "api": 2,
   "id": "com.example.showcase",
   "name": "Showcase",
   "version": "1.0.0",
   "description": "Uses each newer ability once: its own sound and picture, the save dialog, the call's state, and a line, marks and a card under every message.",
   "license": "GPL-3.0-or-later",
-  "wasm": "plugin.wasm",
+  "script": "plugin.js",
   "icon": "logo.png",
   "assets": { "beep": "beep.wav", "logo": "logo.png" },
   "limits": { "memory_pages": 64 },

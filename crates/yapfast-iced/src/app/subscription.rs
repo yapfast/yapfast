@@ -165,20 +165,24 @@ impl App {
             }
             _ => None,
         }));
+        if !self.recording_keybind() {
+            subscriptions.push(iced::event::listen_with(
+                |event, status, window| match event {
+                    iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                        key,
+                        physical_key,
+                        modifiers,
+                        repeat: false,
+                        ..
+                    }) => crate::shortcuts::heard(&key, physical_key, modifiers, status, window),
+                    _ => None,
+                },
+            ));
+        }
         // Ctrl+K opens the quick switcher wherever the keys are, and Ctrl+F
         // or Ctrl+Shift+F goes to the conversation's search, as Discord's
         // binds are: Ctrl+F fills in a server channel's `in:` first.
         if crate::signin::workspace(self) && !self.recording_keybind() {
-            subscriptions.push(iced::event::listen_with(|event, status, _| match event {
-                iced::Event::Keyboard(keyboard::Event::KeyPressed {
-                    key,
-                    physical_key,
-                    modifiers,
-                    repeat: false,
-                    ..
-                }) => crate::shortcuts::heard(&key, physical_key, modifiers, status),
-                _ => None,
-            }));
             subscriptions.push(iced::event::listen_with(|event, _, _| match event {
                 iced::Event::Keyboard(keyboard::Event::KeyPressed {
                     key,
@@ -283,6 +287,7 @@ impl App {
         subscriptions.extend(crate::rail::drag_subscription(self));
         subscriptions.extend(crate::row_drag::subscription(self));
         subscriptions.extend(crate::pane_fold::subscription(self));
+        subscriptions.extend(crate::members::pane_subscription(self));
         #[cfg(feature = "plugins")]
         subscriptions.extend(crate::plugin_tabs::drag_subscription(self));
         subscriptions.extend(crate::uploads::follow_subscription(self));
@@ -294,10 +299,8 @@ impl App {
         subscriptions.extend(crate::menus::subscription(self));
         subscriptions.extend(crate::profile::editor::styles_subscription(self));
         subscriptions.push(crate::keybinds::window_talk_keys());
-        if self.client.state().voice.active()
-            && self.layout.voice.input_mode == crate::layout::InputMode::PushToTalk
-        {
-            subscriptions.push(Subscription::run(push_to_talk_events).map(Message::PushToTalk));
+        if self.client.state().voice.active() {
+            subscriptions.push(Subscription::run(talk_keys).map(Message::TalkKey));
         }
         if self.call.grab.is_some() || self.call.resize.is_some() {
             subscriptions.push(iced::event::listen_with(|event, _, _| match event {
@@ -356,24 +359,18 @@ fn shows_time(chrome: &yapfast_core::themes::chrome::Chrome) -> bool {
         || chrome.topbar.as_ref().is_some_and(|bar| bar.shows_time())
 }
 
-/// Yields push-to-talk key transitions while in a call in push-to-talk mode.
-fn push_to_talk_events() -> impl iced::futures::Stream<Item = bool> {
-    iced::futures::stream::unfold(
-        (
-            yapfast_core::push_to_talk::changes(),
-            yapfast_core::push_to_talk::held(),
-        ),
-        |(mut changes, mut last)| async move {
-            loop {
-                changes.changed().await.ok()?;
-                let held = yapfast_core::push_to_talk::held();
-                if held != last {
-                    last = held;
-                    return Some((held, (changes, last)));
-                }
+/// Each press and release of the push-to-talk and push-to-mute keys.
+fn talk_keys() -> impl Stream<Item = yapfast_core::push_to_talk::Key> {
+    use tokio::sync::broadcast::error::RecvError;
+    stream::unfold(yapfast_core::push_to_talk::keys(), |mut keys| async move {
+        loop {
+            match keys.recv().await {
+                Ok(key) => return Some((key, keys)),
+                Err(RecvError::Lagged(_)) => {}
+                Err(RecvError::Closed) => return None,
             }
-        },
-    )
+        }
+    })
 }
 
 /// The desktop's light or dark, as it is and as it changes: winit's, except

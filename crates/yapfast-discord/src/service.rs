@@ -679,6 +679,10 @@ pub enum Live {
     /// Discord asked for a captcha on an API request: `Some(url)` opens the
     /// local challenge page in the browser, and `None` signals waiting ended.
     Captcha(Option<String>),
+    /// Someone started a Discord Activity in `channel`.
+    ActivityStarted {
+        channel: String,
+    },
     /// This account is in `channel`, a voice channel of `guild`: where it
     /// joined, or where someone such as a bot moved it.
     VoiceChannel {
@@ -803,6 +807,13 @@ enum Request {
         target: String,
         folder: bool,
         before: Option<bool>,
+        reply: oneshot::Sender<Option<ServerListWrite>>,
+    },
+    EditFolder {
+        folder: String,
+        name: Option<String>,
+        color: Option<u32>,
+        delete: bool,
         reply: oneshot::Sender<Option<ServerListWrite>>,
     },
     RestoreServerList(ServerListWrite),
@@ -1134,13 +1145,94 @@ fn keep_note(notes: &Notes, user: &str, note: &str) {
     notes.insert(user.to_owned(), note.to_owned());
 }
 
+/// A login becomes active only after a full READY. Keep that connection for
+/// the chat actor so it doesn't identify twice or load another account's cache.
+pub struct LinkedSession {
+    api: Api,
+    gateway: crate::gateway::Gateway,
+    ready: Value,
+    reconnects: crate::gateway::Reconnects,
+}
+
+impl LinkedSession {
+    pub async fn confirm_qr(token: String) -> Result<Self> {
+        Self::confirm(Api::new(token)?, crate::token::Origin::Qr, None).await
+    }
+
+    /// Check a pasted login over REST before opening a Gateway for that account.
+    pub async fn confirm_pasted(pasted: &str) -> Result<Self> {
+        let api = Api::new(crate::token::clean(pasted)?.to_owned())?;
+        api.learn_build_number().await;
+        let user = api.me().await?;
+        Self::confirm(api, crate::token::Origin::Pasted, Some(&user.id)).await
+    }
+
+    async fn confirm(
+        api: Api,
+        origin: crate::token::Origin,
+        expected: Option<&str>,
+    ) -> Result<Self> {
+        let token = api.current_token();
+        let mut reconnects = crate::gateway::Reconnects::default();
+        let presence = settings::presence("online", None, now_ms(), settings::Away::default());
+        let (gateway, ready) = tokio::time::timeout(
+            Duration::from_secs(60),
+            crate::gateway::Gateway::connect(
+                &token,
+                presence,
+                ready::ClientState::default().identify_json(),
+                &mut reconnects,
+            ),
+        )
+        .await
+        .context("Timed out connecting to Discord.")??;
+        let user = ready::user_id(&ready).context("Discord's READY had no user")?;
+        anyhow::ensure!(
+            expected.is_none_or(|id| id == user),
+            "Discord returned different accounts while linking. Try again."
+        );
+        if let Some(refreshed) = ready::auth_token(&ready) {
+            api.relogin(&token, refreshed);
+        }
+        crate::token::store_as(&api.current_token(), origin)?;
+        Ok(Self {
+            api,
+            gateway,
+            ready,
+            reconnects,
+        })
+    }
+
+    pub fn start(self) -> Discord {
+        let Self {
+            api,
+            gateway,
+            ready,
+            reconnects,
+        } = self;
+        Discord::with_gateway(api, Some((gateway, ready)), reconnects)
+    }
+}
+
 impl Discord {
     /// Connects on the current Tokio runtime and keeps reconnecting until
     /// Discord rejects the token.
     pub fn start(token: String) -> Result<Self> {
+        Ok(Self::with_gateway(
+            Api::new(token)?,
+            None,
+            crate::gateway::Reconnects::default(),
+        ))
+    }
+
+    fn with_gateway(
+        api: Api,
+        first: Option<(crate::gateway::Gateway, Value)>,
+        reconnects: crate::gateway::Reconnects,
+    ) -> Self {
         let (live, _) = broadcast::channel(LIVE_BACKLOG);
         let captcha_live = live.clone();
-        let api = Arc::new(Api::new(token.clone())?.with_captcha(move |page| {
+        let api = Arc::new(api.with_captcha(move |page| {
             let _ = captcha_live.send(Live::Captcha(page.map(str::to_owned)));
         }));
         let (requests, receiver) = mpsc::unbounded_channel();
@@ -1154,7 +1246,7 @@ impl Discord {
             lists,
             client_state,
             unreads: saved_unreads,
-        } = cache::load(&token, key);
+        } = cache::load(&api.current_token(), key);
         let presence = settings::presence(
             if cached.presence.is_empty() {
                 "online"
@@ -1180,7 +1272,8 @@ impl Discord {
         let shared_music = music.clone();
         tokio::spawn(cache::keep(watcher.clone(), names.clone()));
         tokio::spawn(session::run(
-            token,
+            first,
+            reconnects,
             receiver,
             Shared {
                 snapshots,
@@ -1210,7 +1303,7 @@ impl Discord {
             },
         ));
         let kept_commands = commands::Kept::watching(live.subscribe());
-        Ok(Self {
+        Self {
             requests,
             snapshots: watcher,
             live,
@@ -1235,7 +1328,7 @@ impl Discord {
             shared_music,
             folder_writes: Arc::default(),
             favorite_writes: Arc::default(),
-        })
+        }
     }
 
     /// Asks the linked Spotify's player something, or tells it to do
@@ -3087,7 +3180,7 @@ impl Discord {
         let answer = self.api.modify_me(&body).await?;
         if let Some(refreshed) = answer["token"]
             .as_str()
-            .filter(|token| !token.is_empty() && *token != earlier)
+            .filter(|token| !token.is_empty() && *token != earlier.as_ref())
         {
             session::relogin(&self.api, &earlier, refreshed).await;
         }
@@ -3348,6 +3441,38 @@ impl Discord {
             target: target.to_owned(),
             folder,
             before,
+            reply,
+        });
+        let Some(change) = changed.await.context("Discord isn't connected right now")? else {
+            return Ok(());
+        };
+        let result = self.api.set_user_settings(&change.patch).await;
+        if result.is_err() {
+            let _ = self.requests.send(Request::RestoreServerList(change));
+        }
+        result
+    }
+
+    /// Renames or recolours the folder `folder`, by its Discord id: `name`,
+    /// none for no name, and `color` as RGB, none for Discord's default. With
+    /// `delete` set it takes the folder apart instead, leaving its servers in
+    /// their places, each on its own. The rail follows at once, and Discord's
+    /// settings take the change as its update arrives; a refused write puts
+    /// the list back as it was.
+    pub async fn edit_folder(
+        &self,
+        folder: &str,
+        name: Option<&str>,
+        color: Option<u32>,
+        delete: bool,
+    ) -> Result<()> {
+        let _turn = self.folder_writes.lock().await;
+        let (reply, changed) = oneshot::channel();
+        let _ = self.requests.send(Request::EditFolder {
+            folder: folder.to_owned(),
+            name: name.map(str::to_owned),
+            color,
+            delete,
             reply,
         });
         let Some(change) = changed.await.context("Discord isn't connected right now")? else {

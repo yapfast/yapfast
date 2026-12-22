@@ -145,6 +145,8 @@ pub(super) struct Tracker {
     /// Where each user is in voice, by server and user id; DM and group DM
     /// calls go under [`PRIVATE`].
     voice: HashMap<(String, String), VoiceEntry>,
+    /// The Discord Activities going on, by instance.
+    embedded_activities: HashSet<String>,
     /// When each busy server voice channel's session started, in Unix
     /// seconds, by channel id; shared with snapshots while it stays the
     /// same.
@@ -290,6 +292,7 @@ impl Tracker {
             kept: Kept::default(),
             names,
             voice: HashMap::new(),
+            embedded_activities: HashSet::new(),
             voice_started: Arc::default(),
             heard: None,
             calls: HashMap::new(),
@@ -558,6 +561,7 @@ impl Tracker {
                 for state in states {
                     self.voice_state(&server.id, state, event);
                 }
+                self.seed_embedded_activities(data);
                 for member in data["members"].as_array().into_iter().flatten() {
                     self.learn_member(&server.id, member);
                 }
@@ -1197,6 +1201,33 @@ impl Tracker {
         }
     }
 
+    /// Takes in the Activities already going on in a server as it's listed.
+    fn seed_embedded_activities(&mut self, guild: &Value) {
+        self.embedded_activities.extend(
+            guild["activity_instances"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|activity| activity["composite_instance_id"].as_str())
+                .map(str::to_owned),
+        );
+    }
+
+    /// The channel an Activity started in, once an instance: people joining
+    /// or leaving one update it too, and its end leaves no one in it.
+    pub(super) fn embedded_activity(&mut self, data: &Value) -> Option<String> {
+        let id = data["composite_instance_id"].as_str()?;
+        let empty = data["participants"].as_array().is_none_or(Vec::is_empty);
+        if empty {
+            self.embedded_activities.remove(id);
+            return None;
+        }
+        let channel = data["location"]["channel_id"].as_str()?;
+        self.embedded_activities
+            .insert(id.to_owned())
+            .then(|| channel.to_owned())
+    }
+
     /// The voice channel this account is in, in `guild`.
     pub(super) fn voice_channel(&self, guild: &str) -> Option<&str> {
         self.voice
@@ -1242,6 +1273,7 @@ impl Tracker {
     /// `guilds`.
     fn guild_voice_states(&mut self, event: &Event, guilds: &Value) {
         for guild in guilds.as_array().into_iter().flatten() {
+            self.seed_embedded_activities(guild);
             let (Some(id), Some(states)) = (guild["id"].as_str(), guild["voice_states"].as_array())
             else {
                 continue;
@@ -1651,6 +1683,30 @@ impl Tracker {
             folder,
             before,
         )?;
+        let shown = settings::server_list(&patch)?;
+        if *self.server_list == shown {
+            return None;
+        }
+        let shown = Arc::new(shown);
+        let previous = self.server_list.clone();
+        self.set_server_list(shown.clone());
+        Some(super::ServerListWrite {
+            patch,
+            previous,
+            shown,
+        })
+    }
+
+    /// Renames or recolours the folder `folder`, by its Discord id, or takes
+    /// it apart with `delete`, in the server list the account's settings keep.
+    pub(super) fn edit_folder(
+        &mut self,
+        folder: &str,
+        name: Option<&str>,
+        color: Option<u32>,
+        delete: bool,
+    ) -> Option<super::ServerListWrite> {
+        let patch = settings::edit_folder(&self.server_list, folder, name, color, delete)?;
         let shown = settings::server_list(&patch)?;
         if *self.server_list == shown {
             return None;
@@ -2484,6 +2540,33 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn an_embedded_activity_starts_once() {
+        let mut activity = json!({
+            "composite_instance_id": "i-30-gc-10-11",
+            "location": {"channel_id": "11", "guild_id": "10", "kind": "gc"},
+            "participants": [{"user_id": "2", "session_id": "voice-2", "nonce": null}],
+        });
+        let ready = json!({
+            "guilds": [{"id": "10", "voice_states": [], "activity_instances": [activity.clone()]}],
+        });
+        let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
+        assert_eq!(
+            tracker.embedded_activity(&activity),
+            None,
+            "going on at READY"
+        );
+        activity["composite_instance_id"] = json!("i-31-gc-10-11");
+        assert_eq!(tracker.embedded_activity(&activity).as_deref(), Some("11"));
+        activity["participants"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"user_id": "3", "session_id": "voice-3", "nonce": null}));
+        assert_eq!(tracker.embedded_activity(&activity), None, "someone joined");
+        activity["participants"] = json!([]);
+        assert_eq!(tracker.embedded_activity(&activity), None, "ended");
+    }
 
     /// The voice server says who is in the call where the gateway's voice
     /// states miss them; the gateway's state, once it comes, stands.
@@ -3341,6 +3424,73 @@ mod tests {
             order(&tracker),
             ["Alpha", "Bravo", "Charlie", "Delta", "Echo"]
         );
+    }
+
+    #[test]
+    fn edits_and_takes_apart_a_folder_before_discord_confirms_it() {
+        let guild = |id: &str| json!({"id": id, "name": format!("S{id}"), "joined_at": "2026-01-01T00:00:00+00:00", "channels": [], "roles": []});
+        let games = settings::Folder {
+            id: "7".into(),
+            name: Some("Games".into()),
+            color: Some(0x5865f2),
+            servers: vec!["10".into(), "20".into()],
+        };
+        let ready = json!({
+            "user": {"id": "1", "username": "me"},
+            "guilds": [guild("10"), guild("20"), guild("30")],
+            "user_settings_proto": settings::write_server_list(&[
+                games.clone(),
+                settings::Folder { servers: vec!["30".into()], ..Default::default() },
+            ]).unwrap(),
+        });
+        let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
+        let names = |tracker: &Tracker| -> Vec<String> {
+            tracker
+                .servers
+                .iter()
+                .map(|server| server.name.clone())
+                .collect()
+        };
+        assert_eq!(names(&tracker), ["S10", "S20", "S30"]);
+
+        // A new name and colour shows before Discord confirms it, with the
+        // servers where they were...
+        let change = tracker
+            .edit_folder("7", Some("Play"), Some(0x1abc9c), false)
+            .unwrap();
+        assert_eq!(names(&tracker), ["S10", "S20", "S30"]);
+        let folder = &tracker.snapshot().folders[0];
+        assert_eq!(
+            (folder.name.as_deref(), folder.color),
+            (Some("Play"), Some(0x1abc9c))
+        );
+        // ...and goes back as it was when Discord refuses.
+        assert!(tracker.restore_server_list(change));
+        let folder = &tracker.snapshot().folders[0];
+        assert_eq!(
+            (folder.name.as_deref(), folder.color),
+            (Some("Games"), Some(0x5865f2))
+        );
+
+        // Taking it apart leaves its servers where they were, on their own.
+        let change = tracker.edit_folder("7", None, None, true).unwrap();
+        assert_eq!(names(&tracker), ["S10", "S20", "S30"]);
+        assert!(tracker.snapshot().folders.is_empty());
+        assert!(tracker.restore_server_list(change));
+        assert_eq!(tracker.snapshot().folders, [games]);
+        // Nothing to change writes nothing, and neither does a folder the
+        // list doesn't have.
+        assert!(
+            tracker
+                .edit_folder("7", Some("Games"), Some(0x5865f2), false)
+                .is_none()
+        );
+        assert!(
+            tracker
+                .edit_folder("99", Some("Nope"), None, false)
+                .is_none()
+        );
+        assert!(tracker.edit_folder("99", None, None, true).is_none());
     }
 
     #[test]

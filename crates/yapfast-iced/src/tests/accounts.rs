@@ -13,6 +13,7 @@ use crate::{
 
 fn account(id: &str, name: &str) -> DiscordAccount {
     DiscordAccount {
+        needs_login: false,
         id: id.into(),
         username: name.into(),
         name: name.into(),
@@ -63,11 +64,99 @@ fn switch_accounts_lists_the_accounts_and_switches_to_one() {
     let _ = app.update(Message::Status(StatusEvent::Accounts));
     assert!(shows(&app, "alex_main") && shows(&app, "alex_alt"));
     assert!(shows(&app, "Manage Accounts"));
+    // Leaving the row toward the flyout keeps it open once the flyout is entered;
+    // leaving the flyout without touching another row closes it when the delay elapses.
+    let _ = app.update(Message::Status(StatusEvent::AccountsRowExit));
+    assert!(
+        shows(&app, "Manage Accounts"),
+        "stays open during gap grace delay"
+    );
+    let _ = app.update(Message::Status(StatusEvent::AccountsFlyout(true)));
+    let _ = app.update(Message::Status(StatusEvent::AccountsLeaveDue(2)));
+    assert!(shows(&app, "Manage Accounts"), "stale exit timer ignored");
+    let _ = app.update(Message::Status(StatusEvent::AccountsFlyout(false)));
+    assert!(
+        shows(&app, "Manage Accounts"),
+        "still open until grace delay elapses"
+    );
+    let _ = app.update(Message::Status(StatusEvent::AccountsLeaveDue(4)));
+    assert!(
+        !shows(&app, "Manage Accounts"),
+        "closes after leaving flyout"
+    );
+    // Moving the pointer to another row closes the Switch Accounts flyout immediately.
+    let _ = app.update(Message::Status(StatusEvent::Accounts));
+    assert!(shows(&app, "Manage Accounts"));
+    let _ = app.update(Message::Status(StatusEvent::HideAccounts));
+    assert!(
+        !shows(&app, "Manage Accounts"),
+        "flyout closed on hover away"
+    );
+    // Reopening and expanding status also closes the Switch Accounts flyout.
+    let _ = app.update(Message::Status(StatusEvent::Accounts));
+    assert!(shows(&app, "Manage Accounts"));
+    let _ = app.update(Message::Status(StatusEvent::Expand));
+    assert!(
+        !shows(&app, "Manage Accounts"),
+        "flyout closed when expanding status"
+    );
+    let _ = app.update(Message::Status(StatusEvent::Accounts));
     interact(&mut app, |ui| {
         ui.click("alex_alt").expect("the other account");
     });
     assert!(app.status.popover.is_none(), "the popover goes");
     assert!(matches!(sent(&app).as_slice(), [DiscordCommand::SwitchAccount(id)] if id == "2"));
+}
+
+#[test]
+fn old_switch_accounts_timer_cannot_close_a_reopened_popover() {
+    let (mut app, _folder) = preview();
+    two(&mut app);
+
+    let _ = app.update(Message::Status(StatusEvent::Toggle));
+    let _ = app.update(Message::Status(StatusEvent::Accounts));
+    let _ = app.update(Message::Status(StatusEvent::AccountsRowExit));
+    // The timer is pending when the first popover closes.
+    let _ = app.update(Message::Status(StatusEvent::Close));
+
+    let _ = app.update(Message::Status(StatusEvent::Toggle));
+    let _ = app.update(Message::Status(StatusEvent::Accounts));
+    let _ = app.update(Message::Status(StatusEvent::AccountsRowExit));
+    assert!(shows(&app, "Manage Accounts"));
+
+    let _ = app.update(Message::Status(StatusEvent::AccountsLeaveDue(2)));
+    assert!(
+        shows(&app, "Manage Accounts"),
+        "the old popover's timer must not shorten the new flyout's grace period"
+    );
+    let _ = app.update(Message::Status(StatusEvent::AccountsLeaveDue(4)));
+    assert!(
+        !shows(&app, "Manage Accounts"),
+        "the new flyout closes on its own timer"
+    );
+}
+
+#[test]
+fn the_pointer_can_rest_between_switch_accounts_and_its_list() {
+    let (mut app, _folder) = preview();
+    two(&mut app);
+    let _ = app.update(Message::Status(StatusEvent::Toggle));
+    let _ = app.update(Message::Status(StatusEvent::Accounts));
+    // Past the row's end, still over the card's padding.
+    interact(&mut app, |ui| {
+        let row = ui.find("Switch Accounts").expect("the row");
+        let row = row.visible_bounds().expect("in view");
+        let at = iced::Point::new(crate::account::INSET + 288.0, row.center_y());
+        ui.point_at(at);
+        ui.simulate([iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+            position: at,
+        })]);
+    });
+    let _ = app.update(Message::Status(StatusEvent::AccountsRowExit));
+    for seq in 0..10 {
+        let _ = app.update(Message::Status(StatusEvent::AccountsLeaveDue(seq)));
+    }
+    assert!(shows(&app, "Manage Accounts"));
 }
 
 #[test]
@@ -118,6 +207,24 @@ fn manage_accounts_opens_from_the_list_and_logs_an_account_out() {
     escape(&mut app);
     assert!(app.client.state().manage_accounts.is_none());
     assert!(!shows(&app, "Manage Accounts"));
+}
+
+#[test]
+#[cfg(not(feature = "matrix"))]
+fn a_rejected_login_offers_to_link_again_instead_of_switching() {
+    let (mut app, _folder) = preview();
+    two(&mut app);
+    app.client.app.state.discord_accounts[1].needs_login = true;
+    app.client
+        .dispatch(yapfast_core::application::Action::OpenManageAccounts);
+    let _ = app.sync();
+    assert!(!shows(&app, "Switch"));
+    interact(&mut app, |ui| {
+        ui.click("Link again").expect("relink rejected login");
+    });
+    assert!(shows(&app, "Show the code"));
+    assert!(shows(&app, "Link your Discord account with your phone."));
+    assert!(shows(&app, "Use a token"));
 }
 
 #[test]
