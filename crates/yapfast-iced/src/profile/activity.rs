@@ -351,6 +351,8 @@ fn activity_art<'a>(
     container(pictures).width(outer).height(outer).into()
 }
 
+/// One of the card's pictures, drawn at `at` within `size`: playing when it
+/// moves, its still showing until the first frame.
 fn art_picture<'a>(
     ctx: crate::ctx::Ctx<'a>,
     url: &str,
@@ -358,11 +360,11 @@ fn art_picture<'a>(
     at: Rectangle,
     radius: f32,
 ) -> Option<Element<'a, Message>> {
+    let still = ctx.picture(url, at.width as u32, at.height as u32, true);
     if let Some(moving) = ctx.moving(url, size, at, true) {
-        return Some(moving.radius(radius).into());
+        return Some(moving.radius(radius).still(still).into());
     }
-    let picture = ctx.picture(url, at.width as u32, at.height as u32, true)?;
-    Some(Pic::new(picture, size).at(at).radius(radius).into())
+    Some(Pic::new(still?, size).at(at).radius(radius).into())
 }
 
 /// The voice channel someone is in, as Discord's voice card shows it on
