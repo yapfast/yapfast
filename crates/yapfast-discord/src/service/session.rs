@@ -735,6 +735,23 @@ impl Session<'_> {
                 let _ = reply.send(change);
                 Ok(())
             }
+            Request::EditFolder {
+                folder,
+                name,
+                color,
+                delete,
+                reply,
+            } => {
+                let change = self
+                    .tracker
+                    .edit_folder(&folder, name.as_deref(), color, delete);
+                if change.is_some() {
+                    self.publisher
+                        .publish(&mut self.tracker, &self.shared.lists);
+                }
+                let _ = reply.send(change);
+                Ok(())
+            }
             Request::Favorites(encoded) => {
                 self.tracker.favorite_settings(&encoded);
                 self.publisher
@@ -864,6 +881,11 @@ impl Session<'_> {
         // Whether the tracker already took this event in, and changed.
         let mut applied = None;
         match event {
+            Event::EmbeddedActivityUpdateV2 => {
+                if let Some(channel) = self.tracker.embedded_activity(data) {
+                    let _ = self.shared.live.send(Live::ActivityStarted { channel });
+                }
+            }
             Event::UserNoteUpdate => {
                 if let Some(user) = data["id"].as_str() {
                     super::keep_note(

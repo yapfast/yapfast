@@ -992,6 +992,10 @@ mod tests {
         held.try_lock().expect("held");
         assert_eq!(previous(folder.path()), None, "its lock is held: running");
         assert!(other.exists(), "and its files stay");
+        // On Unix a concurrent test can fork while we hold the lock. Release
+        // it explicitly even if a child still has the descriptor until exec.
+        #[cfg(unix)]
+        held.unlock().expect("released");
         drop(held);
         let found = previous(folder.path()).expect("let go: it died");
         assert_eq!(found.on, on(&[("a.one", "One")]));

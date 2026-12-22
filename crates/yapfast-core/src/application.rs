@@ -53,6 +53,7 @@ mod polls;
 mod preview;
 mod profile_editor;
 mod profiles;
+mod rail_folders;
 mod reactions;
 mod rooms;
 mod scheduled_event;
@@ -98,6 +99,7 @@ pub use profile_editor::{
     BIO_LIMIT, NAME_LIMIT, NotAColour, PRONOUNS_LIMIT, PictureEdit, ProfileEditor, ProfileText,
     parse_colour,
 };
+pub use rail_folders::{FOLDER_COLORS, FOLDER_NAME_LIMIT, FolderSettings};
 pub use reactions::{ReactionTip, ReactionsWindow, TIP_PEOPLE};
 pub use rooms::{MUTE_TIMES, MenuChoice, network_id, network_link};
 pub use scheduled_event::EventDialog;
@@ -726,6 +728,8 @@ pub struct AppState {
     /// The dialog that makes, changes or deletes a Discord channel or
     /// category, while it's open.
     pub channel_dialog: Option<ChannelDialog>,
+    /// Folder Settings for a Discord rail folder, while it's open.
+    pub folder_settings: Option<FolderSettings>,
     /// Asks before leaving a Discord server or group DM, while it's open.
     pub leave: Option<LeaveDialog>,
     /// A Discord server's privacy settings dialog, while it's open.
@@ -1375,6 +1379,7 @@ impl AppState {
             || self.scheduled_event.is_some()
             || self.gift.is_some()
             || self.channel_dialog.is_some()
+            || self.folder_settings.is_some()
             || self.leave.is_some()
             || self.move_sync.is_some()
             || self.profile_editor.is_some()
@@ -2812,6 +2817,15 @@ pub enum Action {
     },
     SaveThreadTags(Vec<String>),
     CloseChannelDialog,
+    /// Open Folder Settings for a Discord rail folder, by its rail id; type
+    /// its name; pick its colour, none for Discord's default; save it, or
+    /// take the folder apart with Delete folder; or close it.
+    OpenFolderSettings(String),
+    FolderSettingsName(String),
+    FolderSettingsColor(Option<u32>),
+    SaveFolderSettings,
+    DeleteFolder,
+    CloseFolderSettings,
     /// Ask before leaving a Discord server, by its server id, or a group
     /// DM, by its room id; tick or untick leaving the group without telling
     /// its other members; leave the one asked about; or stay.
@@ -5227,6 +5241,22 @@ impl Application {
                 }
                 vec![]
             }
+            Action::OpenFolderSettings(folder) => self.open_folder_settings(folder),
+            Action::FolderSettingsName(name) => self.folder_settings_name(name),
+            Action::FolderSettingsColor(color) => self.folder_settings_color(color),
+            Action::SaveFolderSettings => self.save_folder_settings(),
+            Action::DeleteFolder => self.delete_folder(),
+            Action::CloseFolderSettings => {
+                if self
+                    .state
+                    .folder_settings
+                    .as_ref()
+                    .is_some_and(|dialog| !dialog.saving)
+                {
+                    self.state.folder_settings = None;
+                }
+                vec![]
+            }
             Action::AskLeaveServer(server) => self.ask_leave(server),
             Action::AskLeaveGroup(room) => self.ask_leave_group(room),
             Action::ToggleSilentLeave => {
@@ -5872,6 +5902,18 @@ impl Application {
             | Event::CommandIndex { .. }
             | Event::CommandIndexChanged { .. }
             | Event::AutocompleteChoices { .. } => return self.command_event(event),
+            Event::DiscordActivityStarted(channel) => {
+                let voice = &self.state.voice;
+                let here = voice.phase == Phase::Connected
+                    && voice
+                        .room
+                        .as_deref()
+                        .and_then(crate::discord::parse_room)
+                        .is_some_and(|(_, room)| room == channel);
+                if here {
+                    return vec![Effect::Sound(crate::sounds::Sound::ActivityStart)];
+                }
+            }
             Event::Voice(state) => {
                 let sounds = call_sounds(&self.state.voice, &state);
                 // Someone moved the call to another channel, as a bot does
@@ -6519,6 +6561,18 @@ impl Application {
                     self.state.notice = Some(format!("Couldn't save your server folders: {error}"));
                 }
             }
+            Event::FolderSaved(result) => match result {
+                Ok(()) => self.state.folder_settings = None,
+                Err(error) => {
+                    if let Some(dialog) = &mut self.state.folder_settings {
+                        dialog.saving = false;
+                        dialog.error = Some(error);
+                    } else {
+                        self.state.notice =
+                            Some(format!("Couldn't save your server folders: {error}"));
+                    }
+                }
+            },
             Event::StatusSet(result) => {
                 if let Err(error) = result {
                     self.state.notice = Some(format!("Couldn't change your status: {error}"));
