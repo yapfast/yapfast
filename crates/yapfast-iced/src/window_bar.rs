@@ -623,11 +623,15 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                     left
                 };
             }
-            window::mode(id).then(move |mode| match mode {
-                window::Mode::Windowed => window::set_mode(id, window::Mode::Fullscreen),
-                window::Mode::Fullscreen => window::set_mode(id, window::Mode::Windowed),
-                window::Mode::Hidden => Task::none(),
-            })
+            // Read again after: a maximized window that fills the monitor
+            // already keeps its size, and no resize tells.
+            window::mode(id)
+                .then(move |mode| match mode {
+                    window::Mode::Windowed => window::set_mode(id, window::Mode::Fullscreen),
+                    window::Mode::Fullscreen => window::set_mode(id, window::Mode::Windowed),
+                    window::Mode::Hidden => Task::none(),
+                })
+                .chain(read_window_state(app))
         }
         Event::Minimize => Task::batch([
             app.set_minimized(true),
