@@ -177,7 +177,9 @@ to another channel, from their menu or by dragging them there. Edit your server
 profile, and leave. Join a server by invite, from the + under your servers or a
 link in chat: the invite opens in Discord in your browser for now, and Yapfast
 takes over once you're in, with the server's onboarding and rules. Open a scheduled event from its link to mark yourself
-interested. Folders show up as they do in Discord.
+interested. Folders show up as they do in Discord: drag a server onto another
+to make one, and rename, recolour or delete a folder from Folder settings in
+its menu.
 
 <p align="center">
   <img src="assets/images/features/server-settings.webp" width="640" alt="Server Settings on a role's Display page: its name, a gold color picked, and its icon.">
@@ -220,7 +222,6 @@ interested. Folders show up as they do in Discord.
 ### Not there yet
 
 - Activities.
-- Making and changing server folders.
 - Captchas, sort of. If Discord asks for one while you link or join a server,
   Yapfast opens it in your browser, but I haven't hit one against real
   Discord yet, so who knows..
@@ -238,7 +239,7 @@ and tell me there.
 ### Not for you?
 
 - [Vesktop](https://vesktop.dev) if you want Vencord's plugin set as it is.
-  Yapfast's plugins are its own: WebAssembly modules installed from a git URL,
+  Yapfast's plugins are its own: JavaScript bundles installed from a git URL,
   each with a permission list you agree to at install. See
   [plugins](docs/plugins/README.md).
 - [Ripcord](https://cancel.fm/ripcord/) if you want something even plainer.
@@ -411,7 +412,7 @@ that.
 <br>
 
 Nope. They need a JavaScript runtime, and Yapfast's insides look nothing like
-what they expect. Yapfast's own plugins are WebAssembly modules installed from a
+what they expect. Yapfast's own plugins are JavaScript bundles installed from a
 git URL, with a small JSON API and a permission list shown at install; see
 [plugins](docs/plugins/README.md). An open source Vencord plugin could be ported
 to one.

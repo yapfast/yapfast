@@ -186,7 +186,17 @@ impl Fixture {
         Self::open(name, true, 0).await
     }
 
+    /// Starts the fake for the test `name` with arguments of its own, such
+    /// as `--folders` and `--servers 7`.
+    async fn start_with(name: &str, args: &[&str]) -> Fixture {
+        Self::open_with(name, false, 0, args).await
+    }
+
     async fn open(name: &str, games: bool, members: usize) -> Fixture {
+        Self::open_with(name, games, members, &[]).await
+    }
+
+    async fn open_with(name: &str, games: bool, members: usize, extra: &[&str]) -> Fixture {
         static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
         static PORT: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
         let turn = TURN.lock().await;
@@ -202,6 +212,7 @@ impl Fixture {
                 "--members",
                 &members.to_string(),
             ])
+            .args(extra)
             .current_dir(&root)
             .stdout(log.try_clone().unwrap())
             .stderr(std::process::Stdio::piped())

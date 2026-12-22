@@ -32,6 +32,9 @@ pub enum Error {
     /// No device request succeeded.
     #[error("no device request succeeded: {0:?}")]
     RequestDeviceFailed(Vec<(wgpu::Limits, wgpu::RequestDeviceError)>),
+    /// Yapfast port: the device started, but refused a pipeline or shader.
+    #[error("the device could not create the pipelines: {0}")]
+    CreatePipelinesFailed(String),
 }
 
 impl From<Error> for graphics::Error {
@@ -183,6 +186,12 @@ impl Compositor {
 
             match result {
                 Ok((device, queue)) => {
+                    // Yapfast port: a driver can start and still refuse a
+                    // shader, which wgpu otherwise panics over. Caught, it
+                    // is an adapter that failed, and the next choice runs.
+                    device.push_error_scope(wgpu::ErrorFilter::Validation);
+                    device.push_error_scope(wgpu::ErrorFilter::Internal);
+
                     let engine = Engine::new(
                         &adapter,
                         device,
@@ -191,6 +200,15 @@ impl Compositor {
                         settings.antialiasing,
                         shell,
                     );
+
+                    let internal = engine.device.pop_error_scope().await;
+                    let validation = engine.device.pop_error_scope().await;
+
+                    if let Some(error) = internal.or(validation) {
+                        return Err(Error::CreatePipelinesFailed(
+                            error.to_string(),
+                        ));
+                    }
 
                     return Ok(Compositor {
                         instance,
@@ -287,15 +305,41 @@ impl graphics::Compositor for Compositor {
             None | Some("wgpu") => {
                 let mut settings = Settings::from(settings);
 
-                if let Some(backends) = wgpu::Backends::from_env() {
-                    settings.backends = backends;
-                }
-
                 if let Some(present_mode) = settings::present_mode_from_env() {
                     settings.present_mode = present_mode;
                 }
 
-                Ok(new(settings, compatible_window, shell).await?)
+                if let Some(backends) = wgpu::Backends::from_env() {
+                    settings.backends = backends;
+                    return Ok(new(settings, compatible_window, shell).await?);
+                }
+
+                // Yapfast port: on Windows, try DX12 alone so a GPU window
+                // does not have to initialize the other graphics runtimes.
+                // Keep the usual adapter search if DX12 cannot use the GPU.
+                #[cfg(target_os = "windows")]
+                {
+                    let window = std::sync::Arc::new(compatible_window);
+                    let dx12 = Settings {
+                        backends: wgpu::Backends::DX12,
+                        ..settings
+                    };
+
+                    if let Ok(compositor) =
+                        new(dx12, window.clone(), shell.clone()).await
+                        && compositor.adapter.get_info().device_type
+                            != wgpu::DeviceType::Cpu
+                    {
+                        return Ok(compositor);
+                    }
+
+                    Ok(new(settings, window, shell).await?)
+                }
+
+                #[cfg(not(target_os = "windows"))]
+                {
+                    Ok(new(settings, compatible_window, shell).await?)
+                }
             }
             Some(backend) => Err(graphics::Error::GraphicsAdapterNotFound {
                 backend: "wgpu",

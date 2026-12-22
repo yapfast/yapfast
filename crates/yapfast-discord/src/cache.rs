@@ -5,7 +5,9 @@
 //!   channels, its DMs, friends and status; the names Yapfast learned, which
 //!   messages and member lists show people by; and the member lists shown
 //!   lately. Calls and who is in voice are left out, since they're over by
-//!   then. Written at most every [`SAVE_DELAY`] while connected.
+//!   then. Written [`SAVE_DELAY`] after a change while connected, and at
+//!   most every [`SAVE_INTERVAL`], unless what the next start identifies with
+//!   changed.
 //! - `discord-messages/`: each channel shown lately, its newest
 //!   [`CHANNEL_MESSAGES`] messages, for the [`CHANNELS`] used last.
 //! - `discord-profiles/`: each profile shown lately, outside servers or in
@@ -67,11 +69,16 @@ use crate::{
     profile::Profile,
     ready::ClientState,
     service::{Snapshot, Status},
+    settings::CustomStatus,
     unread::SavedUnreads,
 };
 
 /// Changes within this long go to disk together.
 const SAVE_DELAY: Duration = Duration::from_secs(20);
+/// The least time between two saves of the account: while connected
+/// something changes every few seconds, and each save rewrites the whole
+/// file, megabytes on a large account.
+const SAVE_INTERVAL: Duration = Duration::from_secs(5 * 60);
 /// Where on Discord's CDN the pictures Yapfast keeps live.
 const PICTURE_PATHS: [&str; 11] = [
     "/assets/",
@@ -803,10 +810,18 @@ async fn keep_for(
     names: Arc<RwLock<Names>>,
 ) {
     let mut ended = false;
+    let mut saved: Option<tokio::time::Instant> = None;
+    let mut kept: Option<Identity> = None;
     while !ended {
         ended = snapshots.changed().await.is_err();
         if !ended {
-            tokio::time::sleep(SAVE_DELAY).await;
+            let due = next_save(saved, tokio::time::Instant::now());
+            // The service ended meanwhile. Whatever ended it, a switch or
+            // logging out, deletes the files or starts another service that
+            // writes them, over which this one's must not go later.
+            if !wait_to_save(&mut snapshots, due, SAVE_DELAY, kept.as_ref()).await {
+                return;
+            }
         }
         let snapshot = snapshots.borrow_and_update().clone();
         if snapshot.status != Status::Online {
@@ -820,6 +835,9 @@ async fn keep_for(
         };
         let (names, lists) = (names.clone(), lock(&LISTS).clone());
         let ready_state = lock(&READY_STATE).clone().unwrap_or_default();
+        saved = Some(tokio::time::Instant::now());
+        kept = Some(identity(&snapshot));
+        tracing::debug!("saving the Discord account");
         let written = tokio::task::spawn_blocking(move || {
             let (client_state, unreads) = &*ready_state;
             save(&file, &snapshot, &names, &lists, client_state, unreads)
@@ -827,6 +845,51 @@ async fn keep_for(
         .await;
         if let Ok(Err(error)) = written {
             tracing::warn!(%error, "could not save the Discord account");
+        }
+    }
+}
+
+/// When to save after a change at `now`: [`SAVE_DELAY`] later, so changes
+/// close together go together, and no sooner than [`SAVE_INTERVAL`] after
+/// the last save.
+fn next_save(
+    saved: Option<tokio::time::Instant>,
+    now: tokio::time::Instant,
+) -> tokio::time::Instant {
+    let soonest = now + SAVE_DELAY;
+    saved.map_or(soonest, |saved| soonest.max(saved + SAVE_INTERVAL))
+}
+
+/// What the next start identifies with, before READY brings the settings: the
+/// status, the custom status and whether games show.
+type Identity = (String, Option<CustomStatus>, bool);
+
+fn identity(snapshot: &Snapshot) -> Identity {
+    (
+        snapshot.presence.clone(),
+        snapshot.custom_status.clone(),
+        snapshot.show_game,
+    )
+}
+
+/// Waits until `due`, when it's time to save; false as soon as the service
+/// ends before then. Once the account no longer identifies as `kept`, it
+/// waits `delay` at most: closing Yapfast soon after choosing Invisible must
+/// not have the next start show the account online.
+async fn wait_to_save(
+    snapshots: &mut watch::Receiver<Arc<Snapshot>>,
+    mut due: tokio::time::Instant,
+    delay: Duration,
+    kept: Option<&Identity>,
+) -> bool {
+    loop {
+        if kept.is_some_and(|kept| *kept != identity(&snapshots.borrow())) {
+            due = due.min(tokio::time::Instant::now() + delay);
+        }
+        match tokio::time::timeout_at(due, snapshots.changed()).await {
+            Err(_) => return true,
+            Ok(Ok(())) => {}
+            Ok(Err(_)) => return false,
         }
     }
 }
@@ -1565,6 +1628,70 @@ mod tests {
             "an unfavourited one's goes"
         );
         std::fs::remove_dir_all(&directory).ok();
+    }
+
+    #[test]
+    fn saves_a_while_after_a_change_and_no_more_often_than_the_interval() {
+        let now = tokio::time::Instant::now();
+        assert_eq!(next_save(None, now), now + SAVE_DELAY, "first save");
+        assert_eq!(
+            next_save(Some(now - SAVE_INTERVAL), now),
+            now + SAVE_DELAY,
+            "the last save is long past"
+        );
+        assert_eq!(
+            next_save(Some(now - SAVE_DELAY), now),
+            now - SAVE_DELAY + SAVE_INTERVAL,
+            "saved lately"
+        );
+    }
+
+    #[tokio::test]
+    async fn waiting_to_save_ends_with_the_service() {
+        let (service, mut snapshots) = watch::channel(Arc::new(Snapshot::default()));
+        let now = tokio::time::Instant::now();
+        assert!(
+            wait_to_save(&mut snapshots, now, SAVE_DELAY, None).await,
+            "time to save"
+        );
+        service.send_replace(Arc::default());
+        drop(service);
+        let waited = tokio::time::timeout(
+            Duration::from_secs(10),
+            wait_to_save(&mut snapshots, now + SAVE_INTERVAL, SAVE_DELAY, None),
+        );
+        assert_eq!(waited.await, Ok(false));
+    }
+
+    #[tokio::test]
+    async fn a_changed_status_is_saved_without_waiting_out_the_interval() {
+        let online = Snapshot {
+            presence: "online".into(),
+            ..Default::default()
+        };
+        let kept = identity(&online);
+        let (service, mut snapshots) = watch::channel(Arc::new(online.clone()));
+        let due = tokio::time::Instant::now() + SAVE_INTERVAL;
+        let delay = Duration::from_millis(1);
+        // Any other change waits for the interval.
+        service.send_replace(Arc::new(Snapshot {
+            user_id: Some("1".into()),
+            ..online.clone()
+        }));
+        let waited = tokio::time::timeout(
+            Duration::from_millis(100),
+            wait_to_save(&mut snapshots, due, delay, Some(&kept)),
+        );
+        assert!(waited.await.is_err());
+        service.send_replace(Arc::new(Snapshot {
+            presence: "invisible".into(),
+            ..online
+        }));
+        let waited = tokio::time::timeout(
+            Duration::from_secs(10),
+            wait_to_save(&mut snapshots, due, delay, Some(&kept)),
+        );
+        assert_eq!(waited.await, Ok(true));
     }
 
     #[test]

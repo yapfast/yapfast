@@ -3591,6 +3591,7 @@ pub enum DiscordCommand {
     /// Lottie one drawn as it animates; [`Event::StickerPicture`] follows.
     StickerPicture {
         url: String,
+        cancelled: tokio::sync::watch::Receiver<bool>,
     },
     /// Post sticker `id` in `room` as a message of its own, as Discord's
     /// client does, as a reply to timeline item `reply` when the composer
@@ -4099,6 +4100,17 @@ pub enum DiscordCommand {
         target: String,
         folder: bool,
         before: Option<bool>,
+    },
+    /// Changes a Discord folder's name and colour, by its Discord id: its
+    /// name, none for no name, and its colour as RGB, none for Discord's
+    /// default. With `delete` set the folder is taken apart instead, its
+    /// servers staying in their places, each on its own.
+    /// [`Event::FolderSaved`] follows.
+    EditFolder {
+        folder: String,
+        name: Option<String>,
+        color: Option<u32>,
+        delete: bool,
     },
     /// Share the game the Discord account plays, or stop;
     /// [`Event::ShowGameSet`] follows.
@@ -5264,6 +5276,8 @@ pub enum Event {
         result: Result<(), String>,
     },
     Voice(voice::State),
+    /// Someone started a Discord Activity in this Discord channel.
+    DiscordActivityStarted(String),
     /// A profile [`DiscordCommand::Profile`] asked for, or why Discord didn't give it.
     Profile {
         user: String,
@@ -5418,6 +5432,9 @@ pub enum Event {
     StatusSet(Result<(), String>),
     /// Whether the account's server folders were saved.
     ServerFiled(Result<(), String>),
+    /// Whether [`DiscordCommand::EditFolder`] saved the folder's name and
+    /// colour, or took it apart, or why not.
+    FolderSaved(Result<(), String>),
     /// Whether [`DiscordCommand::FavoriteChannel`] was saved, or why not.
     ChannelFavorited(Result<(), String>),
     /// Whether [`DiscordCommand::ShowGame`] changed it, or why not.
