@@ -405,24 +405,23 @@ impl<'a> View<'a> {
                         .height(TILE)
                         .on_press_maybe(usable.then_some(Message::Picker(Event::Pick(index))))
                         .style(lit_style(None, hover, 8.0));
-                    let layers: Element<'a, Message> = if picker.hover == Some(index) {
-                        stack![tile]
-                            .push(kit::pinned(
-                                kit::star(
-                                    self.cx.look,
-                                    *favorite,
-                                    24.0,
-                                    16,
-                                    Message::Picker(Event::Star(index)),
-                                ),
-                                Alignment::End,
-                                Alignment::Start,
-                                4.0,
-                            ))
-                            .into()
-                    } else {
-                        tile.into()
-                    };
+                    // Always a stack, so the button keeps the press a tap
+                    // starts as it also brings the star.
+                    let mut layers = stack![tile];
+                    if picker.hover == Some(index) {
+                        layers = layers.push(kit::pinned(
+                            kit::star(
+                                self.cx.look,
+                                *favorite,
+                                24.0,
+                                16,
+                                Message::Picker(Event::Star(index)),
+                            ),
+                            Alignment::End,
+                            Alignment::Start,
+                            4.0,
+                        ));
+                    }
                     mouse_area(layers)
                         .on_enter(Message::Picker(Event::Hover(index)))
                         .on_exit(Message::Picker(Event::Left(index)))
