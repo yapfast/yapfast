@@ -27,6 +27,9 @@ Changes, marked `Yapfast port` in the source:
 - `src/window/compositor.rs` `with_backend`: on Windows, try DX12 alone
   for the GPU window. If it cannot start on a hardware adapter, use the
   usual backend search. An explicit `WGPU_BACKEND` still selects the backends.
+- `src/window/compositor.rs` `request`: an error while the pipelines are
+  made, such as a shader the driver won't compile, fails the adapter
+  instead of panicking, so the search or the CPU renderer takes over.
 - `src/lib.rs` `start_layer`: a layer started inside another is cut to its
   parent's bounds, as a clip inside a clip is, as in the CPU renderer
   (its patch 28). Stock, a picture cut to its box or a themed button's own

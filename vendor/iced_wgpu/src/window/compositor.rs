@@ -32,6 +32,9 @@ pub enum Error {
     /// No device request succeeded.
     #[error("no device request succeeded: {0:?}")]
     RequestDeviceFailed(Vec<(wgpu::Limits, wgpu::RequestDeviceError)>),
+    /// Yapfast port: the device started, but refused a pipeline or shader.
+    #[error("the device could not create the pipelines: {0}")]
+    CreatePipelinesFailed(String),
 }
 
 impl From<Error> for graphics::Error {
@@ -183,6 +186,12 @@ impl Compositor {
 
             match result {
                 Ok((device, queue)) => {
+                    // Yapfast port: a driver can start and still refuse a
+                    // shader, which wgpu otherwise panics over. Caught, it
+                    // is an adapter that failed, and the next choice runs.
+                    device.push_error_scope(wgpu::ErrorFilter::Validation);
+                    device.push_error_scope(wgpu::ErrorFilter::Internal);
+
                     let engine = Engine::new(
                         &adapter,
                         device,
@@ -191,6 +200,15 @@ impl Compositor {
                         settings.antialiasing,
                         shell,
                     );
+
+                    let internal = engine.device.pop_error_scope().await;
+                    let validation = engine.device.pop_error_scope().await;
+
+                    if let Some(error) = internal.or(validation) {
+                        return Err(Error::CreatePipelinesFailed(
+                            error.to_string(),
+                        ));
+                    }
 
                     return Ok(Compositor {
                         instance,
