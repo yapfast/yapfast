@@ -88,7 +88,7 @@ impl Atlas {
         &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        belt: &mut wgpu::util::StagingBelt,
+        belt: &mut crate::staging::Belt,
         width: u32,
         height: u32,
         pixels: &[u8],
@@ -312,7 +312,7 @@ impl Atlas {
         allocation: &Allocation,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        belt: &mut wgpu::util::StagingBelt,
+        belt: &mut crate::staging::Belt,
     ) {
         let (x, y) = allocation.position();
         let Size { width, height } = allocation.size();
@@ -620,7 +620,7 @@ mod tests {
             });
         let mut atlas = Atlas::new(backend, layout);
         let mut encoder = device.create_command_encoder(&Default::default());
-        let mut belt = wgpu::util::StagingBelt::new(1024 * 1024);
+        let mut belt = crate::staging::Belt::new(1024 * 1024);
         let pixels = vec![0x5a; (DEFAULT_SIZE * DEFAULT_SIZE * 4) as usize];
         let live = atlas
             .upload(
@@ -789,7 +789,7 @@ mod tests {
         assert_eq!(allocated(), before);
 
         let mut encoder = device.create_command_encoder(&Default::default());
-        let mut belt = wgpu::util::StagingBelt::new(1024);
+        let mut belt = crate::staging::Belt::new(1024);
         let entry = atlas
             .upload(&device, &mut encoder, &mut belt, 2, 2, &[0x5a; 16])
             .expect("first upload");
@@ -874,7 +874,7 @@ mod tests {
                     Atlas::new(backend, atlas.texture_layout.clone());
                 let mut encoder =
                     device.create_command_encoder(&Default::default());
-                let mut belt = wgpu::util::StagingBelt::new(1024);
+                let mut belt = crate::staging::Belt::new(1024);
                 if eager {
                     // Reproduce the old constructor's initial texture before
                     // the same upload forces the atlas to grow.

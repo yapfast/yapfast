@@ -46,6 +46,11 @@ evicted, it can release a large empty tail of this texture while keeping the
 indices of the remaining images. It leaves a spare layer and limits how often
 the texture is resized to avoid churn during scrolling and video playback.
 
+The GPU renderer gives back large staging and geometry buffers after two
+seconds of sustained smaller draws. A single deferred redraw lets a
+settled window trim them. The image upload worker also releases excess
+staging capacity after two seconds without an upload.
+
 `YAPFAST_LOG=debug` also turns on the frame trace (`frames.rs`, log
 target `yapfast::frames`): for each frame the CPU renderer presents, how
 long it waited for a buffer, told what changed, drew and presented, the

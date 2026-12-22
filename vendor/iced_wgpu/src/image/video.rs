@@ -33,7 +33,7 @@ impl Cache {
         &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        belt: &mut wgpu::util::StagingBelt,
+        belt: &mut crate::staging::Belt,
         source: usize,
         handle: &image::Handle,
     ) -> Option<(&Entry, &Arc<wgpu::BindGroup>)> {
@@ -141,7 +141,7 @@ impl Texture {
         &self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        belt: &mut wgpu::util::StagingBelt,
+        belt: &mut crate::staging::Belt,
         pixels: &[u8],
         row: usize,
     ) {

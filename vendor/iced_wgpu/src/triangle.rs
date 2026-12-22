@@ -57,7 +57,7 @@ impl Storage {
         &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        belt: &mut wgpu::util::StagingBelt,
+        belt: &mut crate::staging::Belt,
         solid: &solid::Pipeline,
         gradient: &gradient::Pipeline,
         cache: &mesh::Cache,
@@ -69,7 +69,8 @@ impl Storage {
 
                 if !cache.is_empty()
                     && (upload.version != cache.version()
-                        || upload.transformation != new_transformation)
+                        || upload.transformation != new_transformation
+                        || upload.layer.shrink_due(belt))
                 {
                     upload.layer.prepare(
                         device,
@@ -133,9 +134,21 @@ pub struct State {
     layers: Vec<Layer>,
     prepare_layer: usize,
     storage: Storage,
+    shrink: crate::staging::Grace,
 }
 
 impl State {
+    #[cfg(test)]
+    pub(crate) fn capacity(&self) -> u64 {
+        self.layers.iter().map(Layer::capacity).sum::<u64>()
+            + self
+                .storage
+                .uploads
+                .values()
+                .map(|upload| upload.layer.capacity())
+                .sum::<u64>()
+    }
+
     pub fn new(device: &wgpu::Device, pipeline: &Pipeline) -> Self {
         Self {
             msaa: pipeline
@@ -145,6 +158,7 @@ impl State {
             layers: Vec::new(),
             prepare_layer: 0,
             storage: Storage::new(),
+            shrink: crate::staging::Grace::default(),
         }
     }
 
@@ -152,7 +166,7 @@ impl State {
         &mut self,
         pipeline: &Pipeline,
         device: &wgpu::Device,
-        belt: &mut wgpu::util::StagingBelt,
+        belt: &mut crate::staging::Belt,
         encoder: &mut wgpu::CommandEncoder,
         items: &[Item],
         scale: Transformation,
@@ -265,9 +279,15 @@ impl State {
         layer_count
     }
 
-    pub fn trim(&mut self) {
+    pub fn trim(&mut self, belt: &mut crate::staging::Belt) {
         self.storage.trim();
-
+        crate::buffer::trim_layers(
+            &mut self.layers,
+            self.prepare_layer,
+            &mut self.shrink,
+            belt,
+            Layer::capacity,
+        );
         self.prepare_layer = 0;
     }
 }
@@ -341,6 +361,21 @@ pub struct Layer {
 }
 
 impl Layer {
+    fn capacity(&self) -> u64 {
+        self.index_buffer.capacity()
+            + self.solid.vertices.capacity()
+            + self.solid.uniforms.capacity()
+            + self.gradient.vertices.capacity()
+            + self.gradient.uniforms.capacity()
+    }
+
+    fn shrink_due(&self, belt: &mut crate::staging::Belt) -> bool {
+        self.index_buffer.shrink_due(belt)
+            || self.solid.vertices.shrink_due(belt)
+            || self.solid.uniforms.shrink_due(belt)
+            || self.gradient.vertices.shrink_due(belt)
+            || self.gradient.uniforms.shrink_due(belt)
+    }
     fn new(
         device: &wgpu::Device,
         solid: &solid::Pipeline,
@@ -362,7 +397,7 @@ impl Layer {
         &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        belt: &mut wgpu::util::StagingBelt,
+        belt: &mut crate::staging::Belt,
         solid: &solid::Pipeline,
         gradient: &gradient::Pipeline,
         meshes: &[Mesh],
@@ -375,14 +410,18 @@ impl Layer {
         // We are not currently using the return value of these functions as we have no system in
         // place to calculate mesh diff, or to know whether or not that would be more performant for
         // the majority of use cases. Therefore we will write GPU data every frame (for now).
-        let _ = self.index_buffer.resize(device, count.indices);
-        let _ = self.solid.vertices.resize(device, count.solid_vertices);
+        let _ = self.index_buffer.resize(device, count.indices, belt);
         let _ = self
-            .gradient
+            .solid
             .vertices
-            .resize(device, count.gradient_vertices);
+            .resize(device, count.solid_vertices, belt);
+        let _ = self.gradient.vertices.resize(
+            device,
+            count.gradient_vertices,
+            belt,
+        );
 
-        if self.solid.uniforms.resize(device, count.solids) {
+        if self.solid.uniforms.resize(device, count.solids, belt) {
             self.solid.constants = solid::Layer::bind_group(
                 device,
                 &self.solid.uniforms.raw,
@@ -390,7 +429,7 @@ impl Layer {
             );
         }
 
-        if self.gradient.uniforms.resize(device, count.gradients) {
+        if self.gradient.uniforms.resize(device, count.gradients, belt) {
             self.gradient.constants = gradient::Layer::bind_group(
                 device,
                 &self.gradient.uniforms.raw,

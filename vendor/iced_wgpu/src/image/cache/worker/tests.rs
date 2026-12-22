@@ -30,6 +30,7 @@ fn job(handle: image::Handle) -> Job {
 #[test]
 fn cancelling_a_queued_job_releases_capacity_and_preserves_new_generation() {
     let mailbox = Mailbox::default();
+    let mut belt = Belt::new(1024);
     let handle = image::Handle::from_bytes(vec![1; 16]);
     let first = job(handle.clone());
     let ticket = first.ticket.clone();
@@ -39,7 +40,7 @@ fn cancelling_a_queued_job_releases_capacity_and_preserves_new_generation() {
     assert!(mailbox.enqueue(next));
     cancel(&ticket);
     mailbox.prune(&Shell::headless());
-    let remaining = mailbox.next().unwrap();
+    let remaining = mailbox.next(&mut belt).unwrap();
     assert!(Arc::ptr_eq(&remaining.ticket, &next_ticket));
     assert_eq!(mailbox.state.lock().unwrap().jobs.bytes, 0);
     mailbox.publish(
@@ -47,6 +48,7 @@ fn cancelling_a_queued_job_releases_capacity_and_preserves_new_generation() {
         BYTE_LIMIT,
         &Shell::headless(),
         false,
+        &mut belt,
     );
     cancel(&next_ticket);
     mailbox.prune(&Shell::headless());
@@ -57,6 +59,7 @@ fn cancelling_a_queued_job_releases_capacity_and_preserves_new_generation() {
 #[test]
 fn saturated_queue_returns_without_waiting_for_consumer() {
     let mailbox = Mailbox::default();
+    let mut belt = Belt::new(1024);
     let handle = image::Handle::from_bytes(vec![1]);
     for _ in 0..JOB_LIMIT {
         assert!(mailbox.enqueue(job(handle.clone())));
@@ -75,8 +78,8 @@ fn saturated_queue_returns_without_waiting_for_consumer() {
     }
     let invalidations = Arc::new(AtomicUsize::new(0));
     let shell = Shell::new(Notifier(invalidations.clone()));
-    let first = mailbox.next().unwrap();
-    mailbox.publish(completed(first.ticket), 1, &shell, false);
+    let first = mailbox.next(&mut belt).unwrap();
+    mailbox.publish(completed(first.ticket), 1, &shell, false, &mut belt);
     assert_eq!(invalidations.load(Ordering::Relaxed), 1);
     assert!(mailbox.enqueue(job(handle.clone())));
 
@@ -116,13 +119,26 @@ fn cancellation_and_shutdown_wake_a_worker_waiting_for_result_space() {
         let mailbox = Arc::new(Mailbox::default());
         let shell = Shell::headless();
         let ticket = Arc::new(AtomicBool::new(false));
-        mailbox.publish(completed(ticket.clone()), BYTE_LIMIT, &shell, true);
+        let mut belt = Belt::new(1024);
+        mailbox.publish(
+            completed(ticket.clone()),
+            BYTE_LIMIT,
+            &shell,
+            true,
+            &mut belt,
+        );
         let second = Arc::new(AtomicBool::new(false));
         let (finished, done) = mpsc::channel();
         let other = mailbox.clone();
         let running = second.clone();
         let thread = std::thread::spawn(move || {
-            other.publish(completed(running), 1, &Shell::headless(), false);
+            other.publish(
+                completed(running),
+                1,
+                &Shell::headless(),
+                false,
+                &mut belt,
+            );
             finished.send(()).unwrap();
         });
         assert!(done.recv_timeout(Duration::from_millis(20)).is_err());
@@ -138,6 +154,76 @@ fn cancellation_and_shutdown_wake_a_worker_waiting_for_result_space() {
             assert!(mailbox.receive().is_some());
         }
         assert!(mailbox.receive().is_none());
+    }
+}
+
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn upload_buffers_are_released_while_the_worker_waits() {
+    use crate::Renderer;
+    use crate::core::{Font, Pixels};
+    use crate::graphics::futures::futures::executor::block_on;
+
+    crate::set_enabled(true);
+    let renderer =
+        block_on(<Renderer as crate::core::renderer::Headless>::new(
+            Font::DEFAULT,
+            Pixels(16.0),
+            None,
+        ))
+        .expect("graphics adapter");
+    let device = &renderer.engine.device;
+    let size = 16 * 1024 * 1024;
+    let target = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size,
+        usage: wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+
+    // The worker waits for a job, and for room for a result.
+    for full in [false, true] {
+        let mut belt = Belt::new(1024);
+        let mut encoder = device.create_command_encoder(&Default::default());
+        belt.write_buffer(
+            &mut encoder,
+            &target,
+            0,
+            wgpu::BufferSize::new(size).unwrap(),
+            device,
+        )
+        .fill(1);
+        belt.finish();
+        let _ = renderer.engine.queue.submit([encoder.finish()]);
+        belt.recall();
+        assert_eq!(belt.capacity(), size);
+
+        let ticket = || Arc::new(AtomicBool::new(false));
+        let shell = Shell::headless();
+        let mailbox = Arc::new(Mailbox::default());
+        if full {
+            let first = completed(ticket());
+            mailbox.publish(first, BYTE_LIMIT, &shell, false, &mut belt);
+        }
+        let worker = mailbox.clone();
+        let thread = std::thread::spawn(move || {
+            if full {
+                let second = completed(ticket());
+                worker.publish(second, 1, &shell, false, &mut belt);
+            } else {
+                assert!(worker.next(&mut belt).is_some());
+            }
+            belt.capacity()
+        });
+        std::thread::sleep(Duration::from_millis(2300));
+        assert!(!thread.is_finished());
+        if full {
+            assert!(mailbox.receive().is_some());
+        } else {
+            let handle = image::Handle::from_bytes(vec![1]);
+            assert!(mailbox.enqueue(job(handle)));
+        }
+        assert_eq!(thread.join().unwrap(), 0);
     }
 }
 
@@ -205,13 +291,14 @@ fn worker_upload_renders_and_completes_an_explicit_allocation() {
     {
         let device = &renderer.engine.device;
         let mut encoder = device.create_command_encoder(&Default::default());
+        let mut belt = Belt::new(1024);
         let mut cache = renderer.image_cache.borrow_mut();
         assert!(cache.measure_image(&encoded).is_none());
         let began = Instant::now();
         // A layout-only image has no draw calls until its dimensions arrive.
         // Repeated trims must not cancel that request.
         while !cache.raster.cache.contains(&encoded) {
-            cache.trim(device, &mut encoder);
+            cache.trim(device, &mut encoder, &mut belt);
             assert!(
                 began.elapsed() < Duration::from_secs(5),
                 "encoded image measurement did not finish"
@@ -284,7 +371,7 @@ fn worker_upload_renders_and_completes_an_explicit_allocation() {
     let live = Arc::new(AtomicUsize::new(0));
     let device = &renderer.engine.device;
     let mut encoder = device.create_command_encoder(&Default::default());
-    let mut belt = wgpu::util::StagingBelt::new(1024);
+    let mut belt = Belt::new(1024);
     let mut cache = renderer.image_cache.borrow_mut();
     cache.worker.quit();
     cache.worker = Worker {
@@ -302,8 +389,8 @@ fn worker_upload_renders_and_completes_an_explicit_allocation() {
         );
     }
     assert_eq!(live.load(Ordering::Relaxed), 36 * 1024 * 1024);
-    cache.trim(device, &mut encoder);
-    cache.trim(device, &mut encoder);
+    cache.trim(device, &mut encoder, &mut belt);
+    cache.trim(device, &mut encoder, &mut belt);
     assert_eq!(live.load(Ordering::Relaxed), 0);
     assert!(cache.raster.pending.is_empty());
 
@@ -322,8 +409,8 @@ fn worker_upload_renders_and_completes_an_explicit_allocation() {
         rejected.try_recv(),
         Ok(Err(image::Error::OutOfMemory))
     ));
-    cache.trim(device, &mut encoder);
-    cache.trim(device, &mut encoder);
+    cache.trim(device, &mut encoder, &mut belt);
+    cache.trim(device, &mut encoder, &mut belt);
     assert!(accepted.try_recv().is_err());
     drop(cache);
     drop(renderer);

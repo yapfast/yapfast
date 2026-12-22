@@ -1,11 +1,12 @@
-use crate::core::{Bytes, image};
+use crate::core::{Bytes, image, time::Instant};
 use crate::graphics::Shell;
 use crate::image::atlas::{self, Atlas};
 use crate::image::raster;
+use crate::staging::Belt;
 
 use std::collections::VecDeque;
 use std::sync::{
-    Arc, Condvar, Mutex,
+    Arc, Condvar, Mutex, MutexGuard,
     atomic::{AtomicBool, Ordering},
 };
 
@@ -110,7 +111,29 @@ impl Mailbox {
         accepted
     }
 
-    fn next(&self) -> Option<Job> {
+    /// Waits for a change, and gives the worker's upload buffers back once
+    /// no upload has used them for a while.
+    fn wait<'a>(
+        &'a self,
+        state: MutexGuard<'a, State>,
+        belt: &mut Belt,
+    ) -> MutexGuard<'a, State> {
+        let Some(deadline) = belt.trim_idle() else {
+            return self.changed.wait(state).expect("image work");
+        };
+        let left = deadline.saturating_duration_since(Instant::now());
+        let (state, waited) =
+            self.changed.wait_timeout(state, left).expect("image work");
+        if !waited.timed_out() {
+            return state;
+        }
+        // Free the buffers without holding up the window's thread.
+        drop(state);
+        let _ = belt.trim_idle();
+        self.state.lock().expect("image work")
+    }
+
+    fn next(&self, belt: &mut Belt) -> Option<Job> {
         let mut state = self.state.lock().expect("image work");
         loop {
             if state.quit {
@@ -119,17 +142,24 @@ impl Mailbox {
             if let Some(job) = state.jobs.pop() {
                 return Some(job);
             }
-            state = self.changed.wait(state).expect("image work");
+            state = self.wait(state, belt);
         }
     }
 
-    fn publish(&self, work: Work, bytes: usize, shell: &Shell, layout: bool) {
+    fn publish(
+        &self,
+        work: Work,
+        bytes: usize,
+        shell: &Shell,
+        layout: bool,
+        belt: &mut Belt,
+    ) {
         let mut state = self.state.lock().expect("image work");
         while !state.quit
             && !cancelled(&work.ticket)
             && !state.ready.fits(bytes)
         {
-            state = self.changed.wait(state).expect("image work");
+            state = self.wait(state, belt);
         }
         if state.quit {
             return;
@@ -196,7 +226,7 @@ impl Worker {
             texture_layout,
             shell: shell.clone(),
             mailbox: mailbox.clone(),
-            belt: wgpu::util::StagingBelt::new(4 * 1024 * 1024),
+            belt: Belt::new(4 * 1024 * 1024),
         };
         let thread = std::thread::spawn(move || instance.run());
         Self {
@@ -305,12 +335,12 @@ struct Instance {
     texture_layout: wgpu::BindGroupLayout,
     shell: Shell,
     mailbox: Arc<Mailbox>,
-    belt: wgpu::util::StagingBelt,
+    belt: Belt,
 }
 
 impl Instance {
     fn run(mut self) {
-        while let Some(job) = self.mailbox.next() {
+        while let Some(job) = self.mailbox.next(&mut self.belt) {
             let Job {
                 handle,
                 ticket,
@@ -354,6 +384,7 @@ impl Instance {
                 bytes,
                 &self.shell,
                 layout,
+                &mut self.belt,
             );
         }
     }

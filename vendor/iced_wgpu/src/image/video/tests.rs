@@ -31,7 +31,7 @@ fn reuse_is_per_source_and_releases_absent_sources() {
     let mut cache =
         super::Cache::new(pipeline.backend, pipeline.texture_layout.clone());
     let mut encoder = device.create_command_encoder(&Default::default());
-    let mut belt = wgpu::util::StagingBelt::new(1024);
+    let mut belt = crate::staging::Belt::new(1024);
     let a = frame(64, 4, [255, 0, 0, 255]);
     let b = frame(64, 4, [0, 255, 0, 255]);
     let first = cache

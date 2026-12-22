@@ -50,7 +50,7 @@ impl Cache {
             raster: Raster {
                 cache: crate::image::raster::Cache::default(),
                 pending: HashMap::new(),
-                belt: wgpu::util::StagingBelt::new(2 * 1024 * 1024),
+                belt: crate::staging::Belt::new(2 * 1024 * 1024),
             },
             #[cfg(feature = "svg")]
             vector: crate::image::vector::Cache::default(),
@@ -256,7 +256,7 @@ impl Cache {
         &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        belt: &mut wgpu::util::StagingBelt,
+        belt: &mut crate::staging::Belt,
         handle: &core::image::Handle,
     ) -> Option<(&atlas::Entry, &Arc<wgpu::BindGroup>)> {
         use crate::image::raster::Memory;
@@ -355,7 +355,7 @@ impl Cache {
         &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        belt: &mut wgpu::util::StagingBelt,
+        belt: &mut crate::staging::Belt,
         source: usize,
         frame: &core::image::Handle,
     ) -> Option<(&atlas::Entry, &Arc<wgpu::BindGroup>)> {
@@ -373,7 +373,7 @@ impl Cache {
         &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        belt: &mut wgpu::util::StagingBelt,
+        belt: &mut crate::staging::Belt,
         handle: &core::svg::Handle,
         color: Option<core::Color>,
         size: Size,
@@ -398,9 +398,13 @@ impl Cache {
         &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
+        _frame_belt: &mut crate::staging::Belt,
     ) {
         #[cfg(feature = "image")]
         {
+            if let Some(deadline) = self.raster.belt.trim_idle() {
+                _frame_belt.request_trim(deadline);
+            }
             self.video.trim();
             #[cfg(not(target_arch = "wasm32"))]
             {
@@ -509,7 +513,7 @@ impl Drop for Cache {
 struct Raster {
     cache: crate::image::raster::Cache,
     pending: HashMap<core::image::Id, Pending>,
-    belt: wgpu::util::StagingBelt,
+    belt: crate::staging::Belt,
 }
 
 #[cfg(feature = "image")]

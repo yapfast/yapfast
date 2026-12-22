@@ -37,6 +37,7 @@ mod buffer;
 mod color;
 mod engine;
 mod quad;
+mod staging;
 mod text;
 mod triangle;
 
@@ -98,7 +99,8 @@ pub struct Renderer {
     #[cfg(feature = "image")]
     video_sources: rustc_hash::FxHashMap<core::image::Id, usize>,
 
-    staging_belt: wgpu::util::StagingBelt,
+    staging_belt: crate::staging::Belt,
+    trim_wake: staging::Wake,
 }
 
 impl Renderer {
@@ -129,12 +131,10 @@ impl Renderer {
             #[cfg(feature = "image")]
             video_sources: rustc_hash::FxHashMap::default(),
 
-            // TODO: Resize belt smartly (?)
-            // It would be great if the `StagingBelt` API exposed methods
-            // for introspection to detect when a resize may be worth it.
-            staging_belt: wgpu::util::StagingBelt::new(
+            staging_belt: crate::staging::Belt::new(
                 buffer::MAX_WRITE_SIZE as u64,
             ),
+            trim_wake: staging::Wake::default(),
 
             engine,
         }
@@ -168,8 +168,8 @@ impl Renderer {
         self.prepare(&mut encoder, viewport);
         self.render(&mut encoder, target, clear_color, viewport);
 
-        self.quad.trim();
-        self.triangle.trim();
+        self.quad.trim(&mut self.staging_belt);
+        self.triangle.trim(&mut self.staging_belt);
         self.text.trim();
 
         // TODO: Provide window id (?)
@@ -177,10 +177,12 @@ impl Renderer {
 
         #[cfg(any(feature = "svg", feature = "image"))]
         {
-            self.image.trim();
-            self.image_cache
-                .borrow_mut()
-                .trim(&self.engine.device, &mut encoder);
+            self.image.trim(&mut self.staging_belt);
+            self.image_cache.borrow_mut().trim(
+                &self.engine.device,
+                &mut encoder,
+                &mut self.staging_belt,
+            );
         }
 
         encoder
@@ -198,6 +200,10 @@ impl Renderer {
         self.staging_belt.finish();
         let submission = self.engine.queue.submit([encoder.finish()]);
         self.staging_belt.recall();
+        self.trim_wake.request(
+            &self.engine.shell,
+            self.staging_belt.take_trim_deadline(),
+        );
         submission
     }
 
@@ -299,6 +305,10 @@ impl Renderer {
         self.staging_belt.finish();
         let index = self.engine.queue.submit([encoder.finish()]);
         self.staging_belt.recall();
+        self.trim_wake.request(
+            &self.engine.shell,
+            self.staging_belt.take_trim_deadline(),
+        );
 
         let slice = output_buffer.slice(..);
         slice.map_async(wgpu::MapMode::Read, |_| {});
