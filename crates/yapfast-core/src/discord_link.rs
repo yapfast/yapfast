@@ -67,18 +67,6 @@ fn failed(error: &anyhow::Error) -> Progress {
     }
 }
 
-fn store_login(login: &str, origin: token::Origin) -> Progress {
-    match token::store_as(login, origin) {
-        Ok(()) => Progress::Linked,
-        Err(error) => {
-            if token::kept_in_file() {
-                tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "login file update failed");
-            }
-            failed(&error)
-        }
-    }
-}
-
 /// Keeps the Discord logins in a file only the person's user reads from now
 /// on, as they chose where linking said no keyring is running. If it can't,
 /// the link that follows says there's no keyring again.
