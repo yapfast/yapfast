@@ -1084,7 +1084,11 @@ impl App {
                 self.shell.tray_voice = current;
                 self.shell.tray_voice_until = None;
             }
-            tray.show(unread as u8, voice.active(), self.shell.tray_voice);
+            #[cfg(target_os = "linux")]
+            let unread = u8::from(unread > 0);
+            #[cfg(not(target_os = "linux"))]
+            let unread = unread as u8;
+            tray.show(unread, voice.active(), self.shell.tray_voice);
         }
         #[cfg(windows)]
         let unread = unread as u8;

@@ -149,8 +149,11 @@ impl yapfast_iced::Tray for Tray {
     fn show(&self, unread: u8, call: bool, voice: yapfast_iced::TrayVoice) {
         #[cfg(not(target_os = "macos"))]
         let unread = unread > 0;
-        #[cfg(target_os = "macos")]
-        let voice = yapfast_iced::TrayVoice::Disconnected;
+        let voice = if cfg!(target_os = "macos") {
+            yapfast_iced::TrayVoice::Disconnected
+        } else {
+            voice
+        };
         self.0.show(crate::tray::Shown {
             unread,
             call,
