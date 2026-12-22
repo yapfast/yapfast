@@ -217,6 +217,40 @@ fn a_profiles_more_menu_is_the_persons_own_and_asks_before_a_block() {
 }
 
 #[test]
+fn a_profiles_local_nickname_can_be_saved_edited_and_removed() {
+    let (mut app, _folder) = preview();
+    app.client.app = yapfast_core::application::member_server(&["30"]);
+    change(&mut app, |_| {});
+    for (label, before, input, expected) in [
+        ("Add nickname", "", "  Pal  ", "Pal"),
+        ("Change local nickname", "Pal", "Buddy", "Buddy"),
+        ("Change local nickname", "Buddy", "  ", "Cara"),
+    ] {
+        let _ = app.update(Message::Profile(profile::Event::More("3".into())));
+        let index = menu_rows(&app)
+            .iter()
+            .position(|row| row == label)
+            .expect(label);
+        let _ = app.update(Message::Menu(crate::menus::Event::Choose(index)));
+        let dialog = app
+            .client
+            .state()
+            .person_dialog
+            .as_ref()
+            .expect("nickname dialog");
+        assert_eq!(dialog.ask, PersonAsk::LocalNickname);
+        assert_eq!(dialog.text.as_deref(), Some(before));
+        let _ = app.update(Message::Person(person_menu::Event::Text(input.into())));
+        let _ = app.update(Message::Person(person_menu::Event::Answer));
+        assert!(app.client.state().person_dialog.is_none());
+        assert_eq!(app.layout.display_name("3", "Cara"), expected);
+        let restored = crate::layout::Layout::read(app.client.root());
+        assert_eq!(restored.display_name("3", "Cara"), expected);
+        assert_eq!(restored.display_name("4", "Dave"), "Dave");
+    }
+}
+
+#[test]
 fn the_friends_list_shows_those_around_or_all_and_its_search_narrows_it() {
     let (mut app, _folder) = preview();
     change(&mut app, |state| {

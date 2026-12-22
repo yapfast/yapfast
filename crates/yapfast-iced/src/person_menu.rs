@@ -69,6 +69,13 @@ pub fn open_person_menu(
     let core = &app.client.app;
     let state = &core.state;
     let mut choices = core.person_choices(user);
+    if state.relation(user) != yapfast_core::application::Relation::Me {
+        choices.push(if app.layout.user_nicknames.contains_key(user) {
+            MenuChoice::EditLocalNickname
+        } else {
+            MenuChoice::AddLocalNickname
+        });
+    }
     choices.sort_by_key(|choice| discord_rank(*choice));
     let name = state
         .person(user)
@@ -88,6 +95,8 @@ pub fn open_person_menu(
                 MenuChoice::Timeout => i18n::fill(tr("Time out {}"), &[&name]).into(),
                 MenuChoice::Kick => i18n::fill(tr("Kick {}"), &[&name]).into(),
                 MenuChoice::Ban => i18n::fill(tr("Ban {}"), &[&name]).into(),
+                MenuChoice::AddLocalNickname => tr("Add nickname").into(),
+                MenuChoice::EditLocalNickname => tr("Change local nickname").into(),
                 MenuChoice::Call if in_call => tr("Join call").into(),
                 choice => crate::place_menus::label(choice).into(),
             };
@@ -273,6 +282,28 @@ pub fn choose_person(
         MenuChoice::CancelFriendRequest => Some(Action::RemoveFriendRequest(user.clone())),
         MenuChoice::AddNote => Some(ask(PersonAsk::Note)),
         MenuChoice::AddNickname | MenuChoice::EditNickname => Some(ask(PersonAsk::Nickname)),
+        MenuChoice::AddLocalNickname | MenuChoice::EditLocalNickname => {
+            Some(Action::AskLocalNickname {
+                name: state
+                    .person(&user)
+                    .map(|person| person.name)
+                    .or_else(|| {
+                        state
+                            .profile
+                            .as_ref()
+                            .filter(|view| view.profile.id == user)
+                            .map(|view| view.profile.name.clone())
+                    })
+                    .unwrap_or_else(|| user.clone()),
+                nickname: app
+                    .layout
+                    .user_nicknames
+                    .get(&user)
+                    .cloned()
+                    .unwrap_or_default(),
+                user: user.clone(),
+            })
+        }
         MenuChoice::Unfriend => Some(ask(PersonAsk::Unfriend)),
         MenuChoice::Block => Some(ask(PersonAsk::Block)),
         MenuChoice::Ignore => Some(change(RelationshipChange::Ignore)),
@@ -372,12 +403,24 @@ impl Dialog {
                 if dialog.text.is_none() || dialog.saving {
                     return Task::none();
                 }
-                if dialog.ask == PersonAsk::Call && self.ticked {
-                    cx.dispatch(Action::SkipCallPrompt(true));
-                    cx.keep("skip_call_prompt", true);
-                }
                 let text = std::mem::take(&mut self.text);
-                cx.dispatch(Action::AnswerPerson(text));
+                if dialog.ask == PersonAsk::LocalNickname {
+                    let user = dialog.user.clone();
+                    let text = text.trim();
+                    if text.is_empty() {
+                        cx.layout.user_nicknames.remove(&user);
+                    } else {
+                        cx.layout.user_nicknames.insert(user, text.to_owned());
+                    }
+                    cx.keep("user_nicknames", &cx.layout.user_nicknames);
+                    cx.dispatch(Action::ClosePersonDialog);
+                } else {
+                    if dialog.ask == PersonAsk::Call && self.ticked {
+                        cx.dispatch(Action::SkipCallPrompt(true));
+                        cx.keep("skip_call_prompt", true);
+                    }
+                    cx.dispatch(Action::AnswerPerson(text));
+                }
             }
             Event::Close => cx.dispatch(Action::ClosePersonDialog),
         }
@@ -574,6 +617,13 @@ fn prompt(state: &AppState, dialog: &yapfast_core::application::PersonDialog) ->
             tr("Start Call"),
             false,
         ),
+        PersonAsk::LocalNickname => (
+            i18n::fill(tr("Nickname for {}"), &[&name]),
+            tr("Only you see this nickname. Leave it empty to remove it.").to_owned(),
+            tr("Nickname"),
+            tr("Save"),
+            false,
+        ),
         PersonAsk::Nickname => (
             i18n::fill(tr("Nickname for {}"), &[&name]),
             tr("Only you see the nickname you give a friend. Leave it empty to remove it.")
@@ -758,6 +808,8 @@ pub(crate) fn acts(choice: MenuChoice) -> bool {
             | MenuChoice::AddNote
             | MenuChoice::AddNickname
             | MenuChoice::EditNickname
+            | MenuChoice::AddLocalNickname
+            | MenuChoice::EditLocalNickname
             | MenuChoice::Unfriend
             | MenuChoice::Block
             | MenuChoice::Ignore
@@ -864,7 +916,10 @@ pub(crate) fn discord_rank(choice: MenuChoice) -> u8 {
         MenuChoice::Message => 3,
         MenuChoice::Call => 4,
         MenuChoice::AddNote => 5,
-        MenuChoice::AddNickname | MenuChoice::EditNickname => 6,
+        MenuChoice::AddNickname
+        | MenuChoice::EditNickname
+        | MenuChoice::AddLocalNickname
+        | MenuChoice::EditLocalNickname => 6,
         MenuChoice::EditServerProfile => 7,
         // A group DM owner's, above Apps as in Discord's group DM menu.
         MenuChoice::RemoveFromGroup => 8,

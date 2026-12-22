@@ -241,8 +241,13 @@ pub fn title(app: &App, id: window::Id) -> String {
         return "Yapfast".to_owned();
     }
     let voice = &app.client.state().voice;
-    let name_of =
-        |found: Option<&yapfast_core::voice::Participant>| found.map(|person| person.user.clone());
+    let name_of = |found: Option<&yapfast_core::voice::Participant>| {
+        found.map(|person| {
+            app.layout
+                .display_name(&person.person, &person.user)
+                .to_owned()
+        })
+    };
     let named = find(app, id).and_then(|popout| match &popout.tile {
         Focus::OwnScreen => name_of(voice.participants.iter().find(|person| person.local))
             .map(|name| i18n::fill(tr("{}'s Stream"), &[&name])),
@@ -329,7 +334,9 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
             )
         }
         Focus::Stream(user) => {
-            let name = person_of(user).map_or("", |person| person.user.as_str());
+            let name = person_of(user).map_or("", |person| {
+                app.layout.display_name(&person.person, &person.user)
+            });
             let content = match voice
                 .watching
                 .iter()
@@ -387,7 +394,7 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
                     let opacity = if person.connected { 1.0 } else { 0.5 };
                     let avatar = app.ctx().avatar_animated(
                         person.avatar.as_deref(),
-                        &person.user,
+                        app.layout.display_name(&person.person, &person.user),
                         side,
                         side / 2.0,
                         opacity,
@@ -415,7 +422,7 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
                         tile::chip_in(
                             look,
                             marks,
-                            &person.user,
+                            app.layout.display_name(&person.person, &person.user),
                             stage::call_name_font(app, &person.person),
                             false,
                             note,

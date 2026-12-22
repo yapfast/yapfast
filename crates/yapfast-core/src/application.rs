@@ -283,6 +283,8 @@ pub enum PersonAsk {
     Note,
     /// The nickname this account gives a friend.
     Nickname,
+    /// A private nickname kept by the client.
+    LocalNickname,
     Unfriend,
     Block,
     /// Make another member of the open Discord group DM its owner.
@@ -2935,6 +2937,11 @@ pub enum Action {
         ask: PersonAsk,
         location: &'static str,
     },
+    AskLocalNickname {
+        user: String,
+        name: String,
+        nickname: String,
+    },
     AnswerPerson(String),
     /// Take someone out of the open Discord group DM this account owns, at
     /// once, as Discord's Remove From Group does.
@@ -4493,6 +4500,26 @@ impl Application {
 
     fn dispatch_action(&mut self, action: Action) -> Vec<Effect> {
         match action {
+            Action::AskLocalNickname {
+                user,
+                name,
+                nickname,
+            } => {
+                if self.state.relation(&user) != Relation::Me {
+                    self.state.person_dialog = Some(PersonDialog {
+                        user,
+                        name,
+                        ask: PersonAsk::LocalNickname,
+                        location: "",
+                        text: Some(nickname),
+                        saving: false,
+                        error: None,
+                        server: None,
+                        choice: 0,
+                    });
+                }
+                vec![]
+            }
             Action::UseButton { item, custom_id } => self.use_button(item, custom_id),
             Action::OpenSelect { item, custom_id } => self.open_select(item, custom_id),
             Action::OpenModalSelect(index) => self.open_modal_select(index),

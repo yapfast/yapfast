@@ -186,7 +186,10 @@ pub fn corner_view(app: &App) -> Option<Element<'_, Message>> {
                 .iter()
                 .find(|watching| watching.user == person.id)?;
             (
-                i18n::fill(tr("{}'s screen"), &[&watching.name]),
+                i18n::fill(
+                    tr("{}'s screen"),
+                    &[&app.layout.display_name(&person.person, &watching.name)],
+                ),
                 crate::call::stage::watch_status(app, watching),
                 crate::call::stage::stream_key(&watching.user),
                 false,
@@ -216,7 +219,9 @@ pub fn corner_view(app: &App) -> Option<Element<'_, Message>> {
         Pip::Camera(index) => {
             let person = voice.participants.get(index)?;
             (
-                person.user.clone(),
+                app.layout
+                    .display_name(&person.person, &person.user)
+                    .to_owned(),
                 String::new(),
                 person.id.clone(),
                 false,

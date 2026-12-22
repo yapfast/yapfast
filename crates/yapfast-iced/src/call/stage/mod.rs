@@ -948,7 +948,7 @@ fn stage_tile(
                 tile::chip_in(
                     app.look(),
                     vec![(Icon::ScreenShare, Color::WHITE)],
-                    &person.user,
+                    app.layout.display_name(&person.person, &person.user),
                     crate::fonts::BOLD,
                     true,
                     None,
@@ -994,7 +994,7 @@ fn stage_tile(
                 let opacity = if person.connected { 1.0 } else { 0.5 };
                 let avatar = app.ctx().avatar_animated(
                     person.avatar.as_deref(),
-                    &person.user,
+                    app.layout.display_name(&person.person, &person.user),
                     side,
                     side / 2.0,
                     opacity,
@@ -1032,7 +1032,7 @@ fn stage_tile(
                     tile::chip_in(
                         app.look(),
                         marks,
-                        &person.user,
+                        app.layout.display_name(&person.person, &person.user),
                         call_name_font(app, &person.person),
                         live,
                         note,
@@ -1046,7 +1046,11 @@ fn stage_tile(
                 // A small tile keeps its picture where its neighbours' are:
                 // Watch stream goes on the chip's line, opposite it, or as
                 // its icon alone where both don't fit.
-                let chip = chip_width(&person.user, marks_count, live);
+                let chip = chip_width(
+                    app.layout.display_name(&person.person, &person.user),
+                    marks_count,
+                    live,
+                );
                 let room = size.width - 2.0 * 10.0 - 8.0;
                 let corner: Element<'_, Message> = if room >= chip + WATCH_PILL + ALONGSIDE {
                     watch_offer(app, &person.id, watch_pill(app))

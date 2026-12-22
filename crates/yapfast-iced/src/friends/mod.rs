@@ -731,9 +731,11 @@ fn friend_row<'a>(
     #[cfg(feature = "plugins")]
     let marked = crate::plugin_slots::friend_mark(ctx, &friend.id);
     #[cfg(feature = "plugins")]
-    let shown_name = marked.name.unwrap_or(friend.name.as_str());
+    let shown_name = marked
+        .name
+        .unwrap_or(ctx.layout.display_name(&friend.id, &friend.name));
     #[cfg(not(feature = "plugins"))]
-    let shown_name = friend.name.as_str();
+    let shown_name = ctx.layout.display_name(&friend.id, &friend.name);
     let name = ctx.person_name(
         shown_name,
         crate::people::NameInk::new(16.0, 700, theme.text)
@@ -936,7 +938,15 @@ fn friends_shown<'a>(ctx: crate::ctx::Ctx<'a>) -> Vec<&'a Friend> {
         .friends
         .iter()
         .filter(|friend| all || around(friend))
-        .filter(|friend| query.is_empty() || friend.name.to_lowercase().contains(&query))
+        .filter(|friend| {
+            query.is_empty()
+                || friend.name.to_lowercase().contains(&query)
+                || ctx
+                    .layout
+                    .display_name(&friend.id, &friend.name)
+                    .to_lowercase()
+                    .contains(&query)
+        })
         .collect();
     // What plugins mark friends with (`ui.mark_place` `friend`): hidden ones
     // leave the list, and an order sorts the rest, Yapfast's after them.

@@ -55,10 +55,13 @@ impl<'a> super::View<'a> {
                 room.typing
                     .then(|| (crate::theme::rgb(row_ground), Point::new(20.0, 20.0))),
             );
+        let display_name = room.person.as_deref().map_or(room.name.as_str(), |user| {
+            self.cx.layout.display_name(user, &room.name)
+        });
         let marked = self.cx.themes.marked(
             &theme.id,
             yapfast_core::themes::chrome::Place::Channel,
-            &room.name,
+            display_name,
         );
         let mut name = row![
             self.cx.person_name(

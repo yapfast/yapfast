@@ -44,6 +44,7 @@ pub struct Room {
     pub voice_limit: Option<std::num::NonZeroU8>,
     /// A DM, with its picture, its person's presence and the line under it.
     pub direct: bool,
+    pub person: Option<String>,
     pub avatar: Option<String>,
     pub group_icon: Option<GroupIcon>,
     pub presence: Option<Presence>,
@@ -743,6 +744,7 @@ fn room_row(
     let (name_colour, plugin_muted) = (None, false);
     Room {
         id: room.id.clone(),
+        person: room.person.clone(),
         name,
         name_colour,
         icon: room_icon(room),

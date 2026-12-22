@@ -102,6 +102,8 @@ pub struct Layout {
     pub members_hidden: bool,
     /// Copy ID shows in menus, as Discord's Developer Mode.
     pub developer_mode: bool,
+    /// Private nicknames keyed by network user ID.
+    pub user_nicknames: BTreeMap<String, String>,
     /// The plugin devtools show on each plugin's page (Settings → Plugins →
     /// Advanced); off until turned on.
     pub plugin_devtools: bool,
@@ -547,6 +549,12 @@ pub const TEXT_SIZES: [u8; 7] = [12, 14, 15, 16, 18, 20, 24];
 pub const DEFAULT_TEXT_SIZE: u8 = 15;
 
 impl Layout {
+    pub fn display_name<'a>(&'a self, user: &str, fallback: &'a str) -> &'a str {
+        self.user_nicknames
+            .get(user)
+            .map_or(fallback, String::as_str)
+    }
+
     /// Whether motion is reduced: the system's wish while synced to it, the
     /// person's choice otherwise.
     pub fn reduced_motion(&self) -> bool {

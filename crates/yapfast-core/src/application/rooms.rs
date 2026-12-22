@@ -31,6 +31,8 @@ pub enum MenuChoice {
     AddNote,
     AddNickname,
     EditNickname,
+    AddLocalNickname,
+    EditLocalNickname,
     /// Close a one-to-one Discord DM.
     CloseDm,
     /// Leave a Discord group DM, asking first.
