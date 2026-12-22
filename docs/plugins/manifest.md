@@ -340,9 +340,13 @@ works only while a room shows in split view (`ui.open_beside`); the window
 listens for keys only while one of them may run, and the binding runs on its
 last key going down with exactly its modifiers held. `sounds`, with `sounds.replace`,
 names one of the manifest's sound `assets` for each of Yapfast's sound events
-it replaces: `join`, `leave`, `mute`, `unmute`, `deafen`, `undeafen`,
-`message`, `mention`, `viewer_join`, `viewer_leave`, `stream_start` and
-`stream_stop`. A plugin with nothing but sounds needs no module. The plugin's page lists each event it replaces under **Sounds**, where the
+it replaces: `join`, `leave`, `disconnect`, `moved`, `mute`, `unmute`,
+`deafen`, `undeafen`, `camera_on`, `camera_off`, `message`,
+`current_channel`, `mention`, `viewer_join`, `viewer_leave`, `stream_start`,
+`stream_stop`, `activity_start`, `ptt_activate` and `ptt_deactivate`. One
+that replaces `leave` and not `disconnect` (this account leaving) replaces
+both, and so with `join` and `moved`, and `message` and `current_channel`. A
+plugin with nothing but sounds needs no module. The plugin's page lists each event it replaces under **Sounds**, where the
 person may choose a file of their own (WAV, Ogg or MP3, up to 16 MiB) in place
 of the plugin's, kept in the plugin's data folder, and go back to the plugin's
 sound.

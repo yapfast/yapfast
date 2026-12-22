@@ -114,8 +114,8 @@ clipboard worker.
   counts as read only with its newest message in view and the window in
   front (`App::reads`), said with each of the timeline's reports and as
   the focus changes, so what comes while Yapfast is behind stays unread.
-- New messages: a sound unless it's
-  the conversation in front; while Yapfast isn't in front a notification
+- New messages: a sound, which in the conversation in front is one of its
+  own and only if Settings → Sounds asks for it; while Yapfast isn't in front a notification
   shows, as the settings allow, and on Windows the taskbar flashes with
   it ("Flash the taskbar", on by default), as Discord's client flashes
   only on Windows and only with a notification. Linux skips the attention

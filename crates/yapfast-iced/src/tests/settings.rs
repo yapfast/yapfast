@@ -200,8 +200,87 @@ fn clearing_logs_keeps_the_viewer_and_append_writer_working() {
 }
 
 #[test]
+fn discords_sounds_download_for_every_sound_and_go_again() {
+    use yapfast_core::{client_sounds::SOUNDS, sounds::Sound, themes::media::SoundSlot};
+
+    use crate::custom_sounds;
+
+    let (mut app, folder) = preview();
+    open(&mut app, Section::Sounds);
+    const FAILED: &str = "Couldn't download Discord's sounds. Check your connection and try again.";
+    let sounds = |event| crate::app::settings(Event::Sounds(event));
+    let own = &mut app.layout.voice.custom_sounds;
+    own.upload(SoundSlot::Leave, &[7, -7]).unwrap();
+    assert!(shows(&app, "Download"));
+    interact(&mut app, |ui| {
+        ui.click("Download").expect("the button");
+    });
+    assert!(shows(&app, "Downloading..."));
+
+    // It fails, and nothing changed.
+    let _ = app.update(sounds(SoundsEvent::DiscordDownloaded(false)));
+    assert!(shows(&app, FAILED));
+    assert!(!app.layout.voice.plays_discords());
+
+    // They come after Settings closed.
+    let came = SOUNDS.map(|(slot, ..)| (slot, vec![100, -100]));
+    custom_sounds::keep_discords(folder.path(), &came).unwrap();
+    let _ = app.close_settings();
+    let _ = app.update(sounds(SoundsEvent::DiscordDownloaded(true)));
+    let mut app = start(&folder, true);
+    open(&mut app, Section::Sounds);
+    let voice = &app.layout.voice;
+    assert!(!voice.uses_custom_sounds());
+    let plays = |app: &App, sound| {
+        let file = app.layout.voice.custom_file(sound)?;
+        let folder = folder.path().join("custom-sounds");
+        Some(file.strip_prefix(folder).unwrap().to_str()?.to_owned())
+    };
+    for sound in Sound::ALL {
+        let file = format!("discord/{}.pcm", SoundSlot::of_sound(sound).name());
+        assert_eq!(plays(&app, sound), Some(file));
+    }
+    assert!(!shows(&app, FAILED));
+
+    // They're the sound set, which another takes over from and back.
+    interact(&mut app, |ui| {
+        ui.click("Discord").expect("the sound set list");
+    });
+    interact(&mut app, |ui| {
+        ui.click("Glow").expect("an instrument");
+    });
+    assert_eq!(plays(&app, Sound::Leave), None);
+    interact(&mut app, |ui| {
+        ui.click("Glow").expect("the sound set list");
+    });
+    interact(&mut app, |ui| {
+        ui.click("Discord").expect("Discord's sounds");
+    });
+    assert_eq!(
+        plays(&app, Sound::Leave).as_deref(),
+        Some("discord/leave.pcm")
+    );
+
+    // The person's own files play over them.
+    app.layout.voice.custom_sound_set = Some(true);
+    assert_eq!(plays(&app, Sound::Leave).as_deref(), Some("leave.pcm"));
+    assert_eq!(
+        plays(&app, Sound::Join).as_deref(),
+        Some("discord/join.pcm")
+    );
+
+    // Removed, the instrument chosen before is back.
+    let _ = app.update(sounds(SoundsEvent::RemoveDiscords));
+    assert!(shows(&app, "Download"));
+    assert!(shows(&app, "Glow"));
+    assert!(!shows(&app, "Discord"));
+    assert_eq!(plays(&app, Sound::Leave).as_deref(), Some("leave.pcm"));
+    assert_eq!(plays(&app, Sound::Join), None);
+}
+
+#[test]
 fn custom_sounds_show_call_tones_and_keep_files_when_turned_off() {
-    use yapfast_core::themes::media::SoundSlot;
+    use yapfast_core::{sounds::Sound, themes::media::SoundSlot};
 
     use crate::custom_sounds::Choice;
 
@@ -254,16 +333,20 @@ fn custom_sounds_show_call_tones_and_keep_files_when_turned_off() {
         app.layout.voice.sound_choice(SoundSlot::Ringback),
         Choice::Default,
     );
-    crate::custom_sounds::save(folder.path(), SoundSlot::Ring, &[100, -100]).unwrap();
+    app.layout
+        .voice
+        .custom_sounds
+        .upload(SoundSlot::Ring, &[100, -100])
+        .unwrap();
     interact(&mut app, |ui| {
         ui.click("Custom sound set")
             .expect("turn the custom set off");
     });
-    assert!(app.layout.voice.custom_sounds.is_empty());
+    assert!(app.layout.voice.custom_file(Sound::Join).is_none());
     let mut reopened = start(&folder, true);
     open(&mut reopened, Section::Sounds);
     assert!(!reopened.layout.voice.uses_custom_sounds());
-    assert!(reopened.layout.voice.custom_sounds.is_empty());
+    assert!(!shows(&reopened, "Uploaded file"));
     interact(&mut reopened, |ui| {
         ui.click("Custom sound set")
             .expect("turn the custom set back on");

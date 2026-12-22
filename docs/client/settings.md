@@ -269,15 +269,20 @@ place leads to the page and no further.
   there; its Display Name Styles is Appearance's Show name styles.
 - Notifications: desktop notifications, what they show of a message and,
   on Windows, the taskbar's flash.
-- Sounds (`pages/sounds.rs`) has a dropdown for the sound set (which
-  plays a sound when chosen), Event volume, each sound's own volume with
-  its play button, and Custom sound set, off until turned on. With it on,
-  the incoming and outgoing DM call tones and each sound get a menu:
-  Default (the theme's sound, the set's or the call tone), Custom to pick a
-  file, and Uploaded file once one is picked, with a button to remove it.
-  The files are WAV, Ogg, Opus or MP3, up to 1 MiB and four seconds, six
-  for call tones, kept decoded on this device and loaded only while the
-  switch is on; turning it off keeps them and the choices. With Discord
+- Sounds (`pages/sounds.rs`) has a dropdown for the sound set, which plays
+  a sound when chosen. Discord's sounds, the row under it, has Download,
+  which fetches them and makes them the sound set, all or nothing, and goes
+  on if Settings close; the dropdown then has Discord too, and the button is
+  Remove, which goes back to the instrument chosen before
+  ([voice.md](../voice.md#sounds)). Then come Event volume, a sound for
+  messages in the conversation in front (off until turned on), each sound's
+  own volume with its play button, and Custom sound set, off until turned
+  on. With it on, the incoming and outgoing DM call tones and each sound get
+  a menu: Default (the theme's sound, the set's or the call tone), Custom to
+  pick a file, and Uploaded file once one is picked, with a button to remove
+  it. The files are WAV, Ogg, Opus or MP3, up to 1 MiB and four seconds, six
+  for call tones, kept decoded on this device and read as they play;
+  turning the switch off keeps them and the choices. With Discord
   linked, a Soundboard card follows: the soundboard's volume (Discord
   keeps it; the slider follows a drag and what it's left at is sent) and
   the entrance sound for every server or one (Choose, with Nitro, opens
