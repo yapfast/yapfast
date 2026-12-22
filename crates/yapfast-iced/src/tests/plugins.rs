@@ -2350,11 +2350,11 @@ fn the_review_names_the_camera_the_screen_and_link_previews() {
     );
     assert!(present(&app, "Camera and screen"), "a kind of its own");
     for line in [
-        "Can turn on your camera in calls without asking you each time; you're asked the first time",
-        "Can share your screen or a window in calls without asking you each time; you're asked the first time",
-        "Connects to the sites it lists, and can have Discord open links to them as you",
+        "Can turn on your camera in calls. Yapfast asks only the first time.",
+        "Can share your screen or a window in calls. Yapfast asks only the first time.",
+        "Can request link previews using your Discord account",
         "Connects to example.com",
-        "It reads your messages and connects to example.com, so it could send your messages to that server.",
+        "This plugin could send your messages to the site listed below.",
     ] {
         assert!(present(&app, line), "{line}");
     }

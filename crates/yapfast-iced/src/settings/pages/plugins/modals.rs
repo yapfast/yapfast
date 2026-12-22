@@ -155,9 +155,9 @@ impl<'a> Page<'a> {
         let mut access = column![title].spacing(8);
         if let Some(warning) = review.message_risk() {
             access = access.push(
-                text(warning.text)
+                text(warning)
                     .size(13)
-                    .color(tone_colour(theme, warning.tone))
+                    .color(tone_colour(theme, Tone::Warning))
                     .wrapping(text::Wrapping::WordOrGlyph),
             );
         }
@@ -195,8 +195,7 @@ impl<'a> Page<'a> {
             body.push(powerful_warning(
                 theme,
                 &[(review.name.clone(), review.powerful.clone())],
-                "This plugin asks for powerful permissions",
-                "I understand what this plugin will be able to do",
+                "I understand what this plugin can do",
                 confirmed,
             ));
         }
@@ -241,7 +240,7 @@ impl<'a> Page<'a> {
             return self.modal(
                 theme,
                 text("Install plugins").size(20).font(BOLD).into(),
-                vec![form::note(theme, "The marketplace isn't read.")],
+                vec![form::note(theme, "The marketplace hasn't loaded.")],
                 crate::dialog::buttons([controls::action(
                     theme,
                     "Close",
@@ -271,7 +270,7 @@ impl<'a> Page<'a> {
             .color(theme.text),
             form::note(
                 theme,
-                "Read what each one asks for. Nothing is installed until you press Install all.",
+                "Hover over the icons to review each plugin's permissions.",
             ),
         ]
         .spacing(4)
@@ -311,12 +310,7 @@ impl<'a> Page<'a> {
             body.push(powerful_warning(
                 theme,
                 &asking,
-                if asking.len() == 1 {
-                    "1 of these asks for powerful permissions"
-                } else {
-                    "Some of these ask for powerful permissions"
-                },
-                "I understand what these plugins will be able to do",
+                "I understand what these plugins can do",
                 confirmed,
             ));
         }
@@ -644,7 +638,7 @@ fn permission_panel<'a>(look: crate::look::Look<'a>, review: &Review) -> Element
     let groups = page::permission_groups(&review.capabilities, &review.network);
     if groups.is_empty() {
         rows = rows.push(
-            text("Nothing that reaches your messages, the network or your files.")
+            text("No permissions requested.")
                 .size(13)
                 .color(theme.secondary),
         );
@@ -732,32 +726,32 @@ fn review_source<'a>(look: crate::look::Look<'a>, review: &Review) -> Element<'a
     .into()
 }
 
+pub(super) const POWERFUL_NOTICE: &str = "Only install plugins you trust. These permissions go beyond the sandbox. \
+     They require “Allow powerful plugins” in Advanced. Yapfast asks before the first use of each permission.";
+
 /// The red box a powerful permission is said in: for each plugin that asks,
 /// its name and a sentence for each, and the box to tick that you understand.
 fn powerful_warning<'a>(
     theme: &Theme,
     asking: &[(String, Vec<String>)],
-    title: &'a str,
     tick: &'a str,
     confirmed: bool,
 ) -> Element<'a, Message> {
     let danger = theme.danger;
-    let mut warning = column![text(title).size(15).font(BOLD).color(danger)].spacing(6);
+    let mut warning = column![
+        text("Powerful permissions")
+            .size(15)
+            .font(BOLD)
+            .color(danger)
+    ]
+    .spacing(6);
     for (name, sentences) in asking {
         warning = warning.push(text(name.clone()).size(13).font(BOLD).color(theme.text));
         for sentence in sentences {
             warning = warning.push(text(sentence.clone()).size(13).color(theme.text));
         }
     }
-    warning = warning.push(
-        text(
-            "They reach past the sandbox every other plugin runs in. They work only while \
-             powerful plugins are on in Advanced, and each asks you again the first time it \
-             is used. Install only what you trust whoever wrote.",
-        )
-        .size(12)
-        .color(theme.secondary),
-    );
+    warning = warning.push(text(POWERFUL_NOTICE).size(12).color(theme.secondary));
     warning = warning.push(
         row![
             form::toggle(
