@@ -24,7 +24,7 @@ use yapfast_plugin_api::message::{
 use yapfast_plugin_host::backend::{Backend, CancelToken, Events, Wait, Waits};
 use yapfast_plugin_host::host::apply_limits;
 use yapfast_plugin_host::pipe::{Pipe, Signal};
-use yapfast_plugin_host::scheduler::{BACKGROUND_CAP, Config, Message, Scheduler};
+use yapfast_plugin_host::scheduler::{BACKGROUND_CAP, Config, Drawing, Message, Scheduler};
 
 /// How long a test waits for the scheduler before calling it stuck.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -397,43 +397,6 @@ fn a_deadline_is_fired_again_while_the_call_is_still_out() {
     assert!(
         cancels > 1,
         "the deadline is fired until the call is over, not once: {cancels}"
-    );
-    harness.finish();
-}
-
-#[test]
-fn a_plugin_is_asked_how_a_person_looks_through_its_own_export() {
-    let harness = Harness::new(config(1));
-    let a = plugin("a");
-    harness.live(&a, 101, 256);
-
-    harness.send(Message::Identity {
-        id: 3,
-        plugin: a,
-        request: yapfast_plugin_api::identity::IdentityRequest {
-            person: "person-1".into(),
-            server: Some("server-1".into()),
-            name: "Ada".into(),
-            username: None,
-            own: false,
-        },
-    });
-
-    // The question reaches the plugin's own export, not a host call: only the
-    // helper holds the instance, so `yf_identity` is the answer.
-    harness.wait_log("invoke:com.example.a:yf_identity");
-    let reports = harness.wait_until(|reports| {
-        reports
-            .iter()
-            .any(|report| matches!(report, FromHelper::Identity { .. }))
-    });
-    assert!(
-        reports.iter().any(|report| matches!(
-            report,
-            FromHelper::Identity { person, server, .. }
-                if person == "person-1" && server.as_deref() == Some("server-1")
-        )),
-        "the pair the parent asked about comes back with the answer: {reports:?}"
     );
     harness.finish();
 }
@@ -851,6 +814,14 @@ fn a_full_background_lane_answers_its_oldest_job_as_nothing() {
         command: command("blocker"),
     });
     harness.wait_log("command:com.example.a:blocker");
+    harness.send(Message::Draw {
+        id: 9,
+        plugin: a.clone(),
+        request: Drawing::Message(yapfast_plugin_api::message::DecorateRequest {
+            message: "oldest".into(),
+            ..Default::default()
+        }),
+    });
     let events = BACKGROUND_CAP as u64 + 1;
     for index in 0..events {
         harness.send(Message::Event {
@@ -859,8 +830,17 @@ fn a_full_background_lane_answers_its_oldest_job_as_nothing() {
             events: Events::new(&[event(&format!("e{index}"))], &[]),
         });
     }
-    // The first event was pushed out, and answered, while the worker was held.
+    // Both the drawing and first event must be answered while the worker is held.
     harness.wait_for_reply(10);
+    let drawing = harness
+        .frames()
+        .into_iter()
+        .find(|frame| frame.id == 9)
+        .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&drawing.payload).unwrap(),
+        serde_json::json!({"t":"decorated","plugin":a,"message":"oldest"})
+    );
     harness.hold(false);
 
     harness.wait_log(&format!("event:com.example.a:e{}", events - 1));

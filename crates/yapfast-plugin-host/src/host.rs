@@ -23,7 +23,7 @@ use yapfast_plugin_api::message::{FromHelper, Sandbox, ToHelper};
 use crate::backend::{Backend, Events};
 use crate::pipe::{Pipe, Signal};
 use crate::runtime::QuickJsBackend;
-use crate::scheduler::{Config, Message, Scheduler};
+use crate::scheduler::{Config, Drawing, Message, Scheduler};
 
 /// What `run` was asked to do.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -207,45 +207,35 @@ fn dispatch(
             apply_limits(scheduler, memory_mib, idle_minutes);
             After::Continue
         }
-        ToHelper::Decorate {
-            plugin,
-            request: decorate,
-        } => {
-            let message = decorate.message.clone();
-            scheduler.send(Message::Decorate {
+        ToHelper::Decorate { plugin, request } => {
+            scheduler.send(Message::Draw {
                 id,
                 plugin,
-                message,
-                request: decorate,
+                request: Drawing::Message(request),
+            });
+            After::Continue
+        }
+        ToHelper::DecorateMember { plugin, request } => {
+            scheduler.send(Message::Draw {
+                id,
+                plugin,
+                request: Drawing::Member(request),
             });
             After::Continue
         }
         ToHelper::Identity { plugin, request } => {
-            scheduler.send(Message::Identity {
+            scheduler.send(Message::Draw {
                 id,
                 plugin,
-                request,
+                request: Drawing::Identity(request),
             });
             After::Continue
         }
         ToHelper::CodeBlock { plugin, request } => {
-            scheduler.send(Message::CodeBlock {
+            scheduler.send(Message::Draw {
                 id,
                 plugin,
-                request,
-            });
-            After::Continue
-        }
-        ToHelper::DecorateMember {
-            plugin,
-            request: decorate,
-        } => {
-            let member = decorate.member.clone();
-            scheduler.send(Message::DecorateMember {
-                id,
-                plugin,
-                member,
-                request: decorate,
+                request: Drawing::CodeBlock(request),
             });
             After::Continue
         }

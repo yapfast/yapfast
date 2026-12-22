@@ -26,10 +26,15 @@ use tracing::{debug, warn};
 
 use yapfast_plugin_api::PluginId;
 use yapfast_plugin_api::call::{CommandInvocation, CommandOutcome, HostReturn, base64};
+use yapfast_plugin_api::code::{self, CodeBlockRequest, Span};
 use yapfast_plugin_api::guest::CallResult;
 use yapfast_plugin_api::hook::{HookKind, HookOutcome, HookRequest, Lane};
+use yapfast_plugin_api::identity::IdentityRequest;
 use yapfast_plugin_api::limits;
-use yapfast_plugin_api::message::{Activation, Fault, FaultKind, FromHelper, PluginStatus};
+use yapfast_plugin_api::message::{
+    Activation, DecorateMemberRequest, DecorateRequest, Decoration, Fault, FaultKind, FromHelper,
+    PluginStatus,
+};
 
 use crate::backend::{Backend, CancelToken, Events, HookRun, Wait, Waits};
 use crate::pipe::{Outbox, Waker};
@@ -230,33 +235,11 @@ pub enum Message {
         function: String,
         args_base64: String,
     },
-    /// What a plugin draws under a message, answered with
-    /// [`FromHelper::Decorated`]: `yf_decorate`'s export, with the row.
-    Decorate {
+    /// Optional work for a visible row, person or code block.
+    Draw {
         id: u64,
         plugin: PluginId,
-        message: String,
-        request: yapfast_plugin_api::message::DecorateRequest,
-    },
-    /// How a plugin says one person looks, answered with
-    /// [`FromHelper::Identity`]: `yf_identity`'s export, with the pair.
-    Identity {
-        id: u64,
-        plugin: PluginId,
-        request: yapfast_plugin_api::identity::IdentityRequest,
-    },
-    /// What a plugin makes of one code block, answered with
-    /// [`FromHelper::CodeBlock`]: `yf_code_block`'s export, with the block.
-    CodeBlock {
-        id: u64,
-        plugin: PluginId,
-        request: yapfast_plugin_api::code::CodeBlockRequest,
-    },
-    DecorateMember {
-        id: u64,
-        plugin: PluginId,
-        member: String,
-        request: yapfast_plugin_api::message::DecorateMemberRequest,
+        request: Drawing,
     },
     Input {
         id: u64,
@@ -672,85 +655,14 @@ impl<B: Backend + 'static> Shared<B> {
                     },
                 );
             }
-            Message::Decorate {
-                id,
-                plugin,
-                message,
-                request,
-            } => {
-                let slot = state.slot_for(&plugin);
-                let request = serde_json::to_value(request).unwrap_or(serde_json::Value::Null);
-                // A drawing waits behind whatever the plugin is already doing,
-                // in the background lane: the row shows plain until it comes.
-                state.push(
-                    slot,
-                    Lane::Background,
-                    id,
-                    Job::Decorate { message, request },
-                );
-            }
-            Message::Identity {
+            Message::Draw {
                 id,
                 plugin,
                 request,
             } => {
                 let slot = state.slot_for(&plugin);
-                let server = request.server.clone();
-                let person = request.person.clone();
-                let request = serde_json::to_value(request).unwrap_or(serde_json::Value::Null);
-                // One answer serves every row the person wrote, so it is worth
-                // waiting behind other work for: the person is drawn as Yapfast
-                // already knows them until it comes.
-                state.push(
-                    slot,
-                    Lane::Background,
-                    id,
-                    Job::Identity {
-                        person,
-                        server,
-                        request,
-                    },
-                );
-            }
-            Message::CodeBlock {
-                id,
-                plugin,
-                request,
-            } => {
-                let slot = state.slot_for(&plugin);
-                let block = request.block.clone();
-                let text = request.text.clone();
-                let request = serde_json::to_value(request).unwrap_or(serde_json::Value::Null);
-                // Only the blocks on screen are asked about, and the answer is
-                // kept by the block's own hash, so the same snippet twice is
-                // one answer.
-                state.push(
-                    slot,
-                    Lane::Background,
-                    id,
-                    Job::CodeBlock {
-                        block,
-                        text,
-                        request,
-                    },
-                );
-            }
-            Message::DecorateMember {
-                id,
-                plugin,
-                member,
-                request,
-            } => {
-                let slot = state.slot_for(&plugin);
-                let request = serde_json::to_value(request).unwrap_or(serde_json::Value::Null);
-                // A badge is a nicety over a list that scrolls regardless, so it
-                // waits in the background lane like a message's decoration.
-                state.push(
-                    slot,
-                    Lane::Background,
-                    id,
-                    Job::DecorateMember { member, request },
-                );
+                // The row stays plain until the plugin answers.
+                state.push(slot, Lane::Background, id, Job::Draw(request));
             }
             Message::Input { id, plugin, input } => {
                 let slot = state.slot_for(&plugin);
@@ -802,8 +714,8 @@ impl<B: Backend + 'static> Shared<B> {
         let dropped = std::mem::take(&mut state.dropped);
         drop(state);
         self.work.notify_all();
-        for task in &dropped {
-            self.abandon(task);
+        for mut task in dropped {
+            self.abandon(&mut task);
         }
     }
 
@@ -864,25 +776,8 @@ impl<B: Backend + 'static> Shared<B> {
                 ref function,
                 ref args_base64,
             } => self.invoke(task, function, args_base64),
-            Job::Decorate {
-                ref message,
-                ref request,
-            } => self.decorate(task, message, request),
-            Job::DecorateMember {
-                ref member,
-                ref request,
-            } => self.decorate_member(task, member, request),
+            Job::Draw(ref mut request) => self.draw(slot, task.id, request),
             Job::Input { ref input } => self.input(task, input),
-            Job::Identity {
-                ref person,
-                ref server,
-                ref request,
-            } => self.identity(task, person, server.as_deref(), request),
-            Job::CodeBlock {
-                ref block,
-                ref text,
-                ref request,
-            } => self.code_block(task, block, text, request),
             Job::Return { ref results } => self.answer(slot, results),
         }
     }
@@ -1245,256 +1140,24 @@ impl<B: Backend + 'static> Shared<B> {
         }
     }
 
-    /// Asks a plugin what it draws under a message on screen, and answers the
-    /// parent with the tree or with nothing.
-    ///
-    /// The row is drawn plain while this runs: a decoration is worth a frame
-    /// and not a wait, which is why the budget is the plan's 16 ms.
-    fn decorate(&self, task: &Task, message: &str, request: &serde_json::Value) {
-        let slot = task.owner();
-        let plugin = self.id(slot);
-        let nothing = || FromHelper::Decorated {
-            plugin: plugin.as_ref().clone(),
-            message: message.to_owned(),
-            tree: None,
-            hide: false,
-            hide_media: false,
-            blur_media: false,
-            blur_label: String::new(),
-            collapse: false,
-            hide_embeds: false,
-            annotation: None,
-            marks: None,
-            author: None,
-            pictures: None,
-            tooltips: None,
-            emoji: None,
-            replace: None,
-            reactions: None,
-            hide_links: None,
-            sticker_links: None,
+    /// A missing export is normal. Serialize only requests the guest will see.
+    fn draw(&self, slot: usize, id: u64, request: &mut Drawing) {
+        let plugin = self.plugin(slot);
+        let (export, budget, context) = request.handler();
+        let (result, late) = if self.ensure_active(slot).is_some()
+            && self.backend.has_export(&plugin, export)
+            && let Ok(bytes) = serde_json::to_vec(request)
+        {
+            self.call(&[slot], slack(budget), |backend| {
+                backend.invoke(&plugin, export, &bytes)
+            })
+        } else {
+            (Ok(None), false)
         };
-        if self.ensure_active(slot).is_none() {
-            let _ = self.reply(task.id, &nothing());
-            return;
-        }
-        // An optional export: a plugin that doesn't write it answers nothing,
-        // rather than trapping and taking a strike for not listening.
-        if !self.backend.has_export(&plugin, "yf_decorate") {
-            let _ = self.reply(task.id, &nothing());
-            return;
-        }
-        let Ok(bytes) = serde_json::to_vec(request) else {
-            let _ = self.reply(task.id, &nothing());
-            return;
-        };
-        let (result, late) = self.call(&[slot], slack(DECORATE_BUDGET), |backend| {
-            backend.invoke(&plugin, "yf_decorate", &bytes)
-        });
-        let decoration = match &result {
-            // An export that answered nothing, or answered `null`, draws
-            // nothing: a decoration is optional, so an empty one is no fault.
-            Ok(Some(answer)) => serde_json::from_slice::<serde_json::Value>(answer)
-                .ok()
-                .and_then(yapfast_plugin_api::message::Decoration::parse),
-            Ok(None) => None,
-            Err(_) => None,
-        }
-        .unwrap_or_default();
-        let _ = self.reply(
-            task.id,
-            &FromHelper::Decorated {
-                plugin: plugin.as_ref().clone(),
-                message: message.to_owned(),
-                tree: decoration.tree,
-                hide: decoration.hide,
-                hide_media: decoration.hide_media,
-                blur_media: decoration.blur_media,
-                blur_label: decoration.blur_label,
-                collapse: decoration.collapse,
-                hide_embeds: decoration.hide_embeds,
-                annotation: decoration.annotation,
-                marks: decoration.marks,
-                author: decoration.author,
-                pictures: decoration.pictures,
-                tooltips: decoration.tooltips,
-                emoji: decoration.emoji,
-                replace: decoration.replace,
-                reactions: decoration.reactions,
-                hide_links: decoration.hide_links,
-                sticker_links: decoration.sticker_links,
-            },
-        );
+        let answer = result.as_ref().ok().and_then(|bytes| bytes.as_deref());
+        let _ = self.reply(id, &request.reply(plugin, answer));
         match result {
-            Ok(_) if late => self.discard(slot, deadline_fault("a message decoration"), None),
-            Ok(_) => {}
-            Err(fault) => self.discard(slot, fault, None),
-        }
-    }
-
-    /// Asks a plugin how one person looks, and answers the parent with the
-    /// answer or with nothing.
-    ///
-    /// The person is drawn as Yapfast already knows them while this runs, which
-    /// is why the budget is 16 ms: the answer is kept by the parent and shown
-    /// everywhere that person appears.
-    fn identity(
-        &self,
-        task: &Task,
-        person: &str,
-        server: Option<&str>,
-        request: &serde_json::Value,
-    ) {
-        let slot = task.owner();
-        let plugin = self.id(slot);
-        let nothing = || FromHelper::Identity {
-            plugin: plugin.as_ref().clone(),
-            person: person.to_owned(),
-            server: server.map(str::to_owned),
-            identity: None,
-        };
-        if self.ensure_active(slot).is_none() {
-            let _ = self.reply(task.id, &nothing());
-            return;
-        }
-        // An optional export: a plugin that doesn't write it answers nothing,
-        // rather than trapping and taking a strike for not listening.
-        if !self.backend.has_export(&plugin, "yf_identity") {
-            let _ = self.reply(task.id, &nothing());
-            return;
-        }
-        let Ok(bytes) = serde_json::to_vec(request) else {
-            let _ = self.reply(task.id, &nothing());
-            return;
-        };
-        let (result, late) = self.call(&[slot], slack(IDENTITY_BUDGET), |backend| {
-            backend.invoke(&plugin, "yf_identity", &bytes)
-        });
-        let identity = match &result {
-            // An export that said nothing, or answered `null`, changes nothing:
-            // an answer is optional, so an empty one is no fault.
-            Ok(Some(answer)) => {
-                serde_json::from_slice::<yapfast_plugin_api::identity::Identity>(answer).ok()
-            }
-            Ok(None) => None,
-            Err(_) => None,
-        };
-        let _ = self.reply(
-            task.id,
-            &FromHelper::Identity {
-                plugin: plugin.as_ref().clone(),
-                person: person.to_owned(),
-                server: server.map(str::to_owned),
-                identity,
-            },
-        );
-        match result {
-            Ok(_) if late => self.discard(slot, deadline_fault("how someone looks"), None),
-            Ok(_) => {}
-            Err(fault) => self.discard(slot, fault, None),
-        }
-    }
-
-    /// Asks a plugin to colour one code block, and answers the parent with the
-    /// spans it gave or with nothing.
-    ///
-    /// The block is drawn plain while this runs, which is what it looked like
-    /// anyway: colours are worth a frame and not a wait.
-    fn code_block(&self, task: &Task, block: &str, text: &str, request: &serde_json::Value) {
-        let slot = task.owner();
-        let plugin = self.id(slot);
-        let nothing = || FromHelper::CodeBlock {
-            plugin: plugin.as_ref().clone(),
-            block: block.to_owned(),
-            spans: None,
-        };
-        if self.ensure_active(slot).is_none() {
-            let _ = self.reply(task.id, &nothing());
-            return;
-        }
-        // An optional export: a plugin that doesn't write it answers nothing,
-        // rather than trapping and taking a strike for not listening.
-        if !self.backend.has_export(&plugin, "yf_code_block") {
-            let _ = self.reply(task.id, &nothing());
-            return;
-        }
-        let Ok(bytes) = serde_json::to_vec(request) else {
-            let _ = self.reply(task.id, &nothing());
-            return;
-        };
-        let (result, late) = self.call(&[slot], slack(CODE_BLOCK_BUDGET), |backend| {
-            backend.invoke(&plugin, "yf_code_block", &bytes)
-        });
-        let spans = match &result {
-            // An export that answered nothing, or answered `null`, colours
-            // nothing: an answer is optional, so an empty one is no fault.
-            Ok(Some(answer)) => {
-                serde_json::from_slice::<Vec<yapfast_plugin_api::code::Span>>(answer)
-                    .ok()
-                    .filter(|spans| yapfast_plugin_api::code::fits(text, spans))
-            }
-            Ok(None) => None,
-            Err(_) => None,
-        };
-        let _ = self.reply(
-            task.id,
-            &FromHelper::CodeBlock {
-                plugin: plugin.as_ref().clone(),
-                block: block.to_owned(),
-                spans,
-            },
-        );
-        match result {
-            Ok(_) if late => self.discard(slot, deadline_fault("a code block's colours"), None),
-            Ok(_) => {}
-            Err(fault) => self.discard(slot, fault, None),
-        }
-    }
-
-    fn decorate_member(&self, task: &Task, member: &str, request: &serde_json::Value) {
-        let slot = task.owner();
-        let plugin = self.id(slot);
-        let nothing = || FromHelper::MemberDecorated {
-            plugin: plugin.as_ref().clone(),
-            member: member.to_owned(),
-            badge: None,
-        };
-        if self.ensure_active(slot).is_none() {
-            let _ = self.reply(task.id, &nothing());
-            return;
-        }
-        // An optional export: a plugin that doesn't write it answers nothing,
-        // rather than trapping and taking a strike for not listening.
-        if !self.backend.has_export(&plugin, "yf_member_decorate") {
-            let _ = self.reply(task.id, &nothing());
-            return;
-        }
-        let Ok(bytes) = serde_json::to_vec(request) else {
-            let _ = self.reply(task.id, &nothing());
-            return;
-        };
-        let (result, late) = self.call(&[slot], slack(DECORATE_BUDGET), |backend| {
-            backend.invoke(&plugin, "yf_member_decorate", &bytes)
-        });
-        let badge = match &result {
-            // An export that answered nothing draws no badge, which is what a
-            // plugin that doesn't badge this person answers.
-            Ok(Some(answer)) => serde_json::from_slice::<serde_json::Value>(answer)
-                .ok()
-                .filter(|badge| !badge.is_null()),
-            Ok(None) => None,
-            Err(_) => None,
-        };
-        let _ = self.reply(
-            task.id,
-            &FromHelper::MemberDecorated {
-                plugin: plugin.as_ref().clone(),
-                member: member.to_owned(),
-                badge,
-            },
-        );
-        match result {
-            Ok(_) if late => self.discard(slot, deadline_fault("a member badge"), None),
+            Ok(_) if late => self.discard(slot, deadline_fault(context), None),
             Ok(_) => {}
             Err(fault) => self.discard(slot, fault, None),
         }
@@ -1865,8 +1528,8 @@ impl<B: Backend + 'static> Shared<B> {
             entry.overflowing = false;
             abandoned
         };
-        for task in abandoned {
-            self.abandon(&task);
+        for mut task in abandoned {
+            self.abandon(&mut task);
         }
     }
 
@@ -1895,11 +1558,11 @@ impl<B: Backend + 'static> Shared<B> {
     }
 
     /// Answers a task the scheduler will never run.
-    fn abandon(&self, task: &Task) {
+    fn abandon(&self, task: &mut Task) {
         let slot = task.owner();
         let plugin = self.plugin(slot);
-        let suspended = "the plugin is suspended".to_string();
-        match &task.job {
+        let suspended = "the plugin is suspended";
+        match &mut task.job {
             Job::Activate(_) => {
                 let _ = self.reply(
                     task.id,
@@ -1907,7 +1570,7 @@ impl<B: Backend + 'static> Shared<B> {
                         plugin,
                         fault: Fault {
                             kind: FaultKind::ActivateFailed,
-                            reason: suspended,
+                            reason: suspended.into(),
                         },
                     },
                 );
@@ -1941,7 +1604,9 @@ impl<B: Backend + 'static> Shared<B> {
                     task.id,
                     &FromHelper::CommandDone {
                         plugin,
-                        outcome: CommandOutcome::Failed { message: suspended },
+                        outcome: CommandOutcome::Failed {
+                            message: suspended.into(),
+                        },
                     },
                 );
             }
@@ -1959,7 +1624,7 @@ impl<B: Backend + 'static> Shared<B> {
                                     self.plugin(slot),
                                     Fault {
                                         kind: FaultKind::ActivateFailed,
-                                        reason: suspended.clone(),
+                                        reason: suspended.into(),
                                     },
                                 )
                             })
@@ -1968,69 +1633,8 @@ impl<B: Backend + 'static> Shared<B> {
                     },
                 );
             }
-            // A decoration that never runs leaves the row plain, which is what
-            // it looked like while the plugin was asked.
-            Job::Decorate { message, .. } => {
-                let _ = self.reply(
-                    task.id,
-                    &FromHelper::Decorated {
-                        plugin,
-                        message: message.clone(),
-                        tree: None,
-                        hide: false,
-                        hide_media: false,
-                        blur_media: false,
-                        blur_label: String::new(),
-                        collapse: false,
-                        hide_embeds: false,
-                        annotation: None,
-                        marks: None,
-                        author: None,
-                        pictures: None,
-                        tooltips: None,
-                        emoji: None,
-                        replace: None,
-                        reactions: None,
-                        hide_links: None,
-                        sticker_links: None,
-                    },
-                );
-            }
-            // A person nobody answered about is drawn as Yapfast already knows
-            // them.
-            Job::Identity { person, server, .. } => {
-                let _ = self.reply(
-                    task.id,
-                    &FromHelper::Identity {
-                        plugin,
-                        person: person.clone(),
-                        server: server.clone(),
-                        identity: None,
-                    },
-                );
-            }
-            // A block nobody coloured is drawn plain, which is what it looked
-            // like while the plugin was asked.
-            Job::CodeBlock { block, .. } => {
-                let _ = self.reply(
-                    task.id,
-                    &FromHelper::CodeBlock {
-                        plugin,
-                        block: block.clone(),
-                        spans: None,
-                    },
-                );
-            }
-            // A badge that never runs leaves the name as it was drawn.
-            Job::DecorateMember { member, .. } => {
-                let _ = self.reply(
-                    task.id,
-                    &FromHelper::MemberDecorated {
-                        plugin,
-                        member: member.clone(),
-                        badge: None,
-                    },
-                );
+            Job::Draw(request) => {
+                let _ = self.reply(task.id, &request.reply(plugin, None));
             }
             // Nothing answers an input, an unload, a tick, an eviction
             // or an answer: there is no one waiting on any of them.
@@ -2405,6 +2009,81 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Keep the request intact until dispatch. The guest receives the original
+/// record without an enum tag, and the reply reuses its identifiers.
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(untagged)]
+pub enum Drawing {
+    Message(DecorateRequest),
+    Member(DecorateMemberRequest),
+    Identity(IdentityRequest),
+    CodeBlock(CodeBlockRequest),
+}
+
+impl Drawing {
+    fn handler(&self) -> (&'static str, Duration, &'static str) {
+        match self {
+            Self::Message(_) => ("yf_decorate", DECORATE_BUDGET, "a message decoration"),
+            Self::Member(_) => ("yf_member_decorate", DECORATE_BUDGET, "a member badge"),
+            Self::Identity(_) => ("yf_identity", IDENTITY_BUDGET, "how someone looks"),
+            Self::CodeBlock(_) => ("yf_code_block", CODE_BLOCK_BUDGET, "a code block's colours"),
+        }
+    }
+
+    /// Missing, dropped and malformed answers all leave the row unchanged.
+    fn reply(&mut self, plugin: PluginId, answer: Option<&[u8]>) -> FromHelper {
+        use std::mem::take;
+        match self {
+            Self::Message(row) => {
+                let decoration = answer
+                    .and_then(|bytes| serde_json::from_slice(bytes).ok())
+                    .and_then(Decoration::parse)
+                    .unwrap_or_default();
+                FromHelper::Decorated {
+                    plugin,
+                    message: take(&mut row.message),
+                    tree: decoration.tree,
+                    hide: decoration.hide,
+                    hide_media: decoration.hide_media,
+                    blur_media: decoration.blur_media,
+                    blur_label: decoration.blur_label,
+                    collapse: decoration.collapse,
+                    hide_embeds: decoration.hide_embeds,
+                    annotation: decoration.annotation,
+                    marks: decoration.marks,
+                    author: decoration.author,
+                    pictures: decoration.pictures,
+                    tooltips: decoration.tooltips,
+                    emoji: decoration.emoji,
+                    replace: decoration.replace,
+                    reactions: decoration.reactions,
+                    hide_links: decoration.hide_links,
+                    sticker_links: decoration.sticker_links,
+                }
+            }
+            Self::Member(row) => FromHelper::MemberDecorated {
+                plugin,
+                member: take(&mut row.member),
+                badge: answer
+                    .and_then(|bytes| serde_json::from_slice::<Option<_>>(bytes).ok().flatten()),
+            },
+            Self::Identity(person) => FromHelper::Identity {
+                plugin,
+                person: take(&mut person.person),
+                server: person.server.take(),
+                identity: answer.and_then(|bytes| serde_json::from_slice(bytes).ok()),
+            },
+            Self::CodeBlock(block) => FromHelper::CodeBlock {
+                plugin,
+                block: take(&mut block.block),
+                spans: answer
+                    .and_then(|bytes| serde_json::from_slice::<Vec<Span>>(bytes).ok())
+                    .filter(|spans| code::fits(&block.text, spans)),
+            },
+        }
+    }
+}
+
 /// The work in a plugin's queue.
 enum Job {
     Unload,
@@ -2422,26 +2101,9 @@ enum Job {
         function: String,
         args_base64: String,
     },
-    DecorateMember {
-        member: String,
-        request: serde_json::Value,
-    },
+    Draw(Drawing),
     Input {
         input: yapfast_plugin_api::message::InputEvent,
-    },
-    Decorate {
-        message: String,
-        request: serde_json::Value,
-    },
-    Identity {
-        person: String,
-        server: Option<String>,
-        request: serde_json::Value,
-    },
-    CodeBlock {
-        block: String,
-        text: String,
-        request: serde_json::Value,
     },
     /// Answers to the guest's host calls, in the order the parent sent them.
     Return {
@@ -2454,14 +2116,7 @@ impl Job {
     /// rather than run it. A hook may not: one that says a message mustn't go
     /// without it has to be asked, so it is never dropped to make room.
     fn droppable(&self) -> bool {
-        matches!(
-            self,
-            Job::Event(..)
-                | Job::Decorate { .. }
-                | Job::DecorateMember { .. }
-                | Job::Identity { .. }
-                | Job::CodeBlock { .. }
-        )
+        matches!(self, Job::Event(..) | Job::Draw(_))
     }
 }
 

@@ -496,6 +496,78 @@ fn a_ui_call_reaches_the_parent_rather_than_answering_unsupported() {
     }
 }
 
+#[test]
+fn drawing_replies_keep_the_requested_keys_and_cannot_rewrite_code() {
+    let mut helper = Helper::start("drawing");
+    let script = helper.cache.join("drawing.js");
+    std::fs::write(
+        &script,
+        r#"
+        yapfast.register({
+            identity(p) { return { display_name: p.name + "@" + p.server }; },
+            member_decorate(m) { return { text: m.role_names[0] }; },
+            code_block(b) {
+                return [{text: b.language === "rs" ? b.text : "wrong", tone: "keyword"}];
+            }
+        });
+    "#,
+    )
+    .unwrap();
+    let plugin = plugin("drawing");
+    helper.activate_module(&plugin, &script, PAGES);
+    helper.wait_for(BUDGET, "activation", |msg| {
+        matches!(msg, FromHelper::Activated { .. })
+    });
+
+    let mut draw = |kind: &str, request: serde_json::Value| {
+        let id = helper.next_id();
+        let message =
+            serde_json::from_value(json!({"t":kind, "plugin":plugin, "request":request})).unwrap();
+        helper.send(FrameKind::Request, id, &message);
+        let (reply, result) = helper.wait_for_frame(BUDGET, kind, |msg| {
+            matches!(
+                msg,
+                FromHelper::Identity { .. }
+                    | FromHelper::MemberDecorated { .. }
+                    | FromHelper::CodeBlock { .. }
+                    | FromHelper::Decorated { .. }
+            )
+        });
+        assert_eq!(reply, id);
+        result
+    };
+    let identity = draw(
+        "identity",
+        json!({"person":"p","name":"Ada","server":"s","own":false}),
+    );
+    assert!(
+        matches!(identity, FromHelper::Identity { person, server: Some(server), identity: Some(value), .. }
+        if person == "p" && server == "s" && value.display_name.as_deref() == Some("Ada@s"))
+    );
+    let member = draw(
+        "decorate_member",
+        json!({"member":"p","room":"r","name":"Ada","own":false,"bot":false,"role_names":["Dev"]}),
+    );
+    assert!(
+        matches!(member, FromHelper::MemberDecorated { member, badge: Some(value), .. }
+        if member == "p" && value["text"] == "Dev")
+    );
+    // A missing handler gives a plain row without taking the plugin down.
+    let row = draw(
+        "decorate",
+        json!({"room":"r","message":"m","author":"p","body":"hello","own":false}),
+    );
+    assert!(matches!(row, FromHelper::Decorated { message, tree: None, .. } if message == "m"));
+    for (language, valid) in [("txt", false), ("rs", true)] {
+        let code = draw(
+            "code_block",
+            json!({"block":"hash","language":language,"text":"café"}),
+        );
+        assert!(matches!(code, FromHelper::CodeBlock { block, spans, .. }
+            if block == "hash" && spans.is_some() == valid));
+    }
+}
+
 /// The Showcase sample, through the real helper: its decoration carries a
 /// line, marks and a card, and each of its commands sends the call it is for —
 /// its own sound by asset name, the save dialog, the call's state and its

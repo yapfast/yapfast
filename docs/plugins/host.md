@@ -7,12 +7,13 @@ threads. [`crates/yapfast-plugin-host`](../../crates/yapfast-plugin-host) is the
 binary; [`crates/yapfast-plugin-api`](../../crates/yapfast-plugin-api) is the
 contract it shares with the parent, described in [the ABI](abi.md).
 
-It has four subcommands. `run` speaks the framed protocol on stdin and stdout,
+`run` speaks the framed protocol on stdin and stdout,
 which is what the parent starts. `fetch` reads a plugin out of its git
 repository, for seconds, and exits, taking `gix` with it. `catalog` reads a
 marketplace registry the same way, and `verify-entry` checks one of its entries
 against the repository it pins, which is what a registry's CI runs
-([`marketplace.md`](marketplace.md)).
+([`marketplace.md`](marketplace.md)). The SDK uses `check-manifest` to validate
+a local project before activating it in the worker.
 
 Each active plugin owns a QuickJS runtime, context and heap. Only the worker
 loads QuickJS. The parent starts it with a cleared environment, owns credentials
@@ -45,6 +46,11 @@ worker frees up takes the person's work first, and the runtime behind them holds
 one lock per plugin rather than one for the whole thing, so a call on one plugin
 never waits for a call on another. That is what makes the lanes more than a queue
 order: two plugins run at once.
+
+The worker queues drawing requests as typed records. It serializes a record
+only when the plugin implements the requested handler and the job runs.
+The reply reuses the original identifiers. For code blocks, the worker
+checks each span against the original text before returning any colours.
 
 A plugin's background lane holds at most 1,024 jobs. A slow plugin on a busy
 server would otherwise grow it, and the helper's memory, for as long as the
@@ -82,6 +88,7 @@ now rather than from the last look.
 | `notification_pre_show` | Interactive | 50 ms per plugin, 150 ms for the chain |
 | `toast_pre_show` | Interactive | 50 ms per plugin, 150 ms for the chain |
 | A batch of events | Background | 250 ms |
+| Message decorations, member badges, identities and code colours | Background | 16 ms per callback |
 | A command | Interactive | 2 s |
 | Activation including compilation | Interactive | 2 s |
 | `yf_deactivate` | Interactive | 100 ms |
