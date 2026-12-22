@@ -430,6 +430,26 @@ fn requests_list_someone_once_with_their_message() {
         ui.click("SPAM — 1").expect("the spam heading");
     });
     assert!(shows(&app, "Maybe spam"));
+    // Clicking any requester opens their full profile.
+    for (id, name, about) in [
+        ("10", "Lena", "Sent you a friend request and a message"),
+        ("11", "Max", "You sent a friend request"),
+        ("12", "Sam", "Maybe spam"),
+    ] {
+        interact(&mut app, |ui| {
+            ui.click(about).expect("the requester's row");
+        });
+        let view = app
+            .client
+            .state()
+            .profile
+            .as_ref()
+            .expect("the profile opened");
+        assert!(view.large);
+        assert_eq!(view.profile.id, id);
+        assert_eq!(view.profile.name, name);
+        let _ = app.update(Message::Profile(crate::profile::Event::Close));
+    }
 }
 
 #[test]

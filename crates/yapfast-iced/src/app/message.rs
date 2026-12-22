@@ -30,6 +30,7 @@ pub enum Message {
         crate::shortcuts::Shortcut,
         keyboard::key::Physical,
         keyboard::Modifiers,
+        iced::window::Id,
     ),
     Events(Batch),
     /// Whether someone is using the window.

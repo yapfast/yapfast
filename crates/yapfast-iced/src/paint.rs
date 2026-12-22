@@ -126,6 +126,47 @@ pub fn fitted(source: &[u8], from: (u32, u32), to: (u32, u32), cover: bool) -> V
         let to = ((start + (index + 1) as f32 * step).ceil() as u32).clamp(from + 1, limit);
         (from, to)
     };
+    // Enlarging a premultiplied thumbnail samples at most two source
+    // pixels per axis. Repeat a lone sample so every average has four
+    // terms. This gives the same rounding without per-channel division.
+    if !straight && sx <= 1.0 && sy <= 1.0 {
+        let columns: Vec<_> = (0..width)
+            .map(|x| span(crop_x, sx, x, source_width))
+            .collect();
+        let rows: Vec<_> = (0..height)
+            .map(|y| span(crop_y, sy, y, source_height))
+            .collect();
+        if columns.iter().chain(&rows).all(|&(a, b)| b - a <= 2) {
+            // Widen each channel to its own 16-bit lane. Add the two
+            // source rows once per column, then round only after summing
+            // both columns. No carry crosses a lane (4 * 255 + 2).
+            const LANES: u64 = 0x00ff_00ff_00ff_00ff;
+            let widen = |pixel: [u8; 4]| {
+                let v = u64::from(u32::from_le_bytes(pixel));
+                (v | (v << 24)) & LANES
+            };
+            let pixels = source.as_chunks::<4>().0;
+            let mut sums = vec![0u64; source_width as usize];
+            for ((y0, y1), line) in rows
+                .into_iter()
+                .zip(out.chunks_exact_mut(width as usize * 4))
+            {
+                let row = |y: u32| {
+                    &pixels[(y * source_width) as usize..((y + 1) * source_width) as usize]
+                };
+                let (top, bottom) = (row(y0), row(y1 - 1));
+                for ((&a, &b), sum) in top.iter().zip(bottom).zip(&mut sums) {
+                    *sum = widen(a) + widen(b);
+                }
+                for (&(left, right), dest) in columns.iter().zip(line.as_chunks_mut::<4>().0) {
+                    let sum = sums[left as usize] + sums[(right - 1) as usize];
+                    let average = ((sum + 0x0002_0002_0002_0002) >> 2) & LANES;
+                    *dest = ((average | (average >> 24)) as u32).to_le_bytes();
+                }
+            }
+            return out;
+        }
+    }
     for y in 0..height {
         let (y0, y1) = span(crop_y, sy, y, source_height);
         for x in 0..width {
@@ -432,20 +473,84 @@ pub fn emoji(system: &mut cosmic_text::FontSystem, emoji: &str, size: u32) -> Op
     if width == 0 || height == 0 || !matches!(image.content, cosmic_text::SwashContent::Color) {
         return None;
     }
+    Some(emoji_canvas(image.data, width, height, size))
+}
+
+/// Decode the embedded PNG directly once the picker has resolved the glyph.
+pub fn emoji_png(bytes: &[u8], size: u32) -> Option<Canvas> {
+    let rgba = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
+        .ok()?
+        .into_rgba8();
+    let (width, height) = rgba.dimensions();
+    Some(emoji_canvas(rgba.into_raw(), width, height, size))
+}
+
+fn emoji_canvas(mut source: Vec<u8>, width: u32, height: u32, size: u32) -> Canvas {
     // Premultiplied BGRA, as a canvas is.
-    let mut source = image.data;
     for pixel in source.as_chunks_mut::<4>().0 {
         let [r, g, b, a] = [pixel[0], pixel[1], pixel[2], pixel[3]];
         let scale = |c: u8| ((u16::from(c) * u16::from(a) + 127) / 255) as u8;
         pixel.copy_from_slice(&[scale(b), scale(g), scale(r), a]);
     }
+    let mut canvas = Canvas::new(size, size);
+    if width == 80 && height == 80 && (1..=72).contains(&size) {
+        shrink_twemoji(&source, &mut canvas.pixels, size as usize);
+        return canvas;
+    }
+    scale_emoji(&source, &mut canvas, width, height, size);
+    canvas
+}
+
+/// Box filter the 72 px artwork inside Twemoji's 4 px border. In units
+/// of 1/size source pixels each output spans exactly 72 units. Accumulate
+/// one row at a time and round only once, after both axes.
+fn shrink_twemoji(source: &[u8], out: &mut [u8], size: usize) {
+    let mut row = [[0u32; 4]; 72];
+    for (y, dest) in out.chunks_exact_mut(size * 4).enumerate() {
+        let start = y * 72;
+        let end = start + 72;
+        row.fill([0; 4]);
+        for sy in start / size..end.div_ceil(size) {
+            let weight = (end.min((sy + 1) * size) - start.max(sy * size)) as u32;
+            let at = ((sy + 4) * 80 + 4) * 4;
+            for (sum, pixel) in row
+                .iter_mut()
+                .zip(source[at..at + 72 * 4].as_chunks::<4>().0)
+            {
+                for c in 0..4 {
+                    sum[c] += u32::from(pixel[c]) * weight;
+                }
+            }
+        }
+        for (x, out) in dest.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let mut sum = [0u32; 4];
+            let start = x * 72;
+            let end = start + 72;
+            for (sx, pixel) in row
+                .iter()
+                .enumerate()
+                .take(end.div_ceil(size))
+                .skip(start / size)
+            {
+                let weight = (end.min((sx + 1) * size) - start.max(sx * size)) as u32;
+                for c in 0..4 {
+                    sum[c] += pixel[c] * weight;
+                }
+            }
+            for c in 0..4 {
+                out[c] = ((sum[c] + 72 * 72 / 2) / (72 * 72)) as u8;
+            }
+        }
+    }
+}
+
+fn scale_emoji(source: &[u8], canvas: &mut Canvas, width: u32, height: u32, size: u32) {
     // Each picture in the font has 4 px of room round its 72
     // (`emoji_font_tables.rs`).
     let margin = width as f32 * 4.0 / 80.0;
     let side = (width as f32 - 2.0 * margin)
         .min(height as f32 - 2.0 * margin)
         .max(1.0);
-    let mut canvas = Canvas::new(size, size);
     let step = side / size as f32;
     for y in 0..size {
         for x in 0..size {
@@ -472,11 +577,30 @@ pub fn emoji(system: &mut cosmic_text::FontSystem, emoji: &str, size: u32) -> Op
             }
         }
     }
-    Some(canvas)
+}
+
+#[test]
+fn picker_twemoji_scaling_matches_area_filter() {
+    let source: Vec<u8> = (0..80 * 80 * 4).map(|i| (i * 37 + i / 47) as u8).collect();
+    for size in [16, 26, 32, 36, 45, 54, 63, 72] {
+        let mut expected = Canvas::new(size, size);
+        let mut actual = Canvas::new(size, size);
+        scale_emoji(&source, &mut expected, 80, 80, size);
+        shrink_twemoji(&source, &mut actual.pixels, size as usize);
+        // Fractional scales can differ by one at a rounding boundary.
+        assert!(
+            actual
+                .pixels
+                .iter()
+                .zip(&expected.pixels)
+                .all(|(a, b)| a.abs_diff(*b) <= u8::from(72 % size != 0)),
+            "{size}"
+        );
+    }
 }
 
 /// The one glyph of the Twemoji font that draws `emoji`, if it has one.
-fn twemoji_glyph(
+pub(crate) fn twemoji_glyph(
     system: &mut cosmic_text::FontSystem,
     emoji: &str,
     size: f32,
@@ -501,6 +625,7 @@ fn twemoji_glyph(
 }
 
 /// Whether Twemoji draws `emoji` as one picture, without drawing it.
+#[cfg(test)]
 pub fn has_emoji(system: &mut cosmic_text::FontSystem, emoji: &str) -> bool {
     twemoji_glyph(system, emoji, 16.0).is_some()
 }
@@ -623,6 +748,44 @@ mod tests {
             .expect("font system");
         assert!(has_emoji(system.raw(), "1️⃣"));
         assert!(!has_emoji(system.raw(), "1"));
+    }
+
+    #[test]
+    fn picker_native_size_preserves_every_pixel_including_the_edges() {
+        for (w, h) in [(96, 96), (151, 107), (36, 36)] {
+            let pixels: Vec<_> = (0..w * h)
+                .flat_map(|i| [i as u8, (i / 3) as u8, 45, 255])
+                .collect();
+            for cover in [false, true] {
+                assert_eq!(super::fitted(&pixels, (w, h), (w, h), cover), pixels);
+            }
+        }
+    }
+
+    #[test]
+    fn picker_enlargement_averages_one_two_or_four_pixels() {
+        // At 125%, target edges sometimes land exactly on source edges.
+        let mut source = Vec::new();
+        for i in 0..16u8 {
+            source.extend_from_slice(&[i * 13, i, 0, 255]);
+        }
+        let out = fitted(&source, (4, 4), (5, 5), false);
+        for y in 0..5 {
+            for x in 0..5 {
+                let mut sum = [0u32; 4];
+                let mut n = 0;
+                for row in y * 4 / 5..=(y * 4 + 3) / 5 {
+                    for col in x * 4 / 5..=(x * 4 + 3) / 5 {
+                        for c in 0..4 {
+                            sum[c] += u32::from(source[4 * (row * 4 + col) + c]);
+                        }
+                        n += 1;
+                    }
+                }
+                let expected = sum.map(|s| ((s + n / 2) / n) as u8);
+                assert_eq!(&out[4 * (5 * y + x)..][..4], &expected);
+            }
+        }
     }
 
     #[test]

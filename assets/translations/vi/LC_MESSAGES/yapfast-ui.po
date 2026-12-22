@@ -1677,6 +1677,10 @@ msgstr "Đang gọi {}..."
 msgid "Calling..."
 msgstr "Đang gọi..."
 
+#: crates/yapfast-iced/src/call/popups/device.rs
+msgid "CAMERA"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Camera"
 msgstr "Camera"
@@ -5259,6 +5263,10 @@ msgstr "Không tìm thấy máy ảnh. Kết nối một thiết bị và thử 
 msgid "No camera found. Connect one, then refresh."
 msgstr "Không tìm thấy máy ảnh. Kết nối một thiết bị, rồi cập nhật lại."
 
+#: crates/yapfast-iced/src/call/popups/device.rs
+msgid "No cameras found. Connect one, then reopen this menu."
+msgstr ""
+
 #: crates/yapfast-iced/src/browse_channels.rs
 msgid "No channel's name matches that."
 msgstr "Không có tên kênh nào khớp."
@@ -7332,6 +7340,10 @@ msgstr "Hiện thêm"
 msgid "Show My Own Camera"
 msgstr "Hiển Thị Camera Của Bản Thân Tôi"
 
+#: crates/yapfast-iced/src/call/popups/person.rs
+msgid "Show My Screen Share"
+msgstr "Hiển thị chia sẻ màn hình của tôi"
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Show name styles"
 msgstr "Hiển thị kiểu tên"
@@ -8432,6 +8444,10 @@ msgstr "Máy chủ này có tất cả các lợi ích nâng cấp."
 msgid "This setting has been automatically disabled because of your Reduced Motion setting."
 msgstr "Cài đặt này đã được tắt tự động do cài đặt Giảm chuyển động của bạn."
 
+#: crates/yapfast-iced/src/call/stage/mod.rs
+msgid "This stream has been hidden."
+msgstr "Stream này đã bị ẩn."
+
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "This theme doesn't set a window look, so yours shows."
 msgstr "Chủ đề này không thiết lập kiểu dáng cửa sổ, nên kiểu dáng của bạn sẽ hiển thị."
@@ -9252,7 +9268,7 @@ msgstr "Giọng nói"
 msgid "Voice & Video"
 msgstr "Thoại và video"
 
-#: crates/yapfast-iced/src/call/popups/mod.rs
+#: crates/yapfast-iced/src/call/popups/device.rs crates/yapfast-iced/src/call/popups/mod.rs
 msgid "Voice & Video Settings"
 msgstr "Cài Đặt Cuộc Gọi Thoại & Video"
 
