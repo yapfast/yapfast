@@ -878,8 +878,11 @@ impl App {
                 self.person.update(event, &mut cx)
             }
             Message::Dialog(event) => crate::dialogs::update(self, event),
-            Message::Shortcut(shortcut, physical, modifiers) => {
-                if crate::shortcuts::custom_owns(self, physical, modifiers) {
+            Message::Shortcut(shortcut, physical, modifiers, window) => {
+                if (shortcut == crate::shortcuts::Shortcut::Fullscreen
+                    && self.shell.window != Some(window))
+                    || crate::shortcuts::custom_owns(self, physical, modifiers)
+                {
                     Task::none()
                 } else {
                     crate::shortcuts::update(self, shortcut)

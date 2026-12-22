@@ -1650,6 +1650,33 @@ fn the_large_tile_full_screen_puts_the_window_full_screen() {
 }
 
 #[test]
+fn f11_with_the_large_tile_full_screen_leaves_full_screen() {
+    use crate::{app::Message, shortcuts::Shortcut};
+    use iced::keyboard::{
+        Modifiers,
+        key::{Code, Physical},
+    };
+    let (mut app, _folder, _) = in_call();
+    let id = app.shell.window.expect("a window");
+    let _ = app.update(Message::Call(Event::Focus(Some(0))));
+    // From a window, and from one already full screen.
+    for already in [false, true] {
+        app.shell.full_screen = already;
+        let _ = app.update(Message::Call(Event::Full(true)));
+        assert_eq!(app.call.screen, Some((id, already)));
+        let _ = app.update(Message::Shortcut(
+            Shortcut::Fullscreen,
+            Physical::Code(Code::F11),
+            Modifiers::empty(),
+            id,
+        ));
+        assert!(!app.call.full, "the tile is back in the call");
+        assert_eq!(app.call.screen, None);
+        assert!(app.call.focus.is_some(), "and still the large one");
+    }
+}
+
+#[test]
 fn a_window_closed_with_the_large_tile_full_screen_opens_again_as_a_window() {
     use crate::app::Message;
     let (mut app, _folder, _) = in_call();
