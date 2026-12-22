@@ -287,6 +287,10 @@ impl App {
     /// Takes in what changed in the client's state; returns the work that
     /// follows (a scroll, pictures to ask for, rows to report).
     pub fn sync(&mut self) -> Task<Message> {
+        self.sync_after_events(false)
+    }
+
+    pub(crate) fn sync_after_events(&mut self, pictures_only: bool) -> Task<Message> {
         self.report_folds();
         #[cfg(feature = "plugins")]
         self.report_open_folders();
@@ -509,7 +513,11 @@ impl App {
         }
         {
             let mut cx = crate::ctx::cx!(self);
-            if let Some(picker) = self.win.picker.get_mut() {
+            // Picker views read pictures directly. Rebuilding the server
+            // lists for each batch of thumbnails stalls fast scrolling.
+            if let Some(picker) = self.win.picker.get_mut()
+                && !pictures_only
+            {
                 picker.sync(&mut cx);
             }
         }
