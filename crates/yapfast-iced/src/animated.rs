@@ -3,7 +3,7 @@
 //! that has fallen due, decoded by its [`Player`].
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
     sync::{
         Arc,
@@ -108,12 +108,20 @@ pub type PlayKey = (usize, u32, u32);
 pub struct Players {
     playing: RefCell<HashMap<PlayKey, Playing>>,
     shown: RefCell<HashSet<PlayKey>>,
+    /// Shown by what was built after its view ended: `responsive` content,
+    /// built as it's laid out, and other windows. The next view can't see
+    /// them coming, so it keeps their players, and the one after lets go
+    /// of those that weren't built again.
+    late: RefCell<HashSet<PlayKey>>,
+    /// Whether a view is being built.
+    building: Cell<bool>,
 }
 
 impl Players {
     /// A view begins: what it shows is noted afresh.
     pub fn begin(&self) {
-        self.shown.borrow_mut().clear();
+        *self.shown.borrow_mut() = self.late.take();
+        self.building.set(true);
     }
 
     /// `picture` playing in the view being built, drawn at `at` within a
@@ -128,12 +136,18 @@ impl Players {
         media: MediaLook,
     ) -> Animated<'_> {
         let animated = Animated::new(picture.clone(), size, at, cover, media, &self.playing);
-        self.shown.borrow_mut().insert(animated.key());
+        let shown = if self.building.get() {
+            &self.shown
+        } else {
+            &self.late
+        };
+        shown.borrow_mut().insert(animated.key());
         animated
     }
 
     /// A view was built: the players of what it didn't show go.
     pub fn end(&self) {
+        self.building.set(false);
         let shown = self.shown.borrow();
         self.playing
             .borrow_mut()
@@ -144,6 +158,7 @@ impl Players {
     pub fn clear(&self) {
         self.playing.borrow_mut().clear();
         self.shown.borrow_mut().clear();
+        self.late.borrow_mut().clear();
     }
 
     #[cfg(test)]
