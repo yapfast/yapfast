@@ -752,11 +752,26 @@ fn the_sticker_picker_opens_sends_and_lists_the_servers_stickers() {
 
     // A tile in sight is asked for, once.
     let shown = backend(app.dispatch(Action::StickersShown(vec![wave.to_owned()])));
-    assert!(matches!(
-        shown.as_slice(),
-        [Command::Discord(DiscordCommand::StickerPicture { url })] if url == wave
-    ));
+    let [Command::Discord(DiscordCommand::StickerPicture { url, cancelled })] = shown.as_slice()
+    else {
+        panic!("expected one sticker preview")
+    };
+    assert_eq!(url, wave);
     assert!(backend(app.dispatch(Action::StickersShown(vec![wave.to_owned()]))).is_empty());
+    assert!(!*cancelled.borrow());
+    app.dispatch(Action::StickersShown(vec![]));
+    assert!(*cancelled.borrow());
+    app.apply(Event::StickerPicture {
+        url: wave.to_owned(),
+        picture: None,
+    });
+    assert!(app.state.stickers.pictures.is_empty());
+    let again = backend(app.dispatch(Action::StickersShown(vec![wave.to_owned()])));
+    let [Command::Discord(DiscordCommand::StickerPicture { cancelled, .. })] = again.as_slice()
+    else {
+        panic!("returning to the tile should ask again")
+    };
+    assert!(!*cancelled.borrow());
     app.apply(Event::StickerPicture {
         url: wave.to_owned(),
         picture: None,
@@ -765,6 +780,12 @@ fn the_sticker_picker_opens_sends_and_lists_the_servers_stickers() {
         app.state.stickers.pictures.get(wave),
         Some(StickerPicture::Failed)
     ));
+
+    let pending = backend(app.dispatch(Action::StickersShown(vec!["other".into()])));
+    let [Command::Discord(DiscordCommand::StickerPicture { cancelled, .. })] = pending.as_slice()
+    else {
+        panic!("expected a pending sticker when closing")
+    };
 
     // A click sends the sticker as a message of its own, and the picker
     // closes, letting go of its pictures and its lists. While the composer
@@ -787,6 +808,7 @@ fn the_sticker_picker_opens_sends_and_lists_the_servers_stickers() {
         "the reply bar stays until Discord takes the sticker"
     );
     assert!(!app.state.stickers.open && app.state.stickers.pictures.is_empty());
+    assert!(*cancelled.borrow());
     assert!(app.state.stickers.servers.is_empty());
     // The rest is read with the picker open again.
     app.dispatch(Action::OpenStickers);

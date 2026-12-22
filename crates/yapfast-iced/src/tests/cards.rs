@@ -298,6 +298,58 @@ fn factorio_with_buttons() -> yapfast_core::chat::Activity {
     }
 }
 
+#[test]
+fn rich_presence_plays_both_activity_images_and_respects_animation_settings() {
+    use std::sync::Arc;
+    let (mut app, _folder) = preview();
+    let user = app
+        .client
+        .state()
+        .members
+        .iter()
+        .flatten()
+        .flat_map(|members| members.iter())
+        .find(|member| member.name == "Riley")
+        .expect("Riley in the preview")
+        .id
+        .clone();
+    let _ = app.open_card(user.clone(), Point::new(500.0, 200.0));
+    let large = "https://media.discordapp.net/external/fixture/large.gif";
+    let small = "https://media.discordapp.net/external/fixture/small.gif";
+    let picture = super::animated_emoji();
+    let small_picture = super::animated_emoji();
+    super::change(&mut app, |state| {
+        state.pictures.insert(large.into(), picture.clone());
+        state.pictures.insert(small.into(), small_picture.clone());
+        let members = state
+            .members
+            .as_mut()
+            .and_then(|members| members.as_mut().ok());
+        for member in Arc::make_mut(members.expect("members")) {
+            if member.id == user {
+                let mut activity = factorio_with_buttons();
+                activity.large_image = Some(large.into());
+                activity.small_image = Some(small.into());
+                member.activities = Arc::from([activity]);
+            }
+        }
+    });
+    app.layout.prefs.animate = crate::layout::Animate::Always;
+    super::redraw(&app);
+    let keys = app.win.pictures.players.keys();
+    assert!(keys.contains(&(Arc::as_ptr(&picture) as usize, 60, 60)));
+    assert!(keys.contains(&(Arc::as_ptr(&small_picture) as usize, 24, 24)));
+    app.layout.prefs.animate = crate::layout::Animate::Never;
+    super::redraw(&app);
+    let keys = app.win.pictures.players.keys();
+    assert!(
+        !keys
+            .iter()
+            .any(|key| key.0 == Arc::as_ptr(&picture) as usize
+                || key.0 == Arc::as_ptr(&small_picture) as usize)
+    );
+}
+
 /// Rich Presence buttons show on someone's activity card. A click asks
 /// Discord for their addresses, once for the person, and asks before
 /// opening one, as Discord's client opens them untrusted.

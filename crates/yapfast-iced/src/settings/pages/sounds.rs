@@ -36,19 +36,25 @@ pub(super) const SOUND_SETS: [&str; 6] = [
 ];
 
 /// Each of Yapfast's sounds, in `Sound::ALL`'s order.
-pub(super) const SOUND_NAMES: [&str; 14] = [
+pub(super) const SOUND_NAMES: [&str; 20] = [
     later("Someone joins the call"),
     later("Someone leaves the call"),
+    later("You leave the call"),
+    later("You're moved to another call"),
     later("Muting"),
     later("Unmuting"),
     later("Deafening"),
     later("Undeafening"),
+    later("Turning your camera on"),
+    later("Turning your camera off"),
     later("A message"),
+    later("A message in the conversation you're reading"),
     later("A mention"),
     later("Someone starts watching a stream"),
     later("Someone stops watching a stream"),
     later("Someone starts streaming"),
     later("Someone stops streaming"),
+    later("Someone starts an Activity"),
     later("Push to talk activate"),
     later("Push to talk deactivate"),
 ];
@@ -74,6 +80,9 @@ pub enum Event {
     Choose(SoundSlot),
     Chosen(widget::Id, SoundSlot, Option<Result<Arc<[i16]>, String>>),
     Remove(SoundSlot),
+    DownloadDiscords,
+    DiscordDownloaded(bool),
+    RemoveDiscords,
     SoundboardVolume(u32, bool),
     EntranceServer(usize),
     Entrance(Option<String>),
@@ -92,11 +101,7 @@ impl Settings {
         let files = &mut self.sound_editor;
         match event {
             Event::Enable(on) => {
-                // The files are held only while they can play.
-                let loaded = on.then(|| custom_sounds::load(cx.client.root()));
-                let voice = &mut cx.layout.voice;
-                voice.custom_sound_set = Some(on);
-                voice.custom_sounds = loaded.unwrap_or_default();
+                cx.layout.voice.custom_sound_set = Some(on);
                 cx.keep("custom_sound_set", on);
                 cx.layout.voice.apply_rings();
                 *files = Editor::default();
@@ -167,14 +172,13 @@ impl Settings {
                 }
                 files.picking = None;
                 if let Some(result) = result {
+                    let sounds = &mut cx.layout.voice.custom_sounds;
                     match result.and_then(|samples| {
-                        custom_sounds::save(cx.client.root(), slot, &samples).map_err(|error| {
+                        sounds.upload(slot, &samples).map_err(|error| {
                             yapfast_core::i18n::fill(tr("Couldn't save the sound. {}"), &[&error])
-                        })?;
-                        Ok(samples)
+                        })
                     }) {
-                        Ok(samples) => {
-                            cx.layout.voice.custom_sounds.insert(slot, samples);
+                        Ok(()) => {
                             select(cx, slot, Choice::File);
                             preview(cx, files, slot);
                         }
@@ -183,11 +187,10 @@ impl Settings {
                 }
             }
             Event::Remove(_) if files.picking.is_some() => return Task::none(),
-            Event::Remove(slot) => match custom_sounds::remove(cx.client.root(), slot) {
+            Event::Remove(slot) => match cx.layout.voice.custom_sounds.remove(slot) {
                 Ok(()) => {
-                    let was_in_use = cx.layout.voice.sound_choice(slot) == Choice::File;
-                    cx.layout.voice.custom_sounds.remove(&slot);
-                    if was_in_use {
+                    let chosen = cx.layout.voice.custom_sound_choices.get(&slot);
+                    if chosen.is_none_or(|choice| *choice == Choice::File) {
                         select(cx, slot, Choice::Default);
                     }
                     files.ring_preview = None;
@@ -200,15 +203,65 @@ impl Settings {
                     ));
                 }
             },
+            Event::DownloadDiscords => {
+                let sounds = &mut cx.layout.voice.custom_sounds;
+                if std::mem::replace(&mut sounds.downloading, true) {
+                    return Task::none();
+                }
+                sounds.failed = false;
+                cx.touch();
+                let root = cx.client.root().to_owned();
+                return Task::perform(custom_sounds::download_discords(root), |result| {
+                    if let Err(error) = &result {
+                        tracing::warn!(
+                            error = format!("{error:#}"),
+                            "could not download Discord's sounds"
+                        );
+                    }
+                    message(Event::DiscordDownloaded(result.is_ok()))
+                });
+            }
+            Event::DiscordDownloaded(done) => discords_downloaded(cx, done),
+            Event::RemoveDiscords => {
+                files.ring_preview = None;
+                let voice = &mut cx.layout.voice;
+                if let Err(error) = voice.custom_sounds.remove_discords() {
+                    tracing::warn!(%error, "could not delete Discord's sounds");
+                }
+                choose_discords(cx, false);
+            }
         }
         cx.touch();
         Task::none()
     }
 }
 
+/// Discord's sounds came, and are the sound set; or they didn't, and nothing
+/// changes.
+pub fn discords_downloaded(cx: &mut Cx<'_>, done: bool) {
+    let voice = &mut cx.layout.voice;
+    if done {
+        voice.custom_sounds.downloaded();
+        choose_discords(cx, true);
+    } else {
+        voice.custom_sounds.downloading = false;
+        voice.custom_sounds.failed = true;
+    }
+    cx.touch();
+}
+
+/// Makes Discord's sounds the sound set, or the instrument chosen before.
+fn choose_discords(cx: &mut Cx<'_>, on: bool) {
+    cx.layout.voice.discord_sounds = on;
+    cx.keep("discord_sounds", on);
+    cx.layout.voice.apply_rings();
+}
+
 fn select(cx: &mut Cx<'_>, slot: SoundSlot, choice: Choice) {
     let voice = &mut cx.layout.voice;
-    if choice == Choice::Default && !voice.custom_sounds.contains_key(&slot) {
+    // One that follows another keeps its default, or it would follow again.
+    let follows = slot.app_sound().and_then(Sound::follows).is_some();
+    if choice == Choice::Default && !voice.custom_sounds.has_own(slot) && !follows {
         voice.custom_sound_choices.remove(&slot);
     } else {
         voice.custom_sound_choices.insert(slot, choice);
@@ -250,23 +303,29 @@ impl<'a> Page<'a> {
         let look = self.cx.look;
         let theme = look.theme;
         let voice = &self.cx.layout.voice;
-        let set = SoundSet::ALL
+        let mut sets = SOUND_SETS.to_vec();
+        let mut set = SoundSet::ALL
             .iter()
             .position(|set| *set == voice.sound_set)
             .unwrap_or(0);
+        if voice.custom_sounds.any_discords() {
+            if voice.plays_discords() {
+                set = sets.len();
+            }
+            sets.push("Discord");
+        }
         let volume = u32::from(voice.sound_volume.unwrap_or(100));
         let custom = voice.uses_custom_sounds();
         let sounds = self
             .card(Card::Sounds)
             .push(
                 self.row(Key::SoundSet)
-                    .end(
-                        self.end_dropdown(Drop::SoundSet, &SOUND_SETS, set, |index| {
-                            pref(Pref::SoundSet(index))
-                        }),
-                    )
+                    .end(self.end_dropdown(Drop::SoundSet, &sets, set, |index| {
+                        pref(Pref::SoundSet(index))
+                    }))
                     .view(look),
             )
+            .push(self.discords_sounds())
             .push(
                 self.row(Key::SoundVolume)
                     .end(
@@ -279,6 +338,11 @@ impl<'a> Page<'a> {
                     )
                     .view(look),
             )
+            .push(self.flip(
+                Key::CurrentChannelSound,
+                self.cx.layout.prefs.sound_in_current_channel,
+                Pref::SoundInCurrentChannel,
+            ))
             .push(self.flip(
                 Key::AdjustEachSound,
                 voice.adjust_each_sound,
@@ -313,7 +377,7 @@ impl<'a> Page<'a> {
             }
             for (index, (&name, sound)) in SOUND_NAMES.iter().zip(Sound::ALL).enumerate() {
                 let label: Element<'_, Message> = if voice.adjust_each_sound {
-                    let value = u32::from(voice.each_sound.get(&sound).copied().unwrap_or(100));
+                    let value = u32::from(voice.each_volume(sound));
                     slider(name, value, 100, move |value| {
                         pref(Pref::EachSound(index, value, false))
                     })
@@ -332,6 +396,32 @@ impl<'a> Page<'a> {
             parts.extend(self.soundboard_card());
         }
         form::sections(parts)
+    }
+
+    /// Discord's own sounds: Download, which also makes them the sound set,
+    /// or Remove once they're here.
+    fn discords_sounds(self) -> Element<'a, Message> {
+        let theme = self.cx.look.theme;
+        let sounds = &self.cx.layout.voice.custom_sounds;
+        let button = if sounds.downloading {
+            action(theme, tr("Downloading..."), Kind::Plain, None)
+        } else if sounds.has_discords() {
+            let remove = message(Event::RemoveDiscords);
+            action(theme, tr("Remove"), Kind::Plain, Some(remove))
+        } else {
+            let download = message(Event::DownloadDiscords);
+            action(theme, tr("Download"), Kind::Plain, Some(download))
+        };
+        let row = self.row(Key::DiscordSounds).end(button);
+        if sounds.failed {
+            row.below(form::error(
+                theme,
+                tr("Couldn't download Discord's sounds. Check your connection and try again."),
+            ))
+        } else {
+            row
+        }
+        .view(self.cx.look)
     }
 
     /// Discord's soundboard: how loud its sounds play, which Discord
@@ -469,7 +559,7 @@ impl<'a> Page<'a> {
             return form::beside(label, play);
         }
 
-        let has_file = voice.custom_sounds.contains_key(&slot);
+        let has_file = voice.custom_sounds.has_own(slot);
         let can_change = files.picking.is_none();
         let open = files.menu == Some(slot);
         let mut options = vec![(tr("Default"), Some(Choice::Default)), (tr("Custom"), None)];
