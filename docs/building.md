@@ -91,6 +91,11 @@ tiny-skia, by default; `--renderer gpu` or the GPU setting draws with wgpu, and
 a GPU that can't start falls back to the CPU. See [the
 window](client/window.md#building-and-running).
 
+On Linux the audio client libraries are loaded at runtime. The AppImage can
+start on ALSA-only systems without `libpulse.so.0` or `libpulse-simple.so.0`.
+Install `libasound.so.2` and configure a default ALSA PCM for sound if you do
+not use a PulseAudio-compatible sound server.
+
 The first build downloads dependencies and compiles native C++. Cargo uses every
 core. On a machine with 8 GB of memory, set `CARGO_BUILD_JOBS=2` so the Matrix
 SDK and the C++ media bindings do not exhaust it.
@@ -288,6 +293,17 @@ test is never heard and never hears the room. The ignored device tests use
 the system's devices when `YAPFAST_TEST_AUDIO` is set; set it only with
 `PULSE_SERVER` naming a private PulseAudio of null sinks, as
 `scripts/run-framework-isolated --audio` makes, never the desktop's own.
+
+The ALSA regression tests use ALSA's built-in `null` PCM, which neither plays
+through real speakers nor records the microphone. Run the backend selection
+test with an intentionally missing PulseAudio socket:
+
+```sh
+PULSE_SERVER=unix:/tmp/yapfast-no-pulse.sock nix develop path:./nix --command \
+  cargo test --locked --profile fast -p yapfast-core falls_back_to_alsa_without_a_sound_server -- --ignored
+nix develop path:./nix --command \
+  cargo test --locked --profile fast -p yapfast-core null_pcm_plays_and_records_native_samples -- --ignored
+```
 
 ## Seeing the app
 

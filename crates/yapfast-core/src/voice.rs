@@ -853,6 +853,15 @@ pub fn list_devices() -> Result<Devices> {
 
 pub(crate) fn devices(state: &mut State) -> Result<()> {
     state.cameras = crate::camera::list();
+    #[cfg(target_os = "linux")]
+    if let Some(microphones) = crate::audio_io::alsa_devices(false) {
+        let microphones = microphones?;
+        let speakers = crate::audio_io::alsa_devices(true)
+            .expect("the Linux audio backend is fixed for the process")?;
+        state.microphones = microphones;
+        state.speakers = speakers;
+        return Ok(());
+    }
     let audio = audio()?;
     collect_devices(&audio, state);
     Ok(())
