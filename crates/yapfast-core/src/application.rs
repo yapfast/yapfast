@@ -1379,6 +1379,7 @@ impl AppState {
             || self.scheduled_event.is_some()
             || self.gift.is_some()
             || self.channel_dialog.is_some()
+            || self.folder_settings.is_some()
             || self.leave.is_some()
             || self.move_sync.is_some()
             || self.profile_editor.is_some()

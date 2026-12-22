@@ -177,3 +177,15 @@ fn folder_settings_rename_recolour_and_take_a_folder_apart() {
         Some("Couldn't save your server folders: Missing Access")
     );
 }
+
+#[test]
+fn folder_settings_hold_back_the_switcher_and_close_with_the_account() {
+    let mut app = folded();
+    assert!(!app.state.dialog_open());
+    app.dispatch(Action::OpenFolderSettings("discord-folder:7".into()));
+    assert!(app.state.dialog_open());
+    // A save under way doesn't keep it open over the next account.
+    app.dispatch(Action::DeleteFolder);
+    app.apply(Event::DiscordUnlinked);
+    assert!(app.state.folder_settings.is_none());
+}
