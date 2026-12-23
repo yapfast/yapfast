@@ -1631,7 +1631,8 @@ impl Discord {
     /// [`Live::InteractionSuccess`], [`Live::InteractionFailure`] or
     /// [`Live::InteractionModal`]; this waits for it, up to
     /// [`interactions::UNANSWERED`], and says whether it came. It is never
-    /// sent again.
+    /// sent again. In an archived thread, the thread is opened again first,
+    /// as Discord's client does; if that fails, the interaction isn't sent.
     pub async fn interact(&self, interaction: &interactions::Interaction) -> Result<bool> {
         self.interact_with_files(interaction, Vec::new()).await
     }
@@ -1746,6 +1747,16 @@ impl Discord {
         files: Vec<(String, PathBuf)>,
     ) -> Result<bool> {
         let session = self.session().await?;
+        // Discord's client opens an archived thread again before it uses a
+        // control in it, and sends no interaction if that is refused.
+        let opens_thread = interaction.unarchives_thread() && {
+            let snapshot = self.snapshots.borrow();
+            is_archived_thread(&snapshot, interaction.guild(), interaction.channel())
+        };
+        if opens_thread {
+            self.edit_thread(interaction.channel(), &json!({"archived": false}))
+                .await?;
+        }
         let uploads = self.upload_paths(interaction.channel(), files).await?;
         // Listening before sending, so an answer that comes first is heard.
         let mut live = self.live.subscribe();
@@ -5550,6 +5561,20 @@ fn find_people(snapshot: &Snapshot, names: &Names, query: &str) -> Vec<Person> {
     people
 }
 
+/// Whether `channel` is an archived thread in `snapshot`: in `guild` when
+/// given, else in any server, as a form may leave its server out. Discord's
+/// client opens an archived thread again before it uses a control in it;
+/// false for a channel that isn't a thread, an active thread, or a DM.
+fn is_archived_thread(snapshot: &Snapshot, guild: Option<&str>, channel: &str) -> bool {
+    snapshot
+        .servers
+        .iter()
+        .filter(|server| guild.is_none_or(|guild| server.id == guild))
+        .find_map(|server| server.server.channel(channel))
+        .and_then(|channel| channel.thread.as_deref())
+        .is_some_and(|thread| thread.archived)
+}
+
 #[test]
 fn friend_search_matches_words_and_preserves_equal_names() {
     let mut names = Names::default();
@@ -5569,4 +5594,47 @@ fn friend_search_matches_words_and_preserves_equal_names() {
     assert_eq!(ids("ЯН"), ["2", "1"]);
     assert_eq!(ids(""), ["3", "2", "1"]);
     assert!(ids("missing").is_empty());
+}
+
+#[test]
+fn only_an_archived_thread_is_opened_again_before_a_control() {
+    use crate::ready::{Channel, Server, Thread};
+    let snapshot = Snapshot {
+        servers: vec![MarkedServer::from(Server {
+            id: "10".into(),
+            text_channels: vec![Channel {
+                id: "11".into(),
+                ..Default::default()
+            }],
+            threads: vec![
+                Channel {
+                    id: "21".into(),
+                    thread: Some(Box::new(Thread {
+                        archived: true,
+                        ..Default::default()
+                    })),
+                    ..Default::default()
+                },
+                Channel {
+                    id: "22".into(),
+                    thread: Some(Box::new(Thread {
+                        archived: false,
+                        ..Default::default()
+                    })),
+                    ..Default::default()
+                },
+            ]
+            .into(),
+            ..Default::default()
+        })],
+        ..Default::default()
+    };
+    assert!(is_archived_thread(&snapshot, Some("10"), "21"));
+    // A form that left out its server still finds the thread by its channel.
+    assert!(is_archived_thread(&snapshot, None, "21"));
+    assert!(!is_archived_thread(&snapshot, Some("10"), "22"));
+    assert!(!is_archived_thread(&snapshot, Some("10"), "11"));
+    assert!(!is_archived_thread(&snapshot, Some("10"), "missing"));
+    assert!(!is_archived_thread(&snapshot, Some("other"), "21"));
+    assert!(!is_archived_thread(&snapshot, None, "11"));
 }
