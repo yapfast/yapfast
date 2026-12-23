@@ -556,26 +556,23 @@ fn a_dm_call_on_video_offers_join_video_call() {
     use std::sync::Arc;
     let (mut app, _folder) = preview();
     riley_dm_with_calls(&mut app);
-    let set_people = |app: &mut crate::app::App, people: Vec<yapfast_core::chat::VoicePerson>| {
+    let set_media = |app: &mut crate::app::App, video, streaming| {
         change(app, |state| {
             let riley = state
                 .rooms
                 .iter_mut()
                 .find(|room| room.id == "riley")
                 .expect("Riley's DM");
-            Arc::make_mut(riley).people = people;
+            Arc::make_mut(riley).people = vec![yapfast_core::chat::VoicePerson {
+                id: "riley".into(),
+                name: "Riley".into(),
+                video,
+                streaming,
+                ..Default::default()
+            }];
         });
     };
-    // Someone is in the call, camera off: the phone joins, and there is no
-    // video button.
-    set_people(
-        &mut app,
-        vec![yapfast_core::chat::VoicePerson {
-            id: "riley".into(),
-            name: "Riley".into(),
-            ..Default::default()
-        }],
-    );
+    set_media(&mut app, false, false);
     let starts = |app: &mut crate::app::App| {
         let (mut voice, mut video) = (false, false);
         for message in riley_clicks(app) {
@@ -592,20 +589,19 @@ fn a_dm_call_on_video_offers_join_video_call() {
     assert!(app.header.call_going && !app.header.call_video);
     assert_eq!(starts(&mut app), (true, false), "Join Voice Call only");
     // Their camera comes on: Join Video Call joins with the camera on.
-    set_people(
-        &mut app,
-        vec![yapfast_core::chat::VoicePerson {
-            id: "riley".into(),
-            name: "Riley".into(),
-            video: true,
-            ..Default::default()
-        }],
-    );
+    set_media(&mut app, true, false);
     assert!(app.header.call_going && app.header.call_video);
     assert_eq!(
         starts(&mut app),
         (true, true),
         "Join Voice Call and Join Video Call"
+    );
+    // A screen share alone also puts the call in video mode.
+    set_media(&mut app, false, true);
+    assert_eq!(
+        starts(&mut app),
+        (true, true),
+        "screen share without a camera"
     );
     // Another call joining greys both, the video button still there.
     change(&mut app, |state| {

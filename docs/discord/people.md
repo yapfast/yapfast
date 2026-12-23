@@ -232,9 +232,10 @@ A DM or group DM's header has, as Discord's does, its call, its pinned
 messages, adding friends, the profile or member list, and a search. Its call
 is two buttons, Start Voice Call and Start Video Call, which joins and turns
 the camera on once the call connects. Once someone is in the call, the first
-reads Join Voice Call; the second goes unless someone in the call has their
-camera on (`self_video` in their voice state), when it stays as Join Video
-Call and joins with the camera on. In the call both go. A server's text
+reads Join Voice Call. If anyone has their camera on or shares their screen
+(`self_video` or `self_stream` in their voice state), the second reads Join
+Video Call and joins with the camera on. Otherwise only the phone shows.
+In the call both go. A server's text
 channel has, after its icon and name, its topic, then on the right
 Discord's buttons in Discord's order: the bell
 of its [notification settings](messages.md#notification-settings), its pinned
