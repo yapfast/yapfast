@@ -70,8 +70,9 @@ The timeline reports leaving that padding immediately, so a new message
 or a read marker update can't pull the view back down. While the "New" divider is
 out of view a bar jumps to it, saying how many messages are new; a window
 of older messages has the bar back to the present, and its last row ends
-with "Newer messages" (loading, or failed with a retry); pressing a reply's line
-jumps to the message it quotes and tints it a moment. Scrolling near the
+with "Newer messages" (loading, or failed with a retry). A mouse press or
+a completed tap on a reply's line jumps to the quoted message and tints
+it a moment. Scrolling near the
 top asks for earlier history, and near the end of a window of older
 messages for newer, until it reaches the present; after a failure, each
 waits for its retry.

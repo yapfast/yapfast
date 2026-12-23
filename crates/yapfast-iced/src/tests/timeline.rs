@@ -2100,8 +2100,7 @@ fn an_animated_custom_emoji_plays_in_text_and_its_reaction_with_one_player_for_i
     assert_eq!(playing(&app), (Vec::new(), false));
 }
 
-#[test]
-fn pressing_a_reply_quote_jumps_to_its_original_message() {
+fn reply_quote() -> (crate::app::App, tempfile::TempDir) {
     use yapfast_core::chat::{ChatMessage, Reply};
 
     let (mut app, _folder) = preview();
@@ -2127,6 +2126,12 @@ fn pressing_a_reply_quote_jumps_to_its_original_message() {
             }),
         ]);
     });
+    (app, _folder)
+}
+
+#[test]
+fn pressing_a_reply_quote_jumps_to_its_original_message() {
+    let (mut app, _folder) = reply_quote();
     interact(&mut app, |ui| {
         let quote = starting(ui, "Quoted original").expect("the reply quote");
         ui.point_at(quote);
@@ -2142,6 +2147,60 @@ fn pressing_a_reply_quote_jumps_to_its_original_message() {
             .map(|(item, _)| item.as_str()),
         Some("original")
     );
+}
+
+#[test]
+fn a_reply_quote_owns_the_mouse_release_and_accepts_only_completed_taps() {
+    use iced::{Event, event::Status, mouse, touch};
+
+    let (mut app, _folder) = reply_quote();
+    interact(&mut app, |ui| {
+        let quote = starting(ui, "Quoted original").expect("the reply quote");
+        ui.point_at(quote);
+        let id = touch::Finger(0);
+        let press = Event::Touch(touch::Event::FingerPressed {
+            id,
+            position: quote,
+        });
+        ui.simulate([
+            press.clone(),
+            Event::Touch(touch::Event::FingerLost {
+                id,
+                position: quote,
+            }),
+            press,
+        ]);
+        ui.point_at(iced::Point::ORIGIN);
+        ui.simulate([Event::Touch(touch::Event::FingerLifted {
+            id,
+            position: iced::Point::ORIGIN,
+        })]);
+    });
+    assert!(app.client.state().jump.is_none());
+    interact(&mut app, |ui| {
+        let position = starting(ui, "Quoted original").expect("the reply quote");
+        ui.point_at(position);
+        let id = touch::Finger(0);
+        ui.simulate([
+            Event::Touch(touch::Event::FingerPressed { id, position }),
+            Event::Touch(touch::Event::FingerLifted { id, position }),
+        ]);
+    });
+    assert!(app.client.state().jump.is_some());
+    let (mut app, _folder) = reply_quote();
+    interact(&mut app, |ui| {
+        let quote = starting(ui, "Quoted original").expect("the reply quote");
+        ui.point_at(quote);
+        let left = mouse::Button::Left;
+        assert_eq!(
+            ui.simulate([
+                Event::Mouse(mouse::Event::ButtonPressed(left)),
+                Event::Mouse(mouse::Event::ButtonReleased(left)),
+            ]),
+            [Status::Captured, Status::Captured],
+            "a plugin listening for row clicks must not hear a reply link"
+        );
+    });
 }
 
 #[test]
