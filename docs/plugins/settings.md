@@ -90,7 +90,9 @@ and *What changed*, and its button says Update. The buttons stay in view as
 you scroll. Escape or a click outside cancels the review.
 An update that widens access needs review even when the permission names stay
 the same. For example, a plugin that could read the home folder needs approval
-before it can write there or read the rest of the disk.
+before it can write there or read the rest of the disk. A plugin that offers
+to open links in another app needs approval to add a URI scheme, even if the
+link hosts stay the same.
 Reading messages with any host to connect to gets a sentence of its own, saying
 the plugin could send your messages there, and `messages.send.background` shows
 its warning in the danger tone.
