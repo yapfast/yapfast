@@ -21,7 +21,8 @@ window's pixel density, beside the status text or activity icon.
   wears the account's own profile frame, 12 px past its sides (the card
   itself sits 12 px from the window's left edge so the frame shows whole),
   and its profile effect over it, the still at rest and the layers playing
-  while the pointer is on the popover on the profile cards' clock; its
+  while the pointer is on the popover on the profile cards' clock. If the
+  pointer arrives first, playback starts when the effect is known. Its
   frame, effect's still and badge levels follow Discord's answers while it
   stays open, the frame and effect pictures only asked for while the
   popover is, and let go as it closes (`Action::CloseOwnProfile`). A game's elapsed

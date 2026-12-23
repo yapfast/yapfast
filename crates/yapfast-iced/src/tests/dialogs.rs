@@ -316,6 +316,69 @@ fn the_account_popover_shows_its_own_frame_effect_and_badges() {
     assert!(!app.client.state().account_card_open, "the pictures go");
 }
 
+/// The pointer may arrive before the first profile reply. Closing then
+/// cancels that hover, and a fresh hover starts when the effect arrives.
+#[test]
+fn the_account_popover_waits_for_a_late_effect_only_while_pointed_at() {
+    use std::sync::Arc;
+    use yapfast_core::chat::{EffectLayer, Event as CoreEvent, Profile, ProfileEffect};
+    let (mut app, _folder) = preview();
+    change(&mut app, |state| {
+        state.discord_user = Some("42".into());
+        state.account_profile = None;
+    });
+    let enter = Message::Profile(crate::profile::Event::AccountPointed(true));
+    let _ = app.update(Message::Status(StatusEvent::Toggle));
+    let _ = app.update(enter.clone());
+    press(&mut app, key::Named::Escape);
+    let _ = app.update(Message::Status(StatusEvent::Toggle));
+    app.client.apply(CoreEvent::Profile {
+        user: "42".into(),
+        result: Ok(Profile {
+            id: "42".into(),
+            effect: Some("9".into()),
+            ..Default::default()
+        }),
+    });
+    let _ = app.sync();
+    let _ = app.update(enter);
+    app.client
+        .apply(CoreEvent::ProfileEffect(Arc::new(ProfileEffect {
+            sku: "9".into(),
+            still: Some("late-still#effect".into()),
+            layers: vec![EffectLayer {
+                src: "late-layer#effect".into(),
+                x: 0,
+                y: 0,
+                start: 0,
+                duration: 2000,
+                looped: false,
+                loop_delay: 0,
+            }],
+        })));
+    assert!(
+        crate::profile::profile_sync(&mut app).units() > 0,
+        "the layer clock starts"
+    );
+    assert_eq!(
+        crate::profile::profile_sync(&mut app).units(),
+        0,
+        "only once"
+    );
+    assert!(
+        crate::profile::profile_pictures(app.ctx())
+            .iter()
+            .any(|url| url == "late-layer#effect")
+    );
+    press(&mut app, key::Named::Escape);
+    let _ = app.update(Message::Status(StatusEvent::Toggle));
+    assert!(
+        !crate::profile::profile_pictures(app.ctx())
+            .iter()
+            .any(|url| url == "late-layer#effect")
+    );
+}
+
 /// The account's own card follows its frame and badge levels as Discord
 /// sends them, and its effect once the shop describes it, without opening
 /// the popover again.

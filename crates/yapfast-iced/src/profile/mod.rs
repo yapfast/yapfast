@@ -217,6 +217,8 @@ pub struct Profiles {
     pub tab_scroll: (f32, f32),
     pub pointed: bool,
     pub panel_pointed: bool,
+    /// The pointer entered before Discord described the account's effect.
+    account_hover_waits: bool,
     pub bubble: bool,
     /// When the cards' effects began to play.
     effect: cosmetic::EffectClock,
@@ -229,6 +231,13 @@ pub struct Profiles {
 }
 
 impl Profiles {
+    fn account_effect_ready(&self, state: &yapfast_core::application::AppState) -> bool {
+        self.account
+            .as_ref()
+            .and_then(|(_, shown)| cosmetic::worn_effect(state, shown))
+            .is_some()
+    }
+
     /// Opens `user`'s card at `at`, its message box taking the keys, as
     /// Discord's popout focuses its `Message @name` box as it opens, so
     /// typing goes there. Their own card and a bot's have no box, and the
@@ -445,11 +454,14 @@ impl Profiles {
             }
             Event::AccountPointed(pointed) => {
                 cx.request(Request::Ask);
-                let reduced = cx.layout.reduced_motion();
+                self.account_hover_waits = pointed && !self.account_effect_ready(cx.state());
+                if self.account_hover_waits {
+                    return Task::none();
+                }
                 return self.point_effect(
                     cosmetic::EffectPlace::Popover,
                     pointed,
-                    reduced,
+                    cx.layout.reduced_motion(),
                     cx.state(),
                 );
             }
@@ -546,7 +558,20 @@ pub fn profile_sync(app: &mut App) -> Task<Message> {
     }
     let mut cx = crate::ctx::cx!(app);
     app.profiles.tell_tab(&mut cx);
-    keep_card_keys(app, remade)
+    let focus = keep_card_keys(app, remade);
+    // A hover may precede both the profile and its effect. Start the layer
+    // clock once the effect is known, without waiting for another mouse move.
+    if app.profiles.account_hover_waits && app.profiles.account_effect_ready(app.client.state()) {
+        app.profiles.account_hover_waits = false;
+        let play = app.profiles.point_effect(
+            cosmetic::EffectPlace::Popover,
+            true,
+            app.layout.reduced_motion(),
+            app.client.state(),
+        );
+        return Task::batch([focus, play]);
+    }
+    focus
 }
 
 /// The card's message box keeps the keys it took as the card opened:
@@ -604,6 +629,9 @@ fn account_card_sync(app: &mut App, link: u32) {
         .as_ref()
         .filter(|_| app.status.popover.is_some())
     else {
+        if app.status.popover.is_none() {
+            app.profiles.account_hover_waits = false;
+        }
         if app.profiles.account.take().is_some() {
             app.profiles.unpoint_account();
         }
