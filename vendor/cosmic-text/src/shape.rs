@@ -287,13 +287,13 @@ fn shape_fallback(
 
     // Yapfast port: emoji clusters stay upright and light in italic or
     // bold text.
-    if fake_italic || fake_bold {
+    if !emoji.is_empty() && (fake_italic || fake_bold) {
         for glyph in &mut glyphs[glyph_start..] {
-            if (glyph.cache_key_flags.contains(CacheKeyFlags::FAKE_ITALIC)
-                || glyph.cache_key_flags.contains(CacheKeyFlags::FAKE_BOLD))
-                && emoji
-                    .iter()
-                    .any(|&(start, end)| glyph.start >= start && glyph.end <= end)
+            // The graphemes are sorted and disjoint, even in RTL runs.
+            let i = emoji.partition_point(|&(_, end)| end <= glyph.start);
+            if emoji
+                .get(i)
+                .is_some_and(|&(start, end)| glyph.start >= start && glyph.end <= end)
             {
                 glyph
                     .cache_key_flags
@@ -360,9 +360,9 @@ fn shape_run(
 
     // Yapfast port: clusters the application says ask to be drawn as emoji,
     // which synthetic italics and bolds leave upright and light.
-    let emoji: Vec<(usize, usize)> = if italic || attrs.weight.0 >= 600 {
-        line[start_run..end_run]
-            .grapheme_indices(true)
+    let run = &line[start_run..end_run];
+    let emoji: Vec<(usize, usize)> = if (italic || attrs.weight.0 >= 600) && !run.is_ascii() {
+        run.grapheme_indices(true)
             .filter(|(_, cluster)| font_iter.is_emoji(cluster))
             .map(|(at, cluster)| (start_run + at, start_run + at + cluster.len()))
             .collect()
