@@ -119,8 +119,9 @@ member list, the DMs, and the lists still to come build on it.
   ink; the header's profile button shows or
   hides it, kept in `layout.json`. Activities' times and a song's bar
   move each second as they're drawn. A profile's effect (`cosmetic.rs`)
-  lies over the card, the docked one and the full
-  profile's left: its still at rest, and while the pointer is on the card
+  lies over the card, the docked one, the full
+  profile's left and the account's own card in its popover: its still at rest,
+  and while the pointer is on the card
   and moving pictures play, its layers each from its start for its
   duration, again after its delay when it loops, until the last that
   doesn't loop ends. Its clock asks for a tick only when a layer shows or
@@ -128,7 +129,8 @@ member list, the DMs, and the lists still to come build on it.
   frame (`widgets::Framed`) lies
   round the card, 12 px past its sides, and the full profile's, 16 px past
   them with its top staple 8 px lower and none at the foot, in a window
-  over 785 px tall; the docked card has none. Settings' cosmetics switches
+  over 785 px tall; the docked card has none, and the account's popover card
+  has its own frame round it. Settings' cosmetics switches
   turn each off.
 - A server tag on a message or a profile card (`tag_card.rs`) opens a
   card about its server beside it, 300 px
