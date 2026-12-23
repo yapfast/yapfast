@@ -1332,7 +1332,10 @@ impl Tracker {
                         muted: flag("self_mute"),
                         deafened: flag("self_deaf"),
                         server_muted: flag("mute"),
-                        speaking_blocked: flag("suppress"),
+                        // Discord lifts suppression when it invites a listener.
+                        // The timestamp stays until the listener accepts.
+                        speaking_blocked: flag("suppress")
+                            || !state["request_to_speak_timestamp"].is_null(),
                         server_deafened: flag("deaf"),
                         streaming: flag("self_stream"),
                         video: flag("self_video"),
@@ -2736,6 +2739,22 @@ mod tests {
         assert_eq!(bob.tag, None);
         let style = bob.style.as_ref().expect("the server's style");
         assert_eq!((style.font, style.effect), (8, 3), "the server's own wins");
+    }
+
+    #[test]
+    fn a_stage_invitation_still_blocks_speaking_until_accepted() {
+        let ready = json!({"user": {"id": "1", "username": "me"}});
+        let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
+        let mut state = json!({
+            "guild_id": "10", "channel_id": "11", "user_id": "1",
+            "suppress": false, "request_to_speak_timestamp": "2026-03-31T18:45:31Z"
+        });
+        tracker.apply(&Event::VoiceStateUpdate, &state);
+        assert!(tracker.snapshot().voice["11"][0].speaking_blocked);
+
+        state["request_to_speak_timestamp"] = Value::Null;
+        tracker.apply(&Event::VoiceStateUpdate, &state);
+        assert!(!tracker.snapshot().voice["11"][0].speaking_blocked);
     }
 
     #[test]

@@ -689,6 +689,11 @@ async fn a_stages_audience_opens_no_microphone() {
         send(Command::Mute(false));
         shows(states, "unmuted", unmuted).await;
         closed(opened, "in the audience").await;
+        // An invitation lifts suppression before the listener accepts.
+        let invite = control("/_control/stage-person?as=invited").await;
+        assert!(invite.contains("Alice is invited"), "{invite}");
+        closed(opened, "while invited to speak").await;
+        assert!(states.borrow().speaking_blocked());
         control(SPEAKER).await;
         shows(states, "a speaker", speaker).await;
         heard("as a speaker").await;
