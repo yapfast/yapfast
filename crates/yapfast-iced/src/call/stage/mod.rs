@@ -931,7 +931,7 @@ fn stage_tile(
             right = Some(person.id.clone());
             let content = if let Some(watching) = watched(&person.id) {
                 viewers = watch_viewers(watching);
-                stop = Some(person.id.clone());
+                stop = Some(person);
                 let framed = stream_frame(app, &stream_key(&person.id), corners, large, !full);
                 zooms = framed.is_some();
                 framed.unwrap_or_else(|| tile::note(app.look(), None, watch_status(app, watching)))
@@ -974,7 +974,7 @@ fn stage_tile(
                 (filmed, Color::BLACK)
             } else if let Some(watching) = watching {
                 viewers = watch_viewers(watching);
-                stop = Some(person.id.clone());
+                stop = Some(person);
                 let framed = stream_frame(app, &stream_key(&person.id), corners, large, !full);
                 zooms = framed.is_some();
                 let content = framed
@@ -1085,17 +1085,15 @@ fn stage_tile(
     // The stream's stop shows on the large tile, and on another while
     // the pointer is on it.
     let remote_stream = stop.is_some();
-    if let Some(user) = stop
+    if let Some(person) = stop
         && (pointed || large)
     {
-        if let Some(person) = voice.participants.iter().find(|person| person.id == user) {
-            tile = tile.top_right(stream_mute_button(app, &person.person));
-        }
+        tile = tile.top_right(stream_mute_button(app, &person.person));
         tile = tile.top_right(tile::glass_button(
             app.look(),
             Icon::X,
             tr("Stop watching"),
-            Message::Call(Event::StopWatching(user)),
+            Message::Call(Event::StopWatching(person.id.clone())),
         ));
     }
     if large && pointed {

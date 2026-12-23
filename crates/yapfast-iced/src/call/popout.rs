@@ -302,6 +302,7 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
     };
     let mut zooms = false;
     let mut viewers = None;
+    let mut streamer = None;
     let mut on_press = None;
     let (tile, right) = match &popout.tile {
         Focus::OwnScreen => {
@@ -330,13 +331,15 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
             )
         }
         Focus::Stream(user) => {
-            let name = person_of(user).map_or("", |person| person.user.as_str());
+            let person = person_of(user);
+            let name = person.map_or("", |person| person.user.as_str());
             let content = match voice
                 .watching
                 .iter()
                 .find(|watching| &watching.user == user)
             {
                 Some(watching) => {
+                    streamer = person;
                     viewers = stage::stream_viewers(app, &watching.viewers, Some(&watching.user));
                     let framed = stream(&stage::stream_key(user));
                     zooms = framed.is_some();
@@ -434,10 +437,7 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
     // Under the pointer, as Discord's: a stream's zoom, Stay On Top and
     // Return.
     if popout.pointed {
-        if let Focus::Stream(user) = &popout.tile
-            && voice.watching.iter().any(|watching| &watching.user == user)
-            && let Some(person) = person_of(user)
-        {
+        if let Some(person) = streamer {
             tile = tile.top_right(stage::stream_mute_button(app, &person.person));
         }
         if zooms {
