@@ -173,8 +173,10 @@ slash command, where one may write, is written in the composer
   5 % a step (a touchpad by the part of a step it moved, a turn sideways
   not at all), and the last button shows it full screen in the viewer
   (`viewer::Viewer`), its name, Save and Exit full screen above it and the
-  same bar below. Its frames follow the viewer's size as the window
-  layout changes. In full screen it takes the keys
+  same bar below. The slider stays while the pointer is on its button or
+  itself, and closes on leaving both, on Escape in a cell, when the window
+  loses focus, and when Settings opens. Its frames follow the viewer's size
+  as the window layout changes. In full screen it takes the keys
   (`playback::clip_key`): Space plays or pauses, Left and
   Right move five seconds, Escape brings it back; a right click on it
   opens the video's rows of the menu alone.
@@ -215,10 +217,11 @@ slash command, where one may write, is written in the composer
   the volume opens over it, an upright slider 120 px tall that the wheel
   turns 5 % a step, staying while the pointer is on either (a `Popover`
   `centred` on the button, in iced's overlay layer, so a press on it isn't
-  the text's under it). Pressing
-  the slider takes the keys from the fields, once a press; while it's open, keys no
-  field took turn it (`playback::voice_key`: Up and Down 5 %, Page Up and
-  Page Down 20 %) or close it (Escape). The core plays it.
+  the text's under it), and closing when the window loses focus or Settings
+  opens. Pressing the slider takes the keys from the fields, once a press;
+  while it's open, keys no field took turn it (`playback::volume_key`: Up
+  and Down 5 %, Page Up and Page Down 20 %) or close it (Escape). The core
+  plays it.
 - An app's components (`components.rs`): text beside a thumbnail or a button,
   galleries and files, gaps and dividers, rows of buttons and menus, in a
   frame with the colour's bar when they're in a container. A link button

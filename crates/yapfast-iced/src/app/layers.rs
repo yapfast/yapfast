@@ -483,8 +483,8 @@ impl App {
 
     /// Keys no field took: Page Up and Down for the list opened last
     /// (`paging`), Shift+Page Down as Escape; the first open layer that
-    /// takes every key has them; else a voice message's volume open has
-    /// its own, then the
+    /// takes every key has them; else an open video's or voice message's
+    /// volume has its own, then the
     /// keyboard's steps through messages, Ctrl+C for the
     /// timeline's selection, Escape for the first thing it closes, and
     /// typing and Ctrl+V for the composer.
@@ -537,7 +537,7 @@ impl App {
         if let Some(task) = crate::picker::gifs_key(self, &key, modifiers) {
             return task;
         }
-        if let Some(task) = crate::playback::voice_key(self, named) {
+        if let Some(task) = crate::playback::volume_key(self, named) {
             return task;
         }
         if self.keyed.is_some()
