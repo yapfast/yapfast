@@ -1324,19 +1324,9 @@ mod tests {
     /// Each glyph of `text` in DM Sans at `weight`, upright or italic: its
     /// glyph id, and its face's file.
     fn shape(text: &str, weight: u16, italic: bool) -> Vec<(u16, Option<std::path::PathBuf>)> {
-        use cosmic_text::{Attrs, Buffer, Metrics, Shaping};
         let mut system = font_system().write().expect("font system");
         let raw = system.raw();
-        let mut buffer = Buffer::new(raw, Metrics::new(16.0, 20.0));
-        let attrs = Attrs::new()
-            .family(cosmic_text::Family::Name(FAMILY))
-            .weight(cosmic_text::Weight(weight))
-            .style(if italic {
-                cosmic_text::Style::Italic
-            } else {
-                cosmic_text::Style::Normal
-            });
-        buffer.set_text(raw, text, &attrs, Shaping::Advanced, None);
+        let buffer = shape_buffer(raw, text, weight, italic);
         buffer
             .layout_runs()
             .flat_map(|run| {
@@ -1410,12 +1400,13 @@ mod tests {
         assert_eq!(faces_from(&file), faces);
     }
 
-    /// Each glyph of `text` in DM Sans at `weight`, upright or italic, and
-    /// whether it is drawn as a synthetic oblique and as a synthetic bold.
-    fn synthetic_flags(text: &str, weight: u16, italic: bool) -> Vec<(bool, bool)> {
+    fn shape_buffer(
+        raw: &mut cosmic_text::FontSystem,
+        text: &str,
+        weight: u16,
+        italic: bool,
+    ) -> cosmic_text::Buffer {
         use cosmic_text::{Attrs, Buffer, Metrics, Shaping};
-        let mut system = font_system().write().expect("font system");
-        let raw = system.raw();
         let mut buffer = Buffer::new(raw, Metrics::new(16.0, 20.0));
         let attrs = Attrs::new()
             .family(cosmic_text::Family::Name(FAMILY))
@@ -1427,130 +1418,96 @@ mod tests {
             });
         buffer.set_text(raw, text, &attrs, Shaping::Advanced, None);
         buffer
-            .layout_runs()
-            .flat_map(|run| {
-                run.glyphs.iter().map(|glyph| {
-                    let flags = glyph.cache_key_flags;
-                    (
-                        flags.contains(cosmic_text::CacheKeyFlags::FAKE_ITALIC),
-                        flags.contains(cosmic_text::CacheKeyFlags::FAKE_BOLD),
-                    )
-                })
-            })
-            .collect()
     }
 
-    /// Whether each glyph of `text` is drawn as a synthetic oblique.
-    fn synthetic_italics(text: &str, weight: u16, italic: bool) -> Vec<bool> {
-        synthetic_flags(text, weight, italic)
-            .into_iter()
-            .map(|(italic, _)| italic)
-            .collect()
-    }
-
-    /// Whether each glyph of `text` is drawn as a synthetic bold.
-    fn synthetic_bold(text: &str, weight: u16, italic: bool) -> Vec<bool> {
-        synthetic_flags(text, weight, italic)
-            .into_iter()
-            .map(|(_, bold)| bold)
-            .collect()
-    }
-
-    /// Italic text in DM Sans uses its own italic; a script DM Sans lacks
-    /// takes the system's upright fallback face, which is slanted
-    /// synthetically, while upright and emoji text are not.
+    /// DM Sans lacks ♪. Give it a known static fallback, including the
+    /// italic alias added by load_face, independent of the system's fonts.
     #[test]
-    fn italic_in_a_fallback_script_is_slanted_synthetically() {
+    fn only_a_fallback_missing_the_requested_style_needs_synthesis() {
+        use cosmic_text::CacheKeyFlags as Flags;
+        use cosmic_text::fontdb::{Database, Source, Style};
+
+        let mut db = Database::new();
+        let fallback: &[u8] = include_bytes!(
+            "../../../assets/fonts/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-Regular.ttf"
+        );
+        db.load_font_source(Source::Binary(Arc::new(fallback)));
+        let mut alias = db.faces().next().expect("static face").clone();
+        alias.style = Style::Italic;
+        db.push_face_info(alias);
+        for bytes in [DM_SANS, DM_SANS_ITALIC] {
+            db.load_font_source(Source::Binary(Arc::new(bytes)));
+        }
+        let mut system = cosmic_text::FontSystem::new_with_locale_and_db_and_fallback(
+            "en-US".into(),
+            db,
+            Fallback(&["Atkinson Hyperlegible Next"]),
+        );
+        let bold = Flags::FAKE_BOLD;
+        let slant = Flags::FAKE_ITALIC;
+        for (weight, italic, expected) in [
+            (400, false, Flags::empty()),
+            (400, true, slant),
+            (500, false, Flags::empty()),
+            (600, false, bold),
+            (700, false, bold),
+            (700, true, bold | slant),
+            (900, false, bold),
+        ] {
+            let buffer = shape_buffer(&mut system, "a♪", weight, italic);
+            let glyphs = buffer.layout_runs().next().expect("one line").glyphs;
+            assert_eq!(glyphs.len(), 2);
+            assert_ne!(glyphs[1].glyph_id, 0, "the fallback draws ♪");
+            assert_ne!(glyphs[0].font_id, glyphs[1].font_id);
+            assert_eq!(glyphs[0].cache_key_flags, Flags::empty(), "DM Sans");
+            assert_eq!(glyphs[1].cache_key_flags, expected, "{weight}, {italic}");
+        }
+        // VS16 requests emoji presentation even without an emoji font.
+        let buffer = shape_buffer(&mut system, "♪\u{fe0f}😀♪\u{fe0f}", 700, true);
+        let emoji = buffer.layout_runs().next().expect("one line").glyphs;
+        assert!(emoji.iter().any(|glyph| glyph.glyph_id != 0));
+        assert!(emoji.iter().all(|glyph| glyph.cache_key_flags.is_empty()));
+    }
+
+    /// A system fallback can itself be italic, bold or variable. Check the
+    /// selected face for each glyph, as kana and Han can use different ones.
+    #[test]
+    fn fallback_scripts_use_the_styles_their_fonts_supply() {
+        use cosmic_text::CacheKeyFlags as Flags;
         let _fonts = fonts_guard();
         crate::testing::install_fonts();
-        let latin = synthetic_italics("test", 400, true);
-        assert_eq!(latin.len(), 4);
-        assert!(
-            latin.iter().all(|&slant| !slant),
-            "DM Sans has its own italic: {latin:?}"
-        );
-        // Cyrillic, which DM Sans doesn't have and no fallback alias owns.
-        let _ = synthetic_italics("тест", 400, true);
-        load_wanted();
-        let shaped = shape("тест", 400, true);
-        if shaped.len() != 4
-            || shaped
-                .iter()
-                .any(|(glyph, file)| *glyph == 0 || file.is_none())
-        {
-            eprintln!("no system font for Cyrillic here; nothing to test: {shaped:?}");
-            return;
-        }
-        let italic = synthetic_italics("тест", 400, true);
-        assert_eq!(italic, [true; 4], "italic fallback slant");
-        let upright = synthetic_italics("тест", 400, false);
-        assert_eq!(upright, [false; 4], "upright fallback stays upright");
-        let bold = synthetic_italics("тест", 700, true);
-        assert_eq!(bold, [true; 4], "bold italic fallback slant");
-        assert_eq!(
-            synthetic_italics("😀", 400, true),
-            [false],
-            "emoji fallbacks never slant"
-        );
-    }
-
-    /// Bold text in DM Sans uses its variable weight; a script DM Sans lacks
-    /// takes a static system fallback face whose own weight is below what was
-    /// asked, so semibold and bold text is emboldened synthetically (and bold
-    /// italic gets both), while regular and emoji text are not.
-    #[test]
-    fn bold_in_a_fallback_script_is_emboldened_synthetically() {
-        let _fonts = fonts_guard();
-        crate::testing::install_fonts();
-        let latin = synthetic_bold("test", 700, false);
-        assert_eq!(latin, [false; 4], "DM Sans varies its own weight");
-        // Cyrillic, which DM Sans doesn't have and no fallback alias owns.
-        let _ = synthetic_bold("тест", 700, false);
-        load_wanted();
-        let shaped = shape("тест", 700, false);
-        if shaped.len() != 4
-            || shaped
-                .iter()
-                .any(|(glyph, file)| *glyph == 0 || file.is_none())
-        {
-            eprintln!("no system font for Cyrillic here; nothing to test: {shaped:?}");
-            return;
-        }
-        assert_eq!(
-            synthetic_bold("тест", 400, false),
-            [false; 4],
-            "regular text stays light"
-        );
-        assert_eq!(
-            synthetic_bold("тест", 600, false),
-            [true; 4],
-            "semibold fallback is emboldened"
-        );
-        assert_eq!(synthetic_bold("тест", 700, false), [true; 4], "bold");
-        assert_eq!(
-            synthetic_flags("тест", 700, true),
-            [(true, true); 4],
-            "bold italic is both slanted and emboldened"
-        );
-        assert_eq!(
-            synthetic_bold("😀", 700, false),
-            [false],
-            "emoji glyphs are never emboldened"
-        );
-        // A heading is a bold run; kana and Han fall back the same way.
-        let _ = synthetic_bold("てすと四谷", 700, false);
-        load_wanted();
-        let shaped = shape("てすと四谷", 700, false);
-        if shaped.len() == 5
-            && shaped
-                .iter()
-                .all(|(glyph, file)| *glyph != 0 && file.is_some())
-        {
-            assert_eq!(
-                synthetic_bold("てすと四谷", 700, false),
-                [true; 5],
-                "heading in kana and Han falls back to a static face"
-            );
+        for text in ["тест", "てすと四谷"] {
+            let _ = shape(text, 700, true);
+            load_wanted();
+            let mut system = font_system().write().expect("font system");
+            let raw = system.raw();
+            for (weight, italic) in [
+                (400, true),
+                (600, false),
+                (700, false),
+                (700, true),
+                (900, false),
+            ] {
+                let buffer = shape_buffer(raw, text, weight, italic);
+                for glyph in buffer.layout_runs().flat_map(|run| run.glyphs) {
+                    if glyph.glyph_id == 0 {
+                        continue;
+                    }
+                    let face = raw
+                        .get_font(glyph.font_id, glyph.font_weight)
+                        .expect("shaped font");
+                    assert_eq!(
+                        glyph.cache_key_flags.contains(Flags::FAKE_BOLD),
+                        face.fakes_bold(weight),
+                        "{text}, {weight}"
+                    );
+                    assert_eq!(
+                        glyph.cache_key_flags.contains(Flags::FAKE_ITALIC),
+                        italic && !face.is_italic(),
+                        "{text}, {weight}"
+                    );
+                }
+            }
         }
     }
 
