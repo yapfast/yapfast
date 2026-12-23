@@ -333,6 +333,10 @@ msgstr "Một tin nhắn"
 msgid "a message"
 msgstr "một tin nhắn"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "A message in the conversation you're reading"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "A name, avatar, banner and bio for one server."
 msgstr "Tên, hình ảnh đại diện, banner và thông tin giới thiệu cho một server."
@@ -344,6 +348,10 @@ msgstr "Mã mới được tạo khi người dùng tham gia hoặc rời cuộc
 #: crates/yapfast-iced/src/profile/editor/card.rs crates/yapfast-iced/src/profile/editor/page.rs
 msgid "A nickname can be up to {} characters."
 msgstr "Tên gọi có thể lên đến {} ký tự."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "A quiet one for each new message there. Off, only other conversations make a sound."
+msgstr ""
 
 #: crates/yapfast-core/src/application/server_settings/mod.rs
 msgid "A role icon can't be animated."
@@ -1669,6 +1677,10 @@ msgstr "Đang gọi {}..."
 msgid "Calling..."
 msgstr "Đang gọi..."
 
+#: crates/yapfast-iced/src/call/popups/device.rs
+msgid "CAMERA"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Camera"
 msgstr "Camera"
@@ -2200,6 +2212,10 @@ msgstr "Không thể khởi động camera của bạn."
 #: crates/yapfast-iced/src/settings/updates.rs
 msgid "Couldn't check for updates: {}"
 msgstr "Không thể kiểm tra cập nhật: {}"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Couldn't download Discord's sounds. Check your connection and try again."
+msgstr ""
 
 #: crates/yapfast-iced/src/timeline/view.rs
 msgid "Couldn't load earlier messages. Retry"
@@ -2806,6 +2822,10 @@ msgid "Discord's own app sends the channel's bitrate, 64 kbps unless the server 
 msgstr "Ứng dụng Discord gửi tốc độ băng thông kênh, 64 kbps trừ khi server thay đổi, và tối đa 384 kbps trên một server có ba cấp nâng cao, đây là giới hạn tối đa."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Discord's sounds"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "discord:// links from other apps and shortcuts open here instead of Discord."
 msgstr "Các liên kết discord:// từ các ứng dụng và nút tắt sẽ mở ở đây thay vì trong Discord."
 
@@ -2869,6 +2889,10 @@ msgstr "Không hiển thị lại nội dung này"
 msgid "Done"
 msgstr "Xong"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Download"
+msgstr ""
+
 #: src/desktop.rs
 msgid "Downloading"
 msgstr "Đang tải xuống"
@@ -2876,6 +2900,14 @@ msgstr "Đang tải xuống"
 #: src/desktop.rs
 msgid "Downloading {}%"
 msgstr "Đang tải xuống {}%"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Downloading..."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Downloads Discord's own sounds and makes them your sound set."
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Drag a handle or use the buttons to change which plugin runs first. Plugins always run after their dependencies."
@@ -4440,6 +4472,10 @@ msgid "Listening"
 msgstr "Đang nghe"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Lists glide as you turn the mouse wheel."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Lists the first eight people in your call at the sidebar's foot."
 msgstr "Danh sách tám người đầu tiên trong cuộc gọi được hiển thị ở cuối thanh bên."
 
@@ -5226,6 +5262,10 @@ msgstr "Không tìm thấy máy ảnh. Kết nối một thiết bị và thử 
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "No camera found. Connect one, then refresh."
 msgstr "Không tìm thấy máy ảnh. Kết nối một thiết bị, rồi cập nhật lại."
+
+#: crates/yapfast-iced/src/call/popups/device.rs
+msgid "No cameras found. Connect one, then reopen this menu."
+msgstr ""
 
 #: crates/yapfast-iced/src/browse_channels.rs
 msgid "No channel's name matches that."
@@ -6037,6 +6077,10 @@ msgid "Play"
 msgstr "Chơi"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Play a sound in the conversation you're reading"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Play animations"
 msgstr "Chơi hiệu ứng"
 
@@ -6435,6 +6479,10 @@ msgstr "Giảm chuyển động"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Reduced motion follows whether your desktop turns its animations off."
 msgstr "Giảm chuyển động theo thiết lập tắt hiệu ứng chuyển động trên máy tính"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Reduced motion turns it off, but you can turn it back on here."
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Reduces animations, hover effects and other moving effects."
@@ -7292,6 +7340,10 @@ msgstr "Hiện thêm"
 msgid "Show My Own Camera"
 msgstr "Hiển Thị Camera Của Bản Thân Tôi"
 
+#: crates/yapfast-iced/src/call/popups/person.rs
+msgid "Show My Screen Share"
+msgstr "Hiển thị chia sẻ màn hình của tôi"
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Show name styles"
 msgstr "Hiển thị kiểu tên"
@@ -7437,6 +7489,10 @@ msgid "Smileys & emotion"
 msgstr "Biểu tượng & cảm xúc"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Smooth scrolling"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "So you can see them from anywhere in the app."
 msgstr "Để bạn có thể thấy họ mọi nơi trong ứng dụng"
 
@@ -7475,6 +7531,10 @@ msgstr "Ai đó tham gia cuộc gọi"
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Someone leaves the call"
 msgstr "Ai đó rời cuộc gọi"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Someone starts an Activity"
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Someone starts streaming"
@@ -8237,6 +8297,10 @@ msgid "They appear locked. Server admins hid them on purpose."
 msgstr "Chúng hiện ra bị khóa. Quản trị viên server đã ẩn chúng cố ý."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "They come straight from Discord and take about 5 MB on this device. Sound files of your own still play in place of them while Custom sound set is on."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "They get notified of your reply. Switch it for one reply with @ On on the reply bar."
 msgstr "Họ sẽ nhận được thông báo khi bạn trả lời. Chuyển đổi sang trả lời bằng cách @ trên thanh phản hồi."
 
@@ -8379,6 +8443,10 @@ msgstr "Máy chủ này có tất cả các lợi ích nâng cấp."
 #: crates/yapfast-iced/src/settings/pages/accessibility.rs
 msgid "This setting has been automatically disabled because of your Reduced Motion setting."
 msgstr "Cài đặt này đã được tắt tự động do cài đặt Giảm chuyển động của bạn."
+
+#: crates/yapfast-iced/src/call/stage/mod.rs
+msgid "This stream has been hidden."
+msgstr "Stream này đã bị ẩn."
 
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "This theme doesn't set a window look, so yours shows."
@@ -8571,6 +8639,14 @@ msgstr "Bật loa khi tham gia cuộc gọi"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Turning it off gives them back to the app that had them."
 msgstr "Tắt tính năng này sẽ trả lại nội dung cho ứng dụng ban đầu có chúng."
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Turning your camera off"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Turning your camera on"
+msgstr ""
 
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Twitch (Integration)"
@@ -9192,7 +9268,7 @@ msgstr "Giọng nói"
 msgid "Voice & Video"
 msgstr "Thoại và video"
 
-#: crates/yapfast-iced/src/call/popups/mod.rs
+#: crates/yapfast-iced/src/call/popups/device.rs crates/yapfast-iced/src/call/popups/mod.rs
 msgid "Voice & Video Settings"
 msgstr "Cài Đặt Cuộc Gọi Thoại & Video"
 
@@ -9641,6 +9717,10 @@ msgstr "Bạn chưa chặn ai."
 msgid "You installed Yapfast with {}, so update it there."
 msgstr "Bạn đã cài đặt Yapfast bằng {}, hãy cập nhật tại đó."
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "You leave the call"
+msgstr ""
+
 #: crates/yapfast-iced/src/window_bar.rs
 msgid "You made it through everything!"
 msgstr "Bạn đã hoàn thành tất cả rồi!"
@@ -9716,6 +9796,10 @@ msgstr "Bạn đang ở đây một mình. Hãy ở lại bao lâu bạn muốn;
 #: crates/yapfast-iced/src/settings/pages/account.rs
 msgid "You're in the preview"
 msgstr "Bạn đang ở chế độ xem trước"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "You're moved to another call"
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/updates.rs
 msgid "You're running a build from source, so there's nothing to update."

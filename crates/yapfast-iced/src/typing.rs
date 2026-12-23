@@ -169,7 +169,7 @@ fn line<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
     let dots = crate::theme_effects::slot(
         Dots {
             ink: theme.text,
-            plays: ctx.plays,
+            plays: ctx.plays && !ctx.layout.reduced_motion(),
             dot: DOT,
             gap: GAP,
             height: STRIP,

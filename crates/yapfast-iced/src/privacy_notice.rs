@@ -359,13 +359,12 @@ pub fn card<'a>(ctx: Ctx<'a>, width: f32) -> Option<Element<'a, Message>> {
             snap: false,
         });
     let face = crate::theme_art::surface(face, ctx, surface);
-    // In from its edge, or only faded with Reduce motion or a theme that
-    // fades; a going card doesn't take the pointer.
-    let slide = if ctx.layout.reduced_motion()
-        || matches!(
-            motion.open,
-            yapfast_iced_kit::theme::Transition::Fade | yapfast_iced_kit::theme::Transition::None
-        ) {
+    // In from its edge, or only faded with a theme that fades; a going card
+    // doesn't take the pointer.
+    let slide = if matches!(
+        motion.open,
+        yapfast_iced_kit::theme::Transition::Fade | yapfast_iced_kit::theme::Transition::None
+    ) {
         0.0
     } else {
         (1.0 - alpha) * SLIDE

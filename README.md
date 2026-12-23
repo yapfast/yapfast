@@ -177,7 +177,9 @@ to another channel, from their menu or by dragging them there. Edit your server
 profile, and leave. Join a server by invite, from the + under your servers or a
 link in chat: the invite opens in Discord in your browser for now, and Yapfast
 takes over once you're in, with the server's onboarding and rules. Open a scheduled event from its link to mark yourself
-interested. Folders show up as they do in Discord.
+interested. Folders show up as they do in Discord: drag a server onto another
+to make one, and rename, recolour or delete a folder from Folder settings in
+its menu.
 
 <p align="center">
   <img src="assets/images/features/server-settings.webp" width="640" alt="Server Settings on a role's Display page: its name, a gold color picked, and its icon.">
@@ -220,7 +222,6 @@ interested. Folders show up as they do in Discord.
 ### Not there yet
 
 - Activities.
-- Making and changing server folders.
 - Captchas, sort of. If Discord asks for one while you link or join a server,
   Yapfast opens it in your browser, but I haven't hit one against real
   Discord yet, so who knows..

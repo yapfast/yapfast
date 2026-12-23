@@ -34,6 +34,8 @@ pub fn waiting(state: &yapfast_core::application::AppState) -> usize {
 pub(super) struct Request<'a> {
     /// Their Discord user id, or a group's room id.
     pub(super) id: &'a str,
+    /// Their Discord user id when the row is a person (not a group DM request).
+    pub(super) person: Option<&'a str>,
     pub(super) name: &'a str,
     pub(super) avatar: Option<&'a str>,
     pub(super) group_icon: Option<GroupIcon>,
@@ -89,6 +91,7 @@ pub(super) fn request_rows(
         let room = rooms().find(|room| room.person.as_deref() == Some(request.id.as_str()));
         let mut row = Request {
             id: &request.id,
+            person: Some(&request.id),
             name: &request.name,
             avatar: request.avatar.as_deref(),
             group_icon: None,
@@ -125,6 +128,7 @@ pub(super) fn request_rows(
         for room in rooms.iter().filter(befriending) {
             let mut row = Request {
                 id: room.person.as_deref().unwrap_or(&room.id),
+                person: room.person.as_deref(),
                 name: &room.name,
                 avatar: room.avatar.as_deref(),
                 group_icon: room_group_icon(room),
@@ -255,6 +259,15 @@ pub(super) fn request_item<'a>(
     .spacing(1)
     .width(Length::Fill);
     words = words.padding([2, 0]);
+    let words: Element<'a, Message> = match request.person {
+        Some(user) => button(words)
+            .padding(0)
+            .width(Length::Fill)
+            .on_press(Message::Friends(Event::Profile(user.to_owned())))
+            .style(|_, _| button::Style::default())
+            .into(),
+        None => words.into(),
+    };
     let mut top = row![words].spacing(8).align_y(Alignment::Center);
     let id = request.id.to_owned();
     if request.friend == Some(true) {
@@ -293,6 +306,14 @@ pub(super) fn request_item<'a>(
         Face::new(request.avatar, request.name, 40.0)
             .group(request.group_icon.as_ref().map(GroupIcon::as_face)),
     );
+    let avatar: Element<'a, Message> = match request.person {
+        Some(user) => button(avatar)
+            .padding(0)
+            .on_press(Message::Friends(Event::Profile(user.to_owned())))
+            .style(|_, _| button::Style::default())
+            .into(),
+        None => avatar,
+    };
     let pointed = ctx.pointed.member.as_deref() == Some(request.id);
     let ground = if pointed {
         theme.row_hover

@@ -41,7 +41,7 @@ pub(super) fn open_popup(app: &mut App, popup: Popup) -> Task<Message> {
     }
     close_popup(app);
     match popup {
-        Popup::Input | Popup::Output => {
+        Popup::Input | Popup::Output | Popup::Camera => {
             app.client
                 .dispatch(yapfast_core::application::Action::Voice(Command::Devices));
             if popup == Popup::Input {
@@ -117,6 +117,7 @@ pub fn call_popup_view<'a>(
             crate::call::popups::device::device_menu(ctx, false),
             DEVICE_WIDTH,
         ),
+        Popup::Camera => (crate::call::popups::device::camera_menu(ctx), DEVICE_WIDTH),
         Popup::Share => {
             let share = ctx.call.share.as_ref()?;
             let width = if share.screens.is_empty() && share.windows.is_empty() {

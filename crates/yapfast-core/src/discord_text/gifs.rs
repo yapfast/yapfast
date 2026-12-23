@@ -9,11 +9,11 @@ use tokio::sync::{Semaphore, SemaphorePermit, watch};
 /// client may be a full-size `.gif`.
 const MAX_GIF_BYTES: usize = 8 * 1024 * 1024;
 /// Keep download buffers and blocking decodes bounded during fast scrolling.
-static PICTURE_TURNS: Semaphore = Semaphore::const_new(4);
+pub(super) static PICTURE_TURNS: Semaphore = Semaphore::const_new(4);
 
 /// A tile can leave while waiting for either a preview or a thumbnail
 /// encoder. Cancellation wins even if a slot has just opened.
-async fn turn<'a>(
+pub(super) async fn turn<'a>(
     slots: &'a Semaphore,
     cancelled: &mut watch::Receiver<bool>,
 ) -> Option<SemaphorePermit<'a>> {
@@ -340,8 +340,12 @@ async fn picture(
     if *cancelled.borrow() {
         return None;
     }
+    let cancelled = cancelled.clone();
     if let Some(kept) = kept {
         return tokio::task::spawn_blocking(move || {
+            if *cancelled.borrow() {
+                return None;
+            }
             crate::chat::decode_picture_at(&kept, width, height)
         })
         .await
@@ -353,12 +357,15 @@ async fn picture(
     // every time it cancels a tile before the server responds.
     match discord.download(url, MAX_GIF_BYTES).await {
         Ok(_) if *cancelled.borrow() => None,
-        Ok(data) => {
-            tokio::task::spawn_blocking(move || crate::chat::decode_picture(&data, width, height))
-                .await
-                .ok()
-                .flatten()
-        }
+        Ok(data) => tokio::task::spawn_blocking(move || {
+            if *cancelled.borrow() {
+                return None;
+            }
+            crate::chat::decode_picture(&data, width, height)
+        })
+        .await
+        .ok()
+        .flatten(),
         Err(error) => {
             tracing::debug!(%error, %url, "could not download a GIF");
             None

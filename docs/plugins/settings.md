@@ -76,18 +76,23 @@ The tabs include the following controls.
   always shows (a dangerous permission still needs its tick, and each permission
   still asks the first time it is used); an update never turns a plugin on. These controls don't appear below the other tabs.
 
-Install, from either the marketplace or a URL, first shows the review, a
-dialog over Settings (the Themes marketplace's review is one too): the
-plugin's icon, name, version and author, what it is, what it can do as the
-rows' small icons with their sentences, in the danger tone for one that is, a
-red box for a powerful permission with a box to tick that you understand, its
-memory cap and what it depends on, and where it comes from, a small muted line
-(*reviewed by its maintainers*, or *an unreviewed source* for a URL), with
-Cancel and Install. An update's says *Update from 1.0.0 to 1.1.0* with *What
-changed*, and its button says Update. Escape or a click outside cancels it.
+The install dialog shows the plugin's icon, name, version and author above
+its full description. For a URL install, *Unreviewed source* and the URL
+come first. For a marketplace install, the review status, repository,
+folder and short commit appear below the permissions.
+
+The Permissions panel groups related permissions and lists the hosts first
+under Network. The memory limit sits beside the heading. A higher than
+usual limit gets its own warning below the panel, alongside any assets and
+dependencies. A powerful permission needs a separate confirmation in the
+red box before you can install. An update shows *Update from 1.0.0 to 1.1.0*
+and *What changed*, and its button says Update. The buttons stay in view as
+you scroll. Escape or a click outside cancels the review.
 An update that widens access needs review even when the permission names stay
 the same. For example, a plugin that could read the home folder needs approval
-before it can write there or read the rest of the disk.
+before it can write there or read the rest of the disk. A plugin that offers
+to open links in another app needs approval to add a URI scheme, even if the
+link hosts stay the same.
 Reading messages with any host to connect to gets a sentence of its own, saying
 the plugin could send your messages there, and `messages.send.background` shows
 its warning in the danger tone.

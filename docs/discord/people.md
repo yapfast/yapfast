@@ -50,7 +50,8 @@ incoming friend request (spam excluded), a message request, or both.
 Message requests come from people outside the account's DMs. The screen
 lists each person once, under "Requests": their friend request, with Accept
 and Ignore, and under it the latest message of their message request, which
-opens the conversation; an unread one is marked New. Discord's own client
+opens the conversation; an unread one is marked New. Clicking a person's
+avatar or name opens their full profile. Discord's own client
 keeps the two apart, friend requests under Friends and message requests on a
 screen of their own; Yapfast puts them together, as one person's asking.
 Friend requests this account sent follow under "Sent". Those Discord marks
@@ -532,12 +533,15 @@ name goes when it only names one of these. The activities come with the
 presence, from READY_SUPPLEMENTAL's `merged_presences`, PRESENCE_UPDATE and the
 member list, and the DM panel follows them live. Their pictures resolve as
 Discord's client does: an application's asset from `/app-assets/`, `mp:` keys
-through the media proxy, and `spotify:`, `youtube:` and `twitch:` keys from
+through the media proxy, a GIF there as an animated WebP
+(`format=webp&animated=true`) and a WebP with `animated=true`, and `spotify:`, `youtube:` and `twitch:` keys from
 those services' image hosts, which downloads allow for this alone; keys with
 anything but plain characters show no picture. A game Discord detected has no
 pictures, so its card shows the game's icon, which Yapfast asks for once per
 game with `GET /applications/public?application_ids={id}` and downloads from
-`/app-icons/`. Application pictures stay in the picture cache. The timers tick
+`/app-icons/`. Application pictures stay in the picture cache. The large
+and small pictures in a profile's activity card play when animated,
+following Appearance's animation settings. The timers tick
 once a second, and only while a profile with one shows; the same clock ticks
 every 15 seconds for
 [busy voice channels' times](voice.md#how-long-a-channels-call-has-gone-on)
@@ -920,9 +924,14 @@ the account or the profile editor stays while that view needs it.
 A Nitro avatar, a person's own or one they set for a server, has a hash
 that starts with `a_`, and Discord serves it as a GIF beside the PNG at the
 same address (`looks::moving_avatar`). The GIF plays where Discord's client
-plays it, while the pointer is on it: a message's avatar while any message
+plays it: while the pointer is on it (a message's avatar while any message
 of its group is pointed at, a member list's row, a DM's row, and the
-profile card, the DM's panel and the full profile as their decoration does.
+profile card, the DM's panel and the full profile as their decoration does)
+and while someone is speaking in a call, on their tile (the stage's and
+popped-out ones) and in the call dock's list, while that shows. Discord's
+client does so for its call tiles and its row of faces in a call, while the
+window has the focus; the people under a voice channel (`VoiceUser`) and the
+account panel stay still there, ringed, and so they do here.
 Discord's client (module `45837` in build 676376) plays one while the
 window has the focus and the pointer is on the avatar, or on its row or
 group while `gifAutoPlay` is on and motion isn't reduced; its profile cards play it whenever they're open, its
@@ -932,12 +941,14 @@ says (`pictures::plays`), and Never holds them still; a card plays its
 avatar only while pointed at, and a selected row's holds still, as
 decorations do.
 
-The GIF is asked for only while it's to play (`pictures_shown`), at 128
-pixels as other avatars, and decodes the frame showing; its player, which
-keeps the frames it made within the shared 32 MiB
-(`SHARED_FRAME_CACHE_BYTES`), goes with the first view that no longer plays
-it, so the pointer leaving lets the frames go. The GIF's file and first
-frame then go with the next trim, as an avatar off screen does.
+The GIF is asked for only while it's to play (`pictures_shown`), or in a call
+once its owner first speaks, at 128 pixels as other avatars, and decodes the
+frame showing; its player, which keeps the frames it made within the shared
+32 MiB (`SHARED_FRAME_CACHE_BYTES`), goes with the first view that no longer plays
+it (for pointer-hovered avatars) or when leaving the call (for call avatars,
+which pause on their still with no redraws while silent so resuming speech
+doesn't re-decode from disk). The GIF's file and first frame then go with the
+next trim, as an avatar off screen does.
 
 ## Display name styles
 
@@ -1339,15 +1350,16 @@ Games & Apps. Opening it asks `GET /users/@me/connections` and `GET
 links changed while it's open (the snapshot's `connections_changed`).
 
 **Connections.** "Add a new connection" shows the services Discord's client
-offers, in its order with those already linked last, each a tile of its
-initials on its brand colour that names it under the pointer. Like the
+offers, in its order with those already linked last. Each tile shows the
+service's icon on its brand colour and names it under the pointer. Like the
 client, it leaves out Battle.net, Riot Games and League of Legends, which
 now link through their apps, and Domain, which the client links in a dialog
 of its own. A click asks `GET /connections/{type}/authorize`
 and opens the sign-in page it answers in the browser, where Discord's site
 finishes the link; the page says so until the account shows up. Linking
 needs the browser signed in to Discord. Each linked account, contact sync
-left out, is a card with its name, a check if verified, and its service:
+left out, is a card with its name, a check if verified, and its service
+with the same icon. Services without an icon show their initials.
 "Display on profile" sets `visibility`, and "Display {service} as your
 status", for Spotify, Xbox, PlayStation and Crunchyroll as in the client,
 `show_activity`, each with

@@ -3373,9 +3373,8 @@ impl<'a> Page<'a> {
             |cpu| format!("{:.1} ms of processor time", cpu.as_secs_f64() * 1000.0),
         );
         let memory = yapfast_core::plugins::page::memory(plugin.memory_pages).0;
-        let memory = memory.strip_prefix("Uses up to ").unwrap_or(&memory);
         let usage = format!(
-            "{cpu} \u{b7} {} host calls \u{b7} {} in use, limit {memory}",
+            "{cpu} \u{b7} {} host calls \u{b7} {} in use, {memory}",
             kept.calls,
             plugin
                 .usage
@@ -5035,7 +5034,7 @@ fn reach_title(reach: Reach) -> &'static str {
         Reach::Sound => "Sound and voice",
         Reach::Camera => "Camera and screen",
         Reach::Files => "Files",
-        Reach::Other => "Also",
+        Reach::Other => "Other access",
     }
 }
 /// `content` with a tooltip of `lines` under it, in the window's tooltip look.

@@ -393,21 +393,18 @@ pub fn toggle<'a, M: Clone + 'a>(theme: &Theme, on: bool, message: Option<M>) ->
         .width(KNOB)
         .height(KNOB)
         .style(move |_| rounded(knob_ink, KNOB / 2.0));
-    let (field, active, accent, accent_hover, line) = (
-        theme.field,
-        theme.active,
-        theme.accent,
-        theme.accent_hover,
-        theme.line,
-    );
+    let (field, active, accent, accent_hover) =
+        (theme.field, theme.active, theme.accent, theme.accent_hover);
     let border = theme.surface_border(
         "toggle",
         TOGGLE_HEIGHT / 2.0,
         1.0,
         if on && enabled {
             Color::TRANSPARENT
+        } else if enabled {
+            theme.raised_control_outline
         } else {
-            line
+            theme.line
         },
     );
     let shadow = theme.surface_shadow("toggle", iced::Shadow::default());
@@ -877,7 +874,16 @@ pub fn entry<'a, M: Clone + 'a>(
     placeholder: &'a str,
     value: &'a str,
 ) -> text_input::TextInput<'a, M> {
-    controls::field(theme, id, placeholder, value, false, true).padding([9.6, 12.0])
+    text_input(placeholder, value)
+        .id(id)
+        .size(16)
+        .padding([9.6, 12.0])
+        .style(controls::field_style_with_border(
+            theme,
+            theme.sunken,
+            true,
+            Some(theme.form_outline),
+        ))
 }
 
 /// A colour's pad over its code's field, on a raised card 240 px wide, as
@@ -1189,7 +1195,7 @@ impl<'a, M: Clone + 'a> Section<'a, M> {
         if !open {
             return Some(head.into());
         }
-        let line = theme.line;
+        let line = theme.raised_line;
         let mut rows = column![];
         for (index, part) in self.rows.into_iter().enumerate() {
             if index > 0 {
@@ -1464,7 +1470,12 @@ impl<M: Clone> Unsaved<M> {
         } = self;
         let red = shake.red;
         let (raised, edge, danger) = (theme.raised, theme.edge, theme.danger);
-        let offset = shake.offset();
+        // With Reduce motion it only goes red.
+        let offset = if theme.reduced_motion {
+            0.0
+        } else {
+            shake.offset()
+        };
         let bar = row![
             text(crate::words::say("Careful — you have unsaved changes!"))
                 .size(14)
@@ -1608,6 +1619,7 @@ pub fn area<'a, M: Clone + 'a>(
         placeholder: theme.token_colour("placeholder", theme.muted),
         selection: theme.token_colour("selection", theme.selection),
     };
+    let border = theme.surface_border("field", AREA_RADIUS, 1.0, theme.form_outline);
     let field = crate::field::Field::new(
         draft,
         iced::widget::Id::new(id),
@@ -1620,7 +1632,11 @@ pub fn area<'a, M: Clone + 'a>(
     .font(theme.font("body", REGULAR))
     .line_height(AREA_LINE)
     .lines(AREA_LINES)
-    .padding(iced::Padding::from([8.0, 10.0]))
+    // The outline shares the padding so all four lines still fit.
+    .padding(iced::Padding::from([
+        8.0 - border.width,
+        10.0 - border.width,
+    ]))
     .radius(AREA_RADIUS)
     .ring(crate::style::faded(
         theme.token_colour("focus-ring", theme.accent),
@@ -1640,8 +1656,13 @@ pub fn area<'a, M: Clone + 'a>(
         container(field)
             .height(AREA_HEIGHT)
             .width(Length::Fill)
+            .padding(border.width)
             .clip(true)
-            .style(move |_| rounded(sunken, AREA_RADIUS)),
+            .style(move |_| container::Style {
+                background: Some(sunken.into()),
+                border,
+                ..Default::default()
+            }),
         container(count).align_right(Length::Fill)
     ]
     .spacing(4)

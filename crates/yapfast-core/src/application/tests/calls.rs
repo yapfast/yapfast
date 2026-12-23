@@ -455,7 +455,7 @@ fn preview_and_voice_switching_need_no_backend_and_voice_survives_navigation() {
     app.dispatch(Action::RequestJoinVoice("party-voice".into()));
     assert_eq!(
         sounds(&app.dispatch(Action::ConfirmVoiceSwitch)),
-        [Sound::Leave, Sound::Join]
+        [Sound::Disconnect, Sound::Join]
     );
     assert_eq!(app.state.voice.room.as_deref(), Some("party-voice"));
     assert_eq!(
@@ -626,7 +626,7 @@ fn streams_sound_as_others_start_and_stop_watching() {
     let mut heard = |state: voice::State| sounds(&app.apply(Event::Voice(state)));
     assert_eq!(heard(call(None, None)), [Sound::Join]);
     // Going live, with no one watching yet, and someone starting.
-    assert_eq!(heard(call(Some(&[]), None)), []);
+    assert_eq!(heard(call(Some(&[]), None)), [Sound::StreamStart]);
     assert_eq!(heard(call(Some(&["sam"]), None)), [Sound::ViewerJoin]);
     assert_eq!(heard(call(Some(&["sam"]), None)), []);
     assert_eq!(heard(call(Some(&[]), None)), [Sound::ViewerLeave]);
@@ -641,8 +641,8 @@ fn streams_sound_as_others_start_and_stop_watching() {
         heard(call(Some(&["kim"]), Some(&["me"]))),
         [Sound::ViewerLeave]
     );
-    // A stream ending makes no viewer sound.
-    assert_eq!(heard(call(None, Some(&["me"]))), []);
+    // A stream ending makes its own sound, and no viewer's.
+    assert_eq!(heard(call(None, Some(&["me"]))), [Sound::StreamStop]);
 }
 
 #[test]
@@ -700,9 +700,54 @@ fn others_going_live_and_ending_sounds_but_not_as_anyone_comes_or_goes_streaming
     );
     // Kim leaving mid-stream makes only the sound of leaving.
     assert_eq!(heard(call(false, &[("sam", false)])), [Sound::Leave]);
-    // This account going live and ending makes none.
+    // This account shows live here before others can watch, and its own
+    // share says when they can.
     assert_eq!(heard(call(true, &[("sam", false)])), []);
     assert_eq!(heard(call(false, &[("sam", false)])), []);
+}
+
+#[test]
+fn being_moved_the_camera_and_activities_have_sounds_of_their_own() {
+    let mut app = connected();
+    let call = |room: &str, phase: Phase, camera: voice::CameraPhase| voice::State {
+        phase,
+        room: Some(crate::discord::room_id("10", room)),
+        name: room.into(),
+        camera_phase: camera,
+        ..Default::default()
+    };
+    use voice::CameraPhase::{Off, On, Starting};
+    let mut heard = |event: Event| sounds(&app.apply(event));
+    let voice = Event::Voice;
+    assert_eq!(
+        heard(voice(call("11", Phase::Connected, Off))),
+        [Sound::Join]
+    );
+    // The camera sounds once it films, not while it opens.
+    assert_eq!(heard(voice(call("11", Phase::Connected, Starting))), []);
+    assert_eq!(
+        heard(voice(call("11", Phase::Connected, On))),
+        [Sound::CameraOn]
+    );
+    // Moved with it on: the move alone sounds, and going on there doesn't.
+    assert_eq!(
+        heard(voice(call("12", Phase::Reconnecting, On))),
+        [Sound::Moved]
+    );
+    assert_eq!(heard(voice(call("12", Phase::Connected, On))), []);
+    assert_eq!(
+        heard(voice(call("12", Phase::Connected, Off))),
+        [Sound::CameraOff]
+    );
+    // An Activity sounds in this call, and not in one it left.
+    let activity = |channel: &str| Event::DiscordActivityStarted(channel.into());
+    assert_eq!(heard(activity("12")), [Sound::ActivityStart]);
+    assert_eq!(heard(activity("11")), []);
+    assert_eq!(
+        heard(voice(call("12", Phase::Leaving, Off))),
+        [Sound::Disconnect]
+    );
+    assert_eq!(heard(activity("12")), []);
 }
 
 #[test]
@@ -759,7 +804,7 @@ fn calls_sound_as_people_come_and_go_but_not_while_reconnecting_or_ringing() {
     assert_eq!(heard(call(Phase::Connected, &[])), [Sound::Leave]);
     assert_eq!(heard(call(Phase::Reconnecting, &[])), []);
     assert_eq!(heard(call(Phase::Connected, &[("sam", true)])), []);
-    assert_eq!(heard(call(Phase::Leaving, &[])), [Sound::Leave]);
+    assert_eq!(heard(call(Phase::Leaving, &[])), [Sound::Disconnect]);
     assert_eq!(heard(voice::State::default()), []);
 
     // Muting sounds as it's asked for, rather than once the call confirms it.

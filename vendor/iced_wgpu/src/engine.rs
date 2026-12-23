@@ -18,7 +18,7 @@ pub struct Engine {
     #[cfg(any(feature = "image", feature = "svg"))]
     pub(crate) image_pipeline: crate::image::Pipeline,
     pub(crate) primitive_storage: Arc<RwLock<primitive::Storage>>,
-    _shell: Shell,
+    pub(crate) shell: Shell,
 }
 
 impl Engine {
@@ -54,7 +54,7 @@ impl Engine {
 
             device,
             queue,
-            _shell: shell,
+            shell,
         }
     }
 
@@ -63,7 +63,7 @@ impl Engine {
         self.image_pipeline.create_cache(
             &self.device,
             &self.queue,
-            &self._shell,
+            &self.shell,
         )
     }
 

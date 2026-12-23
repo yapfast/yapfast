@@ -3,8 +3,8 @@
 
 use crate::widgets::scroll_view;
 use iced::{
-    Alignment, Color, Element, Length, Padding,
-    widget::{Space, button, column, container, mouse_area, row, text},
+    Alignment, Element, Length, Padding,
+    widget::{Space, button, column, container, row, text},
 };
 use yapfast_core::voice::{self};
 
@@ -14,7 +14,7 @@ use crate::{
     controls::{self},
     fonts::BOLD,
     pictures::Icon,
-    widgets::{Hover, Pic},
+    widgets::Pic,
 };
 use yapfast_core::i18n::{self, tr};
 
@@ -27,11 +27,8 @@ pub(super) const SOUND_ROW: f32 = 42.0;
 
 pub(super) const SOUND: f32 = 36.0;
 
-/// A board of sounds: `title`, a note (while there is one, no sound can be
-/// chosen), the groups' sounds three to a row under their names, `chosen`'s
-/// message for a click on one, and with `extras` hearing it first and its
-/// star under the pointer. The call's soundboard, and the entrance sound's
-/// choice in Settings.
+/// The call's soundboard and the entrance sound picker in Settings.
+/// A note disables selection. Only the call has preview and favourite buttons.
 pub(crate) fn sound_board<'a>(
     ctx: crate::ctx::Ctx<'a>,
     title: &'a str,
@@ -55,7 +52,11 @@ pub(crate) fn sound_board<'a>(
     if groups.is_empty() {
         top = top.push(text(tr("Loading sounds...")).size(13).color(theme.muted));
     }
-    let cell = (SOUNDBOARD_WIDTH - 20.0 - 12.0) / 3.0;
+    // Leave room beside each name for Preview and Favorite. Neither should
+    // cover the name when the pointer moves onto it.
+    let columns = if extras { 2 } else { 3 };
+    let gap = 6.0;
+    let cell = (SOUNDBOARD_WIDTH - 20.0 - gap * (columns - 1) as f32) / columns as f32;
     let mut rows = column![].padding([0, 10]);
     let mut count = 0;
     for group in groups {
@@ -75,8 +76,8 @@ pub(crate) fn sound_board<'a>(
             .align_y(Alignment::End),
         );
         count += 1;
-        for chunk in group.sounds.chunks(3) {
-            let mut line = row![].spacing(6);
+        for chunk in group.sounds.chunks(columns) {
+            let mut line = row![].spacing(gap);
             for sound in chunk {
                 let press = note.is_none().then(|| chosen(sound));
                 line = line.push(sound_button(ctx, sound, cell, press, extras));
@@ -103,8 +104,7 @@ pub(crate) fn sound_board<'a>(
     .into()
 }
 
-/// A sound to play: its emoji and name; with the pointer on it, a button to
-/// hear it first and its star.
+/// The emoji and name play the sound. Only the speaker previews it.
 fn sound_button<'a>(
     ctx: crate::ctx::Ctx<'a>,
     sound: &'a voice::SoundChoice,
@@ -143,33 +143,32 @@ fn sound_button<'a>(
                 ..Default::default()
             }),
     )
-    .padding([0, 10])
-    .width(width)
+    .padding(Padding::ZERO.left(10).right(if extras { 2 } else { 10 }))
+    .width(Length::Fill)
     .height(SOUND)
     .on_press_maybe(press)
     .style(move |_, status| button::Style {
-        background: Some(
-            crate::style::faded(
-                if enabled && controls::lights(status) {
-                    lit
-                } else {
-                    rest
-                },
-                opacity,
-            )
-            .into(),
-        ),
+        background: if enabled && controls::lights(status) {
+            Some(lit.into())
+        } else if extras {
+            None
+        } else {
+            Some(crate::style::faded(rest, opacity).into())
+        },
         border: crate::style::round(8),
         ..Default::default()
     });
-    let small = |icon, label: String, tint, ground: Color, message| {
+    if !extras {
+        return base.width(width).into();
+    }
+    let small = |icon, label: String, tint, message| {
         let face = button(ctx.look.glyph(icon, 15, tint).boxed(26))
             .padding(0)
             .width(26)
             .height(26)
             .on_press(message)
-            .style(move |_, _| button::Style {
-                background: Some(ground.into()),
+            .style(move |_, status| button::Style {
+                background: controls::lights(status).then(|| lit.into()),
                 border: crate::style::round(6),
                 ..Default::default()
             });
@@ -180,63 +179,45 @@ fn sound_button<'a>(
         )
         .gap(6)
     };
-    let star = |ground| {
-        let (icon, tint, label) = if sound.favorite {
-            (
-                Icon::StarFilled,
-                crate::style::hex(crate::style::CROWN),
-                tr("Remove from Favorites"),
-            )
-        } else {
-            (Icon::Star, theme.secondary, tr("Add to Favorites"))
-        };
-        small(
-            icon,
-            label.to_owned(),
-            tint,
-            ground,
-            Message::Call(Event::Favorite(sound.id.clone(), !sound.favorite)),
+    let (icon, label, tint) = if sound.favorite {
+        (
+            Icon::StarFilled,
+            tr("Remove from Favorites"),
+            crate::style::hex(crate::style::CROWN),
         )
-    };
-    let corner = |content: Element<'a, Message>| {
-        container(content)
-            .padding([0, 4])
-            .width(width)
-            .height(SOUND)
-            .align_x(Alignment::End)
-            .align_y(Alignment::Center)
-    };
-    if !extras {
-        return base.into();
-    }
-    // A favourite's star stays.
-    let base: Element<'a, Message> = if sound.favorite {
-        iced::widget::stack![base, corner(star(rest).into())].into()
     } else {
-        base.into()
+        (Icon::Star, tr("Add to Favorites"), theme.secondary)
     };
-    let over = corner(
-        row![
-            small(
-                Icon::Volume,
-                i18n::fill(tr("Preview {}"), &[&sound.name]),
-                theme.text,
-                lit,
-                Message::Call(Event::Preview(sound.id.clone())),
-            ),
-            star(lit),
-        ]
-        .spacing(4)
-        .into(),
+    let preview = small(
+        Icon::Volume,
+        i18n::fill(tr("Preview {}"), &[&sound.name]),
+        theme.secondary,
+        Message::Call(Event::Preview(sound.id.clone())),
     );
-    mouse_area(Hover::new(base, over)).into()
+    let star = small(
+        icon,
+        label.to_owned(),
+        tint,
+        Message::Call(Event::Favorite(sound.id.clone(), !sound.favorite)),
+    );
+    container(
+        row![base, preview, star]
+            .spacing(2)
+            .align_y(Alignment::Center)
+            .padding(Padding::ZERO.right(4)),
+    )
+    .width(width)
+    .style(move |_| container::Style {
+        background: Some(crate::style::faded(rest, opacity).into()),
+        border: crate::style::round(8),
+        ..Default::default()
+    })
+    .into()
 }
 
 /// Discord's soundboard in the call: the favourites, the call's
-/// server's sounds, others', Discord's own, three to a row. A click
-/// plays one for everyone; the pointer on one offers hearing it first
-/// and starring it. While deafened, server muted or suppressed, why none
-/// plays.
+/// server's sounds, others', Discord's own. While deafened, server muted
+/// or suppressed, why none plays.
 pub(super) fn soundboard<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     let voice = &ctx.state.voice;
     let server_muted = voice

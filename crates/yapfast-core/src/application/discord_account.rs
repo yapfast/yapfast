@@ -1155,6 +1155,7 @@ impl Application {
         }
         self.state.person_dialog = None;
         self.state.server_privacy = None;
+        self.state.folder_settings = None;
         self.state.server_settings = None;
         self.state.channel_settings = None;
         self.state.browse = None;

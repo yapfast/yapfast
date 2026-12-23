@@ -333,6 +333,10 @@ msgstr "消息"
 msgid "a message"
 msgstr "一条消息"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "A message in the conversation you're reading"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "A name, avatar, banner and bio for one server."
 msgstr "一个服务器的名称、头像、背景和简介"
@@ -344,6 +348,10 @@ msgstr "有人加入或离开此通话时会生成新代码。与通话中的其
 #: crates/yapfast-iced/src/profile/editor/card.rs crates/yapfast-iced/src/profile/editor/page.rs
 msgid "A nickname can be up to {} characters."
 msgstr "昵称最多可为 {} 个字符。"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "A quiet one for each new message there. Off, only other conversations make a sound."
+msgstr ""
 
 #: crates/yapfast-core/src/application/server_settings/mod.rs
 msgid "A role icon can't be animated."
@@ -1669,6 +1677,10 @@ msgstr "正在呼叫 {}..."
 msgid "Calling..."
 msgstr "正在呼叫..."
 
+#: crates/yapfast-iced/src/call/popups/device.rs
+msgid "CAMERA"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Camera"
 msgstr "相机"
@@ -2200,6 +2212,10 @@ msgstr "无法启动摄像头。"
 #: crates/yapfast-iced/src/settings/updates.rs
 msgid "Couldn't check for updates: {}"
 msgstr "无法检查更新：{}"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Couldn't download Discord's sounds. Check your connection and try again."
+msgstr ""
 
 #: crates/yapfast-iced/src/timeline/view.rs
 msgid "Couldn't load earlier messages. Retry"
@@ -2806,6 +2822,10 @@ msgid "Discord's own app sends the channel's bitrate, 64 kbps unless the server 
 msgstr "Discord 自身应用发送频道比特率，为 64 kbps，除非服务器更改，最多在三个提升的服务器中为 384 kbps，此即上限。"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Discord's sounds"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "discord:// links from other apps and shortcuts open here instead of Discord."
 msgstr "其他应用和快捷方式中的 discord:// 链接将在此打开，而非在 Discord 中打开。"
 
@@ -2869,6 +2889,10 @@ msgstr "不要再提示"
 msgid "Done"
 msgstr "完成"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Download"
+msgstr ""
+
 #: src/desktop.rs
 msgid "Downloading"
 msgstr "下载中"
@@ -2876,6 +2900,14 @@ msgstr "下载中"
 #: src/desktop.rs
 msgid "Downloading {}%"
 msgstr "正在下载 {}%"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Downloading..."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Downloads Discord's own sounds and makes them your sound set."
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Drag a handle or use the buttons to change which plugin runs first. Plugins always run after their dependencies."
@@ -4440,6 +4472,10 @@ msgid "Listening"
 msgstr "正在听"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Lists glide as you turn the mouse wheel."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Lists the first eight people in your call at the sidebar's foot."
 msgstr "在侧边栏底部列出通话中的前八人"
 
@@ -5226,6 +5262,10 @@ msgstr "未找到摄像头。请连接摄像头后重试。"
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "No camera found. Connect one, then refresh."
 msgstr "未找到摄像头。请连接摄像头，然后刷新。"
+
+#: crates/yapfast-iced/src/call/popups/device.rs
+msgid "No cameras found. Connect one, then reopen this menu."
+msgstr ""
 
 #: crates/yapfast-iced/src/browse_channels.rs
 msgid "No channel's name matches that."
@@ -6037,6 +6077,10 @@ msgid "Play"
 msgstr "开始游戏"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Play a sound in the conversation you're reading"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Play animations"
 msgstr "播放动画"
 
@@ -6435,6 +6479,10 @@ msgstr "减少动态效果"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Reduced motion follows whether your desktop turns its animations off."
 msgstr "减少动态效果将跟随桌面是否关闭动画"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Reduced motion turns it off, but you can turn it back on here."
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Reduces animations, hover effects and other moving effects."
@@ -7292,6 +7340,10 @@ msgstr "显示更多"
 msgid "Show My Own Camera"
 msgstr "显示我的视频画面"
 
+#: crates/yapfast-iced/src/call/popups/person.rs
+msgid "Show My Screen Share"
+msgstr "显示我的屏幕共享"
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Show name styles"
 msgstr "显示名称样式"
@@ -7437,6 +7489,10 @@ msgid "Smileys & emotion"
 msgstr "表情与情绪"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Smooth scrolling"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "So you can see them from anywhere in the app."
 msgstr "以便您在应用的任何位置都能看到他们"
 
@@ -7475,6 +7531,10 @@ msgstr "有人加入通话"
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Someone leaves the call"
 msgstr "有人离开通话"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Someone starts an Activity"
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Someone starts streaming"
@@ -8237,6 +8297,10 @@ msgid "They appear locked. Server admins hid them on purpose."
 msgstr "它们被锁定显示了。服务器管理员故意隐藏了它们。"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "They come straight from Discord and take about 5 MB on this device. Sound files of your own still play in place of them while Custom sound set is on."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "They get notified of your reply. Switch it for one reply with @ On on the reply bar."
 msgstr "他们会收到你的回复通知。在回复栏中切换为@提及回复。"
 
@@ -8379,6 +8443,10 @@ msgstr "该服务器拥有所有提升福利"
 #: crates/yapfast-iced/src/settings/pages/accessibility.rs
 msgid "This setting has been automatically disabled because of your Reduced Motion setting."
 msgstr "由于您的“减少运动”设置，此设置已自动关闭。"
+
+#: crates/yapfast-iced/src/call/stage/mod.rs
+msgid "This stream has been hidden."
+msgstr "该直播已被隐藏。"
 
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "This theme doesn't set a window look, so yours shows."
@@ -8571,6 +8639,14 @@ msgstr "加入通话时打开麦克风"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Turning it off gives them back to the app that had them."
 msgstr "关闭后会返回到之前所在的程序"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Turning your camera off"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Turning your camera on"
+msgstr ""
 
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Twitch (Integration)"
@@ -9192,7 +9268,7 @@ msgstr "语音"
 msgid "Voice & Video"
 msgstr "语音和视频"
 
-#: crates/yapfast-iced/src/call/popups/mod.rs
+#: crates/yapfast-iced/src/call/popups/device.rs crates/yapfast-iced/src/call/popups/mod.rs
 msgid "Voice & Video Settings"
 msgstr "语音和视频设置"
 
@@ -9641,6 +9717,10 @@ msgstr "你没有阻止任何人。"
 msgid "You installed Yapfast with {}, so update it there."
 msgstr "你通过 {} 安装了 Yapfast，请在该位置更新。"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "You leave the call"
+msgstr ""
+
 #: crates/yapfast-iced/src/window_bar.rs
 msgid "You made it through everything!"
 msgstr "您搞定了一切！"
@@ -9716,6 +9796,10 @@ msgstr "你目前独自一人。可以停留多久都行，其他人稍后可加
 #: crates/yapfast-iced/src/settings/pages/account.rs
 msgid "You're in the preview"
 msgstr "你正在预览"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "You're moved to another call"
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/updates.rs
 msgid "You're running a build from source, so there's nothing to update."
