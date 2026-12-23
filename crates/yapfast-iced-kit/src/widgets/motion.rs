@@ -42,6 +42,7 @@ struct Interactive {
     radius: f32,
     hover_cue: bool,
     press_cue: bool,
+    wash: bool,
 }
 
 /// Applies the resolved hover and press motion to an ordinary interactive
@@ -72,6 +73,29 @@ pub fn interactive_cued<'a, M: 'a>(
             radius,
             hover_cue,
             press_cue,
+            wash: false,
+        },
+    )
+    .into()
+}
+
+/// Paint a fading background behind a transparent button. The same ink
+/// supplies the halo for themes that request one.
+pub fn washed<'a, M: 'a>(
+    surface: impl Into<Element<'a, M>>,
+    style: ThemeMotion,
+    ink: Color,
+    radius: f32,
+) -> Element<'a, M> {
+    Wrap::new(
+        surface,
+        Interactive {
+            style,
+            glow: ink,
+            radius,
+            hover_cue: false,
+            press_cue: false,
+            wash: true,
         },
     )
     .into()
@@ -148,6 +172,18 @@ impl<M> Hooks<M> for Interactive {
         at: At,
         child: &mut dyn FnMut(&mut Renderer),
     ) {
+        if self.wash {
+            let opacity = if state.pressed && state.pointed {
+                1.5
+            } else {
+                state.amount.clamp(0.0, 1.0)
+            };
+            if opacity > 0.0 {
+                let mut ink = self.glow;
+                ink.a = (ink.a * opacity).min(1.0);
+                rounded_quad(renderer, at.child, self.radius, ink, 1.0);
+            }
+        }
         let lift = self.style.lift(state.amount, state.pressed);
         let scale = self.style.grow(state.amount, state.pressed);
         let halo = self.style.halo(state.amount, self.glow);
@@ -539,6 +575,84 @@ where
     }
 }
 
+/// Reveal a replacement in place, keeping scroll and focus on the live child.
+pub fn changed<'a, M: 'a, K: Copy + Eq + 'static>(
+    child: impl Into<Element<'a, M>>,
+    key: K,
+    ground: Color,
+    enabled: bool,
+) -> Element<'a, M> {
+    Wrap::new(
+        child,
+        Change {
+            key,
+            ground,
+            enabled,
+        },
+    )
+    .into()
+}
+
+struct Change<K> {
+    key: K,
+    ground: Color,
+    enabled: bool,
+}
+
+impl<M, K: Copy + Eq + 'static> Hooks<M> for Change<K> {
+    type State = (Option<K>, Option<Instant>);
+
+    fn diff(&self, state: &mut Self::State) {
+        let previous = state.0.replace(self.key);
+        if !self.enabled {
+            state.1 = None;
+        } else if previous.is_some_and(|old| old != self.key) {
+            state.1 = Some(Instant::now());
+        }
+    }
+
+    fn update(
+        &mut self,
+        state: &mut Self::State,
+        event: &iced::Event,
+        _at: At,
+        shell: &mut Shell<'_, M>,
+        child: &mut Inner<'_, '_, M>,
+    ) {
+        <Self as Hooks<M>>::diff(self, state);
+        if let iced::Event::Window(window::Event::RedrawRequested(now)) = event
+            && let Some(start) = state.1
+        {
+            if now.saturating_duration_since(start) < FADE {
+                shell.request_redraw();
+            } else {
+                state.1 = None;
+            }
+        }
+        child.update(shell);
+    }
+
+    fn draw(
+        &self,
+        state: &Self::State,
+        renderer: &mut Renderer,
+        at: At,
+        child: &mut dyn FnMut(&mut Renderer),
+    ) {
+        child(renderer);
+        if let Some(start) = state.1 {
+            let t = (start.elapsed().as_secs_f32() / FADE.as_secs_f32()).min(1.0);
+            cover(
+                renderer,
+                at.bounds,
+                at.viewport,
+                self.ground,
+                0.75 * (1.0 - t).powi(2),
+            );
+        }
+    }
+}
+
 pub const SPRING: Duration = Duration::from_millis(250);
 pub const FADE: Duration = Duration::from_millis(180);
 
@@ -794,6 +908,26 @@ impl<M: Clone> Hooks<M> for TimedFade<M> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_replacement_fades_only_on_a_new_key_and_stops_with_reduce_motion() {
+        let mut change = Change {
+            key: 1,
+            ground: Color::BLACK,
+            enabled: true,
+        };
+        let mut state = Default::default();
+        <_ as Hooks<()>>::diff(&change, &mut state);
+        assert!(state.1.is_none());
+        change.key = 2;
+        <_ as Hooks<()>>::diff(&change, &mut state);
+        let started = state.1.expect("replacement");
+        <_ as Hooks<()>>::diff(&change, &mut state);
+        assert_eq!(state.1, Some(started));
+        change.enabled = false;
+        <_ as Hooks<()>>::diff(&change, &mut state);
+        assert!(state.1.is_none());
+    }
 
     #[test]
     fn a_scalar_remembers_its_target_and_snaps_with_reduce_motion() {

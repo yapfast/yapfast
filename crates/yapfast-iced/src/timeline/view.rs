@@ -100,12 +100,26 @@ fn timeline_content<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         pivot,
         ctx.lanes.timeline.height,
     );
+    let arrival = ctx.lanes.timeline.arrival.filter(|(_, start)| {
+        start.elapsed() < crate::widgets::motion::FADE
+            && !ctx.layout.reduced_motion()
+            && !ctx.look.theme.packaged()
+    });
     for index in first..last {
         rows.push(
             key(&ctx.lanes.timeline.messages[index].item),
             ctx.lanes.timeline.tops[index],
             ctx.lanes.timeline.heights[index],
-            timeline_row(ctx, index),
+            match arrival {
+                Some((from, started)) if index >= from => crate::widgets::motion::timed_fade(
+                    timeline_row(ctx, index),
+                    started,
+                    ctx.look.theme.chat,
+                    false,
+                    None,
+                ),
+                _ => timeline_row(ctx, index),
+            },
         );
     }
     let list = scroll_view(rows)

@@ -286,6 +286,7 @@ impl App {
         subscriptions.extend(crate::keybinds::window_keys(self));
         subscriptions.extend(crate::rail::drag_subscription(self));
         subscriptions.extend(crate::row_drag::subscription(self));
+        subscriptions.extend(self.composer.reply_frames());
         subscriptions.extend(crate::pane_fold::subscription(self));
         subscriptions.extend(crate::members::pane_subscription(self));
         #[cfg(feature = "plugins")]

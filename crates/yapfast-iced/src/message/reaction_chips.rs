@@ -201,7 +201,13 @@ pub(super) fn reactions<'a>(
             )));
         }
         let mut chip_popover = Popover::new(
-            crate::theme_effects::reaction_stamp(chip, ctx, reaction.mine),
+            crate::theme_effects::reaction_stamp(
+                chip,
+                ctx,
+                reaction.mine,
+                &message.item,
+                &reaction.key,
+            ),
             tip,
             Side::Above,
         )

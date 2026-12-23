@@ -613,6 +613,11 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::React(item, key) => {
             app.win.menu = None;
+            app.timeline.reaction_press = Some((
+                crate::app::key(&item),
+                crate::app::key(&key),
+                std::time::Instant::now(),
+            ));
             app.client.dispatch(Action::React { item, key });
             app.cue(yapfast_core::themes::media::SoundSlot::ReactionAdd);
             let at = app.pressed.get();

@@ -376,6 +376,10 @@ impl App {
         }
         let state = self.client.state();
         let switched = self.selected != state.selected;
+        self.composer.sync_reply(
+            state.compose().is_some(),
+            switched || self.layout.reduced_motion(),
+        );
         self.layout
             .keep_uses(self.client.root(), &self.client.app, switched);
         if switched && self.composer.editing.is_some() {
@@ -479,6 +483,17 @@ impl App {
             };
             let messages = self.client.state().messages.clone();
             let old = std::mem::replace(&mut self.timeline.messages, messages);
+            let current = &self.timeline.messages;
+            if switched || state.detached || !self.timeline.at_end || self.layout.reduced_motion() {
+                self.timeline.arrival = None;
+            } else if let Some(previous) = old.last()
+                && current.len() > old.len()
+                && current[old.len() - 1].id == previous.id
+            {
+                self.timeline.arrival = Some((old.len(), Instant::now()));
+            } else if old.len() != current.len() {
+                self.timeline.arrival = None;
+            }
             self.measure(&old, edge_changed);
             self.resolve_invites();
             tasks.push(crate::timeline::scroll::keep_reading(self, reading));

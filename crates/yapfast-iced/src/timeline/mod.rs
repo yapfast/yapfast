@@ -199,6 +199,8 @@ pub struct LanePlace {
 /// scrolled, and the selection across its messages and the thread's.
 pub struct Timeline {
     pub messages: crate::app::Messages,
+    pub arrival: Option<(usize, std::time::Instant)>,
+    pub reaction_press: Option<(u64, u64, std::time::Instant)>,
     /// Each row's height and, one longer, where each row starts; what each
     /// row shows beyond its message; the history's edge above the first.
     pub heights: Vec<f32>,
@@ -315,6 +317,8 @@ impl Timeline {
     pub fn new(height: f32, width: f32) -> Self {
         Self {
             messages: Default::default(),
+            arrival: None,
+            reaction_press: None,
             heights: Vec::new(),
             tops: vec![0.0],
             looks: Vec::new(),

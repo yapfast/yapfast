@@ -1445,6 +1445,12 @@ impl<'a> Page<'a> {
         // Inside the card's 1 px edge, as the sheet's parts (see
         // `sheet::backdrop`).
         let radius = crate::sheet::inner_radius(theme);
+        let body = crate::widgets::motion::changed(
+            body,
+            (!searching).then_some(section),
+            panel,
+            !decorated && !self.cx.layout.reduced_motion(),
+        );
         let content = container(column![header, body])
             .width(Length::Fill)
             .height(Length::Fill)

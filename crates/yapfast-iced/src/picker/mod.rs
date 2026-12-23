@@ -687,6 +687,11 @@ pub fn place_emoji(app: &mut App, target: Target, key: String) -> Task<Message> 
         Target::Composer => crate::composer::insert(app, Writing::Draft, &text),
         Target::Edit => crate::composer::insert(app, Writing::Edit, &text),
         Target::React(item, _) => {
+            app.timeline.reaction_press = Some((
+                crate::app::key(&item),
+                crate::app::key(&key),
+                std::time::Instant::now(),
+            ));
             app.client.dispatch(Action::React { item, key });
             app.cue(yapfast_core::themes::media::SoundSlot::ReactionAdd);
             let at = app.pressed.get();

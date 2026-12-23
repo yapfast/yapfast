@@ -154,7 +154,7 @@ impl Sidebar {
     fn scroll_list<'a>(
         &self,
         id: &'static str,
-        rows: Rows<'a, Message>,
+        rows: impl Into<Element<'a, Message>>,
     ) -> crate::widgets::ScrollView<'a, Message> {
         scroll_view(rows).positioned_vertical_viewport(
             id,
@@ -719,10 +719,16 @@ impl<'a> View<'a> {
         };
         let viewport = self.s.scroll.within(total);
         let mut rows = Rows::new(total);
+        let mut marker = None;
         let mut top = 0.0;
         for (index, row) in self.s.rows.iter().enumerate() {
             let height = row.height(theme, gap);
             let at = top;
+            if let SideRow::Room(room) = row
+                && room.selected
+            {
+                marker = Some(at + room.row_height(theme) * 0.5);
+            }
             top += height;
             if at + height < viewport.offset - MARGIN
                 || at > viewport.offset + viewport.height + MARGIN
@@ -765,6 +771,32 @@ impl<'a> View<'a> {
         {
             rows.push(key("theme:channel-foot"), total - reserve, reserve, art);
         }
+        let rows: Element<'a, Message> = if let Some(y) = marker
+            && !theme.packaged()
+        {
+            let ink = theme.accent;
+            let motion = theme.motion();
+            crate::widgets::motion::transition(
+                rows,
+                y,
+                motion.hover_duration(true),
+                motion.curve,
+                move |centre, renderer, at, draw| {
+                    draw(renderer);
+                    let mark = iced::Rectangle {
+                        x: at.bounds.x + 1.0,
+                        y: at.bounds.y + centre - 8.0,
+                        width: 3.0,
+                        height: 16.0,
+                    };
+                    if let Some(visible) = mark.intersection(&at.viewport) {
+                        crate::widgets::motion::rounded_quad(renderer, visible, 1.5, ink, 1.0);
+                    }
+                },
+            )
+        } else {
+            rows.into()
+        };
         let list_height = Length::Fill;
         let list = self
             .s

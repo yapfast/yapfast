@@ -338,3 +338,17 @@ and the app uses them with its one `Message`, so nothing is mapped:
 - `suggest::emoji_button`: an emoji on a lit square, for quick reactions in
   menus and the hover bar. `controls::action(..).small()` and `.icon()`
   make an app's button; `Kind::Success` is the green one.
+
+## Interface motion
+
+The window bar and composer use the theme's hover timing for button
+backgrounds. The stock channel list moves a short accent mark between the
+centres of selected rows in list coordinates, so scrolling carries it along.
+On solid backgrounds, Settings reveals a section on navigation and search
+reveals the body when the page or loading, indexing, error or empty state
+changes. Their headers stay visible.
+
+In the stock chat, messages appended at the live end fade in over 180 ms.
+Opening a room or prepending older history skips that effect. Adding your
+own reaction briefly enlarges the chip by up to 12% over 160 ms. Packaged
+themes can supply their own reaction stamp. Reduce motion skips transitions.

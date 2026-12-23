@@ -21,7 +21,7 @@ use yapfast_core::{
 
 use crate::{
     app::{App, Message, NOBODY},
-    controls::{self, lit_style},
+    controls,
     field::{self, Field, MenuEdit},
     fonts::{BOLD, MEDIUM},
     menus::{Menu, MenuAct, MenuRow},
@@ -50,6 +50,9 @@ pub const INSET: f32 = 10.0;
 /// The composer, the edit in its row and the suggestions over them.
 #[derive(Default)]
 pub struct Composer {
+    replying: bool,
+    reply_height: f32,
+    reply_start: Option<(std::time::Instant, f32)>,
     /// The composer's text and history: the core's draft for the open room.
     pub draft: crate::field::Draft,
     /// The draft the core last had, to tell its own changes from ours.
@@ -85,6 +88,7 @@ pub enum Writing {
 /// What the composer's parts send.
 #[derive(Clone, Debug)]
 pub enum Event {
+    ReplyFrame(std::time::Instant),
     /// A field's keys and text.
     Field(Writing, field::Event),
     /// The clipboard's text, for a field's paste.
@@ -186,8 +190,54 @@ pub fn composer_top(app: &App) -> f32 {
     app.window.height - foot - app.composer.draft.height().max(HEIGHT) - tray
 }
 
+impl Composer {
+    pub(crate) fn sync_reply(&mut self, replying: bool, snap: bool) {
+        if snap {
+            self.reply_height = if replying { BAR } else { 0.0 };
+            self.reply_start = None;
+        } else if self.replying != replying {
+            // Keep the reply text and toggle accessible from the first frame.
+            if replying {
+                self.reply_height = self.reply_height.max(18.0);
+            }
+            self.reply_start = Some((std::time::Instant::now(), self.reply_height));
+        }
+        self.replying = replying;
+    }
+
+    pub(crate) fn reply_frames(&self) -> Option<iced::Subscription<Message>> {
+        self.reply_start
+            .map(|_| iced::window::frames().map(|now| Message::Write(Event::ReplyFrame(now))))
+    }
+}
+
+#[test]
+fn reply_motion_reverses_from_the_current_height_and_snaps_on_room_switch() {
+    let mut composer = Composer::default();
+    composer.sync_reply(true, false);
+    assert!(composer.reply_height > 0.0 && composer.reply_height < BAR);
+    composer.reply_height = 26.0;
+    composer.sync_reply(false, false);
+    assert_eq!(composer.reply_start.unwrap().1, 26.0);
+    composer.sync_reply(false, true);
+    assert!(composer.reply_start.is_none());
+    assert_eq!(composer.reply_height, 0.0);
+}
+
 pub fn update(app: &mut App, event: Event) -> Task<Message> {
     match event {
+        Event::ReplyFrame(now) => {
+            let composer = &mut app.composer;
+            if let Some((start, from)) = composer.reply_start {
+                let t = (now.saturating_duration_since(start).as_secs_f32() / 0.14).min(1.0);
+                let target = if composer.replying { BAR } else { 0.0 };
+                composer.reply_height = target + (from - target) * (1.0 - t).powi(2);
+                if t >= 1.0 {
+                    composer.reply_start = None;
+                }
+            }
+            Task::none()
+        }
         Event::Field(which, event) => {
             let task = field_event(app, which, event);
             #[cfg(feature = "plugins")]
@@ -1033,18 +1083,20 @@ pub fn composer_face<'a, M: Clone + 'a>(
     tint: iced::Color,
     message: Option<M>,
 ) -> Element<'a, M> {
-    let tint = if message.is_some() {
-        tint
-    } else {
-        faded(tint, 0.45)
-    };
+    let enabled = message.is_some();
+    let tint = if enabled { tint } else { faded(tint, 0.45) };
     let face = look.glyph(icon, glyph, tint).boxed(32);
     let face = button(face)
         .padding(0)
         .width(32)
         .height(32)
         .on_press_maybe(message)
-        .style(lit_style(None, look.theme.wash(0.1), 6.0));
+        .style(|_, _| button::Style::default());
+    let face = if enabled {
+        composer_feedback(face, look.theme, look.theme.wash(0.1))
+    } else {
+        face.into()
+    };
     tooltip(
         face,
         controls::tip(look.theme, label),
@@ -1052,6 +1104,14 @@ pub fn composer_face<'a, M: Clone + 'a>(
     )
     .gap(6)
     .into()
+}
+
+fn composer_feedback<'a, M: 'a>(
+    face: impl Into<Element<'a, M>>,
+    theme: &yapfast_iced_kit::theme::Theme,
+    ink: iced::Color,
+) -> Element<'a, M> {
+    crate::widgets::motion::washed(face, theme.motion(), ink, 6.0)
 }
 
 /// The glyph size of the composer's own buttons (GIF, sticker, emoji).
@@ -1108,7 +1168,14 @@ pub fn parts<'a>(ctx: crate::ctx::Ctx<'a>) -> (Element<'a, Message>, Element<'a,
         compose = compose.push(request_bar(ctx, title));
     } else {
         if let Some(reply) = reply_bar_info(ctx.state.compose()) {
-            compose = compose.push(reply_bar(ctx, reply));
+            let height = if ctx.composer.reply_start.is_some() {
+                ctx.composer.reply_height
+            } else {
+                BAR
+            };
+            compose = compose.push(container(reply_bar(ctx, reply)).height(height).clip(true));
+        } else if ctx.composer.reply_height > 0.0 {
+            compose = compose.push(Space::new().height(ctx.composer.reply_height));
         }
         compose = compose.push(if look.locked {
             locked_bar(ctx)
@@ -1675,7 +1742,8 @@ pub fn reply_bar_for<'a>(
     .padding([0, 8])
     .height(28)
     .on_press(toggle)
-    .style(lit_style(None, theme.hover, 6.0));
+    .style(|_, _| button::Style::default());
+    let toggle = composer_feedback(toggle, theme, theme.hover);
     let toggle = tooltip(
         container(toggle).height(28).align_y(Alignment::Center),
         controls::tip(theme, tr("Mention the person you reply to")),

@@ -1530,6 +1530,16 @@ fn bar_button<'a>(
     if active {
         return face.into();
     }
+    let face = if enabled {
+        crate::widgets::motion::washed(
+            face.style(|_, _| button::Style::default()),
+            theme.motion(),
+            lit,
+            4.0,
+        )
+    } else {
+        face.into()
+    };
     tooltip(face, controls::tip(theme, label), tooltip::Position::Bottom)
         .gap(6)
         .into()
