@@ -341,6 +341,19 @@ and the app uses them with its one `Message`, so nothing is mapped:
 
 ## Interface motion
 
+Enabled actions and icon buttons use `widgets::motion::Feedback` to blend
+their background and optional outline on hover. A press changes the tint
+over 60 ms and releases over 120 ms, even for a click between frames.
+With the default fade, controls up to 160 px wide also shrink to 96%.
+The hit area stays fixed. Custom lift, glow and press styles keep their
+own transforms. Reduce motion makes the colour changes immediate.
+
+Reaction chips, friend rows, stock member rows, profile actions, status
+and account choices, forum cards and tags share this feedback. The message
+toolbar rises 5 px over 150 ms when it appears. A keybind being recorded
+has an accent background. Call controls blend their state colours, including
+the mute and deafen backgrounds in the account strip.
+
 The window bar and composer use the theme's hover timing for button
 backgrounds. The stock channel list moves a short accent mark between the
 centres of selected rows in list coordinates, so scrolling carries it along.

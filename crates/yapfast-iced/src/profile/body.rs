@@ -13,6 +13,7 @@ use iced::{
     widget::{Space, button, column, container, mouse_area, row, stack, text, text_input, tooltip},
 };
 use yapfast_core::chat::{self, Presence};
+use yapfast_iced_kit::{controls::ButtonFeedback, widgets::motion::Feedback};
 
 use super::{
     Event, MESSAGE_FIELD, Mode, NOTE_FIELD, Shown, StyledName, WIDTH, frame_style,
@@ -826,19 +827,12 @@ fn banner_buttons<'a>(ctx: crate::ctx::Ctx<'a>, shown: &'a Shown) -> Element<'a,
             .padding(0)
             .width(32)
             .height(32)
-            .on_press_maybe(message)
-            .style(move |_, status| iced::widget::button::Style {
-                background: Some(
-                    if enabled && controls::lights(status) {
-                        lit
-                    } else {
-                        rest
-                    }
-                    .into(),
-                ),
-                border: crate::style::round(16),
-                ..Default::default()
-            });
+            .on_press_maybe(message);
+        let face = if enabled {
+            face.feedback(theme, Feedback::new(rest, lit, 16.0))
+        } else {
+            face.style(lit_style(Some(rest), lit, 16.0)).into()
+        };
         Element::from(
             tooltip(
                 face,
@@ -1106,39 +1100,34 @@ fn profile_actions<'a>(
         let (accent, on_accent) = (theme.accent, theme.on_accent);
         let face_ink = if accept { on_accent } else { btn_ink };
         let enabled = message.is_some();
-        row = row.push(
-            button(
-                container(
-                    row![
-                        ctx.look.glyph(icon, 16, face_ink),
-                        text(label).size(14).font(MEDIUM).color(face_ink),
-                    ]
-                    .spacing(6)
-                    .align_y(Alignment::Center),
-                )
-                .padding([0, 12])
-                .height(32)
+        let action = button(
+            container(
+                row![
+                    ctx.look.glyph(icon, 16, face_ink),
+                    text(label).size(14).font(MEDIUM).color(face_ink),
+                ]
+                .spacing(6)
                 .align_y(Alignment::Center),
             )
-            .padding(0)
-            .on_press_maybe(message)
-            .style(move |_, status| iced::widget::button::Style {
-                background: Some(
-                    if accept {
-                        accent
-                    } else if enabled && controls::lights(status) {
-                        lit
-                    } else if enabled {
-                        rest
-                    } else {
-                        faded(rest, 0.5)
-                    }
-                    .into(),
-                ),
-                border: crate::style::round(4),
-                ..Default::default()
-            }),
-        );
+            .padding([0, 12])
+            .height(32)
+            .align_y(Alignment::Center),
+        )
+        .padding(0)
+        .on_press_maybe(message);
+        let action = if enabled {
+            let paint = if accept {
+                Feedback::new(accent, theme.accent_hover, 4.0)
+            } else {
+                Feedback::new(rest, lit, 4.0)
+            };
+            action.feedback(theme, paint)
+        } else {
+            action
+                .style(lit_style(Some(faded(rest, 0.5)), rest, 4.0))
+                .into()
+        };
+        row = row.push(action);
     }
     let round = |icon: Icon, message: Message| {
         button(ctx.look.glyph(icon, 18, btn_ink).boxed(32))
@@ -1146,7 +1135,7 @@ fn profile_actions<'a>(
             .width(32)
             .height(32)
             .on_press(message)
-            .style(lit_style(Some(rest), lit, 16.0))
+            .feedback(theme, Feedback::new(rest, lit, 16.0))
     };
     if look.can_message {
         row = row.push(round(

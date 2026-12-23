@@ -8,6 +8,7 @@ use yapfast_core::{
     chat::{ChatMessage, Reacts},
     emoji::shortcode,
 };
+use yapfast_iced_kit::{controls::ButtonFeedback, widgets::motion::Feedback};
 
 use crate::{
     app::Message,
@@ -154,8 +155,23 @@ pub(super) fn reactions<'a>(
         let chip = container(inside)
             .padding([0, 8])
             .height(CHIP_HEIGHT)
-            .align_y(Alignment::Center)
-            .style(move |_| crate::style::outlined(ground, edge, radius));
+            .align_y(Alignment::Center);
+        let chip = if clicks {
+            Feedback::new(
+                ground,
+                if reaction.mine {
+                    theme.accent_soft
+                } else {
+                    theme.hover
+                },
+                radius,
+            )
+            .outlined(edge, theme.accent)
+            .wrap(chip, theme)
+        } else {
+            chip.style(move |_| crate::style::outlined(ground, edge, radius))
+                .into()
+        };
         let mut chip = mouse_area(chip);
         if clicks {
             chip = chip
@@ -333,19 +349,10 @@ fn add_chip<'a>(
     .width(34)
     .height(CHIP_HEIGHT)
     .on_press(press)
-    .style(move |_, status| {
-        let over = matches!(status, iced::widget::button::Status::Hovered);
-        iced::widget::button::Style {
-            background: Some(iced::Background::Color(ground)),
-            border: iced::Border {
-                color: if over { hover } else { Color::TRANSPARENT },
-                width: 1.0,
-                radius: 8.0.into(),
-            },
-            ..Default::default()
-        }
-    })
-    .into()
+    .feedback(
+        theme,
+        Feedback::new(ground, theme.hover, 8.0).outlined(Color::TRANSPARENT, hover),
+    )
 }
 
 /// A reaction's tooltip, once the core has the names, for the chip the

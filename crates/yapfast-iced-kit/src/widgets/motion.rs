@@ -30,10 +30,172 @@ use crate::theme::Motion as ThemeMotion;
 struct InteractiveState {
     pointed: bool,
     pressed: bool,
+    fill: Option<Color>,
+    fill_from: Option<(Color, Instant)>,
+    pressure: f32,
+    press_from: f32,
+    press_start: Option<Instant>,
     amount: f32,
     from: f32,
     target: f32,
     started: Option<Instant>,
+}
+
+/// Slide a newly mounted toolbar into place. Its hit area stays put.
+pub fn rise<'a, M: 'a>(child: impl Into<Element<'a, M>>, enabled: bool) -> Element<'a, M> {
+    if enabled {
+        Wrap::new(child, Rise).into()
+    } else {
+        child.into()
+    }
+}
+
+struct Rise;
+
+impl<M> Hooks<M> for Rise {
+    type State = Option<Instant>;
+
+    fn update(
+        &mut self,
+        state: &mut Self::State,
+        event: &iced::Event,
+        _at: At,
+        shell: &mut Shell<'_, M>,
+        child: &mut Inner<'_, '_, M>,
+    ) {
+        if let iced::Event::Window(window::Event::RedrawRequested(now)) = event {
+            let start = state.get_or_insert(*now);
+            if now.saturating_duration_since(*start) < Duration::from_millis(150) {
+                shell.request_redraw();
+            }
+        }
+        child.update(shell);
+    }
+
+    fn draw(
+        &self,
+        state: &Self::State,
+        renderer: &mut Renderer,
+        _at: At,
+        child: &mut dyn FnMut(&mut Renderer),
+    ) {
+        let t = state.map_or(0.0, |start| (start.elapsed().as_secs_f32() / 0.15).min(1.0));
+        if t < 1.0 {
+            renderer.with_transformation(
+                Transformation::translate(0.0, 5.0 * (1.0 - t).powi(2)),
+                child,
+            );
+        } else {
+            child(renderer);
+        }
+    }
+}
+
+/// Colours painted behind the content, without changing its hit area.
+pub struct Feedback {
+    fill: [Color; 2],
+    edge: [Color; 2],
+    radius: f32,
+}
+
+impl Feedback {
+    pub fn new(rest: Color, hover: Color, radius: f32) -> Self {
+        Self {
+            fill: [rest, hover],
+            edge: [Color::TRANSPARENT; 2],
+            radius,
+        }
+    }
+
+    pub fn outlined(mut self, rest: Color, hover: Color) -> Self {
+        self.edge = [rest, hover];
+        self
+    }
+
+    pub fn wrap<'a, M: 'a>(
+        self,
+        child: impl Into<Element<'a, M>>,
+        theme: &crate::theme::Theme,
+    ) -> Element<'a, M> {
+        self.cued(child, theme.motion(), theme.accent, false, false)
+    }
+
+    pub(crate) fn cued<'a, M: 'a>(
+        self,
+        child: impl Into<Element<'a, M>>,
+        style: ThemeMotion,
+        glow: Color,
+        hover_cue: bool,
+        press_cue: bool,
+    ) -> Element<'a, M> {
+        Wrap::new(
+            child,
+            Interactive {
+                style,
+                glow,
+                radius: self.radius,
+                hover_cue,
+                press_cue,
+                paint: Some(self),
+            },
+        )
+        .into()
+    }
+
+    fn draw(
+        &self,
+        renderer: &mut Renderer,
+        bounds: iced::Rectangle,
+        rest: Color,
+        hover: f32,
+        press: f32,
+    ) {
+        let blend = |[a, b]: [Color; 2]| crate::theme::mix(b, a, hover);
+        let mut fill = rest;
+        if press > 0.0 {
+            if fill.a < 0.5 {
+                fill.a = (fill.a * (1.0 + 0.6 * press)).max(0.09 * press);
+            } else {
+                let ink = if fill.r + fill.g + fill.b > 1.5 {
+                    Color::BLACK
+                } else {
+                    Color::WHITE
+                };
+                fill = crate::theme::mix(ink, fill, 0.1 * press);
+            }
+        }
+        let edge = blend(self.edge);
+        if fill.a > 0.0 || edge.a > 0.0 {
+            renderer.fill_quad(
+                renderer::Quad {
+                    bounds,
+                    border: iced::Border::default()
+                        .rounded(self.radius)
+                        .color(edge)
+                        .width(f32::from(edge.a > 0.0)),
+                    ..Default::default()
+                },
+                fill,
+            );
+        }
+    }
+}
+
+impl InteractiveState {
+    fn press(&mut self, down: bool, animated: bool) {
+        if !animated {
+            self.pressed = down;
+            self.pressure = f32::from(down);
+            self.press_start = None;
+            return;
+        }
+        if !down && self.pressure < 0.65 {
+            self.pressure = 0.65;
+        }
+        self.pressed = down;
+        self.press_from = self.pressure;
+        self.press_start = Some(Instant::now());
+    }
 }
 
 struct Interactive {
@@ -42,7 +204,7 @@ struct Interactive {
     radius: f32,
     hover_cue: bool,
     press_cue: bool,
-    wash: bool,
+    paint: Option<Feedback>,
 }
 
 /// Applies the resolved hover and press motion to an ordinary interactive
@@ -73,7 +235,7 @@ pub fn interactive_cued<'a, M: 'a>(
             radius,
             hover_cue,
             press_cue,
-            wash: false,
+            paint: None,
         },
     )
     .into()
@@ -95,7 +257,7 @@ pub fn washed<'a, M: 'a>(
             radius,
             hover_cue: false,
             press_cue: false,
-            wash: true,
+            paint: Some(Feedback::new(Color::TRANSPARENT, ink, radius)),
         },
     )
     .into()
@@ -120,6 +282,7 @@ impl<M> Hooks<M> for Interactive {
                     crate::theme::emit_cue(crate::theme::CueEvent::Hover);
                 }
                 state.pointed = pointed;
+                state.fill_from = None;
                 state.from = state.amount;
                 state.target = f32::from(pointed);
                 state.started = Some(Instant::now());
@@ -133,16 +296,48 @@ impl<M> Hooks<M> for Interactive {
                 if self.press_cue {
                     crate::theme::emit_cue(crate::theme::CueEvent::Press);
                 }
-                state.pressed = true;
+                state.press(true, self.paint.is_some() && !self.style.quick.is_zero());
                 shell.request_redraw();
             }
             iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
+            | iced::Event::Window(window::Event::Unfocused)
                 if state.pressed =>
             {
-                state.pressed = false;
+                state.press(false, self.paint.is_some() && !self.style.quick.is_zero());
                 shell.request_redraw();
             }
             iced::Event::Window(window::Event::RedrawRequested(now)) => {
+                if let Some(face) = &self.paint {
+                    let target = face.fill[usize::from(state.pointed)];
+                    if let Some(previous) = state.fill.replace(target)
+                        && previous != target
+                        && state.started.is_none()
+                    {
+                        state.fill_from = Some((previous, *now));
+                    }
+                    if let Some((_, start)) = state.fill_from {
+                        if now.saturating_duration_since(start) < self.style.hover_duration(true) {
+                            shell.request_redraw();
+                        } else {
+                            state.fill_from = None;
+                        }
+                    }
+                }
+                if let Some(start) = state.press_start {
+                    let ms = if state.pressed { 60.0 } else { 120.0 };
+                    let t = if self.style.quick.is_zero() {
+                        1.0
+                    } else {
+                        (now.saturating_duration_since(start).as_secs_f32() * 1000.0 / ms).min(1.0)
+                    };
+                    state.pressure = state.press_from
+                        + (f32::from(state.pressed) - state.press_from) * (1.0 - (1.0 - t).powi(2));
+                    if t < 1.0 {
+                        shell.request_redraw();
+                    } else {
+                        state.press_start = None;
+                    }
+                }
                 if let Some(started) = state.started {
                     let duration = self.style.hover_duration(state.target > state.from);
                     let t = if duration.is_zero() {
@@ -172,21 +367,36 @@ impl<M> Hooks<M> for Interactive {
         at: At,
         child: &mut dyn FnMut(&mut Renderer),
     ) {
-        if self.wash {
-            let opacity = if state.pressed && state.pointed {
-                1.5
-            } else {
-                state.amount.clamp(0.0, 1.0)
-            };
-            if opacity > 0.0 {
-                let mut ink = self.glow;
-                ink.a = (ink.a * opacity).min(1.0);
-                rounded_quad(renderer, at.child, self.radius, ink, 1.0);
-            }
-        }
+        let pressure = if state.pointed { state.pressure } else { 0.0 };
         let lift = self.style.lift(state.amount, state.pressed);
-        let scale = self.style.grow(state.amount, state.pressed);
+        let mut scale = self.style.grow(state.amount, state.pressed);
+        if self.paint.is_some()
+            && self.style.hover == crate::theme::Hover::Fade
+            && self.style.press == crate::theme::Press::None
+            && at.child.width <= 160.0
+        {
+            scale *= 1.0 - 0.04 * pressure;
+        }
+        let mut paint = |renderer: &mut Renderer| {
+            if let Some(face) = &self.paint {
+                let hover = state.amount.clamp(0.0, 1.0);
+                let mut rest = crate::theme::mix(face.fill[1], face.fill[0], hover);
+                let duration = self.style.hover_duration(true);
+                if let Some((from, start)) = state.fill_from
+                    && !duration.is_zero()
+                {
+                    let t = (start.elapsed().as_secs_f32() / duration.as_secs_f32()).min(1.0);
+                    rest = crate::theme::mix(rest, from, self.style.ease(t));
+                }
+                face.draw(renderer, at.child, rest, hover, pressure);
+            }
+            child(renderer);
+        };
         let halo = self.style.halo(state.amount, self.glow);
+        if lift == 0.0 && scale == 1.0 && halo == iced::Shadow::default() {
+            paint(renderer);
+            return;
+        }
         renderer.with_layer(at.bounds.expand(20.0), |renderer| {
             if halo != iced::Shadow::default() {
                 renderer.fill_quad(
@@ -200,7 +410,7 @@ impl<M> Hooks<M> for Interactive {
                 );
             }
             if lift == 0.0 && scale == 1.0 {
-                child(renderer);
+                paint(renderer);
                 return;
             }
             let centre = at.child.center();
@@ -208,7 +418,7 @@ impl<M> Hooks<M> for Interactive {
                 * Transformation::translate(centre.x, centre.y)
                 * Transformation::scale(scale)
                 * Transformation::translate(-centre.x, -centre.y);
-            renderer.with_transformation(transformation, child);
+            renderer.with_transformation(transformation, paint);
         });
     }
 }
@@ -908,6 +1118,20 @@ impl<M: Clone> Hooks<M> for TimedFade<M> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_click_between_frames_still_paints_and_reduced_motion_snaps() {
+        let mut state = InteractiveState::default();
+        state.press(true, true);
+        state.press(false, true);
+        assert!(state.pressure > 0.0);
+        assert_eq!(state.press_from, state.pressure);
+        state.press(true, false);
+        assert_eq!(state.pressure, 1.0);
+        state.press(false, false);
+        assert_eq!(state.pressure, 0.0);
+        assert!(state.press_start.is_none());
+    }
 
     #[test]
     fn a_replacement_fades_only_on_a_new_key_and_stops_with_reduce_motion() {

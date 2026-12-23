@@ -23,6 +23,7 @@ use yapfast_core::{
     i18n::tr,
     network::Network,
 };
+use yapfast_iced_kit::{controls::ButtonFeedback, widgets::motion::Feedback};
 
 use crate::{
     app::{App, Message},
@@ -815,10 +816,10 @@ fn filter_tag_pill<'a>(
     )
     .padding(0)
     .on_press(Message::Forum(Event::ToggleFilterTag(tag.id.clone())))
-    .style(controls::outlined_lit_style(
-        rest, lit, edge, edge_lit, 14.0,
-    ))
-    .into()
+    .feedback(
+        theme,
+        Feedback::new(rest, lit, 14.0).outlined(edge, edge_lit),
+    )
 }
 
 /// Responsive multi-column gallery grid for forums and media channels.
@@ -1055,8 +1056,10 @@ fn gallery_card<'a>(
     .width(Length::FillPortion(1))
     .height(GALLERY_CARD)
     .on_press(Message::Forum(Event::Open(card.room.clone())))
-    .style(controls::outlined_lit_style(rest, lit, edge, edge_lit, 8.0))
-    .into()
+    .feedback(
+        theme,
+        Feedback::new(rest, lit, 8.0).outlined(edge, edge_lit),
+    )
 }
 
 /// A tag's or reaction's emoji: Twemoji's, or a custom one's picture.
@@ -1220,9 +1223,10 @@ fn post_card<'a>(ctx: crate::ctx::Ctx<'a>, card: &'a Card) -> Element<'a, Messag
     .padding(0)
     .width(Length::Fill)
     .on_press(Message::Forum(Event::Open(card.room.clone())))
-    .style(crate::controls::outlined_lit_style(
-        rest, lit, edge, edge_lit, 8.0,
-    ));
+    .feedback(
+        theme,
+        Feedback::new(rest, lit, 8.0).outlined(edge, edge_lit),
+    );
     container(face)
         .padding(Padding::ZERO.left(16).right(16).bottom(8))
         .into()
@@ -1409,16 +1413,21 @@ fn chosen_tag<'a>(ctx: crate::ctx::Ctx<'a>, tag: &ForumTag, posting: bool) -> El
                 .color(theme.text),
         )
         .push(ctx.look.glyph(Icon::X, 14, theme.muted));
-    button(
+    let button = button(
         container(chip)
             .padding(Padding::ZERO.left(10).right(6))
             .height(28)
             .align_y(Alignment::Center),
     )
     .padding(0)
-    .on_press_maybe((!posting).then(|| Message::Forum(Event::ToggleTag(tag.id.clone()))))
-    .style(controls::lit_style(Some(theme.raised), theme.active, 14.0))
-    .into()
+    .on_press_maybe((!posting).then(|| Message::Forum(Event::ToggleTag(tag.id.clone()))));
+    if posting {
+        button
+            .style(controls::lit_style(Some(theme.raised), theme.active, 14.0))
+            .into()
+    } else {
+        button.feedback(theme, Feedback::new(theme.raised, theme.active, 14.0))
+    }
 }
 
 /// The menu of the forum's tags, each with its box.
@@ -1451,18 +1460,31 @@ fn tags_menu<'a>(
         line = line
             .push(container(text(tag.name.clone()).size(14).color(ink)).width(Length::Fill))
             .push(ctx.look.checkbox(ticked, false));
-        list = list.push(
-            button(
-                container(line)
-                    .padding([0, 8])
-                    .height(36)
-                    .align_y(Alignment::Center),
+        let choice = button(
+            container(line)
+                .padding([0, 8])
+                .height(36)
+                .align_y(Alignment::Center),
+        )
+        .padding(0)
+        .width(Length::Fill)
+        .on_press_maybe(enabled.then(|| Message::Forum(Event::ToggleTag(tag.id.clone()))));
+        list = list.push(if enabled {
+            choice.feedback(
+                theme,
+                Feedback::new(
+                    if ticked {
+                        theme.accent_soft
+                    } else {
+                        iced::Color::TRANSPARENT
+                    },
+                    theme.hover,
+                    4.0,
+                ),
             )
-            .padding(0)
-            .width(Length::Fill)
-            .on_press_maybe(enabled.then(|| Message::Forum(Event::ToggleTag(tag.id.clone()))))
-            .style(controls::lit_style(None, theme.hover, 4.0)),
-        );
+        } else {
+            choice.style(|_, _| button::Style::default()).into()
+        });
     }
     let panel = container(list.padding(6)).style(controls::menu_panel(theme));
     controls::themed_outline(panel, theme, "menu", theme.menu_line, 1.0, 8.0)
