@@ -723,6 +723,11 @@ Falling behind and catching up log at debug level with counts, as does
 Windows saying the microphone lost audio before it was read
 (`AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY`).
 
+The call waits up to five seconds for each attempt to open a microphone.
+A request that expires in the queue never opens the device. If a device is
+already opening, the worker closes it as soon as it opens, without reading
+or sending audio.
+
 Muting closes the microphone, but the call's microphone thread,
 `yapfast-discord-in`, waits with the suppressor until the call ends, 39 MiB
 for DeepFilterNet, so unmuting or switching microphones doesn't load it
