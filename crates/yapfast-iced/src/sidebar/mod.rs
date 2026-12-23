@@ -97,13 +97,12 @@ impl Folding {
             return None;
         }
         for row in old {
-            if let SideRow::Room(room) = &row {
-                if closing
-                    && !matches!(new.get(next),Some(SideRow::Room(other)) if other.id==room.id)
-                {
-                    leaving.push((next, row));
-                    continue;
-                }
+            if closing
+                && let SideRow::Room(room) = &row
+                && !matches!(new.get(next), Some(SideRow::Room(other)) if other.id == room.id)
+            {
+                leaving.push((next, row));
+                continue;
             }
             if !closing {
                 while let Some(SideRow::Room(room)) = new.get(next) {
