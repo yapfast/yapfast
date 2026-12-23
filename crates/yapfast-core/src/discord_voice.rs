@@ -504,8 +504,9 @@ pub(crate) async fn call(
     // up after a while.
     let mut join_sound = {
         let snapshot = discord_states.borrow();
-        (crate::soundboard::nitro(&snapshot) && !on_stage(&snapshot, guild, &channel))
-            .then(|| std::time::Instant::now() + JOIN_SOUND_WAIT)
+        (crate::soundboard::nitro(&snapshot)
+            && !on_stage(&snapshot, guild, &channel).unwrap_or(false))
+        .then(|| std::time::Instant::now() + JOIN_SOUND_WAIT)
     };
 
     let result = async {
@@ -1451,25 +1452,30 @@ fn moved_to(state: &mut State, snapshot: &Snapshot, guild: &str, channel: &str) 
     }
 }
 
-/// Whether `channel` is a stage channel.
-fn on_stage(snapshot: &Snapshot, guild: &str, channel: &str) -> bool {
+/// Whether `channel` is a stage channel, once Discord has named it.
+fn on_stage(snapshot: &Snapshot, guild: &str, channel: &str) -> Option<bool> {
+    if guild == PRIVATE {
+        return Some(false);
+    }
     snapshot
         .servers
         .iter()
-        .filter(|server| server.id == guild)
-        .flat_map(|server| &server.voice_channels)
-        .any(|found| found.id == channel && found.stage)
+        .find(|server| server.id == guild)?
+        .voice_channels
+        .iter()
+        .find(|found| found.id == channel)
+        .map(|found| found.stage)
 }
 
 /// Whether this account may only listen on the stage in `channel`, also until
 /// Discord has said.
 fn in_audience(snapshot: &Snapshot, guild: &str, channel: &str, me: &str) -> bool {
-    on_stage(snapshot, guild, channel)
+    on_stage(snapshot, guild, channel).unwrap_or(true)
         && snapshot
             .voice
             .get(channel)
             .and_then(|members| members.iter().find(|member| member.user_id == me))
-            .is_none_or(|member| member.speaking_blocked)
+            .is_none_or(|member| member.speaking_blocked || member.elsewhere)
 }
 
 /// The name of the voice channel or DM call, once Discord said it.

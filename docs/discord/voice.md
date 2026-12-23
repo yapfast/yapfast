@@ -5,8 +5,10 @@ Yapfast keeps this separate from self-mute and moderator mute. The microphone
 stays closed in a stage's audience, including while an invitation to speak
 is pending. Discord clears `suppress` on invitation, but its client still
 treats the listener as muted until `request_to_speak_timestamp` is null.
-Once Discord reports a speaker, the microphone opens unless muted. It closes
-again on returning to the audience. Yapfast has no control to accept an
+Only the gateway can confirm that this session is a speaker. A participant
+list from the voice server alone keeps the microphone closed on a stage.
+Once confirmed, the microphone opens unless muted. It closes again on
+returning to the audience. Yapfast has no control to accept an
 invitation yet.
 
 Scope for the beta:

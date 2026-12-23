@@ -2377,7 +2377,16 @@ impl Tracker {
                         muted: false,
                         deafened: false,
                         server_muted: false,
-                        speaking_blocked: false,
+                        // The voice server confirms presence, never permission
+                        // to open this account's microphone on a stage.
+                        speaking_blocked: *user == self.me
+                            && heard.guild != PRIVATE
+                            && self
+                                .servers
+                                .iter()
+                                .find(|server| server.id == heard.guild)
+                                .and_then(|server| server.channel(&heard.channel))
+                                .is_none_or(|channel| channel.stage),
                         server_deafened: false,
                         streaming: false,
                         video: false,
@@ -2739,6 +2748,36 @@ mod tests {
         assert_eq!(bob.tag, None);
         let style = bob.style.as_ref().expect("the server's style");
         assert_eq!((style.font, style.effect), (8, 3), "the server's own wins");
+    }
+
+    #[test]
+    fn the_voice_server_alone_cannot_make_me_a_stage_speaker() {
+        let ready = json!({
+            "guilds": [{"id": "10", "properties": {"name": "Test"}, "channels": [
+                {"id": "11", "name": "Stage", "type": 13, "position": 0},
+                {"id": "12", "name": "Lounge", "type": 2, "position": 1}
+            ]}]
+        });
+        let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
+        for (channel, blocked) in [("12", false), ("13", true), ("11", true)] {
+            tracker.hear(Some(Heard {
+                guild: "10".into(),
+                channel: channel.into(),
+                users: vec!["1".into()],
+            }));
+            assert_eq!(
+                tracker.snapshot().voice[channel][0].speaking_blocked,
+                blocked
+            );
+        }
+
+        let mut state =
+            json!({"guild_id": "10", "channel_id": "11", "user_id": "1", "suppress": false});
+        tracker.apply(&Event::VoiceStateUpdate, &state);
+        assert!(!tracker.snapshot().voice["11"][0].speaking_blocked);
+        state["channel_id"] = Value::Null;
+        tracker.apply(&Event::VoiceStateUpdate, &state);
+        assert!(tracker.snapshot().voice["11"][0].speaking_blocked);
     }
 
     #[test]
