@@ -2101,6 +2101,50 @@ fn an_animated_custom_emoji_plays_in_text_and_its_reaction_with_one_player_for_i
 }
 
 #[test]
+fn pressing_a_reply_quote_jumps_to_its_original_message() {
+    use yapfast_core::chat::{ChatMessage, Reply};
+
+    let (mut app, _folder) = preview();
+    change(&mut app, |state| {
+        state.messages = Arc::new(vec![
+            Arc::new(ChatMessage {
+                item: "original".into(),
+                author: "Sam".into(),
+                body: "Original message".into(),
+                ..Default::default()
+            }),
+            Arc::new(ChatMessage {
+                item: "answer".into(),
+                author: "Alex".into(),
+                body: "Answer".into(),
+                reply: Some(Reply {
+                    item: Some("original".into()),
+                    author: "Sam".into(),
+                    body: "Quoted original".into(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+        ]);
+    });
+    interact(&mut app, |ui| {
+        let quote = starting(ui, "Quoted original").expect("the reply quote");
+        ui.point_at(quote);
+        ui.simulate([iced::Event::Mouse(iced::mouse::Event::ButtonPressed(
+            iced::mouse::Button::Left,
+        ))]);
+    });
+    assert_eq!(
+        app.client
+            .state()
+            .jump
+            .as_ref()
+            .map(|(item, _)| item.as_str()),
+        Some("original")
+    );
+}
+
+#[test]
 fn reply_quotes_render_static_and_animated_custom_emoji_and_fall_back_until_loaded() {
     use iced::Settings;
     use iced_test::{Simulator, selector::Candidate};

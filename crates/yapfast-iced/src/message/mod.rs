@@ -1336,15 +1336,15 @@ fn reply_line<'a>(
     let line = container(line)
         .height(HEADER_LINE)
         .align_y(Alignment::Center);
+    // Follow the quote on the press, like links in a message's text: the
+    // virtual row may be rebuilt before the release arrives.
     match &reply.item {
-        Some(item) => button(line)
-            .padding(0)
-            .width(Length::Fill)
+        Some(item) => mouse_area(line.width(Length::Fill))
+            .interaction(iced::mouse::Interaction::Pointer)
             .on_press(Message::Link(
                 format!("{}{item}", crate::links::JUMP_LINK),
                 Point::ORIGIN,
             ))
-            .style(|_, _| button::Style::default())
             .into(),
         None => line.into(),
     }
