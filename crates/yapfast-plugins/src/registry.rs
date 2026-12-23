@@ -14,12 +14,13 @@
 //! enabled set or preferences change, before a message is waiting to be sent.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::Arc;
 
 use yapfast_plugin_api::capability::{Capability, Permissions};
 use yapfast_plugin_api::event::{EventEnvelope, EventKind, SubscriptionFilter};
 use yapfast_plugin_api::graph::{self, GraphNode};
 use yapfast_plugin_api::hook::HookKind;
-use yapfast_plugin_api::manifest::Activation;
+use yapfast_plugin_api::manifest::{Activation, Limits, OnFailure};
 use yapfast_plugin_api::message::{LogRecord, PluginStatus};
 use yapfast_plugin_api::{PluginId, PluginManifest, limits};
 
@@ -185,12 +186,17 @@ pub struct Listed {
     pub log: Vec<LogRecord>,
     /// Where it runs: everywhere, unless the person chose otherwise.
     pub scope: crate::scopes::Scope,
+    /// Only API 1 installs need a separate record of what was accepted.
+    pub(crate) retired: Option<Arc<Accepted>>,
 }
 
 /// Every installed plugin, and the order they run in.
 #[derive(Default)]
 pub struct Registry {
     entries: BTreeMap<PluginId, Entry>,
+    /// What each API 1 install had been allowed. Kept out of its manifest,
+    /// which is what everything that grants or runs reads.
+    retired: BTreeMap<PluginId, Arc<Accepted>>,
     /// Activation and event order, also the default for hooks.
     order: Vec<PluginId>,
     preferences: hook_order::Preferences,
@@ -201,22 +207,52 @@ pub struct Registry {
     scopes: crate::scopes::Scopes,
 }
 
+/// What the person accepted for an API 1 install, only for comparing updates.
+#[derive(Debug)]
+pub(crate) struct Accepted {
+    pub permissions: Permissions,
+    pub memory_pages: u32,
+    /// It may stop a send when it fails.
+    pub blocks: bool,
+}
+
+impl Accepted {
+    /// Unreadable permissions count as never accepted.
+    fn retired(old: &serde_json::Value) -> Accepted {
+        fn read<T: serde::de::DeserializeOwned + Default>(value: &serde_json::Value) -> T {
+            T::deserialize(value).unwrap_or_default()
+        }
+        Accepted {
+            permissions: read(&old["permissions"]),
+            memory_pages: read::<Limits>(&old["limits"]).memory_pages,
+            blocks: read::<OnFailure>(&old["on_failure"]).blocks(),
+        }
+    }
+}
+
 /// Show an existing API 1 package without importing any permissions,
-/// subscriptions, UI, dependencies or executable path.
+/// subscriptions, UI, dependencies or executable path into its manifest. What
+/// it had been allowed comes beside it, only to compare an update with.
 fn retired(
     store: &Store,
     entry: &crate::store::LockEntry,
     plugin: &PluginId,
-) -> Option<PluginManifest> {
+) -> Option<(PluginManifest, Option<Accepted>)> {
     let text = store.manifest_text(entry).ok()?;
     let old: serde_json::Value = serde_json::from_str(&text).ok()?;
     if old["api"] != 1 || old["id"] != plugin.as_str() {
         return None;
     }
-    serde_json::from_value(serde_json::json!({
+    let manifest = serde_json::from_value(serde_json::json!({
         "api": 1, "id": plugin, "name": plugin.as_str(), "version": old["version"]
     }))
-    .ok()
+    .ok()?;
+    // Keep an unverified install visible, but only the manifest recorded
+    // at install time can establish what its update may keep without asking.
+    let accepted = crate::store::sha256(text.as_bytes())
+        .eq_ignore_ascii_case(&entry.manifest_sha256)
+        .then(|| Accepted::retired(&old));
+    Some((manifest, accepted))
 }
 
 impl Registry {
@@ -242,11 +278,14 @@ impl Registry {
             let manifest = match store.manifest(installed) {
                 Ok(manifest) => manifest,
                 Err(error) => {
-                    let Some(retired) = retired(store, installed, plugin) else {
+                    let Some((manifest, accepted)) = retired(store, installed, plugin) else {
                         tracing::warn!(%plugin, %error, "could not read a plugin's manifest");
                         continue;
                     };
-                    retired
+                    if let Some(accepted) = accepted {
+                        registry.retired.insert(plugin.clone(), Arc::new(accepted));
+                    }
+                    manifest
                 }
             };
             let module = match store.module(installed, &manifest) {
@@ -465,6 +504,16 @@ impl Registry {
         self.summary
     }
 
+    /// Only for comparing updates. An unverified API 1 install needs review
+    /// even when the update declares no capabilities.
+    pub(crate) fn accepted_permissions(&self, plugin: &PluginId) -> Option<&Permissions> {
+        let entry = self.entries.get(plugin)?;
+        if entry.manifest.api == 1 {
+            return self.retired.get(plugin).map(|old| &old.permissions);
+        }
+        Some(&entry.manifest.permissions)
+    }
+
     /// Every installed plugin, in the order the page lists them: by id.
     pub fn listed(&self) -> Vec<Listed> {
         self.entries
@@ -475,6 +524,7 @@ impl Registry {
                 status: entry.status.clone(),
                 log: entry.log.iter().cloned().collect(),
                 scope: self.scopes.of(&entry.manifest.id),
+                retired: self.retired.get(&entry.manifest.id).cloned(),
             })
             .collect()
     }

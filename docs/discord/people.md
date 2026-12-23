@@ -1350,15 +1350,16 @@ Games & Apps. Opening it asks `GET /users/@me/connections` and `GET
 links changed while it's open (the snapshot's `connections_changed`).
 
 **Connections.** "Add a new connection" shows the services Discord's client
-offers, in its order with those already linked last, each a tile of its
-initials on its brand colour that names it under the pointer. Like the
+offers, in its order with those already linked last. Each tile shows the
+service's icon on its brand colour and names it under the pointer. Like the
 client, it leaves out Battle.net, Riot Games and League of Legends, which
 now link through their apps, and Domain, which the client links in a dialog
 of its own. A click asks `GET /connections/{type}/authorize`
 and opens the sign-in page it answers in the browser, where Discord's site
 finishes the link; the page says so until the account shows up. Linking
 needs the browser signed in to Discord. Each linked account, contact sync
-left out, is a card with its name, a check if verified, and its service:
+left out, is a card with its name, a check if verified, and its service
+with the same icon. Services without an icon show their initials.
 "Display on profile" sets `visibility`, and "Display {service} as your
 status", for Spotify, Xbox, PlayStation and Crunchyroll as in the client,
 `show_activity`, each with
