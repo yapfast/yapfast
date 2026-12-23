@@ -337,6 +337,8 @@ pub enum Kind {
     Nested {
         tint: u32,
         last: bool,
+        /// A plugin can show the member without the folder's face or strip.
+        strip: bool,
     },
     /// Discord's "Add a server" tile, after the last server.
     Add,
@@ -671,6 +673,7 @@ pub fn rail(app: &App, open_folders: &BTreeSet<String>) -> Vec<RailItem> {
                     kind: Kind::Nested {
                         tint,
                         last: index == last,
+                        strip: true,
                     },
                     call: in_call(server),
                     ..RailItem::server(server, selected(server), marks(server))
@@ -890,7 +893,7 @@ impl Rail {
     /// from the content's top and `x0` the list's left edge in the
     /// window: the rail's `LIST_TOP` at 0 (under its home tile and line),
     /// a plugin column's `GAP` beside the rail (its first row under its
-    /// top padding alone, one rail-width across).
+    /// top padding alone, beside the rail when it shows).
     fn destination_from(&self, above: f32, list_top: f32, x0: f32) -> Option<Destination<'_>> {
         let drag = self.dragging.as_ref()?;
         let y = drag.at.y - above - list_top;
@@ -1281,16 +1284,29 @@ impl<'a> View<'a> {
     }
 
     fn destination(self) -> Option<Destination<'a>> {
-        self.can_drag()
-            .then(|| {
-                if self.column {
-                    self.s
-                        .destination_from(self.cx.above, GAP, self.rail_width())
-                } else {
-                    self.s.destination(self.cx.above)
-                }
-            })
-            .flatten()
+        self.s.dragging.as_ref()?;
+        if !self.can_drag() {
+            return None;
+        }
+        if !self.column {
+            return self.s.destination(self.cx.above);
+        }
+        let gap = self.cx.themes.glass_gap(&self.cx.look.theme.id);
+        self.s
+            .destination_from(self.cx.above + gap, GAP, self.column_left() + gap)
+    }
+
+    /// A hidden rail leaves the column at the navigation's left edge.
+    fn column_left(self) -> f32 {
+        #[cfg(feature = "plugins")]
+        if crate::plugins_ui::hides(self.cx.plugins_ui, yapfast_core::plugins::ui::Part::Rail) {
+            return 0.0;
+        }
+        let theme = &self.cx.look.theme.id;
+        crate::conversation::sidebar_left(
+            self.cx.themes.package_layout(theme),
+            self.cx.themes.chrome(theme),
+        )
     }
 
     fn tiles(self) -> Option<&'a RailTiles> {
@@ -1740,13 +1756,13 @@ impl<'a> View<'a> {
                     item.badge.as_str(),
                     Message::Rail(Event::Dm(item.id.clone())),
                 ),
-                Kind::Nested { .. } => (
+                Kind::Nested { strip, .. } => (
                     self.cx.themes.marked(
                         &theme.id,
                         yapfast_core::themes::chrome::Place::Server,
                         &item.name,
                     ),
-                    true,
+                    *strip,
                     item.selected,
                     item.unread,
                     item.badge.as_str(),
@@ -2944,7 +2960,11 @@ impl<'a> View<'a> {
             Kind::Folder {
                 open: true, tint, ..
             } => Some((*tint, true, false)),
-            Kind::Nested { tint, last } => Some((*tint, false, *last)),
+            Kind::Nested {
+                tint,
+                last,
+                strip: true,
+            } => Some((*tint, false, *last)),
             _ => None,
         };
         let mut layers = stack![];
@@ -3690,8 +3710,22 @@ mod tests {
                     preview: Vec::new(),
                 },
             ),
-            item(discord::server_id("2"), Kind::Nested { tint, last: false }),
-            item(discord::server_id("3"), Kind::Nested { tint, last: true }),
+            item(
+                discord::server_id("2"),
+                Kind::Nested {
+                    tint,
+                    last: false,
+                    strip: true,
+                },
+            ),
+            item(
+                discord::server_id("3"),
+                Kind::Nested {
+                    tint,
+                    last: true,
+                    strip: true,
+                },
+            ),
             item(discord::server_id("4"), Kind::Server),
         ];
         rail
@@ -3751,6 +3785,40 @@ mod tests {
             column_drop_at(&discord::server_id("3"), lone_top + 20.0),
             Some((discord::server_id("4"), None))
         );
+    }
+
+    #[cfg(feature = "plugins")]
+    #[test]
+    fn a_column_without_folder_faces_reorders_members_when_the_rail_is_hidden() {
+        use yapfast_core::plugins::ui::{Part, UiOverrides};
+        let (mut app, _data) = crate::tests::preview();
+        let mut hidden = UiOverrides::default();
+        hidden.hide(Part::Rail);
+        app.plugin_ui = Some(Arc::new(hidden));
+        let member = Kind::Nested {
+            tint: FOLDER_COLOR,
+            last: false,
+            strip: false,
+        };
+        app.plugin_column.items = vec![
+            item(discord::server_id("2"), member.clone()),
+            item(discord::server_id("3"), member),
+        ];
+        let at = iced::Point::new(WIDTH / 2.0, app.ctx().above + GAP + TILE / 2.0 - 1.0);
+        let _ = update(
+            &mut app,
+            Event::ColumnDrag(discord::server_id("3"), at, iced::Point::ORIGIN),
+        );
+        let column = View {
+            s: &app.plugin_column,
+            cx: app.ctx(),
+            column: true,
+        };
+        let drop = column.destination().unwrap();
+        assert_eq!(drop.target, discord::server_id("2"));
+        assert_eq!(drop.before, Some(true));
+        let _ = update(&mut app, Event::CancelDrag);
+        assert!(drag_subscription(&app).is_none());
     }
 
     #[test]

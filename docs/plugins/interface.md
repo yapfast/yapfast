@@ -1032,9 +1032,10 @@ puts an open folder's servers in a bar of their own.
   own. A real row of the column — a folder's face, a server in or out of a
   folder — drags as the rail's rows do, and a drop commits as a rail drop
   does (`FileServer`): beside the row it lands on, or into the folder it
-  lands in the middle of. The plugin's own `item` rows never drag, and a
-  drop says nothing to the plugin beyond the usual `folders_change` its
-  commit causes.
+  lands in the middle of. A folder member takes a drop above or below it
+  even when `folder_faces: false` hides the folder's icon. The plugin's
+  own `item` rows never drag. The plugin hears only the usual
+  `folders_change` when a drop changes the list.
 - The folders the person has open are told to plugins as `folder_toggle`
   events (`servers.read`), and `servers.folders` says which are `open`, so
   a plugin that keeps open folders' servers in its column hears each
