@@ -134,6 +134,46 @@ impl Artwork {
         }
     }
 
+    #[cfg(any(target_os = "linux", windows))]
+    pub fn tray_voice(
+        &self,
+        size: u32,
+        unread: bool,
+        voice: yapfast_iced::TrayVoice,
+    ) -> Option<Rgba> {
+        use yapfast_iced::TrayVoice;
+        let svg = match voice {
+            TrayVoice::Disconnected => return self.tray(size, unread),
+            TrayVoice::Idle => {
+                return rasterize(
+                    br##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24">
+                        <circle cx="12" cy="12" r="9.5" fill="#43b581" fill-opacity="0.15" stroke="#43b581" stroke-opacity="0.8" stroke-width="1.5"/>
+                    </svg>"##,
+                    size,
+                );
+            }
+            TrayVoice::Speaking => {
+                return rasterize(
+                    br##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24">
+                        <circle cx="12" cy="12" r="10.25" fill="#43b581"/>
+                    </svg>"##,
+                    size,
+                );
+            }
+            TrayVoice::Muted => include_str!("../assets/icons/ui/mic-off.svg"),
+            TrayVoice::Deafened => include_str!("../assets/icons/ui/headphone-off.svg"),
+        };
+        // The existing symbols cut a transparent gap around the diagonal.
+        // Color the slash red and the symbol white for the system tray.
+        let svg = svg
+            .replace(
+                r#"stroke="currentColor" stroke-linecap="round" stroke-width="2""#,
+                r##"stroke="#f0545e" stroke-linecap="round" stroke-width="2""##,
+            )
+            .replace("currentColor", "#fff");
+        rasterize(svg.as_bytes(), size)
+    }
+
     pub fn tray(&self, size: u32, unread: bool) -> Option<Rgba> {
         let accent = match self {
             Self::Default => 0xffbf47,

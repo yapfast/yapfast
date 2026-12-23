@@ -72,7 +72,15 @@ right click on one opens its own choices beside the list
 (`place_menus::server_choices`, `Menu::side`): mute for each time or
 Unmute server, its levels and its two switches, which change that server
 alone and leave the menu open, a level or a switch checked in place.
-Close all folders comes last while a folder is open.
+While Discord is connected, Folder settings comes after Servers
+(`server_dialogs.rs`): a dialog with the folder's name, its colour from
+Discord's 21 swatches (the first its default, and a colour another client
+picked that isn't a swatch as a swatch of its own), Delete folder, Cancel
+and Done. Enter saves and Escape closes; the rail shows the new name and
+colour at once, and a refused save puts them back and says why in the
+dialog. Delete folder takes the folder apart, leaving its servers where
+they were, each on its own. Close all folders comes last while a folder is
+open.
 A middle click on a server or a folder marks it all read, as its menu's
 Mark as read does.
 

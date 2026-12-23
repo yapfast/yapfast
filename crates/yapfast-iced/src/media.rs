@@ -36,6 +36,12 @@ pub enum Fit {
     Contain,
 }
 
+enum ShotMode<'a> {
+    Normal,
+    Viewer,
+    Picker(&'a crate::animated::Players),
+}
+
 /// A picture in a box.
 pub struct Shot<'a> {
     /// The core's picture; none while it comes.
@@ -213,17 +219,27 @@ impl<'a> crate::ctx::Ctx<'a> {
     /// thread, its ground showing until then); a moving one plays.
     pub fn shot(self, shot: Shot<'a>) -> Element<'a, Message> {
         let size = shot.size;
-        self.shot_in(shot, size, false)
+        self.shot_in(shot, size, ShotMode::Normal)
     }
 
     /// A picture at its box's size in the middle of `viewport`, drawn from
     /// the core's own pixels: the picture viewer's while it zooms, which
     /// scales it as it draws.
     pub fn shot_centered(self, shot: Shot<'a>, viewport: Size) -> Element<'a, Message> {
-        self.shot_in(shot, viewport, true)
+        self.shot_in(shot, viewport, ShotMode::Viewer)
     }
 
-    fn shot_in(self, shot: Shot<'a>, viewport: Size, zoomed: bool) -> Element<'a, Message> {
+    /// Picker pictures already include the first animation frame.
+    pub fn picker_shot(
+        self,
+        players: &'a crate::animated::Players,
+        shot: Shot<'a>,
+    ) -> Element<'a, Message> {
+        let size = shot.size;
+        self.shot_in(shot, size, ShotMode::Picker(players))
+    }
+
+    fn shot_in(self, shot: Shot<'a>, viewport: Size, mode: ShotMode<'a>) -> Element<'a, Message> {
         let Shot {
             picture,
             size,
@@ -259,7 +275,7 @@ impl<'a> crate::ctx::Ctx<'a> {
         };
         let plays = self.plays_kind(animation_kind);
         let hover = self.plays_on_hover();
-        if zoomed {
+        if matches!(mode, ShotMode::Viewer) {
             let Some(picture) = shown else {
                 return Space::new()
                     .width(viewport.width)
@@ -333,8 +349,13 @@ impl<'a> crate::ctx::Ctx<'a> {
                     )
                 };
                 coming = hover && still.is_none();
-                self.pictures
+                let players = match mode {
+                    ShotMode::Picker(players) => players,
+                    _ => &self.pictures.players,
+                };
+                players
                     .animated(picture, size, at, cover, self.media_look())
+                    .preview(matches!(mode, ShotMode::Picker(_)))
                     .radius(radius)
                     .still(still)
                     .on_hover(hover)

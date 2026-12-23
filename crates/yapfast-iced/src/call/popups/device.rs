@@ -257,6 +257,57 @@ pub(super) fn device_menu<'a>(ctx: crate::ctx::Ctx<'a>, input: bool) -> Element<
         .into()
 }
 
+/// The camera menu, from a right click on the camera button: the
+/// cameras there are, the one the call films with ticked, and Voice &
+/// Video Settings. Choosing one films with it at once, in place of the
+/// one before, and keeps it for the next call, as Settings' choice does.
+pub(super) fn camera_menu<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
+    let theme = ctx.look.theme;
+    let voice = &ctx.state.voice;
+    let (rows, current) = device_rows(&voice.cameras, voice.camera.as_deref());
+    let mut menu = column![heading(theme, tr("CAMERA"), 8.0)]
+        .spacing(4)
+        .padding(6);
+    if rows.is_empty() {
+        menu = menu.push(
+            container(
+                text(tr("No cameras found. Connect one, then reopen this menu."))
+                    .size(13)
+                    .color(theme.muted),
+            )
+            .padding([0, 8]),
+        );
+    } else {
+        let mut list = column![];
+        for (index, label) in rows.into_iter().enumerate() {
+            let check = if current == Some(index) {
+                Check::Current
+            } else {
+                Check::None
+            };
+            let press =
+                (index < voice.cameras.len()).then_some(Message::Call(Event::CameraDevice(index)));
+            list = list.push(crate::call::popups::popup_row(
+                ctx, label, None, None, check, press,
+            ));
+        }
+        let shown = voice.cameras.len().clamp(1, DEVICES_SHOWN) as f32;
+        menu = menu.push(scroll_view(list).height(shown * controls::ITEM + 4.0));
+    }
+    menu.push(separator(theme))
+        .push(crate::call::popups::popup_row(
+            ctx,
+            tr("Voice & Video Settings"),
+            None,
+            Some(Icon::Settings),
+            Check::None,
+            Some(crate::app::settings(crate::settings::Event::Open(
+                crate::settings::Section::Voice,
+            ))),
+        ))
+        .into()
+}
+
 pub(super) fn call_soundboard_slider(ctx: crate::ctx::Ctx<'_>) -> Element<'_, Message> {
     soundboard_slider(ctx, ctx.call.soundboard_volume, |value, done| {
         Message::Call(Event::SoundboardVolume(value, done))

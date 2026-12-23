@@ -550,7 +550,6 @@ pub fn layer<'a>(ctx: Ctx<'a>) -> Option<Element<'a, Message>> {
     if newest_on_top {
         placed.reverse();
     }
-    let reduced = ctx.layout.reduced_motion();
     let width = WIDTH.min((ctx.look.window.width - 2.0 * MARGIN).max(160.0));
     let mut stack = column![]
         .spacing(GAP)
@@ -580,14 +579,12 @@ pub fn layer<'a>(ctx: Ctx<'a>) -> Option<Element<'a, Message>> {
             one.shown_by.clamp(0.0, 1.0),
             one.going,
         );
-        // In from its edge (or only faded, with Reduce motion or a theme
-        // that fades); a going card doesn't take the pointer.
-        let slide = if reduced
-            || matches!(
-                motion.open,
-                yapfast_iced_kit::theme::Transition::Fade
-                    | yapfast_iced_kit::theme::Transition::None
-            ) {
+        // In from its edge, or only faded with a theme that fades; a going
+        // card doesn't take the pointer.
+        let slide = if matches!(
+            motion.open,
+            yapfast_iced_kit::theme::Transition::Fade | yapfast_iced_kit::theme::Transition::None
+        ) {
             0.0
         } else {
             (1.0 - one.shown_by) * SLIDE

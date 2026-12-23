@@ -71,6 +71,9 @@ pub struct Layout {
     pub sync_reduced_motion: bool,
     #[serde(skip)]
     pub system_reduced_motion: bool,
+    /// Whether the mouse wheel's notches glide, as Accessibility's Smooth
+    /// scrolling chose; unset, they do unless motion is reduced.
+    pub smooth_scroll: Option<bool>,
     /// Reduced motion came on and stilled GIFs, emoji and stickers, as
     /// Discord's client overrides its animation settings then; choosing
     /// when they play, or reduced motion going, lets go of it.
@@ -425,6 +428,8 @@ pub struct Prefs {
     pub notifications: Option<bool>,
     pub notification_text: Option<bool>,
     pub flash_taskbar: Option<bool>,
+    /// Messages in the conversation in front sound too.
+    pub sound_in_current_channel: bool,
     /// Advanced: rendering with the GPU from the next start, closing to the
     /// tray, starting another Yapfast rather than showing this one.
     pub gpu_rendering: bool,
@@ -550,6 +555,11 @@ impl Layout {
         } else {
             self.reduce_motion
         }
+    }
+
+    /// Whether the mouse wheel's notches glide.
+    pub fn smooth_scroll(&self) -> bool {
+        self.smooth_scroll.unwrap_or(!self.reduced_motion())
     }
 
     /// When GIFs, emoji and stickers play: never while reduced motion
@@ -803,6 +813,9 @@ pub struct Voice {
     /// Yapfast's sounds: their instrument, how loud as a slider's
     /// percentage, and each one's own volume while adjusted.
     pub sound_set: yapfast_core::sounds::SoundSet,
+    /// Discord's sounds are the set, once downloaded, in place of the
+    /// instrument.
+    pub discord_sounds: bool,
     pub sound_volume: Option<u8>,
     pub adjust_each_sound: bool,
     pub each_sound: std::collections::BTreeMap<yapfast_core::sounds::Sound, u8>,
@@ -811,8 +824,7 @@ pub struct Voice {
     pub custom_sound_set: Option<bool>,
     /// Which sounds play their file; one with a file and no choice does.
     pub(crate) custom_sound_choices: BTreeMap<SoundSlot, Choice>,
-    /// The files, decoded, from this device's data folder; loaded only while
-    /// the custom set is on.
+    /// The files there are in this device's data folder.
     #[serde(skip)]
     pub(crate) custom_sounds: crate::custom_sounds::CustomSounds,
 }
@@ -886,13 +898,21 @@ impl Voice {
     /// How loud one of Yapfast's sounds plays, as a gain.
     pub fn sound_gain(&self, sound: yapfast_core::sounds::Sound) -> f32 {
         use yapfast_core::sounds::gain;
-        let each = self
-            .each_sound
-            .get(&sound)
-            .copied()
-            .filter(|_| self.adjust_each_sound)
-            .unwrap_or(100);
+        let each = if self.adjust_each_sound {
+            self.each_volume(sound)
+        } else {
+            100
+        };
         gain(self.sound_volume.unwrap_or(100)) * gain(each)
+    }
+
+    /// A sound's own volume, as its slider's percentage; until it's set, one
+    /// that follows another has that one's.
+    pub(crate) fn each_volume(&self, sound: yapfast_core::sounds::Sound) -> u8 {
+        let kept = |sound| self.each_sound.get(&sound).copied();
+        kept(sound)
+            .or_else(|| kept(sound.follows()?))
+            .unwrap_or(100)
     }
 
     pub(crate) fn uses_custom_sounds(&self) -> bool {
@@ -900,24 +920,39 @@ impl Voice {
     }
 
     pub(crate) fn sound_choice(&self, slot: SoundSlot) -> Choice {
-        let file = self.custom_sounds.contains_key(&slot);
-        match self.custom_sound_choices.get(&slot).copied() {
-            None if file => Choice::File,
-            Some(Choice::File) if !file => Choice::Default,
-            choice => choice.unwrap_or_default(),
+        let choice = self.custom_sound_choices.get(&slot).copied();
+        if self.custom_sounds.has_own(slot) {
+            choice.unwrap_or(Choice::File)
+        } else {
+            Choice::Default
         }
     }
 
+    /// Whether Discord's sounds are the set chosen.
+    pub(crate) fn plays_discords(&self) -> bool {
+        self.discord_sounds && self.custom_sounds.any_discords()
+    }
+
+    /// The user's own file `slot` plays.
+    fn own_file(&self, slot: SoundSlot) -> Option<std::path::PathBuf> {
+        let plays = self.uses_custom_sounds() && self.sound_choice(slot) == Choice::File;
+        plays.then(|| self.custom_sounds.own(slot)).flatten()
+    }
+
+    /// Discord's sound for `slot`, while they're the set.
+    pub(crate) fn discords_file(&self, slot: SoundSlot) -> Option<std::path::PathBuf> {
+        let plays = self.discord_sounds;
+        plays.then(|| self.custom_sounds.discords(slot)).flatten()
+    }
+
     pub(crate) fn apply_rings(&self) {
+        ring::set_sound_set(self.sound_set);
         ring::set_custom(Tone::ALL.map(|tone| {
-            if !self.uses_custom_sounds() {
-                return None;
-            }
             let slot = custom_sounds::ring_slot(tone);
-            match self.sound_choice(slot) {
-                Choice::Default => None,
-                Choice::File => self.custom_sounds.get(&slot).cloned(),
-            }
+            let custom = |gapless| move |file| ring::Custom { file, gapless };
+            // Discord's repeat on their own, as its client loops them.
+            (self.own_file(slot).map(custom(false)))
+                .or_else(|| self.discords_file(slot).map(custom(true)))
         }));
     }
 
@@ -947,27 +982,32 @@ impl Voice {
         speaker: Option<&str>,
     ) {
         use yapfast_core::sounds;
-        if let Some(samples) = self.custom_file(sound) {
-            return sounds::play_decoded(samples.clone(), gain, speaker);
+        if let Some(file) = self.custom_file(sound) {
+            return sounds::play_file(file, gain, speaker);
         }
         sounds::play(self.sound_set, sound, gain, speaker);
     }
 
-    /// The person's own file for `sound` while the Custom sound set is on
-    /// and that sound plays its file (Settings → Sounds): what plays in
-    /// place of the theme's or the set's sound.
+    /// The file `sound` plays in place of the theme's sound or the
+    /// instrument's (Settings → Sounds): the person's own while the Custom
+    /// sound set is on, else Discord's while they're the set. One that
+    /// follows another plays the person's file for that one until it has a
+    /// choice or a file of its own.
     pub(crate) fn custom_file(
         &self,
         sound: yapfast_core::sounds::Sound,
-    ) -> Option<&std::sync::Arc<[i16]>> {
-        if !self.uses_custom_sounds() {
-            return None;
-        }
-        let slot = SoundSlot::of_sound(sound);
-        if self.sound_choice(slot) != Choice::File {
-            return None;
-        }
-        self.custom_sounds.get(&slot)
+    ) -> Option<std::path::PathBuf> {
+        let own = SoundSlot::of_sound(sound);
+        let slot = match sound.follows() {
+            Some(followed)
+                if !self.custom_sound_choices.contains_key(&own)
+                    && !self.custom_sounds.has_own(own) =>
+            {
+                SoundSlot::of_sound(followed)
+            }
+            _ => own,
+        };
+        self.own_file(slot).or_else(|| self.discords_file(own))
     }
 }
 
@@ -1113,9 +1153,7 @@ impl Layout {
     pub fn open(root: &Path, running: &str) -> Self {
         let fresh = !root.join(LAYOUT).exists();
         let mut layout = Self::read(root);
-        if layout.voice.uses_custom_sounds() {
-            layout.voice.custom_sounds = custom_sounds::load(root);
-        }
+        layout.voice.custom_sounds = custom_sounds::CustomSounds::open(root);
         if layout.first_version.is_none() {
             let first = yapfast_core::new_tags::first_version(fresh, running);
             if fresh {

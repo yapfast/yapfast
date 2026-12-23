@@ -93,7 +93,7 @@ pub fn tabs_focused<'a, M: Clone + 'a>(
             tab.into()
         });
     }
-    let line = theme.line;
+    let line = theme.raised_line;
     stack![
         column![
             Space::new().height(TABS - 1.0),

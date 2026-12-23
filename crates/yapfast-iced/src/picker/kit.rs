@@ -30,6 +30,19 @@ pub const FIELD: &str = "picker-field";
 /// The rail's width, and its buttons'.
 pub const RAIL: f32 = 48.0;
 const RAIL_BUTTON: f32 = 36.0;
+const RAIL_GAP: f32 = 4.0;
+
+/// Include a button on either side. The top padding matches the gap.
+pub fn rail_range(scroll: Scroll, count: usize) -> std::ops::Range<usize> {
+    let step = RAIL_BUTTON + RAIL_GAP;
+    let top = scroll
+        .top
+        .min((count as f32 * step - scroll.height).max(0.))
+        .max(0.);
+    let first = (top / step).floor() as usize;
+    let last = ((top + scroll.height) / step).ceil() as usize;
+    first.saturating_sub(1)..(last + 1).min(count)
+}
 
 /// How far the grid is scrolled and how tall it shows.
 #[derive(Clone, Copy, Debug)]
@@ -68,6 +81,8 @@ pub struct Grid<T, S = ()> {
     pub tiles: Vec<Tile<T>>,
     pub sections: Vec<Section<S>>,
     pub height: f32,
+    tallest: f32,
+    unordered: bool,
 }
 
 impl<T, S> Default for Grid<T, S> {
@@ -76,6 +91,8 @@ impl<T, S> Default for Grid<T, S> {
             tiles: Vec::new(),
             sections: Vec::new(),
             height: 0.0,
+            tallest: 0.0,
+            unordered: false,
         }
     }
 }
@@ -83,16 +100,28 @@ impl<T, S> Default for Grid<T, S> {
 impl<T, S> Grid<T, S> {
     pub fn place(&mut self, at: Rectangle, item: T) {
         self.height = self.height.max(at.y + at.height);
+        self.tallest = self.tallest.max(at.height);
+        self.unordered |= self.tiles.last().is_some_and(|last| last.at.y > at.y);
         self.tiles.push(Tile { at, item });
     }
 
-    /// The tiles within a screen's margin of what shows, by their place.
-    pub fn in_sight(&self, scroll: Scroll) -> impl Iterator<Item = (usize, &Tile<T>)> {
-        let (from, to) = (scroll.top - MARGIN, scroll.top + scroll.height + MARGIN);
-        self.tiles
+    // Masonry places tiles in top-edge order. Bottom edges can cross:
+    // keep tall tiles that start above the viewport but still overlap it.
+    fn between(&self, from: f32, to: f32) -> impl Iterator<Item = (usize, &Tile<T>)> {
+        let tiles = &self.tiles;
+        let range = if self.unordered {
+            0..tiles.len()
+        } else {
+            tiles.partition_point(|tile| tile.at.y + self.tallest < from)
+                ..tiles.partition_point(|tile| tile.at.y <= to)
+        };
+        tiles[range.clone()]
             .iter()
             .enumerate()
-            .filter(move |(_, tile)| tile.at.y + tile.at.height >= from && tile.at.y <= to)
+            .filter_map(move |(offset, tile)| {
+                (tile.at.y + tile.at.height >= from && tile.at.y <= to)
+                    .then_some((range.start + offset, tile))
+            })
     }
 
     /// The section the grid's top is in.
@@ -110,12 +139,77 @@ impl<T, S> Grid<T, S> {
         build: u64,
         tile: impl Fn(usize, &'a T, Size) -> Element<'a, Message>,
     ) -> Rows<'a, Message> {
+        let visible = self.between(scroll.top - BUFFER, scroll.top + scroll.height + BUFFER);
+        self.rows_for(visible, build, tile)
+    }
+
+    pub fn rows_for<'a>(
+        &'a self,
+        tiles: impl Iterator<Item = (usize, &'a Tile<T>)>,
+        build: u64,
+        tile: impl Fn(usize, &'a T, Size) -> Element<'a, Message>,
+    ) -> Rows<'a, Message> {
         let mut rows = Rows::new(self.height);
-        for (index, placed) in self.in_sight(scroll) {
+        for (index, placed) in tiles {
             let key = build.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ index as u64;
             rows.place(key, placed.at, tile(index, &placed.item, placed.at.size()));
         }
         rows
+    }
+}
+
+// Half a sticker row for widget continuity. Requests reach farther ahead.
+const BUFFER: f32 = 52.0;
+
+#[derive(Default)]
+pub struct Previews {
+    top: f32,
+    upwards: bool,
+    jumping: bool,
+    indices: Option<Vec<usize>>,
+}
+
+impl Previews {
+    /// Keep less behind the viewport. Reuse the indices and skip rebuilding
+    /// URL lists when the same tiles are still in reach.
+    pub fn changed<T, S>(
+        &mut self,
+        grid: &Grid<T, S>,
+        scroll: Scroll,
+        force: bool,
+    ) -> Option<&[usize]> {
+        let distance = (scroll.top - self.top).abs();
+        if distance > 0.0 {
+            // A jump beyond the entire prefetch window cannot use that
+            // extra row of pictures. Restore it as soon as motion slows.
+            self.jumping = self.indices.is_some() && distance > scroll.height + MARGIN;
+        }
+        if scroll.top < 1.0 || distance >= 16.0 {
+            self.upwards = scroll.top >= 1.0 && scroll.top < self.top;
+            self.top = scroll.top;
+        }
+        let (before, after) = if self.jumping {
+            (BUFFER, BUFFER)
+        } else if self.upwards {
+            (MARGIN, BUFFER)
+        } else {
+            (BUFFER, MARGIN)
+        };
+        let bottom = scroll.top + scroll.height;
+        let candidates = || grid.between(scroll.top - before, bottom + after);
+        let indices = || candidates().map(|(index, _)| index);
+        if !force
+            && self
+                .indices
+                .as_ref()
+                .is_some_and(|old| old.iter().copied().eq(indices()))
+        {
+            return None;
+        }
+        let asked = self.indices.get_or_insert_with(Vec::new);
+        asked.clear();
+        asked.extend(indices());
+        Some(asked)
     }
 }
 
@@ -269,12 +363,13 @@ pub fn search_field<'a>(
 pub fn rail<'a>(
     marks: impl IntoIterator<Item = Element<'a, Message>>,
     current: Option<usize>,
+    tab: Tab,
     theme: &'a Theme,
 ) -> Element<'a, Message> {
     let (wash, active, panel) = (theme.wash(0.12), theme.active, theme.panel);
     let mut rail = column![]
-        .spacing(4)
-        .padding(Padding::ZERO.top(4))
+        .spacing(RAIL_GAP)
+        .padding(Padding::ZERO.top(RAIL_GAP))
         .align_x(Alignment::Center)
         .width(RAIL);
     for (index, mark) in marks.into_iter().enumerate() {
@@ -295,7 +390,16 @@ pub fn rail<'a>(
         );
     }
     // It scrolls when its sections outgrow it, with no bar.
-    container(scroll_view(rail).barless())
+    let mut rail = scroll_view(rail).barless();
+    if tab == Tab::Stickers {
+        rail = rail.on_scroll(|viewport| {
+            Message::Picker(Event::StickerRail(Scroll {
+                top: viewport.absolute_offset().y,
+                height: viewport.bounds().height,
+            }))
+        });
+    }
+    container(rail)
         .width(RAIL)
         .height(Length::Fill)
         .style(move |_| crate::style::fill(panel))
@@ -496,6 +600,63 @@ impl Masonry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn picker_masonry_keeps_tall_and_out_of_order_tiles() {
+        let mut grid = Grid::<()>::default();
+        for (y, height) in [
+            (0., 500.),
+            (0., 80.),
+            (90., 80.),
+            (180., 80.),
+            (270., 80.),
+            (520., 100.),
+            (10., 220.),
+        ] {
+            grid.place(
+                Rectangle::new(iced::Point::new(0., y), Size::new(90., height)),
+                (),
+            );
+            for top in [0., 80., 133.5, 230., 500., 720.] {
+                let expected = grid
+                    .tiles
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, tile)| {
+                        tile.at.y <= top + 100. && tile.at.y + tile.at.height >= top
+                    })
+                    .map(|(index, _)| index);
+                assert!(
+                    grid.between(top, top + 100.)
+                        .map(|(index, _)| index)
+                        .eq(expected)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn picker_preview_requests_follow_reversals_and_skip_unchanged_rows() {
+        let mut grid = Grid::<()>::default();
+        for i in 0..20 {
+            grid.place(
+                Rectangle::new(iced::Point::new(0., i as f32 * 100.), Size::new(90., 90.)),
+                (),
+            );
+        }
+        let mut previews = Previews::default();
+        let scroll = |top| Scroll { top, height: 200. };
+        let down = previews.changed(&grid, scroll(600.), false).unwrap();
+        assert!(down.contains(&10) && !down.contains(&3));
+        assert!(previews.changed(&grid, scroll(601.), false).is_none());
+        assert!(previews.changed(&grid, scroll(601.), true).is_some());
+        let up = previews.changed(&grid, scroll(550.), false).unwrap();
+        assert!(up.contains(&3) && !up.contains(&10));
+        let jump = previews.changed(&grid, scroll(1200.), false).unwrap();
+        assert!(jump.contains(&12) && jump.contains(&14) && !jump.contains(&16));
+        let slow = previews.changed(&grid, scroll(1210.), false).unwrap();
+        assert!(slow.contains(&16));
+    }
 
     #[test]
     fn masonry_fills_the_shortest_column_first() {

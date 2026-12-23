@@ -319,6 +319,7 @@ pub fn show(app: &mut App) {
         }
     }
     let asked = asked(app);
+    let reduced = app.layout.reduced_motion();
     for pane in [Pane::Sidebar, Pane::Members] {
         let ask = match pane {
             Pane::Sidebar => asked.0.clone(),
@@ -340,7 +341,9 @@ pub fn show(app: &mut App) {
                 }
                 fold.open = state.open || state.pinned;
                 fold.pinned = state.pinned;
-                fold.reveal = state.step(fold.open, fold.animate_ms);
+                // Reduce motion snaps it, whatever the plugin asked.
+                let ms = if reduced { 0 } else { fold.animate_ms };
+                fold.reveal = state.step(fold.open, ms);
                 Some(fold)
             }
             None => {

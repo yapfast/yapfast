@@ -22,6 +22,8 @@ use crate::{
 const API: &str = "https://discord.com/api/v9";
 /// The web client's page, which carries its build number.
 const WEB_APP: &str = "https://discord.com/app";
+/// Where the web client loads its own files from, such as its sounds.
+const WEB_ASSETS: &str = "https://discord.com/assets";
 const UNAUTHORIZED: &str = "Discord rejected the login. Link Discord again.";
 /// A public server returned by Discord's Server Discovery endpoints.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2777,6 +2779,16 @@ impl Api {
     pub async fn download_now(&self, url: &str, limit: usize) -> Result<Vec<u8>> {
         allowed(url)?;
         self.read_file(url, limit).await
+    }
+
+    /// Downloads one of the web client's own files, by its name in Discord's
+    /// `/assets/`, refusing anything over `limit` bytes. It needs no login.
+    pub async fn web_asset(&self, name: &str, limit: usize) -> Result<Vec<u8>> {
+        let url = match client::test_server() {
+            Some(server) => format!("{server}/assets/{name}"),
+            None => format!("{WEB_ASSETS}/{name}"),
+        };
+        self.read_file(&url, limit).await
     }
 
     /// Downloads a file without checking where it is from.

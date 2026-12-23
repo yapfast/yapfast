@@ -2336,6 +2336,7 @@ fn the_review_names_the_camera_the_screen_and_link_previews() {
             name: "Random Voice".into(),
             version: "1.1.1".into(),
             capabilities: vec![
+                "messages.read".into(),
                 "voice.control".into(),
                 "voice.camera".into(),
                 "voice.screen".into(),
@@ -2349,10 +2350,11 @@ fn the_review_names_the_camera_the_screen_and_link_previews() {
     );
     assert!(present(&app, "Camera and screen"), "a kind of its own");
     for line in [
-        "Can turn on your camera in calls without asking you each time; you're asked the first time",
-        "Can share your screen or a window in calls without asking you each time; you're asked the first time",
-        "Connects to the sites it lists, and can have Discord open links to them as you",
+        "Can turn on your camera in calls. Yapfast asks only the first time.",
+        "Can share your screen or a window in calls. Yapfast asks only the first time.",
+        "Can request link previews using your Discord account",
         "Connects to example.com",
+        "This plugin could send your messages to the site listed below.",
     ] {
         assert!(present(&app, line), "{line}");
     }
@@ -2519,6 +2521,8 @@ fn an_install_review_is_a_dialog_over_settings() {
             capabilities: vec!["messages.read".into()],
             reviewed: true,
             source: "https://codeberg.org/ada/word-filter".into(),
+            path: "packages/filter".into(),
+            commit: "1234567890abcdef".into(),
             ..Review::default()
         },
     );
@@ -2526,6 +2530,11 @@ fn an_install_review_is_a_dialog_over_settings() {
     assert!(present(&app, "Word Filter") && present(&app, "by Ada"));
     assert!(present(&app, "Hides words you'd rather not read."));
     assert!(present(&app, "Reads your messages"), "its permissions");
+    assert!(present(&app, "Reviewed by marketplace maintainers"));
+    assert!(present(
+        &app,
+        "https://codeberg.org/ada/word-filter · packages/filter · 1234567890ab"
+    ));
     assert!(present(&app, "Cancel"));
     assert!(!present(&app, "Update"), "a new install says Install");
 
@@ -2567,6 +2576,37 @@ fn an_install_review_is_a_dialog_over_settings() {
         rows,
         "and none that says Install"
     );
+}
+
+/// A long description must not push an unreviewed origin or either action
+/// below the first screen of a short window.
+#[test]
+fn a_url_review_shows_the_source_before_the_plugins_description() {
+    use yapfast_core::plugins::page::Review;
+
+    let (mut app, _data) = super::preview();
+    app.shell.frame = iced::Size::new(740.0, 480.0);
+    reviewing(
+        &mut app,
+        Review {
+            name: "Word Filter".into(),
+            version: "1.1.0".into(),
+            source: "https://codeberg.org/ada/word-filter".into(),
+            description: "Hides words you choose. ".repeat(100),
+            ..Review::default()
+        },
+    );
+    for label in [
+        "Unreviewed source",
+        "https://codeberg.org/ada/word-filter",
+        "Cancel",
+        "Install",
+    ] {
+        assert!(shows(&app, label), "{label}");
+    }
+    assert!(!present(&app, "Reviewed by marketplace maintainers"));
+    assert!(present(&app, "Permissions"), "the review continues below");
+    assert!(!shows(&app, "Permissions"));
 }
 
 /// Installing from the marketplace leaves the person where they are: the tab

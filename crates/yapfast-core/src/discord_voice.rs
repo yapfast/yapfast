@@ -569,6 +569,9 @@ pub(crate) async fn call(
         // Alone in a one-to-one call since the last time this became so,
         // and the call ends when `alone_until` comes.
         let mut by_myself = false;
+        // Someone moved this account, which shows with the people there: the
+        // last channel's going after it would sound like one leaving.
+        let mut moved_here = false;
         let alone_until = tokio::time::sleep(IDLE_DISCONNECT);
         tokio::pin!(alone_until);
         loop {
@@ -594,7 +597,7 @@ pub(crate) async fn call(
                 &cameras,
             );
             cameras.ask(&mut call, participants.iter().filter(|person| !person.local).count());
-            if participants != state.participants {
+            if participants != state.participants || std::mem::take(&mut moved_here) {
                 state.participants = participants;
                 snapshots.send_replace(state.clone());
             }
@@ -1143,7 +1146,7 @@ pub(crate) async fn call(
                     Live::VoiceChannel { guild: moved, channel: to } if moved == guild && to != channel => {
                         channel = to;
                         moved_to(state, &discord_states.borrow(), guild, &channel);
-                        snapshots.send_replace(state.clone());
+                        moved_here = true;
                         // Those connected in the last channel aren't in
                         // this one; the call's connection there says who is.
                         discord.heard_in_call(guild, &channel, &[]);

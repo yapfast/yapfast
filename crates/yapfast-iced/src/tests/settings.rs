@@ -200,8 +200,87 @@ fn clearing_logs_keeps_the_viewer_and_append_writer_working() {
 }
 
 #[test]
+fn discords_sounds_download_for_every_sound_and_go_again() {
+    use yapfast_core::{client_sounds::SOUNDS, sounds::Sound, themes::media::SoundSlot};
+
+    use crate::custom_sounds;
+
+    let (mut app, folder) = preview();
+    open(&mut app, Section::Sounds);
+    const FAILED: &str = "Couldn't download Discord's sounds. Check your connection and try again.";
+    let sounds = |event| crate::app::settings(Event::Sounds(event));
+    let own = &mut app.layout.voice.custom_sounds;
+    own.upload(SoundSlot::Leave, &[7, -7]).unwrap();
+    assert!(shows(&app, "Download"));
+    interact(&mut app, |ui| {
+        ui.click("Download").expect("the button");
+    });
+    assert!(shows(&app, "Downloading..."));
+
+    // It fails, and nothing changed.
+    let _ = app.update(sounds(SoundsEvent::DiscordDownloaded(false)));
+    assert!(shows(&app, FAILED));
+    assert!(!app.layout.voice.plays_discords());
+
+    // They come after Settings closed.
+    let came = SOUNDS.map(|(slot, ..)| (slot, vec![100, -100]));
+    custom_sounds::keep_discords(folder.path(), &came).unwrap();
+    let _ = app.close_settings();
+    let _ = app.update(sounds(SoundsEvent::DiscordDownloaded(true)));
+    let mut app = start(&folder, true);
+    open(&mut app, Section::Sounds);
+    let voice = &app.layout.voice;
+    assert!(!voice.uses_custom_sounds());
+    let plays = |app: &App, sound| {
+        let file = app.layout.voice.custom_file(sound)?;
+        let folder = folder.path().join("custom-sounds");
+        Some(file.strip_prefix(folder).unwrap().to_str()?.to_owned())
+    };
+    for sound in Sound::ALL {
+        let file = format!("discord/{}.pcm", SoundSlot::of_sound(sound).name());
+        assert_eq!(plays(&app, sound), Some(file));
+    }
+    assert!(!shows(&app, FAILED));
+
+    // They're the sound set, which another takes over from and back.
+    interact(&mut app, |ui| {
+        ui.click("Discord").expect("the sound set list");
+    });
+    interact(&mut app, |ui| {
+        ui.click("Glow").expect("an instrument");
+    });
+    assert_eq!(plays(&app, Sound::Leave), None);
+    interact(&mut app, |ui| {
+        ui.click("Glow").expect("the sound set list");
+    });
+    interact(&mut app, |ui| {
+        ui.click("Discord").expect("Discord's sounds");
+    });
+    assert_eq!(
+        plays(&app, Sound::Leave).as_deref(),
+        Some("discord/leave.pcm")
+    );
+
+    // The person's own files play over them.
+    app.layout.voice.custom_sound_set = Some(true);
+    assert_eq!(plays(&app, Sound::Leave).as_deref(), Some("leave.pcm"));
+    assert_eq!(
+        plays(&app, Sound::Join).as_deref(),
+        Some("discord/join.pcm")
+    );
+
+    // Removed, the instrument chosen before is back.
+    let _ = app.update(sounds(SoundsEvent::RemoveDiscords));
+    assert!(shows(&app, "Download"));
+    assert!(shows(&app, "Glow"));
+    assert!(!shows(&app, "Discord"));
+    assert_eq!(plays(&app, Sound::Leave).as_deref(), Some("leave.pcm"));
+    assert_eq!(plays(&app, Sound::Join), None);
+}
+
+#[test]
 fn custom_sounds_show_call_tones_and_keep_files_when_turned_off() {
-    use yapfast_core::themes::media::SoundSlot;
+    use yapfast_core::{sounds::Sound, themes::media::SoundSlot};
 
     use crate::custom_sounds::Choice;
 
@@ -254,16 +333,20 @@ fn custom_sounds_show_call_tones_and_keep_files_when_turned_off() {
         app.layout.voice.sound_choice(SoundSlot::Ringback),
         Choice::Default,
     );
-    crate::custom_sounds::save(folder.path(), SoundSlot::Ring, &[100, -100]).unwrap();
+    app.layout
+        .voice
+        .custom_sounds
+        .upload(SoundSlot::Ring, &[100, -100])
+        .unwrap();
     interact(&mut app, |ui| {
         ui.click("Custom sound set")
             .expect("turn the custom set off");
     });
-    assert!(app.layout.voice.custom_sounds.is_empty());
+    assert!(app.layout.voice.custom_file(Sound::Join).is_none());
     let mut reopened = start(&folder, true);
     open(&mut reopened, Section::Sounds);
     assert!(!reopened.layout.voice.uses_custom_sounds());
-    assert!(reopened.layout.voice.custom_sounds.is_empty());
+    assert!(!shows(&reopened, "Uploaded file"));
     interact(&mut reopened, |ui| {
         ui.click("Custom sound set")
             .expect("turn the custom set back on");
@@ -337,6 +420,31 @@ fn settings_open_and_close_as_a_popup() {
     let _ = app.update(Message::PopupGone(Popup::Layer(Layer::Settings)));
     assert!(app.win.settings.leaving().is_none(), "gone");
     assert!(app.popups_moving().is_empty());
+}
+
+/// With motion reduced, by the switch or by the desktop, popups come and go
+/// at once and nothing moves under the pointer, whichever theme shows.
+#[test]
+fn reduced_motion_opens_and_closes_popups_at_once() {
+    let (mut app, _folder) = preview();
+    assert!(!app.theme.motion().duration(false).is_zero());
+    app.layout.sync_reduced_motion = true;
+    let _ = app.update(Message::Shell(crate::shell::Event::SystemMotion(Some(
+        true,
+    ))));
+    open(&mut app, Section::Account);
+    let still = |app: &App| {
+        let motion = app.theme.motion();
+        motion == motion.still() && motion.duration(false).is_zero()
+    };
+    assert!(still(&app));
+    let _ = app.update(crate::settings::appearance_event(
+        crate::settings::ThemeEvent::Choose("sakura".into()),
+    ));
+    assert!(still(&app), "another theme too");
+    // Going, they show nothing more and say so on the next frame.
+    let _ = app.update(crate::app::settings(Event::Close));
+    assert!(app.theme.motion().duration(true).is_zero());
 }
 
 /// Settings opened again as they close are the new ones, opening: the
@@ -2403,6 +2511,34 @@ fn reduced_motion_stills_animations_and_can_follow_the_desktop() {
     assert_eq!(layout["sync_reduced_motion"], false);
     assert_eq!(layout["reduce_motion"], false);
     assert_eq!(layout["animate_stilled"], false);
+}
+
+/// Smooth scrolling goes with reduced motion until it's chosen apart from
+/// it, which is kept.
+#[test]
+fn smooth_scrolling_follows_reduced_motion_until_chosen() {
+    let (mut app, folder) = preview();
+    open(&mut app, Section::Accessibility);
+    let flip = |app: &mut App, name: &str| {
+        interact(app, |ui| {
+            ui.click(name).expect("the switch");
+        });
+    };
+    assert!(app.layout.smooth_scroll());
+    flip(&mut app, "Enable Reduced Motion");
+    assert!(!app.layout.smooth_scroll(), "off with it");
+    flip(&mut app, "Smooth scrolling");
+    assert!(app.layout.smooth_scroll() && app.layout.reduced_motion());
+    assert_eq!(stored(&folder)["smooth_scroll"], true);
+    assert!(start(&folder, true).layout.smooth_scroll(), "kept");
+    // Off again is as reduced motion has it, so it follows that once more.
+    flip(&mut app, "Smooth scrolling");
+    assert!(!app.layout.smooth_scroll());
+    flip(&mut app, "Enable Reduced Motion");
+    assert!(app.layout.smooth_scroll());
+    // Off without reduced motion too.
+    flip(&mut app, "Smooth scrolling");
+    assert!(!app.layout.smooth_scroll() && !app.layout.reduced_motion());
 }
 
 #[test]

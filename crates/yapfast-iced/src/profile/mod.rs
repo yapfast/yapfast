@@ -421,12 +421,14 @@ impl Profiles {
             Event::Pointed(pointed) => {
                 self.pointed = pointed;
                 cx.request(Request::Ask);
-                return self.point_effect(false, pointed, cx.state());
+                let reduced = cx.layout.reduced_motion();
+                return self.point_effect(false, pointed, reduced, cx.state());
             }
             Event::PanelPointed(pointed) => {
                 self.panel_pointed = pointed;
                 cx.request(Request::Ask);
-                return self.point_effect(true, pointed, cx.state());
+                let reduced = cx.layout.reduced_motion();
+                return self.point_effect(true, pointed, reduced, cx.state());
             }
             Event::EffectTick(generation) => return self.effect_tick(generation, cx.state()),
             Event::FriendSearch(words) => {

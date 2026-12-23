@@ -14,6 +14,7 @@ pub const DEFAULT_SIZE: u32 = 2048;
 pub const MAX_SIZE: u32 = 2048;
 
 use crate::core::Size;
+use crate::core::time::{Duration, Instant};
 use crate::graphics::color;
 
 use std::sync::Arc;
@@ -22,24 +23,27 @@ use std::sync::Arc;
 pub struct Atlas {
     size: u32,
     backend: wgpu::Backend,
-    texture: wgpu::Texture,
-    texture_view: wgpu::TextureView,
-    texture_bind_group: Arc<wgpu::BindGroup>,
+    backing: Option<Backing>,
     texture_layout: wgpu::BindGroupLayout,
     layers: Vec<Layer>,
+    last_resize: Instant,
+}
+
+#[derive(Debug)]
+struct Backing {
+    texture: wgpu::Texture,
+    bind_group: Arc<wgpu::BindGroup>,
 }
 
 impl Atlas {
     pub fn new(
-        device: &wgpu::Device,
         backend: wgpu::Backend,
         texture_layout: wgpu::BindGroupLayout,
     ) -> Self {
-        Self::with_size(device, backend, texture_layout, DEFAULT_SIZE)
+        Self::with_size(backend, texture_layout, DEFAULT_SIZE)
     }
 
     pub fn with_size(
-        device: &wgpu::Device,
         backend: wgpu::Backend,
         texture_layout: wgpu::BindGroupLayout,
         size: u32,
@@ -54,64 +58,37 @@ impl Atlas {
             _ => vec![Layer::Empty],
         };
 
-        let extent = wgpu::Extent3d {
-            width: size,
-            height: size,
-            depth_or_array_layers: layers.len() as u32,
-        };
-
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("iced_wgpu::image texture atlas"),
-            size: extent,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: if color::GAMMA_CORRECTION {
-                wgpu::TextureFormat::Rgba8UnormSrgb
-            } else {
-                wgpu::TextureFormat::Rgba8Unorm
-            },
-            usage: wgpu::TextureUsages::COPY_DST
-                | wgpu::TextureUsages::COPY_SRC
-                | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        });
-
-        let texture_view = texture.create_view(&wgpu::TextureViewDescriptor {
-            dimension: Some(wgpu::TextureViewDimension::D2Array),
-            ..Default::default()
-        });
-
-        let texture_bind_group =
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("iced_wgpu::image texture atlas bind group"),
-                layout: &texture_layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&texture_view),
-                }],
-            });
-
         Atlas {
             size,
             backend,
-            texture,
-            texture_view,
-            texture_bind_group: Arc::new(texture_bind_group),
+            backing: None,
             texture_layout,
             layers,
+            last_resize: Instant::now(),
         }
     }
 
     pub fn bind_group(&self) -> &Arc<wgpu::BindGroup> {
-        &self.texture_bind_group
+        &self.backing.as_ref().expect("Uploaded atlas entry").bind_group
+    }
+
+    #[cfg(all(feature = "image", not(target_arch = "wasm32")))]
+    pub(super) fn texture_bytes(&self) -> usize {
+        let Some(backing) = &self.backing else {
+            return 0;
+        };
+        let size = backing.texture.size();
+        (size.width as usize)
+            .saturating_mul(size.height as usize)
+            .saturating_mul(size.depth_or_array_layers as usize)
+            .saturating_mul(4)
     }
 
     pub fn upload(
         &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        belt: &mut wgpu::util::StagingBelt,
+        belt: &mut crate::staging::Belt,
         width: u32,
         height: u32,
         pixels: &[u8],
@@ -120,9 +97,11 @@ impl Atlas {
             let current_size = self.layers.len();
             let entry = self.allocate(width, height)?;
 
-            // We grow the internal texture after allocating if necessary
-            let new_layers = self.layers.len() - current_size;
-            self.grow(new_layers, device, encoder, self.backend);
+            // Yapfast port: allocate the GPU texture on the first upload,
+            // at the number of layers this image actually needs.
+            if self.backing.is_none() || self.layers.len() > current_size {
+                self.resize(device, encoder, current_size);
+            }
 
             entry
         };
@@ -177,6 +156,22 @@ impl Atlas {
                     self.deallocate(&fragment.allocation);
                 }
             }
+        }
+    }
+
+    // Yapfast port: reclaim trailing empty layers without changing the
+    // indices of any live entries. Keep room for new images and avoid
+    // repeatedly resizing while a stream or a scrolling list fills the atlas.
+    pub fn trim(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+    ) {
+        if let Some(keep) = layers_to_keep(self.backend, &self.layers)
+            && self.last_resize.elapsed() >= Duration::from_secs(2)
+        {
+            self.layers.truncate(keep);
+            self.resize(device, encoder, keep);
         }
     }
 
@@ -289,6 +284,9 @@ impl Atlas {
         log::debug!("Deallocating atlas: {allocation:?}");
 
         match allocation {
+            Allocation::Texture(_) => {
+                unreachable!("Standalone texture is not in the atlas")
+            }
             Allocation::Full { layer, .. } => {
                 self.layers[*layer] = Layer::Empty;
             }
@@ -314,7 +312,7 @@ impl Atlas {
         allocation: &Allocation,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        belt: &mut wgpu::util::StagingBelt,
+        belt: &mut crate::staging::Belt,
     ) {
         let (x, y) = allocation.position();
         let Size { width, height } = allocation.size();
@@ -421,7 +419,7 @@ impl Atlas {
                 },
             },
             wgpu::TexelCopyTextureInfo {
-                texture: &self.texture,
+                texture: &self.backing.as_ref().expect("Atlas texture").texture,
                 mip_level: 0,
                 origin: wgpu::Origin3d {
                     x: x - padding.width,
@@ -438,23 +436,18 @@ impl Atlas {
         );
     }
 
-    fn grow(
+    fn resize(
         &mut self,
-        amount: usize,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        backend: wgpu::Backend,
+        copy_layers: usize,
     ) {
-        if amount == 0 {
-            return;
-        }
-
         // On the GL backend if layers.len() is a multiple of 6 we need to help wgpu figure out that this texture
         // is still a `GL_TEXTURE_2D_ARRAY` rather than `GL_TEXTURE_CUBE_MAP` or `GL_TEXTURE_CUBE_ARRAY`.
         // This will over-allocate some unused memory on GL, but it's better than not being able to
         // grow the atlas past multiples of 6!
         // https://github.com/gfx-rs/wgpu/blob/004e3efe84a320d9331371ed31fa50baa2414911/wgpu-hal/src/gles/mod.rs#L371
-        let depth_or_array_layers = match backend {
+        let depth_or_array_layers = match self.backend {
             wgpu::Backend::Gl if self.layers.len().is_multiple_of(6) => {
                 self.layers.len() as u32 + 1
             }
@@ -482,61 +475,440 @@ impl Atlas {
             view_formats: &[],
         });
 
-        let amount_to_copy = self.layers.len() - amount;
-
-        for (i, layer) in
-            self.layers.iter_mut().take(amount_to_copy).enumerate()
-        {
-            if layer.is_empty() {
-                continue;
+        if let Some(old) = &self.backing {
+            for (i, layer) in self.layers.iter().take(copy_layers).enumerate() {
+                if layer.is_empty() {
+                    continue;
+                }
+                encoder.copy_texture_to_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &old.texture,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d {
+                            x: 0,
+                            y: 0,
+                            z: i as u32,
+                        },
+                        aspect: wgpu::TextureAspect::default(),
+                    },
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &new_texture,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d {
+                            x: 0,
+                            y: 0,
+                            z: i as u32,
+                        },
+                        aspect: wgpu::TextureAspect::default(),
+                    },
+                    wgpu::Extent3d {
+                        width: self.size,
+                        height: self.size,
+                        depth_or_array_layers: 1,
+                    },
+                );
             }
-
-            encoder.copy_texture_to_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &self.texture,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d {
-                        x: 0,
-                        y: 0,
-                        z: i as u32,
-                    },
-                    aspect: wgpu::TextureAspect::default(),
-                },
-                wgpu::TexelCopyTextureInfo {
-                    texture: &new_texture,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d {
-                        x: 0,
-                        y: 0,
-                        z: i as u32,
-                    },
-                    aspect: wgpu::TextureAspect::default(),
-                },
-                wgpu::Extent3d {
-                    width: self.size,
-                    height: self.size,
-                    depth_or_array_layers: 1,
-                },
-            );
         }
 
-        self.texture = new_texture;
-        self.texture_view =
-            self.texture.create_view(&wgpu::TextureViewDescriptor {
+        let texture_view =
+            new_texture.create_view(&wgpu::TextureViewDescriptor {
                 dimension: Some(wgpu::TextureViewDimension::D2Array),
                 ..Default::default()
             });
 
-        self.texture_bind_group =
+        let bind_group =
             Arc::new(device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("iced_wgpu::image texture atlas bind group"),
                 layout: &self.texture_layout,
                 entries: &[wgpu::BindGroupEntry {
                     binding: 0,
                     resource: wgpu::BindingResource::TextureView(
-                        &self.texture_view,
+                        &texture_view,
                     ),
                 }],
             }));
+        self.backing = Some(Backing { texture: new_texture, bind_group });
+        self.last_resize = Instant::now();
+    }
+}
+
+fn layers_to_keep(backend: wgpu::Backend, layers: &[Layer]) -> Option<usize> {
+    let minimum = if backend == wgpu::Backend::Gl { 2 } else { 1 };
+    let used = layers.iter().rposition(|layer| !layer.is_empty());
+    let Some(last) = used else {
+        return (layers.len() > minimum).then_some(minimum);
+    };
+
+    // Leave one spare layer after the last live allocation. Copying the live
+    // layers is worthwhile only if at least four layers and half the atlas
+    // can be released.
+    let keep = (last + 2).max(minimum);
+    (layers.len().saturating_sub(keep) >= 4 && keep <= layers.len() / 2)
+        .then_some(keep)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_atlas_keeps_the_backend_minimum() {
+        let layers = [Layer::Empty, Layer::Empty, Layer::Empty];
+        assert_eq!(layers_to_keep(wgpu::Backend::Dx12, &layers), Some(1));
+        assert_eq!(layers_to_keep(wgpu::Backend::Gl, &layers), Some(2));
+        assert_eq!(layers_to_keep(wgpu::Backend::Gl, &layers[..2]), None);
+    }
+
+    #[test]
+    fn shrink_only_reclaims_a_large_empty_tail() {
+        let mut layers = [
+            Layer::Full,
+            Layer::Empty,
+            Layer::Empty,
+            Layer::Empty,
+            Layer::Empty,
+            Layer::Empty,
+            Layer::Empty,
+            Layer::Empty,
+        ];
+        assert_eq!(layers_to_keep(wgpu::Backend::Dx12, &layers), Some(2));
+        assert_eq!(layers_to_keep(wgpu::Backend::Dx12, &layers[..5]), None);
+
+        layers[3] = Layer::Full;
+        assert_eq!(layers_to_keep(wgpu::Backend::Dx12, &layers), None);
+        layers[7] = Layer::Full;
+        assert_eq!(layers_to_keep(wgpu::Backend::Dx12, &layers), None);
+    }
+
+    #[test]
+    #[ignore = "requires a graphics adapter"]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn shrinks_a_gpu_atlas_and_preserves_live_pixels() {
+        use crate::graphics::futures::futures::executor::block_on;
+
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::from_env()
+                .unwrap_or(wgpu::Backends::PRIMARY),
+            ..Default::default()
+        });
+        let adapter = block_on(
+            instance.request_adapter(&wgpu::RequestAdapterOptions::default()),
+        )
+        .expect("GPU adapter");
+        let (device, queue) =
+            block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+                memory_hints: wgpu::MemoryHints::MemoryUsage,
+                ..Default::default()
+            }))
+            .expect("GPU device");
+        let backend = adapter.get_info().backend;
+        let layout =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: None,
+                entries: &[wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float {
+                            filterable: true,
+                        },
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                    count: None,
+                }],
+            });
+        let mut atlas = Atlas::new(backend, layout);
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let mut belt = crate::staging::Belt::new(1024 * 1024);
+        let pixels = vec![0x5a; (DEFAULT_SIZE * DEFAULT_SIZE * 4) as usize];
+        let live = atlas
+            .upload(
+                &device,
+                &mut encoder,
+                &mut belt,
+                DEFAULT_SIZE,
+                DEFAULT_SIZE,
+                &pixels,
+            )
+            .expect("live image");
+
+        let original_layers = atlas.layers.len();
+        let discarded: Vec<_> = (0..7)
+            .map(|_| {
+                atlas
+                    .allocate(DEFAULT_SIZE, DEFAULT_SIZE)
+                    .expect("image allocation")
+            })
+            .collect();
+        atlas.resize(&device, &mut encoder, original_layers);
+        belt.finish();
+        let submission = queue.submit([encoder.finish()]);
+        belt.recall();
+        let _ = device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(submission),
+                timeout: None,
+            })
+            .unwrap();
+        drop(belt);
+
+        for entry in &discarded {
+            atlas.remove(entry);
+        }
+        let before = atlas_layers(&atlas);
+        assert_eq!(before, 8);
+        let allocation_before = device.generate_allocator_report();
+
+        let mut encoder = device.create_command_encoder(&Default::default());
+        atlas.last_resize = Instant::now();
+        atlas.trim(&device, &mut encoder);
+        assert_eq!(atlas_layers(&atlas), before, "resize cooldown");
+        atlas.last_resize = Instant::now() - Duration::from_secs(2);
+        let started = Instant::now();
+        atlas.trim(&device, &mut encoder);
+        let after = atlas_layers(&atlas);
+        assert_eq!(after, 2);
+        let submission = queue.submit([encoder.finish()]);
+        let _ = device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(submission),
+                timeout: None,
+            })
+            .unwrap();
+        let allocation_after = device.generate_allocator_report();
+        println!(
+            "{backend:?}: atlas layers {before} -> {after} (128 MiB -> 32 MiB), resize and wait {:?}",
+            started.elapsed()
+        );
+        if let (Some(before), Some(after)) =
+            (allocation_before, allocation_after)
+        {
+            println!(
+                "GPU allocator live bytes {} -> {}; reserved bytes {} -> {}",
+                before.total_allocated_bytes,
+                after.total_allocated_bytes,
+                before.total_reserved_bytes,
+                after.total_reserved_bytes
+            );
+        }
+
+        let readback = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 256,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            atlas.backing.as_ref().unwrap().texture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: None,
+                    rows_per_image: None,
+                },
+            },
+            wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+        );
+        let submission = queue.submit([encoder.finish()]);
+        let slice = readback.slice(..);
+        let (sender, receiver) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |result| {
+            sender.send(result).unwrap()
+        });
+        let _ = device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(submission),
+                timeout: None,
+            })
+            .unwrap();
+        receiver.recv().unwrap().unwrap();
+        assert_eq!(&slice.get_mapped_range()[..4], &[0x5a; 4]);
+        readback.unmap();
+        atlas.remove(&live);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn atlas_layers(atlas: &Atlas) -> u32 {
+        let backing = atlas.backing.as_ref().expect("atlas texture");
+        backing.texture.depth_or_array_layers()
+    }
+
+    #[test]
+    #[ignore = "requires a graphics adapter"]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn creates_backing_on_first_upload() {
+        use crate::graphics::futures::futures::executor::block_on;
+
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::from_env()
+                .unwrap_or(wgpu::Backends::PRIMARY),
+            ..Default::default()
+        });
+        let adapter = block_on(
+            instance.request_adapter(&wgpu::RequestAdapterOptions::default()),
+        )
+        .expect("GPU adapter");
+        let (device, queue) =
+            block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+                memory_hints: wgpu::MemoryHints::MemoryUsage,
+                ..Default::default()
+            }))
+            .expect("GPU device");
+        let backend = adapter.get_info().backend;
+        let layout =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: None,
+                entries: &[wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float {
+                            filterable: true,
+                        },
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                    count: None,
+                }],
+            });
+        let allocated = || {
+            device
+                .generate_allocator_report()
+                .map(|report| report.total_allocated_bytes)
+        };
+        let before = allocated();
+        let mut atlas = Atlas::new(backend, layout);
+        assert!(atlas.backing.is_none());
+        assert_eq!(allocated(), before);
+
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let mut belt = crate::staging::Belt::new(1024);
+        let entry = atlas
+            .upload(&device, &mut encoder, &mut belt, 2, 2, &[0x5a; 16])
+            .expect("first upload");
+        let Entry::Contiguous(allocation) = entry else {
+            panic!("small image fits in one layer");
+        };
+        let (x, y) = allocation.position();
+        belt.finish();
+        let submission = queue.submit([encoder.finish()]);
+        belt.recall();
+        let _ = device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(submission),
+                timeout: None,
+            })
+            .unwrap();
+        drop(belt);
+        let backing = atlas.backing.as_ref().unwrap();
+        let layers = backing.texture.depth_or_array_layers();
+        assert_eq!(layers, if backend == wgpu::Backend::Gl { 2 } else { 1 });
+        println!(
+            "{backend:?}: empty atlas has no texture; first upload allocated {} MiB of texture",
+            layers * DEFAULT_SIZE * DEFAULT_SIZE * 4 / (1024 * 1024)
+        );
+        if let (Some(before), Some(after)) = (before, allocated()) {
+            println!(
+                "GPU allocator live bytes before atlas creation and after first upload: {before} -> {after}"
+            );
+        }
+        let readback = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 256,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                origin: wgpu::Origin3d {
+                    x,
+                    y,
+                    z: allocation.layer() as u32,
+                },
+                ..backing.texture.as_image_copy()
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: None,
+                    rows_per_image: None,
+                },
+            },
+            wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+        );
+        let submission = queue.submit([encoder.finish()]);
+        let slice = readback.slice(..);
+        let (sender, receiver) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |result| {
+            sender.send(result).unwrap()
+        });
+        let _ = device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(submission),
+                timeout: None,
+            })
+            .unwrap();
+        receiver.recv().unwrap().unwrap();
+        assert_eq!(&slice.get_mapped_range()[..4], &[0x5a; 4]);
+        readback.unmap();
+
+        if backend == wgpu::Backend::Dx12 {
+            let (width, height) = (2 * DEFAULT_SIZE, DEFAULT_SIZE);
+            let pixels = vec![0x5a; (width * height * 4) as usize];
+            let measure_upload = |eager| {
+                let start = allocated().expect("DX12 allocator report");
+                let mut atlas =
+                    Atlas::new(backend, atlas.texture_layout.clone());
+                let mut encoder =
+                    device.create_command_encoder(&Default::default());
+                let mut belt = crate::staging::Belt::new(1024);
+                if eager {
+                    // Reproduce the old constructor's initial texture before
+                    // the same upload forces the atlas to grow.
+                    atlas.resize(&device, &mut encoder, 0);
+                }
+                let entry = atlas.upload(
+                    &device,
+                    &mut encoder,
+                    &mut belt,
+                    width,
+                    height,
+                    &pixels,
+                );
+                assert!(matches!(entry, Some(Entry::Fragmented { .. })));
+                let peak = allocated().unwrap() - start;
+                belt.finish();
+                let submission = queue.submit([encoder.finish()]);
+                belt.recall();
+                let _ = device
+                    .poll(wgpu::PollType::Wait {
+                        submission_index: Some(submission),
+                        timeout: None,
+                    })
+                    .unwrap();
+                peak
+            };
+            if allocated().is_some() {
+                let eager = measure_upload(true);
+                let lazy = measure_upload(false);
+                assert_eq!(eager - lazy, 16 * 1024 * 1024);
+                println!(
+                    "First large upload, eager -> lazy live allocator bytes: {eager} -> {lazy}"
+                );
+            }
+        }
     }
 }

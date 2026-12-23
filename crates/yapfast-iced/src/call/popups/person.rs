@@ -138,6 +138,10 @@ pub(in crate::call) fn open_voice_menu(
     };
     match target {
         Some(Focus::OwnScreen) => {
+            rows.push(MenuRow {
+                check: Check::Box(!app.call.hide_own_screen),
+                ..MenuRow::plain(MenuAct::ToggleOwnScreen, tr("Show My Screen Share"))
+            });
             rows.push(MenuRow::new(
                 MenuAct::StopSharing,
                 "Stop sharing",

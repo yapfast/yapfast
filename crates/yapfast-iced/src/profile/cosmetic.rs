@@ -176,6 +176,7 @@ impl Profiles {
         &mut self,
         panel: bool,
         pointed: bool,
+        reduced_motion: bool,
         state: &AppState,
     ) -> Task<Message> {
         let clock = &mut self.effect;
@@ -189,7 +190,13 @@ impl Profiles {
         }
         *since = pointed.then(Instant::now);
         clock.pointed[usize::from(panel)] = *since;
-        clock.turned[usize::from(panel)] = Some(Instant::now());
+        // Reduce motion takes it there at once.
+        let turned = Instant::now();
+        clock.turned[usize::from(panel)] = if reduced_motion {
+            turned.checked_sub(FADE)
+        } else {
+            Some(turned)
+        };
         clock.generation += 1;
         let generation = clock.generation;
         self.effect_tick(generation, state)

@@ -138,6 +138,7 @@ fn a_built_in_chord_does_not_also_act_on_the_focused_message() {
         Shortcut::Emoji,
         Physical::Code(Code::KeyE),
         Modifiers::CTRL,
+        iced::window::Id::unique(),
     ));
     assert_eq!(
         app.win.picker.get().map(|picker| picker.tab),

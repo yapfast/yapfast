@@ -8,7 +8,7 @@ use iced::Task;
 use super::{App, Message};
 use crate::{
     ctx::{Ctx, Focus, Pref, Request, Screen, cx},
-    settings::{Event, Section, Settings},
+    settings::{Event, Section, Settings, SoundsEvent},
     slot::Why,
 };
 
@@ -124,6 +124,11 @@ impl App {
             return self.open_settings(self.win.settings_section);
         }
         let mut cx = cx!(self);
+        // The download goes on if Settings close.
+        if let Event::Sounds(SoundsEvent::DiscordDownloaded(done)) = event {
+            crate::settings::discords_downloaded(&mut cx, done);
+            return self.settle();
+        }
         let Some(settings) = self.win.settings.get_mut() else {
             return Task::none();
         };
@@ -205,6 +210,7 @@ impl App {
         self.step_accent(std::time::Instant::now(), true);
         // A resize's glass or a sound choice's cues reach the theme shown.
         self.themes.refresh_metrics(&mut self.theme);
+        crate::members::settle_pane(self);
         self.sync_cues();
         crate::privacy::settle(self);
         self.check_theme_transition();

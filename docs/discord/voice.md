@@ -520,8 +520,8 @@ stops ringing them.
 
 A call ringing this account shows a card at the top of the window with the
 DM's picture, Decline and Accept, and Yapfast rings: a rising arpeggio
-synthesized in `ring.rs` and played through `audio_io.rs` on the call's speakers
-until the call is answered, declined or stops ringing. While Yapfast isn't in
+in the sound set chosen (`ring.rs`), played through `audio_io.rs` on the call's
+speakers until the call is answered, declined or stops ringing. While Yapfast isn't in
 front a desktop notification says who is calling. On Do Not Disturb the card
 shows without the ring or the notification. Accepting joins, leaving any
 other call without asking, since answering already chose, and leaves what's
@@ -561,9 +561,9 @@ shorter wait.
 The soundboard button, before the camera in the dock and among the call's
 controls, opens Discord's sounds: the account's favourites first, then the
 call's server's, then with Nitro the account's other servers', then
-Discord's own, each with its emoji. A click plays one for everyone in the
-call. Hovering over one offers hearing it first, here only, and a star that
-adds it to the favourites or takes it out; a favourite's star stays lit. In
+Discord's own, each with its emoji. Clicking the name or emoji plays the
+sound for everyone in the call. The separate speaker button previews it
+locally. The star toggles the favourite and stays lit for a favourite. In
 a server's voice channel that takes Speak and Use Soundboard, as Discord's
 client checks, and other servers' sounds take Use External Sounds too; a DM
 call always has the soundboard. While deafened or muted by the server, it
@@ -591,8 +591,10 @@ the gateway's op 31, REQUEST_SOUNDBOARD_SOUNDS, which SOUNDBOARD_SOUNDS
 answers; Discord's client asks for them then too. With Nitro it asks for
 every server's, as Discord's client does; without, only the call's server's,
 since no other's can be played. GUILD_SOUNDBOARD_SOUND_CREATE, _UPDATE and
-_DELETE, and GUILD_SOUNDBOARD_SOUNDS_UPDATE, keep the list current. The list
-lives in the call and goes with it.
+_DELETE, and GUILD_SOUNDBOARD_SOUNDS_UPDATE, keep the list current. When a
+sound omits its server ID, Yapfast takes it from the list so it can send
+`source_guild_id` when playing the sound in another server. The list lives
+in the call and goes with it.
 
 The favourites are Discord's, kept for every client of the account in the
 second settings, `FrecencyUserSettings`, as `favorite_soundboard_sounds`
@@ -915,9 +917,16 @@ unmuted in a call plays short activation and deactivation sounds
 (`Sound::PttActivate` and `Sound::PttDeactivate`), which Settings → Sounds
 can adjust, mute or replace like the other call sounds. As Discord's
 `ptt_start` and `ptt_stop`, they follow the key, not the microphone: the
-release sound plays as the key comes up, before the release delay ends. The
-window plays them (`call::push_to_talk`), listening to the core's changes
-only during a push-to-talk call.
+release sound plays as the key comes up, before the release delay ends.
+Push to Mute plays the same two in voice activity, the other way around, as
+Discord's client does. The window plays them (`call::talk_key`), taking each
+press and release from `push_to_talk::keys` during a call, so a quick tap still
+makes both sounds.
+
+Discord's `EMBEDDED_ACTIVITY_UPDATE_V2` gives who takes part in an Activity, by
+instance. The tracker keeps the instances going on, so only a new one is told as
+`Live::ActivityStarted`, which sounds in the call it's in
+(`Sound::ActivityStart`).
 
 `crates/yapfast-core/src/push_to_talk.rs` keeps the mode, whether push to talk
 or push to mute is held, and the delay in atomics. The microphone reads them

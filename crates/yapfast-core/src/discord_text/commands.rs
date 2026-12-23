@@ -806,6 +806,10 @@ pub fn live(
         let _ = events.send(Event::Captcha(page.clone()));
         return;
     }
+    if let Ok(Live::ActivityStarted { channel }) = &event {
+        let _ = events.send(Event::DiscordActivityStarted(channel.clone()));
+        return;
+    }
     if let Ok(Live::Notify { guild, message }) = &event {
         let _ = events.send(Event::Notify(notification(
             discord,

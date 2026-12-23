@@ -1863,11 +1863,12 @@ impl<'c> crate::ctx::Ctx<'c> {
                         rounded.push(index);
                     }
                     // Words a plugin moves are drawn a frame at a time by the
-                    // piece, over their room, while pictures play; still, they
-                    // show as they are.
+                    // piece, over their room, while pictures play and motion
+                    // isn't reduced; still, they show as they are.
                     if let Some(motion) = run.motion
                         && plays
                         && self.plays
+                        && !self.layout.reduced_motion()
                     {
                         motions.push((index, motion, span.color.unwrap_or(ink)));
                         span = span.color(Color::TRANSPARENT);

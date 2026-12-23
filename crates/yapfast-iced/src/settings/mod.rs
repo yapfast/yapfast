@@ -35,8 +35,7 @@ pub mod updates;
 
 #[cfg(test)]
 pub use pages::AppsEvent;
-#[cfg(test)]
-pub use pages::sounds::Event as SoundsEvent;
+pub use pages::sounds::{Event as SoundsEvent, discords_downloaded};
 pub use pages::{
     block_game, entrance_pictures, message_size, open_detected_games_menu, system_motion,
 };

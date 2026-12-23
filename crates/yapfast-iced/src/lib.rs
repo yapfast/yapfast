@@ -188,8 +188,8 @@ use yapfast_core::{application::Action, runtime::BackgroundRuntime};
 use crate::{app::App, client::Client};
 pub use desktop::{
     Autostart, ColorSchemes, Desktop, Drag, Heard, IconChoice, IconTarget, Notifier, Offered,
-    PasteReader, PointerAt, Tell, Toggled, Tray, TrayChoice, UpdateChoices, UpdateStatus, Updates,
-    UpdatesShown,
+    PasteReader, PointerAt, Tell, Toggled, Tray, TrayChoice, TrayVoice, UpdateChoices,
+    UpdateStatus, Updates, UpdatesShown,
 };
 /// The window the desktop's parts act on, by its handles.
 pub use iced::window::Window;

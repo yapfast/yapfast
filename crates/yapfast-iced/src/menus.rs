@@ -351,6 +351,7 @@ pub enum MenuAct {
     },
     StopWatching,
     StopSharing,
+    ToggleOwnScreen,
     StreamResolution(yapfast_core::voice::Resolution),
     StreamFps(u32),
     ChangeStream,
@@ -493,9 +494,9 @@ pub fn folds(layout: &crate::layout::Layout) -> bool {
     !layout.submenus_beside.unwrap_or(SUBMENUS_BESIDE)
 }
 
-/// Whether a folding list slides, or snaps.
+/// Whether a folding list slides, or snaps, as it does with Reduce motion.
 fn slides(layout: &crate::layout::Layout) -> bool {
-    layout.submenus_slide.unwrap_or(true)
+    layout.submenus_slide.unwrap_or(true) && !layout.reduced_motion()
 }
 
 /// Frames while a list folding down is moving, and only then.
@@ -1290,6 +1291,10 @@ fn carry_out(app: &mut App, row: &MenuRow, ticked: Option<bool>, stays: bool) ->
             focus,
             crate::call::update(app, crate::call::Event::StopSharing),
         ]),
+        MenuAct::ToggleOwnScreen => Task::batch([
+            focus,
+            crate::call::update(app, crate::call::Event::ToggleOwnScreen),
+        ]),
         MenuAct::ChangeStream => {
             crate::call::update(app, crate::call::Event::Open(crate::call::Popup::Share))
         }
@@ -1584,6 +1589,7 @@ pub fn act(
         | MenuAct::WatchStream { .. }
         | MenuAct::StopWatching
         | MenuAct::StopSharing
+        | MenuAct::ToggleOwnScreen
         | MenuAct::StreamResolution(_)
         | MenuAct::StreamFps(_)
         | MenuAct::ChangeStream

@@ -871,6 +871,24 @@ fn the_account_card_labels_the_selected_presence_while_connected() {
 }
 
 #[test]
+fn the_account_card_translates_the_selected_presence() {
+    use yapfast_core::{
+        application::AppState,
+        chat::AccountPresence,
+        i18n::{Language, pin_language},
+    };
+
+    let mut state = AppState::default();
+    state.online = true;
+    state.discord_online = true;
+    state.discord_presence = Some(AccountPresence::DoNotDisturb);
+    pin_language(Some(Language::from_code("de").expect("German locale")));
+    let account = crate::account::account(&state);
+    pin_language(None);
+    assert_eq!(account.status.words, "Bitte nicht stören");
+}
+
+#[test]
 fn the_account_cards_presence_dot_sits_over_the_speaking_ring() {
     use yapfast_core::voice::{Participant, Phase};
     let (mut app, _folder) = preview();
