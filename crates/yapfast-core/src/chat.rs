@@ -598,6 +598,9 @@ pub struct ChatServer {
     pub icon: Option<String>,
     /// The tag its members can wear, if it offers one.
     pub tag: Option<ServerTag>,
+    /// Its vanity invite code, from `vanity_url_code`, if it has one:
+    /// `https://discord.gg/{code}` invites to it without a new invite.
+    pub vanity_url: Option<String>,
     /// The folder it sits in on the rail. A folder's servers come one after
     /// another in [`RoomIndex::servers`].
     pub folder: Option<ServerFolder>,
@@ -3946,6 +3949,15 @@ pub enum DiscordCommand {
         user: String,
         room: String,
     },
+    /// Invite a Discord user to a server with a vanity URL: send its link,
+    /// `https://discord.gg/{code}`, in a message to their DM, opening the
+    /// DM if need be, without making an invite; [`Event::InviteSent`]
+    /// follows, with `server` as its room.
+    SendInviteLink {
+        user: String,
+        server: String,
+        code: String,
+    },
     /// Look up an invite to a Discord server by its code, before joining
     /// by it; `typed` is what someone typed into Join a Server, if they
     /// did. [`Event::InviteResolved`] follows.
@@ -5815,8 +5827,9 @@ pub enum Event {
         room: String,
         result: Result<String, String>,
     },
-    /// Whether [`DiscordCommand::SendInvite`] sent a Discord user an
-    /// invite to the channel by its room id, or why not.
+    /// Whether [`DiscordCommand::SendInvite`] or
+    /// [`DiscordCommand::SendInviteLink`] sent a Discord user an invite to
+    /// the channel by its room id, or a server by its server id, or why not.
     InviteSent {
         user: String,
         room: String,

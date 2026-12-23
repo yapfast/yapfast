@@ -1,5 +1,5 @@
 use super::{
-    fixture::{member_server as server, with_clubs},
+    fixture::{member_server as server, with_clubs, with_vanity},
     *,
 };
 use MenuChoice::*;
@@ -462,6 +462,65 @@ fn inviting_someone_sends_them_a_link_to_the_first_channel_by_position() {
     app.apply(Event::InviteSent {
         user: "3".into(),
         room: "discord:50:54".into(),
+        result: Err("Couldn't send the invite: no".into()),
+    });
+    assert_eq!(
+        app.state.notice.as_deref(),
+        Some("Couldn't send the invite: no")
+    );
+}
+
+#[test]
+fn invite_to_server_offers_servers_with_a_vanity_url_and_sends_their_link() {
+    let mut app = staff();
+    with_clubs(&mut app);
+    with_vanity(&mut app);
+    // "Vanity" has neither the permission nor a channel Alice may see, and
+    // "Premier" has both: both have a vanity URL, which is sent instead of
+    // making an invite. "Den" has neither a vanity URL nor the server's
+    // permission, so it stays out.
+    assert_eq!(
+        names(app.invite_servers("3")),
+        ["Club", "Vanity", "Premier"]
+    );
+    let invite = |app: &mut Application, server: &str| {
+        app.dispatch(Action::InviteToServer {
+            user: "3".into(),
+            server: server.into(),
+        })
+    };
+    assert!(matches!(
+        invite(&mut app, "discord:70").as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::SendInviteLink { user, server, code }))]
+            if user == "3" && server == "discord:70" && code == "vanity"
+    ));
+    assert!(
+        matches!(
+            invite(&mut app, "discord:80").as_slice(),
+            [Effect::Backend(Command::Discord(DiscordCommand::SendInviteLink { user, server, code }))]
+                if user == "3" && server == "discord:80" && code == "premier"
+        ),
+        "the vanity link is sent instead of making an invite"
+    );
+    assert!(
+        matches!(
+            invite(&mut app, "discord:50").as_slice(),
+            [Effect::Backend(Command::Discord(DiscordCommand::SendInvite { user, room }))]
+                if user == "3" && room == "discord:50:54"
+        ),
+        "a server without a vanity URL still makes an invite"
+    );
+    assert!(
+        invite(&mut app, "discord:60").is_empty(),
+        "without the permission or a vanity URL"
+    );
+    assert!(
+        app.invite_servers("1").is_empty(),
+        "not to oneself, vanity or not"
+    );
+    app.apply(Event::InviteSent {
+        user: "3".into(),
+        room: "discord:70".into(),
         result: Err("Couldn't send the invite: no".into()),
     });
     assert_eq!(

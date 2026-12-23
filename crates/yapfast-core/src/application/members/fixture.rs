@@ -223,3 +223,28 @@ pub fn with_clubs(app: &mut Application) {
     ];
     app.apply(Event::Discord(Arc::new(snapshot)));
 }
+
+/// `app` with two more servers: "Vanity", which has a vanity URL and no
+/// permissions at all, so this account can't create invites there or see a
+/// channel, and "Premier", which has a vanity URL and may create invites too.
+pub fn with_vanity(app: &mut Application) {
+    let bits = |bits: u64| bits.to_string();
+    let vanity = ready::server(&json!({
+        "id": "70", "owner_id": "99", "properties": {"name": "Vanity"},
+        "vanity_url_code": "vanity",
+        "roles": [{"id": "70", "name": "@everyone", "position": 0, "permissions": "0"}],
+        "channels": [{"id": "71", "type": 0, "name": "chat", "position": 0}],
+    }))
+    .unwrap();
+    let premier = ready::server(&json!({
+        "id": "80", "owner_id": "99", "properties": {"name": "Premier"},
+        "vanity_url_code": "premier",
+        "roles": [{"id": "80", "name": "@everyone", "position": 0,
+                   "permissions": bits(permission::VIEW_CHANNEL | permission::CREATE_INSTANT_INVITE)}],
+        "channels": [{"id": "81", "type": 0, "name": "general", "position": 0}],
+    }))
+    .unwrap();
+    let mut snapshot = yapfast_discord::service::Snapshot::clone(app.discord.as_ref().unwrap());
+    snapshot.servers.extend([vanity.into(), premier.into()]);
+    app.apply(Event::Discord(Arc::new(snapshot)));
+}

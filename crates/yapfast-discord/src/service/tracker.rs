@@ -692,6 +692,8 @@ impl Tracker {
                 known.invites_paused_until = update.invites_paused_until;
                 known.rules_channel = update.rules_channel;
                 known.afk_channel = update.afk_channel;
+                // Null clears a vanity code, as removing it does.
+                known.vanity_url = update.vanity_url;
                 // A GUILD_UPDATE may leave these out; that isn't zero boosts.
                 if !data["premium_subscription_count"].is_null() {
                     known.boosts = update.boosts;
@@ -2925,6 +2927,32 @@ mod tests {
             &json!({"id": "10", "name": "Test", "premium_tier": 2, "features": ["ROLE_ICONS"]}),
         );
         assert!(tracker.servers[0].role_icon(&mine).is_some());
+    }
+
+    #[test]
+    fn guild_updates_change_and_clear_a_servers_vanity_code() {
+        let ready = json!({
+            "user": {"id": "1"},
+            "guilds": [{"id": "10", "properties": {"name": "Test", "vanity_url_code": "test"}}],
+        });
+        let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
+        assert_eq!(tracker.servers[0].vanity_url.as_deref(), Some("test"));
+        tracker.apply(
+            &Event::GuildUpdate,
+            &json!({"id": "10", "name": "Test", "vanity_url_code": "renamed"}),
+        );
+        assert_eq!(tracker.servers[0].vanity_url.as_deref(), Some("renamed"));
+        tracker.apply(
+            &Event::GuildUpdate,
+            &json!({"id": "10", "name": "Test", "vanity_url_code": null}),
+        );
+        assert_eq!(tracker.servers[0].vanity_url, None);
+        // GUILD_CREATE, which brings a server back after an outage, has it too.
+        tracker.apply(
+            &Event::GuildCreate,
+            &json!({"id": "10", "name": "Test", "vanity_url_code": "back", "channels": []}),
+        );
+        assert_eq!(tracker.servers[0].vanity_url.as_deref(), Some("back"));
     }
 
     #[test]

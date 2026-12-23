@@ -174,16 +174,22 @@ Someone's menu has an Invite to server submenu, as Discord's has, in a
 server member's menu after Change nickname, and in a DM's, a group DM
 member's and a friend's before friendship, Ignore and Block. It lists, in
 the rail's order, the Discord servers where this account may create invites
-(`CREATE_INSTANT_INVITE` on the server) and has a channel to invite to,
-leaving out only the server they're shown as a member of. Discord's client
-lists the rest whether they're in them or not, as it doesn't ask which
-servers it shares with them, and Yapfast does the same. Nobody is offered it
-for themselves, a bot, or someone blocked or ignored. Yapfast knows bots from
-the `bot` field of user objects, kept with the service's names. The list is
-built when the menu opens, from the servers the snapshot shares.
+(`CREATE_INSTANT_INVITE` on the server) and has a channel to invite to, and
+those with a vanity URL even without either, leaving out only the server
+they're shown as a member of. Discord's client lists the rest whether
+they're in them or not, as it doesn't ask which servers it shares with
+them, and Yapfast does the same. Nobody is offered it for themselves, a
+bot, or someone blocked or ignored. Yapfast knows bots from the `bot` field
+of user objects, kept with the service's names. The list is built when the
+menu opens, from the servers the snapshot shares.
 
-Choosing a server picks its channel as Discord's client does: of the text
-and announcement channels this account may see and invite to, the first by
+Choosing a server with a vanity URL sends its link,
+`https://discord.gg/{vanity_url_code}`, in the DM and makes no invite,
+whether or not this account may create invites there. The code is the
+guild's `vanity_url_code` from READY and GUILD_CREATE, kept current by
+GUILD_UPDATE, which clears it to null when the server removes it. Any other
+server picks its channel as Discord's client does: of the text and
+announcement channels this account may see and invite to, the first by
 `position`, not the channel list's order, which goes by category first;
 failing those, such a voice channel. Then three requests:
 
@@ -194,12 +200,12 @@ failing those, such a voice channel. Then three requests:
 - `POST /channels/{dm}/messages` with the link, `https://discord.gg/{code}`,
   as its content, and a location of "context_menu".
 
-Discord's client shows nothing more: the DM's CHANNEL_CREATE and the
-message's MESSAGE_CREATE list the DM and show the link in it. Where
-Discord's says nothing on a failure, Yapfast says why in a notice. Discord's
-client also offers a server without the permission when it has a vanity
-URL, and sends that instead; Yapfast doesn't keep servers' vanity codes, so it
-leaves those out.
+A vanity invite sends its link the same way, without
+`POST /channels/{id}/invites`. Discord's client shows nothing more: the
+DM's CHANNEL_CREATE and the message's MESSAGE_CREATE list the DM and show
+the link in it. Where Discord's says nothing on a failure, Yapfast says why
+in a notice, whether making the invite, opening the DM or sending the
+message failed.
 
 ## Joining by invite and creating a server
 
