@@ -1,7 +1,10 @@
 # Discord voice
 
 The gateway voice state reports denied speaking permission through `suppress`.
-Yapfast keeps this flag separate from self-mute and moderator mute.
+Yapfast keeps this flag separate from self-mute and moderator mute. A stage
+channel's audience has it, and the microphone stays closed for them, whatever
+the mute says. It opens, unless muted, once Discord lifts the flag, which it does
+as a moderator lets someone speak, and closes when they go back to the audience.
 
 Scope for the beta:
 

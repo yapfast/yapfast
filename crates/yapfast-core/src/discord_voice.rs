@@ -504,13 +504,7 @@ pub(crate) async fn call(
     // up after a while.
     let mut join_sound = {
         let snapshot = discord_states.borrow();
-        let stage = snapshot
-            .servers
-            .iter()
-            .filter(|server| server.id == guild)
-            .flat_map(|server| server.voice_channels.iter())
-            .any(|found| found.id == channel && found.stage);
-        (crate::soundboard::nitro(&snapshot) && !stage)
+        (crate::soundboard::nitro(&snapshot) && !on_stage(&snapshot, guild, &channel))
             .then(|| std::time::Instant::now() + JOIN_SOUND_WAIT)
     };
 
@@ -585,6 +579,14 @@ pub(crate) async fn call(
                 alone_until.as_mut().reset(tokio::time::Instant::now() + idle_wait());
             }
             by_myself = idle_now;
+            // Only a stage's speakers have their microphone open.
+            if in_audience(&discord_states.borrow(), guild, &channel, &me) {
+                capture = None;
+            } else if !state.muted && capture.is_none() {
+                capture = open_or_mute(state, &reverse, &microphone, &track, &microphone_thread);
+                discord.set_self(guild, &channel, state.muted, state.deafened, state.camera_phase == CameraPhase::On);
+                snapshots.send_replace(state.clone());
+            }
             let talking = capture.as_ref().is_some_and(Capture::talking);
             let participants = discord_participants(
                 &discord_states.borrow(),
@@ -679,18 +681,10 @@ pub(crate) async fn call(
                                 hearing.set_deafened(false);
                                 Watch::hear(&mut watches, true);
                             }
-                            if unmute {
-                                match open_discord_microphone(state, &reverse, &microphone, &track, &microphone_thread) {
-                                    Ok(opened) => {
-                                        capture = Some(opened);
-                                        state.muted = false;
-                                        state.error = None;
-                                    }
-                                    Err(error) => {
-                                        state.muted = true;
-                                        state.error = Some(said(&error.to_string(), "Could not open your microphone. Check permissions or choose another device.", "Your microphone isn't connected. Choose another in Voice settings."));
-                                    }
-                                }
+                            if unmute && in_audience(&discord_states.borrow(), guild, &channel, &me) {
+                                state.muted = false;
+                            } else if unmute {
+                                capture = open_or_mute(state, &reverse, &microphone, &track, &microphone_thread);
                             }
                         }
                         Some(command @ (Command::Deafen(true) | Command::DeafenUnmuted)) => {
@@ -1309,6 +1303,32 @@ fn open_discord_microphone(
     }
 }
 
+/// Opens the microphone for one unmuting, or mutes them and says why it can't.
+fn open_or_mute(
+    state: &mut State,
+    reverse: &discord_audio::Reverse,
+    microphone: &yapfast_discord::voice::Microphone,
+    track: &yapfast_discord::voice::Track,
+    thread: &discord_audio::MicrophoneThread,
+) -> Option<Capture> {
+    match open_discord_microphone(state, reverse, microphone, track, thread) {
+        Ok(opened) => {
+            state.muted = false;
+            state.error = None;
+            Some(opened)
+        }
+        Err(error) => {
+            state.muted = true;
+            state.error = Some(said(
+                &error.to_string(),
+                "Could not open your microphone. Check permissions or choose another device.",
+                "Your microphone isn't connected. Choose another in Voice settings.",
+            ));
+            None
+        }
+    }
+}
+
 /// Everyone in the Discord voice channel, this account first, with a feed
 /// for each camera on: this account's `own`, and the others' from
 /// `cameras`, which keeps one for each who films.
@@ -1429,6 +1449,27 @@ fn moved_to(state: &mut State, snapshot: &Snapshot, guild: &str, channel: &str) 
     if let Some(name) = call_name(snapshot, guild, channel) {
         name.clone_into(&mut state.name);
     }
+}
+
+/// Whether `channel` is a stage channel.
+fn on_stage(snapshot: &Snapshot, guild: &str, channel: &str) -> bool {
+    snapshot
+        .servers
+        .iter()
+        .filter(|server| server.id == guild)
+        .flat_map(|server| &server.voice_channels)
+        .any(|found| found.id == channel && found.stage)
+}
+
+/// Whether this account may only listen on the stage in `channel`, also until
+/// Discord has said.
+fn in_audience(snapshot: &Snapshot, guild: &str, channel: &str, me: &str) -> bool {
+    on_stage(snapshot, guild, channel)
+        && snapshot
+            .voice
+            .get(channel)
+            .and_then(|members| members.iter().find(|member| member.user_id == me))
+            .is_none_or(|member| member.speaking_blocked)
 }
 
 /// The name of the voice channel or DM call, once Discord said it.
