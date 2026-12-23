@@ -626,7 +626,9 @@ impl App {
         let first = self.layers().find(|layer| layer.closes_on_escape());
         match first {
             Some(layer) => self.shut(layer),
-            None => crate::paging::settle(self),
+            // Escape from the composer comes here without going through key().
+            None => crate::playback::volume_key(self, Some(key::Named::Escape))
+                .unwrap_or_else(|| crate::paging::settle(self)),
         }
     }
 

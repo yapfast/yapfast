@@ -744,6 +744,15 @@ fn escape_closes_a_video_volume_slider_in_its_cell() {
         keyboard::Modifiers::default(),
     ));
     assert_eq!(app.playback.clip_volume, 0);
+
+    // Back from full screen, the composer has the keys and passes Escape on.
+    app.playback.clip_volume = 1;
+    super::interact(&mut app, |ui| {
+        ui.click(iced::widget::Id::new(crate::composer::COMPOSER))
+            .expect("the composer");
+        ui.tap_key(keyboard::Key::Named(key::Named::Escape));
+    });
+    assert_eq!(app.playback.clip_volume, 0, "Escape from the composer");
 }
 
 #[test]

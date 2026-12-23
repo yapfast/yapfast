@@ -174,8 +174,9 @@ slash command, where one may write, is written in the composer
   not at all), and the last button shows it full screen in the viewer
   (`viewer::Viewer`), its name, Save and Exit full screen above it and the
   same bar below. The slider stays while the pointer is on its button or
-  itself, and closes on leaving both, on Escape in a cell, when the window
-  loses focus, and when Settings opens. Its frames follow the viewer's size
+  itself, and closes on leaving both, when the window loses focus and when
+  Settings opens. In a cell, Escape closes it too, including an Escape the
+  composer passes on. Its frames follow the viewer's size
   as the window layout changes. In full screen it takes the keys
   (`playback::clip_key`): Space plays or pauses, Left and
   Right move five seconds, Escape brings it back; a right click on it
