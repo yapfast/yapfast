@@ -81,7 +81,7 @@ pub struct ForumInfo {
     pub gallery: bool,
     /// A media channel, which has no list view.
     pub media: bool,
-    /// Filtering by tags keeps the posts with all of them, not some.
+    /// Its default tag setting keeps the posts with all of them, not some.
     pub match_all: bool,
     /// A post must take one of its tags.
     pub require_tag: bool,
@@ -244,6 +244,69 @@ impl Application {
         }
     }
 
+    /// Switches whether the open forum keeps the posts with all of their
+    /// picked tags or some, as its Sort & View menu does, and asks for the
+    /// older posts and the search that shows again when either filters by
+    /// tags. Like changing the sort, it changes nothing on Discord.
+    pub(super) fn set_forum_match_all(&mut self, match_all: bool) -> Vec<Effect> {
+        let Some(room) = self.state.forum().map(|forum| forum.list.room.clone()) else {
+            return vec![];
+        };
+        let archived = self.may(&room, chat::Permission::ReadHistory);
+        let Some(forum) = self
+            .state
+            .forum
+            .as_mut()
+            .filter(|forum| forum.list.room == room)
+        else {
+            return vec![];
+        };
+        if forum.list.match_all == match_all {
+            return vec![];
+        }
+        forum.list.match_all = match_all;
+        if forum.list.tags.is_empty() && forum.list.search.is_none() {
+            return vec![];
+        }
+        forum.shown = CARDS;
+        forum.stalled = false;
+        let mut effects = forum.list.reload(archived);
+        effects.extend(self.ask_starters());
+        effects
+    }
+
+    /// Puts the open forum back to how it opened: its default sort, layout
+    /// (always gallery in a media channel) and tag setting, with no tags
+    /// picked. When tags were picked, the older posts and the search that
+    /// shows come again without them; changing the rest asks for nothing.
+    pub(super) fn reset_forum_view(&mut self) -> Vec<Effect> {
+        let Some(room) = self.state.forum().map(|forum| forum.list.room.clone()) else {
+            return vec![];
+        };
+        let info = self.forum_info(&room).unwrap_or_default();
+        let archived = self.may(&room, chat::Permission::ReadHistory);
+        let Some(forum) = self
+            .state
+            .forum
+            .as_mut()
+            .filter(|forum| forum.list.room == room)
+        else {
+            return vec![];
+        };
+        forum.by_creation = info.by_creation;
+        forum.gallery = info.gallery;
+        forum.list.match_all = info.match_all;
+        if forum.list.tags.is_empty() {
+            return vec![];
+        }
+        forum.list.tags.clear();
+        forum.shown = CARDS;
+        forum.stalled = false;
+        let mut effects = forum.list.reload(archived);
+        effects.extend(self.ask_starters());
+        effects
+    }
+
     /// Forgets the forum, as another room shows.
     pub(super) fn close_forum(&mut self) -> Vec<Effect> {
         match self.state.forum.take() {
@@ -285,13 +348,17 @@ impl Application {
     /// with their first messages.
     pub(super) fn forum_page_came(
         &mut self,
-        room: String,
-        query: Option<String>,
-        tags: &[String],
-        offset: u32,
+        page: threads::ThreadPage,
         result: Result<(Vec<ListedThread>, bool), String>,
         starters: PostStarters,
     ) -> Vec<Effect> {
+        let threads::ThreadPage {
+            room,
+            query,
+            tags,
+            match_all,
+            offset,
+        } = page;
         let Some(forum) = self
             .state
             .forum
@@ -301,7 +368,7 @@ impl Application {
             return vec![];
         };
         forum.starters.extend(starters);
-        forum.list.came(query, tags, offset, result);
+        forum.list.came(query, &tags, match_all, offset, result);
         self.ask_starters()
     }
 

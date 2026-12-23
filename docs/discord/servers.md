@@ -717,12 +717,21 @@ channel) and the forum's tags, with Clear while any is picked. Sort & View
 switches between "Recently Active" and "Date Posted", and in a forum between
 "List View" and "Gallery View"; they start as the forum's defaults say and
 are forgotten as the forum is left. Picking tags keeps the posts with some
-of them, or with all of them when the forum's tag setting says
-`match_all`, as Discord's client filters its posts, and asks for the older
-posts, and the search that shows, again with them. Changing the sort asks
-for nothing: Discord's client asks for older posts by their latest message
-either way and sorts those it has. Discord's menu also lets a member switch
-the tag setting and reset all three; Yapfast doesn't yet.
+of them, or with all of them when the tag setting says `match_all`, as
+Discord's client filters its posts, and asks for the older posts, and the
+search that shows, again with them. Changing the sort asks for nothing:
+Discord's client asks for older posts by their latest message either way and
+sorts those it has. When the forum has tags, "MATCH TAGS" switches the tag
+setting between "Match Some" and "Match All" (`match_some` and `match_all`):
+it starts as the forum's `default_tag_setting` says, is local to the open
+forum and isn't saved to Discord, and, when tags are picked or a search
+shows, asks for the older posts and that search again with the new setting.
+Below a separator, "Reset" restores the forum's default sort, layout and tag
+setting and clears the picked tags, asking for the older posts and the
+search that shows again when tags were picked. A media channel, which has
+no "View As" section, stays in gallery layout; its "Sort" menu offers the tag
+setting when it has tags, and "Reset" restores its default sort and tag
+setting and clears the picked tags.
 
 The forum shows its active posts, the pinned one first, then by latest
 message, or by when they were made when sorted so, then
