@@ -476,7 +476,7 @@ impl Application {
         if let Some(profile) = self.state.account_profile.as_mut()
             && profile.id == user
         {
-            Arc::make_mut(profile).badges.clone_from(&badges);
+            Arc::make_mut(profile).badges = badges;
         }
     }
 
