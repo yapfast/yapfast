@@ -312,10 +312,11 @@ Yapfast is back, rather than showing an error.
   moment after sending, and the preview arrives in a message update. A card
   shows the site, author, title, description, fields and footer behind a bar
   of its colour, with its picture large for articles and videos and small
-  beside the text otherwise. An embed's description and its fields' names and
-  values show custom emoji as pictures, like the message's own text. In the
-  iced client the card on a dark theme is a
-  darker ground (#242429) with a 1px line (#313137) round it that its 4px bar
+  beside the text otherwise. In an embed's description, field names and field
+  values, custom emoji appear as pictures. They keep their inline size even
+  when a field or description contains only emoji. In the iced client the
+  card on a dark theme is a darker ground (#242429) with a 1px line
+  (#313137) round it that its 4px bar
   covers at the left, the bar #3a3a40 when the embed gives no colour; the
   padding is 10px above, 16px below, 12px at the left and 16px at the right,
   the site 1px and the title 2px above what follows, the description, fields

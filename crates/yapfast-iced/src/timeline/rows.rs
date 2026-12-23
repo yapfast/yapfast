@@ -423,6 +423,8 @@ pub fn embed_text(message: &ChatMessage, mention: u32) -> Vec<EmbedText> {
     let laid = |markdown: &str| {
         let mut body = markdown::parse(markdown, &[], mention, &message.item, |_| true);
         markdown::with_emoji(&mut body, &message.emoji);
+        // Discord enlarges emoji-only messages, but keeps embed text inline.
+        body.jumbo = false;
         markdown::link_emoji(&mut body, &message.emoji, crate::picker::drawn);
         body
     };
@@ -881,6 +883,7 @@ mod tests {
         assert!(!embed.description.plain().contains(":kakera:"));
         assert_eq!(embed.description.plain().trim(), "98");
         let (name, value) = &embed.fields[0];
+        assert!(!name.jumbo);
         assert_eq!(name.pictures().collect::<Vec<_>>(), [picture]);
         assert_eq!(name.plain(), markdown::EMOJI_MARK.to_string());
         assert_eq!(value.pictures().collect::<Vec<_>>(), [picture]);
