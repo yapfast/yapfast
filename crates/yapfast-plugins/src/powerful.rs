@@ -73,15 +73,19 @@ impl Scope {
 
 /// Whether an update needs review beyond the separate host and memory checks.
 pub fn expands(previous: &Permissions, next: &Permissions) -> bool {
+    let adds_scheme = || next.schemes.iter().any(|s| !previous.schemes.contains(s));
     next.capabilities.iter().copied().any(|cap| {
         !previous.allows(cap)
             || match cap {
                 Capability::NetworkLocal => next.local_port != previous.local_port,
-                Capability::OpenApp => next.schemes.iter().any(|s| !previous.schemes.contains(s)),
-                Capability::LinksOffer => next
-                    .link_hosts
-                    .iter()
-                    .any(|h| !previous.link_hosts.contains(h)),
+                Capability::OpenApp => adds_scheme(),
+                Capability::LinksOffer => {
+                    adds_scheme()
+                        || next
+                            .link_hosts
+                            .iter()
+                            .any(|h| !previous.link_hosts.contains(h))
+                }
                 _ => !Scope::requested(cap, previous).covers(Scope::requested(cap, next)),
             }
     })
