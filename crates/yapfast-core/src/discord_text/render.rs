@@ -1047,7 +1047,7 @@ pub(super) fn chat_card(
 
 /// An embed as Yapfast shows it, its mentions written as names.
 pub(super) fn chat_embed(
-    discord: &Discord,
+    names: &yapfast_discord::message::Names,
     server: Option<&yapfast_discord::ready::Server>,
     embed: &yapfast_discord::embed::Embed,
 ) -> Embed {
@@ -1061,14 +1061,14 @@ pub(super) fn chat_embed(
         description: embed
             .description
             .as_deref()
-            .map(|description| discord.render(server, description))
+            .map(|description| names.render(server, description))
             .unwrap_or_default(),
         fields: embed
             .fields
             .iter()
             .map(|field| EmbedField {
-                name: field.name.clone(),
-                value: discord.render(server, &field.value),
+                name: names.render(server, &field.name),
+                value: names.render(server, &field.value),
                 inline: field.inline,
             })
             .collect(),
@@ -1166,6 +1166,10 @@ mod tests {
             }],
             ..Default::default()
         };
+        let embed = chat_embed(&Default::default(), None, &message.embeds[0]);
+        assert_eq!(embed.description, "98 :kakera:");
+        assert_eq!(embed.fields[0].name, ":coin:");
+        assert_eq!(embed.fields[0].value, ":gem: and :kakera:");
         let emoji = custom_emoji(&message);
         let ids: Vec<&str> = emoji.iter().map(|emoji| emoji.id.as_str()).collect();
         assert_eq!(ids, ["8", "42", "43", "44"]);
