@@ -3130,12 +3130,14 @@ mod tests {
             &Event::CallCreate,
             &json!({"channel_id": "20", "message_id": "30", "region": "rotterdam",
             "ringing": ["1"], "voice_states": [
-                {"user_id": "2", "channel_id": "20", "session_id": "s", "self_mute": true},
+                {"user_id": "2", "channel_id": "20", "session_id": "s", "self_mute": true,
+                "self_video": true},
             ]}),
         );
         let snapshot = tracker.snapshot();
         let call = &snapshot.voice["20"];
         assert_eq!((call[0].name.as_str(), call[0].muted), ("Ann", true));
+        assert!(call[0].video, "their camera is on");
         assert!(call[0].avatar.ends_with("/avatars/2/abc.png?size=128"));
         let ringing: Vec<_> = snapshot.conversations[0]
             .ringing

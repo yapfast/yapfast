@@ -232,10 +232,11 @@ A DM or group DM's header has, as Discord's does, its call, its pinned
 messages, adding friends, the profile or member list, and a search. Its call
 is two buttons, Start Voice Call and Start Video Call, which joins and turns
 the camera on once the call connects. Once someone is in the call, the first
-reads Join Voice Call and the second goes, and in the call both go; Discord's
-keeps a Join Video Call for a call already on video, which Yapfast doesn't
-offer. A server's text channel has, after its icon and name,
-its topic, then on the right Discord's buttons in Discord's order: the bell
+reads Join Voice Call; the second goes unless someone in the call has their
+camera on (`self_video` in their voice state), when it stays as Join Video
+Call and joins with the camera on. In the call both go. A server's text
+channel has, after its icon and name, its topic, then on the right
+Discord's buttons in Discord's order: the bell
 of its [notification settings](messages.md#notification-settings), its pinned
 messages, the member list's toggle, bright while the list shows, and the
 search. The Threads button comes before the bell; see [a channel's list of

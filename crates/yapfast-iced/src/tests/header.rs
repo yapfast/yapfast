@@ -476,44 +476,43 @@ fn a_click_on_the_topic_shows_it_in_full_until_escape_or_another_room() {
     );
 }
 
-#[test]
-fn a_dms_call_buttons_do_nothing_while_a_call_cant_be_joined() {
+/// The messages a click anywhere along the rows the name "Riley" shows on
+/// right of the sidebar, the header's among them, sends.
+fn riley_clicks(app: &crate::app::App) -> Vec<Message> {
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+    let left = crate::rail::WIDTH + crate::sidebar::width(&app.layout, &app.theme);
+    let mut rows = Vec::new();
+    let _ = ui.find(|candidate: iced_test::selector::Candidate<'_>| {
+        if let iced_test::selector::Candidate::Text {
+            content,
+            visible_bounds: Some(bounds),
+            ..
+        } = candidate
+            && content == "Riley"
+            && bounds.x > left
+        {
+            rows.push(bounds.center_y());
+        }
+        None::<()>
+    });
+    assert!(!rows.is_empty(), "the header names Riley");
+    for y in rows {
+        let mut x = left;
+        while x < app.shell.frame.width {
+            ui.point_at(iced::Point::new(x, y));
+            ui.simulate(iced_test::simulator::click());
+            x += 4.0;
+        }
+    }
+    ui.into_messages().collect()
+}
+
+/// Riley's DM open with its call button on, as a Discord DM with calls.
+fn riley_dm_with_calls(app: &mut crate::app::App) {
     use std::sync::Arc;
     use yapfast_core::application::{Action, Navigation};
-    // Whether a click anywhere along the rows the name "Riley" shows on
-    // right of the sidebar, the header's among them, starts a call.
-    let starts = |app: &mut crate::app::App| {
-        let mut ui =
-            iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
-        let left = crate::rail::WIDTH + crate::sidebar::width(&app.layout, &app.theme);
-        let mut rows = Vec::new();
-        let _ = ui.find(|candidate: iced_test::selector::Candidate<'_>| {
-            if let iced_test::selector::Candidate::Text {
-                content,
-                visible_bounds: Some(bounds),
-                ..
-            } = candidate
-                && content == "Riley"
-                && bounds.x > left
-            {
-                rows.push(bounds.center_y());
-            }
-            None::<()>
-        });
-        assert!(!rows.is_empty(), "the header names Riley");
-        for y in rows {
-            let mut x = left;
-            while x < app.shell.frame.width {
-                ui.point_at(iced::Point::new(x, y));
-                ui.simulate(iced_test::simulator::click());
-                x += 4.0;
-            }
-        }
-        ui.into_messages()
-            .any(|message| matches!(message, Message::Call(crate::call::Event::Start(_))))
-    };
-    let (mut app, _folder) = preview();
-    change(&mut app, |state| {
+    change(app, |state| {
         let riley = state
             .rooms
             .iter_mut()
@@ -526,6 +525,19 @@ fn a_dms_call_buttons_do_nothing_while_a_call_cant_be_joined() {
     app.client.dispatch(Action::Open("riley".into()));
     let _ = app.sync();
     assert!(app.header.can_call, "Riley's DM has a call");
+}
+
+#[test]
+fn a_dms_call_buttons_do_nothing_while_a_call_cant_be_joined() {
+    // Whether a click anywhere along the rows the name "Riley" shows on
+    // right of the sidebar, the header's among them, starts a call.
+    let starts = |app: &mut crate::app::App| {
+        riley_clicks(app)
+            .into_iter()
+            .any(|message| matches!(message, Message::Call(crate::call::Event::Start(_))))
+    };
+    let (mut app, _folder) = preview();
+    riley_dm_with_calls(&mut app);
     assert!(starts(&mut app), "Start Voice Call");
     // Another call joining, this one can't be.
     change(&mut app, |state| {
@@ -537,6 +549,74 @@ fn a_dms_call_buttons_do_nothing_while_a_call_cant_be_joined() {
     app.client.app.state.voice.phase = yapfast_core::voice::Phase::Connected;
     let _ = app.sync();
     assert!(starts(&mut app), "lit once the other call is joined");
+}
+
+#[test]
+fn a_dm_call_on_video_offers_join_video_call() {
+    use std::sync::Arc;
+    let (mut app, _folder) = preview();
+    riley_dm_with_calls(&mut app);
+    let set_people = |app: &mut crate::app::App, people: Vec<yapfast_core::chat::VoicePerson>| {
+        change(app, |state| {
+            let riley = state
+                .rooms
+                .iter_mut()
+                .find(|room| room.id == "riley")
+                .expect("Riley's DM");
+            Arc::make_mut(riley).people = people;
+        });
+    };
+    // Someone is in the call, camera off: the phone joins, and there is no
+    // video button.
+    set_people(
+        &mut app,
+        vec![yapfast_core::chat::VoicePerson {
+            id: "riley".into(),
+            name: "Riley".into(),
+            ..Default::default()
+        }],
+    );
+    let starts = |app: &mut crate::app::App| {
+        let (mut voice, mut video) = (false, false);
+        for message in riley_clicks(app) {
+            if let Message::Call(crate::call::Event::Start(on)) = message {
+                if on {
+                    video = true;
+                } else {
+                    voice = true;
+                }
+            }
+        }
+        (voice, video)
+    };
+    assert!(app.header.call_going && !app.header.call_video);
+    assert_eq!(starts(&mut app), (true, false), "Join Voice Call only");
+    // Their camera comes on: Join Video Call joins with the camera on.
+    set_people(
+        &mut app,
+        vec![yapfast_core::chat::VoicePerson {
+            id: "riley".into(),
+            name: "Riley".into(),
+            video: true,
+            ..Default::default()
+        }],
+    );
+    assert!(app.header.call_going && app.header.call_video);
+    assert_eq!(
+        starts(&mut app),
+        (true, true),
+        "Join Voice Call and Join Video Call"
+    );
+    // Another call joining greys both, the video button still there.
+    change(&mut app, |state| {
+        state.voice.phase = yapfast_core::voice::Phase::Joining;
+    });
+    assert!(app.header.call_video);
+    assert_eq!(starts(&mut app), (false, false), "both buttons greyed");
+    // Joined, with the lists unchanged, they're lit again.
+    app.client.app.state.voice.phase = yapfast_core::voice::Phase::Connected;
+    let _ = app.sync();
+    assert_eq!(starts(&mut app), (true, true), "lit once joined again");
 }
 
 #[test]
