@@ -1147,7 +1147,15 @@ impl App {
                 urls.push(url.to_owned());
             }
         };
-        for item in &self.rail.items {
+        // The column's rows too: a closed folder's preview in the rail
+        // reaches only its first four servers, so icons only the column
+        // shows would otherwise never be asked for and fall back to
+        // their initials.
+        #[cfg(feature = "plugins")]
+        let column_items = self.plugin_column.items.iter();
+        #[cfg(not(feature = "plugins"))]
+        let column_items = std::iter::empty::<&crate::rail::RailItem>();
+        for item in self.rail.items.iter().chain(column_items) {
             want(item.icon.as_deref());
             if let Some(crate::pictures::GroupIcon::Pair(pair)) = &item.group_icon {
                 for member in pair {
