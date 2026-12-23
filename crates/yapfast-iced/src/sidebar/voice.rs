@@ -285,21 +285,16 @@ impl<'a> super::View<'a> {
         // A click opens their card; pressed and moved, they're dragged
         // toward another voice channel, where their menu's Move to offers
         // one.
-        let drags =
-            Drags::new(menu).click(Message::Call(crate::call::Event::Profile(user.clone())));
-        let drags = if marks.streaming
+        let click = if marks.streaming
             && !marks.elsewhere
             && !live.is_some_and(|p| p.local)
             && self.cx.state.discord_user.as_ref() != Some(&user)
         {
-            drags.double_click(Message::Call(crate::call::Event::ShowPerson(
-                room.clone(),
-                user.clone(),
-            )))
+            crate::call::Event::ClickStreamer(room.clone(), user.clone())
         } else {
-            drags
+            crate::call::Event::Profile(user.clone())
         };
-        let drags = drags.drag(move |_| {
+        let drags = Drags::new(menu).click(Message::Call(click)).drag(move |_| {
             Message::Arrange(crate::arrange::Event::Take(room.clone(), user.clone()))
         });
         #[cfg(feature = "plugins")]

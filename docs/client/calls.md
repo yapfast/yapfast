@@ -38,7 +38,9 @@ The call's views and what they do are in `call/`.
   tile, with its own Stop watching under the pointer, and its pictures are
   looked for only while the tile is in sight. A watched one shows large
   with Stop watching, Mute Stream and the full-screen button under the pointer.
-  A double click on a streaming participant in the sidebar watches their stream.
+  A double click on a streaming participant in the sidebar watches their
+  stream. A single click opens their profile after 300 ms, even if the
+  list changes order during that time.
   Clicking a large watched stream returns to the grid without stopping playback.
   The full-screen button opens the stage over the whole window and the window
   full screen on the desktop until Escape, the button, a double click, or
@@ -66,7 +68,8 @@ The call's views and what they do are in `call/`.
   large that pops out isn't large any more. Under the pointer it has a
   stream's zoom controls (its own zoom, the wheel and a drag as on the
   stage), Stay On Top (Remove From Top while it is), and Return to
-  Yapfast, which closes it. A right click opens the same menu in that
+  Yapfast, which closes it. Watched streams also have a mute button.
+  A right click opens the same menu in that
   window without Pop Out. A stream popped out that isn't watched is watched,
   beside any others, and one stopped elsewhere offers Watch Stream in the
   window. Someone sharing without a camera keeps their own tile, with

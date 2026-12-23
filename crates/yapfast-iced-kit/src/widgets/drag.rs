@@ -2,7 +2,7 @@
 //! ([`Scrub`]), an edge that resizes ([`Splitter`]), and a row dragging
 //! moves ([`Drags`]).
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use iced::{
     Color, Element, Length, Point, Rectangle, Size, Theme,
@@ -303,7 +303,6 @@ const DRAG_START: f32 = 4.0;
 /// follows the pointer through the window's events, not through it.
 pub struct Drags<'a, M> {
     click: Option<M>,
-    double: Option<M>,
     drag: Option<Box<dyn Fn(Point, Point) -> M + 'a>>,
     over: Option<Box<dyn Fn(bool) -> M + 'a>>,
     tracking: bool,
@@ -316,7 +315,6 @@ impl<'a, M: Clone> Drags<'a, M> {
             child,
             Self {
                 click: None,
-                double: None,
                 drag: None,
                 over: None,
                 tracking: false,
@@ -336,11 +334,6 @@ impl<'a, M: Clone> Wrap<'a, Drags<'a, M>, M> {
 
     pub fn click(mut self, click: M) -> Self {
         self.hooks.click = Some(click);
-        self
-    }
-
-    pub fn double_click(mut self, double: M) -> Self {
-        self.hooks.double = Some(double);
         self
     }
 
@@ -369,7 +362,6 @@ pub struct DragsState {
     moved: bool,
     /// The pointer is over it while a drag is on.
     over: bool,
-    pending_click: Option<(Point, Instant)>,
 }
 
 impl<M: Clone> Hooks<M> for Drags<'_, M> {
@@ -399,7 +391,6 @@ impl<M: Clone> Hooks<M> for Drags<'_, M> {
             && (cursor.y - from.y).abs() > DRAG_START
         {
             state.moved = true;
-            state.pending_click = None;
             shell.publish(drag(
                 *position,
                 Point::new(from.x - bounds.x, from.y - bounds.y),
@@ -420,44 +411,17 @@ impl<M: Clone> Hooks<M> for Drags<'_, M> {
             }
             iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
                 let pressed = state.pressed.take();
-                if let Some(position) = pressed
+                if pressed.is_some()
                     && !state.moved
                     && !self.tracking
                     && !shell.is_event_captured()
                     && at.cursor.is_over(bounds)
                     && let Some(click) = &self.click
                 {
-                    if let Some(double) = &self.double {
-                        let now = Instant::now();
-                        if state.pending_click.take().is_some_and(|(previous, due)| {
-                            now <= due && position.distance(previous) < 6.0
-                        }) {
-                            shell.publish(double.clone());
-                        } else {
-                            let due = now + Duration::from_millis(300);
-                            state.pending_click = Some((position, due));
-                            shell.request_redraw_at(due);
-                        }
-                    } else {
-                        shell.publish(click.clone());
-                    }
+                    shell.publish(click.clone());
                     shell.capture_event();
                 }
                 state.moved = false;
-            }
-            iced::Event::Window(iced::window::Event::RedrawRequested(now)) => {
-                if let Some((_, due)) = state.pending_click {
-                    if *now >= due {
-                        state.pending_click = None;
-                        if self.double.is_some()
-                            && let Some(click) = &self.click
-                        {
-                            shell.publish(click.clone());
-                        }
-                    } else {
-                        shell.request_redraw_at(due);
-                    }
-                }
             }
             _ => {}
         }
@@ -485,39 +449,5 @@ impl<M: Clone> Hooks<M> for Drags<'_, M> {
     /// No card beside a row while one is dragged.
     fn overlays(&self) -> bool {
         !self.tracking
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    enum Heard {
-        Profile,
-        Watch,
-        Drag,
-    }
-
-    #[test]
-    fn double_clicking_a_row_watches_without_opening_the_profile() {
-        let row = Drags::new(iced::widget::Space::new().width(100).height(30))
-            .click(Heard::Profile)
-            .double_click(Heard::Watch)
-            .drag(|_| Heard::Drag);
-        let mut ui =
-            iced_test::Simulator::with_size(iced::Settings::default(), Size::new(100.0, 30.0), row);
-        ui.point_at(Point::new(10.0, 10.0));
-        let left = mouse::Button::Left;
-        let click = [
-            iced::Event::Mouse(mouse::Event::ButtonPressed(left)),
-            iced::Event::Mouse(mouse::Event::ButtonReleased(left)),
-        ];
-        ui.simulate(click.clone());
-        ui.simulate(click);
-        ui.simulate([iced::Event::Window(iced::window::Event::RedrawRequested(
-            Instant::now() + Duration::from_millis(400),
-        ))]);
-        assert_eq!(ui.into_messages().collect::<Vec<_>>(), [Heard::Watch]);
     }
 }
