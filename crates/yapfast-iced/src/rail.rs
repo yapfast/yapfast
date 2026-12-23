@@ -3736,7 +3736,7 @@ mod tests {
         );
         assert_eq!(
             column_drop_at(&discord::server_id("1"), folder_top + 2.0),
-            Some((folder.clone(), Some(true)))
+            Some((folder, Some(true)))
         );
         // Above a server inside the folder joins that folder there.
         let nested_top = folder_top + (FOLDER + 4.0);

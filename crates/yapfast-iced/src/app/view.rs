@@ -641,13 +641,9 @@ impl App {
         if let Some(peek) = crate::peek::view(self, self.ctx()) {
             layers = layers.push(peek);
         }
-        let mut face = crate::rail::drag_face(&self.rail, self.ctx());
+        let face = crate::rail::drag_face(&self.rail, self.ctx());
         #[cfg(feature = "plugins")]
-        {
-            if face.is_none() {
-                face = crate::rail::drag_face(&self.plugin_column, self.ctx());
-            }
-        }
+        let face = face.or_else(|| crate::rail::drag_face(&self.plugin_column, self.ctx()));
         if let Some(face) = face {
             layers = layers.push(face);
         }
