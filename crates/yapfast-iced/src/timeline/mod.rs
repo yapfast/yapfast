@@ -200,6 +200,7 @@ pub struct LanePlace {
 pub struct Timeline {
     pub messages: crate::app::Messages,
     pub arrival: Option<(usize, std::time::Instant)>,
+    pub(crate) departing: Option<Box<Departure>>,
     pub reaction_press: Option<(u64, u64, std::time::Instant)>,
     /// Each row's height and, one longer, where each row starts; what each
     /// row shows beyond its message; the history's edge above the first.
@@ -268,7 +269,60 @@ pub struct Timeline {
     pub clocks: Clocks,
 }
 
+/// A read-only, single-row view; the live list already reflects the deletion.
+pub(crate) struct Departure {
+    pub started: std::time::Instant,
+    pub index: usize,
+    pub replaced: bool,
+    pub row: Timeline,
+}
+
 impl Timeline {
+    pub(crate) fn removed_row(&self, old: &crate::app::Messages) -> Option<Box<Departure>> {
+        // The new messages are installed before measure updates the old geometry.
+        if old.is_empty()
+            || self.messages.len() > old.len()
+            || self.heights.len() != old.len()
+            || self.tops.len() != old.len() + 1
+        {
+            return None;
+        }
+        let (first, last) = self.in_view(0.0);
+        let replaced = old.len() == self.messages.len();
+        let index = if replaced {
+            (first..last).find(|&i| {
+                self.messages[i].deleted && !old[i].deleted && old[i].id == self.messages[i].id
+            })?
+        } else {
+            if old.len() != self.messages.len() + 1 {
+                return None;
+            }
+            let i =
+                (first..last).find(|&i| self.messages.get(i).is_none_or(|m| m.id != old[i].id))?;
+            if (i > 0 && old[i - 1].id != self.messages[i - 1].id)
+                || !old[i + 1..]
+                    .iter()
+                    .zip(self.messages[i..].iter())
+                    .all(|(a, b)| a.id == b.id)
+            {
+                return None;
+            }
+            i
+        };
+        let height = *self.heights.get(index)?;
+        let mut row = Self::new(self.height, self.width);
+        row.messages = Arc::new(vec![old[index].clone()]);
+        row.looks.push(self.looks.get(index)?.clone());
+        row.heights.push(height);
+        row.tops = vec![0.0, height];
+        Some(Box::new(Departure {
+            replaced,
+            started: std::time::Instant::now(),
+            index,
+            row,
+        }))
+    }
+
     /// The history's edge's height over the first row: a plugin's welcome
     /// at the height it took, else [`Edge::height`].
     pub fn edge_height(&self) -> f32 {
@@ -318,6 +372,7 @@ impl Timeline {
         Self {
             messages: Default::default(),
             arrival: None,
+            departing: None,
             reaction_press: None,
             heights: Vec::new(),
             tops: vec![0.0],

@@ -578,6 +578,7 @@ impl<'a> View<'a> {
             if copied { Kind::Plain } else { Kind::Primary },
             (!link.is_empty()).then(|| message(Event::Copy(link.to_owned()))),
         );
+        let copy = crate::widgets::motion::copied(copy, copied, theme.reduced_motion);
         let link_box = container(
             row![container(shown).width(Length::Fill).clip(true), copy]
                 .spacing(8)

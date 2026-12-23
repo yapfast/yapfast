@@ -341,6 +341,18 @@ and the app uses them with its one `Message`, so nothing is mapped:
 
 ## Interface motion
 
+Profile, call details and picker tabs move the underline between measured
+label bounds. A change of line snaps it to the new row. Shared icon and
+composer tips ease into place over 120 ms. The composer, picker search
+and plugin text areas blend their focus rings. Copy confirmations pulse
+once. Unread badges grow on an increase and dip on a decrease.
+
+In the stock sidebar, category changes clip the rows that enter or leave
+while selected and unread rooms stay in place in the list. At the live end
+of the stock timeline a single visible deletion fades for 180 ms. A
+replacement notice keeps its space. Otherwise the gap closes. Outgoing
+rows stop handling input immediately. Reduce motion skips these effects.
+
 Enabled actions and icon buttons use `widgets::motion::Feedback` to blend
 their background and optional outline on hover. A press changes the tint
 over 60 ms and releases over 120 ms, even for a click between frames.

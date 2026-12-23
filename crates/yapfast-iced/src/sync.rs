@@ -213,6 +213,7 @@ impl App {
             self.theme.dark,
         );
         if self.sidebar.rows != side {
+            self.sidebar.folding = None;
             self.sidebar.rows = side;
         }
         let discord = match &state.navigation {
@@ -493,6 +494,16 @@ impl App {
                 self.timeline.arrival = Some((old.len(), Instant::now()));
             } else if old.len() != current.len() {
                 self.timeline.arrival = None;
+            }
+            if switched
+                || state.detached
+                || !self.timeline.at_end
+                || self.layout.reduced_motion()
+                || self.theme.packaged()
+            {
+                self.timeline.departing = None;
+            } else if messages_changed {
+                self.timeline.departing = self.timeline.removed_row(&old);
             }
             self.measure(&old, edge_changed);
             self.resolve_invites();

@@ -1343,9 +1343,7 @@ impl<'a, M: Clone + 'a> From<IconButton<'a, M>> for Element<'a, M> {
         } else {
             iced::widget::tooltip::Position::Top
         };
-        iced::widget::tooltip(shown, tip(theme, label), side)
-            .gap(6)
-            .into()
+        crate::widgets::motion::hint(shown, tip(theme, label), side, theme.reduced_motion)
     }
 }
 
@@ -1760,13 +1758,12 @@ pub fn round_button<'a, M: Clone + 'a>(
     } else {
         face.into()
     };
-    iced::widget::tooltip(
+    crate::widgets::motion::hint(
         face,
         tip(theme, label),
         iced::widget::tooltip::Position::Top,
+        theme.reduced_motion,
     )
-    .gap(6)
-    .into()
 }
 
 /// A call control's side and its glyph's.
@@ -1855,13 +1852,12 @@ pub fn dock_button<'a, M: Clone + 'a>(
     } else {
         face.into()
     };
-    iced::widget::tooltip(
+    crate::widgets::motion::hint(
         face,
         tip(theme, label),
         iced::widget::tooltip::Position::Top,
+        theme.reduced_motion,
     )
-    .gap(6)
-    .into()
 }
 
 /// How tall a line of [`choices`] is.
@@ -2127,7 +2123,11 @@ pub fn tab<'a, M: Clone + 'a>(tab: Tab<'a>, press: M) -> Element<'a, M> {
     button(
         column![
             container(words).height(height).align_y(Alignment::Center),
-            tab_underline(chosen, bar, reduced_motion),
+            if bar.a == 0.0 {
+                Space::new().width(Length::Fill).height(2).into()
+            } else {
+                tab_underline(chosen, bar, reduced_motion)
+            },
         ]
         .width(Length::Shrink),
     )

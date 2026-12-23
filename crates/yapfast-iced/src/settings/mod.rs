@@ -1910,6 +1910,7 @@ impl<'a> Page<'a> {
             controls::tip(theme, tr("Click to copy")),
             iced::widget::tooltip::Position::Top,
         );
+        let face = crate::widgets::motion::copied(face, copied, theme.reduced_motion);
         column![bar(theme.line, Length::Fill, 1), face]
             .spacing(8)
             .padding(iced::Padding {

@@ -82,7 +82,7 @@ pub(crate) fn reveal_messages<'a>(
 }
 
 fn timeline_content<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
-    if ctx.lanes.timeline.messages.is_empty() {
+    if ctx.lanes.timeline.messages.is_empty() && ctx.lanes.timeline.departing.is_none() {
         return conversation_start(ctx);
     }
     let (first, last) = ctx.lanes.timeline.in_view(crate::sync::MARGIN);
@@ -94,7 +94,18 @@ fn timeline_content<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
             .position(|index| ctx.lanes.timeline.tops[index + 1] > top)
             .unwrap_or(last - first)
     });
-    let mut rows = Rows::new(ctx.lanes.timeline.total_height()).measured(
+    let departing = ctx
+        .lanes
+        .timeline
+        .departing
+        .as_ref()
+        .filter(|row| (first..=last).contains(&row.index) && !ctx.layout.reduced_motion());
+    let extra = departing.filter(|gone| !gone.replaced).map_or(0.0, |gone| {
+        let t = (gone.started.elapsed().as_secs_f32() / crate::widgets::motion::FADE.as_secs_f32())
+            .min(1.0);
+        (gone.row.heights[0] * (1.0 - t * t)).round()
+    });
+    let mut rows = Rows::new(ctx.lanes.timeline.total_height() + extra).measured(
         |heights| Message::Timeline(Event::Measured(heights)),
         ctx.lanes.timeline.found.clone(),
         pivot,
@@ -105,7 +116,59 @@ fn timeline_content<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
             && !ctx.layout.reduced_motion()
             && !ctx.look.theme.packaged()
     });
-    for index in first..last {
+    for index in first..=last {
+        if let Some(gone) = departing
+            && index == gone.index
+            && (extra > 0.0 || gone.replaced)
+        {
+            let mut old = ctx;
+            old.lanes = super::Lanes {
+                timeline: &gone.row,
+                aside: None,
+                keyed: None,
+            };
+            let face = crate::widgets::motion::timed_fade(
+                timeline_row(old, 0),
+                gone.started,
+                ctx.look.theme.chat,
+                true,
+                None,
+            );
+            if gone.replaced {
+                let height = ctx.lanes.timeline.heights[index];
+                let live = timeline_row(ctx, index);
+                let ground = ctx.look.theme.chat;
+                let outgoing = container(face)
+                    .width(Length::Fill)
+                    .height(height)
+                    .clip(true)
+                    .style(move |_| container::Style {
+                        background: Some(ground.into()),
+                        ..Default::default()
+                    });
+                rows.push(
+                    key(&gone.row.messages[0].item),
+                    ctx.lanes.timeline.tops[index],
+                    height,
+                    stack![live, outgoing],
+                );
+                continue;
+            }
+            rows.push(
+                key(&gone.row.messages[0].item),
+                ctx.lanes
+                    .timeline
+                    .tops
+                    .get(index)
+                    .copied()
+                    .unwrap_or_default(),
+                extra,
+                crate::widgets::motion::reveal_height(face, gone.row.heights[0], extra),
+            );
+        }
+        if index == last {
+            break;
+        }
         rows.push(
             key(&ctx.lanes.timeline.messages[index].item),
             ctx.lanes.timeline.tops[index],

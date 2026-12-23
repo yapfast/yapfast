@@ -903,7 +903,7 @@ fn editor_tabs<'a>(
                 chosen: *entry == tab,
                 ink: inks.ink,
                 rest: inks.ink2,
-                bar: inks.ink,
+                bar: iced::Color::TRANSPARENT,
                 height: 26.0,
                 rest_font: SEMIBOLD,
                 reduced_motion: ctx.layout.reduced_motion(),
@@ -917,7 +917,16 @@ fn editor_tabs<'a>(
         ctx.look.theme.line
     };
     column![
-        heads,
+        crate::widgets::motion::tabs(
+            heads,
+            look.tabs
+                .iter()
+                .filter(|t| !matches!(t, Tab::Friends | Tab::Servers))
+                .position(|t| *t == tab)
+                .unwrap_or_default(),
+            inks.ink,
+            ctx.layout.reduced_motion()
+        ),
         container(Space::new())
             .width(Length::Fill)
             .height(1)

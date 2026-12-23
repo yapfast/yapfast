@@ -41,6 +41,243 @@ struct InteractiveState {
     started: Option<Instant>,
 }
 
+/// Clip a shrinking list row instead of reflowing its text and icons.
+pub fn reveal_height<'a, M: 'a>(
+    child: impl Into<Element<'a, M>>,
+    full: f32,
+    visible: f32,
+) -> Element<'a, M> {
+    Wrap::new(child, RevealHeight { full, visible }).into()
+}
+
+struct RevealHeight {
+    full: f32,
+    visible: f32,
+}
+impl<M> Hooks<M> for RevealHeight {
+    type State = Stateless;
+    const NESTS: bool = true;
+    fn layout(
+        &mut self,
+        limits: &iced::advanced::layout::Limits,
+        child: &mut dyn FnMut(&iced::advanced::layout::Limits) -> iced::advanced::layout::Node,
+    ) -> iced::advanced::layout::Node {
+        use iced::advanced::layout;
+        let size = iced::Size::new(limits.max().width, self.full);
+        let inner = child(&layout::Limits::new(size, size));
+        layout::Node::with_children(iced::Size::new(size.width, self.visible), vec![inner])
+    }
+    fn draw(
+        &self,
+        _: &Stateless,
+        renderer: &mut Renderer,
+        at: At,
+        draw: &mut dyn FnMut(&mut Renderer),
+    ) {
+        if let Some(bounds) = at.bounds.intersection(&at.viewport) {
+            renderer.with_layer(bounds, draw);
+        }
+    }
+}
+
+/// Iced only draws the tip in its overlay. The anchor gets the events and
+/// schedules the frames; the overlay reads the same progress.
+pub fn hint<'a, M: 'a>(
+    face: impl Into<Element<'a, M>>,
+    tip: Element<'a, M>,
+    side: iced::widget::tooltip::Position,
+    reduced: bool,
+) -> Element<'a, M> {
+    if reduced {
+        return iced::widget::tooltip(face, tip, side).gap(6).into();
+    }
+    let progress = std::rc::Rc::new(Cell::new(1.0));
+    let tip = Wrap::new(tip, HintBody(progress.clone()));
+    Wrap::new(
+        iced::widget::tooltip(face, tip, side).gap(6),
+        HintAnchor(progress),
+    )
+    .into()
+}
+
+struct HintAnchor(std::rc::Rc<Cell<f32>>);
+struct HintBody(std::rc::Rc<Cell<f32>>);
+
+impl<M> Hooks<M> for HintAnchor {
+    type State = Option<Instant>;
+    fn update(
+        &mut self,
+        start: &mut Self::State,
+        event: &iced::Event,
+        at: At,
+        shell: &mut Shell<'_, M>,
+        child: &mut Inner<'_, '_, M>,
+    ) {
+        child.update(shell);
+        if let iced::Event::Window(window::Event::RedrawRequested(now)) = event {
+            if at.cursor.is_over(at.bounds) {
+                let elapsed = now.saturating_duration_since(*start.get_or_insert(*now));
+                let t = (elapsed.as_secs_f32() / 0.12).min(1.0);
+                self.0.set((1.0 - t).powi(2));
+                if t < 1.0 {
+                    shell.request_redraw();
+                }
+            } else {
+                *start = None;
+            }
+        }
+    }
+}
+
+impl<M> Hooks<M> for HintBody {
+    type State = Stateless;
+    fn draw(
+        &self,
+        _: &Stateless,
+        renderer: &mut Renderer,
+        at: At,
+        draw: &mut dyn FnMut(&mut Renderer),
+    ) {
+        let remaining = self.0.get();
+        if remaining <= 0.0 {
+            return draw(renderer);
+        }
+        let centre = at.child.center();
+        renderer.with_transformation(
+            Transformation::translate(centre.x, centre.y + 3.0 * remaining)
+                * Transformation::scale(1.0 - 0.04 * remaining)
+                * Transformation::translate(-centre.x, -centre.y),
+            draw,
+        );
+    }
+}
+
+/// A single pulse when an existing copy confirmation turns on.
+pub fn copied<'a, M: 'a>(
+    child: impl Into<Element<'a, M>>,
+    done: bool,
+    reduced: bool,
+) -> Element<'a, M> {
+    Wrap::new(
+        child,
+        Pop {
+            count: u64::from(done),
+            enabled: done && !reduced,
+        },
+    )
+    .into()
+}
+
+/// The row measures translated labels, so both edges follow their actual widths.
+pub fn tabs<'a, M: 'a>(
+    row: impl Into<Element<'a, M>>,
+    selected: usize,
+    ink: Color,
+    reduced: bool,
+) -> Element<'a, M> {
+    Wrap::new(
+        row,
+        TabLine {
+            selected,
+            ink,
+            reduced,
+            target: None,
+        },
+    )
+    .into()
+}
+
+struct TabLine {
+    selected: usize,
+    ink: Color,
+    reduced: bool,
+    target: Option<iced::Rectangle>,
+}
+
+#[derive(Default)]
+struct LineState {
+    to: Option<iced::Rectangle>,
+    moving: Option<(iced::Rectangle, Instant)>,
+}
+
+impl LineState {
+    fn position(&self, now: Instant) -> Option<iced::Rectangle> {
+        let to = self.to?;
+        let Some((from, start)) = self.moving else {
+            return Some(to);
+        };
+        let t = (now.saturating_duration_since(start).as_secs_f32() / FADE.as_secs_f32()).min(1.0);
+        let progress = 1.0 - (1.0 - t).powi(3);
+        Some(iced::Rectangle {
+            x: from.x + (to.x - from.x) * progress,
+            width: from.width + (to.width - from.width) * progress,
+            ..to
+        })
+    }
+}
+
+impl<M> Hooks<M> for TabLine {
+    type State = LineState;
+    fn layout(
+        &mut self,
+        limits: &iced::advanced::layout::Limits,
+        child: &mut dyn FnMut(&iced::advanced::layout::Limits) -> iced::advanced::layout::Node,
+    ) -> iced::advanced::layout::Node {
+        let node = child(limits);
+        self.target = node.children().get(self.selected).map(|tab| tab.bounds());
+        node
+    }
+    fn update(
+        &mut self,
+        state: &mut LineState,
+        event: &iced::Event,
+        _at: At,
+        shell: &mut Shell<'_, M>,
+        child: &mut Inner<'_, '_, M>,
+    ) {
+        child.update(shell);
+        if let iced::Event::Window(window::Event::RedrawRequested(now)) = event {
+            if state.to != self.target {
+                state.moving = state
+                    .position(*now)
+                    .filter(|from| self.target.is_some_and(|to| to.y == from.y))
+                    .map(|from| (from, *now));
+                state.to = self.target;
+            }
+            if let Some((_, start)) = state.moving {
+                if self.reduced || now.saturating_duration_since(start) >= FADE {
+                    state.moving = None;
+                } else {
+                    shell.request_redraw();
+                }
+            }
+        }
+    }
+    fn draw(
+        &self,
+        state: &LineState,
+        renderer: &mut Renderer,
+        at: At,
+        draw: &mut dyn FnMut(&mut Renderer),
+    ) {
+        draw(renderer);
+        if let Some(tab) = state.position(Instant::now()).or(self.target) {
+            rounded_quad(
+                renderer,
+                iced::Rectangle {
+                    x: at.bounds.x + tab.x,
+                    y: at.bounds.y + tab.y + tab.height - 2.0,
+                    width: tab.width,
+                    height: 2.0,
+                },
+                1.0,
+                self.ink,
+                1.0,
+            );
+        }
+    }
+}
+
 /// Slide a newly mounted toolbar into place. Its hit area stays put.
 pub fn rise<'a, M: 'a>(child: impl Into<Element<'a, M>>, enabled: bool) -> Element<'a, M> {
     if enabled {
@@ -887,6 +1124,7 @@ struct Pop {
 #[derive(Default)]
 struct PopState {
     count: Option<u64>,
+    decreasing: bool,
     start: Option<Instant>,
 }
 
@@ -896,7 +1134,10 @@ impl<M> Hooks<M> for Pop {
     fn diff(&self, state: &mut Self::State) {
         if !self.enabled {
             state.start = None;
-        } else if state.count.is_some_and(|old| self.count > old) {
+        } else if let Some(old) = state.count
+            && self.count != old
+        {
+            state.decreasing = self.count < old;
             state.start = Some(Instant::now());
         }
         state.count = Some(self.count);
@@ -935,7 +1176,14 @@ impl<M> Hooks<M> for Pop {
             return;
         };
         let t = (start.elapsed().as_secs_f32() / FADE.as_secs_f32()).min(1.0);
-        let scale = 1.0 + 0.23 * (std::f32::consts::PI * t).sin();
+        let amplitude = if at.child.width > 52.0 {
+            0.045
+        } else if state.decreasing {
+            -0.12
+        } else {
+            0.23
+        };
+        let scale = 1.0 + amplitude * (std::f32::consts::PI * t).sin();
         let centre = at.child.center();
         renderer.with_transformation(
             Transformation::translate(centre.x, centre.y)
@@ -1110,6 +1358,17 @@ impl<M: Clone> Hooks<M> for TimedFade<M> {
         }
     }
 
+    fn operate(
+        &mut self,
+        _: &mut Stateless,
+        operation: &mut dyn Operation,
+        child: &mut dyn FnMut(&mut dyn Operation),
+    ) {
+        if !self.leaving {
+            child(operation);
+        }
+    }
+
     fn overlays(&self) -> bool {
         !self.leaving
     }
@@ -1118,6 +1377,40 @@ impl<M: Clone> Hooks<M> for TimedFade<M> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn underline_tracks_both_edges_of_different_width_tabs() {
+        let start = Instant::now();
+        let from = iced::Rectangle::with_size(iced::Size::new(44.0, 30.0));
+        let to = iced::Rectangle {
+            x: 60.0,
+            width: 96.0,
+            ..from
+        };
+        let line = LineState {
+            to: Some(to),
+            moving: Some((from, start)),
+        };
+        assert_eq!(line.position(start), Some(from));
+        let mid = line.position(start + FADE / 2).unwrap();
+        assert!(mid.x > from.x && mid.x < to.x);
+        assert!(mid.width > from.width && mid.width < to.width);
+        assert_eq!(line.position(start + FADE), Some(to));
+    }
+
+    #[test]
+    fn counts_shrink_on_decrease_and_copy_only_pulses_on_success() {
+        let mut state = PopState::default();
+        let mut change = |count, enabled| {
+            <Pop as Hooks<()>>::diff(&Pop { count, enabled }, &mut state);
+            (state.start.is_some(), state.decreasing)
+        };
+        assert_eq!(change(8, true), (false, false));
+        assert_eq!(change(3, true), (true, true));
+        assert!(!change(0, false).0);
+        assert_eq!(change(1, true), (true, false));
+        assert!(!change(0, false).0);
+    }
 
     #[test]
     fn a_click_between_frames_still_paints_and_reduced_motion_snaps() {

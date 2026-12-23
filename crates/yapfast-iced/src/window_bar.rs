@@ -1540,9 +1540,12 @@ fn bar_button<'a>(
     } else {
         face.into()
     };
-    tooltip(face, controls::tip(theme, label), tooltip::Position::Bottom)
-        .gap(6)
-        .into()
+    crate::widgets::motion::hint(
+        face,
+        controls::tip(theme, label),
+        tooltip::Position::Bottom,
+        theme.reduced_motion,
+    )
 }
 
 /// The window's minimize, maximize and close: close lights red. The three

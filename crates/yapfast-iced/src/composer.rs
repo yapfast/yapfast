@@ -1097,13 +1097,12 @@ pub fn composer_face<'a, M: Clone + 'a>(
     } else {
         face.into()
     };
-    tooltip(
+    crate::widgets::motion::hint(
         face,
         controls::tip(look.theme, label),
         tooltip::Position::Top,
+        look.theme.reduced_motion,
     )
-    .gap(6)
-    .into()
 }
 
 fn composer_feedback<'a, M: 'a>(
@@ -1639,6 +1638,10 @@ fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Messag
     let mut border = theme.surface_border("composer", 10.0, 1.0, edge);
     border.radius = radius;
     let outline_fallback = border;
+    let animate_focus = !theme.packaged() && !ctx.layout.reduced_motion();
+    if animate_focus {
+        border.width = 0.0;
+    }
     if theme.outline("composer").is_some() {
         border.width = 0.0;
     }
@@ -1697,6 +1700,33 @@ fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Messag
         outline_fallback.width,
         outline_fallback.color,
     );
+    let frame = if animate_focus {
+        let idle = theme.outline_field;
+        let active = theme.token_colour("composer-focus", faded(theme.muted, 0.55));
+        crate::widgets::motion::transition(
+            frame,
+            f32::from(ctx.composer.focused),
+            theme.motion().hover_duration(ctx.composer.focused),
+            theme.motion().curve,
+            move |amount, renderer, at, draw| {
+                use iced::advanced::Renderer as _;
+                draw(renderer);
+                renderer.fill_quad(
+                    iced::advanced::renderer::Quad {
+                        bounds: at.bounds,
+                        border: iced::Border {
+                            color: crate::theme::mix(active, idle, amount),
+                            ..outline_fallback
+                        },
+                        ..Default::default()
+                    },
+                    iced::Color::TRANSPARENT,
+                );
+            },
+        )
+    } else {
+        frame
+    };
     Popover::new(
         frame,
         crate::suggest::suggestions_view(ctx, Writing::Draft),

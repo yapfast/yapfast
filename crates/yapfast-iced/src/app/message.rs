@@ -174,6 +174,8 @@ pub enum Message {
     ThemeFadeFinished(std::time::Instant),
     /// A retained conversation reached the end of its theme transition.
     ThemeTransitionDone(std::time::Instant),
+    /// A category or a deleted message is changing the list height.
+    ListFrame(std::time::Instant),
     /// Nothing to do: a click a backdrop takes.
     Nothing,
     /// The header's bell: the open channel's notification choices.

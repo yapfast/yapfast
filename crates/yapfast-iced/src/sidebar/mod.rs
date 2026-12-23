@@ -41,6 +41,7 @@ pub use rows::{Room, SideHeader, SideRow, VOICE_SHOWN, room_icon, side_header, s
 pub struct Sidebar {
     pub header: SideHeader,
     pub rows: Vec<SideRow>,
+    pub(crate) folding: Option<Folding>,
     pub scroll: crate::sync::Scroll,
     /// The regular list follows navigation. The combined tree has one position.
     scroll_in: Option<Navigation>,
@@ -76,6 +77,54 @@ pub struct Sidebar {
     /// The header's server's boosts dialog is open, from its Server Boosts
     /// row or its dropdown's Server Boost.
     pub boosts_open: bool,
+}
+
+/// Only the rooms that actually leave are kept. Unread and selected rooms
+/// can stay in a folded category, interleaved with those that leave.
+pub(crate) struct Folding {
+    pub started: std::time::Instant,
+    leaving: Vec<(usize, SideRow)>,
+    entering: Vec<usize>,
+}
+
+impl Folding {
+    fn between(old: Vec<SideRow>, new: &[SideRow]) -> Option<Self> {
+        let mut leaving = Vec::new();
+        let mut entering = Vec::new();
+        let mut next = 0;
+        let closing = old.len() > new.len();
+        if old.len() == new.len() {
+            return None;
+        }
+        for row in old {
+            if let SideRow::Room(room) = &row {
+                if closing
+                    && !matches!(new.get(next),Some(SideRow::Room(other)) if other.id==room.id)
+                {
+                    leaving.push((next, row));
+                    continue;
+                }
+            }
+            if !closing {
+                while let Some(SideRow::Room(room)) = new.get(next) {
+                    if matches!(&row,SideRow::Room(other) if other.id==room.id) {
+                        break;
+                    }
+                    entering.push(next);
+                    next += 1;
+                }
+            }
+            next += 1;
+        }
+        if !closing {
+            entering.extend(next..new.len());
+        }
+        Some(Self {
+            started: std::time::Instant::now(),
+            leaving,
+            entering,
+        })
+    }
 }
 
 /// The sidebar beside the rail.
@@ -117,6 +166,7 @@ impl Sidebar {
         Self {
             header: SideHeader::default(),
             rows: Vec::new(),
+            folding: None,
             scroll: crate::sync::Scroll::new(height),
             scroll_in: Some(Navigation::DirectMessages),
             scroll_offsets: HashMap::new(),
@@ -483,6 +533,7 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             let Navigation::Server(server) = navigation else {
                 return Task::none();
             };
+            let category = fold != VOICE_SHOWN;
             let collapsed = app.layout.collapsed.entry(server.clone()).or_default();
             if !collapsed.remove(&fold) {
                 collapsed.insert(fold);
@@ -494,6 +545,12 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             // Plugins read the folds with the rooms: told now, not at the
             // next sync some other change brings.
             app.report_folds();
+            if category && !app.layout.reduced_motion() && !app.theme.packaged() {
+                let old = std::mem::take(&mut app.sidebar.rows);
+                let task = app.sync();
+                app.sidebar.folding = Folding::between(old, &app.sidebar.rows);
+                return task;
+            }
         }
         Event::Filter(filter) => {
             app.lists_shown = None;
@@ -699,12 +756,38 @@ impl<'a> View<'a> {
             .themes
             .channel_rows(&theme.id)
             .map_or(0.0, |rows| rows.reserve);
-        let total: f32 = self
+        let folding = self
             .s
-            .rows
+            .folding
+            .as_ref()
+            .filter(|_| !self.cx.layout.reduced_motion());
+        let progress = folding.map_or(1.0, |fold| {
+            let t = (fold.started.elapsed().as_secs_f32()
+                / crate::widgets::motion::FADE.as_secs_f32())
+            .min(1.0);
+            t * t * (3.0 - 2.0 * t)
+        });
+        let height_of = |i: usize, row: &SideRow| {
+            let height = row.height(theme, gap);
+            if folding.is_some_and(|fold| fold.entering.binary_search(&i).is_ok()) {
+                (height * progress).round().max(1.0)
+            } else {
+                height
+            }
+        };
+        let leaving = folding.map_or(&[][..], |fold| fold.leaving.as_slice());
+        let closing_height = |row: &SideRow| (row.height(theme, gap) * (1.0 - progress)).round();
+        let total: f32 = leaving
             .iter()
-            .map(|row| row.height(theme, gap))
+            .map(|(_, row)| closing_height(row))
             .sum::<f32>()
+            + self
+                .s
+                .rows
+                .iter()
+                .enumerate()
+                .map(|(i, row)| height_of(i, row))
+                .sum::<f32>()
             + END
             - gap
             + reserve;
@@ -721,8 +804,43 @@ impl<'a> View<'a> {
         let mut rows = Rows::new(total);
         let mut marker = None;
         let mut top = 0.0;
-        for (index, row) in self.s.rows.iter().enumerate() {
-            let height = row.height(theme, gap);
+        let mut retiring = leaving.iter().peekable();
+        for index in 0..=self.s.rows.len() {
+            while let Some((_, row)) = retiring.next_if(|(before, _)| *before == index) {
+                let height = closing_height(row);
+                if let Some(fold) = folding
+                    && height > 0.0
+                    && top + height >= viewport.offset
+                    && top <= viewport.offset + viewport.height
+                {
+                    let content = self.side_row(row, None, false);
+                    let retiring = crate::widgets::motion::timed_fade(
+                        content,
+                        fold.started,
+                        theme.sidebar,
+                        true,
+                        None,
+                    );
+                    rows.push(
+                        key(&row.key()),
+                        top,
+                        height,
+                        crate::widgets::motion::reveal_height(
+                            retiring,
+                            row.height(theme, gap),
+                            height,
+                        ),
+                    );
+                }
+                top += height;
+            }
+            let Some(row) = self.s.rows.get(index) else {
+                break;
+            };
+            let height = height_of(index, row);
+            if height == 0.0 {
+                continue;
+            }
             let at = top;
             if let SideRow::Room(room) = row
                 && room.selected
@@ -752,6 +870,23 @@ impl<'a> View<'a> {
                     crate::theme_chrome::tree_row(self.cx, ends, shown)
                 }
                 _ => shown,
+            };
+            let shown = if let Some(fold) = folding
+                && fold.entering.binary_search(&index).is_ok()
+            {
+                crate::widgets::motion::reveal_height(
+                    crate::widgets::motion::timed_fade(
+                        shown,
+                        fold.started,
+                        theme.sidebar,
+                        false,
+                        None,
+                    ),
+                    row.height(theme, gap),
+                    height,
+                )
+            } else {
+                shown
             };
             rows.push(key(&row.key()), at, height, shown);
         }

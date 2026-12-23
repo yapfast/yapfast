@@ -143,6 +143,7 @@ fn timeline_copy(timeline: &Timeline) -> Timeline {
     Timeline {
         messages: timeline.messages.clone(),
         arrival: None,
+        departing: None,
         reaction_press: None,
         heights: timeline.heights.clone(),
         tops: timeline.tops.clone(),
