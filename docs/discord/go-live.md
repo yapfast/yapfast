@@ -81,8 +81,10 @@ no such dialog, and libwebrtc uses the portal only on Wayland, so elsewhere,
 as on Windows and in an X11 session such as XFCE's, the share menu lists the
 screens and windows libwebrtc's capturers find (`stream_worker::shareable`),
 and the worker captures the one picked by its id; see the
-[Windows guide](../windows-beta.md#go-live-on-windows). On X11 the capturers
-read the X server, and Yapfast's own windows are listed too. Libwebrtc
+[Windows guide](../windows-beta.md#go-live-on-windows). On Windows, if the
+preferred screen capturer misses active monitors, listing and capture fall
+back to GDI. On X11 the capturers read the X server, and Yapfast's own
+windows are listed too. Libwebrtc
 composites the X11 cursor into the video when it is over the shared source.
 On Wayland, libwebrtc composites the cursor from PipeWire stream metadata.
 With Hide cursor when sharing enabled in Settings → Voice & Video, the
