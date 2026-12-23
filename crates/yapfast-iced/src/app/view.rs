@@ -639,7 +639,14 @@ impl App {
         if let Some(peek) = crate::peek::view(self, self.ctx()) {
             layers = layers.push(peek);
         }
-        if let Some(face) = crate::rail::drag_face(&self.rail, self.ctx()) {
+        let mut face = crate::rail::drag_face(&self.rail, self.ctx());
+        #[cfg(feature = "plugins")]
+        {
+            if face.is_none() {
+                face = crate::rail::drag_face(&self.plugin_column, self.ctx());
+            }
+        }
+        if let Some(face) = face {
             layers = layers.push(face);
         }
         // A row dragged toward the conversation for a plugin: the drop zone

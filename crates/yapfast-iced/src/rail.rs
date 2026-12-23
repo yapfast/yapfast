@@ -97,7 +97,8 @@ struct View<'a> {
     s: &'a Rail,
     cx: crate::ctx::Ctx<'a>,
     /// A plugin's column beside the rail, drawn as the rail is: its rows'
-    /// clicks are the column's, and nothing in it drags.
+    /// clicks are the column's, and its real rows (a folder, a server in
+    /// or out of one) drag as the rail's do.
     column: bool,
 }
 
@@ -298,6 +299,11 @@ pub enum Event {
     ColumnServer(String),
     ColumnFolder(String),
     ColumnItem(String),
+    /// A drag begun on a real row of a plugin's column (a folder, or a
+    /// server in or out of one): the column's own drag, committed as the
+    /// rail's drops are. Plugin `item` rows never drag. Its moves and
+    /// drop arrive as `DragAt`/`Drop`/`CancelDrag` and are routed here.
+    ColumnDrag(String, iced::Point, iced::Point),
 }
 
 /// The DM home's marks.
@@ -877,11 +883,21 @@ struct Marks<'a> {
 
 impl Rail {
     fn destination(&self, above: f32) -> Option<Destination<'_>> {
+        self.destination_from(above, LIST_TOP, 0.0)
+    }
+
+    /// The drop under the pointer, with `list_top` the first row's offset
+    /// from the content's top and `x0` the list's left edge in the
+    /// window: the rail's `LIST_TOP` at 0 (under its home tile and line),
+    /// a plugin column's `GAP` beside the rail (its first row under its
+    /// top padding alone, one rail-width across).
+    fn destination_from(&self, above: f32, list_top: f32, x0: f32) -> Option<Destination<'_>> {
         let drag = self.dragging.as_ref()?;
-        let y = drag.at.y - above - LIST_TOP;
+        let y = drag.at.y - above - list_top;
         // The gap above the first tile is its, as each gap is the tile's
         // below it, so a server can go first.
-        if !(0.0..WIDTH).contains(&drag.at.x) || !(-GAP / 2.0..self.scroll.height).contains(&y) {
+        if !(x0..x0 + WIDTH).contains(&drag.at.x) || !(-GAP / 2.0..self.scroll.height).contains(&y)
+        {
             return None;
         }
         let y = y + self.scroll.offset;
@@ -971,7 +987,13 @@ pub fn drag_face<'a>(rail: &'a Rail, cx: crate::ctx::Ctx<'a>) -> Option<Element<
 }
 
 pub fn drag_subscription(app: &App) -> Option<iced::Subscription<Message>> {
-    app.rail.dragging.as_ref()?;
+    #[cfg(feature = "plugins")]
+    let column_dragging = app.plugin_column.dragging.is_some();
+    #[cfg(not(feature = "plugins"))]
+    let column_dragging = false;
+    if app.rail.dragging.is_none() && !column_dragging {
+        return None;
+    }
     Some(iced::event::listen_with(|event, _, _| {
         let event = match event {
             iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => {
@@ -1087,16 +1109,51 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             return Task::none();
         }
         Event::DragAt(at) => {
+            // One drag at a time, in whichever list began it.
+            #[cfg(feature = "plugins")]
+            {
+                if let Some(drag) = &mut app.plugin_column.dragging {
+                    drag.at = at;
+                    return Task::none();
+                }
+            }
             if let Some(drag) = &mut app.rail.dragging {
                 drag.at = at;
             }
             return Task::none();
         }
         Event::CancelDrag => {
+            #[cfg(feature = "plugins")]
+            {
+                app.plugin_column.dragging = None;
+            }
             app.rail.dragging = None;
             return Task::none();
         }
         Event::Drop => {
+            #[cfg(feature = "plugins")]
+            {
+                if app.plugin_column.dragging.is_some() {
+                    let view = View {
+                        s: &app.plugin_column,
+                        cx: app.ctx(),
+                        column: true,
+                    };
+                    let destination = view
+                        .destination()
+                        .map(|drop| (drop.target.to_owned(), drop.before));
+                    if let (Some(drag), Some((target, before))) =
+                        (app.plugin_column.dragging.take(), destination)
+                    {
+                        app.client.dispatch(Action::FileServer {
+                            server: drag.server,
+                            target,
+                            before,
+                        });
+                    }
+                    return app.sync();
+                }
+            }
             let view = View {
                 s: &app.rail,
                 cx: app.ctx(),
@@ -1113,6 +1170,15 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                 });
             }
             return app.sync();
+        }
+        Event::ColumnDrag(server, at, grab) => {
+            #[cfg(feature = "plugins")]
+            {
+                app.plugin_column.dragging = Some(Drag { server, at, grab });
+            }
+            #[cfg(not(feature = "plugins"))]
+            let _ = (server, at, grab);
+            return Task::none();
         }
         Event::Home => {
             // Server Discovery stands in the direct messages without being
@@ -1216,7 +1282,14 @@ impl<'a> View<'a> {
 
     fn destination(self) -> Option<Destination<'a>> {
         self.can_drag()
-            .then(|| self.s.destination(self.cx.above))
+            .then(|| {
+                if self.column {
+                    self.s
+                        .destination_from(self.cx.above, GAP, self.rail_width())
+                } else {
+                    self.s.destination(self.cx.above)
+                }
+            })
             .flatten()
     }
 
@@ -2810,8 +2883,7 @@ impl<'a> View<'a> {
             open_folder,
             menu: !matches!(item.kind, Kind::Add | Kind::Discover)
                 && !item.id.starts_with(PLUGIN_ITEM),
-            draggable: !self.column
-                && self.can_drag()
+            draggable: self.can_drag()
                 && !self.cx.state.preview
                 && self.cx.state.discord_user.is_some()
                 && (matches!(item.kind, Kind::Folder { .. })
@@ -3237,9 +3309,16 @@ impl<'a> View<'a> {
         };
         let tile: Element<'a, Message> = if marks.draggable {
             let server = id.clone();
+            let column = self.column;
             Drags::new(hover)
                 .click(message)
-                .drag_at(move |at, grab| Message::Rail(Event::Drag(server.clone(), at, grab)))
+                .drag_at(move |at, grab| {
+                    Message::Rail(if column {
+                        Event::ColumnDrag(server.clone(), at, grab)
+                    } else {
+                        Event::Drag(server.clone(), at, grab)
+                    })
+                })
                 .tracking(self.s.dragging.is_some(), |_| Message::Nothing)
                 .into()
         } else {
@@ -3597,9 +3676,8 @@ mod tests {
         }
     }
 
-    /// A server, an open folder of two and a last server, with `dragged`
-    /// held at `y` in the window.
-    fn drop_at(dragged: &str, y: f32) -> Option<(String, Option<bool>)> {
+    /// A server, an open folder of two and a last server.
+    fn fixture() -> Rail {
         let tint = FOLDER_COLOR;
         let mut rail = Rail::new(600.0);
         rail.items = vec![
@@ -3616,6 +3694,13 @@ mod tests {
             item(discord::server_id("3"), Kind::Nested { tint, last: true }),
             item(discord::server_id("4"), Kind::Server),
         ];
+        rail
+    }
+
+    /// The fixture with `dragged` held at `y` in the window, dropped on
+    /// the rail (its list under the home tile).
+    fn drop_at(dragged: &str, y: f32) -> Option<(String, Option<bool>)> {
+        let mut rail = fixture();
         rail.dragging = Some(Drag {
             server: dragged.into(),
             at: iced::Point::new(36.0, y),
@@ -3623,6 +3708,49 @@ mod tests {
         });
         rail.destination(0.0)
             .map(|drop| (drop.target.to_owned(), drop.before))
+    }
+
+    /// The same, dropped in a plugin column (its list under `GAP` alone,
+    /// one rail-width across).
+    fn column_drop_at(dragged: &str, y: f32) -> Option<(String, Option<bool>)> {
+        let mut rail = fixture();
+        rail.dragging = Some(Drag {
+            server: dragged.into(),
+            at: iced::Point::new(WIDTH + 36.0, y),
+            grab: iced::Point::ORIGIN,
+        });
+        rail.destination_from(0.0, GAP, WIDTH)
+            .map(|drop| (drop.target.to_owned(), drop.before))
+    }
+
+    #[test]
+    fn a_column_drop_on_a_folder_joins_it_but_its_edges_take_it_beside() {
+        let folder = "discord-folder:9".to_owned();
+        // Rows from the column's top: GAP, the first server (TILE + GAP),
+        // then the open folder's header (FOLDER + 4).
+        let folder_top = GAP + (TILE + GAP);
+        // The folder's middle is into it, as the rail's is.
+        assert_eq!(
+            column_drop_at(&discord::server_id("1"), folder_top + 26.0),
+            Some((folder.clone(), None))
+        );
+        assert_eq!(
+            column_drop_at(&discord::server_id("1"), folder_top + 2.0),
+            Some((folder.clone(), Some(true)))
+        );
+        // Above a server inside the folder joins that folder there.
+        let nested_top = folder_top + (FOLDER + 4.0);
+        assert_eq!(
+            column_drop_at(&discord::server_id("1"), nested_top + 2.0),
+            Some((discord::server_id("2"), Some(true)))
+        );
+        // The middle of the lone server after the folder makes a folder
+        // of the pair, dragging out of the folder as the rail allows.
+        let lone_top = nested_top + (TILE + GAP) + (TILE + 4.0 + GAP);
+        assert_eq!(
+            column_drop_at(&discord::server_id("3"), lone_top + 20.0),
+            Some((discord::server_id("4"), None))
+        );
     }
 
     #[test]
