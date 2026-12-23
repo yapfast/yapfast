@@ -265,7 +265,7 @@ impl Application {
             return vec![];
         }
         forum.list.match_all = match_all;
-        if forum.list.tags.is_empty() && forum.list.search.is_none() {
+        if forum.list.tags.is_empty() {
             return vec![];
         }
         forum.shown = CARDS;
@@ -352,23 +352,18 @@ impl Application {
         result: Result<(Vec<ListedThread>, bool), String>,
         starters: PostStarters,
     ) -> Vec<Effect> {
-        let threads::ThreadPage {
-            room,
-            query,
-            tags,
-            match_all,
-            offset,
-        } = page;
         let Some(forum) = self
             .state
             .forum
             .as_mut()
-            .filter(|forum| forum.list.room == room)
+            .filter(|forum| forum.list.room == page.room)
         else {
             return vec![];
         };
+        if !forum.list.came(page, result) {
+            return vec![];
+        }
         forum.starters.extend(starters);
-        forum.list.came(query, &tags, match_all, offset, result);
         self.ask_starters()
     }
 

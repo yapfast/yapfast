@@ -724,8 +724,9 @@ Discord's client asks for older posts by their latest message either way and
 sorts those it has. When the forum has tags, "MATCH TAGS" switches the tag
 setting between "Match Some" and "Match All" (`match_some` and `match_all`):
 it starts as the forum's `default_tag_setting` says, is local to the open
-forum and isn't saved to Discord, and, when tags are picked or a search
-shows, asks for the older posts and that search again with the new setting.
+forum and isn't saved to Discord. When tags are picked, changing the setting
+asks for older posts and any open search again. Without tags, all pending
+pages and search results still apply.
 Below a separator, "Reset" restores the forum's default sort, layout and tag
 setting and clears the picked tags, asking for the older posts and the
 search that shows again when tags were picked. A media channel, which has

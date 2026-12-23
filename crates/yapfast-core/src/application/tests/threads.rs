@@ -1543,6 +1543,34 @@ fn a_forum_switches_tag_setting_and_resets_its_view() {
     assert!(app.dispatch(Action::SetForumMatchAll(false)).is_empty());
     assert!(!app.state.forum().unwrap().list.match_all);
     assert!(app.dispatch(Action::SetForumMatchAll(false)).is_empty());
+    // With no tags, accept an archive page requested before changing the
+    // setting and a title search requested before resetting it.
+    app.apply(Event::Threads {
+        room: ideas.clone(),
+        query: None,
+        tags: vec![],
+        match_all: true,
+        offset: 0,
+        result: Ok((vec![], false)),
+        starters: vec![],
+    });
+    assert!(!app.state.forum().unwrap().list.loading);
+    app.dispatch(Action::SearchPosts("Both".into()));
+    assert!(app.dispatch(Action::ResetForumView).is_empty());
+    assert!(app.state.forum().unwrap().list.match_all);
+    app.apply(Event::Threads {
+        room: ideas.clone(),
+        query: Some("Both".into()),
+        tags: vec![],
+        match_all: false,
+        offset: 0,
+        result: Ok((vec![], false)),
+        starters: vec![],
+    });
+    assert_eq!(app.forum_posts().unwrap().found, Some(Some(Ok(vec![]))));
+    assert!(app.dispatch(Action::SetForumMatchAll(false)).is_empty());
+    assert_eq!(app.forum_posts().unwrap().found, Some(Some(Ok(vec![]))));
+    app.dispatch(Action::SearchPosts(String::new()));
     assert!(app.dispatch(Action::SetForumMatchAll(true)).is_empty());
 
     // With tags picked, matching all keeps the posts with both and asks for
@@ -1571,8 +1599,15 @@ fn a_forum_switches_tag_setting_and_resets_its_view() {
         match_all: false,
         offset: 0,
         result: Ok((vec![], false)),
-        starters: vec![],
+        starters: vec![("discord:10:55".into(), None)],
     });
+    assert!(
+        !app.state
+            .forum()
+            .unwrap()
+            .starters
+            .contains_key("discord:10:55")
+    );
     assert!(
         app.state
             .forum()

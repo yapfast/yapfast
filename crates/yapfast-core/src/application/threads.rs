@@ -194,26 +194,25 @@ impl ThreadList {
         vec![self.ask(None, self.next)]
     }
 
-    /// Takes a page, if it's the one asked for, with the tags picked and
-    /// tag setting now.
+    /// Takes the page if it still belongs to this list. Without a tag
+    /// filter, both match settings return the same posts.
     pub(super) fn came(
         &mut self,
-        query: Option<String>,
-        tags: &[String],
-        match_all: bool,
-        offset: u32,
+        page: ThreadPage,
         result: Result<(Vec<ListedThread>, bool), String>,
-    ) {
-        if self.tags != tags || self.match_all != match_all {
-            return;
+    ) -> bool {
+        if self.tags != page.tags || (!self.tags.is_empty() && self.match_all != page.match_all) {
+            return false;
         }
-        match query {
+        match page.query {
             Some(query) => {
-                if let Some(search) = self.search.as_mut().filter(|search| search.query == query) {
-                    search.found = Some(result.map(|(threads, _)| threads));
-                }
+                let Some(search) = self.search.as_mut().filter(|search| search.query == query)
+                else {
+                    return false;
+                };
+                search.found = Some(result.map(|(threads, _)| threads));
             }
-            None if self.loading && self.next == offset => {
+            None if self.loading && self.next == page.offset => {
                 self.loading = false;
                 match result {
                     Ok((threads, more)) => {
@@ -223,13 +222,14 @@ impl ThreadList {
                             }
                         }
                         self.more = more;
-                        self.next = offset + THREAD_PAGE;
+                        self.next = page.offset + THREAD_PAGE;
                     }
                     Err(error) => self.error = Some(error),
                 }
             }
-            None => {}
+            None => return false,
         }
+        true
     }
 }
 
@@ -426,7 +426,7 @@ impl Application {
             .as_mut()
             .filter(|list| list.room == page.room)
         {
-            list.came(page.query, &page.tags, page.match_all, page.offset, result);
+            list.came(page, result);
             return vec![];
         }
         self.forum_page_came(page, result, starters)
