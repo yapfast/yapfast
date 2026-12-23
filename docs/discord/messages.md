@@ -340,7 +340,9 @@ Yapfast is back, rather than showing an error.
   message (a pin, a search result, a mention, an unread preview, a ping or a
   thread's start) shows each embed as a compact card of its text alone: its
   bar, site, author, title, description, fields and footer, with no pictures;
-  turning off link previews hides those too. Hovering
+  turning off link previews hides those too. If a spoiler hides a link,
+  the timeline and found cards omit the message's embed cards until the
+  link is revealed. Hovering
   an embed card on a message you authored (or on anyone's in a server channel
   where you hold `MANAGE_MESSAGES`) shows a `×` beside its top-right corner,
   as Discord's client does, when the message keeps something besides its

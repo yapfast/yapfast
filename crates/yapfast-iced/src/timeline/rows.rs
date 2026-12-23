@@ -341,7 +341,13 @@ pub fn body_of(
         markdown::mark(&mut body, &marks, &message.item, &revealed);
         body
     };
-    let embeds = if marks.hide_embeds {
+    // A pin or search result must not give away a link the message still
+    // covers. Its preview can show once the link is revealed in the timeline.
+    let embeds = if marks.hide_embeds
+        || (!message.embeds.is_empty()
+            && message.formatted
+            && yapfast_core::spoiler::hides_link(&source, revealed))
+    {
         vec![]
     } else {
         embed_text(message, mention)

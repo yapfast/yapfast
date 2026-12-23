@@ -654,6 +654,32 @@ fn pinned_messages_show_their_embeds_as_text_cards() {
 }
 
 #[test]
+fn a_link_in_a_spoiler_keeps_its_embed_out_of_pins_until_revealed() {
+    use std::sync::Arc;
+    let (mut app, _folder) = preview();
+    let message = Arc::new(ChatMessage {
+        formatted: true,
+        embeds: vec![yapfast_core::chat::Embed {
+            title: "Hidden result".into(),
+            ..Default::default()
+        }],
+        ..said("p0", "||Score|| ||[Results](https://example.com/results)||")
+    });
+    let shown = |app: &crate::app::App| {
+        let found = crate::found::found(app, Arc::clone(&message));
+        let card = crate::found::found_view(app.ctx(), &found, Message::Nothing);
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, card);
+        ui.find("Hidden result").is_ok()
+    };
+    assert!(!shown(&app));
+    app.timeline.revealed.insert("p0/0".into());
+    assert!(!shown(&app));
+    app.timeline.revealed.insert("p0/1".into());
+    assert!(shown(&app));
+}
+
+#[test]
 fn search_results_show_their_embeds_as_text_cards() {
     use yapfast_core::chat::{Embed, EmbedField};
     let (mut app, _folder) = in_general();
