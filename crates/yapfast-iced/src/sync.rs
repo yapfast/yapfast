@@ -1158,12 +1158,15 @@ impl App {
                 urls.push(url.to_owned());
             }
         };
-        // The column's rows too: a closed folder's preview in the rail
-        // reaches only its first four servers, so icons only the column
-        // shows would otherwise never be asked for and fall back to
-        // their initials.
+        // A closed folder previews at most four servers. Ask for the
+        // column's servers too. Custom tiles go through the plugin's
+        // picture permissions via Slots::surface_pictures.
         #[cfg(feature = "plugins")]
-        let column_items = self.plugin_column.items.iter();
+        let column_items = self
+            .plugin_column
+            .items
+            .iter()
+            .filter(|item| !item.id.starts_with(crate::rail::PLUGIN_ITEM));
         #[cfg(not(feature = "plugins"))]
         let column_items = std::iter::empty::<&crate::rail::RailItem>();
         for item in self.rail.items.iter().chain(column_items) {

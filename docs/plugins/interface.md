@@ -1018,6 +1018,7 @@ puts an open folder's servers in a bar of their own.
   own icon, unread dot, mention count and voice speaker from the window.
   The folder stays closed in the rail while the column lists it (the rail
   reads its open folders less the column's), so its servers show once.
+  The column loads each server's icon even when the rail shows no preview.
   `folder_faces: false` leaves the faces out and stands the servers as the
   rail's own (the original's "show the folder icon" choice).
 - **A server** entry is one server's tile, by its bare id; **`divider`** a
