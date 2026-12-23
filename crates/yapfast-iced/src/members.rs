@@ -74,6 +74,7 @@ pub struct Roster {
     pub open: Option<bool>,
     /// A collapsed theme strip expands while the pointer is over it.
     pub collapsed_open: bool,
+    pane_motion: Option<PaneMotion>,
     /// The width the list had as its edge was pressed, while it's dragged.
     pub drag: Option<f32>,
     /// The grid tile last pressed, from the press (`App::pressed_spot`):
@@ -492,6 +493,7 @@ impl Roster {
             scroll: crate::sync::Scroll::new(height),
             open: None,
             collapsed_open: false,
+            pane_motion: None,
             drag: None,
             tile_spot: Default::default(),
             grid_room: Default::default(),
@@ -529,6 +531,205 @@ pub fn docked_width(app: &App) -> f32 {
         56.0
     } else {
         width(&app.layout, &app.theme)
+    }
+}
+
+/// A width transition exists only while the list is moving.
+struct PaneMotion {
+    room: Option<String>,
+    from: f32,
+    to: f32,
+    shown: f32,
+    started: std::time::Instant,
+    style: crate::theme::Motion,
+}
+
+impl PaneMotion {
+    fn advance(&mut self, now: std::time::Instant) -> bool {
+        let closing = self.to < self.from;
+        let amount =
+            crate::widgets::motion::shown(self.style, closing, self.started, now).clamp(0.0, 1.0);
+        self.shown = self.from + (self.to - self.from) * amount;
+        now.saturating_duration_since(self.started) >= self.style.duration(closing)
+    }
+}
+
+fn motion_allowed(app: &App) -> bool {
+    app.shell.window.is_some()
+        && !app.shell.minimized
+        && !app.layout.reduced_motion()
+        && app.layout.theme_performance != yapfast_core::themes::Performance::Light
+        && app.layout.folds.members.is_none()
+        && app.header.members_available
+        && !crate::thread::aside_shown(app)
+        && !crate::search::search_shown(app)
+        && !app.plugin_hides_pane(crate::app::HiddenPane::Members)
+        && app
+            .themes
+            .package_layout(&app.theme.id)
+            .and_then(|layout| layout.members)
+            != Some(yapfast_core::themes::layout::MembersSide::Hidden)
+}
+
+fn target_width(app: &App) -> f32 {
+    if header::members_shown(app) {
+        docked_width(app)
+    } else {
+        0.0
+    }
+}
+
+fn active_pane_motion(app: &App) -> Option<&PaneMotion> {
+    app.roster.pane_motion.as_ref().filter(|motion| {
+        motion_allowed(app)
+            && motion.to == target_width(app)
+            && motion.room == app.client.state().selected
+            && motion.style == app.theme.motion()
+    })
+}
+
+pub fn closing(app: &App) -> bool {
+    active_pane_motion(app).is_some_and(|motion| motion.to == 0.0)
+}
+
+pub fn shown_width(app: &App) -> f32 {
+    active_pane_motion(app).map_or_else(|| target_width(app), |motion| motion.shown)
+}
+
+pub fn content_width(app: &App) -> f32 {
+    if active_pane_motion(app).is_some_and(|motion| motion.to == 56.0 && motion.from > 56.0) {
+        width(&app.layout, &app.theme)
+    } else {
+        docked_width(app)
+    }
+}
+
+/// Keep the member rows at their final width and clip the moving pane, so
+/// wrapped names, grids and pictures do not change size on every frame.
+pub fn reveal<'a>(app: &App, content: Element<'a, Message>) -> Element<'a, Message> {
+    crate::widgets::Wrap::new(
+        content,
+        Reveal {
+            shown: shown_width(app),
+            full: content_width(app),
+        },
+    )
+    .into()
+}
+
+struct Reveal {
+    shown: f32,
+    full: f32,
+}
+
+impl crate::widgets::Hooks<Message> for Reveal {
+    type State = crate::widgets::Stateless;
+    const NESTS: bool = true;
+
+    fn size(&self, child: Size<Length>) -> Size<Length> {
+        if self.shown == self.full {
+            child
+        } else {
+            Size::new(self.shown.into(), child.height)
+        }
+    }
+
+    fn layout(
+        &mut self,
+        limits: &iced::advanced::layout::Limits,
+        child: &mut dyn FnMut(&iced::advanced::layout::Limits) -> iced::advanced::layout::Node,
+    ) -> iced::advanced::layout::Node {
+        use iced::advanced::layout::{Limits, Node};
+        if self.shown == self.full {
+            let child = child(limits);
+            return Node::with_children(child.size(), vec![child]);
+        }
+        // As wide as it stands still, with the room a theme's art reserves
+        // beside the rows, and as much of that as shows.
+        let child = child(&Limits::new(
+            Size::new(0.0, limits.min().height),
+            limits.max(),
+        ));
+        let shown = child.size().width * self.shown / self.full;
+        Node::with_children(Size::new(shown, child.size().height), vec![child])
+    }
+
+    fn update(
+        &mut self,
+        _: &mut Self::State,
+        event: &iced::Event,
+        _: crate::widgets::At,
+        shell: &mut iced::advanced::Shell<'_, Message>,
+        child: &mut crate::widgets::Inner<'_, '_, Message>,
+    ) {
+        if self.shown == self.full || matches!(event, iced::Event::Window(_)) {
+            child.update(shell);
+        }
+    }
+
+    fn interaction(
+        &self,
+        _: &Self::State,
+        _: crate::widgets::At,
+        child: iced::mouse::Interaction,
+    ) -> iced::mouse::Interaction {
+        if self.shown == self.full {
+            child
+        } else {
+            iced::mouse::Interaction::None
+        }
+    }
+
+    fn draw(
+        &self,
+        _: &Self::State,
+        renderer: &mut crate::widgets::Renderer,
+        at: crate::widgets::At,
+        child: &mut dyn FnMut(&mut crate::widgets::Renderer),
+    ) {
+        use iced::advanced::Renderer as _;
+        if self.shown == self.full {
+            child(renderer);
+        } else {
+            renderer.with_layer(at.bounds, child);
+        }
+    }
+
+    fn overlays(&self) -> bool {
+        self.shown == self.full
+    }
+}
+
+fn move_pane(app: &mut App, from: f32) {
+    let to = target_width(app);
+    let style = app.theme.motion();
+    app.roster.pane_motion = (motion_allowed(app)
+        && from != to
+        && !style.duration(to < from).is_zero())
+    .then(|| PaneMotion {
+        room: app.client.state().selected.clone(),
+        from,
+        to,
+        style,
+        started: std::time::Instant::now(),
+        shown: from,
+    });
+}
+
+pub fn pane_subscription(app: &App) -> Option<iced::Subscription<Message>> {
+    app.roster
+        .pane_motion
+        .as_ref()
+        .map(|_| iced::window::frames().map(|now| Message::Members(Event::PaneFrame(now))))
+}
+
+/// A room, theme, or accessibility change can end motion between frames.
+pub fn settle_pane(app: &mut App) {
+    if app.roster.pane_motion.is_some() && active_pane_motion(app).is_none() {
+        app.roster.pane_motion = None;
+        if !header::members_shown(app) && app.roster.members.is_some() {
+            app.show_roster(false);
+        }
     }
 }
 
@@ -818,6 +1019,7 @@ pub enum Event {
     Due,
     /// Visible roster transitions have finished.
     MotionDone(std::time::Instant),
+    PaneFrame(std::time::Instant),
     /// The header's toggle: hide the list, or show it.
     Toggle,
     /// The list's edge was dragged this far from where it was pressed, let
@@ -1032,9 +1234,30 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             }
             Task::none()
         }
+        Event::PaneFrame(now) => {
+            if app.roster.pane_motion.is_none() {
+                return Task::none();
+            }
+            let finished = active_pane_motion(app).is_none()
+                || app
+                    .roster
+                    .pane_motion
+                    .as_mut()
+                    .is_some_and(|motion| motion.advance(now));
+            if finished {
+                app.roster.pane_motion = None;
+                if !header::members_shown(app) {
+                    app.show_roster(false);
+                    return Task::batch([app.sync(), app.ask()]);
+                }
+            }
+            Task::none()
+        }
         Event::Toggle => {
+            let from = shown_width(app);
             app.roster.open = Some(!header::members_shown(app));
-            // Hidden, the list lets its lines and pictures go.
+            move_pane(app, from);
+            // The list lets its lines and pictures go once it has closed.
             Task::batch([app.sync(), app.ask()])
         }
         // A plugin's fold unrolls and folds after its delays (`pane_fold`).
@@ -1051,7 +1274,12 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             Task::batch([fold, app.ask()])
         }
         Event::Collapsed(open) => {
+            if !header::members_shown(app) || app.roster.collapsed_open == open {
+                return Task::none();
+            }
+            let from = shown_width(app);
             app.roster.collapsed_open = open;
+            move_pane(app, from);
             app.ask()
         }
         Event::ToggleActivity => {
@@ -1433,7 +1661,15 @@ impl<'a> View<'a> {
             }
             None => themed,
         };
-        if fold.is_none() && collapsed && !self.s.collapsed_open {
+        if fold.is_none()
+            && collapsed
+            && !self.s.collapsed_open
+            && !self
+                .s
+                .pane_motion
+                .as_ref()
+                .is_some_and(|motion| motion.to == 56.0 && motion.from > 56.0)
+        {
             return self.collapsed_view(56.0);
         }
         if self
@@ -1759,7 +1995,7 @@ impl<'a> View<'a> {
             Message::Members(Event::ResetWidth),
         );
         let panel: Element<'a, Message> = iced::widget::stack![list, splitter].into();
-        if collapsed {
+        if collapsed && self.cx.layout.folds.members.is_some() {
             mouse_area(panel)
                 .on_exit(Message::Members(Event::Collapsed(false)))
                 .into()
@@ -1854,9 +2090,13 @@ impl<'a> View<'a> {
             .width(width)
             .height(Length::Fill)
             .style(move |_| fill(theme.chat));
-        mouse_area(panel)
-            .on_enter(Message::Members(Event::Collapsed(true)))
-            .into()
+        if self.cx.layout.folds.members.is_some() {
+            mouse_area(panel)
+                .on_enter(Message::Members(Event::Collapsed(true)))
+                .into()
+        } else {
+            panel.into()
+        }
     }
 
     fn active_motion(self) -> Option<&'a RosterMotion> {
@@ -1989,7 +2229,7 @@ impl<'a> View<'a> {
             Message::Members(Event::ResetWidth),
         );
         let panel: Element<'a, Message> = stack![panel, splitter].into();
-        if collapsed {
+        if collapsed && self.cx.layout.folds.members.is_some() {
             mouse_area(panel)
                 .on_exit(Message::Members(Event::Collapsed(false)))
                 .into()

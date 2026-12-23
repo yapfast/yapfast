@@ -88,12 +88,23 @@ pub trait PointerAt: Send + Sync {
 /// shows About.
 pub const ABOUT: &str = "yapfast:about";
 
+/// Local call status in the system tray.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TrayVoice {
+    #[default]
+    Disconnected,
+    Idle,
+    Speaking,
+    Muted,
+    Deafened,
+}
+
 /// The tray's icon while it's there.
 pub trait Tray {
     /// A tray shows the icon now, so the window can close into it.
     fn available(&self) -> bool;
-    /// The unread dot, and Disconnect in its menu during a call.
-    fn show(&self, unread: bool, call: bool);
+    /// The unread dot, microphone state and Disconnect during a call.
+    fn show(&self, unread: bool, call: bool, voice: TrayVoice);
     fn set_icon(&self, _root: &Path, _source: IconTarget, _choice: &IconChoice) {}
 }
 

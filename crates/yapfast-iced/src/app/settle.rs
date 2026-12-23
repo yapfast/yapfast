@@ -210,6 +210,7 @@ impl App {
         self.step_accent(std::time::Instant::now(), true);
         // A resize's glass or a sound choice's cues reach the theme shown.
         self.themes.refresh_metrics(&mut self.theme);
+        crate::members::settle_pane(self);
         self.sync_cues();
         crate::privacy::settle(self);
         self.check_theme_transition();

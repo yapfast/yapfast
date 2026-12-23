@@ -138,9 +138,9 @@ The call's views and what they do are in `call/`.
   immediately. If the system dialog is the only source while switching,
   it opens directly. Escape, a second click, another popup or leaving the
   call cancels a pending source listing.
-- The soundboard lists the server's sounds and the defaults in rows of
-  three, each played on a click, previewed from its speaker under the
-  pointer and starred as a favourite.
+- The soundboard shows two sounds per row. Click a sound's name or emoji
+  to play it for the call. The speaker beside it previews it just for you.
+  The star adds it to your favourites or removes it.
 - Right-click a participant to adjust User volume or mute their voice.
   Disable Video replaces their camera with their avatar and leaves their
   screen share alone. Yapfast remembers this choice per person across

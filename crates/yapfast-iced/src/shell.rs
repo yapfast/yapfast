@@ -4,7 +4,7 @@
 //! own parts are the root crate's (`desktop.rs`); this decides when each is
 //! used.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use iced::{
     Size, Subscription, Task,
@@ -16,7 +16,7 @@ use yapfast_core::{application::Action, chat::Alert, sounds::Sound, voice, zoom}
 use crate::{
     after,
     app::{App, Message},
-    desktop::{self, ABOUT, Heard, IconTarget, Notifier, Tell, Tray, TrayChoice},
+    desktop::{self, ABOUT, Heard, IconTarget, Notifier, Tell, Tray, TrayChoice, TrayVoice},
 };
 
 /// The least size the window lays out in.
@@ -76,6 +76,8 @@ pub struct Shell {
     /// room under the title bar.
     pub frame: Size,
     pub tray: Option<Box<dyn Tray>>,
+    pub(crate) tray_voice: TrayVoice,
+    pub(crate) tray_voice_until: Option<Instant>,
     pub notifier: Option<Box<dyn Notifier>>,
     /// A Discord link handed to this start or a later one, kept until
     /// Discord is online and nothing is open over the window.
@@ -134,6 +136,7 @@ pub enum Event {
     Closed(window::Id),
     /// The window's memory is due to be given back.
     Release,
+    TrayVoiceExpired,
     /// Still minimized after a pause.
     MinimizedFor(u64),
     /// The zoom level's note is due to go.
@@ -184,6 +187,25 @@ pub fn read_system_motion() -> Task<Message> {
     )
 }
 
+fn tray_voice(voice: &voice::State) -> TrayVoice {
+    if voice.phase != voice::Phase::Connected {
+        return TrayVoice::Disconnected;
+    }
+    let local = voice.participants.iter().find(|person| person.local);
+    if voice.deafened || local.is_some_and(|person| person.deafened || person.server_deafened) {
+        TrayVoice::Deafened
+    } else if voice.muted
+        || local
+            .is_some_and(|person| person.muted || person.server_muted || person.speaking_blocked)
+    {
+        TrayVoice::Muted
+    } else if local.is_some_and(crate::call::speaking) {
+        TrayVoice::Speaking
+    } else {
+        TrayVoice::Idle
+    }
+}
+
 impl App {
     /// Starts the tray, notifications and listening for later starts, then
     /// opens the window, unless this start goes to the tray.
@@ -202,9 +224,11 @@ impl App {
         self.shell.fixed_size = start.fixed_size;
         self.place_as_kept();
         if let Some(tray) = &self.shell.tray {
+            self.shell.tray_voice = tray_voice(&self.client.state().voice);
             tray.show(
                 self.desktop_unread(1) > 0,
                 self.client.state().voice.active(),
+                self.shell.tray_voice,
             );
         }
         // Once at start with the check on.
@@ -281,6 +305,7 @@ impl App {
                 }
                 Task::none()
             }
+            Event::TrayVoiceExpired => self.shell_sync(),
             Event::Release => {
                 if self.shell.window.is_none() {
                     desktop::desktop().release_memory();
@@ -1026,10 +1051,27 @@ impl App {
         } else {
             0
         };
-        if let Some(tray) = &self.shell.tray {
-            tray.show(unread > 0, self.client.state().voice.active());
-        }
         let mut tasks = Vec::new();
+        if let Some(tray) = &self.shell.tray {
+            let voice = &self.client.state().voice;
+            let current = tray_voice(voice);
+            if current == TrayVoice::Idle && self.shell.tray_voice == TrayVoice::Speaking {
+                let now = Instant::now();
+                let until = self.shell.tray_voice_until.get_or_insert_with(|| {
+                    let delay = Duration::from_millis(300);
+                    tasks.push(after(delay, Message::Shell(Event::TrayVoiceExpired)));
+                    now + delay
+                });
+                if now >= *until {
+                    self.shell.tray_voice = current;
+                    self.shell.tray_voice_until = None;
+                }
+            } else {
+                self.shell.tray_voice = current;
+                self.shell.tray_voice_until = None;
+            }
+            tray.show(unread > 0, voice.active(), self.shell.tray_voice);
+        }
         #[cfg(windows)]
         let unread = unread as u8;
         #[cfg(windows)]

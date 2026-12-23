@@ -2190,6 +2190,24 @@ mod pointer_tests {
     }
 
     #[test]
+    fn an_outlined_form_area_scrolls_only_after_four_lines() {
+        install_fonts();
+        let theme = crate::theme::Theme::new("test", true).worked_out();
+        let draft = Draft::default();
+        for (text, overflow) in [("1\n2\n3\n4", false), ("1\n2\n3\n4\n5", true)] {
+            draft.reset(text);
+            let area =
+                crate::form::area(&theme, &draft, "area", "", 100, true, |_| Message::Nothing);
+            let _ui = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                Size::new(400.0, 200.0),
+                area,
+            );
+            assert_eq!(draft.0.borrow().scroll.is_some(), overflow);
+        }
+    }
+
+    #[test]
     fn a_message_field_only_scrolls_when_it_outgrows_its_window_space() {
         let draft = Draft::default();
         draft.reset(&"line\n".repeat(12));

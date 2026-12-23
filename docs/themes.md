@@ -43,7 +43,8 @@ offers **Apply**, or **Turn off theme** on the applied one (ringed and tagged),
 and behind **…** **Try for 30 seconds**, **Roll back** when core has retained an
 earlier revision, and **Remove**. Two cards of settings follow, as the other
 settings pages have them: Applied theme (the theme's own options, people's
-content and its sounds) and Performance and motion. Settings' search finds
+content and its sounds) and Performance and motion. Off switches have an
+outline that stands out against the settings card. Settings' search finds
 them, and Appearance shows the applied theme's options in a Theme options card.
 A trial shows as a pill over Settings' foot. Try shows the package for 30
 seconds without changing `layout.json`; its banner offers **Keep** and

@@ -10,6 +10,9 @@ member list, the DMs, and the lists still to come build on it.
   1000 logical pixels or wider. Below that width it starts closed. The
   header button opens it over the chat and closes it again. Resizing
   keeps the choice and moves an open list between those two positions.
+  Toggling it or expanding a theme's collapsed strip eases its width using
+  the theme's popup motion. Reduce motion and Light performance make it
+  change width immediately.
 - The member list (`members.rs`) shows role groups with
   their counts, the offline section, each member's decoration, nameplate,
   name style, server tag, role icon, boosting gem, timeout clock and
