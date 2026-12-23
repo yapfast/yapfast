@@ -1315,7 +1315,9 @@ pub fn window_bar(app: &App) -> Option<Element<'_, Message>> {
         place
     };
     let icon: Element<'_, Message> = match server_icon(app) {
-        Some(url) => app.ctx().avatar(Some(url), &place, 16.0, 5.0, 1.0),
+        Some(url) => app
+            .ctx()
+            .avatar_drawn(Some(url), &place, &place, 16.0, 5.0, 1.0),
         None => app
             .look()
             .glyph(

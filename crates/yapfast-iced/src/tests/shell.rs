@@ -357,6 +357,15 @@ fn the_title_bar_hides_the_server_icon_with_its_name() {
     ))));
     let _ = app.update(Message::Privacy(Event::Toggle));
     assert!(!visible(&app));
+    let _ = app.update(Message::Privacy(Event::Set(Change::Cover(
+        Detail::Servers,
+        false,
+    ))));
+    let _ = app.update(Message::Privacy(Event::Set(Change::Cover(
+        Detail::Avatars,
+        true,
+    ))));
+    assert!(visible(&app));
 }
 
 #[test]
