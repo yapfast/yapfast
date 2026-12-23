@@ -206,36 +206,42 @@ fn text_card<'a>(
     if !embed.provider.is_empty() {
         card = card.push(
             container(
-                text(embed.provider.as_str())
-                    .size(theme.type_size("small", 12.0))
-                    .font(theme.font("small", crate::fonts::REGULAR))
-                    .color(theme.text),
+                ctx.cover_plain(
+                    &embed.provider,
+                    text(embed.provider.as_str())
+                        .size(theme.type_size("small", 12.0))
+                        .font(theme.font("small", crate::fonts::REGULAR))
+                        .color(theme.text),
+                ),
             )
             .padding(Padding::ZERO.bottom(1)),
         );
     }
     if !embed.author.is_empty() {
         card = card.push(
-            text(embed.author.as_str())
-                .size(theme.type_size("names", 14.0))
-                .font(theme.font("names", MEDIUM))
-                .color(theme.text),
+            ctx.cover_plain(
+                &embed.author,
+                text(embed.author.as_str())
+                    .size(theme.type_size("names", 14.0))
+                    .font(theme.font("names", MEDIUM))
+                    .color(theme.text),
+            ),
         );
     }
     if !embed.title.is_empty() {
-        let title = text(theme.heading(&embed.title).into_owned())
+        let title = text(theme.heading(&embed.title))
             .size(theme.type_size("headings", 16.0))
             .font(theme.font("headings", SEMIBOLD));
         card = card.push(
             container(if !link_title || embed.url.is_empty() {
-                Element::from(title.color(theme.text))
+                ctx.cover_plain(&embed.title, title.color(theme.text))
             } else {
                 let link_ink = if theme_embeds {
                     theme.accent_text()
                 } else {
                     theme.link
                 };
-                button(title.color(link_ink))
+                button(ctx.cover_plain(&embed.title, title.color(link_ink)))
                     .padding(0)
                     .on_press(Message::Link(embed.url.clone(), Point::ORIGIN))
                     .style(|_, _| button::Style::default())
@@ -244,20 +250,25 @@ fn text_card<'a>(
             .padding(Padding::ZERO.bottom(2)),
         );
     }
+    // Discord's mentions in an embed arrive as names, without the
+    // mention spans that would let body_view cover them individually.
+    let body = |words: &str, body: &'a crate::markdown::Body| {
+        ctx.cover_plain(
+            words,
+            ctx.body_view(body, row, first, small(14.0, theme.text)),
+        )
+    };
     if !laid.description.parts.is_empty() && !embed.description.is_empty() {
-        card = card.push(ctx.body_view(&laid.description, row, first, small(14.0, theme.text)));
+        card = card.push(body(&embed.description, &laid.description));
     }
     // Inline fields share a row, up to three; others have one each.
     let mut fields = column![].spacing(8);
     let mut shared = row![].spacing(8);
     let mut in_row = 0;
     for ((name, value), field) in laid.fields.iter().zip(&embed.fields) {
-        let cell = column![
-            ctx.body_view(name, row, first, small(14.0, theme.text)),
-            ctx.body_view(value, row, first, small(14.0, theme.text)),
-        ]
-        .spacing(2)
-        .width(Length::Fill);
+        let cell = column![body(&field.name, name), body(&field.value, value),]
+            .spacing(2)
+            .width(Length::Fill);
         if !field.inline || in_row == 3 {
             if in_row > 0 {
                 fields = fields.push(std::mem::replace(&mut shared, row![].spacing(8)));
@@ -282,10 +293,13 @@ fn text_card<'a>(
     }
     if !embed.footer.is_empty() {
         card = card.push(
-            text(embed.footer.as_str())
-                .size(theme.type_size("small", 12.0))
-                .font(theme.font("small", REGULAR))
-                .color(theme.text),
+            ctx.cover_plain(
+                &embed.footer,
+                text(embed.footer.as_str())
+                    .size(theme.type_size("small", 12.0))
+                    .font(theme.font("small", REGULAR))
+                    .color(theme.text),
+            ),
         );
     }
     card
