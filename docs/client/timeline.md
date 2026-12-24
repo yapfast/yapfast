@@ -77,6 +77,11 @@ top asks for earlier history, and near the end of a window of older
 messages for newer, until it reaches the present; after a failure, each
 waits for its retry.
 
+With the conversation's keys, Home goes to the top of the loaded history
+and End goes to the newest messages, including from a window of older
+messages. The empty composer lets these keys through; while typing a draft
+or using another text field they move the caret.
+
 A message shows the line above it (the reply it quotes, or who used the
 command it answers), the author line, its text, `(edited)`, its pictures,
 a file's card (its name and size), link previews and bots' cards (a bar of
@@ -285,7 +290,7 @@ slash command, where one may write, is written in the composer
   scroll between the question and the action buttons. Close and Cancel
   dismiss it. Holding Shift while clicking Delete Message skips confirmation.
   Holding Delete and left-clicking a message you can delete also skips it.
-- The keyboard steps through messages (`timeline/keys.rs`): Alt+Up from the
+- The keyboard steps through messages (`timeline/keys.rs`): Ctrl+Up from the
   composer lands on the newest, lit with its hover bar and a 3 px
   marigold edge down its left (`Lanes::keyed`); the arrows, Page
   Up and Down, Home and End step; Enter (or the Menu key, or Shift+F10)
