@@ -102,6 +102,37 @@ fn selection_is_visible_over_an_inline_code_background() {
 }
 
 #[test]
+fn a_markdown_quote_draws_a_bar_beside_its_text() {
+    let (mut app, _folder) = preview();
+    change(&mut app, |state| {
+        let mut message = (**state.messages.last().expect("preview message")).clone();
+        message.body = "> foo\nbar".into();
+        message.formatted = true;
+        state.messages = Arc::new(vec![Arc::new(message)]);
+    });
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+    let mut bounds = |text: &str| {
+        ui.find(text)
+            .expect("message text")
+            .visible_bounds()
+            .expect("text visible in the timeline")
+    };
+    let quote = bounds("foo");
+    let plain = bounds("bar");
+    let (width, _, pixels) = drawn(&mut ui);
+    let gutter = iced::Rectangle {
+        x: plain.x,
+        y: quote.y,
+        width: quote.x - plain.x,
+        height: quote.height,
+    };
+    assert!(gutter.width > 0.0);
+    let count = coloured_pixels(&pixels, width, gutter, app.theme.reply_spine);
+    assert!(count > 80, "quote bar has {count} pixels at {gutter:?}");
+}
+
+#[test]
 fn a_resolved_bubble_gel_is_drawn_around_virtual_timeline_content() {
     let (app, _folder) = themed_messages(serde_json::json!({
         "messages": "bubbles",
@@ -2100,6 +2131,109 @@ fn an_animated_custom_emoji_plays_in_text_and_its_reaction_with_one_player_for_i
     assert_eq!(playing(&app), (Vec::new(), false));
 }
 
+fn reply_quote() -> (crate::app::App, tempfile::TempDir) {
+    use yapfast_core::chat::{ChatMessage, Reply};
+
+    let (mut app, _folder) = preview();
+    change(&mut app, |state| {
+        state.messages = Arc::new(vec![
+            Arc::new(ChatMessage {
+                item: "original".into(),
+                author: "Sam".into(),
+                body: "Original message".into(),
+                ..Default::default()
+            }),
+            Arc::new(ChatMessage {
+                item: "answer".into(),
+                author: "Alex".into(),
+                body: "Answer".into(),
+                reply: Some(Reply {
+                    item: Some("original".into()),
+                    author: "Sam".into(),
+                    body: "Quoted original".into(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+        ]);
+    });
+    (app, _folder)
+}
+
+#[test]
+fn pressing_a_reply_quote_jumps_to_its_original_message() {
+    let (mut app, _folder) = reply_quote();
+    interact(&mut app, |ui| {
+        let quote = starting(ui, "Quoted original").expect("the reply quote");
+        ui.point_at(quote);
+        ui.simulate([iced::Event::Mouse(iced::mouse::Event::ButtonPressed(
+            iced::mouse::Button::Left,
+        ))]);
+    });
+    assert_eq!(
+        app.client
+            .state()
+            .jump
+            .as_ref()
+            .map(|(item, _)| item.as_str()),
+        Some("original")
+    );
+}
+
+#[test]
+fn a_reply_quote_owns_the_mouse_release_and_accepts_only_completed_taps() {
+    use iced::{Event, event::Status, mouse, touch};
+
+    let (mut app, _folder) = reply_quote();
+    interact(&mut app, |ui| {
+        let quote = starting(ui, "Quoted original").expect("the reply quote");
+        ui.point_at(quote);
+        let id = touch::Finger(0);
+        let press = Event::Touch(touch::Event::FingerPressed {
+            id,
+            position: quote,
+        });
+        ui.simulate([
+            press.clone(),
+            Event::Touch(touch::Event::FingerLost {
+                id,
+                position: quote,
+            }),
+            press,
+        ]);
+        ui.point_at(iced::Point::ORIGIN);
+        ui.simulate([Event::Touch(touch::Event::FingerLifted {
+            id,
+            position: iced::Point::ORIGIN,
+        })]);
+    });
+    assert!(app.client.state().jump.is_none());
+    interact(&mut app, |ui| {
+        let position = starting(ui, "Quoted original").expect("the reply quote");
+        ui.point_at(position);
+        let id = touch::Finger(0);
+        ui.simulate([
+            Event::Touch(touch::Event::FingerPressed { id, position }),
+            Event::Touch(touch::Event::FingerLifted { id, position }),
+        ]);
+    });
+    assert!(app.client.state().jump.is_some());
+    let (mut app, _folder) = reply_quote();
+    interact(&mut app, |ui| {
+        let quote = starting(ui, "Quoted original").expect("the reply quote");
+        ui.point_at(quote);
+        let left = mouse::Button::Left;
+        assert_eq!(
+            ui.simulate([
+                Event::Mouse(mouse::Event::ButtonPressed(left)),
+                Event::Mouse(mouse::Event::ButtonReleased(left)),
+            ]),
+            [Status::Captured, Status::Captured],
+            "a plugin listening for row clicks must not hear a reply link"
+        );
+    });
+}
+
 #[test]
 fn reply_quotes_render_static_and_animated_custom_emoji_and_fall_back_until_loaded() {
     use iced::Settings;
@@ -2421,6 +2555,59 @@ fn a_threads_card_shows_its_count_and_newest_message_as_discords_does() {
         count.x < left + 480.0,
         "{count:?} past the card's 480 from {left}"
     );
+}
+
+#[test]
+fn ctrl_c_copies_the_command_selected_in_an_embed_field() {
+    use iced::mouse::{Button, Event as Mouse};
+    use yapfast_core::chat::{ChatMessage, Embed, EmbedField};
+
+    let (mut app, _folder) = preview();
+    change(&mut app, |state| {
+        state.messages = Arc::new(vec![Arc::new(ChatMessage {
+            item: "bot-card".into(),
+            author: "Bot".into(),
+            embeds: vec![Embed {
+                description: "How to use the bot".into(),
+                fields: vec![EmbedField {
+                    name: "Command".into(),
+                    value: "`/ping`".into(),
+                    inline: false,
+                }],
+                ..Embed::default()
+            }],
+            ..ChatMessage::default()
+        })]);
+    });
+
+    interact(&mut app, |ui| {
+        let bounds = ui
+            .find("/ping")
+            .expect("command in the embed")
+            .visible_bounds()
+            .expect("command in view");
+        ui.point_at(iced::Point::new(bounds.x + 6.0, bounds.center_y()));
+        ui.simulate((0..3).flat_map(|_| {
+            [
+                iced::Event::Mouse(Mouse::ButtonPressed(Button::Left)),
+                iced::Event::Mouse(Mouse::ButtonReleased(Button::Left)),
+            ]
+        }));
+    });
+    interact(&mut app, |ui| {
+        ui.simulate([iced::Event::Mouse(Mouse::ButtonReleased(Button::Left))]);
+    });
+    assert_eq!(
+        crate::timeline::selection::copied_selection(&app).as_deref(),
+        Some("/ping")
+    );
+    let copy = app.update(Message::Pressed(
+        keyboard::Key::Character("c".into()),
+        keyboard::Modifiers::CTRL,
+        keyboard::key::Physical::Code(keyboard::key::Code::KeyC),
+        None,
+    ));
+    assert_eq!(super::clipboard_writes(copy), ["/ping"]);
 }
 
 #[test]

@@ -214,7 +214,12 @@ async fn lists_dms_and_notifies() {
         .unwrap()
         .last_read;
     let before = newest - (1 << 22);
-    discord.mark_unread(&dm_dave, before, 1, true);
+    discord.mark_unread(
+        &dm_dave,
+        before,
+        yapfast_discord::mention_kind::MentionKinds::of_total(1),
+        true,
+    );
     let manual = timeout(WAIT, async {
         loop {
             let acks: Vec<serde_json::Value> =

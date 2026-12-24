@@ -199,13 +199,16 @@ pub fn incoming_view(app: &App) -> Option<Element<'_, Message>> {
         container(ring).center_x(Length::Fill),
         app.ctx().cover(
             crate::privacy::Detail::DisplayNames,
-            text(room.name.as_str())
-                .size(18)
-                .font(BOLD)
-                .color(theme.text)
-                .wrapping(text::Wrapping::None)
-                .width(Length::Fill)
-                .align_x(Alignment::Center)
+            text(room.person.as_deref().map_or(room.name.as_str(), |user| {
+                app.layout
+                    .display_name(app.client.state(), user, &room.name)
+            }))
+            .size(18)
+            .font(BOLD)
+            .color(theme.text)
+            .wrapping(text::Wrapping::None)
+            .width(Length::Fill)
+            .align_x(Alignment::Center)
         ),
         text(detail)
             .size(15)
@@ -317,6 +320,8 @@ pub fn switch_view(app: &App) -> Option<Element<'_, Message>> {
             column![
                 text(if joins {
                     tr("Watch stream?")
+                } else if app.client.state().pending_camera == app.client.state().switch_voice {
+                    tr("Switch with your camera on?")
                 } else {
                     tr("Switch voice channel?")
                 })
