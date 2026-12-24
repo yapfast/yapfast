@@ -3,7 +3,7 @@
 
 use iced::{
     Alignment, Color, Element, Length, Padding, Point, Size,
-    widget::{button, column, container, row, text},
+    widget::{Column, button, column, container, row, text},
 };
 use yapfast_core::chat::{self, ChatMessage, Placement};
 
@@ -18,7 +18,7 @@ use crate::{
     timeline::EmbedText,
 };
 
-use super::{EMBED_BAR, EMBED_PADDING, EMBED_PARTS, EMBED_WIDTH, PICTURE_RADIUS, THUMBNAIL};
+use super::{EMBED_BAR, EMBED_PADDING, EMBED_WIDTH, PICTURE_RADIUS, THUMBNAIL};
 use yapfast_core::i18n::{self, tr};
 
 /// A card whose embeds this account may remove, with Discord's `×` past its
@@ -94,10 +94,92 @@ pub(crate) fn embed<'a>(
     index: usize,
     message: &'a ChatMessage,
     place: usize,
-    embed: &'a chat::Embed,
     laid: &'a EmbedText,
+    next_part: &mut crate::piece::PartNo,
     width: f32,
 ) -> Element<'a, Message> {
+    let embed = &message.embeds[place];
+    let thumbnail = message
+        .attachments
+        .iter()
+        .position(|attachment| attachment.placement == Placement::Thumbnail(place));
+    // Its padding, and a thumbnail beside the text, take from the room.
+    let room = (width.min(EMBED_WIDTH)
+        - EMBED_PADDING
+        - if thumbnail.is_some() {
+            THUMBNAIL + 16.0
+        } else {
+            0.0
+        })
+    .max(1.0);
+    let gallery = Gallery::of(&message.attachments, Placement::Embed(place), room);
+    let media = (!gallery.is_empty()).then(|| {
+        // Discord leaves 16px above a picture, 8 of them the spacing and,
+        // under a title, 2 its own.
+        container(crate::message::attachments::embed_gallery(
+            ctx, index, message, &gallery, embed,
+        ))
+        .padding(Padding::ZERO.top(if embed.title.is_empty() { 8 } else { 5 }))
+        .into()
+    });
+    let card = text_card(ctx, embed, laid, index, next_part, true, media);
+    let mut beside = row![card].spacing(16);
+    if let Some(at) = thumbnail {
+        let attachment = &message.attachments[at];
+        let size = media::coming_size(attachment);
+        let scale = (THUMBNAIL / size.width.max(size.height)).min(1.0);
+        let size = Size::new((size.width * scale).round(), (size.height * scale).round());
+        let shot = ctx.shot(
+            Shot::new(attachment.preview.as_ref(), size)
+                .fit(Fit::Contain)
+                .radius(PICTURE_RADIUS)
+                .covered(crate::message::attachments::covered(ctx, message, at))
+                .worded(crate::message::attachments::cover_words(ctx, message)),
+        );
+        beside = beside.push(crate::message::attachments::pressed(
+            ctx, index, message, at, shot,
+        ));
+    }
+    card_frame(ctx, beside.into(), embed.color)
+}
+
+/// A found message's embed: its card's text alone, with no pictures and no
+/// link of its own, since a click on it goes to the message. Its parts are
+/// not selected: a found card has no timeline row. `None` for an embed with
+/// no text, which would be an empty bar.
+pub(crate) fn compact<'a>(
+    ctx: crate::ctx::Ctx<'a>,
+    embed: &'a chat::Embed,
+    laid: &'a EmbedText,
+) -> Option<Element<'a, Message>> {
+    let words = !embed.provider.is_empty()
+        || !embed.author.is_empty()
+        || !embed.title.is_empty()
+        || !embed.footer.is_empty()
+        || !embed.fields.is_empty()
+        || !laid.description.parts.is_empty();
+    if !words {
+        return None;
+    }
+    let mut next_part = crate::markdown::FIRST_PART;
+    let card = text_card(ctx, embed, laid, usize::MAX, &mut next_part, false, None);
+    Some(card_frame(ctx, card.into(), embed.color))
+}
+
+/// An embed's text: its site, author, title, description, fields (inline
+/// ones sharing a row, up to three) and footer, with `media` between the
+/// fields and the footer. `link_title` makes the title open its page when it
+/// has one; a found card's title is plain text. The text is laid out in
+/// `row` from `next_part`.
+fn text_card<'a>(
+    ctx: crate::ctx::Ctx<'a>,
+    embed: &'a chat::Embed,
+    laid: &'a EmbedText,
+    row: usize,
+    next_part: &mut crate::piece::PartNo,
+    link_title: bool,
+    media: Option<Element<'a, Message>>,
+) -> Column<'a, Message> {
     let theme = ctx.look.theme;
     let theme_embeds = ctx
         .themes
@@ -108,46 +190,54 @@ pub(crate) fn embed<'a>(
         line_height: (size * 1.3).round(),
         ink,
     };
-    // Its text isn't selected with the message's.
-    let first = EMBED_PARTS
-        + crate::piece::PartNo::try_from(place * 16)
-            .unwrap_or(0)
-            .min(EMBED_PARTS - 16);
     // As wide as what's in it, as Discord's card is, up to `EMBED_WIDTH`.
     let mut card = column![].spacing(8);
     if !embed.provider.is_empty() {
         card = card.push(
             container(
-                text(embed.provider.as_str())
-                    .size(theme.type_size("small", 12.0))
-                    .font(theme.font("small", crate::fonts::REGULAR))
-                    .color(theme.text),
+                ctx.cover_plain(
+                    &embed.provider,
+                    text(embed.provider.as_str())
+                        .size(theme.type_size("small", 12.0))
+                        .font(theme.font("small", crate::fonts::REGULAR))
+                        .color(theme.text),
+                ),
             )
             .padding(Padding::ZERO.bottom(1)),
         );
     }
     if !embed.author.is_empty() {
         card = card.push(
-            text(embed.author.as_str())
-                .size(theme.type_size("names", 14.0))
-                .font(theme.font("names", MEDIUM))
-                .color(theme.text),
+            ctx.cover_plain(
+                &embed.author,
+                text(embed.author.as_str())
+                    .size(theme.type_size("names", 14.0))
+                    .font(theme.font("names", MEDIUM))
+                    .color(theme.text),
+            ),
         );
     }
     if !embed.title.is_empty() {
-        let title = text(theme.heading(&embed.title).into_owned())
+        // A found card's plain title has no control to reveal a spoiler.
+        let heading = theme.heading(&embed.title);
+        let heading = if !link_title && heading.contains("||") {
+            std::borrow::Cow::Owned(yapfast_core::spoiler::hide(&heading))
+        } else {
+            heading
+        };
+        let title = text(heading)
             .size(theme.type_size("headings", 16.0))
             .font(theme.font("headings", SEMIBOLD));
         card = card.push(
-            container(if embed.url.is_empty() {
-                Element::from(title.color(theme.text))
+            container(if !link_title || embed.url.is_empty() {
+                ctx.cover_plain(&embed.title, title.color(theme.text))
             } else {
                 let link_ink = if theme_embeds {
                     theme.accent_text()
                 } else {
                     theme.link
                 };
-                button(title.color(link_ink))
+                button(ctx.cover_plain(&embed.title, title.color(link_ink)))
                     .padding(0)
                     .on_press(Message::Link(embed.url.clone(), Point::ORIGIN))
                     .style(|_, _| button::Style::default())
@@ -156,20 +246,26 @@ pub(crate) fn embed<'a>(
             .padding(Padding::ZERO.bottom(2)),
         );
     }
-    if !laid.description.parts.is_empty() && !embed.description.is_empty() {
-        card = card.push(ctx.body_view(&laid.description, index, first, small(14.0, theme.text)));
+    // Discord's mentions in an embed arrive as names, without the
+    // mention spans that would let body_view cover them individually.
+    let mut body = |words: &str, body: &'a crate::markdown::Body| {
+        let first = EmbedText::number_body(next_part, body);
+        ctx.cover_plain(
+            words,
+            ctx.body_view(body, row, first, small(14.0, theme.text)),
+        )
+    };
+    if !laid.description.parts.is_empty() {
+        card = card.push(body(&embed.description, &laid.description));
     }
     // Inline fields share a row, up to three; others have one each.
     let mut fields = column![].spacing(8);
     let mut shared = row![].spacing(8);
     let mut in_row = 0;
     for ((name, value), field) in laid.fields.iter().zip(&embed.fields) {
-        let cell = column![
-            ctx.body_view(name, index, first, small(14.0, theme.text)),
-            ctx.body_view(value, index, first, small(14.0, theme.text)),
-        ]
-        .spacing(2)
-        .width(Length::Fill);
+        let cell = column![body(&field.name, name), body(&field.value, value),]
+            .spacing(2)
+            .width(Length::Fill);
         if !field.inline || in_row == 3 {
             if in_row > 0 {
                 fields = fields.push(std::mem::replace(&mut shared, row![].spacing(8)));
@@ -189,56 +285,21 @@ pub(crate) fn embed<'a>(
     if !embed.fields.is_empty() {
         card = card.push(fields);
     }
-    let thumbnail = message
-        .attachments
-        .iter()
-        .position(|attachment| attachment.placement == Placement::Thumbnail(place));
-    // Its padding, and a thumbnail beside the text, take from the room.
-    let room = (width.min(EMBED_WIDTH)
-        - EMBED_PADDING
-        - if thumbnail.is_some() {
-            THUMBNAIL + 16.0
-        } else {
-            0.0
-        })
-    .max(1.0);
-    let gallery = Gallery::of(&message.attachments, Placement::Embed(place), room);
-    if !gallery.is_empty() {
-        // Discord leaves 16px above a picture, 8 of them the spacing and,
-        // under a title, 2 its own.
-        card = card.push(
-            container(crate::message::attachments::embed_gallery(
-                ctx, index, message, &gallery, embed,
-            ))
-            .padding(Padding::ZERO.top(if embed.title.is_empty() { 8 } else { 5 })),
-        );
+    if let Some(media) = media {
+        card = card.push(media);
     }
     if !embed.footer.is_empty() {
         card = card.push(
-            text(embed.footer.as_str())
-                .size(theme.type_size("small", 12.0))
-                .font(theme.font("small", REGULAR))
-                .color(theme.text),
+            ctx.cover_plain(
+                &embed.footer,
+                text(embed.footer.as_str())
+                    .size(theme.type_size("small", 12.0))
+                    .font(theme.font("small", REGULAR))
+                    .color(theme.text),
+            ),
         );
     }
-    let mut beside = row![card].spacing(16);
-    if let Some(at) = thumbnail {
-        let attachment = &message.attachments[at];
-        let size = media::coming_size(attachment);
-        let scale = (THUMBNAIL / size.width.max(size.height)).min(1.0);
-        let size = Size::new((size.width * scale).round(), (size.height * scale).round());
-        let shot = ctx.shot(
-            Shot::new(attachment.preview.as_ref(), size)
-                .fit(Fit::Contain)
-                .radius(PICTURE_RADIUS)
-                .covered(crate::message::attachments::covered(ctx, message, at))
-                .worded(crate::message::attachments::cover_words(ctx, message)),
-        );
-        beside = beside.push(crate::message::attachments::pressed(
-            ctx, index, message, at, shot,
-        ));
-    }
-    card_frame(ctx, beside.into(), embed.color)
+    card
 }
 
 /// An embed's card round `content`: the bar at its left in `colour` (the

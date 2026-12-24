@@ -462,6 +462,11 @@ alongside the MIT notice. Yapfast assigns the palette colours to its own UI:
   keeps at least 2.5:1 against the sidebar, near Yap's 2.8:1.
 - Button labels (on-accent, on-danger) use dark or light ink for contrast
   against both the normal and hovered button fill.
+- Server and channel badges use `mention-direct` with `on-danger` ink for
+  direct mentions. Group pings use `mention-everyone` (blurple), `mention-role`
+  (teal) or `mention-low` (grey) with `on-mention` ink. A theme can set
+  all four backgrounds to the same colour and match `on-mention` to
+  `on-danger` to give all badges the same look.
 - Light palettes separate panel backgrounds from dividers, control outlines
   and default button fills, including hover states.
 - Light themes wash hovers with a dark overlay (black, or the palette's text

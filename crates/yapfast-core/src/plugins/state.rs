@@ -209,8 +209,12 @@ impl PluginState {
             wake,
             bridge::Host {
                 tasks: Arc::new(crate::plugins::tasks::Tasks::default()),
-                // The helper's own words are the application's log.
-                stderr: || yapfast_plugins::spawn::Stderr::from_log(crate::logging::log_file()),
+                stderr: || {
+                    crate::logging::plugin_stderr().unwrap_or_else(|error| {
+                        tracing::warn!(kind = ?error.kind(), "plugin log pipe failed");
+                        yapfast_plugins::spawn::Stderr::Null
+                    })
+                },
             },
             as_wire,
         )?;
@@ -439,6 +443,15 @@ impl PluginState {
         plugin: &PluginId,
     ) -> Option<yapfast_plugin_api::capability::Permissions> {
         self.bridge.permissions(plugin)
+    }
+
+    /// Whether an update exceeds the permissions we know were accepted.
+    pub fn expands_access(
+        &self,
+        plugin: &PluginId,
+        next: &yapfast_plugin_api::capability::Permissions,
+    ) -> bool {
+        self.bridge.expands_access(plugin, next)
     }
 
     /// What the person allowed a plugin of the powerful tier.

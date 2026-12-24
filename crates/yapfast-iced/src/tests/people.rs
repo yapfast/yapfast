@@ -8,6 +8,7 @@ use std::sync::Arc;
 use iced::{
     Point,
     keyboard::{self, key},
+    mouse,
 };
 use iced_test::{Simulator, simulator::click};
 use yapfast_core::{
@@ -214,6 +215,80 @@ fn a_profiles_more_menu_is_the_persons_own_and_asks_before_a_block() {
         keyboard::Modifiers::default(),
     ));
     assert!(app.client.state().person_dialog.is_none());
+}
+
+#[test]
+fn a_profiles_local_nickname_can_be_saved_edited_and_removed() {
+    let (mut app, _folder) = preview();
+    app.client.app = yapfast_core::application::member_server(&["30"]);
+    change(&mut app, |_| {});
+    for (label, before, input, expected) in [
+        ("Add nickname", "", "  Pal  ", "Pal"),
+        ("Change local nickname", "Pal", "Buddy", "Buddy"),
+        ("Change local nickname", "Buddy", "  ", "Cara"),
+    ] {
+        let _ = app.update(Message::Profile(profile::Event::More("3".into())));
+        let index = menu_rows(&app)
+            .iter()
+            .position(|row| row == label)
+            .expect(label);
+        let _ = app.update(Message::Menu(crate::menus::Event::Choose(index)));
+        let dialog = app
+            .client
+            .state()
+            .person_dialog
+            .as_ref()
+            .expect("nickname dialog");
+        assert_eq!(dialog.ask, PersonAsk::LocalNickname);
+        assert_eq!(dialog.text.as_deref(), Some(before));
+        let _ = app.update(Message::Person(person_menu::Event::Text(input.into())));
+        let _ = app.update(Message::Person(person_menu::Event::Answer));
+        assert!(app.client.state().person_dialog.is_none());
+        let state = app.client.state();
+        assert_eq!(app.layout.display_name(state, "3", "Cara"), expected);
+        let restored = crate::layout::Layout::read(app.client.root());
+        assert_eq!(restored.display_name(state, "discord:3", "Cara"), expected);
+        assert_eq!(restored.display_name(state, "4", "Dave"), "Dave");
+    }
+}
+
+#[test]
+fn switching_accounts_hides_the_local_nickname_and_closes_its_editor() {
+    let (mut app, _folder) = preview();
+    app.client.app = yapfast_core::application::member_server(&["30"]);
+    change(&mut app, |_| {});
+    let edit = |app: &mut App, label: &str| {
+        let _ = app.update(Message::Profile(profile::Event::More("4".into())));
+        let index = menu_rows(app)
+            .iter()
+            .position(|row| row == label)
+            .expect(label);
+        let _ = app.update(Message::Menu(crate::menus::Event::Choose(index)));
+    };
+    edit(&mut app, "Add nickname");
+    let _ = app.update(Message::Person(person_menu::Event::Text("Buddy".into())));
+    let _ = app.update(Message::Person(person_menu::Event::Answer));
+    edit(&mut app, "Change local nickname");
+    assert_eq!(app.person.text, "Buddy");
+    app.client
+        .app
+        .apply(yapfast_core::chat::Event::DiscordSwitched);
+    change(&mut app, |state| {
+        state.account = Some("2".into());
+        state.discord_user = Some("2".into());
+        state.friends = vec![friend("4", "Dave", Presence::Online)];
+    });
+    assert!(app.client.state().person_dialog.is_none());
+    assert!(app.person.text.is_empty());
+    assert!(app.layout.nickname(app.client.state(), "4").is_none());
+    dm_screen(&mut app, DmScreen::Friends);
+    assert!(shows(&app, "Dave") && !shows(&app, "Buddy"));
+    change(&mut app, |state| {
+        state.account = Some("1".into());
+        state.discord_user = Some("1".into());
+    });
+    let _ = app.update(Message::Friends(friends::Event::Filter("bud".into())));
+    assert!(shows(&app, "Buddy"));
 }
 
 #[test]
@@ -1495,6 +1570,57 @@ fn a_member_clicked_in_the_list_shows_their_card_until_a_click_outside() {
     });
     assert!(app.profiles.card.is_none());
     assert!(app.client.state().profile.is_none());
+}
+
+#[test]
+fn a_right_click_outside_a_menu_opens_the_menu_of_whats_under_it() {
+    let (mut app, _folder) = preview();
+    let menu = |app: &App| {
+        let menu = app.win.menu.as_ref().expect("a menu");
+        (menu.item.is_some(), menu.place.clone(), menu.at)
+    };
+    let press = |app: &mut App, at: Point, button| {
+        interact(app, |ui| {
+            ui.point_at(at);
+            ui.simulate([
+                iced::Event::Mouse(mouse::Event::ButtonPressed(button)),
+                iced::Event::Mouse(mouse::Event::ButtonReleased(button)),
+            ]);
+        });
+    };
+    interact(&mut app, |ui| right_click(ui, RILEYS));
+    let (message, _, message_at) = menu(&app);
+    assert!(message, "the message's");
+
+    // The last "Riley" is the member list's.
+    let mut line = Point::ORIGIN;
+    interact(&mut app, |ui| line = last(ui, "Riley"));
+    press(&mut app, line, mouse::Button::Right);
+    let (message, person, at) = menu(&app);
+    assert!(!message && person.is_some(), "Riley's, not the message's");
+    assert!((at.x - line.x).abs() < 1.0 && (at.y - line.y).abs() < 1.0);
+
+    // And back, to a message from a member's.
+    press(&mut app, message_at, mouse::Button::Right);
+    assert!(menu(&app).0, "the message's again");
+
+    // On the menu itself it stays open.
+    press(
+        &mut app,
+        message_at + iced::Vector::new(20.0, 60.0),
+        mouse::Button::Right,
+    );
+    assert!(menu(&app).0, "still open");
+
+    // A left click outside only closes it.
+    press(&mut app, line, mouse::Button::Left);
+    assert!(app.win.menu.is_none());
+    assert!(app.profiles.card.is_none(), "the row took no click");
+
+    // So does a right click where nothing has a menu.
+    interact(&mut app, |ui| right_click(ui, RILEYS));
+    press(&mut app, Point::new(1.0, 1.0), mouse::Button::Right);
+    assert!(app.win.menu.is_none());
 }
 
 /// Riley, a friend, in Co-op crew's Party voice channel, with the window

@@ -125,6 +125,7 @@ pub(super) struct Tracker {
     /// This gateway session, from READY; a voice state of this account with
     /// another is on another client.
     pub(super) session: Option<String>,
+    pub(super) gateway_epoch: u64,
     /// This account's Nitro, as [`Account::premium_type`].
     premium: u8,
     /// Whether this account has two-factor authentication on.
@@ -277,6 +278,7 @@ impl Tracker {
     ) -> Self {
         let mut tracker = Self {
             me,
+            gateway_epoch: 0,
             session: ready["session_id"].as_str().map(str::to_owned),
             premium: premium_type(&ready["user"]),
             mfa: ready["user"]["mfa_enabled"].as_bool().unwrap_or_default(),
@@ -413,7 +415,16 @@ impl Tracker {
 
     /// Applies one dispatched event; returns whether anything visible changed.
     pub(super) fn apply(&mut self, event: &Event, data: &Value) -> bool {
-        let unreads = self.unreads.apply(event, data, &self.me, &self.my_roles);
+        // Where a message came decides whether it counts for little.
+        let muted = matches!(event, Event::MessageCreate)
+            && (data["mention_everyone"] == true
+                || data["mention_roles"]
+                    .as_array()
+                    .is_some_and(|roles| !roles.is_empty()))
+            && self.muted_place(data);
+        let unreads = self
+            .unreads
+            .apply(event, data, &self.me, &self.my_roles, muted);
         self.apply_servers(event, data) || unreads
     }
 
@@ -692,6 +703,8 @@ impl Tracker {
                 known.invites_paused_until = update.invites_paused_until;
                 known.rules_channel = update.rules_channel;
                 known.afk_channel = update.afk_channel;
+                // Null clears a vanity code, as removing it does.
+                known.vanity_url = update.vanity_url;
                 // A GUILD_UPDATE may leave these out; that isn't zero boosts.
                 if !data["premium_subscription_count"].is_null() {
                     known.boosts = update.boosts;
@@ -1332,7 +1345,10 @@ impl Tracker {
                         muted: flag("self_mute"),
                         deafened: flag("self_deaf"),
                         server_muted: flag("mute"),
-                        speaking_blocked: flag("suppress"),
+                        // Discord lifts suppression when it invites a listener.
+                        // The timestamp stays until the listener accepts.
+                        speaking_blocked: flag("suppress")
+                            || !state["request_to_speak_timestamp"].is_null(),
                         server_deafened: flag("deaf"),
                         streaming: flag("self_stream"),
                         video: flag("self_video"),
@@ -1585,20 +1601,7 @@ impl Tracker {
             return false;
         }
         let channel = message["channel_id"].as_str().unwrap_or_default();
-        let server = message["guild_id"]
-            .as_str()
-            .and_then(|guild| self.servers.iter().find(|server| server.id == guild));
-        let known = server.and_then(|server| server.channel(channel));
-        let thread = known.and_then(|known| known.thread.as_deref());
-        // A thread notifies as its channel does, unless it says otherwise.
-        let place = match (thread, known) {
-            (Some(_), Some(known)) => known.parent.as_deref().unwrap_or(channel),
-            _ => channel,
-        };
-        let category = server
-            .and_then(|server| server.channel(place))
-            .filter(|known| known.thread.is_none())
-            .and_then(|known| known.parent.as_deref());
+        let (place, category, thread) = self.place_of(message);
         let author = message["author"]["id"].as_str().unwrap_or_default();
         let unwanted = self
             .blocked
@@ -1613,6 +1616,44 @@ impl Tracker {
             && self
                 .unreads
                 .notifies(message, &self.me, &self.my_roles, place, category, thread)
+    }
+
+    /// Where a message came, as notification settings see it: its channel,
+    /// or a thread's parent, which a thread notifies as unless it says
+    /// otherwise, with that channel's category and the thread, if it came
+    /// to one.
+    fn place_of<'a>(
+        &'a self,
+        message: &'a Value,
+    ) -> (&'a str, Option<&'a str>, Option<&'a ready::Thread>) {
+        let channel = message["channel_id"].as_str().unwrap_or_default();
+        let server = message["guild_id"]
+            .as_str()
+            .and_then(|guild| self.servers.iter().find(|server| server.id == guild));
+        let known = server.and_then(|server| server.channel(channel));
+        let thread = known.and_then(|known| known.thread.as_deref());
+        let place = match (thread, known) {
+            (Some(_), Some(known)) => known.parent.as_deref().unwrap_or(channel),
+            _ => channel,
+        };
+        let category = if thread.is_some() {
+            server.and_then(|server| server.channel(place))
+        } else {
+            known
+        }
+        .filter(|known| known.thread.is_none())
+        .and_then(|known| known.parent.as_deref());
+        (place, category, thread)
+    }
+
+    /// Whether a server's message came to a place this account muted: the
+    /// server, its channel or category, or the thread.
+    fn muted_place(&self, message: &Value) -> bool {
+        let Some(guild) = message["guild_id"].as_str() else {
+            return false;
+        };
+        let (place, category, thread) = self.place_of(message);
+        self.unreads.muted_in(guild, place, category, thread)
     }
 
     /// Learns the status from settings, all or some of them, in base64.
@@ -2374,7 +2415,16 @@ impl Tracker {
                         muted: false,
                         deafened: false,
                         server_muted: false,
-                        speaking_blocked: false,
+                        // The voice server confirms presence, never permission
+                        // to open this account's microphone on a stage.
+                        speaking_blocked: *user == self.me
+                            && heard.guild != PRIVATE
+                            && self
+                                .servers
+                                .iter()
+                                .find(|server| server.id == heard.guild)
+                                .and_then(|server| server.channel(&heard.channel))
+                                .is_none_or(|channel| channel.stage),
                         server_deafened: false,
                         streaming: false,
                         video: false,
@@ -2488,6 +2538,7 @@ impl Tracker {
         let people = self.people(&names, &mut kept);
         self.kept = kept;
         Snapshot {
+            gateway_epoch: self.gateway_epoch,
             status: Status::Online,
             user_id: Some(self.me.clone()),
             account: names.user_name(&self.me).map(|name| Account {
@@ -2739,6 +2790,52 @@ mod tests {
     }
 
     #[test]
+    fn the_voice_server_alone_cannot_make_me_a_stage_speaker() {
+        let ready = json!({
+            "guilds": [{"id": "10", "properties": {"name": "Test"}, "channels": [
+                {"id": "11", "name": "Stage", "type": 13, "position": 0},
+                {"id": "12", "name": "Lounge", "type": 2, "position": 1}
+            ]}]
+        });
+        let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
+        for (channel, blocked) in [("12", false), ("13", true), ("11", true)] {
+            tracker.hear(Some(Heard {
+                guild: "10".into(),
+                channel: channel.into(),
+                users: vec!["1".into()],
+            }));
+            assert_eq!(
+                tracker.snapshot().voice[channel][0].speaking_blocked,
+                blocked
+            );
+        }
+
+        let mut state =
+            json!({"guild_id": "10", "channel_id": "11", "user_id": "1", "suppress": false});
+        tracker.apply(&Event::VoiceStateUpdate, &state);
+        assert!(!tracker.snapshot().voice["11"][0].speaking_blocked);
+        state["channel_id"] = Value::Null;
+        tracker.apply(&Event::VoiceStateUpdate, &state);
+        assert!(tracker.snapshot().voice["11"][0].speaking_blocked);
+    }
+
+    #[test]
+    fn a_stage_invitation_still_blocks_speaking_until_accepted() {
+        let ready = json!({"user": {"id": "1", "username": "me"}});
+        let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
+        let mut state = json!({
+            "guild_id": "10", "channel_id": "11", "user_id": "1",
+            "suppress": false, "request_to_speak_timestamp": "2026-03-31T18:45:31Z"
+        });
+        tracker.apply(&Event::VoiceStateUpdate, &state);
+        assert!(tracker.snapshot().voice["11"][0].speaking_blocked);
+
+        state["request_to_speak_timestamp"] = Value::Null;
+        tracker.apply(&Event::VoiceStateUpdate, &state);
+        assert!(!tracker.snapshot().voice["11"][0].speaking_blocked);
+    }
+
+    #[test]
     fn tracks_voice_channels_and_names() {
         let ready = json!({
             "user": {"id": "1", "username": "me"},
@@ -2925,6 +3022,32 @@ mod tests {
             &json!({"id": "10", "name": "Test", "premium_tier": 2, "features": ["ROLE_ICONS"]}),
         );
         assert!(tracker.servers[0].role_icon(&mine).is_some());
+    }
+
+    #[test]
+    fn guild_updates_change_and_clear_a_servers_vanity_code() {
+        let ready = json!({
+            "user": {"id": "1"},
+            "guilds": [{"id": "10", "properties": {"name": "Test", "vanity_url_code": "test"}}],
+        });
+        let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
+        assert_eq!(tracker.servers[0].vanity_url.as_deref(), Some("test"));
+        tracker.apply(
+            &Event::GuildUpdate,
+            &json!({"id": "10", "name": "Test", "vanity_url_code": "renamed"}),
+        );
+        assert_eq!(tracker.servers[0].vanity_url.as_deref(), Some("renamed"));
+        tracker.apply(
+            &Event::GuildUpdate,
+            &json!({"id": "10", "name": "Test", "vanity_url_code": null}),
+        );
+        assert_eq!(tracker.servers[0].vanity_url, None);
+        // GUILD_CREATE, which brings a server back after an outage, has it too.
+        tracker.apply(
+            &Event::GuildCreate,
+            &json!({"id": "10", "name": "Test", "vanity_url_code": "back", "channels": []}),
+        );
+        assert_eq!(tracker.servers[0].vanity_url.as_deref(), Some("back"));
     }
 
     #[test]
@@ -3130,12 +3253,14 @@ mod tests {
             &Event::CallCreate,
             &json!({"channel_id": "20", "message_id": "30", "region": "rotterdam",
             "ringing": ["1"], "voice_states": [
-                {"user_id": "2", "channel_id": "20", "session_id": "s", "self_mute": true},
+                {"user_id": "2", "channel_id": "20", "session_id": "s", "self_mute": true,
+                "self_video": true},
             ]}),
         );
         let snapshot = tracker.snapshot();
         let call = &snapshot.voice["20"];
         assert_eq!((call[0].name.as_str(), call[0].muted), ("Ann", true));
+        assert!(call[0].video, "their camera is on");
         assert!(call[0].avatar.ends_with("/avatars/2/abc.png?size=128"));
         let ringing: Vec<_> = snapshot.conversations[0]
             .ringing

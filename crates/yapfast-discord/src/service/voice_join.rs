@@ -141,10 +141,22 @@ impl VoiceJoin {
                         .as_deref()
                         .is_none_or(|session| data["session_id"] == session) =>
             {
-                waiting.session_id = data["session_id"].as_str().map(str::to_owned);
+                // A leave from the previous call can arrive after the next op 4.
+                // It must not complete a join with an old server assignment.
                 if data["channel_id"] == waiting.channel.as_str() {
+                    waiting.session_id = data["session_id"]
+                        .as_str()
+                        .filter(|id| !id.is_empty())
+                        .map(str::to_owned);
                     waiting.in_channel = true;
                 } else {
+                    // Once in the channel, another one means someone moved
+                    // this account on, as a bot that makes rooms does, and
+                    // the server still to come is that channel's.
+                    if data["channel_id"].is_null() || !waiting.in_channel {
+                        waiting.session_id = None;
+                        waiting.server = None;
+                    }
                     waiting.elsewhere += 1;
                 }
             }
@@ -158,6 +170,7 @@ impl VoiceJoin {
                 {
                     waiting.server = Some((token.into(), endpoint.into()));
                 } else {
+                    waiting.server = None;
                     waiting.allocating += 1;
                 }
             }
@@ -187,6 +200,12 @@ impl VoiceJoin {
             );
         }
         self.fail("Discord didn't assign a voice server. Try again.");
+    }
+
+    pub(super) fn gateway_lost(&mut self) {
+        if let Some(pending) = self.pending.take() {
+            let _ = pending.reply.send(Err(anyhow!(super::GatewayLost)));
+        }
     }
 
     pub(super) fn fail(&mut self, message: &str) {
@@ -228,6 +247,76 @@ mod tests {
         let server = answer.try_recv().unwrap().unwrap();
         assert_eq!(server.session_id, "here");
         assert!(!join.leave("10"), "nothing is under way once answered");
+    }
+
+    #[tokio::test]
+    async fn stale_leave_and_old_assignments_cannot_complete_the_next_join() -> Result<()> {
+        let tracker = |id: &str| {
+            Tracker::from_ready(
+                "1".into(),
+                &json!({"user":{"id":"1"},"session_id":id}),
+                Default::default(),
+            )
+        };
+        let state = |id: &str, channel: Value| Dispatch {
+            event: Event::VoiceStateUpdate,
+            data: json!({"guild_id":"10","user_id":"1","session_id":id,"channel_id":channel}),
+        };
+        let server = |token: &str| Dispatch {
+            event: Event::VoiceServerUpdate,
+            data: json!({"guild_id":"10","token":token,"endpoint":token}),
+        };
+        let mut join = VoiceJoin::new();
+        let (reply, old) = oneshot::channel();
+        join.start("10".into(), "11".into(), reply);
+        join.apply(&tracker("old"), &server("old"));
+        join.gateway_lost();
+        assert!(
+            old.await?
+                .is_err_and(|error| error.is::<super::super::GatewayLost>())
+        );
+        assert!(!join.waiting());
+        let (reply, answer) = oneshot::channel();
+        join.start("10".into(), "11".into(), reply);
+        let ready = tracker("new");
+        join.apply(&ready, &state("new", Value::Null));
+        join.apply(&ready, &server("new"));
+        join.apply(&ready, &state("old", json!("11")));
+        assert!(join.waiting());
+        join.apply(&ready, &state("new", json!("11")));
+        let assigned = answer.await??;
+        assert_eq!(
+            (&*assigned.session_id, &*assigned.token, &*assigned.endpoint),
+            ("new", "new", "new")
+        );
+        assert!(!join.waiting());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn moved_on_before_the_server_comes_the_join_still_answers() -> Result<()> {
+        let tracker = Tracker::from_ready(
+            "1".into(),
+            &json!({"user": {"id": "1"}, "session_id": "here"}),
+            Default::default(),
+        );
+        let state = |channel: &str| Dispatch {
+            event: Event::VoiceStateUpdate,
+            data: json!({"guild_id": "10", "user_id": "1", "session_id": "here", "channel_id": channel}),
+        };
+        let server = |endpoint: Value| Dispatch {
+            event: Event::VoiceServerUpdate,
+            data: json!({"guild_id": "10", "token": "token", "endpoint": endpoint}),
+        };
+        let mut join = VoiceJoin::new();
+        let (reply, answer) = oneshot::channel();
+        join.start("10".into(), "11".into(), reply);
+        join.apply(&tracker, &state("11"));
+        join.apply(&tracker, &server(Value::Null));
+        join.apply(&tracker, &state("12"));
+        join.apply(&tracker, &server(json!("next")));
+        assert_eq!(answer.await??.endpoint, "next");
+        Ok(())
     }
 
     #[test]
