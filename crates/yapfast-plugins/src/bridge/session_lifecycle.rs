@@ -43,11 +43,11 @@ impl Session {
                             }
                         }
                         Ok(None) => {
-                            let _ = frames.send(Inbound::Closed(None));
+                            let _ = frames.send(Inbound::Closed("pipe_closed"));
                             return;
                         }
-                        Err(error) => {
-                            let _ = frames.send(Inbound::Closed(Some(error.to_string())));
+                        Err(_) => {
+                            let _ = frames.send(Inbound::Closed("pipe_read_failed"));
                             return;
                         }
                     }
@@ -98,7 +98,6 @@ impl Session {
             held_calls: Vec::new(),
             dev: BTreeMap::new(),
             asked: false,
-            bye: None,
             starting_for_room: false,
         })
     }
@@ -142,7 +141,7 @@ impl Session {
                 shared.set_sandbox_report(report);
             }
             Ok(Err(reason)) => return Ending::Gone(reason),
-            Err(_) => return Ending::Gone("it didn't answer the hello".to_owned()),
+            Err(_) => return Ending::Gone("hello_timeout"),
         }
         // What the person allows the helper, before any work reaches it: a
         // change made while this one was starting is already in the shared
@@ -182,7 +181,7 @@ impl Session {
                     }
                     Inbound::Closed(reason) => return self.ending(reason),
                 },
-                Waking::Helper(None) => return self.ending(None),
+                Waking::Helper(None) => return self.ending("pipe_closed"),
                 Waking::Application(Some(command)) => {
                     if let Some(ending) = self.on_command(shared, *command).await {
                         return ending;
@@ -198,13 +197,11 @@ impl Session {
     /// Waits for the helper's `Ready`, which is the answer to the hello.
     /// It answers whether the helper's OS sandbox is complete, and what the
     /// helper said of it, written out by [`sandbox_lines`].
-    pub(super) async fn await_ready(&mut self) -> Result<(bool, String), String> {
+    pub(super) async fn await_ready(&mut self) -> Result<(bool, String), &'static str> {
         if let Some(incoming) = self.inbound.recv().await {
             let frame = match incoming {
                 Inbound::Frame(frame) => frame,
-                Inbound::Closed(reason) => {
-                    return Err(reason.unwrap_or_else(|| "it closed the pipe".to_owned()));
-                }
+                Inbound::Closed(reason) => return Err(reason),
             };
             // The contract doesn't pin which frame kind carries the greeting, so
             // any of the three is accepted as long as it is a `Ready`.
@@ -215,23 +212,23 @@ impl Session {
                     sandbox,
                 }) => {
                     if api != API_VERSION {
-                        return Err(format!(
-                            "the helper speaks plugin API {api}, and this Yapfast speaks {API_VERSION}"
-                        ));
+                        return Err("api_mismatch");
                     }
-                    tracing::debug!(%version, applied = ?sandbox.applied, "the plugin helper is up");
-                    for reason in &sandbox.missing {
-                        tracing::warn!("plugin helper sandbox: {reason}");
+                    tracing::debug!(api, applied = sandbox.applied.len(), "helper ready");
+                    if !sandbox.complete() {
+                        tracing::warn!(
+                            missing = sandbox.missing.len(),
+                            "helper sandbox incomplete"
+                        );
                     }
                     let lines = sandbox_lines(&version, &sandbox);
-                    tracing::info!("plugin helper sandbox report:\n{lines}");
                     return Ok((sandbox.complete(), lines));
                 }
-                Ok(_) => return Err("it said something before the hello".to_owned()),
-                Err(_) => return Err("its hello wasn't a message this build knows".to_owned()),
+                Ok(_) => return Err("unexpected_frame"),
+                Err(_) => return Err("invalid_hello"),
             }
         }
-        Err("it closed the pipe before the hello".to_owned())
+        Err("pipe_closed_before_hello")
     }
 
     /// What ended this session, once the pipe has closed.
@@ -239,17 +236,14 @@ impl Session {
     /// A helper that goes with nothing outstanding has run out of work, which is
     /// how it is meant to end; one that goes with a request or an instance still
     /// live crashed, and is worth replacing.
-    pub(super) fn ending(&self, reason: Option<String>) -> Ending {
+    pub(super) fn ending(&self, reason: &'static str) -> Ending {
         if self.asked {
             return Ending::Asked;
         }
         if self.active.is_empty() && self.pending.is_empty() {
             return Ending::Idle;
         }
-        match &self.bye {
-            Some(bye) => Ending::Gone(bye.clone()),
-            None => Ending::Gone(reason.unwrap_or_else(|| "it closed the pipe".to_owned())),
-        }
+        Ending::Gone(reason)
     }
 
     /// The next moment this session has work to do, if it has any.

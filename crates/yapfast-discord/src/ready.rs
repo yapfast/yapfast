@@ -149,6 +149,10 @@ pub struct Server {
     /// The tag its members can wear, if it offers one.
     #[serde(default)]
     pub tag: Option<crate::message::Tag>,
+    /// Its vanity invite code, from `vanity_url_code`, if it has one:
+    /// `https://discord.gg/{code}` invites to it without a new invite.
+    #[serde(default)]
+    pub vanity_url: Option<String>,
     /// How many members it has, as of READY or GUILD_CREATE.
     pub member_count: Option<u64>,
     /// Text and announcement channels, in Discord's order.
@@ -1808,6 +1812,8 @@ fn apply_guild_properties(server: &mut Server, guild: &Value) {
         .or_else(|| guild["properties"]["premium_tier"].as_u64())
         .unwrap_or_default();
     server.tag = offered_tag(guild);
+    // A GUILD_UPDATE clears the code to null; one left out keeps none too.
+    server.vanity_url = vanity_url(guild);
     server.name = name;
     server.icon = icon;
     server.banner = banner;
@@ -1909,6 +1915,7 @@ pub fn server(guild: &Value) -> Option<Server> {
         .unwrap_or_default();
     let mut server = Server {
         tag: offered_tag(guild),
+        vanity_url: vanity_url(guild),
         id,
         name,
         icon,
@@ -2214,6 +2221,16 @@ pub fn custom_emoji(id: &str, animated: bool, size: u32) -> String {
     format!("{}/emojis/{id}.{format}?size={size}", cdn())
 }
 
+/// A server's vanity invite code, from `vanity_url_code`, which a user
+/// account's READY puts under its `properties`; none without one.
+fn vanity_url(guild: &Value) -> Option<String> {
+    guild["vanity_url_code"]
+        .as_str()
+        .or_else(|| guild["properties"]["vanity_url_code"].as_str())
+        .filter(|code| !code.is_empty())
+        .map(str::to_owned)
+}
+
 /// The tag a server offers its members, from its `profile`, which a user
 /// account's READY puts under its `properties`.
 fn offered_tag(guild: &Value) -> Option<crate::message::Tag> {
@@ -2425,6 +2442,42 @@ mod tests {
                 .ends_with("/clan-badges/9/abc.png?size=32")
         );
         assert_eq!(offered_tag(&json!({"id": "9", "profile": null})), None);
+    }
+
+    #[test]
+    fn servers_keep_their_vanity_url_code_from_guild_objects() {
+        let club = json!({"id": "9", "name": "Club", "vanity_url_code": "club"});
+        assert_eq!(server(&club).unwrap().vanity_url.as_deref(), Some("club"));
+        assert_eq!(
+            server(&json!({"id": "9", "name": "Club", "vanity_url_code": null}))
+                .unwrap()
+                .vanity_url,
+            None
+        );
+        assert_eq!(
+            server(&json!({"id": "9", "name": "Club", "vanity_url_code": ""}))
+                .unwrap()
+                .vanity_url,
+            None
+        );
+        // READY puts it under the guild's properties.
+        let ready = json!({
+            "user": {"id": "1"},
+            "guilds": [{"id": "10", "properties": {"name": "Test", "vanity_url_code": "test"}}],
+        });
+        assert_eq!(servers(&ready)[0].vanity_url.as_deref(), Some("test"));
+        // A GUILD_UPDATE's change or removal applies to a known server too.
+        let mut known = server(&json!({"id": "10", "name": "Test"})).unwrap();
+        apply_guild_properties(
+            &mut known,
+            &json!({"id": "10", "name": "Test", "vanity_url_code": "test"}),
+        );
+        assert_eq!(known.vanity_url.as_deref(), Some("test"));
+        apply_guild_properties(
+            &mut known,
+            &json!({"id": "10", "name": "Test", "vanity_url_code": null}),
+        );
+        assert_eq!(known.vanity_url, None);
     }
 
     #[test]

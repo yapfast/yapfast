@@ -164,6 +164,21 @@ impl Settings {
         let draft = &mut self.game;
         match event {
             GameEvent::Show(on) => cx.dispatch(Action::ShowGame(on)),
+            GameEvent::History(user, on) => {
+                if cx.state().preview || cx.state().discord_user.as_ref() != Some(&user) {
+                    return Task::none();
+                }
+                let accounts = &mut cx.layout.prefs.discord_activity_history;
+                let choices = std::sync::Arc::make_mut(accounts);
+                if on {
+                    choices.insert(user);
+                } else {
+                    choices.remove(&user);
+                }
+                let accounts = accounts.clone();
+                cx.keep("discord_activity_history", &accounts);
+                cx.dispatch(Action::ActivityHistory(accounts));
+            }
             GameEvent::Executable(text) => draft.executable = text,
             GameEvent::Name(text) => draft.name = text,
             GameEvent::Browse(field) => return browse(field),
@@ -304,6 +319,21 @@ impl<'a> Page<'a> {
                 linked.then(|| crate::app::settings(Event::Game(GameEvent::Show(!shown)))),
             )
             .off((!linked).then_some(tr("Link a Discord account first.")))
+            .view(look),
+        );
+        let user = state.discord_user.as_ref().filter(|_| linked);
+        let history =
+            user.is_some_and(|id| self.cx.layout.prefs.discord_activity_history.contains(id));
+        let sharing = sharing.push(
+            self.switch(
+                Key::ActivityHistory,
+                history,
+                user.map(|id| game_message(GameEvent::History(id.clone(), !history))),
+            )
+            .off(
+                user.is_none()
+                    .then_some(tr("Link a Discord account first.")),
+            )
             .view(look),
         );
         // The custom games, then from `never` on the programs never shown.

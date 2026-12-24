@@ -14,8 +14,9 @@ use iced::{
 
 use crate::{
     app::{Message, key},
-    controls::{ROW_COUNT, count_pill},
+    controls::ROW_COUNT,
     fonts::BOLD,
+    mention_badge,
     pane_fold::{Area, Event as Fold, Pane, PaneFold},
     pictures::{Face, Icon},
     style::{faded, rounded},
@@ -169,11 +170,17 @@ impl<'a> View<'a> {
         let mut face = stack![container(icon).center(FACE + 8.0)];
         if fold.unread && !room.badge.is_empty() {
             face = face.push(
-                container(count_pill(theme, &room.badge, ROW_COUNT, None))
-                    .width(FACE + 8.0)
-                    .height(FACE + 8.0)
-                    .align_x(Alignment::End)
-                    .align_y(Alignment::Start),
+                container(mention_badge::pill(
+                    &self.cx,
+                    &room.badge,
+                    room.badge_kind,
+                    ROW_COUNT,
+                    None,
+                ))
+                .width(FACE + 8.0)
+                .height(FACE + 8.0)
+                .align_x(Alignment::End)
+                .align_y(Alignment::Start),
             );
         }
         let ground = if room.selected {

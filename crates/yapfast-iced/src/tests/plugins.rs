@@ -1713,6 +1713,21 @@ mod number;
 #[path = "plugins_panes.rs"]
 mod panes;
 
+#[test]
+fn a_plugin_taking_alt_clicks_does_not_take_channel_navigation() {
+    use crate::shortcuts::{self, Shortcut};
+    let (mut app, _data) = preview();
+    let source = folder_plugin_with(
+        r#""row_clicks": ["alt"], "permissions": { "capabilities": ["channels.decorate"] },"#,
+    );
+    load(&mut app, source.path());
+    let plugins = app.client.state().plugins.as_ref().expect("loaded plugin");
+    assert!(plugins.row_click_taker("alt").is_some());
+    app.modifiers = iced::keyboard::Modifiers::ALT;
+    let _ = shortcuts::update(&mut app, Shortcut::NextChannel);
+    assert_eq!(app.client.state().selected.as_deref(), Some("games"));
+}
+
 /// What a plugin marks a channel row with draws on it (`ui.mark_row`): a
 /// badge after the name, and a row it hides leaves the list unless it's open.
 /// A voice channel's person takes a badge of their own.

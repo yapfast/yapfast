@@ -36,6 +36,20 @@ fn in_call() -> (App, tempfile::TempDir, String) {
     (app, folder, room)
 }
 
+#[test]
+fn switching_to_video_says_the_camera_will_come_on() {
+    let (mut app, _folder, _) = in_call();
+    app.client
+        .dispatch(Action::StartVideoCall("party-voice".into()));
+    let _ = app.sync();
+    assert!(shows(&app, "Switch with your camera on?"));
+    app.client.dispatch(Action::CancelVoiceSwitch);
+    app.client
+        .dispatch(Action::RequestJoinVoice("party-voice".into()));
+    let _ = app.sync();
+    assert!(shows(&app, "Switch voice channel?"));
+}
+
 /// Discord's client keeps the user's own mute apart from deafening: a
 /// call joined deafened undeafens to the microphone its other preference
 /// asks for, and deafening in a call leaves the mute as it was.

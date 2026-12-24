@@ -286,7 +286,8 @@ impl Application {
     }
 
     /// Asks for the account's own profile, which its card draws from: the
-    /// main one, outside any server.
+    /// main one, outside any server. Its effect, frame and badge levels are
+    /// asked for as Appearance's switches say.
     pub(super) fn load_own_profile(&self) -> Vec<Effect> {
         let Some(user) = self
             .state
@@ -299,8 +300,8 @@ impl Application {
         vec![Effect::Backend(Command::Discord(DiscordCommand::Profile {
             room: main_profile_room(),
             user,
-            effect: false,
-            frame: false,
+            effect: self.state.cosmetics.effects,
+            frame: self.state.cosmetics.frames,
             badges: self.state.cosmetics.badges,
         }))]
     }
@@ -470,6 +471,13 @@ impl Application {
         {
             view.profile.badges.clone_from(&badges);
         }
+        // The account's own card in its popover keeps the main profile apart
+        // from the cards on screen.
+        if let Some(profile) = self.state.account_profile.as_mut()
+            && profile.id == user
+        {
+            Arc::make_mut(profile).badges = badges;
+        }
     }
 
     /// Puts the frame the shop described on the profiles of `user` on screen.
@@ -485,6 +493,11 @@ impl Application {
             .map(Arc::make_mut)
         {
             view.profile.frame = frame.clone();
+        }
+        if let Some(profile) = self.state.account_profile.as_mut()
+            && profile.id == user
+        {
+            Arc::make_mut(profile).frame = frame.clone();
         }
     }
 

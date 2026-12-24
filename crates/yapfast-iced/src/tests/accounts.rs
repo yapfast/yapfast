@@ -159,6 +159,84 @@ fn the_pointer_can_rest_between_switch_accounts_and_its_list() {
     assert!(shows(&app, "Manage Accounts"));
 }
 
+/// The Switch Accounts list lines its top up with its row, with the
+/// account's frame and effect around and over the card.
+#[test]
+fn switch_accounts_list_stays_level_with_its_row_with_cosmetics() {
+    use std::sync::Arc;
+    use yapfast_core::chat::{
+        EffectLayer, Picture, Pixels, Profile, ProfileEffect, ProfileFrameLayer,
+    };
+    let (mut app, _folder) = preview();
+    let solid = Arc::new(Picture {
+        width: 4,
+        height: 4,
+        rgba: Pixels::new(4, 4, vec![200; 64]),
+        animation: None,
+    });
+    two(&mut app);
+    change(&mut app, |state| {
+        state.pictures.insert("frame-art".into(), solid.clone());
+        state
+            .pictures
+            .insert("effect-art#effect".into(), solid.clone());
+        state.profile_effects.push(Arc::new(ProfileEffect {
+            sku: "9".into(),
+            still: Some("effect-art#effect".into()),
+            layers: vec![EffectLayer {
+                src: "effect-layer#effect".into(),
+                x: 0,
+                y: 0,
+                start: 0,
+                duration: 1000,
+                looped: false,
+                loop_delay: 0,
+            }],
+        }));
+        state.account_profile = Some(Arc::new(Profile {
+            id: "1".into(),
+            effect: Some("9".into()),
+            frame: Arc::from([ProfileFrameLayer {
+                src: "frame-art".into(),
+                kind: "staple".into(),
+                anchor: "top".into(),
+                front: true,
+            }]),
+            ..Default::default()
+        }));
+    });
+    let _ = app.update(Message::Status(StatusEvent::Toggle));
+    let _ = app.update(Message::Status(StatusEvent::Accounts));
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+    let bounds = |ui: &mut iced_test::Simulator<'_, Message>, text: &str| {
+        let mut found = None;
+        let _ = ui.find(|candidate: iced_test::selector::Candidate<'_>| {
+            if let iced_test::selector::Candidate::Text {
+                content,
+                visible_bounds: Some(bounds),
+                ..
+            } = candidate
+                && content == text
+            {
+                found = Some(bounds);
+            }
+            None::<()>
+        });
+        found.unwrap_or_else(|| panic!("{text:?} isn't in view"))
+    };
+    let row = bounds(&mut ui, "Switch Accounts");
+    let first = bounds(&mut ui, "alex_main");
+    // The list's top is the row's; its 8 px padding and 40 px rows put the
+    // first account's text 8 px below the row's.
+    let offset = first.center_y() - row.center_y();
+    assert!(
+        (offset - 8.0).abs() <= 1.5,
+        "the list is level with its row, not {offset} px off"
+    );
+    assert!(first.x > row.x + 100.0, "and beside the card");
+}
+
 #[test]
 fn pressing_switch_accounts_opens_manage_accounts() {
     let (mut app, _folder) = preview();

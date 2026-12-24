@@ -174,18 +174,26 @@ Someone's menu has an Invite to server submenu, as Discord's has, in a
 server member's menu after Change nickname, and in a DM's, a group DM
 member's and a friend's before friendship, Ignore and Block. It lists, in
 the rail's order, the Discord servers where this account may create invites
-(`CREATE_INSTANT_INVITE` on the server) and has a channel to invite to,
-leaving out only the server they're shown as a member of. Discord's client
-lists the rest whether they're in them or not, as it doesn't ask which
-servers it shares with them, and Yapfast does the same. Nobody is offered it
-for themselves, a bot, or someone blocked or ignored. Yapfast knows bots from
-the `bot` field of user objects, kept with the service's names. The list is
-built when the menu opens, from the servers the snapshot shares.
+(`CREATE_INSTANT_INVITE` on the server) or which have a vanity URL. It skips
+the server they're shown as a member of. Yapfast also skips servers with no
+channel to invite to, where Discord's client would do nothing on selection.
+Discord's client lists the rest whether
+they're in them or not, as it doesn't ask which servers it shares with
+them, and Yapfast does the same. Nobody is offered it for themselves, a
+bot, or someone blocked or ignored. Yapfast knows bots from the `bot` field
+of user objects, kept with the service's names. The list is built when the
+menu opens, from the servers the snapshot shares.
 
-Choosing a server picks its channel as Discord's client does: of the text
-and announcement channels this account may see and invite to, the first by
-`position`, not the channel list's order, which goes by category first;
-failing those, such a voice channel. Then three requests:
+Discord's client picks the first text or announcement channel by `position`
+that this account may see and invite to, falling back to a voice channel.
+Yapfast checks for that channel even for a vanity link. If the account
+lacks the server-wide invite permission, it sends
+`https://discord.gg/{vanity_url_code}` in the DM. READY and GUILD_CREATE
+provide `vanity_url_code` and GUILD_UPDATE keeps it current, clearing it
+to null when the server removes it.
+
+With server-wide permission, even on a server with a vanity URL, it makes
+a single-use invite in three requests:
 
 - `POST /channels/{id}/invites` with `{"max_uses": 1, "unique": true}`, so
   it works once and lasts Discord's default day, and an
@@ -194,12 +202,12 @@ failing those, such a voice channel. Then three requests:
 - `POST /channels/{dm}/messages` with the link, `https://discord.gg/{code}`,
   as its content, and a location of "context_menu".
 
-Discord's client shows nothing more: the DM's CHANNEL_CREATE and the
-message's MESSAGE_CREATE list the DM and show the link in it. Where
-Discord's says nothing on a failure, Yapfast says why in a notice. Discord's
-client also offers a server without the permission when it has a vanity
-URL, and sends that instead; Yapfast doesn't keep servers' vanity codes, so it
-leaves those out.
+A vanity invite sends its link the same way, without
+`POST /channels/{id}/invites`. Discord's client shows nothing more: the
+DM's CHANNEL_CREATE and the message's MESSAGE_CREATE list the DM and show
+the link in it. Where Discord's says nothing on a failure, Yapfast says why
+in a notice, whether making the invite, opening the DM or sending the
+message failed.
 
 ## Joining by invite and creating a server
 
@@ -717,12 +725,21 @@ channel) and the forum's tags, with Clear while any is picked. Sort & View
 switches between "Recently Active" and "Date Posted", and in a forum between
 "List View" and "Gallery View"; they start as the forum's defaults say and
 are forgotten as the forum is left. Picking tags keeps the posts with some
-of them, or with all of them when the forum's tag setting says
-`match_all`, as Discord's client filters its posts, and asks for the older
-posts, and the search that shows, again with them. Changing the sort asks
-for nothing: Discord's client asks for older posts by their latest message
-either way and sorts those it has. Discord's menu also lets a member switch
-the tag setting and reset all three; Yapfast doesn't yet.
+of them, or with all of them when the tag setting says `match_all`, as
+Discord's client filters its posts, and asks for the older posts, and the
+search that shows, again with them. Changing the sort asks for nothing:
+Discord's client asks for older posts by their latest message either way and
+sorts those it has. When the forum has tags, "Tag Matching" switches
+between "Match Some" and "Match All" (`match_some` and `match_all`). It
+starts with the forum's `default_tag_setting` and stays local to the open
+forum. When tags are picked, changing the setting asks for older posts and
+any open search again. Without tags, pending pages and search results
+still apply.
+
+"Reset to default" restores the forum's default sort, layout and tag
+matching. As in Discord's client, it keeps the selected tags. Clear drops
+them. A media channel stays in gallery layout and offers the same tag
+matching and reset options under Sort.
 
 The forum shows its active posts, the pinned one first, then by latest
 message, or by when they were made when sorted so, then

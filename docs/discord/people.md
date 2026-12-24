@@ -232,10 +232,12 @@ A DM or group DM's header has, as Discord's does, its call, its pinned
 messages, adding friends, the profile or member list, and a search. Its call
 is two buttons, Start Voice Call and Start Video Call, which joins and turns
 the camera on once the call connects. Once someone is in the call, the first
-reads Join Voice Call and the second goes, and in the call both go; Discord's
-keeps a Join Video Call for a call already on video, which Yapfast doesn't
-offer. A server's text channel has, after its icon and name,
-its topic, then on the right Discord's buttons in Discord's order: the bell
+reads Join Voice Call. If anyone has their camera on or shares their screen
+(`self_video` or `self_stream` in their voice state), the second reads Join
+Video Call and joins with the camera on. Otherwise only the phone shows.
+In the call both go. A server's text
+channel has, after its icon and name, its topic, then on the right
+Discord's buttons in Discord's order: the bell
 of its [notification settings](messages.md#notification-settings), its pinned
 messages, the member list's toggle, bright while the list shows, and the
 search. The Threads button comes before the bell; see [a channel's list of
@@ -596,7 +598,8 @@ The card shows the person's badges, as Discord's does, in pills of pictures
 under the name and handle, twelve to a row, more going on to the next row:
 HypeSquad, Active Developer, a Nitro subscriber's and the like, in the order
 the profile lists them. The account's own card in the account menu and the
-profile editor's preview set them the same way. Discord's six and a "+n"
+profile editor's preview set them the same way, the account's card following
+the levels `Event::BadgeLevels` brings it. Discord's six and a "+n"
 count belongs to its badge-management experiment, which is off by default. They come from the
 `badges` of `GET /users/{id}/profile`: each has an `id`, a `description`, an
 `icon` hash that Yapfast fetches from `/badge-icons/{icon}.png`, and
@@ -876,7 +879,10 @@ the focus. Yapfast shows the still picture, and plays the layers only while
 the pointer is on the card, starting them over each time, as a card's
 decoration does: playing costs a fifth of a core on the software renderer. An
 effect with no layer that loops stops at the end of its last layer and shows
-the still picture again.
+the still picture again. The account's own card in the bottom-left account
+popover wears the account's effect the same way: its still at rest and its
+layers while the pointer is on the popover, hidden where a theme hides profile
+effects and under the same Appearance switch as any card's.
 
 The layers are APNGs on the CDN, 450 by 880 pixels, scaled to the card; each
 picture decodes at no more than `EFFECT_SIZE`, and a layer's is asked for when
@@ -911,6 +917,19 @@ shows none in a window under 785 pixels tall, which leaves no room above
 the card. The DM's panel and the editor's preview show none, and the panel
 asks for none. Each layer decodes at up to 460 by 1600 (`FRAME_SIZE`), as wide
 as a card draws it.
+
+The account's own card in the bottom-left account popover wears the account's
+frame like a small card, 12 px past its sides; the popover's card sits 12 px
+from the window's left edge so the frame shows whole. As the popover opens,
+its profile is asked for with the effect, frame and badge levels that
+Appearance's switches allow (`DiscordCommand::Profile`'s `effect`, `frame`
+and `badges`). `Event::ProfileFrame` and `Event::BadgeLevels` update
+`account_profile` as they arrive, as do the cards on screen, and its effect,
+named by the main profile's SKU, shows once `Event::ProfileEffect` brings it.
+The account's effect and frame pictures are kept while the popover is open,
+its badge pictures are asked for while it is too, and its effect and frame
+pictures are let go as it closes (`Action::CloseOwnProfile`); `account_profile`
+stays for the next opening.
 
 A banner whose hash starts with `a_` moves: the card shows its still PNG and
 plays the GIF at the same address once it has come, while animations play
@@ -1016,7 +1035,7 @@ window draws carry no address for it, so the window asks for nothing either.
 | Show name styles (`name_styles`) | Names in the UI's typeface and the theme's colour | On |
 | Draw role colour gradients (`name_colours`) | One span a name in the role's first colour, instead of a span a letter redrawn with the name | On |
 | Show server tags (`server_tags`) | No tag chip, and no badge picture | On |
-| Show badges (`badges`) | No badge picture on a profile card, and no levels request for one | On |
+| Show badges (`badges`) | No badge picture on a profile card or the account's card, and no levels request for one | On |
 | Show profile frames (`profile_frames`) | No `/collectibles-products/` request for a profile's frame (`DiscordCommand::Profile`'s `frame`), and none of its layers | On |
 | Show profile backgrounds (`profile_backgrounds`) | No banner picture asked for, shown or kept going, and the top in the card's own colour rather than the accent or the avatar's | On |
 
@@ -1433,6 +1452,25 @@ given as `context_uri`, since telling a public one from a private one takes a
 request for each.
 
 ## Game detection
+
+Settings → Game Activity → Save activity to Discord is a separate choice
+for each account on this device. It defaults to off. With it on, only
+activities shared unchanged after the presence plugins run can go to
+Discord's Recent Activity history. An invisible account sends nothing.
+Turning history or live sharing off cancels pending reports without sending
+a final update. This does not erase existing history on Discord.
+
+- A game with a Discord application ID reports its ID and elapsed seconds
+  to `POST /activities` at launch, every 30 minutes (at most 1800 seconds
+  per update) and when the game ends or another replaces it. The response
+  token links the updates. No executable path, voice channel or gateway
+  session ID is included.
+- The Spotify link shown in the live status reports a non-local track or
+  episode after three seconds of playback to
+  `POST /content-inventory/users/@me/spotify`. Discord receives the
+  connection ID and the track's ID, type, title, duration, album or show,
+  cover and artists from that activity. A pause, skip, private session
+  or change to the account's connections cancels a pending report.
 
 Settings → Game activity → Share the game you play is the account's own
 `show_current_game` setting, which Discord's apps change too. Yapfast reads

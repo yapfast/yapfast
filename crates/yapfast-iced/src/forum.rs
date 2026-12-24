@@ -129,6 +129,8 @@ pub enum Event {
     SortMenu(bool),
     SetSort(bool),
     SetGallery(bool),
+    SetMatchAll(bool),
+    Reset,
     ToggleFilterTag(String),
     ClearFilterTags,
     Scrolled(f32, f32, f32),
@@ -206,6 +208,14 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::SetGallery(gallery) => {
             app.forum_post.sort_menu = false;
             app.client.dispatch(Action::SetForumGallery(gallery));
+        }
+        Event::SetMatchAll(match_all) => {
+            app.forum_post.sort_menu = false;
+            app.client.dispatch(Action::SetForumMatchAll(match_all));
+        }
+        Event::Reset => {
+            app.forum_post.sort_menu = false;
+            app.client.dispatch(Action::ResetForumView);
         }
         Event::ToggleFilterTag(tag) => app.client.dispatch(Action::ToggleForumTag(tag)),
         Event::ClearFilterTags => app.client.dispatch(Action::ClearForumTags),
@@ -624,10 +634,15 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
         theme.active,
         14.0,
     ));
-    let sort_menu = ctx
-        .forum_post
-        .sort_menu
-        .then(|| sort_view_menu(ctx, forum.by_creation, forum.gallery, info.media));
+    let sort_menu = ctx.forum_post.sort_menu.then(|| {
+        sort_view_menu(
+            ctx,
+            forum.by_creation,
+            forum.gallery,
+            forum.list.match_all,
+            info,
+        )
+    });
     let mut controls_bar = row![
         Popover::new(sort_button, sort_menu, Side::Below)
             .width(Width::Own(SORT_MENU))
@@ -736,7 +751,8 @@ fn sort_view_menu<'a>(
     ctx: crate::ctx::Ctx<'a>,
     by_creation: bool,
     gallery: bool,
-    media: bool,
+    match_all: bool,
+    info: &ForumInfo,
 ) -> Element<'a, Message> {
     let theme = ctx.look.theme;
     let heading = |words: &'static str| {
@@ -763,19 +779,34 @@ fn sort_view_menu<'a>(
         .on_press(Message::Forum(event))
         .style(controls::lit_style(None, theme.hover, 4.0))
     };
+    let separator = || container(controls::bar(theme.line, Length::Fill, 1)).padding([4, 4]);
     let mut list = column![
         heading(tr("SORT BY")),
         option(tr("Recently Active"), !by_creation, Event::SetSort(false)),
         option(tr("Date Posted"), by_creation, Event::SetSort(true)),
     ]
     .spacing(2);
-    if !media {
+    if !info.media {
         list = list
-            .push(container(controls::bar(theme.line, Length::Fill, 1)).padding([4, 4]))
+            .push(separator())
             .push(heading(tr("VIEW AS")))
             .push(option(tr("List View"), !gallery, Event::SetGallery(false)))
             .push(option(tr("Gallery View"), gallery, Event::SetGallery(true)));
     }
+    if !info.tags.is_empty() {
+        list = list
+            .push(separator())
+            .push(heading(tr("TAG MATCHING")))
+            .push(option(
+                tr("Match Some"),
+                !match_all,
+                Event::SetMatchAll(false),
+            ))
+            .push(option(tr("Match All"), match_all, Event::SetMatchAll(true)));
+    }
+    list = list
+        .push(separator())
+        .push(option(tr("Reset to default"), false, Event::Reset));
     let panel = container(list.padding(6)).style(controls::menu_panel(theme));
     controls::themed_outline(panel, theme, "menu", theme.menu_line, 1.0, 8.0)
 }

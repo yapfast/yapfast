@@ -55,6 +55,17 @@ In Task Manager's **Processes** tab, the process row uses Yapfast's name and
 the icon embedded in the executable. The window listed under it can show the
 application icon chosen in Settings → Window.
 
+## Portable copy
+
+To keep a copy's data beside `yapfast.exe`, put an empty file named
+`portable.txt` in the same folder. Unless `--data-dir` says otherwise,
+Yapfast then uses `data` in that folder instead of
+`%LOCALAPPDATA%\Yapfast\Yapfast\data` for its settings, sessions, plugins,
+themes and `yapfast.log`, creating it on first start. Session secrets still
+use Windows Credential Manager. The marker is read beside whichever
+`yapfast.exe` runs, so the installer's copy is unaffected, and the ZIP needs
+nothing extra until the file is added.
+
 ## Rendering on Windows
 
 Yapfast draws on the CPU, with tiny-skia, unless "Render with the GPU" in

@@ -54,7 +54,7 @@ pub(super) async fn supervise(
             Ending::Gone(reason) => match restarts.crashed(Instant::now()) {
                 spawn::Next::After(wait) => {
                     tracing::warn!(
-                        %reason,
+                        reason,
                         wait_ms = wait.as_millis() as u64,
                         "the plugin helper stopped; starting it again"
                     );

@@ -1266,6 +1266,14 @@ fn theme_font_digest(bytes: &[u8]) -> u64 {
 mod tests {
     use super::*;
 
+    /// The tests that load fallback fonts from the system share one font
+    /// system and one queue of wanted scripts: run one at a time.
+    fn fonts_guard() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: Mutex<()> = Mutex::new(());
+        LOCK.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     #[test]
     fn a_theme_font_is_named_loaded_and_deduplicated() {
         crate::testing::install_fonts();
@@ -1316,19 +1324,9 @@ mod tests {
     /// Each glyph of `text` in DM Sans at `weight`, upright or italic: its
     /// glyph id, and its face's file.
     fn shape(text: &str, weight: u16, italic: bool) -> Vec<(u16, Option<std::path::PathBuf>)> {
-        use cosmic_text::{Attrs, Buffer, Metrics, Shaping};
         let mut system = font_system().write().expect("font system");
         let raw = system.raw();
-        let mut buffer = Buffer::new(raw, Metrics::new(16.0, 20.0));
-        let attrs = Attrs::new()
-            .family(cosmic_text::Family::Name(FAMILY))
-            .weight(cosmic_text::Weight(weight))
-            .style(if italic {
-                cosmic_text::Style::Italic
-            } else {
-                cosmic_text::Style::Normal
-            });
-        buffer.set_text(raw, text, &attrs, Shaping::Advanced, None);
+        let buffer = shape_buffer(raw, text, weight, italic);
         buffer
             .layout_runs()
             .flat_map(|run| {
@@ -1362,6 +1360,7 @@ mod tests {
     /// draws in it at every weight and in italics.
     #[test]
     fn a_character_no_font_has_gets_the_systems_font_once() {
+        let _fonts = fonts_guard();
         crate::testing::install_fonts();
         let name = "𝔟";
         let Some(file) = char_fonts(&['𝔟']).into_iter().find_map(|(file, index)| {
@@ -1399,6 +1398,117 @@ mod tests {
         );
         load_wanted();
         assert_eq!(faces_from(&file), faces);
+    }
+
+    fn shape_buffer(
+        raw: &mut cosmic_text::FontSystem,
+        text: &str,
+        weight: u16,
+        italic: bool,
+    ) -> cosmic_text::Buffer {
+        use cosmic_text::{Attrs, Buffer, Metrics, Shaping};
+        let mut buffer = Buffer::new(raw, Metrics::new(16.0, 20.0));
+        let attrs = Attrs::new()
+            .family(cosmic_text::Family::Name(FAMILY))
+            .weight(cosmic_text::Weight(weight))
+            .style(if italic {
+                cosmic_text::Style::Italic
+            } else {
+                cosmic_text::Style::Normal
+            });
+        buffer.set_text(raw, text, &attrs, Shaping::Advanced, None);
+        buffer
+    }
+
+    /// DM Sans lacks ♪. Give it a known static fallback, including the
+    /// italic alias added by load_face, independent of the system's fonts.
+    #[test]
+    fn only_a_fallback_missing_the_requested_style_needs_synthesis() {
+        use cosmic_text::CacheKeyFlags as Flags;
+        use cosmic_text::fontdb::{Database, Source, Style};
+
+        let mut db = Database::new();
+        let fallback: &[u8] = include_bytes!(
+            "../../../assets/fonts/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-Regular.ttf"
+        );
+        db.load_font_source(Source::Binary(Arc::new(fallback)));
+        let mut alias = db.faces().next().expect("static face").clone();
+        alias.style = Style::Italic;
+        db.push_face_info(alias);
+        for bytes in [DM_SANS, DM_SANS_ITALIC] {
+            db.load_font_source(Source::Binary(Arc::new(bytes)));
+        }
+        let mut system = cosmic_text::FontSystem::new_with_locale_and_db_and_fallback(
+            "en-US".into(),
+            db,
+            Fallback(&["Atkinson Hyperlegible Next"]),
+        );
+        let bold = Flags::FAKE_BOLD;
+        let slant = Flags::FAKE_ITALIC;
+        for (weight, italic, expected) in [
+            (400, false, Flags::empty()),
+            (400, true, slant),
+            (500, false, Flags::empty()),
+            (600, false, bold),
+            (700, false, bold),
+            (700, true, bold | slant),
+            (900, false, bold),
+        ] {
+            let buffer = shape_buffer(&mut system, "a♪", weight, italic);
+            let glyphs = buffer.layout_runs().next().expect("one line").glyphs;
+            assert_eq!(glyphs.len(), 2);
+            assert_ne!(glyphs[1].glyph_id, 0, "the fallback draws ♪");
+            assert_ne!(glyphs[0].font_id, glyphs[1].font_id);
+            assert_eq!(glyphs[0].cache_key_flags, Flags::empty(), "DM Sans");
+            assert_eq!(glyphs[1].cache_key_flags, expected, "{weight}, {italic}");
+        }
+        // VS16 requests emoji presentation even without an emoji font.
+        let buffer = shape_buffer(&mut system, "♪\u{fe0f}😀♪\u{fe0f}", 700, true);
+        let emoji = buffer.layout_runs().next().expect("one line").glyphs;
+        assert!(emoji.iter().any(|glyph| glyph.glyph_id != 0));
+        assert!(emoji.iter().all(|glyph| glyph.cache_key_flags.is_empty()));
+    }
+
+    /// A system fallback can itself be italic, bold or variable. Check the
+    /// selected face for each glyph, as kana and Han can use different ones.
+    #[test]
+    fn fallback_scripts_use_the_styles_their_fonts_supply() {
+        use cosmic_text::CacheKeyFlags as Flags;
+        let _fonts = fonts_guard();
+        crate::testing::install_fonts();
+        for text in ["тест", "てすと四谷"] {
+            let _ = shape(text, 700, true);
+            load_wanted();
+            let mut system = font_system().write().expect("font system");
+            let raw = system.raw();
+            for (weight, italic) in [
+                (400, true),
+                (600, false),
+                (700, false),
+                (700, true),
+                (900, false),
+            ] {
+                let buffer = shape_buffer(raw, text, weight, italic);
+                for glyph in buffer.layout_runs().flat_map(|run| run.glyphs) {
+                    if glyph.glyph_id == 0 {
+                        continue;
+                    }
+                    let face = raw
+                        .get_font(glyph.font_id, glyph.font_weight)
+                        .expect("shaped font");
+                    assert_eq!(
+                        glyph.cache_key_flags.contains(Flags::FAKE_BOLD),
+                        face.fakes_bold(weight),
+                        "{text}, {weight}"
+                    );
+                    assert_eq!(
+                        glyph.cache_key_flags.contains(Flags::FAKE_ITALIC),
+                        italic && !face.is_italic(),
+                        "{text}, {weight}"
+                    );
+                }
+            }
+        }
     }
 
     /// Each script DM Sans lacks asks fontconfig for its language's font;

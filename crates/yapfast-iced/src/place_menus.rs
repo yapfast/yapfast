@@ -1142,7 +1142,9 @@ pub fn icon(choice: MenuChoice) -> Icon {
         C::Pin | C::PinChannel => Icon::Pin,
         C::Unpin | C::UnpinChannel => Icon::PinOff,
         C::AddNote => Icon::StickyNote,
-        C::AddNickname | C::EditNickname => Icon::UserPen,
+        C::AddNickname | C::EditNickname | C::AddLocalNickname | C::EditLocalNickname => {
+            Icon::UserPen
+        }
         C::LeaveGroup | C::LeaveServer | C::LeaveThread => Icon::LogOut,
         C::Apps => Icon::Slash,
         C::ServerSettings | C::FolderSettings => Icon::Settings,
@@ -1205,6 +1207,8 @@ pub fn label(choice: MenuChoice) -> &'static str {
         MenuChoice::AddNote => tr("Add note"),
         MenuChoice::AddNickname => tr("Add friend nickname"),
         MenuChoice::EditNickname => tr("Change friend nickname"),
+        MenuChoice::AddLocalNickname => tr("Add nickname"),
+        MenuChoice::EditLocalNickname => tr("Change local nickname"),
         MenuChoice::CloseDm => tr("Close DM"),
         MenuChoice::LeaveGroup => tr("Leave group"),
         MenuChoice::EditGroup => tr("Edit group"),

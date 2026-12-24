@@ -1305,6 +1305,10 @@ msgstr "アプリケーションアイコン"
 msgid "Applied theme"
 msgstr "トピックの適用"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Applies to this account on this device. Turning it off stops new reports and leaves past activity on Discord."
+msgstr ""
+
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Apply"
 msgstr "適用"
@@ -2056,6 +2060,10 @@ msgstr "長いメッセージを折りたたむ"
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Colour"
 msgstr "色"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Colour badges by mention type"
+msgstr "メンションの種類ごとにバッジを色分けする"
 
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Colours and effects don't show in servers, and may look different across Discord."
@@ -6788,6 +6796,10 @@ msgstr "保存"
 msgid "save"
 msgstr "保存"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Save activity to Discord"
+msgstr ""
+
 #: crates/yapfast-iced/src/image_viewer.rs
 msgid "Save attachment"
 msgstr "付属ファイルを保存"
@@ -7012,6 +7024,10 @@ msgstr "このサーバーをブーストした人がいたら、メッセージ
 msgid "Send a random welcome message when someone joins this server."
 msgstr "このサーバーに参加した人がいたら、ウェルカムメッセージをランダムに送信します。"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Send drafts over the character limit in separate messages."
+msgstr "文字数の上限を超える下書きを複数のメッセージに分けて送信します。"
+
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send Friend Request"
 msgstr "フレンド申請を送信"
@@ -7043,6 +7059,10 @@ msgstr "呼び出し参加前にパケットを送信"
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send request"
 msgstr "申請を送信"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Send shared games and Spotify tracks and episodes to Discord for Recent Activity."
+msgstr ""
 
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send someone a friend request on Discord with their username."
@@ -7639,6 +7659,10 @@ msgstr "話し合いが制限されています"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Spends the whole bitrate on every moment, quiet ones too, rather than on average."
 msgstr "すべての瞬間、静かな瞬間も含めて、ビットレートを消費する"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Split long Discord messages"
+msgstr "Discordの長いメッセージを分割する"
 
 #: crates/yapfast-iced/src/forum.rs crates/yapfast-iced/src/media.rs
 msgid "SPOILER"
@@ -8623,6 +8647,10 @@ msgstr "ノイズ除去をオフにする"
 #: crates/yapfast-iced/src/settings/theme_page.rs
 msgid "Turn off theme"
 msgstr "テーマをオフ"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Turn off to show all mention counts in red."
+msgstr "オフにすると、すべてのメンション数が赤で表示されます。"
 
 #: crates/yapfast-iced/src/call/dock.rs crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Turn on camera"

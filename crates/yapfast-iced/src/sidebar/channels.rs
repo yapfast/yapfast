@@ -20,21 +20,17 @@ use super::{CHAT_BUTTON, Event, GAP, HEADING, INSET, ROW, Room, SideRow, VOICE_C
 use yapfast_core::i18n::tr;
 
 fn themed_count_pill<'a>(
-    theme: &crate::theme::Theme,
+    cx: &crate::ctx::Ctx<'_>,
     count: &str,
+    kind: yapfast_core::mention::MentionKind,
     badge: yapfast_core::themes::lists::MentionBadge,
 ) -> Element<'a, Message> {
     if badge.ground.is_none() && badge.ink.is_none() && badge.radius.is_none() {
-        return count_pill(theme, count, ROW_COUNT, None);
+        return crate::mention_badge::pill(cx, count, kind, ROW_COUNT, None);
     }
-    let ground = badge
-        .ground
-        .map(crate::themes::argb)
-        .unwrap_or(theme.danger);
-    let ink = badge
-        .ink
-        .map(crate::themes::argb)
-        .unwrap_or(theme.on_danger);
+    let (kind_ground, kind_ink) = crate::mention_badge::colours(cx, kind);
+    let ground = badge.ground.map(crate::themes::argb).unwrap_or(kind_ground);
+    let ink = badge.ink.map(crate::themes::argb).unwrap_or(kind_ink);
     let radius = badge.radius.unwrap_or(ROW_COUNT.height / 2.0);
     let number = text(count.to_owned())
         .size(ROW_COUNT.size)
@@ -1207,7 +1203,7 @@ impl<'a> super::View<'a> {
         if !room.badge.is_empty() {
             let badge = list.map(|rows| rows.meta.badge).unwrap_or_default();
             face = face.push(yapfast_iced_kit::widgets::motion::pop(
-                themed_count_pill(theme, &room.badge, badge),
+                themed_count_pill(&self.cx, &room.badge, room.badge_kind, badge),
                 &room.badge,
                 !self.cx.layout.reduced_motion(),
             ));
@@ -1216,7 +1212,7 @@ impl<'a> super::View<'a> {
                 == Some(yapfast_core::themes::lists::UnreadMark::Badge)
         {
             let badge = list.map(|rows| rows.meta.badge).unwrap_or_default();
-            face = face.push(themed_count_pill(theme, "•", badge));
+            face = face.push(themed_count_pill(&self.cx, "•", Default::default(), badge));
         } else if room.unread
             && list.and_then(|rows| rows.meta.unread)
                 == Some(yapfast_core::themes::lists::UnreadMark::Glyph)

@@ -36,7 +36,8 @@ prints the account ID, device ID and current cross-signing trust result.
 
 ## Storage and lifecycle
 
-Without `--data-dir`, Yapfast uses the platform's local application data directory.
+Without `--data-dir`, Yapfast uses the platform's local application data directory,
+or `data` beside the executable when a file named `portable.txt` sits there.
 Each directory has one active session and an exclusive process lock. Since
 that lock keeps the stores to one process, the SDK's own cross-process store
 lock is off; it would rewrite a lease in the crypto store every 50 ms. Corrupt

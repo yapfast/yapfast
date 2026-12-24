@@ -183,7 +183,7 @@ fn dave_json(op: u64, data: &Value) -> Option<Event> {
         _ => return None,
     };
     event
-        .inspect_err(|error| tracing::warn!(op, %error, "an unreadable voice gateway message"))
+        .inspect_err(|_| tracing::debug!(op, "voice gateway decode failed"))
         .ok()
 }
 
@@ -400,7 +400,6 @@ impl Connection {
                 }
             }
             let (interval, ready) = (interval.unwrap_or(41_250.0), ready.unwrap_or_default());
-            tracing::debug!(%ready, "the voice server is ready");
             let ssrc = ready["ssrc"]
                 .as_u64()
                 .context("the voice server sent no SSRC")? as u32;
@@ -454,11 +453,6 @@ impl Connection {
                     }
                 }
             };
-            let mut described = session.clone();
-            if let Some(fields) = described.as_object_mut() {
-                fields.remove("secret_key");
-            }
-            tracing::debug!(session = %described, "the voice server described the session");
             let key: Vec<u8> = session["secret_key"]
                 .as_array()
                 .context("the voice server sent no key")?
@@ -473,27 +467,16 @@ impl Connection {
             let transport = Transport::new(mode, &key)?;
             let version = session["dave_protocol_version"].as_u64().unwrap_or(0) as u16;
             let codec = session["video_codec"].as_str().and_then(Codec::from_name);
-            // What the server tries on this connection, for the log: the
-            // experiments ready offered and the bandwidth estimation the
-            // session picked, which a path Discord adapts to differently
-            // from another's would show.
-            let experiments = (
-                ready["experiments"].to_string(),
-                session["bandwidth_estimation_experiment"].to_string(),
-            );
-            anyhow::Ok((
-                interval,
+            tracing::debug!(
                 ssrc,
-                video,
-                rtx,
-                udp,
-                transport,
-                version,
-                codec,
-                experiments,
-            ))
+                encryption = mode.as_wire(),
+                has_experiments = !ready["experiments"].is_null(),
+                has_bandwidth_experiment = !session["bandwidth_estimation_experiment"].is_null(),
+                "voice transport negotiated"
+            );
+            anyhow::Ok((interval, ssrc, video, rtx, udp, transport, version, codec))
         };
-        let (interval, ssrc, video, rtx, udp, transport, version, codec, experiments) =
+        let (interval, ssrc, video, rtx, udp, transport, version, codec) =
             timeout(HANDSHAKE, handshake)
                 .await
                 .context("the voice server took too long to connect")??;
@@ -503,15 +486,13 @@ impl Connection {
             dave.recognise(user);
         }
         for (op, data) in &early {
-            let mut text = data.to_string();
-            text.truncate(400);
-            tracing::debug!(op, data = %text, "the voice server said while connecting");
             log_video(*op, data);
             if let Some(user) = announced(*op, data) {
                 dave.recognise(user);
             }
         }
         send_out(&mut ws, dave.start(version)).await?;
+        let dave_early_count = dave_early.len();
         for event in dave_early {
             log_clients(&event);
             send_out(&mut ws, dave.handle(event)).await?;
@@ -521,8 +502,7 @@ impl Connection {
             ?codec,
             server = %identity.server_id,
             group = identity.group,
-            experiments = experiments.0,
-            bandwidth_estimation = experiments.1,
+            early_events = early.len() + dave_early_count,
             "connected to a Discord voice server"
         );
         let priority = if call_media {

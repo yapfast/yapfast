@@ -1078,6 +1078,11 @@ impl<'a> Page<'a> {
                     prefs.plain_folder_icons,
                     super::pages::Pref::PlainFolderIcons,
                 ))
+                .push(self.flip(
+                    Key::MentionColours,
+                    prefs.mention_colours.unwrap_or(true),
+                    super::pages::Pref::MentionColours,
+                ))
                 .push(profile(
                     Key::ActivityCards,
                     !self.cx.state.activity_cards_hidden,

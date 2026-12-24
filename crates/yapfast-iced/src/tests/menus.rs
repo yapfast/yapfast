@@ -11,7 +11,7 @@ use iced::{
 };
 use iced_test::{Simulator, selector::Candidate};
 use yapfast_core::{
-    application::{Action, MUTE_TIMES, Navigation, member_server, with_clubs},
+    application::{Action, MUTE_TIMES, Navigation, member_server, with_clubs, with_vanity},
     chat::{Command, DiscordCommand, Muting, NotificationChange, NotifyLevel},
     yapfast_discord::ready,
 };
@@ -473,6 +473,7 @@ fn a_members_roles_tick_in_place_and_invite_to_server_lists_the_servers() {
     let (mut app, _folder) = super::preview();
     let mut core = member_server(&["30"]);
     with_clubs(&mut core);
+    with_vanity(&mut core);
     app.client.app = core;
     let _ = app.sync();
     let _ = crate::person_menu::open_person_menu(
@@ -491,8 +492,12 @@ fn a_members_roles_tick_in_place_and_invite_to_server_lists_the_servers() {
     );
     assert_eq!(
         submenu(&app, "Invite to server"),
-        [("Club".into(), Check::None)],
-        "not the server she's shown in, nor one that doesn't let Alice invite"
+        [
+            ("Club".into(), Check::None),
+            ("Vanity".into(), Check::None),
+            ("Premier".into(), Check::None),
+        ],
+        "not the server she's shown in, nor one without a vanity URL that doesn't let Alice invite"
     );
     let roles = index(&app, "Roles");
     let _ = app.update(Message::Menu(crate::menus::Event::Choose(roles)));

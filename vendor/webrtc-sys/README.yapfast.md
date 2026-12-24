@@ -1,7 +1,7 @@
 # Yapfast patches
 
 This is webrtc-sys 0.3.35 from crates.io under its original Apache-2.0 license.
-Five changes differ from it.
+Six changes differ from it.
 
 ## Windows link fix
 
@@ -48,6 +48,13 @@ DXGI and GDI never draw it. On Windows, src/desktop_capturer.cpp asks a screen
 capturer for frames without the pointer and wraps it in libwebrtc's
 `DesktopAndCursorComposer`, which draws the pointer once, where Windows says
 it is. Window captures are as upstream.
+
+## Windows monitor enumeration
+
+When the preferred screen capturer lists fewer monitors than Windows reports
+as active, src/desktop_capturer.cpp falls back to GDI for both listing and
+capturing screens. This covers hybrid GPU configurations where DXGI only sees
+a subset of the connected monitors. The cursor composer still applies.
 
 `Cargo.toml` drops `log`, which nothing used. Otherwise the Rust API, media
 code, dependency versions and libwebrtc archive stay pinned.

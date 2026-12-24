@@ -33,6 +33,7 @@ pub mod limits;
 pub mod link;
 pub mod marked;
 pub mod member_list;
+pub mod mention_kind;
 pub mod message;
 pub mod mfa;
 pub mod net;

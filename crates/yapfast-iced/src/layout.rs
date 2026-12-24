@@ -13,14 +13,14 @@
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     path::{Path, PathBuf},
-    sync::{Mutex, MutexGuard, OnceLock, PoisonError, mpsc},
+    sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, mpsc},
     time::Duration,
 };
 
 use serde::Deserialize;
 use yapfast_core::discord_network::Network;
 use yapfast_core::{
-    application::{Application, StickerUse},
+    application::{AppState, Application, StickerUse},
     chat::Sticker,
     i18n::{Language, set_language},
     keybinds::{Binding, Shortcut},
@@ -102,6 +102,8 @@ pub struct Layout {
     pub members_hidden: bool,
     /// Copy ID shows in menus, as Discord's Developer Mode.
     pub developer_mode: bool,
+    /// Private nicknames by account, then by network user ID.
+    pub user_nicknames: BTreeMap<String, BTreeMap<String, String>>,
     /// The plugin devtools show on each plugin's page (Settings → Plugins →
     /// Advanced); off until turned on.
     pub plugin_devtools: bool,
@@ -384,8 +386,11 @@ pub struct Prefs {
     /// turned off.
     pub boost_goal: Option<bool>,
     pub plain_folder_icons: bool,
+    /// Use the theme's colours for each kind of mention unless turned off.
+    pub mention_colours: Option<bool>,
     pub reply_ping: Option<bool>,
     pub strip_tracking: Option<bool>,
+    pub split_long_messages: bool,
     pub share_typing: Option<bool>,
     pub animate: Animate,
     pub animate_gifs: Option<bool>,
@@ -445,6 +450,8 @@ pub struct Prefs {
     pub show_hidden_channels: bool,
     pub sync_discord_reads: Option<bool>,
     pub show_idle: Option<bool>,
+    /// Discord accounts that opted in to Recent Activity uploads here.
+    pub discord_activity_history: Arc<BTreeSet<String>>,
     /// Game Activity's own games: an executable and what to show for it.
     pub game_executables: Vec<(String, String)>,
     /// Programs and games never shown as the game played, while each is
@@ -547,6 +554,40 @@ pub const TEXT_SIZES: [u8; 7] = [12, 14, 15, 16, 18, 20, 24];
 pub const DEFAULT_TEXT_SIZE: u8 = 15;
 
 impl Layout {
+    pub fn set_nickname(&mut self, root: &Path, state: &AppState, user: &str, text: &str) {
+        let Some(owner) = state.nickname_owner(user) else {
+            return;
+        };
+        let text = text.trim();
+        if text.is_empty() {
+            if let Some(people) = self.user_nicknames.get_mut(owner) {
+                people.remove(user);
+                if people.is_empty() {
+                    self.user_nicknames.remove(owner);
+                }
+            }
+        } else {
+            self.user_nicknames
+                .entry(owner.to_owned())
+                .or_default()
+                .insert(user.to_owned(), text.to_owned());
+        }
+        store(root, "user_nicknames", &self.user_nicknames);
+    }
+
+    pub fn nickname(&self, state: &AppState, user: &str) -> Option<&str> {
+        // Timeline senders carry a discord: prefix. Person menus use raw IDs.
+        let user = yapfast_core::discord::sender_user(user).unwrap_or(user);
+        self.user_nicknames
+            .get(state.nickname_owner(user)?)?
+            .get(user)
+            .map(String::as_str)
+    }
+
+    pub fn display_name<'a>(&'a self, state: &AppState, user: &str, fallback: &'a str) -> &'a str {
+        self.nickname(state, user).unwrap_or(fallback)
+    }
+
     /// Whether motion is reduced: the system's wish while synced to it, the
     /// person's choice otherwise.
     pub fn reduced_motion(&self) -> bool {
@@ -1023,9 +1064,11 @@ impl Layout {
             Action::SetPinned(self.pinned.clone()),
             Action::ShowHiddenChannels(self.prefs.show_hidden_channels),
             Action::SyncDiscordReads(self.prefs.sync_discord_reads.unwrap_or(true)),
+            Action::ActivityHistory(self.prefs.discord_activity_history.clone()),
             Action::ReplyPing(self.prefs.reply_ping.unwrap_or(true)),
             Action::SetCosmetics(self.prefs.cosmetics()),
             Action::StripTracking(self.prefs.strip_tracking.unwrap_or(true)),
+            Action::SplitLongMessages(self.prefs.split_long_messages),
             Action::HideNameplates(!self.prefs.nameplates.unwrap_or(true)),
         ]
     }

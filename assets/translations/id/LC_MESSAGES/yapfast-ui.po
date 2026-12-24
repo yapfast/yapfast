@@ -1305,6 +1305,10 @@ msgstr "Ikon aplikasi"
 msgid "Applied theme"
 msgstr "Tema yang diterapkan"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Applies to this account on this device. Turning it off stops new reports and leaves past activity on Discord."
+msgstr ""
+
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Apply"
 msgstr "Terapkan"
@@ -2056,6 +2060,10 @@ msgstr "Rangkum pesan panjang"
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Colour"
 msgstr "Warna"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Colour badges by mention type"
+msgstr "Warnai lencana berdasarkan jenis sebutan"
 
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Colours and effects don't show in servers, and may look different across Discord."
@@ -6788,6 +6796,10 @@ msgstr "Simpan"
 msgid "save"
 msgstr "simpan"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Save activity to Discord"
+msgstr ""
+
 #: crates/yapfast-iced/src/image_viewer.rs
 msgid "Save attachment"
 msgstr "Simpan Lampiran"
@@ -7012,6 +7024,10 @@ msgstr "Kirim pesan saat seseorang meningkatkan server ini."
 msgid "Send a random welcome message when someone joins this server."
 msgstr "Kirim pesan selamat datang acak saat seseorang bergabung ke server ini."
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Send drafts over the character limit in separate messages."
+msgstr "Kirim draf yang melebihi batas karakter sebagai beberapa pesan terpisah."
+
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send Friend Request"
 msgstr "Kirim permintaan pertemanan"
@@ -7043,6 +7059,10 @@ msgstr "Kirim paket sebelum bergabung dalam panggilan"
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send request"
 msgstr "Kirim permintaan"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Send shared games and Spotify tracks and episodes to Discord for Recent Activity."
+msgstr ""
 
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send someone a friend request on Discord with their username."
@@ -7639,6 +7659,10 @@ msgstr "Pembicaraan terbatas"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Spends the whole bitrate on every moment, quiet ones too, rather than on average."
 msgstr "Menghabiskan seluruh bit rate di setiap momen, termasuk yang tenang, bukan rata-rata."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Split long Discord messages"
+msgstr "Pisahkan pesan Discord yang panjang"
 
 #: crates/yapfast-iced/src/forum.rs crates/yapfast-iced/src/media.rs
 msgid "SPOILER"
@@ -8623,6 +8647,10 @@ msgstr "Matikan pengurangan kebisingan"
 #: crates/yapfast-iced/src/settings/theme_page.rs
 msgid "Turn off theme"
 msgstr "Matikan tema"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Turn off to show all mention counts in red."
+msgstr "Nonaktifkan untuk menampilkan semua jumlah sebutan dalam warna merah."
 
 #: crates/yapfast-iced/src/call/dock.rs crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Turn on camera"

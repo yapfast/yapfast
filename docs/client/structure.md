@@ -134,7 +134,12 @@ what costs is kept out of the view:
   again. Fallback faces are mapped from their files and kept upright and
   italic at any weight: the
   shaper takes a family's face at the weight nearest the text's (patch 2),
-  so semibold names take DM Sans and Twemoji as regular text does.
+  so semibold names take DM Sans and Twemoji as regular text does. A
+  face without its own italic is slanted for italic text. For semibold
+  and heavier text, a static face lighter than requested is thickened
+  (patch 8). This gives Cyrillic, kana, Han and other scripts DM Sans lacks
+  the same emphasis as Latin. Emoji clusters keep their original shape,
+  and variable fonts use their own weights.
   The person's own font files (`custom_font.rs`, `woff.rs`; Settings'
   Appearance chooses them, see [Fonts](../themes.md#fonts)) are put in the
   same font system under the name DM Sans, and DM Sans's faces leave it
@@ -148,13 +153,15 @@ what costs is kept out of the view:
   watched stream's frames come from the stream worker's shared mapping.
   The CPU renderer's hook (patch 13 in `vendor/iced_tiny_skia`'s
   `README.yapfast.md`, see [the toolkit](toolkit.md)) copies or scales
-  them into the window with libyuv. The GPU renderer uploads new frames
-  into a texture per visible source and window. It reuses the texture
-  until the frame size changes, and drops it after a draw that omits that
-  source. Both paths use the same placement and clipping. The core wakes
-  the client for each frame made
-  (`picture::set_frame_wake`): a camera's as it's decoded, and a stream
-  worker's as the worker says so on its reports' pipe, a line per frame it
+  them into the window with libyuv, or with the core's own scaler
+  (`picture/smooth.rs`) for the own share's preview, whose colours libyuv's
+  would shift when it's on the screen it shows. The GPU renderer uploads
+  new frames into a texture per visible source and window. It reuses the
+  texture until the frame size changes, and drops it after a draw that
+  omits that source. Both paths use the same placement and clipping. The
+  core wakes the client for each frame made (`picture::set_frame_wake`): a
+  camera's as it's decoded, and a stream worker's as the worker says so on
+  its reports' pipe, a line per frame it
   writes only for a client that asked to be woken. Nothing looks for
   frames on a timer. A new frame only redraws the window: `Video` reads
   its source's newest frame as it's drawn (`video::Shared::frame`), and

@@ -1158,6 +1158,8 @@ impl App {
                 urls.push(url.to_owned());
             }
         };
+        // A folded folder may omit the open server from its preview.
+        want(crate::window_bar::server_icon(self));
         // A closed folder previews at most four servers. Ask for the
         // column's servers too. Custom tiles go through the plugin's
         // picture permissions via Slots::surface_pictures.

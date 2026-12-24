@@ -61,6 +61,7 @@ mod plugin_more;
 mod render;
 mod roles;
 mod server_settings;
+mod split_message;
 mod stickers;
 
 pub use channels::Channels;
@@ -201,7 +202,7 @@ pub(crate) struct Chat {
     states: Option<watch::Receiver<Arc<Snapshot>>>,
     /// The song the session shares, which a plugin's `spotify_state` follows;
     /// none in a build without plugins, which has nobody to tell.
-    music: Option<watch::Receiver<Option<Arc<serde_json::Value>>>>,
+    music: Option<yapfast_discord::spotify::Music>,
     live: Option<broadcast::Receiver<Live>>,
     online: bool,
     channels: Channels,
@@ -699,7 +700,7 @@ async fn next_voice_message(
 
 /// The next song the session shares, or never after it is gone.
 async fn next_song(
-    music: &mut Option<watch::Receiver<Option<Arc<serde_json::Value>>>>,
+    music: &mut Option<yapfast_discord::spotify::Music>,
 ) -> Option<Option<Arc<serde_json::Value>>> {
     let Some(receiver) = music else {
         return std::future::pending().await;
@@ -708,7 +709,12 @@ async fn next_song(
         *music = None;
         return None;
     }
-    Some(receiver.borrow_and_update().clone())
+    Some(
+        receiver
+            .borrow_and_update()
+            .as_ref()
+            .map(|song| song.activity.clone()),
+    )
 }
 
 /// The next snapshot, or never after the connection is gone.

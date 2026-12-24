@@ -427,14 +427,54 @@ pub fn timeline_row<'a>(ctx: crate::ctx::Ctx<'a>, index: usize) -> Element<'a, M
     // A plugin that listens for clicks on messages hears them; nothing else
     // in the row changes (`message_click`).
     #[cfg(feature = "plugins")]
-    let area = if ctx.state.plugins.as_ref().is_some_and(|plugins| {
+    let area: Element<'a, Message> = if ctx.state.plugins.as_ref().is_some_and(|plugins| {
         plugins.subscribes(yapfast_plugin_api::event::EventKind::MessageClick)
     }) {
-        area.on_release(Message::Timeline(Event::RowClick(look.item.clone())))
+        crate::widgets::Wrap::new(area, RowClick(look.item.clone())).into()
     } else {
-        area
+        area.into()
     };
     row_end(ctx, index, look, aside, message_gap, whole.push(area)).into()
+}
+
+/// A jump can put another row under the pointer before release. Only the
+/// row where the press began can report a click to plugins.
+#[cfg(feature = "plugins")]
+struct RowClick(Arc<str>);
+
+#[cfg(feature = "plugins")]
+impl crate::widgets::Hooks<Message> for RowClick {
+    type State = bool;
+
+    fn update(
+        &mut self,
+        pressed: &mut bool,
+        event: &iced::Event,
+        at: crate::widgets::At,
+        shell: &mut iced::advanced::Shell<'_, Message>,
+        child: &mut crate::widgets::Inner<'_, '_, Message>,
+    ) {
+        use iced::{Event as Input, mouse, touch};
+        child.update(shell);
+        match event {
+            Input::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+            | Input::Touch(touch::Event::FingerPressed { .. }) => {
+                // The message text takes the press to start a selection.
+                *pressed = at.cursor.is_over(at.bounds);
+            }
+            Input::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
+            | Input::Touch(touch::Event::FingerLifted { .. }) => {
+                if std::mem::take(pressed)
+                    && !shell.is_event_captured()
+                    && at.cursor.is_over(at.bounds)
+                {
+                    shell.publish(Message::Timeline(Event::RowClick(self.0.clone())));
+                }
+            }
+            Input::Touch(touch::Event::FingerLost { .. }) => *pressed = false,
+            _ => {}
+        }
+    }
 }
 
 /// What a plugin leaves of a message it hides behind a placeholder, as

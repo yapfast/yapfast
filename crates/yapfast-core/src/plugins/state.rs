@@ -209,8 +209,12 @@ impl PluginState {
             wake,
             bridge::Host {
                 tasks: Arc::new(crate::plugins::tasks::Tasks::default()),
-                // The helper's own words are the application's log.
-                stderr: || yapfast_plugins::spawn::Stderr::from_log(crate::logging::log_file()),
+                stderr: || {
+                    crate::logging::plugin_stderr().unwrap_or_else(|error| {
+                        tracing::warn!(kind = ?error.kind(), "plugin log pipe failed");
+                        yapfast_plugins::spawn::Stderr::Null
+                    })
+                },
             },
             as_wire,
         )?;

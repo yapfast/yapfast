@@ -252,8 +252,10 @@ async fn run(
                 }
                 attempts += 1;
                 tracing::info!(
-                    error = format!("{error:#}"),
-                    "the call's voice connection dropped"
+                    close_code = closed(&error),
+                    failure = crate::websocket::failure(&error),
+                    attempt = attempts,
+                    "recovering the Discord call connection"
                 );
                 let video = connection.video;
                 let recover = async {
@@ -433,7 +435,7 @@ struct Media {
     /// Why each SSRC's audio is being dropped and how many packets have
     /// gone, and whether the microphone was last sent end-to-end encrypted,
     /// as logged.
-    dropped: HashMap<u32, (String, u32)>,
+    dropped: HashMap<u32, (&'static str, u32)>,
     encrypting: Option<bool>,
     /// This account's camera, while it films, and everyone else's.
     filming: Option<call_video::Sending>,
@@ -809,10 +811,10 @@ impl Media {
     /// Logs why a speaker's audio is dropped when the reason changes, and
     /// every 10 s while it lasts, since it otherwise vanishes unheard. The
     /// first dropped frame's size and Opus TOC byte tell silence from speech.
-    fn report_drop(&mut self, ssrc: u32, reason: &str, dave: &Dave, frame: &[u8]) {
+    fn report_drop(&mut self, ssrc: u32, reason: &'static str, dave: &Dave, frame: &[u8]) {
         let full = self.dropped.len() >= MAX_DROPPED;
         match self.dropped.get_mut(&ssrc) {
-            Some((last, count)) if last == reason => {
+            Some((last, count)) if *last == reason => {
                 *count += 1;
                 if *count % STILL_DROPPING == 0 {
                     tracing::info!(
@@ -836,7 +838,7 @@ impl Media {
                     dave = dave.status(),
                     "dropping a speaker's audio in a call"
                 );
-                self.dropped.insert(ssrc, (reason.to_owned(), 1));
+                self.dropped.insert(ssrc, (reason, 1));
             }
         }
     }
@@ -1023,7 +1025,7 @@ impl Media {
         let Some(opus) = connection.dave.decrypt_opus(user, packet.payload) else {
             self.diagnostics.dave_dropped += 1;
             let reason = connection.dave.unreadable.take().unwrap_or_default();
-            self.report_drop(packet.ssrc, &reason, &connection.dave, packet.payload);
+            self.report_drop(packet.ssrc, reason, &connection.dave, packet.payload);
             // Its sequence number carried nothing to play, as Discord's
             // client, which plays by timestamp, takes a frame its decryptor
             // drops, rather than a frame lost to conceal.

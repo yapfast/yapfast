@@ -4,8 +4,8 @@
 //! Plugin diagnostics carry a plugin id. Guest log posts go directly to the pipe.
 //!
 //! `YAPFAST_LOG` is the variable Yapfast itself reads, and the only one: the
-//! helper started from the app inherits it, so one setting turns up the detail
-//! on both sides of the pipe. `RUST_LOG` is deliberately not read, because a
+//! desktop passes its saved level at launch, or the inherited value when no
+//! level is saved. `RUST_LOG` is deliberately not read, because a
 //! guest's environment is cleared and a stray variable in a developer's shell
 //! shouldn't change what a plugin sees.
 
@@ -59,6 +59,7 @@ pub fn init(reports: Sender<FromHelper>) {
     let subscriber = tracing_subscriber::registry()
         .with(
             tracing_subscriber::fmt::layer()
+                .with_ansi(false)
                 .with_writer(std::io::stderr)
                 .with_filter(filter()),
         )
@@ -89,6 +90,9 @@ static REPORTS: Mutex<Option<Sender<FromHelper>>> = Mutex::new(None);
 /// The level this helper logs at.
 fn filter() -> Targets {
     let level = match std::env::var("YAPFAST_LOG").as_deref() {
+        Ok("off" | "none") => LevelFilter::OFF,
+        Ok("error") => LevelFilter::ERROR,
+        Ok("warn") => LevelFilter::WARN,
         Ok("trace") => LevelFilter::TRACE,
         Ok("debug") => LevelFilter::DEBUG,
         _ => LevelFilter::INFO,

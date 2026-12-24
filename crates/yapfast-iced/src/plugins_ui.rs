@@ -259,6 +259,8 @@ pub fn row_name(act: &MenuAct) -> Option<&'static str> {
             C::AddNote => "add-note",
             C::AddNickname => "add-nickname",
             C::EditNickname => "edit-nickname",
+            C::AddLocalNickname => "add-local-nickname",
+            C::EditLocalNickname => "edit-local-nickname",
             C::CloseDm => "close-dm",
             C::InviteToServer => "invite-to-server",
             C::Ignore => "ignore",

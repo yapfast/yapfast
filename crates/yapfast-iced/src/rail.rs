@@ -21,14 +21,16 @@ use yapfast_core::{
     chat::{ChatRoom, ChatServer, MarkKind, VoicePerson},
     discord,
     i18n::{self, tr},
+    mention::{MentionKind, MentionKinds},
     themes::lists::{LabelPlace, PillMode, RailShape, RailTiles},
 };
 
 use crate::{
     app::{App, Message, key},
-    controls::{self, RAIL_COUNT, bar, count_badge, count_pill},
+    controls::{self, RAIL_COUNT, bar, count_badge},
     elide::elide,
     fonts::{BOLD, MEDIUM},
+    mention_badge::{self, badge_for},
     pictures::{GroupIcon, Icon, initials, room_group_icon},
     style::{corners, hex, rounded, scrollbar},
     sync::{MARGIN, Scroll},
@@ -171,11 +173,8 @@ const INSERTION_LINE: f32 = 2.0;
 const ABOVE: f32 = (GAP + INSERTION_LINE) / 2.0;
 /// Room below the tile for its badge.
 const BELOW: f32 = 4.0;
-/// The room over the home tile, so it starts a tile's gap under the
-/// window's top or the title bar, as the gaps between the tiles.
-const TOP: f32 = GAP;
-/// Where the servers' list starts: under the home tile and its line.
-const LIST_TOP: f32 = TOP + TILE + 2.0 * GAP + 1.0;
+/// The home tile starts flush with the sidebar. Their dividers line up.
+const LIST_TOP: f32 = crate::sidebar::HEADER + GAP;
 const DROP_EDGE: f32 = 6.0;
 /// How opaque the dragged tile's face is.
 const DRAGGED: f32 = 0.5;
@@ -350,6 +349,9 @@ pub struct RailItem {
     pub unread: bool,
     /// Mentions, as the badge shows them ("3", "99+"); empty for none.
     pub badge: String,
+    /// The most important kind of the mentions it counts, which gives the
+    /// badge its colour.
+    pub badge_kind: MentionKind,
     /// This account is in a call in one of its voice channels, which
     /// turns its speaker green.
     pub call: bool,
@@ -390,13 +392,14 @@ pub enum Media {
 #[derive(Default)]
 struct ServerMarks {
     unread: bool,
-    mentions: u64,
+    mentions: MentionKinds,
     media: Option<Media>,
     busy: Busy,
 }
 
 impl RailItem {
     fn server(server: &ChatServer, selected: bool, marks: ServerMarks) -> Self {
+        let (badge, badge_kind) = badge_for(marks.mentions);
         Self {
             id: server.id.clone(),
             name: server.name.clone(),
@@ -405,7 +408,8 @@ impl RailItem {
             kind: Kind::Server,
             selected,
             unread: marks.unread,
-            badge: count_badge(marks.mentions),
+            badge,
+            badge_kind,
             call: false,
             media: marks.media,
             busy: marks.busy,
@@ -515,6 +519,7 @@ pub fn rail(app: &App, open_folders: &BTreeSet<String>) -> Vec<RailItem> {
             // Discord counts each of a DM's messages; Matrix counts its
             // unread messages apart from its mentions.
             badge: count_badge(room.mentions.max(room.unread)),
+            badge_kind: room.mention_kinds().top().unwrap_or_default(),
             call: false,
             media: None,
             busy: Busy::default(),
@@ -530,6 +535,7 @@ pub fn rail(app: &App, open_folders: &BTreeSet<String>) -> Vec<RailItem> {
         selected: false,
         unread: false,
         badge: String::new(),
+        badge_kind: MentionKind::default(),
         call: false,
         media: None,
         busy: Busy::default(),
@@ -580,7 +586,7 @@ pub fn rail(app: &App, open_folders: &BTreeSet<String>) -> Vec<RailItem> {
                     && !server.muted
                     && !room.unlisted
                     && !(server.discord && room.voice));
-            marks.mentions += room.mentions;
+            marks.mentions += room.mention_kinds();
             if voice
                 && counted(server, room)
                 && let Some(media) = room_media(room, &hidden)
@@ -612,12 +618,14 @@ pub fn rail(app: &App, open_folders: &BTreeSet<String>) -> Vec<RailItem> {
         }
         let open = open_folders.contains(&folder.id);
         let tint = folder.color.unwrap_or(FOLDER_COLOR);
-        let (unread, mentions) = inside
-            .iter()
-            .map(|server| marks(server))
-            .fold((false, 0), |(unread, mentions), one| {
-                (unread || one.unread, mentions + one.mentions)
-            });
+        let (unread, mentions) = inside.iter().map(|server| marks(server)).fold(
+            (false, MentionKinds::default()),
+            |(unread, mut mentions), one| {
+                mentions += one.mentions;
+                (unread || one.unread, mentions)
+            },
+        );
+        let (badge, badge_kind) = badge_for(mentions);
         // A closed folder's speaker is only for the call this account is
         // in, as Discord's is, never for others in its servers' channels.
         let call = inside.iter().any(|server| in_call(server));
@@ -652,7 +660,8 @@ pub fn rail(app: &App, open_folders: &BTreeSet<String>) -> Vec<RailItem> {
             },
             selected: inside.iter().any(|server| selected(server)),
             unread,
-            badge: count_badge(mentions),
+            badge,
+            badge_kind,
             call,
             media: call.then(call_media),
             busy: Busy::default(),
@@ -693,14 +702,19 @@ pub fn rail(app: &App, open_folders: &BTreeSet<String>) -> Vec<RailItem> {
                     && !room.request
                     && (is_saved(&room.id) || room.parent.as_deref().is_some_and(is_saved))
             })
-            .fold((false, 0), |(unread, mentions), room| {
-                (
-                    unread
-                        || room.mentions > 0
-                        || (room.unread > 0 && !room.muted && !(room.voice && !room.direct)),
-                    mentions + room.mentions,
-                )
-            });
+            .fold(
+                (false, MentionKinds::default()),
+                |(unread, mut mentions), room| {
+                    mentions += room.mention_kinds();
+                    (
+                        unread
+                            || room.mentions > 0
+                            || (room.unread > 0 && !room.muted && !(room.voice && !room.direct)),
+                        mentions,
+                    )
+                },
+            );
+        let (badge, badge_kind) = badge_for(mentions);
         items.insert(
             0,
             RailItem {
@@ -711,7 +725,8 @@ pub fn rail(app: &App, open_folders: &BTreeSet<String>) -> Vec<RailItem> {
                 kind: Kind::Server,
                 selected: state.navigation == Navigation::Favorites,
                 unread: unread && !state.favorites_muted,
-                badge: count_badge(mentions),
+                badge,
+                badge_kind,
                 call: false,
                 media: None,
                 busy: Busy::default(),
@@ -729,6 +744,7 @@ pub fn rail(app: &App, open_folders: &BTreeSet<String>) -> Vec<RailItem> {
             selected: false,
             unread: false,
             badge: String::new(),
+            badge_kind: MentionKind::default(),
             call: false,
             media: None,
             busy: Busy::default(),
@@ -745,6 +761,7 @@ pub fn rail(app: &App, open_folders: &BTreeSet<String>) -> Vec<RailItem> {
                 && state.dm_screen == Some(DmScreen::Discover),
             unread: false,
             badge: String::new(),
+            badge_kind: MentionKind::default(),
             call: false,
             media: None,
             busy: Busy::default(),
@@ -863,6 +880,8 @@ struct Marks<'a> {
     selected: bool,
     unread: bool,
     badge: &'a str,
+    /// The kind of mention that colours the badge.
+    badge_kind: MentionKind,
     /// Its speaker, and whether this account is in a call there.
     speaker: Option<(Media, bool)>,
     pointed: bool,
@@ -1444,9 +1463,8 @@ impl<'a> View<'a> {
             }
             None => {
                 let line = container(bar(theme.outline, 32, 1)).center_x(rail_width);
-                column![self.home_tile(), line, list]
-                    .spacing(GAP)
-                    .width(rail_width)
+                let home = container(self.home_tile()).height(crate::header::HEIGHT - GAP);
+                column![home, line, list].spacing(GAP).width(rail_width)
             }
         };
         #[cfg(feature = "plugins")]
@@ -1529,7 +1547,7 @@ impl<'a> View<'a> {
             }
         });
         let content: Element<'a, Message> = container(items.padding(Padding {
-            top: if tiles.is_some() { inset } else { TOP },
+            top: if tiles.is_some() { inset } else { 0.0 },
             bottom: 12.0_f32.max(inset),
             ..Padding::ZERO
         }))
@@ -2801,6 +2819,7 @@ impl<'a> View<'a> {
             selected: item.selected,
             unread: item.unread,
             badge: if open_folder { "" } else { &item.badge },
+            badge_kind: item.badge_kind,
             speaker: item
                 .media
                 .filter(|_| !open_folder)
@@ -3316,9 +3335,15 @@ impl<'a> View<'a> {
                         || tiles.badge.ink.is_some()
                         || tiles.badge.radius.is_some() =>
                 {
-                    self.mention_badge(marks.badge, tiles.badge)
+                    self.mention_badge(marks.badge, marks.badge_kind, tiles.badge)
                 }
-                _ => count_pill(theme, marks.badge, RAIL_COUNT, Some(theme.rail)),
+                _ => mention_badge::pill(
+                    &self.cx,
+                    marks.badge,
+                    marks.badge_kind,
+                    RAIL_COUNT,
+                    Some(theme.rail),
+                ),
             };
             layers = layers.push(
                 container(crate::theme_effects::slot(
@@ -3350,17 +3375,13 @@ impl<'a> View<'a> {
     fn mention_badge(
         self,
         count: &str,
+        kind: MentionKind,
         badge: yapfast_core::themes::lists::MentionBadge,
     ) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
-        let ground = badge
-            .ground
-            .map(crate::themes::argb)
-            .unwrap_or(theme.danger);
-        let ink = badge
-            .ink
-            .map(crate::themes::argb)
-            .unwrap_or(theme.on_danger);
+        let (kind_ground, kind_ink) = mention_badge::colours(&self.cx, kind);
+        let ground = badge.ground.map(crate::themes::argb).unwrap_or(kind_ground);
+        let ink = badge.ink.map(crate::themes::argb).unwrap_or(kind_ink);
         let radius = badge.radius.unwrap_or(RAIL_COUNT.height / 2.0);
         let number = text(count.to_owned())
             .size(RAIL_COUNT.size)
@@ -3590,6 +3611,7 @@ mod tests {
             selected: false,
             unread: false,
             badge: String::new(),
+            badge_kind: MentionKind::default(),
             call: false,
             media: None,
             busy: Busy::default(),

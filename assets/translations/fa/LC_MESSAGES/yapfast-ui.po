@@ -1307,6 +1307,10 @@ msgstr "آیکون برنامه"
 msgid "Applied theme"
 msgstr "تیم اعمال شده"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Applies to this account on this device. Turning it off stops new reports and leaves past activity on Discord."
+msgstr ""
+
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Apply"
 msgstr "کاربرد"
@@ -2058,6 +2062,10 @@ msgstr "کوتاه کردن پیام‌های طولانی"
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Colour"
 msgstr "رنگ"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Colour badges by mention type"
+msgstr "رنگ نشان‌ها بر اساس نوع اشاره"
 
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Colours and effects don't show in servers, and may look different across Discord."
@@ -6793,6 +6801,10 @@ msgstr "ذخیره"
 msgid "save"
 msgstr "ذخیره"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Save activity to Discord"
+msgstr ""
+
 #: crates/yapfast-iced/src/image_viewer.rs
 msgid "Save attachment"
 msgstr "ذخیره پیوست"
@@ -7017,6 +7029,10 @@ msgstr "پیامی را ارسال کن وقتی که کسی این سرور ر�
 msgid "Send a random welcome message when someone joins this server."
 msgstr "پیام خوش آمدگویی تصادفی را در زمان ورود کاربران به این سرور ارسال کن."
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Send drafts over the character limit in separate messages."
+msgstr "پیش‌نویس‌هایی را که از محدودیت تعداد نویسه‌ها فراتر می‌روند، در چند پیام جداگانه بفرست."
+
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send Friend Request"
 msgstr "ارسال درخواست دوستی"
@@ -7048,6 +7064,10 @@ msgstr "ارسال پکت قبل از ورود به تماس"
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send request"
 msgstr "ارسال درخواست"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Send shared games and Spotify tracks and episodes to Discord for Recent Activity."
+msgstr ""
 
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send someone a friend request on Discord with their username."
@@ -7644,6 +7664,10 @@ msgstr "محدودیت گفتار"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Spends the whole bitrate on every moment, quiet ones too, rather than on average."
 msgstr "تمام بیت‌ریت را در هر لحظه، حتی لحظات خاموش، مصرف می‌کند، نه میانگین."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Split long Discord messages"
+msgstr "تقسیم پیام‌های طولانی دیسکورد"
 
 #: crates/yapfast-iced/src/forum.rs crates/yapfast-iced/src/media.rs
 msgid "SPOILER"
@@ -8628,6 +8652,10 @@ msgstr "خاموش کردن فیلتر نویز"
 #: crates/yapfast-iced/src/settings/theme_page.rs
 msgid "Turn off theme"
 msgstr "غیرفعال کردن تیم"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Turn off to show all mention counts in red."
+msgstr "برای نمایش همهٔ شمارنده‌های اشاره به رنگ قرمز، این گزینه را خاموش کنید."
 
 #: crates/yapfast-iced/src/call/dock.rs crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Turn on camera"

@@ -477,6 +477,7 @@ fn a_channels_threads_list_as_discords_client_lists_them() {
         room: general.clone(),
         query: None,
         tags: vec![],
+        match_all: false,
         offset: 0,
         result: Ok((vec![listed("40", 250), listed("41", 150)], true)),
         starters: vec![],
@@ -504,6 +505,7 @@ fn a_channels_threads_list_as_discords_client_lists_them() {
         room: general.clone(),
         query: None,
         tags: vec![],
+        match_all: false,
         offset: 25,
         result: Ok((vec![listed("42", 100)], false)),
         starters: vec![],
@@ -524,6 +526,7 @@ fn a_channels_threads_list_as_discords_client_lists_them() {
         room: general.clone(),
         query: Some("book".into()),
         tags: vec![],
+        match_all: false,
         offset: 0,
         result: Ok((vec![listed("31", 310)], false)),
         starters: vec![],
@@ -842,6 +845,7 @@ fn forum_post_edits_validate_permissions_and_only_change_the_selected_field() {
         room: "discord:10:15".into(),
         query: Some("Old".into()),
         tags: vec![],
+        match_all: false,
         offset: 0,
         result: Ok((
             vec![chat::ListedThread {
@@ -1121,6 +1125,7 @@ fn a_forum_shows_its_posts_as_discords_client_does() {
         room: ideas.clone(),
         query: None,
         tags: vec![],
+        match_all: false,
         offset: 0,
         result: Ok((
             vec![ListedThread {
@@ -1162,6 +1167,7 @@ fn a_forum_shows_its_posts_as_discords_client_does() {
         room: ideas,
         query: Some("Joined".into()),
         tags: vec![],
+        match_all: false,
         offset: 0,
         result: Ok((
             vec![ListedThread {
@@ -1441,4 +1447,282 @@ fn a_forum_sorts_filters_by_tag_and_switches_to_gallery() {
     assert!(app.state.forum().unwrap().gallery);
     app.dispatch(Action::SetForumGallery(false));
     assert!(app.state.forum().unwrap().gallery);
+}
+
+#[test]
+#[cfg(feature = "discord")]
+fn a_forum_switches_tag_setting_and_resets_its_view() {
+    use yapfast_discord::{
+        ready::{self, permission},
+        service::{Snapshot, Status},
+    };
+    let bits = |bits: u64| bits.to_string();
+    let post = |parent: &str, id: &str, name: &str, last: &str, flags: u64, tags: &[&str]| {
+        serde_json::json!({
+            "id": id, "type": 11, "name": name, "parent_id": parent, "guild_id": "10",
+            "last_message_id": last, "flags": flags, "applied_tags": tags, "message_count": 1,
+            "thread_metadata": {"archived": false, "locked": false},
+        })
+    };
+    let server = ready::server(&serde_json::json!({
+        "id": "10", "owner_id": "99", "properties": {"name": "Test"},
+        "roles": [{"id": "10", "name": "@everyone", "position": 0, "permissions": bits(
+            permission::VIEW_CHANNEL | permission::SEND_MESSAGES
+                | permission::READ_MESSAGE_HISTORY | permission::SEND_MESSAGES_IN_THREADS)}],
+        "channels": [
+            {"id": "11", "type": 0, "name": "general", "position": 0},
+            {"id": "15", "type": 15, "name": "ideas", "position": 1,
+             "default_sort_order": 1, "default_forum_layout": 0,
+             "default_tag_setting": "match_all",
+             "available_tags": [
+                 {"id": "7", "name": "Bug", "emoji_id": null, "emoji_name": "🐛"},
+                 {"id": "8", "name": "Idea", "emoji_id": null, "emoji_name": "💡"},
+             ]},
+            {"id": "16", "type": 16, "name": "showcase", "position": 2,
+             "default_tag_setting": "match_all",
+             "available_tags": [
+                 {"id": "7", "name": "Bug", "emoji_id": null, "emoji_name": "🐛"},
+                 {"id": "8", "name": "Idea", "emoji_id": null, "emoji_name": "💡"},
+             ]},
+        ],
+        "threads": [
+            post("15", "40", "Pinned", "41", 2, &["7"]),
+            post("15", "45", "ActiveBug", "90", 0, &["7"]),
+            post("15", "55", "Both", "55", 0, &["7", "8"]),
+            post("15", "60", "OnlyIdea", "60", 0, &["8"]),
+            post("16", "65", "Shot", "65", 0, &["8"]),
+        ],
+    }))
+    .unwrap();
+    let mut app = Application::default();
+    app.apply(discord_event(Snapshot {
+        status: Status::Online,
+        user_id: Some("1".into()),
+        servers: vec![MarkedServer::from(server)],
+        ..Default::default()
+    }));
+    app.dispatch(Action::Navigate(Navigation::Server("discord:10".into())));
+    let ideas = "discord:10:15".to_owned();
+    let effects = app.dispatch(Action::SelectRoom(ideas.clone()));
+    let asked =
+        |effects: &[Effect], room: &str, query: Option<&str>, wanted: &[&str], all: bool| {
+            effects.iter().any(|effect| {
+                matches!(
+                    effect,
+                    Effect::Backend(Command::Discord(DiscordCommand::Threads {
+                        room: asked_room,
+                        query: asked_query,
+                        tags,
+                        match_all,
+                        offset: 0,
+                    })) if asked_room == room
+                        && asked_query.as_deref() == query
+                        && tags == wanted
+                        && *match_all == all
+                )
+            })
+        };
+    let names = |app: &Application| {
+        app.forum_posts()
+            .unwrap()
+            .active
+            .into_iter()
+            .map(|post| post.thread.name)
+            .collect::<Vec<_>>()
+    };
+
+    // It opens with the forum's defaults: Date Posted, list layout, and all
+    // picked tags required.
+    assert!(asked(&effects, &ideas, None, &[], true));
+    let forum = app.state.forum().unwrap();
+    assert!(forum.by_creation && !forum.gallery && forum.list.match_all);
+    assert_eq!(names(&app), ["Pinned", "OnlyIdea", "Both", "ActiveBug"]);
+
+    // Switching the tag setting with no tags picked and no search changes
+    // the setting alone, and setting it again asks for nothing.
+    assert!(app.dispatch(Action::SetForumMatchAll(false)).is_empty());
+    assert!(!app.state.forum().unwrap().list.match_all);
+    assert!(app.dispatch(Action::SetForumMatchAll(false)).is_empty());
+    // With no tags, accept an archive page requested before changing the
+    // setting and a title search requested before resetting it.
+    app.apply(Event::Threads {
+        room: ideas.clone(),
+        query: None,
+        tags: vec![],
+        match_all: true,
+        offset: 0,
+        result: Ok((vec![], false)),
+        starters: vec![],
+    });
+    assert!(!app.state.forum().unwrap().list.loading);
+    app.dispatch(Action::SearchPosts("Both".into()));
+    assert!(app.dispatch(Action::ResetForumView).is_empty());
+    assert!(app.state.forum().unwrap().list.match_all);
+    app.apply(Event::Threads {
+        room: ideas.clone(),
+        query: Some("Both".into()),
+        tags: vec![],
+        match_all: false,
+        offset: 0,
+        result: Ok((vec![], false)),
+        starters: vec![],
+    });
+    assert_eq!(app.forum_posts().unwrap().found, Some(Some(Ok(vec![]))));
+    assert!(app.dispatch(Action::SetForumMatchAll(false)).is_empty());
+    assert_eq!(app.forum_posts().unwrap().found, Some(Some(Ok(vec![]))));
+    app.dispatch(Action::SearchPosts(String::new()));
+    assert!(app.dispatch(Action::SetForumMatchAll(true)).is_empty());
+
+    // With tags picked, matching all keeps the posts with both and asks for
+    // older posts with the setting; matching some asks again and keeps those
+    // with either.
+    let effects = app.dispatch(Action::ToggleForumTag("7".into()));
+    assert!(asked(&effects, &ideas, None, &["7"], true));
+    let effects = app.dispatch(Action::ToggleForumTag("8".into()));
+    assert!(asked(&effects, &ideas, None, &["7", "8"], true));
+    assert_eq!(names(&app), ["Both"]);
+    let effects = app.dispatch(Action::SetForumMatchAll(false));
+    assert!(asked(&effects, &ideas, None, &["7", "8"], false));
+    assert_eq!(names(&app), ["Pinned", "OnlyIdea", "Both", "ActiveBug"]);
+    assert!(app.dispatch(Action::SetForumMatchAll(false)).is_empty());
+
+    // A search that shows comes again with the new setting, and a page
+    // asked with the old setting is dropped.
+    app.dispatch(Action::SearchPosts("Both".into()));
+    let effects = app.dispatch(Action::SetForumMatchAll(true));
+    assert!(asked(&effects, &ideas, None, &["7", "8"], true));
+    assert!(asked(&effects, &ideas, Some("Both"), &["7", "8"], true));
+    app.apply(Event::Threads {
+        room: ideas.clone(),
+        query: Some("Both".into()),
+        tags: vec!["7".into(), "8".into()],
+        match_all: false,
+        offset: 0,
+        result: Ok((vec![], false)),
+        starters: vec![("discord:10:55".into(), None)],
+    });
+    assert!(
+        !app.state
+            .forum()
+            .unwrap()
+            .starters
+            .contains_key("discord:10:55")
+    );
+    assert!(
+        app.state
+            .forum()
+            .unwrap()
+            .list
+            .search
+            .as_ref()
+            .unwrap()
+            .found
+            .is_none()
+    );
+    app.apply(Event::Threads {
+        room: ideas.clone(),
+        query: Some("Both".into()),
+        tags: vec!["7".into(), "8".into()],
+        match_all: true,
+        offset: 0,
+        result: Ok((vec![], false)),
+        starters: vec![],
+    });
+    assert!(
+        app.state
+            .forum()
+            .unwrap()
+            .list
+            .search
+            .as_ref()
+            .unwrap()
+            .found
+            .is_some()
+    );
+    app.dispatch(Action::SearchPosts(String::new()));
+
+    // Reset restores the defaults and keeps the selected tags.
+    assert!(app.dispatch(Action::SetForumSort(false)).is_empty());
+    app.dispatch(Action::SetForumGallery(true));
+    let effects = app.dispatch(Action::SetForumMatchAll(false));
+    assert!(asked(&effects, &ideas, None, &["7", "8"], false));
+    let effects = app.dispatch(Action::ResetForumView);
+    let forum = app.state.forum().unwrap();
+    assert!(forum.by_creation && !forum.gallery && forum.list.match_all);
+    assert_eq!(forum.tags(), ["7", "8"]);
+    assert!(asked(&effects, &ideas, None, &["7", "8"], true));
+    assert_eq!(names(&app), ["Both"]);
+    // Already at its defaults, Reset asks for nothing.
+    assert!(app.dispatch(Action::ResetForumView).is_empty());
+
+    // Sort and view alone come back with Reset without asking for anything.
+    assert!(app.dispatch(Action::SetForumSort(false)).is_empty());
+    app.dispatch(Action::SetForumGallery(true));
+    assert!(app.dispatch(Action::ResetForumView).is_empty());
+    let forum = app.state.forum().unwrap();
+    assert!(forum.by_creation && !forum.gallery);
+
+    // Reset reruns a filtered search when the matching rule changes.
+    app.dispatch(Action::SetForumMatchAll(false));
+    app.dispatch(Action::SearchPosts("Both".into()));
+    let effects = app.dispatch(Action::ResetForumView);
+    assert!(asked(&effects, &ideas, None, &["7", "8"], true));
+    assert!(asked(&effects, &ideas, Some("Both"), &["7", "8"], true));
+    app.dispatch(Action::SearchPosts(String::new()));
+
+    // Another room forgets the changes; opening it again starts at defaults.
+    app.dispatch(Action::SetForumSort(false));
+    app.dispatch(Action::SetForumGallery(true));
+    app.dispatch(Action::SetForumMatchAll(false));
+    app.dispatch(Action::ToggleForumTag("8".into()));
+    app.dispatch(Action::SelectRoom("discord:10:11".into()));
+    assert!(app.state.forum.is_none());
+    let effects = app.dispatch(Action::SelectRoom(ideas.clone()));
+    assert!(asked(&effects, &ideas, None, &[], true));
+    let forum = app.state.forum().unwrap();
+    assert!(forum.by_creation && !forum.gallery && forum.list.match_all);
+    assert!(forum.tags().is_empty());
+
+    // A media channel always stays in gallery layout; its tag setting and
+    // picked tags work as a forum's do, and Reset restores its defaults.
+    let showcase = "discord:10:16".to_owned();
+    let effects = app.dispatch(Action::SelectRoom(showcase.clone()));
+    assert!(asked(&effects, &showcase, None, &[], true));
+    let forum = app.state.forum().unwrap();
+    assert!(forum.gallery && !forum.by_creation && forum.list.match_all);
+    let effects = app.dispatch(Action::ToggleForumTag("8".into()));
+    assert!(asked(&effects, &showcase, None, &["8"], true));
+    let effects = app.dispatch(Action::SetForumMatchAll(false));
+    assert!(asked(&effects, &showcase, None, &["8"], false));
+    app.dispatch(Action::SetForumSort(true));
+    app.dispatch(Action::SetForumGallery(false));
+    let forum = app.state.forum().unwrap();
+    assert!(forum.gallery && forum.by_creation && !forum.list.match_all);
+    let effects = app.dispatch(Action::ResetForumView);
+    assert!(asked(&effects, &showcase, None, &["8"], true));
+    let forum = app.state.forum().unwrap();
+    assert!(forum.gallery && !forum.by_creation && forum.list.match_all);
+    assert_eq!(forum.tags(), ["8"]);
+
+    // With no forum open the actions do nothing, and a forum whose channel
+    // is unknown resets to the plain defaults without failing.
+    app.dispatch(Action::SelectRoom("discord:10:11".into()));
+    assert!(app.dispatch(Action::SetForumMatchAll(true)).is_empty());
+    assert!(app.dispatch(Action::ResetForumView).is_empty());
+    app.dispatch(Action::SelectRoom(ideas));
+    {
+        let forum = app.state.forum.as_mut().unwrap();
+        forum.list.room = "discord:10:999".into();
+        forum.by_creation = true;
+        forum.gallery = true;
+        forum.list.match_all = true;
+        forum.list.tags = vec!["7".into()];
+    }
+    app.state.selected = Some("discord:10:999".into());
+    assert!(app.forum_info("discord:10:999").is_none());
+    let effects = app.dispatch(Action::ResetForumView);
+    assert!(asked(&effects, "discord:10:999", None, &["7"], false));
+    let forum = app.state.forum().unwrap();
+    assert!(!forum.by_creation && !forum.gallery && !forum.list.match_all);
+    assert_eq!(forum.tags(), ["7"]);
 }

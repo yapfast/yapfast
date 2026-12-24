@@ -1093,3 +1093,45 @@ fn a_video_call_joins_then_turns_the_camera_on_once_connected_and_forgets_a_fail
     }));
     assert!(app.state.pending_camera.is_none());
 }
+
+#[test]
+fn switching_to_a_video_call_keeps_the_camera_request_only_for_a_confirmed_join() {
+    let mut app = connected();
+    app.apply(call(Phase::Connected, "party-voice", vec![]));
+    let video = || Action::StartVideoCall("lounge".into());
+
+    app.dispatch(video());
+    app.dispatch(Action::CancelVoiceSwitch);
+    assert!(app.state.pending_camera.is_none());
+
+    app.dispatch(video());
+    app.dispatch(Action::RequestJoinVoice("lounge".into()));
+    assert!(
+        app.state.pending_camera.is_none(),
+        "voice alone supersedes video"
+    );
+
+    app.dispatch(video());
+    app.state.busy = true;
+    assert!(app.dispatch(Action::ConfirmVoiceSwitch).is_empty());
+    assert!(app.state.pending_camera.is_none());
+    app.state.busy = false;
+
+    app.dispatch(video());
+    assert!(matches!(
+        app.dispatch(Action::ConfirmVoiceSwitch).as_slice(),
+        [
+            Effect::Backend(Command::Voice(voice::Command::Leave)),
+            Effect::Backend(Command::Voice(voice::Command::Join(room))),
+        ] if room == "lounge"
+    ));
+    app.apply(Event::Voice(voice::State::default()));
+    app.apply(call(Phase::Joining, "lounge", vec![]));
+    assert_eq!(app.state.pending_camera.as_deref(), Some("lounge"));
+    let effects = app.apply(call(Phase::Connected, "lounge", vec![]));
+    assert!(effects.iter().any(|effect| matches!(
+        effect,
+        Effect::Backend(Command::Voice(voice::Command::Video(true)))
+    )));
+    assert!(app.state.pending_camera.is_none());
+}

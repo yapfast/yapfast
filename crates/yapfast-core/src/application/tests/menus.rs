@@ -340,7 +340,10 @@ fn someones_menu_blocks_and_unblocks_them_but_never_this_account() {
     app.apply(discord_event(snapshot(false)));
     // Away from any conversation, as a mutual friend's or a linked profile
     // opens: a friend, a stranger, and this account, which can't block itself.
-    assert_eq!(app.state.person_choices("2"), [Message, Block, CopyId]);
+    assert_eq!(
+        app.state.person_choices("2"),
+        [Profile, Message, Block, CopyId]
+    );
     assert_eq!(app.state.person_choices("5"), [AddFriend, Block, CopyId]);
     assert_eq!(app.state.person_choices("1"), [CopyId]);
     app.apply(discord_event(snapshot(true)));

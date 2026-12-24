@@ -135,6 +135,17 @@ pub struct EmbedText {
     pub fields: Vec<(Body, Body)>,
 }
 
+impl EmbedText {
+    /// Give each Markdown body its own consecutive selection parts.
+    pub fn number_body(next: &mut crate::piece::PartNo, body: &Body) -> crate::piece::PartNo {
+        let first = *next;
+        *next = next.saturating_add(
+            crate::piece::PartNo::try_from(body.parts.len()).unwrap_or(crate::piece::PartNo::MAX),
+        );
+        first
+    }
+}
+
 impl RowLook {
     /// Whether it's laid out as `other` is, so a height measured for one
     /// fits the other.
@@ -420,12 +431,23 @@ pub fn message_body(
 }
 
 pub fn embed_text(message: &ChatMessage, mention: u32) -> Vec<EmbedText> {
-    let laid = |markdown: &str| markdown::parse(markdown, &[], mention, &message.item, |_| true);
+    let laid = |markdown: &str| {
+        let mut body = markdown::parse(markdown, &[], mention, &message.item, |_| true);
+        markdown::with_emoji(&mut body, &message.emoji);
+        // Discord enlarges emoji-only messages, but keeps embed text inline.
+        body.jumbo = false;
+        markdown::link_emoji(&mut body, &message.emoji, crate::picker::drawn);
+        body
+    };
     message
         .embeds
         .iter()
         .map(|embed| EmbedText {
-            description: laid(&embed.description),
+            description: if embed.description.is_empty() {
+                Body::default()
+            } else {
+                laid(&embed.description)
+            },
             fields: embed
                 .fields
                 .iter()
@@ -842,5 +864,44 @@ mod tests {
         assert!(!laid.body.jumbo);
         assert!(laid.body.plain().starts_with("look "));
         assert!(!laid.body.plain().contains("https://"));
+    }
+
+    #[test]
+    fn an_embeds_emoji_show_as_pictures_in_its_description_and_fields() {
+        let picture = "https://cdn.discordapp.com/emojis/42.png?size=64";
+        let message = ChatMessage {
+            item: "d:3".into(),
+            formatted: true,
+            emoji: vec![yapfast_core::chat::CustomEmoji {
+                text: ":kakera:".into(),
+                picture: picture.into(),
+                id: "42".into(),
+                animated: false,
+                usable: true,
+            }],
+            embeds: vec![yapfast_core::chat::Embed {
+                description: "98 :kakera:".into(),
+                fields: vec![yapfast_core::chat::EmbedField {
+                    name: ":kakera:".into(),
+                    value: "worth :kakera:".into(),
+                    inline: true,
+                }],
+                ..yapfast_core::chat::Embed::default()
+            }],
+            ..ChatMessage::default()
+        };
+        let laid = embed_text(&message, 0);
+        assert_eq!(laid.len(), 1);
+        let embed = &laid[0];
+        let pictures: Vec<&str> = embed.description.pictures().collect();
+        assert_eq!(pictures, [picture], "{}", embed.description.plain());
+        assert!(!embed.description.plain().contains(":kakera:"));
+        assert_eq!(embed.description.plain().trim(), "98");
+        let (name, value) = &embed.fields[0];
+        assert!(!name.jumbo);
+        assert_eq!(name.pictures().collect::<Vec<_>>(), [picture]);
+        assert_eq!(name.plain(), markdown::EMOJI_MARK.to_string());
+        assert_eq!(value.pictures().collect::<Vec<_>>(), [picture]);
+        assert_eq!(value.plain(), format!("worth {}", markdown::EMOJI_MARK));
     }
 }

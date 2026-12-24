@@ -49,7 +49,7 @@ impl Application {
         &self,
         room: String,
         last_read: &str,
-        mentions: u64,
+        mentions: crate::mention::MentionKinds,
     ) -> Vec<Effect> {
         let Some(last) = discord::item_order(last_read) else {
             return vec![];

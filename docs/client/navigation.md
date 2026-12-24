@@ -12,10 +12,15 @@ as Discord's client marks it read as it comes; scrolled up, or with the window
 behind another, it shows. A server without an icon shows its
 initials, smaller the more letters it has, as Discord's server list sizes
 them (18 px for one or two, 16 for three). Each tile has its pill at the
-rail's edge (open, pointed at, unread), its mentions in a red badge that
-briefly grows when its count increases, a
-speaker at its top right, and its name in a tooltip;
-a server out of reach in a Discord outage shows faded, its tooltip "Name
+rail's edge (open, pointed at, unread), its mentions in a badge that
+briefly grows when its count increases, a speaker at its top right and
+its name in a tooltip. The badge shows the total. By default, the highest
+priority mention sets its colour, in order from red for a direct mention
+through teal for a role and blurple for @everyone or @here to grey for
+a muted group ping. Turn off **Colour badges by mention type** in
+Appearance to use the theme's red for every badge.
+
+A server out of reach in a Discord outage shows faded, its tooltip "Name
 (unavailable in a Discord outage)". The server's menu offers View Server
 Icon when it has an icon. While a server's invites are paused,
 its tooltip says "Invites paused for this server" under its name, only to
@@ -251,7 +256,15 @@ server's name has Discord's green badge before it
 Community badge, and another at Boost level 1 to 3 has the level, its
 number in a scallop, before the name.
 
-The account's card (`account.rs`) spans the foot of both: the avatar with
+The home tile starts level with the sidebar. Its divider lines up with
+the bottom of the 50 px sidebar and chat headers. The default sidebar
+outline curves around the top left corner and continues across the chat.
+The title bar leaves 8 px between the back and forward buttons.
+
+The account's card (`account.rs`) spans the foot of both. The standard
+card is 58 px tall with a 6 px inset at the sides and bottom. Its fill
+distinguishes it from the rail. A theme can set the fill with `account`.
+It shows the avatar with
 its decoration and presence, in a green ring while the microphone carries
 voice in a call (without a Discord presence, in the preview or a Matrix
 build, a dot instead: the accent in the preview, green online, grey
