@@ -466,6 +466,9 @@ impl App {
             self.shell.minimized = false;
         }
         if std::mem::replace(&mut self.shell.focused, focused) != focused {
+            if !focused {
+                crate::playback::close_volume_popups(self);
+            }
             self.client.dispatch(Action::WindowFocused(focused));
             let reads = self.reads();
             self.client.dispatch(Action::Reading(reads));

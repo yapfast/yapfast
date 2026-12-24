@@ -437,16 +437,25 @@ impl Application {
     /// A message of this account's went in `room`: where it waits out a
     /// slowmode, the wait starts, as Discord's client starts it.
     pub(super) fn slowmode_starts(&mut self, room: &str) {
+        let delay = self.slowmode_ms(room);
+        if delay > 0 {
+            self.state
+                .slowmode_until
+                .insert(room.to_owned(), crate::clock::now_ms() + delay);
+        }
+    }
+
+    fn slowmode_ms(&self, room: &str) -> u64 {
         let slowmode = self
             .state
             .rooms
             .iter()
             .find(|listed| listed.id == room && listed.slowed)
             .map_or(0, |listed| listed.slowmode);
-        if slowmode > 0 {
-            let until =
-                crate::clock::now_ms() + u64::from(slowmode) * 1000 + super::SLOWMODE_MARGIN_MS;
-            self.state.slowmode_until.insert(room.to_owned(), until);
+        if slowmode == 0 {
+            0
+        } else {
+            u64::from(slowmode) * 1000 + super::SLOWMODE_MARGIN_MS
         }
     }
 
@@ -618,12 +627,15 @@ impl Application {
         } else {
             vec![]
         };
+        let split_delay = (self.state.split_long_messages && Network::of(&id) == Network::Discord)
+            .then(|| std::time::Duration::from_millis(self.slowmode_ms(&id)));
         effects.push(Effect::Backend(Command::Send {
             room: id,
             body,
             options: chat::SendOptions {
                 quiet_reply: matches!(compose, Some(Compose::Reply { ping: false, .. })),
                 silent,
+                split_delay,
             },
             reply: match compose {
                 Some(Compose::Reply { item, .. }) => Some(item),

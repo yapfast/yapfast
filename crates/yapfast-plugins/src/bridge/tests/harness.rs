@@ -54,7 +54,6 @@ pub(super) fn session_stub() -> (
             held_calls: Vec::new(),
             dev: BTreeMap::new(),
             asked: false,
-            bye: None,
             starting_for_room: false,
         },
         written,

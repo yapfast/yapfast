@@ -46,13 +46,14 @@ impl ServerMarks {
         // A voice channel's chat is read as a text channel is.
         for channel in server.text_channels.iter().chain(&server.voice_channels) {
             let access = server.access(channel, me, roles);
-            let (muted, unread, mentions) = unreads.channel(&server.id, channel, access);
+            let (muted, unread, kinds) = unreads.channel(&server.id, channel, access);
             channels.push(ChannelMarks {
                 access,
                 mention_everyone: server.may_mention_everyone(channel, me, roles),
                 muted,
                 unread,
-                mentions,
+                mentions: kinds.total(),
+                kinds,
                 last_read: unreads.last_read(&server.id, &channel.id),
                 quiet: false,
                 opened: false,
@@ -60,13 +61,14 @@ impl ServerMarks {
         }
         for thread in server.threads.iter() {
             let access = server.access(thread, me, roles);
-            let (muted, unread, mentions) = unreads.channel(&server.id, thread, access);
+            let (muted, unread, kinds) = unreads.channel(&server.id, thread, access);
             channels.push(ChannelMarks {
                 access,
                 mention_everyone: server.may_mention_everyone(thread, me, roles),
                 muted,
                 unread,
-                mentions,
+                mentions: kinds.total(),
+                kinds,
                 last_read: unreads.last_read(&server.id, &thread.id),
                 quiet: quiet(thread, now),
                 opened: unreads.opened(&thread.id),
@@ -100,8 +102,9 @@ impl ServerMarks {
             .enumerate();
         for (at, (channel, was)) in channels {
             let mut marks = *was;
-            (marks.muted, marks.unread, marks.mentions) =
+            (marks.muted, marks.unread, marks.kinds) =
                 unreads.channel(&server.id, channel, was.access);
+            marks.mentions = marks.kinds.total();
             marks.last_read = unreads.last_read(&server.id, &channel.id);
             marks.quiet = quiet(channel, now);
             marks.opened = channel.thread.is_some() && unreads.opened(&channel.id);

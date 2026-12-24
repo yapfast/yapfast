@@ -1128,7 +1128,6 @@ impl Application {
     /// security reason is said where the person is looking.
     pub(in crate::application) fn plugins_catalog_read(
         &mut self,
-        source: String,
         result: Result<Box<Registry>, String>,
     ) -> Vec<AppEffect> {
         let refreshed = std::mem::take(&mut self.plugin_page.refreshing);
@@ -1138,13 +1137,15 @@ impl Application {
         // alive with no page to show them, which is exactly what closing it is
         // for.
         if !self.plugin_page.open {
-            tracing::debug!(%source, "the marketplace arrived after its page closed, so it wasn't kept");
             return Vec::new();
         }
         match result {
             Ok(registry) => {
-                for refused in &registry.refused {
-                    tracing::warn!(%source, %refused, "the marketplace lists an entry Yapfast refused");
+                if !registry.refused.is_empty() {
+                    tracing::warn!(
+                        entries = registry.refused.len(),
+                        "rejected invalid plugin marketplace entries"
+                    );
                 }
                 let installed = self.plugins_page().installed;
                 if let Some(warning) = registry.warnings(&installed).into_iter().next() {
@@ -1428,7 +1429,10 @@ impl Application {
             let Some(picture) =
                 crate::chat::decode_picture(&bytes, marketplace::ICON_SIDE, marketplace::ICON_SIDE)
             else {
-                tracing::warn!(%url, "a marketplace icon isn't a picture this build can read");
+                tracing::debug!(
+                    bytes = bytes.len(),
+                    "could not decode a plugin marketplace icon"
+                );
                 continue;
             };
             self.keep_picture(url, Arc::new(picture));
@@ -2251,10 +2255,7 @@ mod tests {
         let mut app = Application::default();
         app.plugins_page_request(Request::Open);
         app.plugins_page_request(Request::Close);
-        app.plugins_catalog_read(
-            marketplace::REGISTRY.into(),
-            Ok(Box::new(registry(Some(webp_fixture())))),
-        );
+        app.plugins_catalog_read(Ok(Box::new(registry(Some(webp_fixture())))));
         assert!(app.plugin_page.registry.is_none(), "nothing is kept");
         assert!(matches!(app.plugins_page().catalog, Catalog::Unloaded));
     }
@@ -3125,7 +3126,7 @@ mod tests {
         assert_eq!(app.plugin_page.after_refresh.len(), 2);
 
         let newer = registry_at(&fetched, &"b".repeat(40));
-        let _ = app.plugins_catalog_read(marketplace::REGISTRY.into(), Ok(Box::new(newer)));
+        let _ = app.plugins_catalog_read(Ok(Box::new(newer)));
         assert!(!app.plugin_page.refreshing);
         assert!(app.plugin_page.after_refresh.is_empty());
         assert_eq!(
@@ -3151,7 +3152,7 @@ mod tests {
             plugin: "org.example.alpha".into(),
         });
         assert!(app.plugin_page.refreshing);
-        let _ = app.plugins_catalog_read(marketplace::REGISTRY.into(), Err("no route".into()));
+        let _ = app.plugins_catalog_read(Err("no route".into()));
         assert!(
             matches!(app.plugin_page.catalog, Catalog::Ready(_)),
             "the list stays"

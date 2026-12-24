@@ -499,13 +499,15 @@ on the tester's actual GPU.
 Yapfast logs its own operational events at info level and above, including Matrix
 session storage notices. Dependency logs are disabled on purpose, because they
 can expose authentication data or message content. Yapfast ignores `RUST_LOG`.
-`YAPFAST_LOG=debug` turns on Yapfast's own debug logs
-(`crates/yapfast-core/src/logging.rs`), and naming some of Yapfast's
-targets, separated by commas, turns on only theirs, such as
-`YAPFAST_LOG=yapfast_discord::voice_presence` for who is in voice.
-Typed text never enters the log. Future errors must use fixed event
-names and safe classifications rather than raw protocol responses or SDK Debug
-output.
+`YAPFAST_LOG=debug` adds Yapfast's debug events and `YAPFAST_LOG=trace` adds
+high-volume events such as gateway opcodes and individual media download
+retries. A comma-separated list of Yapfast targets enables debug events
+for those targets. For example, `YAPFAST_LOG=yapfast_discord::voice_presence`
+shows who is in voice.
+Use fixed event messages that name what happened and a tracing target that
+identifies the component. Include only fields needed to diagnose the event,
+such as status codes, attempt counts or negotiated codecs. Keep tokens,
+credentials, typed text, raw protocol or SDK errors, and full URLs out of logs.
 
 **Settings → Advanced → Log** shows the last 32 KiB of `yapfast.log`
 and refreshes it while Advanced is open. Log entries are colored by level.
@@ -514,9 +516,11 @@ Choose **Info**, **Error**, or **None**. Every build, stable included,
 defaults to **Info**, so a bug report comes with a log. An explicit
 `YAPFAST_LOG` overrides the default until a level is saved. **None**
 immediately stops desktop log output to the file and console, including output
-from existing stream workers. Workers set their own verbosity at launch. After 2,000 lines,
-the next entry starts the file over. An existing file larger than 4 MiB also
-starts over when opened for logging.
+from existing stream workers and the plugin helper. Both read the saved level
+at launch, falling back to `YAPFAST_LOG` when no level is saved. Changes to
+**Error** or **Info** take effect for workers on their next launch.
+After 2,000 lines, the next entry starts the file over.
+An existing file larger than 4 MiB also starts over when opened for logging.
 
 If the desktop main thread panics or the desktop stops with an error, Yapfast
 saves a text report in the data directory's `crash-reports` folder and shows

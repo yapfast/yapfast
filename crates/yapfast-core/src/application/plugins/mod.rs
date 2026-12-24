@@ -1094,7 +1094,7 @@ impl Application {
         }
         let name = self.plugin_name(&id);
         let route = self.route_words(&warning.route);
-        tracing::warn!(plugin, route = %warning.route, level = ?warning.level, recent = warning.recent, "a plugin's Discord requests are near the rate limit");
+        tracing::warn!(plugin, level = ?warning.level, recent = warning.recent, "plugin nearing Discord rate limit");
         self.state.plugin_rate_warning = Some(RateShown {
             plugin: id,
             name: name.clone(),

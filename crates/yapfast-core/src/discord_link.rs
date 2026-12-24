@@ -73,7 +73,7 @@ fn failed(error: &anyhow::Error) -> Progress {
 pub fn keep_login_in_file() {
     if let Err(error) = token::keep_in_file() {
         tracing::warn!(
-            error = format!("{error:#}"),
+            failure = ?yapfast_discord::api::request_failure(&error),
             "could not keep the Discord login in a file"
         );
     }
@@ -108,7 +108,6 @@ async fn run(pasted: Option<String>, progress: impl Fn(Progress)) {
     // Before a code shows: one confirmed starts a session on Discord that
     // would be lost with a login that can't be kept.
     if let Err(error) = token::check() {
-        tracing::warn!(error = format!("{error:#}"), "could not link Discord");
         return progress(failed(&error));
     }
     let linked = if let Some(pasted) = pasted {
@@ -136,7 +135,7 @@ async fn run(pasted: Option<String>, progress: impl Fn(Progress)) {
             Some(Stopped::Expired) => Progress::Expired,
             Some(stopped) => Progress::Failed(stopped.to_string()),
             None => {
-                tracing::warn!(error = format!("{error:#}"), "could not link Discord");
+                tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not link Discord");
                 failed(&error)
             }
         },

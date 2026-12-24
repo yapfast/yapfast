@@ -10,6 +10,7 @@ fn unread_channel(unread: bool, last_read: u64) -> Event {
     };
     discord_event(Snapshot {
         status: Status::Online,
+        user_id: Some("1".into()),
         servers: vec![marked(
             Server {
                 id: "10".into(),
@@ -39,6 +40,156 @@ fn unread_channel(unread: bool, last_read: u64) -> Event {
         )],
         ..Default::default()
     })
+}
+
+/// A server's channel rooms, 21 to 23, marked with these mentions and kinds.
+#[cfg(feature = "discord")]
+fn mention_channels(marks: [(u64, yapfast_discord::mention_kind::MentionKinds); 3]) -> Event {
+    use yapfast_discord::{
+        ready::{Channel, Server},
+        service::{Snapshot, Status},
+    };
+    let channel = |id: &str| Channel {
+        id: id.into(),
+        name: format!("channel-{id}"),
+        ..Default::default()
+    };
+    let marks: Vec<(String, ChannelMarks)> = marks
+        .into_iter()
+        .enumerate()
+        .map(|(at, (mentions, kinds))| {
+            (
+                format!("2{}", at + 1),
+                ChannelMarks {
+                    unread: true,
+                    mentions,
+                    kinds,
+                    ..Default::default()
+                },
+            )
+        })
+        .collect();
+    let marks: Vec<(&str, ChannelMarks)> = marks
+        .iter()
+        .map(|(id, marks)| (id.as_str(), *marks))
+        .collect();
+    discord_event(Snapshot {
+        status: Status::Online,
+        servers: vec![marked(
+            Server {
+                id: "10".into(),
+                name: "Test".into(),
+                text_channels: vec![channel("21"), channel("22"), channel("23")],
+                ..Default::default()
+            },
+            &marks,
+        )],
+        ..Default::default()
+    })
+}
+
+#[test]
+#[cfg(feature = "discord")]
+fn a_rooms_mention_kinds_come_from_its_marks_and_are_direct_without_them() {
+    use crate::mention::{MentionKind, MentionKinds};
+    use yapfast_discord::mention_kind::MentionKinds as Marked;
+    let mut app = connected();
+    app.apply(mention_channels([
+        // A role's mention and @everyone, as the gateway's messages counted them.
+        (
+            3,
+            Marked {
+                role: 2,
+                everyone: 1,
+                ..Default::default()
+            },
+        ),
+        // A count Discord's read state gave without messages.
+        (2, Marked::default()),
+        // A mention that counts for little.
+        (
+            1,
+            Marked {
+                low: 1,
+                ..Default::default()
+            },
+        ),
+    ]));
+    let kinds = |app: &Application, room: &str| {
+        let room = app
+            .state
+            .rooms
+            .iter()
+            .find(|listed| listed.id == room)
+            .unwrap();
+        (room.mentions, room.mention_kinds())
+    };
+    let (mentions, kinds_21) = kinds(&app, "discord:10:21");
+    assert_eq!(mentions, 3, "the count stays the total");
+    assert_eq!(
+        kinds_21,
+        MentionKinds {
+            role: 2,
+            everyone: 1,
+            ..Default::default()
+        }
+    );
+    assert_eq!(
+        kinds_21.top(),
+        Some(MentionKind::Role),
+        "the role over @everyone"
+    );
+    assert_eq!(kinds(&app, "discord:10:22").1, MentionKinds::of_total(2));
+    assert_eq!(
+        kinds(&app, "discord:10:22").1.top(),
+        Some(MentionKind::Direct)
+    );
+    assert_eq!(kinds(&app, "discord:10:23").1.top(), Some(MentionKind::Low));
+
+    // Read, then a new message: the kinds follow the count.
+    app.apply(mention_channels([
+        (0, Marked::default()),
+        (
+            1,
+            Marked {
+                everyone: 1,
+                ..Default::default()
+            },
+        ),
+        (0, Marked::default()),
+    ]));
+    assert!(
+        kinds(&app, "discord:10:21").1.is_empty(),
+        "read clears them"
+    );
+    assert_eq!(
+        kinds(&app, "discord:10:22").1.top(),
+        Some(MentionKind::Everyone)
+    );
+}
+
+#[test]
+fn a_room_whose_kinds_do_not_add_up_to_its_count_has_direct_mentions() {
+    use crate::mention::{MentionKind, MentionKinds};
+    // Matrix, and any room made without kinds, counts mentions only.
+    let mut room = preview_room("!room:preview.local", "Room", false, 3);
+    room.mentions = 4;
+    assert_eq!(room.mention_kinds(), MentionKinds::of_total(4));
+    assert_eq!(room.mention_kinds().top(), Some(MentionKind::Direct));
+    room.mention_kinds = MentionKinds {
+        role: 4,
+        ..Default::default()
+    };
+    assert_eq!(room.mention_kinds().top(), Some(MentionKind::Role));
+    room.mentions = 5;
+    assert_eq!(
+        room.mention_kinds().top(),
+        Some(MentionKind::Direct),
+        "stale kinds are not trusted"
+    );
+    room.mentions = 0;
+    room.mention_kinds = MentionKinds::default();
+    assert_eq!(room.mention_kinds().top(), None);
 }
 
 /// Bob's Discord messages with these snowflakes, and Alice's where `own`.
@@ -232,8 +383,9 @@ fn mark_unread_reads_up_to_the_message_before_and_holds_until_the_channel_is_lef
     app.dispatch(Action::SelectRoom(general.into()));
     app.apply(window(general, chat::Direction::Latest, true));
     let mut messages = discord_messages(95..=110, &[104]);
-    // One later message mentions Alice.
+    // One later message calls on Alice through a role she has.
     messages[14].mentions_me = true;
+    messages[14].mention_kind = Some(crate::mention::MentionKind::Role);
     app.apply(Event::Timeline {
         room: general.into(),
         messages: timeline(messages),
@@ -249,14 +401,16 @@ fn mark_unread_reads_up_to_the_message_before_and_holds_until_the_channel_is_lef
         ))
     );
     // Reads stay in Yapfast here, so this does too.
+    // It keeps the kind of the mention it leaves unread.
     assert!(matches!(
         app.dispatch(Action::MarkUnread("d:107".into())).as_slice(),
         [Effect::Backend(Command::Discord(DiscordCommand::MarkUnread {
             room,
             last: 106,
-            mentions: 1,
+            mentions,
             sync: false,
         }))] if room == general
+            && *mentions == crate::mention::MentionKinds { role: 1, ..Default::default() }
     ));
     assert_eq!(app.state.first_unread.as_deref(), Some("d:107"));
     // Discord says it's unread, and the newest message in view doesn't
@@ -272,6 +426,39 @@ fn mark_unread_reads_up_to_the_message_before_and_holds_until_the_channel_is_lef
     // Left, it reads again as it opens.
     app.dispatch(Action::SelectRoom("discord:10:22".into()));
     assert_eq!(app.held_unread, None);
+}
+
+#[test]
+#[cfg(feature = "discord")]
+fn mark_unread_in_a_muted_channel_only_lowers_group_pings() {
+    use crate::mention::{MentionKind, MentionKinds};
+    let general = "discord:10:21";
+    let mut app = connected();
+    app.apply(unread_channel(false, 110));
+    app.dispatch(Action::Navigate(Navigation::Server("discord:10".into())));
+    app.dispatch(Action::SelectRoom(general.into()));
+    app.apply(window(general, chat::Direction::Latest, true));
+    let mut messages = discord_messages(108..=110, &[]);
+    for (message, kind) in messages.iter_mut().zip([
+        MentionKind::Direct,
+        MentionKind::Role,
+        MentionKind::Everyone,
+    ]) {
+        message.mentions_me = true;
+        message.mention_kind = Some(kind);
+    }
+    app.apply(Event::Timeline {
+        room: general.into(),
+        messages: timeline(messages),
+    });
+    change_marks(&mut app, |server, marks| {
+        marks.channel_mut(server, "21").unwrap().muted = true;
+    });
+    assert!(matches!(
+        app.dispatch(Action::MarkUnread("d:108".into())).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::MarkUnread { mentions, .. }))]
+            if *mentions == MentionKinds { direct: 1, low: 2, ..Default::default() }
+    ));
 }
 
 #[test]
@@ -704,11 +891,11 @@ fn the_inbox_asks_for_a_rooms_unread_messages_after_its_read_mark_without_readin
         app.dispatch(Action::UndoMarkRead {
             room: general.into(),
             last_read: "d:103".into(),
-            mentions: 1,
+            mentions: crate::mention::MentionKinds::of_total(1),
         })
         .as_slice(),
-        [Effect::Backend(Command::Discord(DiscordCommand::MarkUnread { room, last: 103, mentions: 1, .. }))]
-            if room == general
+        [Effect::Backend(Command::Discord(DiscordCommand::MarkUnread { room, last: 103, mentions, .. }))]
+            if room == general && mentions.total() == 1
     ));
     // Closing the tab forgets them; only Discord's rooms are asked for.
     app.dispatch(Action::LoadUnreads(vec![general.into()]));

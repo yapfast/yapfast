@@ -54,10 +54,14 @@ impl<'a> super::View<'a> {
                     .avatar(person.avatar.as_deref(), &person.name, 20.0, 10.0, opacity),
                 self.cx.cover(
                     crate::privacy::Detail::DisplayNames,
-                    elide(person.name.as_str())
-                        .size(theme.type_size("names", 14.0))
-                        .font(theme.font("names", MEDIUM))
-                        .color(faded(theme.text, opacity))
+                    elide(
+                        self.cx
+                            .layout
+                            .display_name(self.cx.state, &person.id, &person.name)
+                    )
+                    .size(theme.type_size("names", 14.0))
+                    .font(theme.font("names", MEDIUM))
+                    .color(faded(theme.text, opacity))
                 ),
             ]
             .spacing(8)
@@ -397,9 +401,12 @@ pub(crate) fn person_name<'a>(
     };
     cx.cover(
         crate::privacy::Detail::DisplayNames,
-        elide(crate::fonts::shown_name(&person.name, own))
-            .size(NAME_SIZE)
-            .font(font)
-            .color(ink),
+        elide(crate::fonts::shown_name(
+            cx.layout.display_name(cx.state, &person.id, &person.name),
+            own,
+        ))
+        .size(NAME_SIZE)
+        .font(font)
+        .color(ink),
     )
 }
