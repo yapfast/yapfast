@@ -1,13 +1,40 @@
-//! Decoding a watched Go Live stream: VP8 with libvpx and H264 with FFmpeg,
-//! both inside libwebrtc, through native/decode.c; AV1 with libwebrtc's
-//! dav1d, through native/av1.c; and H265 with the HEVC decoder of
-//! vendor/ffmpeg-src's FFmpeg, through native/hevc.c, where it's built.
+//! Decoding a watched Go Live stream: VA-API hardware decoding through
+//! vendor/ffmpeg-src's FFmpeg (native/hwdec.c) on Linux when a supported GPU
+//! driver is present, with automatic fallback to software decoding (VP8 and
+//! H264 in libwebrtc through native/decode.c, AV1 with dav1d through
+//! native/av1.c, and H265 with vendor/ffmpeg-src through native/hevc.c).
 
 use std::ffi::{c_int, c_uchar, c_uint};
+#[cfg(hwdec)]
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Result, bail};
-use livekit::webrtc::native::yuv_helper;
 use yapfast_discord::rtp::Codec;
+
+/// Transient hardware-decode errors tolerated before the first picture arrives
+/// (e.g. Go Live frames received prior to the first keyframe).
+const MAX_PRE_FIRST_HW_FAILURES: u32 = 180;
+
+/// Consecutive hardware-decode errors tolerated after decoding has started
+/// before falling back to software (e.g. driver EIO after a resolution change).
+const MAX_CONSECUTIVE_HW_FAILURES: u32 = 15;
+
+#[cfg(hwdec)]
+static HWDEC_DISABLED: [AtomicBool; 3] = [
+    AtomicBool::new(false),
+    AtomicBool::new(false),
+    AtomicBool::new(false),
+];
+
+#[cfg(hwdec)]
+fn hwdec_slot(codec: Codec) -> Option<usize> {
+    match codec {
+        Codec::H264 => Some(0),
+        Codec::H265 => Some(1),
+        Codec::Av1 => Some(2),
+        Codec::Vp8 => None,
+    }
+}
 
 #[repr(C)]
 struct Raw {
@@ -24,6 +51,21 @@ struct RawPicture {
     y_stride: c_int,
     u_stride: c_int,
     v_stride: c_int,
+}
+
+impl RawPicture {
+    fn zeroed() -> Self {
+        Self {
+            width: 0,
+            height: 0,
+            y: std::ptr::null(),
+            u: std::ptr::null(),
+            v: std::ptr::null(),
+            y_stride: 0,
+            u_stride: 0,
+            v_stride: 0,
+        }
+    }
 }
 
 unsafe extern "C" {
@@ -57,6 +99,18 @@ unsafe extern "C" {
     fn yapfast_hevc_free(decoder: *mut Raw);
 }
 
+#[cfg(hwdec)]
+unsafe extern "C" {
+    fn yapfast_hwdec_new(codec: c_int) -> *mut Raw;
+    fn yapfast_hwdec_decode(
+        decoder: *mut Raw,
+        data: *const c_uchar,
+        size: usize,
+        picture: *mut RawPicture,
+    ) -> c_int;
+    fn yapfast_hwdec_free(decoder: *mut Raw);
+}
+
 type DecodeFn = unsafe extern "C" fn(*mut Raw, *const c_uchar, usize, *mut RawPicture) -> c_int;
 type FreeFn = unsafe extern "C" fn(*mut Raw);
 
@@ -73,6 +127,10 @@ pub const DECODES: &[Codec] = if cfg!(all(hevcdec, not(target_arch = "aarch64"))
 pub struct Decoder {
     raw: *mut Raw,
     codec: Codec,
+    threads: c_uint,
+    hardware: bool,
+    decoded_any: bool,
+    consecutive_failures: u32,
     decode: DecodeFn,
     free: FreeFn,
 }
@@ -81,6 +139,7 @@ pub struct Decoder {
 unsafe impl Send for Decoder {}
 
 /// A decoded picture, valid until the decoder's next frame.
+/// Holds I420 (non-empty `v`, `strides[2] > 0`) or NV12 (`v` empty, `strides[2] == 0`).
 pub struct Picture<'a> {
     pub width: u32,
     pub height: u32,
@@ -88,6 +147,61 @@ pub struct Picture<'a> {
     u: &'a [u8],
     v: &'a [u8],
     strides: [u32; 3],
+}
+
+fn open_software(codec: Codec, threads: c_uint) -> Result<(*mut Raw, DecodeFn, FreeFn)> {
+    let (raw, decode, free): (_, DecodeFn, FreeFn) = match codec {
+        Codec::Vp8 => (
+            // SAFETY: plain values.
+            unsafe { yapfast_decoder_new(0, threads) },
+            yapfast_decoder_decode,
+            yapfast_decoder_free,
+        ),
+        Codec::H264 => (
+            // SAFETY: plain values.
+            unsafe { yapfast_decoder_new(1, threads) },
+            yapfast_decoder_decode,
+            yapfast_decoder_free,
+        ),
+        #[cfg(hevcdec)]
+        Codec::H265 => (
+            // SAFETY: plain values.
+            unsafe { yapfast_hevc_new(threads) },
+            yapfast_hevc_decode,
+            yapfast_hevc_free,
+        ),
+        // Not in DECODES, so Discord sends this viewer H264.
+        #[cfg(not(hevcdec))]
+        Codec::H265 => bail!("this build of Yapfast can't decode H265"),
+        Codec::Av1 => (
+            // SAFETY: plain values.
+            unsafe { yapfast_av1_new(threads) },
+            yapfast_av1_decode,
+            yapfast_av1_free,
+        ),
+    };
+    if raw.is_null() {
+        bail!("could not start the {codec:?} decoder");
+    }
+    Ok((raw, decode, free))
+}
+
+#[cfg(hwdec)]
+fn open_hardware(codec: Codec) -> Option<(*mut Raw, DecodeFn, FreeFn)> {
+    if std::env::var_os("YAPFAST_HWDEC").is_some_and(|v| v == "0") {
+        return None;
+    }
+    let slot = hwdec_slot(codec)?;
+    if HWDEC_DISABLED[slot].load(Ordering::Relaxed) {
+        return None;
+    }
+    // SAFETY: plain codec id; returns NULL when VA-API is absent or unsupported.
+    let raw = unsafe { yapfast_hwdec_new(slot as c_int) };
+    if raw.is_null() {
+        None
+    } else {
+        Some((raw, yapfast_hwdec_decode, yapfast_hwdec_free))
+    }
 }
 
 impl Decoder {
@@ -100,43 +214,32 @@ impl Decoder {
     /// A decoder on `threads` threads; each keeps frames of its own.
     pub fn with_threads(codec: Codec, threads: u32) -> Result<Self> {
         let threads = threads.max(1) as c_uint;
-        // Null means the codec couldn't start.
-        let (raw, decode, free): (_, DecodeFn, FreeFn) = match codec {
-            Codec::Vp8 => (
-                // SAFETY: plain values.
-                unsafe { yapfast_decoder_new(0, threads) },
-                yapfast_decoder_decode,
-                yapfast_decoder_free,
-            ),
-            Codec::H264 => (
-                // SAFETY: plain values.
-                unsafe { yapfast_decoder_new(1, threads) },
-                yapfast_decoder_decode,
-                yapfast_decoder_free,
-            ),
-            #[cfg(hevcdec)]
-            Codec::H265 => (
-                // SAFETY: plain values.
-                unsafe { yapfast_hevc_new(threads) },
-                yapfast_hevc_decode,
-                yapfast_hevc_free,
-            ),
-            // Not in DECODES, so Discord sends this viewer H264.
-            #[cfg(not(hevcdec))]
-            Codec::H265 => bail!("this build of Yapfast can't decode H265"),
-            Codec::Av1 => (
-                // SAFETY: plain values.
-                unsafe { yapfast_av1_new(threads) },
-                yapfast_av1_decode,
-                yapfast_av1_free,
-            ),
-        };
-        if raw.is_null() {
-            bail!("could not start the {codec:?} decoder");
+        #[cfg(hwdec)]
+        if let Some((raw, decode, free)) = open_hardware(codec) {
+            tracing::info!(?codec, "opened VA-API hardware decoder");
+            return Ok(Self {
+                raw,
+                codec,
+                threads,
+                hardware: true,
+                decoded_any: false,
+                consecutive_failures: 0,
+                decode,
+                free,
+            });
         }
+        Self::with_software(codec, threads)
+    }
+
+    fn with_software(codec: Codec, threads: c_uint) -> Result<Self> {
+        let (raw, decode, free) = open_software(codec, threads)?;
         Ok(Self {
             raw,
             codec,
+            threads,
+            hardware: false,
+            decoded_any: false,
+            consecutive_failures: 0,
             decode,
             free,
         })
@@ -148,6 +251,9 @@ impl Decoder {
 
     /// The library that decodes, as the Stream tab names it.
     pub fn engine(&self) -> &'static str {
+        if self.hardware {
+            return "VA-API";
+        }
         match self.codec {
             Codec::Vp8 => "libvpx",
             Codec::H264 | Codec::H265 => "FFmpeg",
@@ -155,30 +261,68 @@ impl Decoder {
         }
     }
 
+    fn fallback_to_software(&mut self, disable_codec_for_process: bool) -> Result<()> {
+        let (raw, decode, free) = open_software(self.codec, self.threads)?;
+        // SAFETY: old `raw` came from the constructor paired with `self.free`
+        // and is freed once here.
+        unsafe { (self.free)(self.raw) };
+        self.raw = raw;
+        self.decode = decode;
+        self.free = free;
+        self.hardware = false;
+        self.consecutive_failures = 0;
+        #[cfg(hwdec)]
+        if disable_codec_for_process && let Some(slot) = hwdec_slot(self.codec) {
+            HWDEC_DISABLED[slot].store(true, Ordering::Relaxed);
+        }
+        #[cfg(not(hwdec))]
+        let _ = disable_codec_for_process;
+        tracing::warn!(
+            codec = ?self.codec,
+            "VA-API decode failed or unsupported for stream; fell back to software"
+        );
+        Ok(())
+    }
+
     /// Decodes a whole frame. None while the decoder holds it back.
     pub fn decode(&mut self, frame: &[u8]) -> Result<Option<Picture<'_>>> {
-        let mut raw = RawPicture {
-            width: 0,
-            height: 0,
-            y: std::ptr::null(),
-            u: std::ptr::null(),
-            v: std::ptr::null(),
-            y_stride: 0,
-            u_stride: 0,
-            v_stride: 0,
-        };
+        let mut raw = RawPicture::zeroed();
         // SAFETY: the frame outlives the call; the picture points into the
         // decoder, which `Picture` borrows.
-        let decoded = unsafe { (self.decode)(self.raw, frame.as_ptr(), frame.len(), &mut raw) };
+        let mut decoded = unsafe { (self.decode)(self.raw, frame.as_ptr(), frame.len(), &mut raw) };
+        if self.hardware && decoded < 0 {
+            self.consecutive_failures += 1;
+            let limit = if self.decoded_any {
+                MAX_CONSECUTIVE_HW_FAILURES
+            } else {
+                MAX_PRE_FIRST_HW_FAILURES
+            };
+            let fatal_hw = decoded == -2 || self.consecutive_failures >= limit;
+            if fatal_hw {
+                self.fallback_to_software(decoded == -2 || !self.decoded_any)?;
+                raw = RawPicture::zeroed();
+                // Retry the current packet on software. After reorder delay the
+                // original keyframe may already be gone; Go Live requests a new
+                // keyframe and camera tiles resume on the next one.
+                // SAFETY: the frame outlives the call; `self.raw` is the fresh
+                // software decoder opened above.
+                decoded = unsafe { (self.decode)(self.raw, frame.as_ptr(), frame.len(), &mut raw) };
+            }
+        }
         match decoded {
             ..0 => bail!("could not decode a {:?} frame ({decoded})", self.codec),
             0 => Ok(None),
             _ => {
+                self.decoded_any = true;
+                self.consecutive_failures = 0;
+                let nv12 = raw.v.is_null() && raw.v_stride == 0;
                 if raw.width <= 0
                     || raw.height <= 0
                     || raw.y_stride <= 0
                     || raw.u_stride <= 0
-                    || raw.v_stride <= 0
+                    || raw.y.is_null()
+                    || raw.u.is_null()
+                    || (!nv12 && (raw.v_stride <= 0 || raw.v.is_null()))
                 {
                     bail!("the {:?} decoder gave an empty picture", self.codec);
                 }
@@ -194,11 +338,15 @@ impl Decoder {
                     height,
                     y: plane(raw.y, raw.y_stride, height as usize),
                     u: plane(raw.u, raw.u_stride, chroma),
-                    v: plane(raw.v, raw.v_stride, chroma),
+                    v: if nv12 {
+                        &[]
+                    } else {
+                        plane(raw.v, raw.v_stride, chroma)
+                    },
                     strides: [
                         raw.y_stride as u32,
                         raw.u_stride as u32,
-                        raw.v_stride as u32,
+                        if nv12 { 0 } else { raw.v_stride as u32 },
                     ],
                 }))
             }
@@ -221,19 +369,8 @@ impl Picture<'_> {
 
     /// Writes the picture as RGBA, `width * 4` bytes a row.
     pub fn to_rgba(&self, out: &mut [u8]) {
-        // libyuv's ABGR is R, G, B, A in memory.
-        yuv_helper::i420_to_abgr(
-            self.y,
-            self.strides[0],
-            self.u,
-            self.strides[1],
-            self.v,
-            self.strides[2],
-            out,
-            self.width * 4,
-            self.width as i32,
-            self.height as i32,
-        );
+        self.i420()
+            .to_rgba(&mut Vec::new(), out, self.width, self.height);
     }
 }
 
@@ -258,8 +395,8 @@ mod tests {
         .unwrap()
     }
 
-    fn check(codec: Codec, frame: &[u8]) {
-        let mut decoder = Decoder::new(codec).unwrap();
+    fn check_with(mut decoder: Decoder, frame: &[u8]) {
+        let codec = decoder.codec();
         let picture = decoder
             .decode(frame)
             .unwrap()
@@ -279,6 +416,70 @@ mod tests {
             "{codec:?} decoded to a picture, not a flat colour"
         );
         assert!(decoder.decode(b"not video").is_err() || codec != Codec::Vp8);
+    }
+
+    fn check(codec: Codec, frame: &[u8]) {
+        check_with(Decoder::new(codec).unwrap(), frame);
+        check_with(Decoder::with_software(codec, 2).unwrap(), frame);
+    }
+
+    #[test]
+    fn falls_back_to_software_on_fatal_and_sustained_hw_errors() {
+        unsafe extern "C" fn fail_unsupported(
+            _: *mut Raw,
+            _: *const c_uchar,
+            _: usize,
+            _: *mut RawPicture,
+        ) -> c_int {
+            -2
+        }
+        unsafe extern "C" fn fail_transient(
+            _: *mut Raw,
+            _: *const c_uchar,
+            _: usize,
+            _: *mut RawPicture,
+        ) -> c_int {
+            -1
+        }
+        unsafe extern "C" fn noop_free(_: *mut Raw) {}
+
+        let file = fixture("stream-h264.h264");
+        let h264 = first_unit(&file, 9);
+
+        // Fatal -2 falls back on the very same frame and decodes it in software.
+        let mut dec = Decoder {
+            raw: std::ptr::null_mut(),
+            codec: Codec::H264,
+            threads: 1,
+            hardware: true,
+            decoded_any: false,
+            consecutive_failures: 0,
+            decode: fail_unsupported,
+            free: noop_free,
+        };
+        let pic = dec.decode(h264).unwrap().expect("decoded after fallback");
+        assert_eq!((pic.width, pic.height), (320, 180));
+        assert!(!dec.hardware);
+        assert_eq!(dec.engine(), "FFmpeg");
+
+        // Sustained transient failures after a decoded picture fall back at MAX_CONSECUTIVE_HW_FAILURES.
+        let mut dec = Decoder {
+            raw: std::ptr::null_mut(),
+            codec: Codec::H264,
+            threads: 1,
+            hardware: true,
+            decoded_any: true,
+            consecutive_failures: 0,
+            decode: fail_transient,
+            free: noop_free,
+        };
+        for _ in 0..MAX_CONSECUTIVE_HW_FAILURES - 1 {
+            assert!(dec.decode(h264).is_err());
+            assert!(dec.hardware);
+        }
+        let pic = dec.decode(h264).unwrap().expect("decoded after threshold");
+        assert_eq!((pic.width, pic.height), (320, 180));
+        assert!(!dec.hardware);
     }
 
     /// The first access unit of an Annex B recording: up to its second

@@ -138,6 +138,7 @@ impl Filming {
         let mut view = self.feed.mirrored_sink();
         let (source, started) = (self.source.clone(), self.started);
         Box::new(move |picture: &I420<'_>| {
+            debug_assert!(!picture.is_nv12(), "capture_i420 requires planar I420");
             view(picture);
             let [stride_y, stride_u, stride_v] = picture.strides.map(|stride| stride as i32);
             // SAFETY: the planes hold the picture's rows at these strides,

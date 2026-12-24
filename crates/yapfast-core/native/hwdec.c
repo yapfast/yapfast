@@ -1,0 +1,301 @@
+/* Hardware decoding for Go Live streams and incoming call video, through
+ * FFmpeg's VA-API hwaccels in vendor/ffmpeg-src (H264, HEVC, AV1).
+ *
+ * Uses the same render-node / libva-driver table as hwenc.c so AMD, Intel,
+ * virtio-gpu and Apple silicon (asahi/aurora -> v4l2_request) work out of
+ * the box.
+ *
+ * Pictures come out as NV12 (v == NULL, v_stride == 0) or I420 planes that
+ * stay valid until the next call on the decoder. Return codes match decode.c:
+ *   1  : picture ready
+ *   0  : decoder needs more input (EAGAIN)
+ *  -1  : transient frame error (e.g. missing keyframe / packet loss)
+ *  -2  : hardware decode unsupported for this stream -> caller falls back
+ *        to software decoding
+ *  -3  : out of memory
+ */
+#define _POSIX_C_SOURCE 200809L
+#include <errno.h>
+#include <limits.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#ifdef __linux__
+#include <unistd.h>
+#endif
+
+#include "libavcodec/avcodec.h"
+#include "libavutil/hwcontext.h"
+
+enum {
+  YAPFAST_HWDEC_H264 = 0,
+  YAPFAST_HWDEC_HEVC = 1,
+  YAPFAST_HWDEC_AV1 = 2,
+};
+
+enum { MAX_SIDE = 8192 };
+
+struct yapfast_hwdec {
+  AVCodecContext *context;
+  AVBufferRef *device;
+  AVPacket *packet;
+  AVFrame *hw_frame;
+  AVFrame *sw_frame;
+  unsigned char *padded;
+  size_t padded_size;
+  int vaapi_rejected;
+};
+
+/* Same layout as decode.c / picture.c. For NV12, v is NULL and v_stride is 0,
+ * with interleaved UV in u / u_stride. */
+struct yapfast_picture {
+  int width;
+  int height;
+  const unsigned char *y;
+  const unsigned char *u;
+  const unsigned char *v;
+  int y_stride;
+  int u_stride;
+  int v_stride;
+};
+
+#ifdef __linux__
+static const char *const VA_DRIVERS[][4] = {
+    {"amdgpu", "radeonsi", NULL},
+    {"radeon", "r600", NULL},
+    {"i915", "iHD", "i965"},
+    {"xe", "iHD", NULL},
+    {"virtio_gpu", "virtio_gpu", NULL},
+    {"asahi", "v4l2_request", NULL},
+    {"aurora", "v4l2_request", NULL},
+};
+
+static void kernel_driver(int n, char *name, size_t size) {
+  name[0] = 0;
+  char link[64], target[256];
+  snprintf(link, sizeof link, "/sys/class/drm/renderD%d/device/driver", 128 + n);
+  ssize_t length = readlink(link, target, sizeof target - 1);
+  if (length <= 0) return;
+  target[length] = 0;
+  const char *base = strrchr(target, '/');
+  base = base ? base + 1 : target;
+  if (strlen(base) < size) memcpy(name, base, strlen(base) + 1);
+}
+
+static enum AVPixelFormat choose_vaapi_format(AVCodecContext *ctx,
+                                              const enum AVPixelFormat *pix_fmts) {
+  struct yapfast_hwdec *dec = (struct yapfast_hwdec *)ctx->opaque;
+  for (const enum AVPixelFormat *p = pix_fmts; *p != AV_PIX_FMT_NONE; p++) {
+    if (*p == AV_PIX_FMT_VAAPI) return AV_PIX_FMT_VAAPI;
+  }
+  /* Do not silently drop to un-accelerated software decoding inside
+   * vendor/ffmpeg-src: signal the caller to switch to the fast software
+   * decoder (libwebrtc / dav1d) instead. */
+  if (dec) dec->vaapi_rejected = 1;
+  return AV_PIX_FMT_NONE;
+}
+
+static int codec_supports_vaapi(const AVCodec *codec) {
+  for (int i = 0;; i++) {
+    const AVCodecHWConfig *cfg = avcodec_get_hw_config(codec, i);
+    if (!cfg) return 0;
+    if ((cfg->methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX) &&
+        cfg->device_type == AV_HWDEVICE_TYPE_VAAPI) {
+      return 1;
+    }
+  }
+}
+
+static enum AVCodecID to_av_codec(int codec_id) {
+  switch (codec_id) {
+    case YAPFAST_HWDEC_H264:
+      return AV_CODEC_ID_H264;
+    case YAPFAST_HWDEC_HEVC:
+      return AV_CODEC_ID_HEVC;
+    case YAPFAST_HWDEC_AV1:
+      return AV_CODEC_ID_AV1;
+    default:
+      return AV_CODEC_ID_NONE;
+  }
+}
+#endif
+
+void yapfast_hwdec_free(struct yapfast_hwdec *decoder) {
+  if (!decoder) return;
+  avcodec_free_context(&decoder->context);
+  av_packet_free(&decoder->packet);
+  av_frame_free(&decoder->hw_frame);
+  av_frame_free(&decoder->sw_frame);
+  av_buffer_unref(&decoder->device);
+  free(decoder->padded);
+  free(decoder);
+}
+
+struct yapfast_hwdec *yapfast_hwdec_new(int codec_id) {
+#ifndef __linux__
+  (void)codec_id;
+  return NULL;
+#else
+  enum AVCodecID av_id = to_av_codec(codec_id);
+  if (av_id == AV_CODEC_ID_NONE) return NULL;
+  const AVCodec *codec = avcodec_find_decoder(av_id);
+  if (!codec || !codec_supports_vaapi(codec)) return NULL;
+
+  AVBufferRef *device = NULL;
+  for (int n = 0; n < 8 && !device; n++) {
+    char kernel[32], path[32];
+    kernel_driver(n, kernel, sizeof kernel);
+    if (!kernel[0]) continue;
+    snprintf(path, sizeof path, "/dev/dri/renderD%d", 128 + n);
+    for (size_t i = 0; i < sizeof VA_DRIVERS / sizeof *VA_DRIVERS && !device; i++) {
+      if (strcmp(kernel, VA_DRIVERS[i][0])) continue;
+      for (const char *const *driver = VA_DRIVERS[i] + 1; *driver && !device; driver++) {
+        AVDictionary *options = NULL;
+        av_dict_set(&options, "driver", *driver, 0);
+        int ret = av_hwdevice_ctx_create(&device, AV_HWDEVICE_TYPE_VAAPI, path, options, 0);
+        av_dict_free(&options);
+        if (ret < 0) device = NULL;
+      }
+    }
+  }
+  if (!device) return NULL;
+
+  struct yapfast_hwdec *decoder = calloc(1, sizeof *decoder);
+  if (!decoder) {
+    av_buffer_unref(&device);
+    return NULL;
+  }
+  decoder->device = device;
+  decoder->context = avcodec_alloc_context3(codec);
+  decoder->packet = av_packet_alloc();
+  decoder->hw_frame = av_frame_alloc();
+  decoder->sw_frame = av_frame_alloc();
+  if (!decoder->context || !decoder->packet || !decoder->hw_frame || !decoder->sw_frame) {
+    yapfast_hwdec_free(decoder);
+    return NULL;
+  }
+
+  decoder->context->opaque = decoder;
+  decoder->context->get_format = choose_vaapi_format;
+  decoder->context->hw_device_ctx = av_buffer_ref(device);
+  if (!decoder->context->hw_device_ctx) {
+    yapfast_hwdec_free(decoder);
+    return NULL;
+  }
+  /* Hardware decode runs on the media engine; single-threaded FFmpeg front-end
+   * keeps latency minimal and avoids frame-threading issues with VA-API drivers. */
+  decoder->context->thread_count = 1;
+  decoder->context->max_pixels = (int64_t)MAX_SIDE * MAX_SIDE;
+  decoder->context->flags |= AV_CODEC_FLAG_LOW_DELAY;
+
+  if (avcodec_open2(decoder->context, codec, NULL) < 0) {
+    yapfast_hwdec_free(decoder);
+    return NULL;
+  }
+  return decoder;
+#endif
+}
+
+static int is_fatal_hw_err(int err) {
+  return err == AVERROR(ENOSYS) || err == AVERROR(ENODEV)
+#ifdef EOPNOTSUPP
+         || err == AVERROR(EOPNOTSUPP)
+#endif
+      ;
+}
+
+int yapfast_hwdec_decode(struct yapfast_hwdec *decoder, const unsigned char *data, size_t size,
+                         struct yapfast_picture *picture) {
+  if (!decoder || size > INT_MAX - AV_INPUT_BUFFER_PADDING_SIZE) return -1;
+  if (decoder->vaapi_rejected) return -2;
+
+  size_t needed = size + AV_INPUT_BUFFER_PADDING_SIZE;
+  if (decoder->padded_size < needed) {
+    unsigned char *grown = realloc(decoder->padded, needed);
+    if (!grown) return -3;
+    decoder->padded = grown;
+    decoder->padded_size = needed;
+  }
+  memcpy(decoder->padded, data, size);
+  memset(decoder->padded + size, 0, AV_INPUT_BUFFER_PADDING_SIZE);
+  decoder->packet->data = decoder->padded;
+  decoder->packet->size = (int)size;
+
+  int have_drained = 0;
+  int sent = avcodec_send_packet(decoder->context, decoder->packet);
+  if (sent == AVERROR(EAGAIN)) {
+    /* Drain one queued frame so send_packet can accept this packet; keep it
+     * in hw_frame in case the second receive_frame returns EAGAIN. */
+    av_frame_unref(decoder->hw_frame);
+    if (avcodec_receive_frame(decoder->context, decoder->hw_frame) == 0) {
+      have_drained = 1;
+    }
+    sent = avcodec_send_packet(decoder->context, decoder->packet);
+  }
+  if (decoder->vaapi_rejected || is_fatal_hw_err(sent)) {
+    decoder->vaapi_rejected = 1;
+    return -2;
+  }
+  if (sent < 0 && !have_drained) return -1;
+
+  int received = 0;
+  if (!have_drained) {
+    av_frame_unref(decoder->hw_frame);
+    received = avcodec_receive_frame(decoder->context, decoder->hw_frame);
+    if (decoder->vaapi_rejected || is_fatal_hw_err(received)) {
+      decoder->vaapi_rejected = 1;
+      return -2;
+    }
+    if (received == AVERROR(EAGAIN)) return 0;
+    if (received < 0) return -1;
+  }
+
+  AVFrame *frame = decoder->hw_frame;
+  if (frame->format == AV_PIX_FMT_VAAPI) {
+    av_frame_unref(decoder->sw_frame);
+    if (av_hwframe_transfer_data(decoder->sw_frame, frame, 0) < 0) {
+      decoder->vaapi_rejected = 1;
+      return -2;
+    }
+    frame = decoder->sw_frame;
+  } else {
+    /* Unexpected software frame despite choose_vaapi_format. */
+    decoder->vaapi_rejected = 1;
+    return -2;
+  }
+
+  if (frame->width <= 0 || frame->height <= 0 || frame->width > MAX_SIDE ||
+      frame->height > MAX_SIDE) {
+    decoder->vaapi_rejected = 1;
+    return -2;
+  }
+
+  if (frame->format == AV_PIX_FMT_NV12) {
+    picture->width = frame->width;
+    picture->height = frame->height;
+    picture->y = frame->data[0];
+    picture->u = frame->data[1];
+    picture->v = NULL;
+    picture->y_stride = frame->linesize[0];
+    picture->u_stride = frame->linesize[1];
+    picture->v_stride = 0;
+    return 1;
+  }
+
+  if (frame->format == AV_PIX_FMT_YUV420P || frame->format == AV_PIX_FMT_YUVJ420P) {
+    picture->width = frame->width;
+    picture->height = frame->height;
+    picture->y = frame->data[0];
+    picture->u = frame->data[1];
+    picture->v = frame->data[2];
+    picture->y_stride = frame->linesize[0];
+    picture->u_stride = frame->linesize[1];
+    picture->v_stride = frame->linesize[2];
+    return 1;
+  }
+
+  /* Unsupported transferred format (e.g. P010 10-bit); let software decoder handle it. */
+  decoder->vaapi_rejected = 1;
+  return -2;
+}

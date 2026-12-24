@@ -20,9 +20,12 @@ NVH_SHA256=bfb3306f22c169fedcfc5489b344f414089eec796ffd528412677b0c872bc6e2
 # The oldest FFmpeg takes: the driver's AMF runtime must be as new.
 AMF_VERSION=1.5.2
 AMF_SHA256=d3c12eb324edf05e214608b6a395a51dd95770ed9d45520185d6c3a206811c99
-# Hardware encoders, and the HEVC decoder for watching H265 streams, which
-# libwebrtc's FFmpeg lacks: the libraries hold nothing else.
+# Hardware encoders, VA-API decoders on Linux, and the HEVC decoder for
+# watching H265 streams, which libwebrtc's FFmpeg lacks: the libraries hold
+# nothing else.
 LINUX_ENCODERS=h264_nvenc,hevc_nvenc,av1_nvenc,h264_vaapi,hevc_vaapi,av1_vaapi
+LINUX_DECODERS=h264,hevc,av1
+LINUX_HWACCELS=h264_vaapi,hevc_vaapi,av1_vaapi
 WINDOWS_ENCODERS=h264_nvenc,hevc_nvenc,av1_nvenc,h264_amf,hevc_amf,av1_amf
 COMMON=(--disable-everything --disable-programs --disable-doc --disable-network
   --disable-autodetect --disable-avformat --disable-avdevice --disable-swscale
@@ -75,6 +78,9 @@ build() {  # target, nm, then configure's arguments
   local gen=$work/gen/$target
   mkdir -p "$gen/libavutil" "$gen/libavcodec"
   cp "$out/config.h" "$out/config_components.h" "$out/config.asm" "$gen/"
+  if [[ "$target" == linux-x86_64 && -f "$out/config_components.asm" ]]; then
+    cp "$out/config_components.asm" "$gen/"
+  fi
   cp "$out/libavutil/avconfig.h" "$out/libavutil/ffversion.h" "$gen/libavutil/"
   cp "$out"/libavcodec/{codec,parser,bsf}_list.c "$gen/libavcodec/"
   # Each object came from C or from NASM's assembly.
@@ -117,7 +123,7 @@ build() {  # target, nm, then configure's arguments
 }
 build linux-x86_64 nm --cc=clang \
   --enable-ffnvcodec --enable-nvenc --enable-vaapi --enable-encoder="$LINUX_ENCODERS" \
-  --enable-decoder=hevc
+  --enable-decoder="$LINUX_DECODERS" --enable-hwaccel="$LINUX_HWACCELS"
 # configure takes `lib` for Microsoft's when its usage says so, and finds
 # the MSVC runtime, the SDK and nv-codec-headers through INCLUDE and LIB,
 # which clang-cl and lld-link read, so no path of this machine lands in
