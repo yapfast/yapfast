@@ -134,7 +134,12 @@ what costs is kept out of the view:
   again. Fallback faces are mapped from their files and kept upright and
   italic at any weight: the
   shaper takes a family's face at the weight nearest the text's (patch 2),
-  so semibold names take DM Sans and Twemoji as regular text does.
+  so semibold names take DM Sans and Twemoji as regular text does. A
+  face without its own italic is slanted for italic text. For semibold
+  and heavier text, a static face lighter than requested is thickened
+  (patch 8). This gives Cyrillic, kana, Han and other scripts DM Sans lacks
+  the same emphasis as Latin. Emoji clusters keep their original shape,
+  and variable fonts use their own weights.
   The person's own font files (`custom_font.rs`, `woff.rs`; Settings'
   Appearance chooses them, see [Fonts](../themes.md#fonts)) are put in the
   same font system under the name DM Sans, and DM Sans's faces leave it
