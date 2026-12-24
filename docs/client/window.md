@@ -13,6 +13,10 @@ target/fast/yapfast --preview
 With `--features matrix` it carries Matrix too, and signs in with Matrix
 instead of linking Discord. `--data-dir`, `--preview`, `--stream-worker`,
 `--background`, `--release-discord-links` and a `LINK` work in both.
+Without `--data-dir`, Yapfast keeps its data in the platform's
+application-data folder, or in `data` beside the executable when a file
+named `portable.txt` sits there (Windows: [portable
+copies](../windows-beta.md#portable-copy)).
 
 The renderer is chosen once as Yapfast starts (`graphics::plan`):
 Settings → Advanced → Render with the GPU, off by default, unless
