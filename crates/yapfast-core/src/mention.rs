@@ -398,7 +398,7 @@ fn found<'a>(text: &str, candidates: &'a [Candidate]) -> Vec<(Range<usize>, &'a 
 
 /// How a counted mention calls on this account, from the least important
 /// kind to the most: a badge takes the colour of the most important kind it
-/// counts. Discord is testing badge colours that tell them apart.
+/// counts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum MentionKind {
     /// @everyone, @here or a role's mention in a place this account muted:

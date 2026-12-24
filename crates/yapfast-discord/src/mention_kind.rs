@@ -1,6 +1,5 @@
-//! What kind of ping a counted mention is, for the colour of the badge that
-//! counts it: Discord is testing badges that tell a mention of the account
-//! itself from an @everyone, a role's mention and a low-importance one.
+//! Yapfast distinguishes direct mentions, role mentions, @everyone or
+//! @here, and muted group pings to colour the badge showing their total.
 //!
 //! Discord's read states carry only a count. The kinds are counted here from
 //! the messages as they arrive; a count that came without messages, such as

@@ -154,11 +154,8 @@ theme! {
     avatar,
 }
 
-/// The colours of the badges that count a mention of each kind but a
-/// direct one, which follows each theme's red. Discord's own hues, in every
-/// theme, as its badges are the same on a light ground and a dark one: its
-/// blurple for @everyone, a teal for a role, a grey for a low-importance
-/// ping, with white ink.
+/// Group mention badges use the same colours across built-in themes.
+/// Direct mentions use each theme's own red.
 const MENTION_EVERYONE: Colour = rgb(0x5865f2);
 const MENTION_ROLE: Colour = rgb(0x2a666e);
 const MENTION_LOW: Colour = rgb(0x4e5058);
