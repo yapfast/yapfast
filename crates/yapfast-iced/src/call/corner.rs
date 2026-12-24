@@ -188,7 +188,9 @@ pub fn corner_view(app: &App) -> Option<Element<'_, Message>> {
             (
                 i18n::fill(
                     tr("{}'s screen"),
-                    &[&app.layout.display_name(&person.person, &watching.name)],
+                    &[&app
+                        .layout
+                        .display_name(app.client.state(), &person.person, &watching.name)],
                 ),
                 crate::call::stage::watch_status(app, watching),
                 crate::call::stage::stream_key(&watching.user),
@@ -220,7 +222,7 @@ pub fn corner_view(app: &App) -> Option<Element<'_, Message>> {
             let person = voice.participants.get(index)?;
             (
                 app.layout
-                    .display_name(&person.person, &person.user)
+                    .display_name(app.client.state(), &person.person, &person.user)
                     .to_owned(),
                 String::new(),
                 person.id.clone(),

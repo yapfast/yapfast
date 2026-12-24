@@ -200,7 +200,8 @@ pub fn incoming_view(app: &App) -> Option<Element<'_, Message>> {
         app.ctx().cover(
             crate::privacy::Detail::DisplayNames,
             text(room.person.as_deref().map_or(room.name.as_str(), |user| {
-                app.layout.display_name(user, &room.name)
+                app.layout
+                    .display_name(app.client.state(), user, &room.name)
             }))
             .size(18)
             .font(BOLD)

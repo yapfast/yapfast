@@ -56,7 +56,7 @@ impl<'a> super::View<'a> {
                     .then(|| (crate::theme::rgb(row_ground), Point::new(20.0, 20.0))),
             );
         let display_name = room.person.as_deref().map_or(room.name.as_str(), |user| {
-            self.cx.layout.display_name(user, &room.name)
+            self.cx.layout.display_name(self.cx.state, user, &room.name)
         });
         let marked = self.cx.themes.marked(
             &theme.id,
@@ -152,7 +152,11 @@ impl<'a> super::View<'a> {
                 face = face.push(button);
             }
         }
-        if let Some(user) = room.wave.as_ref().filter(|_| pointed || room.selected) {
+        if let Some(user) = room
+            .person
+            .as_ref()
+            .filter(|_| room.wave && (pointed || room.selected))
+        {
             face = face.push(self.wave_button(user));
         }
         if let Some(label) = room.close.filter(|_| pointed || room.selected) {

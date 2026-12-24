@@ -943,21 +943,27 @@ fn stage_tile(
                 .align_x(Alignment::Center);
                 container(column).center(Length::Fill).into()
             };
-            Tile::new(size, content, Some(Color::BLACK)).chip(app.ctx().cover(
-                crate::privacy::Detail::DisplayNames,
-                tile::chip_in(
-                    app.look(),
-                    vec![(Icon::ScreenShare, Color::WHITE)],
-                    app.layout.display_name(&person.person, &person.user),
-                    crate::fonts::BOLD,
-                    true,
-                    None,
-                    (full && speaking(person)).then_some(theme.live),
+            Tile::new(size, content, Some(Color::BLACK)).chip(
+                app.ctx().cover(
+                    crate::privacy::Detail::DisplayNames,
+                    tile::chip_in(
+                        app.look(),
+                        vec![(Icon::ScreenShare, Color::WHITE)],
+                        app.layout
+                            .display_name(app.client.state(), &person.person, &person.user),
+                        crate::fonts::BOLD,
+                        true,
+                        None,
+                        (full && speaking(person)).then_some(theme.live),
+                    ),
                 ),
-            ))
+            )
         }
         Slot::Person(index) => {
             let person = &voice.participants[index];
+            let name = app
+                .layout
+                .display_name(app.client.state(), &person.person, &person.user);
             right = Some(person.id.clone());
             // Someone who shares without a camera shows the stream in
             // their tile, once it's watched; until then a click watches
@@ -994,7 +1000,7 @@ fn stage_tile(
                 let opacity = if person.connected { 1.0 } else { 0.5 };
                 let avatar = app.ctx().avatar_animated(
                     person.avatar.as_deref(),
-                    app.layout.display_name(&person.person, &person.user),
+                    name,
                     side,
                     side / 2.0,
                     opacity,
@@ -1032,7 +1038,7 @@ fn stage_tile(
                     tile::chip_in(
                         app.look(),
                         marks,
-                        app.layout.display_name(&person.person, &person.user),
+                        name,
                         call_name_font(app, &person.person),
                         live,
                         note,
@@ -1046,11 +1052,7 @@ fn stage_tile(
                 // A small tile keeps its picture where its neighbours' are:
                 // Watch stream goes on the chip's line, opposite it, or as
                 // its icon alone where both don't fit.
-                let chip = chip_width(
-                    app.layout.display_name(&person.person, &person.user),
-                    marks_count,
-                    live,
-                );
+                let chip = chip_width(name, marks_count, live);
                 let room = size.width - 2.0 * 10.0 - 8.0;
                 let corner: Element<'_, Message> = if room >= chip + WATCH_PILL + ALONGSIDE {
                     watch_offer(app, &person.id, watch_pill(app))

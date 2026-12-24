@@ -1921,6 +1921,17 @@ impl AppState {
             && self.writable(room)
     }
 
+    /// The account that can name this person locally. A linked Discord
+    /// account and a Matrix account can be active at the same time.
+    pub fn nickname_owner(&self, user: &str) -> Option<&str> {
+        let owner = if user.starts_with('@') {
+            self.account.as_deref()
+        } else {
+            self.discord_user.as_deref()
+        }?;
+        (user != owner).then_some(owner)
+    }
+
     /// How this Discord account stands with a Discord user.
     pub fn relation(&self, user: &str) -> Relation {
         if self.discord_user.as_deref() == Some(user) {
@@ -4505,7 +4516,7 @@ impl Application {
                 name,
                 nickname,
             } => {
-                if self.state.relation(&user) != Relation::Me {
+                if self.state.nickname_owner(&user).is_some() {
                     self.state.person_dialog = Some(PersonDialog {
                         user,
                         name,

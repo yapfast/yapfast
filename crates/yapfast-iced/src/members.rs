@@ -2044,7 +2044,10 @@ impl<'a> View<'a> {
             let menu_id = look.id.clone();
             let origin = self.member_list_origin();
             let pointed = self.cx.pointed.member.as_ref() == Some(&look.id);
-            let display_name = self.cx.layout.display_name(&look.id, &look.name);
+            let display_name = self
+                .cx
+                .layout
+                .display_name(self.cx.state, &look.id, &look.name);
             let face = self.cx.face(
                 Face::new(look.avatar.as_deref(), display_name, 40.0)
                     .opacity(if look.offline() { 0.4 } else { 1.0 })
@@ -2498,7 +2501,10 @@ impl<'a> View<'a> {
         let offline = look.offline();
         let frame =
             rows.and_then(|rows| crate::theme_art::picked_tile(&rows.avatar.frame, &look.id));
-        let display_name = self.cx.layout.display_name(&look.id, &look.name);
+        let display_name = self
+            .cx
+            .layout
+            .display_name(self.cx.state, &look.id, &look.name);
         let face = self.cx.face(
             Face::new(look.avatar.as_deref(), display_name, avatar)
                 .opacity(if offline { 0.4 } else { 1.0 })
@@ -2988,7 +2994,10 @@ impl<'a> View<'a> {
             .and_then(|rows| rows.avatar.ring.as_ref())
             .filter(|ring| ring.presences.iter().any(|shown| shown == presence_name))
             .map(|ring| (ring.colour, ring.width, ring.glow));
-        let display_name = self.cx.layout.display_name(&look.id, &look.name);
+        let display_name = self
+            .cx
+            .layout
+            .display_name(self.cx.state, &look.id, &look.name);
         let face = Face::new(look.avatar.as_deref(), display_name, face_size)
             .opacity(if avatar_size == 0.0 {
                 0.0

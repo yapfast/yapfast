@@ -184,7 +184,9 @@ pub(super) fn profile_body<'a>(
     let private = mode == Mode::Docked && profile.private && !look.own;
     // A plain name selects, to copy, as in Discord; a styled one is a
     // picture, which opens the full profile as the avatar does.
-    let display_name = ctx.layout.display_name(&profile.id, &profile.name);
+    let display_name = ctx
+        .layout
+        .display_name(ctx.state, &profile.id, &profile.name);
     let name = match (display_name == profile.name)
         .then(|| styled_name(ctx, shown, metrics.name))
         .flatten()

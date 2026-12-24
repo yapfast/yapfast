@@ -69,8 +69,8 @@ pub fn open_person_menu(
     let core = &app.client.app;
     let state = &core.state;
     let mut choices = core.person_choices(user);
-    if state.relation(user) != yapfast_core::application::Relation::Me {
-        choices.push(if app.layout.user_nicknames.contains_key(user) {
+    if state.nickname_owner(user).is_some() {
+        choices.push(if app.layout.nickname(state, user).is_some() {
             MenuChoice::EditLocalNickname
         } else {
             MenuChoice::AddLocalNickname
@@ -297,10 +297,9 @@ pub fn choose_person(
                     .unwrap_or_else(|| user.clone()),
                 nickname: app
                     .layout
-                    .user_nicknames
-                    .get(&user)
-                    .cloned()
-                    .unwrap_or_default(),
+                    .nickname(state, &user)
+                    .unwrap_or_default()
+                    .to_owned(),
                 user: user.clone(),
             })
         }
@@ -397,7 +396,8 @@ impl Dialog {
             Event::Choose(index) => cx.dispatch(Action::ChoosePersonOption(index)),
             Event::Tick => self.ticked = !self.ticked,
             Event::Answer => {
-                let Some(dialog) = &cx.state().person_dialog else {
+                let state = cx.client.state();
+                let Some(dialog) = &state.person_dialog else {
                     return Task::none();
                 };
                 if dialog.text.is_none() || dialog.saving {
@@ -405,14 +405,8 @@ impl Dialog {
                 }
                 let text = std::mem::take(&mut self.text);
                 if dialog.ask == PersonAsk::LocalNickname {
-                    let user = dialog.user.clone();
-                    let text = text.trim();
-                    if text.is_empty() {
-                        cx.layout.user_nicknames.remove(&user);
-                    } else {
-                        cx.layout.user_nicknames.insert(user, text.to_owned());
-                    }
-                    cx.keep("user_nicknames", &cx.layout.user_nicknames);
+                    cx.layout
+                        .set_nickname(cx.client.root(), state, &dialog.user, &text);
                     cx.dispatch(Action::ClosePersonDialog);
                 } else {
                     if dialog.ask == PersonAsk::Call && self.ticked {

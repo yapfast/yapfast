@@ -60,12 +60,12 @@ member list, the DMs, and the lists still to come build on it.
   timeout and its length, a nickname, a note) opens the person dialog,
   with its options, field and "Don't ask again", and sends the
   answer to the core.
-- Add nickname or Change local nickname in a person's menu (including a profile's
-  More menu) sets a private nickname for that user on this device. It is
-  kept by user ID in `layout.json`, and used by their profile, member and
-  friends lists, DM row, message author and call tiles. Saving an empty
-  nickname restores their network name. Discord friend and server nicknames
-  keep their own menu choices.
+- Add nickname or Change local nickname in a person's menu (including a
+  profile's More menu) sets a private nickname on this device. Each account
+  keeps its own nicknames by user ID in `layout.json`. Profiles, member and
+  friends lists, DM rows, message headers and call tiles show them. Friends
+  search matches either name. Saving an empty nickname restores the network
+  name. Discord friend and server nicknames keep their own menu choices.
 - Profiles (`profile/`): `look.rs` works out what a profile shows once
   each time the core's view of it changes (its theme's inks, the status's
   bubble, activities, the bio laid out, the mutual line, the tabs). The

@@ -309,7 +309,7 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         .selected_room()
         .and_then(|room| room.person.as_deref())
         .map_or(header.name.as_str(), |user| {
-            ctx.layout.display_name(user, &header.name)
+            ctx.layout.display_name(ctx.state, user, &header.name)
         });
     let header_name = ctx.themes.marked(
         &theme.id,

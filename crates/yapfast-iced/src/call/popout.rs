@@ -244,7 +244,7 @@ pub fn title(app: &App, id: window::Id) -> String {
     let name_of = |found: Option<&yapfast_core::voice::Participant>| {
         found.map(|person| {
             app.layout
-                .display_name(&person.person, &person.user)
+                .display_name(app.client.state(), &person.person, &person.user)
                 .to_owned()
         })
     };
@@ -335,7 +335,8 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
         }
         Focus::Stream(user) => {
             let name = person_of(user).map_or("", |person| {
-                app.layout.display_name(&person.person, &person.user)
+                app.layout
+                    .display_name(app.client.state(), &person.person, &person.user)
             });
             let content = match voice
                 .watching
@@ -384,6 +385,9 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
             let Some(person) = person_of(user) else {
                 return Space::new().into();
             };
+            let name = app
+                .layout
+                .display_name(app.client.state(), &person.person, &person.user);
             let filmed = stage::camera_shown(app, person)
                 .then(|| stage::frame(app, &person.id, None))
                 .flatten();
@@ -394,7 +398,7 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
                     let opacity = if person.connected { 1.0 } else { 0.5 };
                     let avatar = app.ctx().avatar_animated(
                         person.avatar.as_deref(),
-                        app.layout.display_name(&person.person, &person.user),
+                        name,
                         side,
                         side / 2.0,
                         opacity,
@@ -422,7 +426,7 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
                         tile::chip_in(
                             look,
                             marks,
-                            app.layout.display_name(&person.person, &person.user),
+                            name,
                             stage::call_name_font(app, &person.person),
                             false,
                             note,
