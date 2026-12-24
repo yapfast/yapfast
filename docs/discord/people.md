@@ -1453,6 +1453,25 @@ request for each.
 
 ## Game detection
 
+Settings → Game Activity → Save activity to Discord is a separate choice
+for each account on this device. It defaults to off. With it on, only
+activities shared unchanged after the presence plugins run can go to
+Discord's Recent Activity history. An invisible account sends nothing.
+Turning history or live sharing off cancels pending reports without sending
+a final update. This does not erase existing history on Discord.
+
+- A game with a Discord application ID reports its ID and elapsed seconds
+  to `POST /activities` at launch, every 30 minutes (at most 1800 seconds
+  per update) and when the game ends or another replaces it. The response
+  token links the updates. No executable path, voice channel or gateway
+  session ID is included.
+- The Spotify link shown in the live status reports a non-local track or
+  episode after three seconds of playback to
+  `POST /content-inventory/users/@me/spotify`. Discord receives the
+  connection ID and the track's ID, type, title, duration, album or show,
+  cover and artists from that activity. A pause, skip, private session
+  or change to the account's connections cancels a pending report.
+
 Settings → Game activity → Share the game you play is the account's own
 `show_current_game` setting, which Discord's apps change too. Yapfast reads
 it from READY and settings updates and writes it with

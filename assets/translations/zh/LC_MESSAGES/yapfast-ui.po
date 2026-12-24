@@ -1305,6 +1305,10 @@ msgstr "应用图标"
 msgid "Applied theme"
 msgstr "已应用的主题"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Applies to this account on this device. Turning it off stops new reports and leaves past activity on Discord."
+msgstr ""
+
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Apply"
 msgstr "应用"
@@ -6792,6 +6796,10 @@ msgstr "保存"
 msgid "save"
 msgstr "保存"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Save activity to Discord"
+msgstr ""
+
 #: crates/yapfast-iced/src/image_viewer.rs
 msgid "Save attachment"
 msgstr "保存附件"
@@ -7051,6 +7059,10 @@ msgstr "加入通话前发送数据包"
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send request"
 msgstr "发送请求"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Send shared games and Spotify tracks and episodes to Discord for Recent Activity."
+msgstr ""
 
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send someone a friend request on Discord with their username."

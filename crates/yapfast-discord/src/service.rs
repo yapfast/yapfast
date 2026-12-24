@@ -34,6 +34,7 @@ use crate::{
     stream::StreamServer,
 };
 
+mod history;
 mod live;
 mod marks;
 mod member_lists;
@@ -918,6 +919,8 @@ enum Request {
     Status(String),
     /// Sharing the game played changed in the settings.
     ShowGame(bool),
+    /// Device-local consent, scoped to a Discord user.
+    ActivityHistory(Option<String>),
     /// The activity a plugin shows beside the game and the song, as the
     /// gateway takes it, or none.
     PluginActivity(Option<Arc<Value>>),
@@ -1035,7 +1038,7 @@ pub struct Discord {
     /// The linked Spotify's player, for a plugin's controls.
     spotify_control: Arc<crate::spotify::Control>,
     /// The song the session shares, for a plugin's `spotify_state`.
-    shared_music: watch::Receiver<Option<Arc<Value>>>,
+    shared_music: crate::spotify::Music,
     folder_writes: Arc<tokio::sync::Mutex<()>>,
     favorite_writes: Arc<tokio::sync::Mutex<()>>,
 }
@@ -1293,6 +1296,7 @@ impl Discord {
                 show_game,
                 music,
                 spotify,
+                history_user: None,
                 plugin_activity: None,
                 presence_filter: None,
                 inactive: None,
@@ -1342,7 +1346,7 @@ impl Discord {
     }
 
     /// The song this session shares as "Listening to Spotify", as it changes.
-    pub fn shared_music(&self) -> watch::Receiver<Option<Arc<Value>>> {
+    pub fn shared_music(&self) -> crate::spotify::Music {
         self.shared_music.clone()
     }
 
@@ -3545,6 +3549,12 @@ impl Discord {
             move |current| settings::write_status(current, &status, now_ms()),
             |now| Request::Status(now.status.unwrap_or_else(|| "online".into())),
         )
+    }
+
+    /// Allow this account to report shared activities to Recent Activity
+    /// on this device, or stop reporting immediately.
+    pub fn set_activity_history(&self, user: Option<String>) {
+        let _ = self.requests.send(Request::ActivityHistory(user));
     }
 
     /// Shares the game this account plays, everywhere it's signed in, or

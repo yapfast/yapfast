@@ -1,6 +1,6 @@
 //! Shared client behavior. UI adapters dispatch actions and render the resulting state.
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     path::PathBuf,
     sync::Arc,
 };
@@ -3050,6 +3050,8 @@ pub enum Action {
     },
     /// Share the game the Discord account plays, or stop.
     ShowGame(bool),
+    /// The accounts that opted in to Discord history on this device.
+    ActivityHistory(Arc<BTreeSet<String>>),
     /// Set how loud the Discord account's soundboard plays, on its slider
     /// from 0 to 100.
     SoundboardVolume(f32),
@@ -3305,6 +3307,7 @@ struct DiscordComposers {
 pub struct Application {
     /// Drafts and attachments of Discord accounts other than the active one.
     discord_composers: HashMap<String, DiscordComposers>,
+    activity_history: Arc<BTreeSet<String>>,
     pub state: AppState,
     /// Settings → Plugins' own state: the fetch, its review, and what a review
     /// would install, none of which the runtime's view holds.
@@ -5663,6 +5666,22 @@ impl Application {
                 }
                 vec![Effect::Backend(Command::Discord(
                     DiscordCommand::SetStatus(status),
+                ))]
+            }
+            Action::ActivityHistory(accounts) => {
+                self.activity_history = accounts;
+                if self.state.preview {
+                    return Vec::new();
+                }
+                let Some(user) = &self.state.discord_user else {
+                    return Vec::new();
+                };
+                let consent = self.activity_history.contains(user).then(|| user.clone());
+                if consent.is_some() && !self.state.discord_online {
+                    return Vec::new();
+                }
+                vec![Effect::Backend(Command::Discord(
+                    DiscordCommand::ActivityHistory(consent),
                 ))]
             }
             Action::ShowGame(shown) => {

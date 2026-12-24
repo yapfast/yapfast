@@ -13,7 +13,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     path::{Path, PathBuf},
-    sync::{Mutex, MutexGuard, OnceLock, PoisonError, mpsc},
+    sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, mpsc},
     time::Duration,
 };
 
@@ -450,6 +450,8 @@ pub struct Prefs {
     pub show_hidden_channels: bool,
     pub sync_discord_reads: Option<bool>,
     pub show_idle: Option<bool>,
+    /// Discord accounts that opted in to Recent Activity uploads here.
+    pub discord_activity_history: Arc<BTreeSet<String>>,
     /// Game Activity's own games: an executable and what to show for it.
     pub game_executables: Vec<(String, String)>,
     /// Programs and games never shown as the game played, while each is
@@ -1062,6 +1064,7 @@ impl Layout {
             Action::SetPinned(self.pinned.clone()),
             Action::ShowHiddenChannels(self.prefs.show_hidden_channels),
             Action::SyncDiscordReads(self.prefs.sync_discord_reads.unwrap_or(true)),
+            Action::ActivityHistory(self.prefs.discord_activity_history.clone()),
             Action::ReplyPing(self.prefs.reply_ping.unwrap_or(true)),
             Action::SetCosmetics(self.prefs.cosmetics()),
             Action::StripTracking(self.prefs.strip_tracking.unwrap_or(true)),

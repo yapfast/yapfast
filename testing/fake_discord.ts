@@ -7594,6 +7594,20 @@ async function api(req: Request, path: string, origin: string): Promise<Response
       entries: env ? [] : feedEntries(url.origin).map((content) => ({ content })),
     });
   }
+  if (method === "POST" && path === "/content-inventory/users/@me/spotify") {
+    const body: any = await req.json().catch(() => ({}));
+    if (typeof body.connection_id !== "string" || !Array.isArray(body.tracks)) {
+      return json({ message: "Invalid Form Body", code: 50035 }, 400);
+    }
+    return empty();
+  }
+  if (method === "POST" && path === "/activities") {
+    const body: any = await req.json().catch(() => ({}));
+    if (typeof body.application_id !== "string" || !body.application_id) {
+      return json({ message: "Invalid Form Body", code: 50035 }, 400);
+    }
+    return json({ token: `fake-activity-${body.application_id}` });
+  }
   if (method === "GET" && path === "/users/@me/settings-proto/1") {
     settingsReads++;
     return json({ settings });

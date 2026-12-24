@@ -679,6 +679,7 @@ impl Application {
         snapshot: Arc<yapfast_discord::service::Snapshot>,
     ) -> Vec<Effect> {
         let connections_changed = snapshot.connections_changed;
+        let new_session = !self.state.discord_online || self.state.discord_user != snapshot.user_id;
         self.state.discord_online = snapshot.status == yapfast_discord::service::Status::Online;
         self.state.discord_stopped = match &snapshot.status {
             yapfast_discord::service::Status::Stopped { reason, relink } => {
@@ -958,6 +959,18 @@ impl Application {
         }
         effects.extend(self.ask_activity());
         effects.extend(self.connections_changed(connections_changed));
+        // The session has installed the presence filter before the first
+        // online snapshot reaches us. A different account starts without consent.
+        if new_session
+            && self.state.discord_online
+            && !self.state.preview
+            && let Some(user) = &self.state.discord_user
+            && self.activity_history.contains(user)
+        {
+            effects.push(Effect::Backend(Command::Discord(
+                DiscordCommand::ActivityHistory(Some(user.clone())),
+            )));
+        }
         effects
     }
 
