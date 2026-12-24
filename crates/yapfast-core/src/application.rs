@@ -940,6 +940,10 @@ pub struct AppState {
     /// The account's own Discord profile, for its card's banner, theme, name
     /// and badges, once its card asked for it.
     pub account_profile: Option<Arc<Profile>>,
+    /// Whether the account's own card is open in the account menu: its
+    /// effect, frame and badge pictures are asked for while it is, and its
+    /// large effect and frame pictures are let go as it closes.
+    pub account_card_open: bool,
     pub account_status: Option<String>,
     pub preview: bool,
     pub busy: bool,
@@ -3142,6 +3146,9 @@ pub enum Action {
     OpenActivityButton(ActivityButtonPress),
     /// The account's card opened: ask for its own profile, which it draws from.
     LoadOwnProfile,
+    /// The account's card closed: its profile stays for the next opening, but
+    /// its effect and frame pictures are let go.
+    CloseOwnProfile,
     /// Pick the server whose tag to wear in the profile editor; empty for none.
     ChooseServerTag(String),
     /// Set the name style from its window; colours are hex, joined by commas.
@@ -3637,6 +3644,37 @@ fn pictures_on_screen<'a>(
                 .iter()
                 .filter_map(move |profile| cosmetics.background(profile.banner.as_deref())),
         )
+        .chain(state.account_profile.iter().flat_map(move |profile| {
+            let open = state.account_card_open;
+            let effect = cosmetics
+                .effect(profile.effect.as_deref().filter(|_| open))
+                .and_then(|sku| {
+                    state
+                        .profile_effects
+                        .iter()
+                        .find(|effect| effect.sku == sku)
+                });
+            let frame = cosmetics.frame(Some(&profile.frame)).filter(|_| open);
+            let badges = cosmetics.badges(&profile.badges).filter(|_| open);
+            let tag = tag_badge(cosmetics, &profile.tag).filter(|_| open);
+            frame
+                .into_iter()
+                .flat_map(|frame| frame.iter().map(|layer| layer.src.as_str()))
+                .chain(effect.into_iter().flat_map(move |effect| {
+                    effect.still.as_deref().into_iter().chain(
+                        effect
+                            .layers
+                            .iter()
+                            .filter(move |_| list_avatars)
+                            .map(|layer| layer.src.as_str()),
+                    )
+                }))
+                .chain(badges.into_iter().flatten().flat_map(|badge| {
+                    std::iter::once(badge.icon.as_str())
+                        .chain(badge.level.iter().map(|level| level.picture.as_str()))
+                }))
+                .chain(tag)
+        }))
         .chain(
             state
                 .account_nameplate
@@ -4222,6 +4260,31 @@ impl Application {
                         .is_some_and(|effect| effect.pictures().any(|src| src == url))
             });
             if shown {
+                return true;
+            }
+            // While the account's own card is open, it shows its large frame
+            // and effect pictures too.
+            let account_shown = state.account_card_open
+                && state.account_profile.as_ref().is_some_and(|profile| {
+                    let banner = state.cosmetics.background(profile.banner.as_deref());
+                    let effect =
+                        state
+                            .cosmetics
+                            .effect(profile.effect.as_deref())
+                            .and_then(|sku| {
+                                state
+                                    .profile_effects
+                                    .iter()
+                                    .find(|effect| effect.sku == sku)
+                            });
+                    banner == Some(url.as_str())
+                        || state
+                            .cosmetics
+                            .frame(Some(&profile.frame))
+                            .is_some_and(|frame| frame.iter().any(|layer| layer.src == *url))
+                        || effect.is_some_and(|effect| effect.pictures().any(|src| src == url))
+                });
+            if account_shown {
                 return true;
             }
             // The account and its editor may still show the same banner.
@@ -5757,7 +5820,14 @@ impl Application {
             }
             Action::OpenProfileTab(tab) => self.open_profile_tab(tab),
             Action::OpenActivityButton(press) => self.open_activity_button(press),
-            Action::LoadOwnProfile => self.load_own_profile(),
+            Action::LoadOwnProfile => {
+                self.state.account_card_open = true;
+                self.load_own_profile()
+            }
+            Action::CloseOwnProfile => {
+                self.state.account_card_open = false;
+                vec![]
+            }
             Action::OpenWishlist => self.open_wishlist(),
             Action::ChooseServerTag(server) => {
                 self.choose_server_tag(server);

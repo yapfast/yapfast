@@ -598,7 +598,8 @@ The card shows the person's badges, as Discord's does, in pills of pictures
 under the name and handle, twelve to a row, more going on to the next row:
 HypeSquad, Active Developer, a Nitro subscriber's and the like, in the order
 the profile lists them. The account's own card in the account menu and the
-profile editor's preview set them the same way. Discord's six and a "+n"
+profile editor's preview set them the same way, the account's card following
+the levels `Event::BadgeLevels` brings it. Discord's six and a "+n"
 count belongs to its badge-management experiment, which is off by default. They come from the
 `badges` of `GET /users/{id}/profile`: each has an `id`, a `description`, an
 `icon` hash that Yapfast fetches from `/badge-icons/{icon}.png`, and
@@ -878,7 +879,10 @@ the focus. Yapfast shows the still picture, and plays the layers only while
 the pointer is on the card, starting them over each time, as a card's
 decoration does: playing costs a fifth of a core on the software renderer. An
 effect with no layer that loops stops at the end of its last layer and shows
-the still picture again.
+the still picture again. The account's own card in the bottom-left account
+popover wears the account's effect the same way: its still at rest and its
+layers while the pointer is on the popover, hidden where a theme hides profile
+effects and under the same Appearance switch as any card's.
 
 The layers are APNGs on the CDN, 450 by 880 pixels, scaled to the card; each
 picture decodes at no more than `EFFECT_SIZE`, and a layer's is asked for when
@@ -913,6 +917,19 @@ shows none in a window under 785 pixels tall, which leaves no room above
 the card. The DM's panel and the editor's preview show none, and the panel
 asks for none. Each layer decodes at up to 460 by 1600 (`FRAME_SIZE`), as wide
 as a card draws it.
+
+The account's own card in the bottom-left account popover wears the account's
+frame like a small card, 12 px past its sides; the popover's card sits 12 px
+from the window's left edge so the frame shows whole. As the popover opens,
+its profile is asked for with the effect, frame and badge levels that
+Appearance's switches allow (`DiscordCommand::Profile`'s `effect`, `frame`
+and `badges`). `Event::ProfileFrame` and `Event::BadgeLevels` update
+`account_profile` as they arrive, as do the cards on screen, and its effect,
+named by the main profile's SKU, shows once `Event::ProfileEffect` brings it.
+The account's effect and frame pictures are kept while the popover is open,
+its badge pictures are asked for while it is too, and its effect and frame
+pictures are let go as it closes (`Action::CloseOwnProfile`); `account_profile`
+stays for the next opening.
 
 A banner whose hash starts with `a_` moves: the card shows its still PNG and
 plays the GIF at the same address once it has come, while animations play
@@ -1018,7 +1035,7 @@ window draws carry no address for it, so the window asks for nothing either.
 | Show name styles (`name_styles`) | Names in the UI's typeface and the theme's colour | On |
 | Draw role colour gradients (`name_colours`) | One span a name in the role's first colour, instead of a span a letter redrawn with the name | On |
 | Show server tags (`server_tags`) | No tag chip, and no badge picture | On |
-| Show badges (`badges`) | No badge picture on a profile card, and no levels request for one | On |
+| Show badges (`badges`) | No badge picture on a profile card or the account's card, and no levels request for one | On |
 | Show profile frames (`profile_frames`) | No `/collectibles-products/` request for a profile's frame (`DiscordCommand::Profile`'s `frame`), and none of its layers | On |
 | Show profile backgrounds (`profile_backgrounds`) | No banner picture asked for, shown or kept going, and the top in the card's own colour rather than the accent or the avatar's | On |
 
