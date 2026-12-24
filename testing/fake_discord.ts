@@ -270,8 +270,8 @@
 // `--servers` filler, which @everyone may, as on Discord, and GET
 // /_control/invites lists them, each with the location its
 // X-Context-Properties named, as Invite to Server's does. "Server"'s guild
-// object has the vanity code "server", so an Invite to Server to it sends
-// https://discord.gg/server in the DM without making an invite.
+// object has the vanity code "server", so a member with only channel-level
+// invite permission can send https://discord.gg/server in the DM.
 // Alice's Crew role may manage channels: POST /guilds/{id}/channels makes a
 // channel or category in "Server", and GET, PATCH and DELETE /channels/{id}
 // read, change and delete one, each with its CHANNEL_ event. Deleting a

@@ -6,6 +6,12 @@
 use super::*;
 use crate::chat::{ChannelKind, ChannelSettings, Permission, ServerNotifications};
 
+#[cfg(feature = "discord")]
+enum PersonInvite<'a> {
+    Channel { guild: &'a str, channel: &'a str },
+    Vanity(&'a str),
+}
+
 /// A Discord category as the channel list heads its channels with it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ListedCategory {
@@ -954,10 +960,8 @@ impl Application {
     }
 
     /// The Discord servers someone's Invite to server submenu lists, in the
-    /// rail's order, as Discord's client lists them: those where this
-    /// account may create invites and has a channel to invite to, and
-    /// those with a vanity URL even where it may not, but not the server
-    /// whose member they're shown as. Discord doesn't leave out other
+    /// rail's order. Only list servers where the action can send an invite.
+    /// Skip the server they're shown in. Discord doesn't leave out other
     /// servers they're in. None for oneself, a bot, or someone blocked or
     /// ignored. Built when their menu opens.
     pub fn invite_servers(&self, user: &str) -> Vec<&ChatServer> {
@@ -989,13 +993,7 @@ impl Application {
                 .map(Arc::as_ref)
                 .filter(|server| server.discord && !server.unavailable)
                 .filter(|server| discord::parse_server(&server.id) != shown_in)
-                // A vanity URL invites without creating an invite, so it
-                // needs neither the permission nor a channel to invite to.
-                .filter(|server| {
-                    server.vanity_url.is_some()
-                        || (self.may(&server.id, chat::Permission::CreateInvite)
-                            && self.person_invite_channel(&server.id).is_some())
-                })
+                .filter(|server| self.person_invite(&server.id).is_some())
                 .collect()
         }
         #[cfg(not(feature = "discord"))]
@@ -1031,20 +1029,20 @@ impl Application {
         choices.insert(at, MenuChoice::InviteToServer);
     }
 
-    /// The channel an invite from someone's menu lands them in, as Discord's
-    /// client picks it: of the text and announcement channels this account
-    /// may see and invite to, the first by position, else such a voice
-    /// channel. Not the server's order in the channel list, which goes by
-    /// category first.
+    /// Discord checks for an eligible channel even for a vanity link.
+    /// It uses that link only when the server permission is missing.
     #[cfg(feature = "discord")]
-    fn person_invite_channel<'a>(
-        &'a self,
-        server: &'a str,
-    ) -> Option<&'a yapfast_discord::ready::Channel> {
+    fn person_invite<'a>(&'a self, server: &'a str) -> Option<PersonInvite<'a>> {
         use yapfast_discord::ready::permission::{CREATE_INSTANT_INVITE, VIEW_CHANNEL};
         let (server, None, me) = self.discord_place(server)? else {
             return None;
         };
+        let can_create =
+            server.server_permissions(me, &server.marks.roles) & CREATE_INSTANT_INVITE != 0;
+        if !can_create && server.vanity_url.is_none() {
+            return None;
+        }
+        // First by position, regardless of category. Fall back to voice.
         let wanted = VIEW_CHANNEL | CREATE_INSTANT_INVITE;
         let first = |channels: &'a [yapfast_discord::ready::Channel]| {
             channels
@@ -1054,36 +1052,38 @@ impl Application {
                 })
                 .min_by_key(|channel| (channel.position, &channel.id))
         };
-        first(&server.text_channels).or_else(|| first(&server.voice_channels))
+        let channel = first(&server.text_channels).or_else(|| first(&server.voice_channels))?;
+        if can_create {
+            Some(PersonInvite::Channel {
+                guild: &server.id,
+                channel: &channel.id,
+            })
+        } else {
+            server.vanity_url.as_deref().map(PersonInvite::Vanity)
+        }
     }
 
-    /// Sends someone an invite to a server their menu's submenu lists: a
-    /// server with a vanity URL gets its link sent as it is, and any other
-    /// an invite made to the channel chosen for it.
+    /// Sends someone an invite to a server their menu's submenu lists.
     pub(super) fn invite_to_server(&self, user: String, server: String) -> Vec<Effect> {
         #[cfg(feature = "discord")]
-        if let Some(listed) = self
+        if self
             .invite_servers(&user)
-            .into_iter()
-            .find(|listed| listed.id == server)
+            .iter()
+            .any(|listed| listed.id == server)
+            && let Some(invite) = self.person_invite(&server)
         {
-            if let Some(code) = &listed.vanity_url {
-                return vec![Effect::Backend(Command::Discord(
-                    DiscordCommand::SendInviteLink {
-                        user,
-                        server,
-                        code: code.clone(),
-                    },
-                ))];
-            }
-            if let Some(channel) = self.person_invite_channel(&server)
-                && let Some(guild) = discord::parse_server(&server)
-            {
-                let room = discord::room_id(guild, &channel.id);
-                return vec![Effect::Backend(Command::Discord(
-                    DiscordCommand::SendInvite { user, room },
-                ))];
-            }
+            let command = match invite {
+                PersonInvite::Channel { guild, channel } => DiscordCommand::SendInvite {
+                    user,
+                    room: discord::room_id(guild, channel),
+                },
+                PersonInvite::Vanity(code) => DiscordCommand::SendInviteLink {
+                    user,
+                    code: code.to_owned(),
+                    server,
+                },
+            };
+            return vec![Effect::Backend(Command::Discord(command))];
         }
         let _ = (user, server);
         vec![]

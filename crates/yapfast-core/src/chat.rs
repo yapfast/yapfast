@@ -598,9 +598,6 @@ pub struct ChatServer {
     pub icon: Option<String>,
     /// The tag its members can wear, if it offers one.
     pub tag: Option<ServerTag>,
-    /// Its vanity invite code, from `vanity_url_code`, if it has one:
-    /// `https://discord.gg/{code}` invites to it without a new invite.
-    pub vanity_url: Option<String>,
     /// The folder it sits in on the rail. A folder's servers come one after
     /// another in [`RoomIndex::servers`].
     pub folder: Option<ServerFolder>,

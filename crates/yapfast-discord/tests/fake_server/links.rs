@@ -349,8 +349,7 @@ async fn makes_invites() {
         Some(format!("https://discord.gg/{}", sent["code"].as_str().unwrap()).as_str())
     );
 
-    // "Server" has the vanity code "server": an Invite to Server to it sends
-    // that link as it is, without making an invite.
+    // Sending the vanity link skips invite creation.
     let before = invites.as_array().unwrap().len();
     discord.send_invite_link(&carol_id, "server").await.unwrap();
     let invites: serde_json::Value =

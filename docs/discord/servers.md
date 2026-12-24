@@ -174,24 +174,26 @@ Someone's menu has an Invite to server submenu, as Discord's has, in a
 server member's menu after Change nickname, and in a DM's, a group DM
 member's and a friend's before friendship, Ignore and Block. It lists, in
 the rail's order, the Discord servers where this account may create invites
-(`CREATE_INSTANT_INVITE` on the server) and has a channel to invite to, and
-those with a vanity URL even without either, leaving out only the server
-they're shown as a member of. Discord's client lists the rest whether
+(`CREATE_INSTANT_INVITE` on the server) or which have a vanity URL. It skips
+the server they're shown as a member of. Yapfast also skips servers with no
+channel to invite to, where Discord's client would do nothing on selection.
+Discord's client lists the rest whether
 they're in them or not, as it doesn't ask which servers it shares with
 them, and Yapfast does the same. Nobody is offered it for themselves, a
 bot, or someone blocked or ignored. Yapfast knows bots from the `bot` field
 of user objects, kept with the service's names. The list is built when the
 menu opens, from the servers the snapshot shares.
 
-Choosing a server with a vanity URL sends its link,
-`https://discord.gg/{vanity_url_code}`, in the DM and makes no invite,
-whether or not this account may create invites there. The code is the
-guild's `vanity_url_code` from READY and GUILD_CREATE, kept current by
-GUILD_UPDATE, which clears it to null when the server removes it. Any other
-server picks its channel as Discord's client does: of the text and
-announcement channels this account may see and invite to, the first by
-`position`, not the channel list's order, which goes by category first;
-failing those, such a voice channel. Then three requests:
+Discord's client picks the first text or announcement channel by `position`
+that this account may see and invite to, falling back to a voice channel.
+Yapfast checks for that channel even for a vanity link. If the account
+lacks the server-wide invite permission, it sends
+`https://discord.gg/{vanity_url_code}` in the DM. READY and GUILD_CREATE
+provide `vanity_url_code` and GUILD_UPDATE keeps it current, clearing it
+to null when the server removes it.
+
+With server-wide permission, even on a server with a vanity URL, it makes
+a single-use invite in three requests:
 
 - `POST /channels/{id}/invites` with `{"max_uses": 1, "unique": true}`, so
   it works once and lasts Discord's default day, and an

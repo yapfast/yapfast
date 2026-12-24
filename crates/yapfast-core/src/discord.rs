@@ -1265,7 +1265,6 @@ fn server_rooms(
         unavailable: server.unavailable,
         icon: server.icon.clone(),
         tag: server_tag(server.tag.clone()),
-        vanity_url: server.vanity_url.clone(),
         // Index::update sets it, since a folder changes without its servers.
         folder: None,
         hide_muted: server.marks.notifications.hide_muted_channels,

@@ -471,14 +471,10 @@ fn inviting_someone_sends_them_a_link_to_the_first_channel_by_position() {
 }
 
 #[test]
-fn invite_to_server_offers_servers_with_a_vanity_url_and_sends_their_link() {
+fn invite_to_server_uses_the_vanity_link_only_with_channel_permission_alone() {
     let mut app = staff();
     with_clubs(&mut app);
     with_vanity(&mut app);
-    // "Vanity" has neither the permission nor a channel Alice may see, and
-    // "Premier" has both: both have a vanity URL, which is sent instead of
-    // making an invite. "Den" has neither a vanity URL nor the server's
-    // permission, so it stays out.
     assert_eq!(
         names(app.invite_servers("3")),
         ["Club", "Vanity", "Premier"]
@@ -497,10 +493,14 @@ fn invite_to_server_offers_servers_with_a_vanity_url_and_sends_their_link() {
     assert!(
         matches!(
             invite(&mut app, "discord:80").as_slice(),
-            [Effect::Backend(Command::Discord(DiscordCommand::SendInviteLink { user, server, code }))]
-                if user == "3" && server == "discord:80" && code == "premier"
+            [Effect::Backend(Command::Discord(DiscordCommand::SendInvite { user, room }))]
+                if user == "3" && room == "discord:80:81"
         ),
-        "the vanity link is sent instead of making an invite"
+        "server permission keeps the single-use invite even with a vanity code"
+    );
+    assert!(
+        invite(&mut app, "discord:90").is_empty(),
+        "a vanity link still requires an eligible channel"
     );
     assert!(
         matches!(
