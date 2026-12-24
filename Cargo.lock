@@ -5322,23 +5322,19 @@ dependencies = [
 [[package]]
 name = "libpulse-simple-sys"
 version = "1.22.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3bd96888fe37ad270d16abf5e82cccca1424871cf6afa2861824d2a52758eebc"
 dependencies = [
+ "libloading",
  "libpulse-sys",
- "pkg-config",
 ]
 
 [[package]]
 name = "libpulse-sys"
 version = "1.23.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d74371848b22e989f829cc1621d2ebd74960711557d8b45cfe740f60d0a05e61"
 dependencies = [
  "libc",
+ "libloading",
  "num-derive",
  "num-traits",
- "pkg-config",
  "winapi",
 ]
 
@@ -11912,8 +11908,11 @@ dependencies = [
  "image",
  "keyring",
  "libc",
+ "libloading",
  "libpulse-binding",
  "libpulse-simple-binding",
+ "libpulse-simple-sys",
+ "libpulse-sys",
  "livekit",
  "livekit-api",
  "livekit-protocol",

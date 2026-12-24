@@ -30,10 +30,18 @@ chat, and from buttons that say so, such as Join Voice on a voice channel's
 popout, which Yapfast doesn't have. Calls start with the microphone on unless
 Settings turns that off, mute and deafen show in Discord, and a voice gate
 sends audio only during speech. Audio goes through `audio_io.rs`, PulseAudio
-on Linux and WASAPI on Windows, and libwebrtc's processing module; see the
+or ALSA on Linux and WASAPI on Windows, and libwebrtc's processing module; see the
 [Windows guide](../windows-beta.md#discord-voice-on-windows) for what's been checked there.
 davey's change for Go Live groups is described in
 `vendor/davey/README.yapfast.md`.
+
+Linux selects PulseAudio (including PipeWire-Pulse) when its client libraries
+and server are reachable on first audio use. Otherwise it opens PCM devices
+through ALSA, including the configured default PCM and available device hints.
+If the configured default PCM cannot open, Yapfast tries ALSA's `sysdefault`.
+The choice lasts until Yapfast restarts. Calls, microphone tests, notification
+sounds, and voice messages use the selected backend. Capturing other
+applications' sound during Go Live requires PulseAudio or PipeWire-Pulse.
 
 As Discord's client does, Yapfast fetches Discord's RTC probe addresses 1 to
 31 seconds after connecting and every 6 hours after, and measures UDP

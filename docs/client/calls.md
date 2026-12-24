@@ -121,6 +121,7 @@ The call's views and what they do are in `call/`.
   Click Audio to open or close its choices. The audio chosen is the call's at once
   and is kept for the next start. On Linux the menu lists applications playing
   through PulseAudio or PipeWire's PulseAudio server when the menu opens.
+  With the ALSA fallback, application sound capture is unavailable.
   Open the menu again after starting playback to refresh the list. If the
   chosen application stops, the stream stays silent until that application
   plays again or you choose another source.

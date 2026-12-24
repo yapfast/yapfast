@@ -143,10 +143,13 @@ webrtc-sys-build = "=0.3.18"
 [target.'cfg(target_os = "linux")'.dependencies]
 # Real-time priority for the audio threads.
 libc = "0.2"
-# The input meter reads the microphone locally through PulseAudio, the sound
-# server WebRTC already uses on Linux, without involving a call.
+# Native audio prefers PulseAudio, then falls back to ALSA. The sys patches
+# expose library availability and libloading resolves ALSA at runtime.
 libpulse-binding = { version = "2", default-features = false }
 libpulse-simple-binding = { version = "2", default-features = false }
+libpulse-sys = { version = "1", default-features = false }
+libpulse-simple-sys = { version = "1", default-features = false }
+libloading = "0.8"
 
 [target.'cfg(windows)'.dependencies]
 # Yapfast's own sound goes through WASAPI. sysinfo already builds this

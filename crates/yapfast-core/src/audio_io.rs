@@ -6,9 +6,9 @@
 //! room in the speakers' queue. Samples go to the system as they are, with no
 //! copy of their own.
 //!
-//! Linux goes through PulseAudio, or PipeWire's PulseAudio server, and
-//! Windows through WASAPI. Other systems have no sound here yet. Tests use
-//! no device at all; see [`silence_audio`].
+//! Linux prefers PulseAudio, including PipeWire's PulseAudio server, and falls
+//! back to ALSA. Windows goes through WASAPI. Other systems have no sound
+//! here yet. Tests use no device at all; see [`silence_audio`].
 
 use std::{
     marker::PhantomData,
@@ -21,9 +21,18 @@ use std::{sync::Arc, thread::JoinHandle};
 use anyhow::Result;
 
 #[cfg(target_os = "linux")]
+mod alsa;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
 mod pulse;
 #[cfg(target_os = "linux")]
-use pulse as platform;
+use linux as platform;
+
+#[cfg(target_os = "linux")]
+pub(crate) fn alsa_devices(output: bool) -> Option<Result<Vec<crate::voice::Device>>> {
+    platform::uses_alsa().then(|| alsa::devices(output))
+}
 
 #[cfg(target_os = "windows")]
 mod wasapi;
