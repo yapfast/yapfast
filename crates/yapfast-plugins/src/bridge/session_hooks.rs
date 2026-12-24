@@ -10,13 +10,7 @@ impl Session {
         failures: Vec<(PluginId, Fault)>,
         by: Option<PluginId>,
     ) {
-        for (plugin, fault) in &failures {
-            tracing::warn!(%plugin, reason = %fault.reason, kind = ?fault.kind, "a plugin failed in a hook chain");
-        }
         let Some(pending) = self.pending.remove(&id) else {
-            // The chain answered after its deadline, and the send has already
-            // gone: nothing to do but say so.
-            tracing::debug!("a hook chain answered after its budget");
             return;
         };
         let Purpose::Hook(held) = pending.purpose else {
@@ -64,13 +58,7 @@ impl Session {
                         reason,
                     });
                 }
-                // The indicator is simply not sent, and the reason goes to the
-                // log rather than the room: the person didn't ask for it.
-                HookKind::TypingPreSend => tracing::debug!(
-                    plugin = ?by,
-                    %reason,
-                    "a plugin withheld a typing indicator"
-                ),
+                HookKind::TypingPreSend => {}
                 HookKind::AttachmentPreUpload => {
                     shared.uploads().release(held.id);
                     shared.announce(Notice::Attachment {
@@ -88,12 +76,7 @@ impl Session {
                 // A toast the bridge held is simply not drawn; one the
                 // application holds is told to drop it.
                 HookKind::ToastPreShow => match shared.take_toast(held.id) {
-                    Some(toast) => tracing::debug!(
-                        plugin = ?by,
-                        poster = %toast.plugin,
-                        %reason,
-                        "a plugin kept another's toast from showing"
-                    ),
+                    Some(_) => {}
                     None => {
                         shared.announce(Notice::More(super::more_calls::MoreNotice::Toast {
                             id: held.id,

@@ -144,6 +144,11 @@ impl Application {
         if !self.state.can_join_voice(&id) {
             return vec![];
         }
+        self.state.pending_camera = None;
+        self.join_or_switch(id)
+    }
+
+    fn join_or_switch(&mut self, id: String) -> Vec<Effect> {
         if self.state.voice.active() {
             if self.state.voice.room.as_ref() != Some(&id) {
                 self.state.switch_voice = Some(id);
@@ -168,7 +173,7 @@ impl Application {
             return vec![];
         }
         self.state.pending_camera = Some(id.clone());
-        self.request_join_voice(id)
+        self.join_or_switch(id)
     }
 
     /// Turns the camera on for the call [`AppState::pending_camera`] waits
@@ -205,11 +210,13 @@ impl Application {
         let Some(id) = self.state.switch_voice.take() else {
             return vec![];
         };
+        // Leaving clears both requests. Keep the camera request only for
+        // the call the user confirms they want to join.
+        let camera = self.state.pending_camera.take().filter(|room| room == &id);
         if !self.state.can_join_voice(&id) {
             self.state.pending_watch = None;
             return vec![];
         }
-        // Leaving the call it's in keeps the stream it switches to watch.
         let watch = self.state.pending_watch.take();
         let mut effects = if self.state.voice.active() {
             self.voice_command(voice::Command::Leave)
@@ -217,8 +224,10 @@ impl Application {
             vec![]
         };
         self.state.pending_watch = watch;
+        self.state.pending_camera = camera;
         effects.extend(self.voice_command(voice::Command::Join(id)));
         effects.extend(self.watch_when_connected());
+        effects.extend(self.film_when_connected());
         effects
     }
 
@@ -251,6 +260,7 @@ impl Application {
             self.state.pending_watch = Some((room, user));
             effects.extend(self.watch_when_connected());
         } else if self.state.can_join_voice(&room) {
+            self.state.pending_camera = None;
             self.state.switch_voice = Some(room.clone());
             self.state.pending_watch = Some((room, user));
         }

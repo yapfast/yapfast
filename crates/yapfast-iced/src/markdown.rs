@@ -17,7 +17,7 @@ use iced::{
     Color, Element, Font, Length, Padding,
     border::Radius,
     font::Style as FontStyle,
-    widget::{Space, column, container, row, span, text::Span},
+    widget::{Space, column, container, span, stack, text::Span},
 };
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use yapfast_core::{
@@ -1975,7 +1975,11 @@ impl<'c> crate::ctx::Ctx<'c> {
             };
             let shown = container(shown).padding(Padding {
                 top: part.padding,
-                left: if part.quoted { QUOTE_INSET } else { 0.0 },
+                left: if part.quoted {
+                    QUOTE_BAR + QUOTE_INSET
+                } else {
+                    0.0
+                },
                 ..Padding::ZERO
             });
             let shown: Element<'c, Message> = if part.quoted {
@@ -1988,9 +1992,8 @@ impl<'c> crate::ctx::Ctx<'c> {
                 };
                 let bar = container(Space::new().width(QUOTE_BAR).height(Length::Fill))
                     .style(move |_| crate::style::rounded(spine, radius));
-                row![bar, shown.width(Length::Fill)]
-                    .height(Length::Shrink)
-                    .into()
+                // Measure the text first so the bar can fill its height.
+                stack![shown.width(Length::Fill)].push_under(bar).into()
             } else {
                 shown.into()
             };

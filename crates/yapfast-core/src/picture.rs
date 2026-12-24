@@ -11,6 +11,8 @@ use std::{
     },
 };
 
+pub mod smooth;
+
 /// A picture's planes as native code lays them out; see `native/picture.c`.
 #[repr(C)]
 pub(crate) struct RawPicture {

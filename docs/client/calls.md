@@ -205,8 +205,12 @@ The call's views and what they do are in `call/`.
   ring round the caller pulsing once a second (`call::dm::Pulse`, drawn
   anew 30 times a second only while it rings, steady with Reduce Motion), and
   switching calls asks first (Escape cancels, Enter confirms). The DM's
-  header starts a call or a video call, its buttons greyed while the call
-  can't be joined (Discord offline, another call joining or leaving).
+  header starts a voice or video call. Once someone is in the call, it
+  offers Join Voice Call. If anyone has their camera on or shares their
+  screen, it also offers Join Video Call. Choosing video turns on the camera
+  once the new call connects. When switching calls, the confirmation asks
+  whether to switch with the camera on. Both buttons are greyed while the
+  call can't be joined (Discord offline, another call joining or leaving).
   Settings → Sounds can play files of the user's own for the ring and the
   ringback.
 - While the call isn't on screen, the stream watched last, this account's

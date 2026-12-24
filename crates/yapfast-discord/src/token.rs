@@ -158,21 +158,23 @@ impl std::fmt::Display for KeyringTrouble {
 impl std::error::Error for KeyringTrouble {}
 
 /// What the credential store refused: on Linux a [`KeyringTrouble`] when
-/// that's why, otherwise `what`. The store's own words go to the log; they
-/// name no secret.
+/// that's why, otherwise `what`. Log the classification and operation.
 fn refused(error: &keyring::Error, what: &'static str) -> anyhow::Error {
     let trouble = match error {
         keyring::Error::NoDefaultStore => Some(KeyringTrouble::Missing),
         keyring::Error::NoStorageAccess(_) => Some(KeyringTrouble::Locked),
         _ => None,
     };
-    match error {
-        keyring::Error::NoDefaultStore => match Entry::store_status() {
-            Err(why) => tracing::warn!(error = %why, "no OS credential store"),
-            Ok(()) => tracing::warn!(%error, "no OS credential store"),
-        },
-        _ => tracing::warn!(%error, "the OS credential store refused: {what}"),
-    }
+    let kind = match trouble {
+        Some(KeyringTrouble::Missing) => "unavailable",
+        Some(KeyringTrouble::Locked) => "access_denied",
+        None => "other",
+    };
+    tracing::warn!(
+        operation = what,
+        kind,
+        "Discord credential store request failed"
+    );
     match trouble {
         Some(trouble) if cfg!(target_os = "linux") => trouble.into(),
         _ => anyhow!(what),
@@ -198,7 +200,9 @@ pub fn check() -> Result<()> {
         };
     }
     match InFile::chosen() {
-        Some(file) => file.items().map(drop),
+        Some(file) => file.items().map(drop).inspect_err(|error| {
+            tracing::warn!(failure = ?crate::api::request_failure(error), "login file check failed");
+        }),
         None => named(INDEX).map(drop),
     }
 }
