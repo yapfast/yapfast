@@ -82,6 +82,22 @@ fn undeafening_leaves_the_mute_as_it_was() {
     }
 }
 
+/// The preference to join unmuted is for joining: a call that lost Discord
+/// and came back must not open a microphone its user had muted.
+#[test]
+fn a_call_that_reconnects_stays_muted() {
+    let (mut app, _folder, _room) = in_call();
+    app.layout.unmute_on_join = Some(true);
+    app.client
+        .dispatch(Action::Voice(voice::Command::Mute(true)));
+    let _ = app.sync();
+    for phase in [voice::Phase::Reconnecting, voice::Phase::Connected] {
+        super::change(&mut app, |state| state.voice.phase = phase);
+        let _ = app.sync();
+        assert!(app.client.state().voice.muted, "{phase:?}");
+    }
+}
+
 #[test]
 fn push_to_talk_sounds_activate_and_deactivate_only_while_unmuted_in_ptt_call() {
     let (mut app, _folder, _room) = in_call();

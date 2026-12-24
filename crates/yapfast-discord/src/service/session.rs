@@ -350,6 +350,7 @@ async fn connected_session(
         &earlier,
         Some(&saved_unreads),
     );
+    tracker.gateway_epoch = shared.snapshots.borrow().gateway_epoch.wrapping_add(1);
     drop(saved_unreads);
     shared
         .spotify
@@ -539,7 +540,7 @@ impl Session<'_> {
                     Change::History(false) => Ok(()),
                     Change::Gateway(Ok(event)) => self.event(event).await,
                     Change::Gateway(Err(error)) => {
-                        self.join.fail("Discord disconnected while joining voice.");
+                        self.join.gateway_lost();
                         self.streams.fail("Discord disconnected while opening the stream.");
                         Err(error)
                     }
@@ -615,6 +616,15 @@ impl Session<'_> {
                 channel,
                 reply,
             } => {
+                // Updating mute in the same channel does not request a new
+                // voice server. Release a leftover assignment of ours first.
+                if self.tracker.in_voice_here(&guild)
+                    && self.tracker.voice_channel(&guild) == Some(channel.as_str())
+                {
+                    gateway
+                        .update_voice_state(server(&guild), None, false, false, false)
+                        .await?;
+                }
                 let sent = gateway.join_voice(server(&guild), &channel).await;
                 self.join.start(guild, channel, reply);
                 sent
