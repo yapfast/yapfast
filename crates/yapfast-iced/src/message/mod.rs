@@ -1337,16 +1337,85 @@ fn reply_line<'a>(
         .height(HEADER_LINE)
         .align_y(Alignment::Center);
     match &reply.item {
-        Some(item) => button(line)
-            .padding(0)
-            .width(Length::Fill)
-            .on_press(Message::Link(
-                format!("{}{item}", crate::links::JUMP_LINK),
-                Point::ORIGIN,
-            ))
-            .style(|_, _| button::Style::default())
-            .into(),
+        Some(item) => crate::widgets::Wrap::new(line.width(Length::Fill), ReplyLink(item)).into(),
         None => line.into(),
+    }
+}
+
+/// A mouse press follows the quote before a timeline rebuild can lose the
+/// release. A finger can still leave the quote or cancel before lifting.
+struct ReplyLink<'a>(&'a str);
+
+#[derive(Default)]
+struct QuotePress {
+    mouse: bool,
+    finger: Option<iced::touch::Finger>,
+}
+
+impl crate::widgets::Hooks<Message> for ReplyLink<'_> {
+    type State = QuotePress;
+
+    fn update(
+        &mut self,
+        press: &mut QuotePress,
+        event: &iced::Event,
+        at: crate::widgets::At,
+        shell: &mut iced::advanced::Shell<'_, Message>,
+        child: &mut crate::widgets::Inner<'_, '_, Message>,
+    ) {
+        use iced::{Event, mouse, touch};
+
+        // The author's tag has its own action.
+        child.update(shell);
+        let over = !shell.is_event_captured() && at.cursor.is_over(at.bounds);
+        let jump = || {
+            Message::Link(
+                format!("{}{}", crate::links::JUMP_LINK, self.0),
+                Point::ORIGIN,
+            )
+        };
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                press.mouse = over;
+                if over {
+                    shell.publish(jump());
+                    shell.capture_event();
+                }
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
+                if std::mem::take(&mut press.mouse) =>
+            {
+                // A link click belongs to the link, even when a plugin listens to the row.
+                shell.capture_event();
+            }
+            Event::Touch(touch::Event::FingerPressed { id, .. }) if over => {
+                press.finger = Some(*id);
+                shell.capture_event();
+            }
+            Event::Touch(
+                touch::Event::FingerLifted { id, .. } | touch::Event::FingerLost { id, .. },
+            ) if press.finger == Some(*id) => {
+                press.finger = None;
+                if over && matches!(event, Event::Touch(touch::Event::FingerLifted { .. })) {
+                    shell.publish(jump());
+                }
+                shell.capture_event();
+            }
+            _ => {}
+        }
+    }
+
+    fn interaction(
+        &self,
+        _: &QuotePress,
+        at: crate::widgets::At,
+        child: iced::mouse::Interaction,
+    ) -> iced::mouse::Interaction {
+        if at.cursor.is_over(at.bounds) && child == iced::mouse::Interaction::None {
+            iced::mouse::Interaction::Pointer
+        } else {
+            child
+        }
     }
 }
 
