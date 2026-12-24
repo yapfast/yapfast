@@ -63,6 +63,8 @@ pub struct Header {
     pub activity: Status,
     pub can_call: bool,
     pub call_going: bool,
+    /// A camera or screen share makes Join Video Call available.
+    pub call_video: bool,
     /// Whether the call can be joined now: Discord online, no call
     /// joining or leaving. The call buttons are greyed while it can't.
     pub can_join: bool,
@@ -113,6 +115,7 @@ pub fn header(state: &AppState, was: &Header, link: u32) -> Header {
         });
     let dm_call = room.direct && room.capabilities.dm_calls && !room.request;
     let voice_here = state.voice.room.as_deref() == Some(room.id.as_str());
+    let can_call = dm_call && !voice_here;
     let notify = yapfast_core::application::MenuChoice::ChannelNotifications;
     // Discord's forum post has its bell too, which mutes the post.
     let post = parent.as_ref().is_some_and(|(_, _, forum)| *forum)
@@ -145,8 +148,13 @@ pub fn header(state: &AppState, was: &Header, link: u32) -> Header {
         } else {
             Status::default()
         },
-        can_call: dm_call && !voice_here,
+        can_call,
         call_going: !room.people.is_empty(),
+        call_video: can_call
+            && room
+                .people
+                .iter()
+                .any(|person| person.video || person.streaming),
         can_join: state.can_join_voice(&room.id),
         voice_chat: (!room.direct && room.voice_chat()).then_some(state.voice_chat),
         befriend: room
@@ -602,11 +610,16 @@ fn header_buttons<'a>(ctx: crate::ctx::Ctx<'a>) -> Vec<Element<'a, Message>> {
             call(false),
             false,
         ));
-        if !header.call_going {
+        let video = match (header.call_going, header.call_video) {
+            (true, false) => None,
+            (true, true) => Some(tr("Join Video Call")),
+            (false, _) => Some(tr("Start Video Call")),
+        };
+        if let Some(label) = video {
             buttons.push(header_icon_button(
                 ctx,
                 Icon::Video,
-                tr("Start Video Call"),
+                label,
                 call(true),
                 false,
             ));

@@ -317,6 +317,8 @@ pub fn switch_view(app: &App) -> Option<Element<'_, Message>> {
             column![
                 text(if joins {
                     tr("Watch stream?")
+                } else if app.client.state().pending_camera == app.client.state().switch_voice {
+                    tr("Switch with your camera on?")
                 } else {
                     tr("Switch voice channel?")
                 })
