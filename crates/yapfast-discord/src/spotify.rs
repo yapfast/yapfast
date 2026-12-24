@@ -466,7 +466,7 @@ impl Watch {
         if api::code(&error) == Some(REVOKED) {
             return Err(Failed::Stop);
         }
-        tracing::warn!(%error, "Discord gave no Spotify token");
+        tracing::warn!(failure = ?api::request_failure(&error), "could not refresh Spotify authorization");
         // Asking again wouldn't change a refusal, and refusals count against
         // everything else Yapfast asks of Discord.
         match error.downcast_ref::<Refused>() {

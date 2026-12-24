@@ -1820,10 +1820,7 @@ impl PictureLoads {
             .ok()
             .flatten();
         let (data, buffer) = match cached {
-            Some(kept) => {
-                tracing::trace!(url = %pending.url, bytes = kept.bytes().len(), "read a Discord picture from cache");
-                (kept, Some(reading))
-            }
+            Some(kept) => (kept, Some(reading)),
             None => {
                 drop(reading);
                 match download(
@@ -1848,7 +1845,6 @@ impl PictureLoads {
             }
         };
         if pending.events().is_none() {
-            tracing::debug!(url = %pending.url, bytes = data.bytes().len(), "prefetched a picture");
             return;
         }
         let buffer = match buffer {
@@ -1896,7 +1892,7 @@ impl PictureLoads {
         match decoded {
             Ok(Some(picture)) => pending.show(picture),
             _ => {
-                tracing::debug!(url = %pending.url, "could not decode a Discord picture");
+                tracing::debug!(width, height, "picture decode failed");
                 locked(&self.failed).insert(pending.url.clone());
             }
         }
@@ -2069,9 +2065,9 @@ async fn download(
                     locked(backoff).failed(started, Instant::now());
                 }
                 if retryable && tries < PICTURE_TRIES {
-                    tracing::debug!(%error, %url, tries, "will download a Discord picture again");
+                    tracing::trace!(failure = ?yapfast_discord::api::request_failure(&error), attempt = tries, "retrying picture download");
                 } else {
-                    tracing::debug!(%error, %url, "could not download a Discord picture");
+                    tracing::debug!(failure = ?yapfast_discord::api::request_failure(&error), attempts = tries, "picture download failed");
                     return Err(!retryable);
                 }
             }

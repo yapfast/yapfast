@@ -638,7 +638,6 @@ impl Application {
         if self.state.preview {
             return vec![];
         }
-        tracing::info!(?query, "asking for recent mentions");
         vec![Effect::Backend(Command::Discord(
             DiscordCommand::RecentMentions(query),
         ))]
@@ -657,7 +656,7 @@ impl Application {
             // One that came after the account was unlinked isn't kept.
             Ok(_) if self.state.discord_user.is_none() => {}
             Ok(_) if self.state.recent_mentions_query.as_ref() != Some(&query) => {
-                tracing::info!(?query, "dropped recent mentions for an old filter");
+                tracing::trace!("discarded stale mentions");
             }
             Ok(mentions) => {
                 let mut kept: Vec<_> = mentions
@@ -666,12 +665,10 @@ impl Application {
                     .collect();
                 kept.sort_by_key(|(_, message)| std::cmp::Reverse(message.timestamp));
                 kept.truncate(RECENT_MENTIONS);
-                tracing::info!(kept = kept.len(), "listed recent mentions");
+                tracing::debug!(kept = kept.len(), "loaded recent mentions");
                 self.state.recent_mentions = Arc::new(kept);
             }
-            Err(error) => {
-                tracing::warn!(%error, "could not list recent mentions");
-            }
+            Err(_) => {}
         }
     }
 

@@ -18,7 +18,7 @@ const TOO_FAST: &str = "Slow down! You're clicking too fast.";
 /// Why an interaction Discord didn't take failed, as Discord's client says
 /// it: a refusal in its words, anything else in Yapfast's.
 fn refused(error: &anyhow::Error) -> String {
-    tracing::debug!("Discord refused an interaction: {error:#}");
+    tracing::debug!(failure = ?yapfast_discord::api::request_failure(error), "Discord refused an interaction");
     match error.downcast_ref::<yapfast_discord::api::Refused>() {
         Some(refused) if refused.rate_limited() => TOO_FAST.to_owned(),
         Some(_) => FAILED.to_owned(),
@@ -152,7 +152,9 @@ fn autocomplete(run: CommandRun, discord: Result<&Discord, &str>, events: &Unbou
                 let _ = events.send(Event::AutocompleteChoices { nonce, choices });
             }
             Ok(None) => {}
-            Err(error) => tracing::debug!("an autocomplete failed: {error:#}"),
+            Err(error) => {
+                tracing::trace!(failure = ?yapfast_discord::api::request_failure(&error), "Discord autocomplete failed");
+            }
         }
     });
 }

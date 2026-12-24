@@ -383,8 +383,9 @@ change of the target is logged as "changing the stream's bitrate", with
 `kbps`, the `reason`, the report's `round_trip_ms` and `lost` (out of 256),
 and the lowest round trip (`lowest_ms`); the encoder following it logs "the
 encoder follows the stream's target". The voice connection logs the voice server's RTCP too, to compare
-with a sender Discord accepts. Messages the stream server sends are logged
-too, except those carrying keys.
+with a sender Discord accepts. With `YAPFAST_LOG=trace`, the stream gateway
+records opcodes while sharing or watching, omitting ready, session description
+and heartbeat acknowledgment events.
 
 On Windows, when a Go Live UDP send returns WSAENOBUFS (10055), the
 stream continues and counts the rejected packet in `send_buffer_drops`
@@ -452,10 +453,9 @@ off for. With `YAPFAST_LOG=debug` it logs what it received every 5 s (`stream
 received`): packets out of order, resent, recovered, given up on, keyframes
 asked for, the packets that carried a transport-wide sequence number
 (`numbered`), the feedback sent about them, and the header extension ids that
-came (`extensions`, as bits). Every voice and stream connection logs at
-connect, at the default level, the experiments the server's ready message
-offered and the bandwidth estimation experiment its session description
-picked, if any. The worker decodes with libvpx or with the FFmpeg H264 decoder in
+came (`extensions`, as bits). At debug level, each voice and stream connection
+records the negotiated transport encryption mode and whether the gateway
+included experiment fields. The worker decodes with libvpx or with the FFmpeg H264 decoder in
 libwebrtc's archive (`native/decode.c`), AV1 with the dav1d in the same
 archive (`native/av1.c`), a picture out for each frame in, or H265 with the
 HEVC decoder of `vendor/ffmpeg-src`'s FFmpeg (`native/hevc.c`), which

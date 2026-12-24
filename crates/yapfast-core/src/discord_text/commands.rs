@@ -75,7 +75,7 @@ pub fn command(
             let (discord, channel) = (discord.clone(), channel.to_owned());
             tokio::spawn(async move {
                 if let Err(error) = discord.typing(&channel).await {
-                    tracing::debug!(%error, "could not say this account is typing");
+                    tracing::debug!(failure = ?yapfast_discord::api::request_failure(&error), "typing notice failed");
                 }
             });
         }
@@ -1040,7 +1040,7 @@ fn forward(
             .forward((guild, channel, id), (target_guild, target), silent)
             .await
             .map_err(|error| {
-                tracing::warn!(error = format!("{error:#}"), "could not forward a message");
+                tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not forward a message");
                 ForwardFailure::Forward(error.to_string())
             });
         if let (Ok(()), Some(note)) = (&result, note) {
@@ -1049,7 +1049,7 @@ fn forward(
                 .await
                 .map_err(|error| {
                     tracing::warn!(
-                        error = format!("{error:#}"),
+                        failure = ?yapfast_discord::api::request_failure(&error),
                         "could not send a forward's note"
                     );
                     ForwardFailure::Note(error.to_string())
@@ -1099,7 +1099,7 @@ fn peek(
         {
             Ok(messages) => Ok(peeked(&discord, &room, &messages, &previews)),
             Err(error) => {
-                tracing::debug!(error = format!("{error:#}"), "could not peek at a channel");
+                tracing::debug!(failure = ?yapfast_discord::api::request_failure(&error), "channel preview failed");
                 Err(error.to_string())
             }
         };
@@ -1149,7 +1149,7 @@ fn unreads(
             }),
             Err(error) => {
                 tracing::debug!(
-                    error = format!("{error:#}"),
+                    failure = ?yapfast_discord::api::request_failure(&error),
                     "could not load a room's unreads"
                 );
                 Err(error.to_string())
