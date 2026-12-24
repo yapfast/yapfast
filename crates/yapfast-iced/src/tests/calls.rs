@@ -1630,10 +1630,8 @@ fn the_corner_pictures_grip_over_its_stop_button_resizes() {
     assert!(app.client.state().voice.sharing.is_some());
 }
 
-#[test]
-fn the_call_this_account_is_in_lists_it_first_under_its_channel() {
-    let (mut app, _folder, room) = in_call();
-    let person = |id: &str, name: &str| yapfast_core::chat::VoicePerson {
+fn voice_person(id: &str, name: &str) -> yapfast_core::chat::VoicePerson {
+    yapfast_core::chat::VoicePerson {
         id: id.into(),
         name: name.into(),
         avatar: None,
@@ -1648,7 +1646,70 @@ fn the_call_this_account_is_in_lists_it_first_under_its_channel() {
         joined: None,
         style: None,
         tag: None,
+    }
+}
+
+#[test]
+fn a_streamer_click_follows_the_person_even_if_the_sidebar_changes() {
+    let (mut app, _folder, room) = in_call();
+    super::change(&mut app, |state| {
+        let lounge = state.rooms.iter_mut().find(|r| r.id == room).unwrap();
+        std::sync::Arc::make_mut(lounge).people = ["Bob Listed", "Ann Listed"]
+            .map(|name| {
+                let mut person = voice_person(name, name);
+                person.streaming = true;
+                person
+            })
+            .into();
+    });
+    let click = |app: &mut App, name: &str| {
+        interact(app, |ui| {
+            let at = last(ui, name);
+            ui.point_at(at);
+            ui.simulate(iced_test::simulator::click());
+        });
     };
+    click(&mut app, "Bob Listed");
+    let due = app.call.stream_click.as_ref().unwrap().due;
+    assert!(app.profiles.card.is_none());
+    super::change(&mut app, |state| {
+        let lounge = state.rooms.iter_mut().find(|r| r.id == room).unwrap();
+        std::sync::Arc::make_mut(lounge).people.swap(0, 1);
+    });
+    click(&mut app, "Ann Listed");
+    let _ = crate::call::update(&mut app, Event::StreamerProfile(due));
+    assert!(app.profiles.card.is_none());
+    let due = app.call.stream_click.as_ref().unwrap().due;
+    let _ = crate::call::update(&mut app, Event::StreamerProfile(due));
+    assert_eq!(app.profiles.card.as_ref().unwrap().user, "Ann Listed");
+}
+
+#[test]
+fn double_clicking_a_streamer_focuses_the_stream_without_opening_a_profile() {
+    let (mut app, _folder, room) = in_call();
+    super::change(&mut app, |state| {
+        let mut bob = state.voice.participants[0].clone();
+        bob.id = "bob".into();
+        bob.person = "bob".into();
+        bob.local = false;
+        bob.streaming = true;
+        state.voice.participants.push(bob);
+    });
+    let click = Event::ClickStreamer(room, "bob".into());
+    let _ = crate::call::update(&mut app, click.clone());
+    let due = app.call.stream_click.as_ref().unwrap().due;
+    let _ = crate::call::update(&mut app, click);
+    let _ = crate::call::update(&mut app, Event::StreamerProfile(due));
+    assert_eq!(
+        app.call.focus,
+        Some(crate::call::Focus::Stream("bob".into()))
+    );
+    assert!(app.profiles.card.is_none());
+}
+
+#[test]
+fn the_call_this_account_is_in_lists_it_first_under_its_channel() {
+    let (mut app, _folder, room) = in_call();
     // Discord lists a channel's people by name; this account is among them.
     let you = app.client.state().voice.participants[0].person.clone();
     super::change(&mut app, |state| {
@@ -1663,9 +1724,9 @@ fn the_call_this_account_is_in_lists_it_first_under_its_channel() {
             .find(|listed| listed.id == room)
             .expect("Lounge");
         std::sync::Arc::make_mut(lounge).people = vec![
-            person("ann", "Ann Listed"),
-            person("bob", "Bob Listed"),
-            person(&you, "Zed Listed"),
+            voice_person("ann", "Ann Listed"),
+            voice_person("bob", "Bob Listed"),
+            voice_person(&you, "Zed Listed"),
         ];
     });
     let mut at = Vec::new();
