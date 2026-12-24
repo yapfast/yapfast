@@ -269,9 +269,10 @@ fn discord_mentions_search_the_server_and_name_roles() {
     app.dispatch(Action::SetDraft(
         "@Bobby and @mods, look in #general :talk: :party:".into(),
     ));
-    let Command::Send { body, .. } = send_command(app.dispatch(Action::Send)) else {
+    let Command::Send { body, options, .. } = send_command(app.dispatch(Action::Send)) else {
         unreachable!()
     };
+    assert_eq!(options.split_delay, None);
     assert_eq!(body, "<@9> and <@&30>, look in <#11> <:talk:5> <a:party:6>");
     app.apply(Event::SendResult {
         room,
@@ -281,6 +282,7 @@ fn discord_mentions_search_the_server_and_name_roles() {
     // `@silent` sends a message that notifies nobody, and links lose their
     // tracking.
     app.dispatch(Action::StripTracking(true));
+    app.dispatch(Action::SplitLongMessages(true));
     app.dispatch(Action::SetDraft(
         "@silent see https://a.example/p?utm_source=x&id=2".into(),
     ));

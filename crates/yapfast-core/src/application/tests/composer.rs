@@ -76,6 +76,7 @@ fn a_reply_mentions_its_author_unless_switched_off() {
         Some(Compose::Reply { ping: true, .. })
     ));
     app.dispatch(Action::ToggleReplyPing { aside: false });
+    app.dispatch(Action::SplitLongMessages(true));
     app.dispatch(Action::SetDraft("@silent hi".into()));
     let Command::Send { body, options, .. } = send_command(app.dispatch(Action::Send)) else {
         unreachable!()

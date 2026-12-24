@@ -7,8 +7,9 @@ Discord REST requests have a 60-second timeout per attempt. JSON responses
 are limited to 16 MiB, including when the length is unknown. Media downloads
 have separate limits.
 
-The composer splits long outgoing text after mentions and custom emoji
-take their wire form. The first part
+With [Split long Discord messages](../client/writing.md) enabled, the composer
+splits long outgoing text after mentions and custom emoji take their wire
+form. The first part
 carries any reply or files. Each next part uses the same send route and
 rate-limit handling and waits for the preceding part and any channel slowmode.
 

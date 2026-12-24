@@ -7022,6 +7022,10 @@ msgstr "Pošli zprávu, když někdo vylepší tento server."
 msgid "Send a random welcome message when someone joins this server."
 msgstr "Pošli náhodnou uvítací zprávu vždy, když se někdo připojí k tomuto serveru."
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Send drafts over the character limit in separate messages."
+msgstr "Koncepty překračující limit znaků odešle jako samostatné zprávy."
+
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send Friend Request"
 msgstr "Odeslat žádost o přátelství"
@@ -7649,6 +7653,10 @@ msgstr "Řeč omezena"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Spends the whole bitrate on every moment, quiet ones too, rather than on average."
 msgstr "Využívá celý bitový tok v každém okamžiku, i v klidu, místo průměru."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Split long Discord messages"
+msgstr "Rozdělovat dlouhé zprávy na Discordu"
 
 #: crates/yapfast-iced/src/forum.rs crates/yapfast-iced/src/media.rs
 msgid "SPOILER"

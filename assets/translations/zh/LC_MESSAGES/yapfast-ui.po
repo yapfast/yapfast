@@ -7012,6 +7012,10 @@ msgstr "当有人为此服务器助力时发送一条消息。"
 msgid "Send a random welcome message when someone joins this server."
 msgstr "当有人加入此服务器时发送一条随机欢迎消息。"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Send drafts over the character limit in separate messages."
+msgstr "将超出字符限制的草稿拆分为多条消息发送。"
+
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send Friend Request"
 msgstr "发送好友请求"
@@ -7639,6 +7643,10 @@ msgstr "语音受限"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Spends the whole bitrate on every moment, quiet ones too, rather than on average."
 msgstr "每个时刻都占用全部比特率，包括静音时刻，而非平均分配。"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Split long Discord messages"
+msgstr "拆分过长的 Discord 消息"
 
 #: crates/yapfast-iced/src/forum.rs crates/yapfast-iced/src/media.rs
 msgid "SPOILER"

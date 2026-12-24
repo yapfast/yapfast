@@ -814,6 +814,8 @@ pub struct AppState {
     pub reply_ping: bool,
     /// Tracking parameters come out of the links in sent messages.
     pub strip_tracking: bool,
+    /// Send Discord drafts over the account's limit in separate messages.
+    pub split_long_messages: bool,
     /// Nameplates aren't fetched or shown, in member lists or on the
     /// account's card.
     pub hide_nameplates: bool,
@@ -3126,6 +3128,8 @@ pub enum Action {
     },
     /// Take tracking parameters out of links in sent messages.
     StripTracking(bool),
+    /// Allow a single Discord draft to send multiple messages.
+    SplitLongMessages(bool),
     /// Turns nameplates off, or on again.
     HideNameplates(bool),
     /// Leave out messages from people this account blocked, rather than
@@ -5812,6 +5816,10 @@ impl Application {
             }
             Action::StripTracking(strip) => {
                 self.state.strip_tracking = strip;
+                vec![]
+            }
+            Action::SplitLongMessages(on) => {
+                self.state.split_long_messages = on;
                 vec![]
             }
             Action::HideNameplates(hide) => {

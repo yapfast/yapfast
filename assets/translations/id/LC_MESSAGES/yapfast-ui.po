@@ -7012,6 +7012,10 @@ msgstr "Kirim pesan saat seseorang meningkatkan server ini."
 msgid "Send a random welcome message when someone joins this server."
 msgstr "Kirim pesan selamat datang acak saat seseorang bergabung ke server ini."
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Send drafts over the character limit in separate messages."
+msgstr "Kirim draf yang melebihi batas karakter sebagai beberapa pesan terpisah."
+
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send Friend Request"
 msgstr "Kirim permintaan pertemanan"
@@ -7639,6 +7643,10 @@ msgstr "Pembicaraan terbatas"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Spends the whole bitrate on every moment, quiet ones too, rather than on average."
 msgstr "Menghabiskan seluruh bit rate di setiap momen, termasuk yang tenang, bukan rata-rata."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Split long Discord messages"
+msgstr "Pisahkan pesan Discord yang panjang"
 
 #: crates/yapfast-iced/src/forum.rs crates/yapfast-iced/src/media.rs
 msgid "SPOILER"
