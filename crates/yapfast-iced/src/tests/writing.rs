@@ -286,6 +286,21 @@ fn forward_in_a_messages_menu_opens_the_dialog_which_ticks_and_closes() {
 }
 
 #[test]
+fn ctrl_up_in_an_inline_edit_keeps_focus_in_the_edit() {
+    let (mut app, _folder) = preview();
+    interact(&mut app, |ui| {
+        ui.click(Id::new(COMPOSER)).expect("the composer");
+        ui.tap_key(keyboard::Key::Named(key::Named::ArrowUp));
+    });
+    interact(&mut app, |ui| {
+        ui.click(Id::new(EDIT)).expect("the edit's field");
+        chord(ui, key::Named::ArrowUp, keyboard::Modifiers::CTRL);
+    });
+    assert!(app.keyed.is_none());
+    assert!(app.composer.editing.is_some());
+}
+
+#[test]
 fn ctrl_up_steps_into_the_messages_and_r_replies_to_the_one_stepped_on() {
     let (mut app, _folder) = preview();
     interact(&mut app, |ui| {

@@ -104,7 +104,7 @@ fn end_returns_to_the_present_from_older_history() {
 }
 
 #[test]
-fn page_keys_step_a_view_through_the_messages_after_alt_up() {
+fn page_keys_step_a_view_through_the_messages_after_ctrl_up() {
     let (mut app, _folder) = preview();
     let items = long_history(&mut app, 80);
     laid_out(&mut app);

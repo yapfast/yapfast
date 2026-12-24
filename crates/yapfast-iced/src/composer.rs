@@ -1348,6 +1348,7 @@ fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Messag
     .message_height(ctx.look.window.height, crate::style::scrollbar(theme))
     .font(theme.font("body", crate::fonts::REGULAR))
     .pastes()
+    .focus_messages()
     .tabs(commanding)
     .empty_edges(!commanding)
     .suggesting(crate::suggest::suggesting(ctx, Writing::Draft));

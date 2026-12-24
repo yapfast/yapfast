@@ -440,6 +440,8 @@ pub struct Field<'a, M> {
     breaks: bool,
     /// Ctrl+V asks the app (`Event::Paste`).
     pastes: bool,
+    /// Ctrl+Up takes focus to the conversation's messages.
+    focus_messages: bool,
     /// Tab and Backspace at its start go to the app.
     tabs: bool,
     empty_edges: bool,
@@ -521,6 +523,7 @@ impl<'a, M: Clone> Field<'a, M> {
             single: false,
             breaks: false,
             pastes: false,
+            focus_messages: false,
             tabs: false,
             empty_edges: false,
             enabled: true,
@@ -537,6 +540,12 @@ impl<'a, M: Clone> Field<'a, M> {
     /// Ctrl+V asks the app, which may find files or a picture to attach.
     pub fn pastes(mut self) -> Self {
         self.pastes = true;
+        self
+    }
+
+    /// The main composer hands Ctrl+Up to the timeline.
+    pub fn focus_messages(mut self) -> Self {
+        self.focus_messages = true;
         self
     }
 
@@ -1501,7 +1510,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Field<'_, M> {
                         return publish(shell, Event::BackFromEmpty);
                     }
                     (Some(key::Named::ArrowUp), _)
-                        if *modifiers == keyboard::Modifiers::CTRL && !self.single =>
+                        if *modifiers == keyboard::Modifiers::CTRL && self.focus_messages =>
                     {
                         return publish(shell, Event::UpToMessages);
                     }
