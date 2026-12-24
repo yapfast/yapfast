@@ -74,17 +74,31 @@ pub enum Stderr {
     Inherit,
     Null,
     File(File),
-    Pipe(std::io::PipeWriter),
+    /// Forward to the desktop log at its saved level, or inherit YAPFAST_LOG.
+    Pipe {
+        writer: std::io::PipeWriter,
+        level: Option<&'static str>,
+    },
 }
 
 impl Stderr {
+    fn environment(&self) -> Vec<(OsString, OsString)> {
+        let level = match self {
+            Self::Pipe { level, .. } => *level,
+            _ => None,
+        };
+        environment_with_log(level)
+    }
+
     /// As a child's standard error, leaving this to try again with.
     fn stdio(&self) -> Stdio {
         match self {
             Stderr::Inherit => Stdio::inherit(),
             Stderr::Null => Stdio::null(),
             Stderr::File(file) => file.try_clone().map_or_else(|_| Stdio::null(), Stdio::from),
-            Stderr::Pipe(pipe) => pipe.try_clone().map_or_else(|_| Stdio::null(), Stdio::from),
+            Stderr::Pipe { writer, .. } => writer
+                .try_clone()
+                .map_or_else(|_| Stdio::null(), Stdio::from),
         }
     }
 }
@@ -220,7 +234,7 @@ pub fn start(data_dir: &Path, stderr: Stderr, memory_bytes: u64) -> Result<Helpe
     launch_at(
         &program,
         &arguments,
-        &environment(),
+        &stderr.environment(),
         stderr,
         &confine,
         chosen,
@@ -615,8 +629,15 @@ fn selftest(program: &Path, confine: &Confine, start: Start) -> Result<SelfTestR
 
 /// The helper's environment: nothing of the parent's but what it needs.
 pub fn environment() -> Vec<(OsString, OsString)> {
+    environment_with_log(None)
+}
+
+fn environment_with_log(level: Option<&str>) -> Vec<(OsString, OsString)> {
     let mut pairs = Vec::new();
-    if let Some(level) = std::env::var_os("YAPFAST_LOG") {
+    if let Some(level) = level
+        .map(OsString::from)
+        .or_else(|| std::env::var_os("YAPFAST_LOG"))
+    {
         pairs.push((OsString::from("YAPFAST_LOG"), level));
     }
     #[cfg(windows)]
@@ -698,7 +719,6 @@ fn launch_at(
             }
             Err(error) => {
                 tracing::warn!(
-                    error = %format!("{error:#}"),
                     "the plugin helper could not be started in an AppContainer; it runs in the job alone"
                 );
                 set_container_failure(Some(format!("{error:#}")));
@@ -998,6 +1018,21 @@ mod tests {
     fn the_job_ceiling_is_the_budget_plus_the_headroom() {
         assert_eq!(job_memory_limit(2048 << 20), (2048 + 256) << 20);
         assert_eq!(job_memory_limit(u64::MAX), u64::MAX, "it saturates");
+    }
+
+    #[test]
+    fn the_desktop_level_sets_the_helpers_only_log_filter() {
+        for level in ["error", "info", "off"] {
+            let (_reader, writer) = std::io::pipe().unwrap();
+            let pairs = Stderr::Pipe {
+                writer,
+                level: Some(level),
+            }
+            .environment();
+            let mut filters = pairs.iter().filter(|(key, _)| key == "YAPFAST_LOG");
+            assert_eq!(filters.next().unwrap().1, level);
+            assert!(filters.next().is_none());
+        }
     }
 
     #[test]

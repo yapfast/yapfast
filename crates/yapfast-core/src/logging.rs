@@ -250,13 +250,20 @@ pub fn set_desktop_level(level: LogLevel) {
 }
 
 #[cfg(feature = "plugins")]
-pub(crate) fn plugin_log_pipe() -> io::Result<Option<io::PipeWriter>> {
-    if DESKTOP_LOG.get().is_none() {
-        return Ok(None);
-    }
+pub(crate) fn plugin_stderr() -> io::Result<yapfast_plugins::spawn::Stderr> {
+    use yapfast_plugins::spawn::Stderr;
+
+    let Some(desktop) = DESKTOP_LOG.get() else {
+        return Ok(Stderr::Inherit);
+    };
+    let level = desktop
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .level
+        .map(LogLevel::setting);
     let (reader, writer) = io::pipe()?;
     forward_worker_stderr(reader)?;
-    Ok(Some(writer))
+    Ok(Stderr::Pipe { writer, level })
 }
 
 /// Route desktop worker output through the parent's current level.

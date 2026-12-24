@@ -199,7 +199,10 @@ fn the_helper_writes_diagnostics_to_the_parent_pipe() {
         &program,
         &[OsString::from("stderr-pipe-test")],
         &spawn::environment(),
-        Stderr::Pipe(writer),
+        Stderr::Pipe {
+            writer,
+            level: None,
+        },
         &confine,
     )
     .unwrap();

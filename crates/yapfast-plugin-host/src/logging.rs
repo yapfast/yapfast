@@ -4,8 +4,8 @@
 //! Plugin diagnostics carry a plugin id. Guest log posts go directly to the pipe.
 //!
 //! `YAPFAST_LOG` is the variable Yapfast itself reads, and the only one: the
-//! helper started from the app inherits it, so one setting turns up the detail
-//! on both sides of the pipe. `RUST_LOG` is deliberately not read, because a
+//! desktop passes its saved level at launch, or the inherited value when no
+//! level is saved. `RUST_LOG` is deliberately not read, because a
 //! guest's environment is cleared and a stray variable in a developer's shell
 //! shouldn't change what a plugin sees.
 

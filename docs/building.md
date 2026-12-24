@@ -516,8 +516,10 @@ Choose **Info**, **Error**, or **None**. Every build, stable included,
 defaults to **Info**, so a bug report comes with a log. An explicit
 `YAPFAST_LOG` overrides the default until a level is saved. **None**
 immediately stops desktop log output to the file and console, including output
-from existing stream workers and the plugin helper. Workers set their own
-verbosity at launch. After 2,000 lines, the next entry starts the file over.
+from existing stream workers and the plugin helper. Both read the saved level
+at launch, falling back to `YAPFAST_LOG` when no level is saved. Changes to
+**Error** or **Info** take effect for workers on their next launch.
+After 2,000 lines, the next entry starts the file over.
 An existing file larger than 4 MiB also starts over when opened for logging.
 
 If the desktop main thread panics or the desktop stops with an error, Yapfast

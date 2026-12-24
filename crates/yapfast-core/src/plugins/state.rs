@@ -210,16 +210,10 @@ impl PluginState {
             bridge::Host {
                 tasks: Arc::new(crate::plugins::tasks::Tasks::default()),
                 stderr: || {
-                    use yapfast_plugins::spawn::Stderr;
-
-                    match crate::logging::plugin_log_pipe() {
-                        Ok(Some(writer)) => Stderr::Pipe(writer),
-                        Ok(None) => Stderr::Inherit,
-                        Err(error) => {
-                            tracing::warn!(kind = ?error.kind(), "plugin log pipe failed");
-                            Stderr::Null
-                        }
-                    }
+                    crate::logging::plugin_stderr().unwrap_or_else(|error| {
+                        tracing::warn!(kind = ?error.kind(), "plugin log pipe failed");
+                        yapfast_plugins::spawn::Stderr::Null
+                    })
                 },
             },
             as_wire,
