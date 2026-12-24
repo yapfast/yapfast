@@ -171,7 +171,7 @@ impl<'a> View<'a> {
         if fold.unread && !room.badge.is_empty() {
             face = face.push(
                 container(mention_badge::pill(
-                    theme,
+                    &self.cx,
                     &room.badge,
                     room.badge_kind,
                     ROW_COUNT,

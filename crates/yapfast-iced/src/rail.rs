@@ -3338,7 +3338,7 @@ impl<'a> View<'a> {
                     self.mention_badge(marks.badge, marks.badge_kind, tiles.badge)
                 }
                 _ => mention_badge::pill(
-                    theme,
+                    &self.cx,
                     marks.badge,
                     marks.badge_kind,
                     RAIL_COUNT,
@@ -3379,7 +3379,7 @@ impl<'a> View<'a> {
         badge: yapfast_core::themes::lists::MentionBadge,
     ) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
-        let (kind_ground, kind_ink) = mention_badge::colours(theme, kind);
+        let (kind_ground, kind_ink) = mention_badge::colours(&self.cx, kind);
         let ground = badge.ground.map(crate::themes::argb).unwrap_or(kind_ground);
         let ink = badge.ink.map(crate::themes::argb).unwrap_or(kind_ink);
         let radius = badge.radius.unwrap_or(RAIL_COUNT.height / 2.0);

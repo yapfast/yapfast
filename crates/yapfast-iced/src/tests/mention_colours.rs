@@ -1,5 +1,5 @@
 //! The mention badge on a server's tile in the rail and on a channel's row
-//! takes the colour of the kind of ping it counts, as Discord is testing it:
+//! takes the colour of the kind of ping it counts by default:
 //! the theme's `mention-*` colours, the most important kind there on top,
 //! and the count the total.
 
@@ -126,17 +126,75 @@ fn the_badges_are_drawn_in_the_colour_of_their_kind() {
 }
 
 #[test]
+fn red_only_changes_existing_badges_and_reset_restores_their_colours() {
+    use crate::app::settings;
+    use crate::settings::{Card, Event, Pref, Section};
+
+    let (mut app, data) = marked(Marked {
+        role: 1,
+        everyone: 2,
+        ..Default::default()
+    });
+    let red = app.theme.danger;
+    let teal = app.theme.mention_role;
+    let before = pixels_of(&app, red);
+    let (quiet, _folder) = marked(Marked::default());
+    let baseline = pixels_of(&quiet, teal);
+    // Finish the closing animation before taking each snapshot.
+    let _ = app.open_settings(Section::Appearance);
+    let _ = app.update(settings(Event::Pref(Pref::MentionColours(false))));
+    let _ = app.close_settings();
+    app.win.settings.gone();
+    // A custom direct-mention colour must not replace the original red.
+    app.theme.mention_direct = Color::BLACK;
+    assert_eq!(
+        super::start(&data, false).layout.prefs.mention_colours,
+        Some(false)
+    );
+    for kind in [
+        MentionKind::Direct,
+        MentionKind::Role,
+        MentionKind::Everyone,
+        MentionKind::Low,
+    ] {
+        assert_eq!(
+            mention_badge::colours(&app.ctx(), kind),
+            (red, app.theme.on_danger)
+        );
+    }
+    assert!(pixels_of(&app, red) > before + 200);
+    assert!(pixels_of(&app, teal) < baseline + 40);
+    let tile = app
+        .rail
+        .items
+        .iter()
+        .find(|item| item.id == "discord:10")
+        .unwrap();
+    assert_eq!(tile.badge, "3");
+    assert_eq!(tile.badge_kind, MentionKind::Role);
+    let _ = app.open_settings(Section::Appearance);
+    let _ = app.update(settings(Event::Reset(Card::Sidebar)));
+    let _ = app.close_settings();
+    app.win.settings.gone();
+    assert_eq!(
+        super::start(&data, false).layout.prefs.mention_colours,
+        Some(true)
+    );
+    assert!(pixels_of(&app, teal) > baseline + 200);
+}
+
+#[test]
 fn a_badge_takes_its_colours_from_the_theme_and_a_direct_one_is_its_red() {
     let (app, _folder) = marked(Marked::default());
     let theme = &app.theme;
     assert_eq!(
-        mention_badge::colours(theme, MentionKind::Direct),
+        mention_badge::colours(&app.ctx(), MentionKind::Direct),
         (theme.danger, theme.on_danger),
         "by name is the red it always was"
     );
     let colours: Vec<Color> = [MentionKind::Role, MentionKind::Everyone, MentionKind::Low]
         .into_iter()
-        .map(|kind| mention_badge::colours(theme, kind).0)
+        .map(|kind| mention_badge::colours(&app.ctx(), kind).0)
         .collect();
     assert_eq!(
         colours,

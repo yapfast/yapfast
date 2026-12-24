@@ -2059,6 +2059,10 @@ msgstr "Lange Nachrichten einklappen"
 msgid "Colour"
 msgstr "Farbe"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Colour badges by mention type"
+msgstr "Abzeichen nach Art der Erwähnung färben"
+
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Colours and effects don't show in servers, and may look different across Discord."
 msgstr "Farben und Effekte werden auf Servern nicht angezeigt und können in Discord anders aussehen."
@@ -8628,6 +8632,10 @@ msgstr "Rauschunterdrückung ausschalten"
 #: crates/yapfast-iced/src/settings/theme_page.rs
 msgid "Turn off theme"
 msgstr "Design deaktivieren"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Turn off to show all mention counts in red."
+msgstr "Ausschalten, um alle Erwähnungszähler in Rot anzuzeigen."
 
 #: crates/yapfast-iced/src/call/dock.rs crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Turn on camera"

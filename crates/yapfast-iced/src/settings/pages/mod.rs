@@ -103,6 +103,7 @@ pub enum Pref {
     BoostGems(bool),
     BoostGoal(bool),
     PlainFolderIcons(bool),
+    MentionColours(bool),
     ShareTyping(bool),
     ReplyPing(bool),
     StripTracking(bool),
@@ -389,6 +390,10 @@ impl Settings {
                 prefs.plain_folder_icons = on;
                 cx.keep("plain_folder_icons", on);
                 cx.request(Request::Changed(Shown::Sidebar));
+            }
+            Pref::MentionColours(on) => {
+                prefs.mention_colours = Some(on);
+                cx.keep("mention_colours", on);
             }
             Pref::ShareTyping(on) => {
                 prefs.share_typing = Some(on);

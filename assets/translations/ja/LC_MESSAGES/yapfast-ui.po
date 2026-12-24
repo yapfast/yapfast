@@ -2057,6 +2057,10 @@ msgstr "長いメッセージを折りたたむ"
 msgid "Colour"
 msgstr "色"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Colour badges by mention type"
+msgstr "メンションの種類ごとにバッジを色分けする"
+
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Colours and effects don't show in servers, and may look different across Discord."
 msgstr "色や効果はサーバーでは表示されず、Discord によって見た目が異なる場合があります。"
@@ -8623,6 +8627,10 @@ msgstr "ノイズ除去をオフにする"
 #: crates/yapfast-iced/src/settings/theme_page.rs
 msgid "Turn off theme"
 msgstr "テーマをオフ"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Turn off to show all mention counts in red."
+msgstr "オフにすると、すべてのメンション数が赤で表示されます。"
 
 #: crates/yapfast-iced/src/call/dock.rs crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Turn on camera"

@@ -1,17 +1,20 @@
-//! The badge that counts mentions, in the colour of the kind of ping it
-//! counts, as Discord is testing it: red for this account by name, blurple
-//! for @everyone, teal for a role, grey for a ping of low importance. The
-//! colours are the theme's `mention-*` tokens.
+//! Server and channel badges use the theme's `mention-*` colours.
+//! Choose the colours at draw time so toggling the setting preserves
+//! the kinds of mentions already counted.
 
 use crate::controls::{Count, count_badge, count_pill_in};
 use iced::{Color, Element};
 use yapfast_core::mention::{MentionKind, MentionKinds};
 
-use crate::theme::Theme;
+use crate::ctx::Ctx;
 
 /// The ground and ink of a badge counting mentions of `kind`. A direct one
 /// is the theme's red, as the badge always was.
-pub fn colours(theme: &Theme, kind: MentionKind) -> (Color, Color) {
+pub fn colours(cx: &Ctx<'_>, kind: MentionKind) -> (Color, Color) {
+    let theme = cx.look.theme;
+    if !cx.layout.prefs.mention_colours.unwrap_or(true) {
+        return (theme.danger, theme.on_danger);
+    }
     match kind {
         MentionKind::Direct => (theme.mention_direct, theme.on_danger),
         MentionKind::Role => (theme.mention_role, theme.on_mention),
@@ -28,12 +31,12 @@ pub fn badge_for(kinds: MentionKinds) -> (String, MentionKind) {
 
 /// [`yapfast_iced_kit::controls::count_pill`] in the colour of `kind`.
 pub fn pill<'a, M: Clone + 'a>(
-    theme: &Theme,
+    cx: &Ctx<'_>,
     count: &str,
     kind: MentionKind,
     look: Count,
     ring: Option<Color>,
 ) -> Element<'a, M> {
-    let (ground, ink) = colours(theme, kind);
-    count_pill_in(theme, count, look, ring, ground, ink)
+    let (ground, ink) = colours(cx, kind);
+    count_pill_in(cx.look.theme, count, look, ring, ground, ink)
 }

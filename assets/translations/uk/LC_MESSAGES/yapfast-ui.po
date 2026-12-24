@@ -2061,6 +2061,10 @@ msgstr "Сховати довгі повідомлення"
 msgid "Colour"
 msgstr "Колір"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Colour badges by mention type"
+msgstr "Колір значків за типом згадки"
+
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Colours and effects don't show in servers, and may look different across Discord."
 msgstr "Кольори та ефекти не відображаються в серверах і можуть виглядати по-різному в Discord."
@@ -8633,6 +8637,10 @@ msgstr "Вимкнути підтиск"
 #: crates/yapfast-iced/src/settings/theme_page.rs
 msgid "Turn off theme"
 msgstr "Вимкнути тему"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Turn off to show all mention counts in red."
+msgstr "Вимкніть, щоб усі лічильники згадок були червоними."
 
 #: crates/yapfast-iced/src/call/dock.rs crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Turn on camera"
