@@ -190,17 +190,21 @@ impl Settings {
             cx.layout.prefs.tray_uses_application_icon = Some(follows);
             cx.keep("tray_uses_application_icon", follows);
         }
-        let key = match target {
+        match target {
             IconTarget::Application => {
-                cx.layout.prefs.application_icon = choice.clone();
-                "application_icon"
+                // Choosing Yap in the manual picker must keep matching off.
+                if cx.layout.prefs.application_icon_follows_theme.is_none() {
+                    cx.layout.prefs.application_icon_follows_theme = Some(false);
+                    cx.keep("application_icon_follows_theme", false);
+                }
+                cx.keep("application_icon", &choice);
+                cx.layout.prefs.application_icon = choice;
             }
             IconTarget::Tray => {
-                cx.layout.prefs.tray_icon = Some(choice.clone());
-                "tray_icon"
+                cx.keep("tray_icon", &choice);
+                cx.layout.prefs.tray_icon = Some(choice);
             }
-        };
-        cx.keep(key, choice);
+        }
         cx.request(Request::Changed(Pref::DesktopIcon(target)));
         Task::none()
     }

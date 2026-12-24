@@ -682,7 +682,9 @@ impl Prefs {
     }
 
     pub(crate) fn application_icon_follows_theme(&self) -> bool {
-        self.application_icon_follows_theme.unwrap_or(true)
+        // Older layouts have no switch. Keep a saved image or preset active.
+        self.application_icon_follows_theme
+            .unwrap_or(self.application_icon == crate::desktop::IconChoice::Default)
     }
 
     pub(crate) fn application_icon_theme(&self, theme: &str) -> Option<&'static str> {
@@ -809,12 +811,17 @@ fn tray_icon_follows_matching_presets_and_preserves_separate_choices() {
         (IconTarget::Application, Cow::Borrowed(&IconChoice::Default))
     );
     let mut prefs: Prefs = serde_json::from_value(json!({
-        "application_icon_follows_theme": false,
         "application_icon": {"theme": "dracula"},
         "tray_icon": {"theme": "dracula"}
     }))
     .unwrap();
-    assert_eq!(prefs.tray_artwork("yap").0, IconTarget::Application);
+    assert_eq!(
+        prefs.tray_artwork("yap"),
+        (
+            IconTarget::Application,
+            Cow::Borrowed(&IconChoice::Theme("dracula".into()))
+        )
+    );
 
     let separate = IconChoice::Theme("nord".into());
     prefs.tray_icon = Some(separate.clone());
@@ -843,6 +850,23 @@ fn tray_icon_follows_matching_presets_and_preserves_separate_choices() {
 
 #[cfg(test)]
 #[test]
+fn new_and_stock_icons_follow_the_theme_unless_switched_off() {
+    use crate::desktop::IconChoice;
+    use serde_json::json;
+
+    let stock: Prefs = serde_json::from_value(json!({"application_icon": "default"})).unwrap();
+    for mut prefs in [Prefs::default(), stock] {
+        assert_eq!(
+            *prefs.application_artwork("nord"),
+            IconChoice::Theme("nord".into())
+        );
+        prefs.application_icon_follows_theme = Some(false);
+        assert_eq!(*prefs.application_artwork("nord"), IconChoice::Default);
+    }
+}
+
+#[cfg(test)]
+#[test]
 fn application_icon_follows_the_theme_without_overwriting_the_manual_choice() {
     use crate::desktop::{IconChoice, IconTarget};
     use serde_json::json;
@@ -853,6 +877,10 @@ fn application_icon_follows_the_theme_without_overwriting_the_manual_choice() {
         "tray_icon": {"theme": "nord"}
     });
     let mut prefs: Prefs = serde_json::from_value(saved.clone()).unwrap();
+    assert_eq!(*prefs.application_artwork(catppuccin), IconChoice::Custom);
+
+    saved["application_icon_follows_theme"] = json!(true);
+    prefs = serde_json::from_value(saved.clone()).unwrap();
     assert_eq!(
         *prefs.application_artwork(catppuccin),
         IconChoice::Theme(catppuccin.into())
