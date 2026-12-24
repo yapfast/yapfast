@@ -414,7 +414,12 @@ impl Tracker {
     /// Applies one dispatched event; returns whether anything visible changed.
     pub(super) fn apply(&mut self, event: &Event, data: &Value) -> bool {
         // Where a message came decides whether it counts for little.
-        let muted = matches!(event, Event::MessageCreate) && self.muted_place(data);
+        let muted = matches!(event, Event::MessageCreate)
+            && (data["mention_everyone"] == true
+                || data["mention_roles"]
+                    .as_array()
+                    .is_some_and(|roles| !roles.is_empty()))
+            && self.muted_place(data);
         let unreads = self
             .unreads
             .apply(event, data, &self.me, &self.my_roles, muted);
@@ -1629,10 +1634,13 @@ impl Tracker {
             (Some(_), Some(known)) => known.parent.as_deref().unwrap_or(channel),
             _ => channel,
         };
-        let category = server
-            .and_then(|server| server.channel(place))
-            .filter(|known| known.thread.is_none())
-            .and_then(|known| known.parent.as_deref());
+        let category = if thread.is_some() {
+            server.and_then(|server| server.channel(place))
+        } else {
+            known
+        }
+        .filter(|known| known.thread.is_none())
+        .and_then(|known| known.parent.as_deref());
         (place, category, thread)
     }
 
