@@ -476,10 +476,10 @@ fn launch(
     let result = crash::run(&root, || {
         run_desktop(root.clone(), preview, start, instance)
     });
-    if result.is_err() && logging::desktop_level() == logging::LogLevel::Off {
+    if result.is_err() {
         std::process::exit(1);
     }
-    result
+    Ok(())
 }
 
 #[cfg(feature = "desktop")]

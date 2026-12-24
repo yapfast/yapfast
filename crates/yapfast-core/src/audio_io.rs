@@ -35,7 +35,7 @@ mod unsupported;
 #[cfg(not(any(target_os = "linux", target_os = "windows")))]
 use unsupported as platform;
 
-mod silent;
+pub(crate) mod silent;
 
 /// Whether streams are kept off the system's devices; see
 /// [`silence_audio`]. The core's own tests start so.

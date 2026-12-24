@@ -587,6 +587,40 @@ fn clears_a_status_today_at_midnight() {
 
 #[test]
 #[cfg(feature = "discord")]
+fn activity_history_requires_consent_for_the_current_account() {
+    use yapfast_discord::service::{Snapshot, Status};
+    let mut app = Application::default();
+    let online = |user: &str| {
+        discord_event(Snapshot {
+            status: Status::Online,
+            user_id: Some(user.into()),
+            show_game: true,
+            ..Default::default()
+        })
+    };
+    let consent = |effects: Vec<Effect>| {
+        effects.into_iter().find_map(|effect| match effect {
+            Effect::Backend(Command::Discord(DiscordCommand::ActivityHistory(user))) => Some(user),
+            _ => None,
+        })
+    };
+    assert_eq!(consent(app.apply(online("1"))), None);
+    assert_eq!(
+        consent(app.dispatch(Action::ActivityHistory(Arc::new(["1".into()].into())))),
+        Some(Some("1".into()))
+    );
+    assert_eq!(consent(app.apply(online("2"))), None);
+    assert_eq!(consent(app.apply(online("1"))), Some(Some("1".into())));
+    assert_eq!(
+        consent(app.dispatch(Action::ActivityHistory(Default::default()))),
+        Some(None)
+    );
+    assert_eq!(consent(app.apply(online("2"))), None);
+    assert_eq!(consent(app.apply(online("1"))), None);
+}
+
+#[test]
+#[cfg(feature = "discord")]
 fn shares_the_game_as_the_account_settings_say() {
     use yapfast_discord::{
         own_activity::Playing,

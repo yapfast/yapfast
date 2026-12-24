@@ -13,7 +13,8 @@ Advanced's button does: it leaves any call and opens a new Yapfast window
 with the saved settings.
 
 Settings → Window uses the application icon's choice in the tray by
-default. Turn off “Use the application icon in the tray” to choose a
+default, including when the application icon follows the theme. Turn off
+“Use the application icon in the tray” to choose a
 separate icon while Yapfast runs. A custom image keeps the unread dot in
 its lower-right corner. On Windows and Linux, a connected call replaces the
 tray artwork with a green ring while silent, a filled green circle while

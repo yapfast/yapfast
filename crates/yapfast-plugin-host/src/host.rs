@@ -88,9 +88,8 @@ pub fn run(options: Options) -> anyhow::Result<()> {
     // frames: the subscriber files them under their plugin instead of letting
     // them reach the terminal as if the helper had said them.
     crate::logging::init(pipe.reports());
-    for reason in &sandbox.missing {
-        warn!("OS sandbox: {reason}");
-    }
+    // Ready carries the sandbox report to the parent. It logs the count and
+    // keeps the details, which may contain local paths, on the Plugins page.
     let backend = QuickJsBackend::new(pipe.reports());
     let mut scheduler = Scheduler::start(backend, pipe.outbox(), pipe.waker(), Config::default())
         .context("starting the plugin workers")?;
@@ -188,7 +187,7 @@ fn dispatch(
             // A frame that doesn't decode means the two sides disagree about
             // the API, which the handshake should have caught; dropping it is
             // better than dropping the plugins that are still working.
-            warn!(%error, "a frame from Yapfast didn't decode; it is dropped");
+            warn!(failure = ?error.classify(), "invalid frame from Yapfast");
             return After::Continue;
         }
     };

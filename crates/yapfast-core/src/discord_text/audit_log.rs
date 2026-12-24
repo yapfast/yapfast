@@ -55,7 +55,7 @@ pub(super) async fn page(
         .map(|log| parse(&log))
         .map_err(|error| {
             tracing::warn!(
-                error = format!("{error:#}"),
+                failure = ?yapfast_discord::api::request_failure(&error),
                 "could not fetch the audit log"
             );
             format!("Discord didn't send the audit log: {error}")

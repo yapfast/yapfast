@@ -20,10 +20,13 @@ closes.
 
 Under the header, Sort & View (`sort_view_menu`) picks the order and,
 outside a media channel, List or Gallery View, and the forum's tags
-(`filter_tag_pill`) filter the posts, with Clear while any is picked.
-Gallery View (`gallery_view`) lays the cards out in up to four columns at
-least 250 px wide, each topped by its first picture cut to fit, a spoiler's
-placeholder, or the start of its first message.
+(`filter_tag_pill`) filter the posts, with Clear while any is picked. When
+the forum has tags, Tag Matching lets a member choose whether posts must
+match some or all of the selected tags. Reset to default restores the
+forum's sort, view and tag matching while keeping the selected tags.
+Gallery View (`gallery_view`) lays the cards out in
+up to four columns at least 250 px wide, each topped by its first picture cut
+to fit, a spoiler's placeholder, or the start of its first message.
 
 A post opened in place has its bar under the header (`post_bar_view`):
 React to post, opening the picker under itself for the post's first

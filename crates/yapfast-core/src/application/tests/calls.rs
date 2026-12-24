@@ -316,6 +316,36 @@ fn a_voice_channel_whose_chat_mentions_you_opens_its_chat_as_it_joins() {
 }
 
 #[test]
+fn clicking_the_same_voice_channel_after_a_failure_sends_another_join() {
+    let mut app = connected();
+    let id = "discord:10:11";
+    let mut room = preview_room(id, "Lounge", false, 3);
+    room.voice = true;
+    app.state.discord_online = true;
+    app.state.rooms.push(Arc::new(room));
+    let server = Arc::make_mut(&mut app.state.servers[0]);
+    server.channels.push(id.into());
+    let server = server.id.clone();
+    app.dispatch(Action::Navigate(Navigation::Server(server)));
+    app.state.selected = Some(id.into());
+    for phase in [Phase::Joining, Phase::Connected, Phase::Leaving] {
+        app.apply(call(phase, id, vec![]));
+        let mut ended = app.state.voice.clone();
+        ended.error = Some("Discord voice disconnected. Join again to reconnect.".into());
+        ended.disconnected();
+        app.apply(Event::Voice(ended));
+        assert!(
+            app.dispatch(Action::SelectRoom(id.into()))
+                .iter()
+                .any(|effect| matches!(
+                    effect,
+                    Effect::Backend(Command::Voice(voice::Command::Join(room))) if room == id
+                ))
+        );
+    }
+}
+
+#[test]
 fn a_discord_voice_channels_chat_opens_without_joining_it() {
     let mut app = connected();
     let id = "discord:10:11";
@@ -1091,5 +1121,47 @@ fn a_video_call_joins_then_turns_the_camera_on_once_connected_and_forgets_a_fail
         error: Some("Discord voice took too long to connect. Try again.".into()),
         ..Default::default()
     }));
+    assert!(app.state.pending_camera.is_none());
+}
+
+#[test]
+fn switching_to_a_video_call_keeps_the_camera_request_only_for_a_confirmed_join() {
+    let mut app = connected();
+    app.apply(call(Phase::Connected, "party-voice", vec![]));
+    let video = || Action::StartVideoCall("lounge".into());
+
+    app.dispatch(video());
+    app.dispatch(Action::CancelVoiceSwitch);
+    assert!(app.state.pending_camera.is_none());
+
+    app.dispatch(video());
+    app.dispatch(Action::RequestJoinVoice("lounge".into()));
+    assert!(
+        app.state.pending_camera.is_none(),
+        "voice alone supersedes video"
+    );
+
+    app.dispatch(video());
+    app.state.busy = true;
+    assert!(app.dispatch(Action::ConfirmVoiceSwitch).is_empty());
+    assert!(app.state.pending_camera.is_none());
+    app.state.busy = false;
+
+    app.dispatch(video());
+    assert!(matches!(
+        app.dispatch(Action::ConfirmVoiceSwitch).as_slice(),
+        [
+            Effect::Backend(Command::Voice(voice::Command::Leave)),
+            Effect::Backend(Command::Voice(voice::Command::Join(room))),
+        ] if room == "lounge"
+    ));
+    app.apply(Event::Voice(voice::State::default()));
+    app.apply(call(Phase::Joining, "lounge", vec![]));
+    assert_eq!(app.state.pending_camera.as_deref(), Some("lounge"));
+    let effects = app.apply(call(Phase::Connected, "lounge", vec![]));
+    assert!(effects.iter().any(|effect| matches!(
+        effect,
+        Effect::Backend(Command::Voice(voice::Command::Video(true)))
+    )));
     assert!(app.state.pending_camera.is_none());
 }

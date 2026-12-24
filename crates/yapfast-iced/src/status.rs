@@ -192,7 +192,13 @@ impl Status {
     /// emoji's button are the root's (`App::status_event`).
     pub fn update(&mut self, event: Event, cx: &mut Cx<'_>) -> Task<Message> {
         let before = self.popover_shape();
+        let was_open = self.popover.is_some();
         let task = self.update_inner(event, cx);
+        if was_open && self.popover.is_none() {
+            // The account's own card let go of its effect and frame pictures
+            // with the popover; its profile stays for the next opening.
+            cx.dispatch(Action::CloseOwnProfile);
+        }
         if self.popover_shape() != before {
             // The popover opened, closed, or grew or shrank in place over
             // the account card: a few frames redraw the window whole, so
@@ -406,12 +412,12 @@ impl<'a> View<'a> {
             profile.and_then(|profile| profile.theme),
             theme.panel,
         );
-        let card = self.cx.profiles.account.as_ref().map(|(_, shown)| shown);
-        let header = self.popover_header(card, &inks);
+        let shown = self.cx.profiles.account.as_ref().map(|(_, shown)| shown);
+        let header = self.popover_header(shown, &inks);
         let status = state.discord_presence.unwrap_or_default();
         let mut header = column![header];
         // Its badges, in Discord's pills.
-        if let Some(shown) = card.filter(|shown| {
+        if let Some(shown) = shown.filter(|shown| {
             self.cx.state.cosmetics.badges && !shown.look.profile().badges.is_empty()
         }) {
             header = header.push(
@@ -526,13 +532,25 @@ impl<'a> View<'a> {
                 .style(crate::profile::frame_style(
                     inks, theme, theme.line, 8.0, true,
                 ));
-        let mut place = Place::new(opaque(card), Point::new(crate::account::INSET, bottom), 8.0)
-            .anchor(Anchor::Bottom);
+        let card = crate::profile::account_popover(self.cx, shown, POPOVER, card.into());
+        let card = mouse_area(card)
+            .on_enter(Message::Profile(crate::profile::Event::AccountPointed(
+                true,
+            )))
+            .on_exit(Message::Profile(crate::profile::Event::AccountPointed(
+                false,
+            )));
+        // Its frame reaches past the card's sides: keep the card that far
+        // from the window's edge, still 4 px above the account card.
+        let left = crate::account::INSET.max(crate::profile::CARD_FRAME_SIDE);
+        let mut place =
+            Place::new(opaque(card), Point::new(left, bottom), 8.0).anchor(Anchor::Bottom);
         if popover.switching && accounts {
             // The list beside the card, its top level with the row's: the
             // row is the second group's first, which comes after the
             // custom status and the activity cards (or the game) when the body shows
-            // them.
+            // them. The path starts with the stack that puts the card's effect
+            // over it.
             let cards = if popover.cards.is_empty() {
                 usize::from(state.discord_playing.is_some())
             } else {
@@ -541,7 +559,7 @@ impl<'a> View<'a> {
             let group = usize::from(custom) + cards + 1;
             place = place.beside(
                 self.flyout(),
-                vec![0, 0, 1, group, 0, 0],
+                vec![0, 0, 0, 1, group, 0, 0],
                 0.0,
                 -FLYOUT_REACH,
             );
