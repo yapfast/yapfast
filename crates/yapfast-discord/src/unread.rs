@@ -350,13 +350,19 @@ impl Unreads {
                 else {
                     return false;
                 };
-                // Discord's count comes without kinds: they count as direct.
+                // Mark Unread and inbox undo both echo back from Discord.
+                // Keep the kinds when the ack confirms the same read state.
+                let mentions = data["mention_count"].as_u64().unwrap_or_default();
+                if self
+                    .reads
+                    .get(channel)
+                    .is_some_and(|read| read.last == id && read.mentions == mentions)
+                {
+                    return false;
+                }
                 self.reads.insert(
                     channel.to_owned(),
-                    Read::counted(
-                        id,
-                        MentionKinds::of_total(data["mention_count"].as_u64().unwrap_or_default()),
-                    ),
+                    Read::counted(id, MentionKinds::of_total(mentions)),
                 );
                 true
             }
@@ -441,12 +447,11 @@ impl Unreads {
         let Some(channel) = message["channel_id"].as_str() else {
             return false;
         };
-        let now = now();
         let Some(guild) = message["guild_id"].as_str() else {
             return !self
                 .settings
                 .get(PRIVATE)
-                .is_some_and(|settings| settings.channel_muted(channel, now));
+                .is_some_and(|settings| settings.channel_muted(channel, now()));
         };
         if thread.is_some_and(|thread| !thread.joined) {
             return self.mentions_me(guild, message, me, roles.get(guild));
@@ -994,11 +999,26 @@ mod tests {
         };
         unreads.mark_unread("13", 400, marked);
         assert_eq!(kinds(&unreads, "13"), marked);
+        let ack = |unreads: &mut Unreads, last: &str, count: u64| {
+            unreads.apply(
+                &Event::MessageAck,
+                &json!({"channel_id": "13", "message_id": last, "manual": true, "mention_count": count}),
+                "1",
+                &roles,
+                false,
+            );
+        };
+        ack(&mut unreads, "400", 2);
+        assert_eq!(kinds(&unreads, "13"), marked, "our manual ack echoes back");
 
         // They survive being saved; a state saved before them reads as direct.
         let saved = serde_json::to_value(unreads.save()).unwrap();
         let again: SavedUnreads = serde_json::from_value(saved).unwrap();
         assert_eq!(again.reads["13"].kinds(), marked);
+        ack(&mut unreads, "399", 2);
+        assert_eq!(kinds(&unreads, "13"), MentionKinds::of_total(2));
+        ack(&mut unreads, "399", 1);
+        assert_eq!(kinds(&unreads, "13"), MentionKinds::of_total(1));
         let old: Read = serde_json::from_value(json!({"last": 5, "mentions": 2})).unwrap();
         assert_eq!(old.kinds(), MentionKinds::of_total(2));
     }
@@ -1021,6 +1041,16 @@ mod tests {
         );
         assert!(unreads.muted_in("10", "4", None, None));
         assert!(unreads.muted_in("20", "21", None, None), "the whole server");
+        let mut thread = Thread {
+            mute: crate::notifications::Mute {
+                muted: true,
+                until: None,
+            },
+            ..Default::default()
+        };
+        assert!(unreads.muted_in("10", "11", None, Some(&thread)));
+        thread.mute.until = Some(1);
+        assert!(!unreads.muted_in("10", "11", None, Some(&thread)));
     }
 
     #[test]

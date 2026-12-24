@@ -10,6 +10,7 @@ fn unread_channel(unread: bool, last_read: u64) -> Event {
     };
     discord_event(Snapshot {
         status: Status::Online,
+        user_id: Some("1".into()),
         servers: vec![marked(
             Server {
                 id: "10".into(),
@@ -425,6 +426,39 @@ fn mark_unread_reads_up_to_the_message_before_and_holds_until_the_channel_is_lef
     // Left, it reads again as it opens.
     app.dispatch(Action::SelectRoom("discord:10:22".into()));
     assert_eq!(app.held_unread, None);
+}
+
+#[test]
+#[cfg(feature = "discord")]
+fn mark_unread_in_a_muted_channel_only_lowers_group_pings() {
+    use crate::mention::{MentionKind, MentionKinds};
+    let general = "discord:10:21";
+    let mut app = connected();
+    app.apply(unread_channel(false, 110));
+    app.dispatch(Action::Navigate(Navigation::Server("discord:10".into())));
+    app.dispatch(Action::SelectRoom(general.into()));
+    app.apply(window(general, chat::Direction::Latest, true));
+    let mut messages = discord_messages(108..=110, &[]);
+    for (message, kind) in messages.iter_mut().zip([
+        MentionKind::Direct,
+        MentionKind::Role,
+        MentionKind::Everyone,
+    ]) {
+        message.mentions_me = true;
+        message.mention_kind = Some(kind);
+    }
+    app.apply(Event::Timeline {
+        room: general.into(),
+        messages: timeline(messages),
+    });
+    change_marks(&mut app, |server, marks| {
+        marks.channel_mut(server, "21").unwrap().muted = true;
+    });
+    assert!(matches!(
+        app.dispatch(Action::MarkUnread("d:108".into())).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::MarkUnread { mentions, .. }))]
+            if *mentions == MentionKinds { direct: 1, low: 2, ..Default::default() }
+    ));
 }
 
 #[test]
