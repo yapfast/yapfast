@@ -360,11 +360,15 @@ place leads to the page and no further.
   default), is the window's alone: the floating card lists the
   connections the profile already carries.
 - Window (`pages/window.rs`): what the desktop sees of Yapfast. Icons
-  (`desktop_icons.rs`): Application
-  icon shows the colours of the built-in themes as preview tiles, with Yap
-  selected by default. The custom image is the last tile in the grid. The tray uses the application icon's selection by
-  default. Turning off “Use the
-  application icon in the tray” reveals the tray's own choices. A previously
+  (`desktop_icons.rs`): “Match the application icon to the theme” starts on
+  for new users and anyone upgrading with the stock Yap icon. A saved custom
+  image or preset stays active on upgrade, with matching off. When matching
+  is on, the selected built-in theme supplies the icon. Themes without a
+  matching icon use Yap. Turning matching off restores the manual choice
+  and shows the built-in themes as preview tiles. Choosing Yap here keeps
+  matching off.
+  The tray uses the effective application icon by default. Turning off
+  “Use the application icon in the tray” reveals the tray's own choices. A previously
   saved different preset or separate custom image starts with the switch
   off. The tray keeps its separate choice while the switch is on.
   The tile below the presets imports an image or selects the saved one.

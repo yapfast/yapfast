@@ -377,6 +377,12 @@ impl App {
                 if self.theme.id != before {
                     task = self.see_through_changed();
                 }
+                if self.theme_icon_changed() {
+                    task = Task::batch([
+                        task,
+                        self.change_desktop_icon(crate::desktop::IconTarget::Application),
+                    ]);
+                }
             }
             Pref::DesktopIcon(target) => task = self.change_desktop_icon(target),
             Pref::Noise => {

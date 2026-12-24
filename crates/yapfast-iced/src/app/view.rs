@@ -1075,6 +1075,12 @@ impl App {
         };
         self.themes.choose(self.client.root(), &theme.id);
         self.show_theme(theme);
+        if self.theme_icon_changed() {
+            self.requests
+                .push(crate::ctx::Request::Changed(crate::ctx::Pref::DesktopIcon(
+                    crate::desktop::IconTarget::Application,
+                )));
+        }
         self.theme_applied();
         true
     }

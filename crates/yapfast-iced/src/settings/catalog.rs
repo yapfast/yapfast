@@ -22,6 +22,7 @@ use yapfast_core::{
 use super::{
     Event, Section,
     appearance::{Cosmetic, Event as Look},
+    desktop_icons::Event as DesktopIcon,
     pages::Pref,
     theme_marketplace::Tab,
     voice::Event as Voice,
@@ -423,6 +424,8 @@ catalog! {
         later("Off, a channel shows at once."), "animation fade dissolve";
 
     // Window.
+    AppIconFollowsTheme in AppIcon: later("Match the application icon to the theme"),
+        later("Use the Yapfast icon for themes without a matching icon."), "", "theme automatic logo";
     AppIcon in AppIcon: later("Application icon"), "", "", "logo";
     TrayIcon in AppIcon: later("Use the application icon in the tray"), later("Off, the tray icon has its own choice."), "", "";
     SystemTitleBar in TitleBar: later("Use the system title bar"),
@@ -901,6 +904,9 @@ pub fn restore(key: Key, layout: &Layout, state: &AppState) -> Vec<Event> {
         }
         Key::ThemeReduceMotion => back_off(layout.reduce_motion, Pref::ReducedMotion),
         Key::ThemeTransitions if layout.theme_transitions => look(Look::ThemeTransitions(false)),
+        Key::AppIconFollowsTheme if !prefs.application_icon_follows_theme() => {
+            vec![Event::DesktopIcon(DesktopIcon::FollowTheme(true))]
+        }
         Key::DiscordBar => back_on(layout.discord_bar, Pref::DiscordBar),
         Key::CloseToTray => back_on(prefs.close_to_tray, Pref::CloseToTray),
         Key::MultipleWindows => back_off(prefs.multiple_windows, Pref::MultipleWindows),
@@ -971,6 +977,16 @@ mod tests {
                 entry.hint.len()
             );
         }
+    }
+
+    #[test]
+    fn resetting_icon_matching_restores_the_switch() {
+        let mut layout = Layout::default();
+        layout.prefs.application_icon_follows_theme = Some(false);
+        assert!(matches!(
+            restore(Key::AppIconFollowsTheme, &layout, &AppState::default()).as_slice(),
+            [Event::DesktopIcon(DesktopIcon::FollowTheme(true))]
+        ));
     }
 
     #[test]
