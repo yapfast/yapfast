@@ -477,6 +477,7 @@ impl Application {
         };
         let mut server = None;
         let text = match ask {
+            PersonAsk::LocalNickname => return vec![],
             PersonAsk::Note => None,
             PersonAsk::Nickname => match friend {
                 Some(friend) => Some(friend.nickname.clone().unwrap_or_default()),
@@ -552,6 +553,7 @@ impl Application {
                 self.state.person_dialog = None;
                 return self.call_person(user);
             }
+            PersonAsk::LocalNickname => return vec![],
             PersonAsk::Note => DiscordCommand::SetNote { user, note: text },
             PersonAsk::Nickname => DiscordCommand::SetNickname {
                 user,
@@ -638,7 +640,6 @@ impl Application {
         if self.state.preview {
             return vec![];
         }
-        tracing::info!(?query, "asking for recent mentions");
         vec![Effect::Backend(Command::Discord(
             DiscordCommand::RecentMentions(query),
         ))]
@@ -657,7 +658,7 @@ impl Application {
             // One that came after the account was unlinked isn't kept.
             Ok(_) if self.state.discord_user.is_none() => {}
             Ok(_) if self.state.recent_mentions_query.as_ref() != Some(&query) => {
-                tracing::info!(?query, "dropped recent mentions for an old filter");
+                tracing::trace!("discarded stale mentions");
             }
             Ok(mentions) => {
                 let mut kept: Vec<_> = mentions
@@ -666,12 +667,10 @@ impl Application {
                     .collect();
                 kept.sort_by_key(|(_, message)| std::cmp::Reverse(message.timestamp));
                 kept.truncate(RECENT_MENTIONS);
-                tracing::info!(kept = kept.len(), "listed recent mentions");
+                tracing::debug!(kept = kept.len(), "loaded recent mentions");
                 self.state.recent_mentions = Arc::new(kept);
             }
-            Err(error) => {
-                tracing::warn!(%error, "could not list recent mentions");
-            }
+            Err(_) => {}
         }
     }
 
@@ -682,6 +681,7 @@ impl Application {
         snapshot: Arc<yapfast_discord::service::Snapshot>,
     ) -> Vec<Effect> {
         let connections_changed = snapshot.connections_changed;
+        let new_session = !self.state.discord_online || self.state.discord_user != snapshot.user_id;
         self.state.discord_online = snapshot.status == yapfast_discord::service::Status::Online;
         self.state.discord_stopped = match &snapshot.status {
             yapfast_discord::service::Status::Stopped { reason, relink } => {
@@ -961,6 +961,18 @@ impl Application {
         }
         effects.extend(self.ask_activity());
         effects.extend(self.connections_changed(connections_changed));
+        // The session has installed the presence filter before the first
+        // online snapshot reaches us. A different account starts without consent.
+        if new_session
+            && self.state.discord_online
+            && !self.state.preview
+            && let Some(user) = &self.state.discord_user
+            && self.activity_history.contains(user)
+        {
+            effects.push(Effect::Backend(Command::Discord(
+                DiscordCommand::ActivityHistory(Some(user.clone())),
+            )));
+        }
         effects
     }
 
@@ -1076,6 +1088,7 @@ impl Application {
         state.account_decoration = None;
         state.account_nameplate = None;
         state.account_profile = None;
+        state.account_card_open = false;
         state.discord_presence = None;
         state.pending_watch = None;
         state.pending_camera = None;

@@ -45,7 +45,7 @@ pub(super) fn command(
                     })
                     .map_err(|error| {
                         tracing::warn!(
-                            error = format!("{error:#}"),
+                            failure = ?yapfast_discord::api::request_failure(&error),
                             "could not list connected apps"
                         );
                         format!("Couldn't load your connections: {error}")

@@ -72,6 +72,10 @@ and the app uses them with its one `Message`, so nothing is mapped:
   layout, so the menu never moves.
 - `controls::outside`: the full-window layer under an overlay that takes
   a click outside it, clear, or dimmed under a dialog.
+- `controls::outside_menu`: the same under a context menu. A right click
+  outside the menu closes it and goes on to what's under the layer
+  (`widgets::RightThrough`), so right-clicking something else opens its
+  menu in the old one's place.
 - `widgets::Below`: its child laid out, drawn and pointed at in the room
   under the window's own title bar as if that were the whole window, and
   told to operations as a scrollable that can't scroll, so what they find
@@ -266,7 +270,8 @@ and the app uses them with its one `Message`, so nothing is mapped:
 - `found::Found` and `found::found_view`: a message found (pinned, a
   search's result, a thread's start) as a card: avatar, name in its role
   colour, when, eight lines of text, its first pictures, its poll's card
-  (not to be voted in) and files; a click or Jump under the pointer shows
+  (not to be voted in), each embed's compact card (its text alone, no
+  pictures) and files; a click or Jump under the pointer shows
   it, and a link in its text opens without showing it.
 - `header_popovers::View::frame`: a popover's frame under a header
   button: icon, heading, detail, buttons at its end,

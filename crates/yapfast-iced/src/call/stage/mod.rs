@@ -428,6 +428,7 @@ fn stream_frame<'a>(
     key: &str,
     corners: Option<(u32, u32)>,
     large: bool,
+    collapse: bool,
 ) -> Option<Element<'a, Message>> {
     if !large {
         return frame(app, key, corners);
@@ -438,6 +439,7 @@ fn stream_frame<'a>(
         frame,
         |notches, at| Message::Call(Event::ZoomStream(notches, at)),
         |by| Message::Call(Event::PanStream(by)),
+        collapse.then_some(Message::Call(Event::Focus(None))),
     ))
 }
 
@@ -906,7 +908,7 @@ fn stage_tile(
                 .iter()
                 .find(|person| person.local)
                 .map(|person| person.id.clone());
-            let framed = stream_frame(app, OWN_SCREEN, corners, large);
+            let framed = stream_frame(app, OWN_SCREEN, corners, large, false);
             zooms = framed.is_some();
             let note = (!live && framed.is_some()).then_some(status);
             viewers = sharing.and_then(|sharing| stream_viewers(app, &sharing.viewers, None));
@@ -929,8 +931,8 @@ fn stage_tile(
             right = Some(person.id.clone());
             let content = if let Some(watching) = watched(&person.id) {
                 viewers = watch_viewers(watching);
-                stop = Some(person.id.clone());
-                let framed = stream_frame(app, &stream_key(&person.id), corners, large);
+                stop = Some(person);
+                let framed = stream_frame(app, &stream_key(&person.id), corners, large, !full);
                 zooms = framed.is_some();
                 framed.unwrap_or_else(|| tile::note(app.look(), None, watch_status(app, watching)))
             } else {
@@ -943,21 +945,27 @@ fn stage_tile(
                 .align_x(Alignment::Center);
                 container(column).center(Length::Fill).into()
             };
-            Tile::new(size, content, Some(Color::BLACK)).chip(app.ctx().cover(
-                crate::privacy::Detail::DisplayNames,
-                tile::chip_in(
-                    app.look(),
-                    vec![(Icon::ScreenShare, Color::WHITE)],
-                    &person.user,
-                    crate::fonts::BOLD,
-                    true,
-                    None,
-                    (full && speaking(person)).then_some(theme.live),
+            Tile::new(size, content, Some(Color::BLACK)).chip(
+                app.ctx().cover(
+                    crate::privacy::Detail::DisplayNames,
+                    tile::chip_in(
+                        app.look(),
+                        vec![(Icon::ScreenShare, Color::WHITE)],
+                        app.layout
+                            .display_name(app.client.state(), &person.person, &person.user),
+                        crate::fonts::BOLD,
+                        true,
+                        None,
+                        (full && speaking(person)).then_some(theme.live),
+                    ),
                 ),
-            ))
+            )
         }
         Slot::Person(index) => {
             let person = &voice.participants[index];
+            let name = app
+                .layout
+                .display_name(app.client.state(), &person.person, &person.user);
             right = Some(person.id.clone());
             // Someone who shares without a camera shows the stream in
             // their tile, once it's watched; until then a click watches
@@ -972,8 +980,8 @@ fn stage_tile(
                 (filmed, Color::BLACK)
             } else if let Some(watching) = watching {
                 viewers = watch_viewers(watching);
-                stop = Some(person.id.clone());
-                let framed = stream_frame(app, &stream_key(&person.id), corners, large);
+                stop = Some(person);
+                let framed = stream_frame(app, &stream_key(&person.id), corners, large, !full);
                 zooms = framed.is_some();
                 let content = framed
                     .unwrap_or_else(|| tile::note(app.look(), None, watch_status(app, watching)));
@@ -994,7 +1002,7 @@ fn stage_tile(
                 let opacity = if person.connected { 1.0 } else { 0.5 };
                 let avatar = app.ctx().avatar_animated(
                     person.avatar.as_deref(),
-                    &person.user,
+                    name,
                     side,
                     side / 2.0,
                     opacity,
@@ -1032,7 +1040,7 @@ fn stage_tile(
                     tile::chip_in(
                         app.look(),
                         marks,
-                        &person.user,
+                        name,
                         call_name_font(app, &person.person),
                         live,
                         note,
@@ -1046,7 +1054,7 @@ fn stage_tile(
                 // A small tile keeps its picture where its neighbours' are:
                 // Watch stream goes on the chip's line, opposite it, or as
                 // its icon alone where both don't fit.
-                let chip = chip_width(&person.user, marks_count, live);
+                let chip = chip_width(name, marks_count, live);
                 let room = size.width - 2.0 * 10.0 - 8.0;
                 let corner: Element<'_, Message> = if room >= chip + WATCH_PILL + ALONGSIDE {
                     watch_offer(app, &person.id, watch_pill(app))
@@ -1082,14 +1090,16 @@ fn stage_tile(
     }
     // The stream's stop shows on the large tile, and on another while
     // the pointer is on it.
-    if let Some(user) = stop
+    let remote_stream = stop.is_some();
+    if let Some(person) = stop
         && (pointed || large)
     {
+        tile = tile.top_right(stream_mute_button(app, &person.person));
         tile = tile.top_right(tile::glass_button(
             app.look(),
             Icon::X,
             tr("Stop watching"),
-            Message::Call(Event::StopWatching(user)),
+            Message::Call(Event::StopWatching(person.id.clone())),
         ));
     }
     if large && pointed {
@@ -1106,8 +1116,16 @@ fn stage_tile(
         ));
     }
     if large {
-        on_press = Message::Nothing;
-        tile = tile.on_double(Message::Call(Event::Full(!full)));
+        if remote_stream && !full {
+            on_press = if zooms {
+                Message::Nothing
+            } else {
+                Message::Call(Event::Focus(None))
+            };
+        } else {
+            on_press = Message::Nothing;
+            tile = tile.on_double(Message::Call(Event::Full(!full)));
+        }
     }
     // The tile determines which menu opens and what Pop Out shows.
     if let (Some(user), Some(room)) = (right, voice.room.clone()) {
@@ -1127,6 +1145,21 @@ fn stage_tile(
             Message::Call(Event::Point(place, false)),
         )
         .into()
+}
+
+pub(super) fn stream_mute_button<'a>(app: &'a App, person: &str) -> Element<'a, Message> {
+    let muted = yapfast_core::volume::muted(yapfast_core::volume::Kind::Stream, person);
+    let (icon, label) = if muted {
+        (Icon::VolumeOff, tr("Unmute"))
+    } else {
+        (Icon::Volume, tr("Mute Stream"))
+    };
+    tile::glass_button(
+        app.look(),
+        icon,
+        label,
+        Message::Call(Event::ToggleStreamMute(person.to_owned())),
+    )
 }
 
 /// A large stream's zoom controls, as Discord's client has them over a

@@ -171,8 +171,6 @@ pub(super) struct Session {
     pub(super) dev: BTreeMap<PluginId, DevWatch>,
     /// Whether the parent asked the helper to stop, which makes its exit planned.
     pub(super) asked: bool,
-    /// What the helper said as it left, if it said anything.
-    pub(super) bye: Option<String>,
     /// A `room_selected` is the trigger now starting a plugin, so the start
     /// says nothing of the room the event is about to change.
     pub(super) starting_for_room: bool,
@@ -181,9 +179,8 @@ pub(super) struct Session {
 /// One frame from the helper, or the end of the pipe.
 pub(super) enum Inbound {
     Frame(Frame),
-    /// The pipe closed, with what went wrong if it was a broken frame rather
-    /// than a clean end.
-    Closed(Option<String>),
+    /// Why the pipe closed, without any text from the helper.
+    Closed(&'static str),
 }
 
 /// What made the session's loop look up from waiting.

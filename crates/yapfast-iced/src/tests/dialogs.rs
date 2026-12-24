@@ -201,6 +201,282 @@ fn the_account_popover_shows_the_accounts_own_card_while_open() {
     assert!(app.profiles.account.is_none(), "let go as it closes");
 }
 
+/// The account's own card in its popover wears its frame and effect, asks
+/// for their pictures only while their switches are on, and plays the
+/// effect's layers only under the pointer.
+#[test]
+fn the_account_popover_shows_its_own_frame_effect_and_badges() {
+    use std::sync::Arc;
+    use yapfast_core::chat::{
+        EffectLayer, Picture, Pixels, Profile, ProfileBadge, ProfileBadgeLevel, ProfileEffect,
+        ProfileFrameLayer,
+    };
+    const FRAME: &str = "https://cdn.discordapp.com/media/v1/collectibles-shop/9/a/static";
+    const STILL: &str = "effect-still#effect";
+    const LAYER: &str = "effect-layer#effect";
+    let (mut app, _folder) = preview();
+    let solid = |rgba: [u8; 4]| {
+        Arc::new(Picture {
+            width: 16,
+            height: 16,
+            rgba: Pixels::new(16, 16, rgba.repeat(256)),
+            animation: None,
+        })
+    };
+    change(&mut app, |state| {
+        state.discord_user = Some("42".into());
+        state
+            .pictures
+            .insert(FRAME.into(), solid([255, 0, 255, 255]));
+        state.pictures.insert(STILL.into(), solid([0, 255, 0, 255]));
+        state.profile_effects.push(Arc::new(ProfileEffect {
+            sku: "9".into(),
+            still: Some(STILL.into()),
+            layers: vec![EffectLayer {
+                src: LAYER.into(),
+                x: 0,
+                y: 0,
+                start: 0,
+                duration: 2000,
+                looped: false,
+                loop_delay: 0,
+            }],
+        }));
+        state.account_profile = Some(Arc::new(Profile {
+            id: "42".into(),
+            name: "Alice".into(),
+            effect: Some("9".into()),
+            frame: Arc::from([ProfileFrameLayer {
+                src: FRAME.into(),
+                kind: "staple".into(),
+                anchor: "top".into(),
+                front: true,
+            }]),
+            badges: vec![ProfileBadge {
+                description: "Quest".into(),
+                icon: "badge-icon".into(),
+                link: None,
+                level: Some(ProfileBadgeLevel {
+                    kind: Some("Quest".into()),
+                    title: "Level 2".into(),
+                    progress: "2 of 3".into(),
+                    picture: "badge-level".into(),
+                }),
+            }],
+            ..Default::default()
+        }));
+    });
+    let _ = app.update(Message::Status(StatusEvent::Toggle));
+    assert!(app.client.state().account_card_open);
+    let wanted = |app: &App, url: &str| {
+        crate::profile::profile_pictures(app.ctx())
+            .iter()
+            .any(|got| got == url)
+    };
+    assert!(wanted(&app, FRAME), "the frame's picture is asked for");
+    assert!(wanted(&app, STILL), "the effect's still at rest");
+    assert!(!wanted(&app, LAYER), "its layers wait for the pointer");
+    assert!(wanted(&app, "badge-icon") && wanted(&app, "badge-level"));
+    let count = |app: &App, rgb: [u8; 3]| {
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+        let (_, _, pixels) = super::drawn(&mut ui);
+        pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|pixel| pixel[..3] == rgb)
+            .count()
+    };
+    assert!(count(&app, [255, 0, 255]) > 1000, "the frame is drawn");
+    assert!(
+        count(&app, [0, 255, 0]) > 1000,
+        "the effect's still is drawn"
+    );
+    // The pointer on the card asks for the effect's layers, and leaving it
+    // lets them go.
+    let _ = app.update(Message::Profile(crate::profile::Event::AccountPointed(
+        true,
+    )));
+    assert!(wanted(&app, LAYER), "its layers once pointed at");
+    let _ = app.update(Message::Profile(crate::profile::Event::AccountPointed(
+        false,
+    )));
+    assert!(!wanted(&app, LAYER), "and let go as the pointer leaves");
+    // Their switches off, neither is asked for nor drawn.
+    change(&mut app, |state| {
+        state.cosmetics.frames = false;
+        state.cosmetics.effects = false;
+    });
+    assert!(!wanted(&app, FRAME) && !wanted(&app, STILL));
+    assert!(wanted(&app, "badge-icon"), "badges keep their own switch");
+    assert_eq!(count(&app, [255, 0, 255]), 0, "no frame is drawn");
+    assert_eq!(count(&app, [0, 255, 0]), 0, "no effect is drawn");
+    press(&mut app, key::Named::Escape);
+    assert!(!app.client.state().account_card_open, "the pictures go");
+}
+
+/// The pointer may arrive before the first profile reply. Closing then
+/// cancels that hover, and a fresh hover starts when the effect arrives.
+#[test]
+fn the_account_popover_waits_for_a_late_effect_only_while_pointed_at() {
+    use std::sync::Arc;
+    use yapfast_core::chat::{EffectLayer, Event as CoreEvent, Profile, ProfileEffect};
+    let (mut app, _folder) = preview();
+    change(&mut app, |state| {
+        state.discord_user = Some("42".into());
+        state.account_profile = None;
+    });
+    let enter = Message::Profile(crate::profile::Event::AccountPointed(true));
+    let _ = app.update(Message::Status(StatusEvent::Toggle));
+    let _ = app.update(enter.clone());
+    press(&mut app, key::Named::Escape);
+    let _ = app.update(Message::Status(StatusEvent::Toggle));
+    app.client.apply(CoreEvent::Profile {
+        user: "42".into(),
+        result: Ok(Profile {
+            id: "42".into(),
+            effect: Some("9".into()),
+            ..Default::default()
+        }),
+    });
+    let _ = app.sync();
+    let _ = app.update(enter);
+    app.client
+        .apply(CoreEvent::ProfileEffect(Arc::new(ProfileEffect {
+            sku: "9".into(),
+            still: Some("late-still#effect".into()),
+            layers: vec![EffectLayer {
+                src: "late-layer#effect".into(),
+                x: 0,
+                y: 0,
+                start: 0,
+                duration: 2000,
+                looped: false,
+                loop_delay: 0,
+            }],
+        })));
+    assert!(
+        crate::profile::profile_sync(&mut app).units() > 0,
+        "the layer clock starts"
+    );
+    assert_eq!(
+        crate::profile::profile_sync(&mut app).units(),
+        0,
+        "only once"
+    );
+    assert!(
+        crate::profile::profile_pictures(app.ctx())
+            .iter()
+            .any(|url| url == "late-layer#effect")
+    );
+    press(&mut app, key::Named::Escape);
+    let _ = app.update(Message::Status(StatusEvent::Toggle));
+    assert!(
+        !crate::profile::profile_pictures(app.ctx())
+            .iter()
+            .any(|url| url == "late-layer#effect")
+    );
+}
+
+/// The account's own card follows its frame and badge levels as Discord
+/// sends them, and its effect once the shop describes it, without opening
+/// the popover again.
+#[test]
+fn the_account_popovers_card_follows_its_frame_badges_and_effect() {
+    use std::sync::Arc;
+    use yapfast_core::chat::{
+        Event as CoreEvent, Picture, Pixels, Profile, ProfileBadge, ProfileBadgeLevel,
+        ProfileEffect, ProfileFrameLayer,
+    };
+    const FRAME: &str = "https://cdn.discordapp.com/media/v1/collectibles-shop/9/b/static";
+    const STILL: &str = "effect-late#effect";
+    let (mut app, _folder) = preview();
+    let solid = |rgba: [u8; 4]| {
+        Arc::new(Picture {
+            width: 16,
+            height: 16,
+            rgba: Pixels::new(16, 16, rgba.repeat(256)),
+            animation: None,
+        })
+    };
+    change(&mut app, |state| {
+        state.discord_user = Some("42".into());
+        state
+            .pictures
+            .insert(FRAME.into(), solid([255, 0, 255, 255]));
+        state.pictures.insert(STILL.into(), solid([0, 255, 0, 255]));
+        state.account_profile = Some(Arc::new(Profile {
+            id: "42".into(),
+            name: "Alice".into(),
+            effect: Some("9".into()),
+            ..Default::default()
+        }));
+    });
+    let _ = app.update(Message::Status(StatusEvent::Toggle));
+    let wanted = |app: &App, url: &str| {
+        crate::profile::profile_pictures(app.ctx())
+            .iter()
+            .any(|got| got == url)
+    };
+    assert!(!wanted(&app, FRAME) && !wanted(&app, STILL));
+    // The shop describes the effect after the card is open.
+    app.client
+        .apply(CoreEvent::ProfileEffect(Arc::new(ProfileEffect {
+            sku: "9".into(),
+            still: Some(STILL.into()),
+            layers: Vec::new(),
+        })));
+    let _ = app.sync();
+    assert!(wanted(&app, STILL), "the effect shows once described");
+    // Its frame comes after the card.
+    let frame: Arc<[ProfileFrameLayer]> = Arc::from([ProfileFrameLayer {
+        src: FRAME.into(),
+        kind: "staple".into(),
+        anchor: "top".into(),
+        front: true,
+    }]);
+    app.client.apply(CoreEvent::ProfileFrame {
+        user: "42".into(),
+        frame: frame.clone(),
+    });
+    let _ = app.sync();
+    assert_eq!(
+        &*app.client.state().account_profile.as_ref().unwrap().frame,
+        &*frame
+    );
+    let (_, shown) = app.profiles.account.as_ref().expect("the card stays open");
+    assert_eq!(
+        &*shown.look.profile().frame,
+        &*frame,
+        "the card is made again with its frame"
+    );
+    assert!(wanted(&app, FRAME));
+    // Its badge levels replace the plain badges.
+    let badges = vec![ProfileBadge {
+        description: "Quest".into(),
+        icon: "badge-icon".into(),
+        link: None,
+        level: Some(ProfileBadgeLevel {
+            kind: Some("Quest".into()),
+            title: "Level 3".into(),
+            progress: "3 of 3".into(),
+            picture: "badge-level".into(),
+        }),
+    }];
+    app.client.apply(CoreEvent::BadgeLevels {
+        user: "42".into(),
+        badges: badges.clone(),
+    });
+    let _ = app.sync();
+    let (_, shown) = app.profiles.account.as_ref().expect("the card stays open");
+    assert_eq!(shown.look.profile().badges, badges);
+    assert!(wanted(&app, "badge-icon") && wanted(&app, "badge-level"));
+    press(&mut app, key::Named::Escape);
+    assert!(app.status.popover.is_none());
+    assert!(app.profiles.account.is_none());
+}
+
 #[test]
 fn the_account_popover_shows_rich_presence_and_follows_live_changes() {
     use std::sync::Arc;
