@@ -1269,6 +1269,14 @@ pub fn inbox_sync(app: &mut App) {
     }
 }
 
+pub(crate) fn server_icon(app: &App) -> Option<&str> {
+    let icon = app.sidebar.header.icon.as_deref()?;
+    (discord_parts(app)
+        && crate::signin::workspace(app)
+        && !app.ctx().privacy.covers(crate::privacy::Detail::Servers))
+    .then_some(icon)
+}
+
 /// The bar across the window's top: Yapfast's frame, or Discord's bar
 /// under the desktop's.
 pub fn window_bar(app: &App) -> Option<Element<'_, Message>> {
@@ -1306,18 +1314,23 @@ pub fn window_bar(app: &App) -> Option<Element<'_, Message>> {
     } else {
         place
     };
-    let middle = row![
-        app.look()
+    let icon: Element<'_, Message> = match server_icon(app) {
+        Some(url) => app
+            .ctx()
+            .avatar_drawn(Some(url), &place, &place, 16.0, 5.0, 1.0),
+        None => app
+            .look()
             .glyph(
                 if friends { Icon::Users } else { Icon::Dm },
                 16,
-                theme.secondary
+                theme.secondary,
             )
-            .boxed(16.0),
-        elide(place).size(12).font(BOLD).color(ink).shrink()
-    ]
-    .spacing(8)
-    .align_y(Alignment::Center);
+            .boxed(16.0)
+            .into(),
+    };
+    let middle = row![icon, elide(place).size(12).font(BOLD).color(ink).shrink()]
+        .spacing(8)
+        .align_y(Alignment::Center);
     let back = workspace && !settings_open && state.can_go_back();
     let forward = workspace && !settings_open && state.can_go_forward();
     let left = row![
@@ -1338,10 +1351,8 @@ pub fn window_bar(app: &App) -> Option<Element<'_, Message>> {
             BarSize::Arrow
         ),
     ]
-    .padding(iced::Padding {
-        left: 12.0,
-        ..iced::Padding::ZERO
-    })
+    .spacing(8)
+    .padding(iced::Padding::ZERO.left(6))
     .align_y(Alignment::Center);
     let mut right = row![].align_y(Alignment::Center);
     if workspace && discord {
@@ -1366,7 +1377,7 @@ pub fn window_bar(app: &App) -> Option<Element<'_, Message>> {
             ]
             .spacing(4)
             .padding(iced::Padding {
-                right: 11.5,
+                right: 11.0,
                 ..iced::Padding::ZERO
             }),
         );
@@ -1375,6 +1386,9 @@ pub fn window_bar(app: &App) -> Option<Element<'_, Message>> {
     // draws the frame; under the desktop's the bar is Discord's alone.
     let framed = app.shell.own_title_bar;
     if framed {
+        if workspace && discord {
+            right = right.push(controls::bar(theme.outline, 1, 20));
+        }
         let maximized = app.shell.maximized;
         right = right
             .push(caption_button(

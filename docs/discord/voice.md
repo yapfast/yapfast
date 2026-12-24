@@ -1,7 +1,15 @@
 # Discord voice
 
 The gateway voice state reports denied speaking permission through `suppress`.
-Yapfast keeps this flag separate from self-mute and moderator mute.
+Yapfast keeps this separate from self-mute and moderator mute. The microphone
+stays closed in a stage's audience, including while an invitation to speak
+is pending. Discord clears `suppress` on invitation, but its client still
+treats the listener as muted until `request_to_speak_timestamp` is null.
+Only the gateway can confirm that this session is a speaker. A participant
+list from the voice server alone keeps the microphone closed on a stage.
+Once confirmed, the microphone opens unless muted. It closes again on
+returning to the audience. Yapfast has no control to accept an
+invitation yet.
 
 Scope for the beta:
 
@@ -716,6 +724,11 @@ for DeepFilterNet would flicker between the two.
 Falling behind and catching up log at debug level with counts, as does
 Windows saying the microphone lost audio before it was read
 (`AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY`).
+
+The call waits up to five seconds for each attempt to open a microphone.
+A request that expires in the queue never opens the device. If a device is
+already opening, the worker closes it as soon as it opens, without reading
+or sending audio.
 
 Muting closes the microphone, but the call's microphone thread,
 `yapfast-discord-in`, waits with the suppressor until the call ends, 39 MiB

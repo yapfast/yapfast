@@ -655,6 +655,6 @@ impl Application {
 #[cfg(all(feature = "discord", any(test, feature = "test-fixtures")))]
 mod fixture;
 #[cfg(all(feature = "discord", any(test, feature = "test-fixtures")))]
-pub use fixture::{member_server, with_clubs};
+pub use fixture::{member_server, with_clubs, with_vanity};
 #[cfg(all(test, feature = "discord"))]
 mod tests;

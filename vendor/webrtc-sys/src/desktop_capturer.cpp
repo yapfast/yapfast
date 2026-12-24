@@ -17,6 +17,9 @@
 #include "livekit/desktop_capturer.h"
 
 #include "modules/desktop_capture/desktop_capture_options.h"
+#if defined(_WIN64)
+#include "modules/desktop_capture/win/screen_capture_utils.h"
+#endif
 #if defined(_WIN64) || defined(WEBRTC_USE_X11) || defined(WEBRTC_USE_PIPEWIRE)
 #include "modules/desktop_capture/desktop_and_cursor_composer.h"
 #endif
@@ -82,6 +85,22 @@ std::unique_ptr<DesktopCapturer> new_desktop_capturer(
     default:
       return nullptr;
   }
+
+#if defined(_WIN64)
+  if (options.source_type == SourceType::Screen) {
+    // DXGI can expose only a subset of the active displays on hybrid GPUs.
+    // Use GDI for enumeration and capture if the preferred backend misses any.
+    SourceList active_screens;
+    SourceList captured_screens;
+    if (webrtc::GetScreenList(&active_screens) &&
+        (!capturer || !capturer->GetSourceList(&captured_screens) ||
+         captured_screens.size() < active_screens.size())) {
+      webrtc_options.set_allow_wgc_screen_capturer(false);
+      webrtc_options.set_allow_directx_capturer(false);
+      capturer = webrtc::DesktopCapturer::CreateScreenCapturer(webrtc_options);
+    }
+  }
+#endif
 
   if (!capturer) {
     return nullptr;

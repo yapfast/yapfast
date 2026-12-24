@@ -3021,7 +3021,7 @@ mod tests {
                 speaking_blocked: false,
                 server_deafened: false,
                 streaming: false,
-                video: false,
+                video: true,
                 elsewhere: false,
                 style: None,
                 tag: None,
@@ -3030,6 +3030,7 @@ mod tests {
         assert!(kept.update_into(&call, false, &mut rooms, &mut servers));
         assert_eq!(rooms.len(), 1);
         assert_eq!(rooms[0].people.len(), 1);
+        assert!(rooms[0].people[0].video, "the DM's call shows its camera");
         assert_eq!(kept.dm_sources.len(), 1);
     }
 
