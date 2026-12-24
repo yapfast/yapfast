@@ -211,7 +211,8 @@ place leads to the page and no further.
   where Compact is, long messages folding and boost gems in the member
   list. Sending: sharing
   that this account types (off, the core's typing commands go nowhere),
-  mentioning those replied to and tracking taken out of links. Shortcuts:
+  mentioning those replied to, tracking taken out of links and splitting
+  [long Discord drafts](writing.md) (`split_long_messages`, off). Shortcuts:
   peeking at channels, number keys for quick reactions and the DM list's
   box opening the quick switcher.
 - Language & Time (`pages/language_time.rs`) follows the system language

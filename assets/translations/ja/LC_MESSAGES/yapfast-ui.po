@@ -7012,6 +7012,10 @@ msgstr "このサーバーをブーストした人がいたら、メッセージ
 msgid "Send a random welcome message when someone joins this server."
 msgstr "このサーバーに参加した人がいたら、ウェルカムメッセージをランダムに送信します。"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Send drafts over the character limit in separate messages."
+msgstr "文字数の上限を超える下書きを複数のメッセージに分けて送信します。"
+
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send Friend Request"
 msgstr "フレンド申請を送信"
@@ -7639,6 +7643,10 @@ msgstr "話し合いが制限されています"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Spends the whole bitrate on every moment, quiet ones too, rather than on average."
 msgstr "すべての瞬間、静かな瞬間も含めて、ビットレートを消費する"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Split long Discord messages"
+msgstr "Discordの長いメッセージを分割する"
 
 #: crates/yapfast-iced/src/forum.rs crates/yapfast-iced/src/media.rs
 msgid "SPOILER"

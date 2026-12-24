@@ -7030,6 +7030,10 @@ msgstr ""
 msgid "Send a random welcome message when someone joins this server."
 msgstr ""
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Send drafts over the character limit in separate messages."
+msgstr ""
+
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send Friend Request"
 msgstr ""
@@ -7656,6 +7660,10 @@ msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Spends the whole bitrate on every moment, quiet ones too, rather than on average."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Split long Discord messages"
 msgstr ""
 
 #: crates/yapfast-iced/src/forum.rs crates/yapfast-iced/src/media.rs

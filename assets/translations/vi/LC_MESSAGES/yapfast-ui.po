@@ -7012,6 +7012,10 @@ msgstr "Gửi một tin nhắn khi ai đó tăng cường máy chủ."
 msgid "Send a random welcome message when someone joins this server."
 msgstr "Gửi một tin nhắn chào mừng đến những người mới tham gia vào máy chủ này."
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Send drafts over the character limit in separate messages."
+msgstr "Gửi bản nháp vượt quá giới hạn ký tự thành các tin nhắn riêng biệt."
+
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send Friend Request"
 msgstr "Gửi Yêu Cầu Kết Bạn"
@@ -7639,6 +7643,10 @@ msgstr "Chặn phát âm"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Spends the whole bitrate on every moment, quiet ones too, rather than on average."
 msgstr "Sử dụng toàn bộ băng thông cho mọi khoảnh khắc, kể cả khi im lặng, thay vì trung bình."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Split long Discord messages"
+msgstr "Tách tin nhắn Discord dài"
 
 #: crates/yapfast-iced/src/forum.rs crates/yapfast-iced/src/media.rs
 msgid "SPOILER"

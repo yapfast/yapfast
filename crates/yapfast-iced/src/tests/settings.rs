@@ -1885,6 +1885,25 @@ fn the_theme_colour_picker_preserves_alpha_on_translucent_tokens() {
 }
 
 #[test]
+fn splitting_long_discord_messages_is_opt_in_and_kept_across_restarts() {
+    let (mut app, folder) = preview();
+    assert!(!app.client.app.state.split_long_messages);
+    let toggle = |app: &mut App| {
+        open(app, Section::Messages);
+        interact(app, |ui| {
+            ui.click("Split long Discord messages").expect("the switch");
+        });
+    };
+    toggle(&mut app);
+    assert!(app.client.app.state.split_long_messages);
+    let mut again = start(&folder, true);
+    assert!(again.client.app.state.split_long_messages);
+    toggle(&mut again);
+    assert!(!again.client.app.state.split_long_messages);
+    assert_eq!(stored(&folder)["split_long_messages"], false);
+}
+
+#[test]
 fn preferences_are_kept_across_a_restart() {
     let (mut app, folder) = preview();
     // The newest message sent at a time of its own, as Discord's are.

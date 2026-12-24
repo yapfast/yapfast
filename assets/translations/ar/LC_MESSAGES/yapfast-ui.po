@@ -7037,6 +7037,10 @@ msgstr "أرسل رسالة عند ترقية هذا الخادم."
 msgid "Send a random welcome message when someone joins this server."
 msgstr "أرسل رسالة ترحيب عشوائية عند دخول شخص إلى هذا الخادم."
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Send drafts over the character limit in separate messages."
+msgstr "أرسل المسودات التي تتجاوز حد الأحرف في رسائل منفصلة."
+
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send Friend Request"
 msgstr "إرسال طلب صداقة"
@@ -7664,6 +7668,10 @@ msgstr "ممنوع التحدث"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Spends the whole bitrate on every moment, quiet ones too, rather than on average."
 msgstr "يستخدم كل البتات في كل لحظة، حتى اللحظات الصامتة، بدلًا من المتوسط."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Split long Discord messages"
+msgstr "تقسيم رسائل Discord الطويلة"
 
 #: crates/yapfast-iced/src/forum.rs crates/yapfast-iced/src/media.rs
 msgid "SPOILER"

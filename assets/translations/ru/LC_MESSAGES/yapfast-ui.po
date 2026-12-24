@@ -7022,6 +7022,10 @@ msgstr "Отправлять сообщение, когда кто-то буст
 msgid "Send a random welcome message when someone joins this server."
 msgstr "Отправлять случайное приветственное сообщение, когда пользователь подключается к этому серверу."
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Send drafts over the character limit in separate messages."
+msgstr "Отправлять черновики, превышающие лимит символов, отдельными сообщениями."
+
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send Friend Request"
 msgstr "Отправить запрос дружбы"
@@ -7649,6 +7653,10 @@ msgstr "Речь ограничена"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Spends the whole bitrate on every moment, quiet ones too, rather than on average."
 msgstr "Использует весь пропускную способность на каждом моменте, включая тихие, а не только в среднем."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Split long Discord messages"
+msgstr "Разбивать длинные сообщения в Discord"
 
 #: crates/yapfast-iced/src/forum.rs crates/yapfast-iced/src/media.rs
 msgid "SPOILER"

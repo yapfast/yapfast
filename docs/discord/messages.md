@@ -7,6 +7,12 @@ Discord REST requests have a 60-second timeout per attempt. JSON responses
 are limited to 16 MiB, including when the length is unknown. Media downloads
 have separate limits.
 
+With [Split long Discord messages](../client/writing.md) enabled, the composer
+splits long outgoing text after mentions and custom emoji take their wire
+form. The first part
+carries any reply or files. Each next part uses the same send route and
+rate-limit handling and waits for the preceding part and any channel slowmode.
+
 Yapfast lists the linked account's Discord servers in the rail with their
 channels. Channels the account's roles and channel overwrites keep it out of
 show greyed out with a lock, as in Discord; channels hidden from it appear the
@@ -59,7 +65,9 @@ re-render with the colours.
 
 Yapfast keeps the open channel's messages in memory, and those of the 40
 channels open before it, so going back to one shows it at once. A closed
-channel keeps its newest 200 messages as metadata and follows new messages,
+channel keeps its newest 200 messages as metadata. A channel with a split send
+in progress stays available until the send finishes or is discarded. A closed
+channel follows new messages,
 edits, deletions and reactions while it's kept. Opening it again shows those
 without asking Discord, as long as it kept up: its latest page came, and no
 live event went by without it since, as when the connection drops for a new

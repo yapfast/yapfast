@@ -106,6 +106,7 @@ pub enum Pref {
     ShareTyping(bool),
     ReplyPing(bool),
     StripTracking(bool),
+    SplitLongMessages(bool),
     Notifications(bool),
     NotificationText(bool),
     FlashTaskbar(bool),
@@ -404,6 +405,11 @@ impl Settings {
                 prefs.strip_tracking = Some(on);
                 cx.keep("strip_tracking", on);
                 cx.dispatch(Action::StripTracking(on));
+            }
+            Pref::SplitLongMessages(on) => {
+                prefs.split_long_messages = on;
+                cx.keep("split_long_messages", on);
+                cx.dispatch(Action::SplitLongMessages(on));
             }
             Pref::Notifications(on) => {
                 prefs.notifications = Some(on);

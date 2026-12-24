@@ -7017,6 +7017,10 @@ msgstr "پیامی را ارسال کن وقتی که کسی این سرور ر�
 msgid "Send a random welcome message when someone joins this server."
 msgstr "پیام خوش آمدگویی تصادفی را در زمان ورود کاربران به این سرور ارسال کن."
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Send drafts over the character limit in separate messages."
+msgstr "پیش‌نویس‌هایی را که از محدودیت تعداد نویسه‌ها فراتر می‌روند، در چند پیام جداگانه بفرست."
+
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send Friend Request"
 msgstr "ارسال درخواست دوستی"
@@ -7644,6 +7648,10 @@ msgstr "محدودیت گفتار"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Spends the whole bitrate on every moment, quiet ones too, rather than on average."
 msgstr "تمام بیت‌ریت را در هر لحظه، حتی لحظات خاموش، مصرف می‌کند، نه میانگین."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Split long Discord messages"
+msgstr "تقسیم پیام‌های طولانی دیسکورد"
 
 #: crates/yapfast-iced/src/forum.rs crates/yapfast-iced/src/media.rs
 msgid "SPOILER"

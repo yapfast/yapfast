@@ -7017,6 +7017,10 @@ msgstr "Envoyer un message quand quelqu'un booste ce serveur."
 msgid "Send a random welcome message when someone joins this server."
 msgstr "Envoyer un message de bienvenue aléatoire quand quelqu'un rejoint ce serveur."
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Send drafts over the character limit in separate messages."
+msgstr "Envoyer les brouillons qui dépassent la limite de caractères en plusieurs messages."
+
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send Friend Request"
 msgstr "Envoyer une demande d'ami"
@@ -7644,6 +7648,10 @@ msgstr "Parole restreinte"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Spends the whole bitrate on every moment, quiet ones too, rather than on average."
 msgstr "Utilise tout le débit à chaque instant, même dans les moments calmes, plutôt qu'en moyenne."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Split long Discord messages"
+msgstr "Scinder les longs messages Discord"
 
 #: crates/yapfast-iced/src/forum.rs crates/yapfast-iced/src/media.rs
 msgid "SPOILER"

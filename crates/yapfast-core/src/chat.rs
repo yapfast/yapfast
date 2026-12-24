@@ -2650,6 +2650,8 @@ pub struct SendOptions {
     pub quiet_reply: bool,
     /// A message that notifies nobody, as Discord's `@silent` sends it.
     pub silent: bool,
+    /// Split long text, waiting this long between parts for channel slowmode.
+    pub split_delay: Option<std::time::Duration>,
 }
 
 /// What the UI asks of the networks and voice. [`Command::route`] decides

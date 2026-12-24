@@ -7017,6 +7017,10 @@ msgstr "Biri bu sunucuya takviye yaptığında bir mesaj gönder."
 msgid "Send a random welcome message when someone joins this server."
 msgstr "Biri bu sunucuya katıldığında rastgele bir hoş geldin mesajı gönder."
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Send drafts over the character limit in separate messages."
+msgstr "Karakter sınırını aşan taslakları ayrı mesajlar olarak gönder."
+
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send Friend Request"
 msgstr "Arkadaşlık İsteği Gönder"
@@ -7644,6 +7648,10 @@ msgstr "Konuşma engellendi"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Spends the whole bitrate on every moment, quiet ones too, rather than on average."
 msgstr "Her anı, sessiz anları da dahil, bit hızını tamamen harcıyor, ortalama yerine."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Split long Discord messages"
+msgstr "Uzun Discord mesajlarını böl"
 
 #: crates/yapfast-iced/src/forum.rs crates/yapfast-iced/src/media.rs
 msgid "SPOILER"
