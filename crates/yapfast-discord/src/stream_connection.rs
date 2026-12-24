@@ -227,7 +227,7 @@ impl Shared {
 
 /// Runs a connection on a thread of its own until it ends, recording why.
 fn spawn(
-    name: &str,
+    name: &'static str,
     shared: Arc<Shared>,
     run: impl FnOnce(Arc<Shared>) -> std::pin::Pin<Box<dyn Future<Output = Result<()>>>>
     + Send
@@ -244,7 +244,12 @@ fn spawn(
             let reason = match result {
                 Ok(()) => "stopped".to_owned(),
                 Err(error) => {
-                    tracing::warn!(error = format!("{error:#}"), "the stream connection ended");
+                    tracing::warn!(
+                        worker = name,
+                        close_code = closed(&error),
+                        failure = crate::websocket::failure(&error),
+                        "stream disconnected"
+                    );
                     format!("{error:#}")
                 }
             };
@@ -609,8 +614,10 @@ async fn resume(
     }
     *attempts += 1;
     tracing::info!(
-        error = format!("{error:#}"),
-        "the stream connection dropped"
+        close_code = closed(&error),
+        failure = crate::websocket::failure(&error),
+        attempt = *attempts,
+        "reconnecting stream"
     );
     // The first try goes at once. Later tries give the server time.
     tokio::time::sleep(RECOVERY_WAIT * (*attempts - 1)).await;
@@ -840,14 +847,10 @@ async fn send(
                             }
                         }
                         message = receive(&mut connection.ws, &mut connection.seq) => {
-                            // Not heartbeat acks, nor the keys in the ready message and
-                            // session description.
                             if let Some((op, data)) = connection.handle(message?).await?
                                 && !matches!(op, 2 | 4 | 6)
                             {
-                                let mut text = data.to_string();
-                                text.truncate(400);
-                                tracing::debug!(op, data = %text, "the stream server said");
+                                tracing::trace!(op, "share gateway event");
                                 // Session update: a viewer can't decode the codec, or the
                                 // one who couldn't left.
                                 if op == 14
@@ -1314,6 +1317,7 @@ async fn receive_stream(
     let mut received = Received::default();
     // Frames handed to the decoder when the log last looked.
     let mut flowing = 0;
+    let mut stalled = false;
     // Recoveries close together; see `call_connection::RETRIES`.
     let mut attempts = 0;
     // Each connection: the first, and another when the stream's server
@@ -1365,9 +1369,7 @@ async fn receive_stream(
                         message = receive(&mut connection.ws, &mut connection.seq) => {
                             if let Some((op, data)) = connection.handle(message?).await? {
                                 if !matches!(op, 2 | 4 | 6) {
-                                    let mut text = data.to_string();
-                                    text.truncate(400);
-                                    tracing::debug!(op, data = %text, "the stream server said");
+                                    tracing::trace!(op, "watch gateway event");
                                 }
                                 streamer.learn(op, &data);
                             }
@@ -1404,20 +1406,24 @@ async fn receive_stream(
                             connection.udp.send(&report).await?;
                         }
                         _ = log.tick() => {
-                            tracing::debug!(?received, "stream received");
-                            if received.decoded == flowing {
+                            let no_progress = received.decoded == flowing;
+                            if no_progress && !stalled {
                                 tracing::info!(
-                                    ?received,
+                                    packets = received.packets,
+                                    unreadable = received.unreadable,
                                     dave = connection.dave.status(),
-                                    unreadable = connection.dave.unreadable.as_deref(),
+                                    decrypt_failure = connection.dave.unreadable,
                                     streamer_video = ?streamer.video,
                                     streamer_codec = ?streamer.codec,
-                                    "no stream frames reached the decoder lately"
+                                    "stream input stalled"
                                 );
-                            } else if flowing == 0 {
-                                tracing::info!(frames = received.decoded, "stream frames are reaching the decoder");
+                            } else if !no_progress && (stalled || flowing == 0) {
+                                tracing::info!(frames = received.decoded, resumed = stalled, "stream frames reached decoder");
+                            } else {
+                                tracing::debug!(?received, "stream received");
                             }
                             flowing = received.decoded;
+                            stalled = no_progress;
                         }
                         length = connection.udp.recv(&mut datagram) => {
                             let packet = &mut datagram[..length?];

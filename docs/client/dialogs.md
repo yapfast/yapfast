@@ -17,7 +17,15 @@ window's pixel density, beside the status text or activity icon.
   neither the avatar's own colour, the avatar with its decoration and
   status, the name in its style with the server tag, and the badges; then
   the custom status, then live Rich Presence cards: the application's large
-  picture with its small badge, name, details and state. A game's elapsed
+  picture with its small badge, name, details and state. The popover's card
+  wears the account's own profile frame, 12 px past its sides (the card
+  itself sits 12 px from the window's left edge so the frame shows whole),
+  and its profile effect over it, the still at rest and the layers playing
+  while the pointer is on the popover on the profile cards' clock. If the
+  pointer arrives first, playback starts when the effect is known. Its
+  frame, effect's still and badge levels follow Discord's answers while it
+  stays open, the frame and effect pictures only asked for while the
+  popover is, and let go as it closes (`Action::CloseOwnProfile`). A game's elapsed
   clock is green beside a controller and updates each second without
   rebuilding the view; music with start and end times shows a progress bar.
   Activity changes refresh these cards while the menu stays open, without

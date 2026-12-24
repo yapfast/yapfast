@@ -25,7 +25,12 @@ pub mod popout;
 pub(crate) mod popups;
 pub mod stage;
 
-use std::{cell::Cell, collections::HashSet, sync::Arc};
+use std::{
+    cell::Cell,
+    collections::HashSet,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use iced::{Point, Rectangle, Task, Vector};
 use yapfast_core::{
@@ -97,10 +102,20 @@ fn volume_slider_centers_normal_volume_and_preserves_saved_percentages() {
     }
 }
 
+/// Sidebar rows can move or disappear while the profile waits for a
+/// second click. Keep the original target independently of the row.
+pub(crate) struct StreamClick {
+    room: String,
+    user: String,
+    at: Point,
+    pub(crate) due: Instant,
+}
+
 /// The call's own state in the window: what the stage shows large, its
 /// scroll, what's open, the corner picture, the ring.
 #[derive(Default)]
 pub struct Call {
+    pub(crate) stream_click: Option<StreamClick>,
     pub focus: Option<Focus>,
     /// The large stream's zoom, from the wheel and drags over it.
     pub stream_zoom: crate::media_zoom::StreamZoom,
@@ -224,6 +239,7 @@ pub enum Event {
     WatchAlongside(String),
     /// Stop watching someone's stream, by their id.
     StopWatching(String),
+    ToggleStreamMute(String),
     /// A tile shown large, by its place, or none.
     Focus(Option<usize>),
     Full(bool),
@@ -287,7 +303,11 @@ pub enum Event {
     /// The zoom controls' magnifiers and slider: the stream in the
     /// pop-out's window, or the stage's large one, at this scale.
     ZoomTo(Option<iced::window::Id>, f32),
-    /// Someone's stream from their LIVE in the sidebar.
+    /// One release on a streamer in the sidebar, then the end of the
+    /// double-click interval if the second release doesn't beat it.
+    ClickStreamer(String, String),
+    StreamerProfile(Instant),
+    /// Someone's stream from their LIVE or a double click in the sidebar.
     ShowPerson(String, String),
     /// Someone's row in a voice channel clicked: their card, at the
     /// pointer.
@@ -397,6 +417,11 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::WatchAlongside(user) => Action::WatchAlongside(user),
         Event::StopWatching(user) => Action::Voice(Command::StopWatching(user)),
+        Event::ToggleStreamMute(person) => {
+            let muted = !yapfast_core::volume::muted(yapfast_core::volume::Kind::Stream, &person);
+            popups::person::set_stream_muted(app, person, muted);
+            return Task::none();
+        }
         Event::Focus(place) => {
             crate::call::stage::focus_tile(app, place);
             return Task::none();
@@ -502,6 +527,7 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             return Task::none();
         }
         Event::Person(room, user, at) => {
+            app.call.stream_click = None;
             return crate::call::popups::person::open_voice_menu(app, None, None, room, user, at);
         }
         Event::TileMenu(room, user, tile, at) => {
@@ -560,8 +586,55 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             }
             return Task::none();
         }
-        Event::ShowPerson(room, user) => Action::ShowVoicePerson { room, user },
+        Event::ClickStreamer(room, user) => {
+            const WAIT: Duration = Duration::from_millis(300);
+            let now = Instant::now();
+            let at = app.pressed.get();
+            if app.call.stream_click.take().is_some_and(|first| {
+                first.room == room
+                    && first.user == user
+                    && now <= first.due
+                    && at.distance(first.at) < 6.0
+            }) {
+                return update(app, Event::ShowPerson(room, user));
+            }
+            let due = now + WAIT;
+            app.call.stream_click = Some(StreamClick {
+                room,
+                user,
+                at,
+                due,
+            });
+            return Task::perform(async { tokio::time::sleep(WAIT).await }, move |()| {
+                Message::Call(Event::StreamerProfile(due))
+            });
+        }
+        Event::StreamerProfile(due) => {
+            if let Some(click) = app.call.stream_click.take_if(|click| click.due == due)
+                && click.at == app.pressed.get()
+            {
+                return app.open_card(click.user, click.at);
+            }
+            return Task::none();
+        }
+        Event::ShowPerson(room, user) => {
+            app.call.stream_click = None;
+            if voice.room.as_ref() == Some(&room)
+                && voice
+                    .participants
+                    .iter()
+                    .any(|person| person.id == user && person.streaming && !person.local)
+            {
+                let focus = Focus::Stream(user.clone());
+                if app.call.focus.as_ref() != Some(&focus) {
+                    app.call.stream_zoom = crate::media_zoom::StreamZoom::default();
+                    app.call.focus = Some(focus);
+                }
+            }
+            Action::ShowVoicePerson { room, user }
+        }
         Event::Profile(user) => {
+            app.call.stream_click = None;
             let at = app.pressed.get();
             return app.open_card(user, at);
         }

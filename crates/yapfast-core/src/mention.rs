@@ -396,9 +396,176 @@ fn found<'a>(text: &str, candidates: &'a [Candidate]) -> Vec<(Range<usize>, &'a 
     found
 }
 
+/// How a counted mention calls on this account, from the least important
+/// kind to the most: a badge takes the colour of the most important kind it
+/// counts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum MentionKind {
+    /// @everyone, @here or a role's mention in a place this account muted:
+    /// counted, but of little weight.
+    Low,
+    /// @everyone or @here.
+    Everyone,
+    /// A role this account has.
+    Role,
+    /// This account by name, a reply that pings it, or a DM. A mention of no
+    /// known kind is one.
+    #[default]
+    Direct,
+}
+
+/// A count of mentions with how many are of each kind. A count whose
+/// kinds are not known, such as Discord's read states give or Matrix's
+/// mentions, is of direct ones, as a mention always showed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct MentionKinds {
+    pub direct: u64,
+    pub role: u64,
+    pub everyone: u64,
+    pub low: u64,
+}
+
+impl MentionKinds {
+    /// `total` mentions of no known kind: direct ones.
+    pub const fn of_total(total: u64) -> Self {
+        Self {
+            direct: total,
+            role: 0,
+            everyone: 0,
+            low: 0,
+        }
+    }
+
+    /// All the mentions counted.
+    pub const fn total(self) -> u64 {
+        self.direct + self.role + self.everyone + self.low
+    }
+
+    pub const fn is_empty(&self) -> bool {
+        self.total() == 0
+    }
+
+    /// Counts one more mention of `kind`.
+    pub fn add(&mut self, kind: MentionKind) {
+        match kind {
+            MentionKind::Direct => self.direct += 1,
+            MentionKind::Role => self.role += 1,
+            MentionKind::Everyone => self.everyone += 1,
+            MentionKind::Low => self.low += 1,
+        }
+    }
+
+    /// The most important kind counted, if any is: the one a badge shows.
+    pub fn top(self) -> Option<MentionKind> {
+        [
+            (self.direct, MentionKind::Direct),
+            (self.role, MentionKind::Role),
+            (self.everyone, MentionKind::Everyone),
+            (self.low, MentionKind::Low),
+        ]
+        .into_iter()
+        .find_map(|(count, kind)| (count > 0).then_some(kind))
+    }
+
+    /// These kinds for a count of `total`: as they are while they add up
+    /// to it, else all direct, as nothing says better.
+    pub fn matching(self, total: u64) -> Self {
+        if self.total() == total {
+            self
+        } else {
+            Self::of_total(total)
+        }
+    }
+}
+
+impl std::ops::AddAssign for MentionKinds {
+    fn add_assign(&mut self, other: Self) {
+        self.direct += other.direct;
+        self.role += other.role;
+        self.everyone += other.everyone;
+        self.low += other.low;
+    }
+}
+
+#[cfg(feature = "discord")]
+impl From<yapfast_discord::mention_kind::MentionKind> for MentionKind {
+    fn from(kind: yapfast_discord::mention_kind::MentionKind) -> Self {
+        use yapfast_discord::mention_kind::MentionKind as Of;
+        match kind {
+            Of::Low => Self::Low,
+            Of::Everyone => Self::Everyone,
+            Of::Role => Self::Role,
+            Of::Direct => Self::Direct,
+        }
+    }
+}
+
+#[cfg(feature = "discord")]
+impl From<yapfast_discord::mention_kind::MentionKinds> for MentionKinds {
+    fn from(kinds: yapfast_discord::mention_kind::MentionKinds) -> Self {
+        Self {
+            direct: kinds.direct,
+            role: kinds.role,
+            everyone: kinds.everyone,
+            low: kinds.low,
+        }
+    }
+}
+
+#[cfg(feature = "discord")]
+impl From<MentionKinds> for yapfast_discord::mention_kind::MentionKinds {
+    fn from(kinds: MentionKinds) -> Self {
+        Self {
+            direct: kinds.direct,
+            role: kinds.role,
+            everyone: kinds.everyone,
+            low: kinds.low,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_top_kind_is_the_most_important_counted() {
+        let mut kinds = MentionKinds::default();
+        assert_eq!(kinds.top(), None);
+        for (kind, top) in [
+            (MentionKind::Low, MentionKind::Low),
+            (MentionKind::Everyone, MentionKind::Everyone),
+            (MentionKind::Role, MentionKind::Role),
+            (MentionKind::Direct, MentionKind::Direct),
+            // Another of a lesser kind changes nothing but the count.
+            (MentionKind::Low, MentionKind::Direct),
+        ] {
+            kinds.add(kind);
+            assert_eq!(kinds.top(), Some(top));
+        }
+        assert_eq!(kinds.total(), 5);
+        let mut more = MentionKinds::of_total(2);
+        more += kinds;
+        assert_eq!((more.total(), more.direct, more.low), (7, 3, 2));
+    }
+
+    #[cfg(feature = "discord")]
+    #[test]
+    fn kinds_cross_to_and_from_the_discord_crate() {
+        use yapfast_discord::mention_kind::MentionKinds as Marked;
+        let ours = MentionKinds {
+            direct: 1,
+            role: 2,
+            everyone: 3,
+            low: 4,
+        };
+        let theirs: Marked = ours.into();
+        assert_eq!(
+            (theirs.direct, theirs.role, theirs.everyone, theirs.low),
+            (1, 2, 3, 4)
+        );
+        assert_eq!(MentionKinds::from(theirs), ours);
+    }
 
     fn person(name: &str, mention: &str) -> Candidate {
         Candidate {
