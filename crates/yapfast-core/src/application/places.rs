@@ -23,12 +23,13 @@ pub struct ListedCategory {
 }
 
 /// The server menu's choices its header's dropdown lists, in its order.
-const HEADER: [MenuChoice; 12] = [
+const HEADER: [MenuChoice; 13] = [
     MenuChoice::ServerBoost,
     MenuChoice::Invite,
     MenuChoice::ServerSettings,
     MenuChoice::CreateChannel,
     MenuChoice::CreateCategory,
+    MenuChoice::CreateEvent,
     MenuChoice::ServerNotifications,
     MenuChoice::ServerPrivacy,
     MenuChoice::EditServerProfile,
@@ -247,6 +248,9 @@ impl Application {
         }
         if self.manages(id) {
             choices.extend([MenuChoice::CreateChannel, MenuChoice::CreateCategory]);
+        }
+        if self.state.discord_online && self.may(id, Permission::CreateEvents) {
+            choices.push(MenuChoice::CreateEvent);
         }
         if self.state.discord_online && self.may_leave(id) {
             choices.push(MenuChoice::LeaveServer);

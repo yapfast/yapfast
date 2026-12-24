@@ -2527,6 +2527,39 @@ impl Api {
         self.json(self.request(Method::GET, &path)).await
     }
 
+    /// A server's scheduled events, with how many people are interested in
+    /// each, as Discord's client lists them.
+    pub async fn guild_scheduled_events(&self, guild: &str) -> Result<Value> {
+        let path = format!("/guilds/{guild}/scheduled-events?with_user_count=true");
+        self.json(self.request(Method::GET, &path)).await
+    }
+
+    /// Makes a scheduled event in a server; Discord answers with the event.
+    pub async fn create_scheduled_event(&self, guild: &str, body: &Value) -> Result<Value> {
+        let path = format!("/guilds/{guild}/scheduled-events");
+        self.json(with_json(self.request(Method::POST, &path), body))
+            .await
+    }
+
+    /// Changes a scheduled event, or starts or ends it; Discord answers with
+    /// the event.
+    pub async fn edit_scheduled_event(
+        &self,
+        guild: &str,
+        event: &str,
+        body: &Value,
+    ) -> Result<Value> {
+        let path = format!("/guilds/{guild}/scheduled-events/{event}");
+        self.json(with_json(self.request(Method::PATCH, &path), body))
+            .await
+    }
+
+    /// Deletes a scheduled event: Cancel Event, as Discord's client does.
+    pub async fn delete_scheduled_event(&self, guild: &str, event: &str) -> Result<()> {
+        let path = format!("/guilds/{guild}/scheduled-events/{event}");
+        self.empty(self.request(Method::DELETE, &path)).await
+    }
+
     /// This account's scheduled-event subscriptions in a server.
     pub async fn own_scheduled_events(&self, guild: &str) -> Result<Value> {
         let path = format!("/users/@me/scheduled-events?guild_ids={guild}");

@@ -309,6 +309,12 @@ pub enum MenuAct {
     MoveTo,
     /// One of a server's scheduled events, which only shows.
     Event,
+    /// One of a server's scheduled events, by its id in the row's `key`:
+    /// opens its event dialog.
+    OpenEvent,
+    /// Create Event, at the end of a server's Events list: opens the editor
+    /// for a new event in the menu's server.
+    CreateEvent,
     /// A message's picture or video, by its place in the row's `key`:
     /// copied, saved, its address copied or opened.
     CopyImage,
@@ -1547,6 +1553,28 @@ pub fn act(
             }
         }
         MenuAct::Event => focus,
+        MenuAct::OpenEvent => {
+            match place
+                .as_deref()
+                .and_then(yapfast_core::discord::parse_server)
+            {
+                Some(guild) if !item.is_empty() => {
+                    app.client.dispatch(Action::OpenEvent {
+                        guild: guild.to_owned(),
+                        event: item,
+                    });
+                    Task::batch([app.sync(), focus])
+                }
+                _ => focus,
+            }
+        }
+        MenuAct::CreateEvent => match place {
+            Some(server) => {
+                app.client.dispatch(Action::OpenCreateEvent(server));
+                Task::batch([app.sync(), focus])
+            }
+            None => focus,
+        },
         MenuAct::AllActivity => {
             Task::batch([focus, app.profile_event(crate::profile::Event::AllActivity)])
         }

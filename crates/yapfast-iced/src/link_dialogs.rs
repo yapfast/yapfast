@@ -1,16 +1,16 @@
 //! The dialogs a clicked Discord link opens beside the invite's: a server's
-//! scheduled event (`EventDialog`, with Interested), a gift (`GiftDialog`,
-//! with Redeem Gift or Open in Browser) and an application's authorization
-//! (`OAuthDialog`: what it asks for, the server it's added to, Authorize).
-//! What each says is the core's (`AppState::event_prompt`, `gift_prompt`,
-//! `oauth_prompt`); the dialogs keep only whether the server list is open
-//! and the address last copied ([`LinkDialogs`]). Escape or a click outside
-//! closes each.
+//! scheduled event (`EventDialog`, with Interested, Edit Event, Start Event
+//! and End Event), a gift (`GiftDialog`, with Redeem Gift or Open in Browser)
+//! and an application's authorization (`OAuthDialog`: what it asks for, the
+//! server it's added to, Authorize). What each says is the core's
+//! (`AppState::event_prompt`, `gift_prompt`, `oauth_prompt`); the dialogs
+//! keep only whether the server list is open and the address last copied
+//! ([`LinkDialogs`]). Escape or a click outside closes each.
 
 use iced::{
-    Element, Length, Task,
+    Alignment, ContentFit, Element, Length, Task,
     keyboard::key,
-    widget::{container, row, text},
+    widget::{container, image, row, text},
 };
 use yapfast_core::application::{Action, AppState};
 
@@ -29,6 +29,8 @@ use yapfast_core::i18n::tr;
 const WIDTH: f32 = 440.0;
 /// The boxes that hold a server's name or an address.
 const BOX: f32 = 44.0;
+/// A scheduled event's cover picture, 16:9 as Discord's cards draw it.
+const COVER: (f32, f32) = (400.0, 150.0);
 
 /// What's chosen in the open dialog.
 #[derive(Default)]
@@ -43,6 +45,12 @@ pub struct LinkDialogs {
 pub enum Event {
     CloseScheduled,
     ToggleInterest,
+    /// The event dialog's Edit Event: opens the editor on the event.
+    Edit,
+    /// Start Event and End Event, for an event in a voice or stage channel
+    /// its maker or a manager starts and ends.
+    Start,
+    End,
     CloseGift,
     /// Gift's main button: redeem it, or open it in the browser.
     Redeem,
@@ -72,15 +80,20 @@ pub fn is_open(state: &AppState) -> bool {
     state.scheduled_event.is_some() || state.gift.is_some() || state.oauth.is_some()
 }
 
-/// The pictures the dialogs show: the application's.
+/// The pictures the dialogs show: a scheduled event's cover and the
+/// application's icon.
 pub fn pictures(state: &AppState) -> Vec<String> {
-    state
+    let cover = state
+        .scheduled_event
+        .as_ref()
+        .and_then(|dialog| dialog.preview.as_ref())
+        .and_then(|preview| preview.image.clone());
+    let icon = state
         .oauth
         .as_ref()
         .and_then(|dialog| dialog.preview.as_ref())
-        .and_then(|preview| preview.icon.clone())
-        .into_iter()
-        .collect()
+        .and_then(|preview| preview.icon.clone());
+    cover.into_iter().chain(icon).collect()
 }
 
 impl LinkDialogs {
@@ -92,6 +105,18 @@ impl LinkDialogs {
                 Some(prompt) if !prompt.busy && !prompt.confirm.is_empty() => {
                     Action::ToggleEventInterest
                 }
+                _ => return Task::none(),
+            },
+            Event::Edit => match state.event_prompt(false) {
+                Some(prompt) if prompt.can_edit && !prompt.busy => Action::EditEvent,
+                _ => return Task::none(),
+            },
+            Event::Start => match state.event_prompt(false) {
+                Some(prompt) if prompt.can_start && !prompt.busy => Action::StartEvent,
+                _ => return Task::none(),
+            },
+            Event::End => match state.event_prompt(false) {
+                Some(prompt) if prompt.can_end && !prompt.busy => Action::EndEvent,
                 _ => return Task::none(),
             },
             Event::CloseGift => Action::CloseGift,
@@ -228,8 +253,9 @@ impl<'a> View<'a> {
         body.push(buttons(row_));
     }
 
-    /// A server's scheduled event: its name, when and where, what it says,
-    /// and Interested or Remove interest.
+    /// A server's scheduled event: its cover, name, when and where, what it
+    /// says, and Interested or Remove interest; Edit Event, and Start Event
+    /// or End Event in a voice or stage channel, for its maker or a manager.
     fn event_view(self) -> Option<Element<'a, Message>> {
         let prompt = self
             .cx
@@ -241,6 +267,21 @@ impl<'a> View<'a> {
                 .look
                 .dialog_head(prompt.title.to_owned(), message(Event::CloseScheduled)),
         ];
+        let cover: Option<Element<'a, Message>> = prompt
+            .cover
+            .as_deref()
+            .and_then(|url| {
+                self.cx
+                    .picture(url, COVER.0.round() as u32, COVER.1.round() as u32, true)
+            })
+            .map(|handle| {
+                image(handle)
+                    .width(Length::Fill)
+                    .height(COVER.1)
+                    .content_fit(ContentFit::Cover)
+                    .into()
+            });
+        body.extend(cover);
         if prompt.found {
             body.push(
                 self.cx
@@ -257,17 +298,77 @@ impl<'a> View<'a> {
                     .into(),
             );
         }
-        self.link_dialog_foot(
-            &mut body,
-            Foot {
-                status: prompt.status,
-                error: prompt.error,
-                confirm: prompt.confirm,
-                busy: prompt.busy,
-            },
-            Event::CloseScheduled,
-            Event::ToggleInterest,
-        );
+        if !prompt.status.is_empty() {
+            body.push(form::note(theme, prompt.status));
+        }
+        if !prompt.error.is_empty() {
+            body.push(form::note_in(prompt.error, theme.danger));
+        }
+        // Its actions: Edit Event and Start Event or End Event for those who
+        // may, over Cancel (or Close) and Interested.
+        let idle = !prompt.busy;
+        let mut extras: Vec<Element<'a, Message>> = Vec::new();
+        if prompt.can_edit && idle {
+            extras.push(
+                action(
+                    theme,
+                    tr("Edit Event"),
+                    Kind::Ghost,
+                    Some(message(Event::Edit)),
+                )
+                .into(),
+            );
+        }
+        if prompt.can_start && idle {
+            extras.push(
+                action(
+                    theme,
+                    tr("Start Event"),
+                    Kind::Primary,
+                    Some(message(Event::Start)),
+                )
+                .into(),
+            );
+        }
+        if prompt.can_end && idle {
+            extras.push(
+                action(
+                    theme,
+                    tr("End Event"),
+                    Kind::Primary,
+                    Some(message(Event::End)),
+                )
+                .into(),
+            );
+        }
+        if !extras.is_empty() {
+            body.push(row(extras).spacing(8).align_y(Alignment::Center).into());
+        }
+        let mut row_: Vec<Element<'a, Message>> = vec![
+            action(
+                theme,
+                if prompt.confirm.is_empty() {
+                    tr("Close")
+                } else {
+                    tr("Cancel")
+                },
+                Kind::Ghost,
+                Some(message(Event::CloseScheduled)),
+            )
+            .into(),
+        ];
+        if !prompt.confirm.is_empty() {
+            row_.push(
+                action(
+                    theme,
+                    prompt.confirm,
+                    Kind::Primary,
+                    idle.then(|| message(Event::ToggleInterest)),
+                )
+                .into(),
+            );
+        }
+        body.push(buttons(row_));
         Some(crate::theme_art::framed_dialog(
             self.cx,
             body,
