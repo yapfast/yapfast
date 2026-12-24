@@ -33,48 +33,61 @@ struct Locale {
 }
 
 macro_rules! translated {
-    ($code:literal, $name:literal, $plural:ident, $dates:ident) => {
+    ($code:literal, $region:literal, $name:literal, $plural:ident, $dates:ident) => {
         Locale {
             code: $code,
             name: $name,
             plural: Plural::$plural,
             dates: Some(DateFormat::$dates),
-            catalog: Some(include!(concat!(env!("OUT_DIR"), "/", $code, ".rs"))),
+            catalog: Some(include!(concat!(
+                env!("OUT_DIR"),
+                "/",
+                $code,
+                "-",
+                $region,
+                ".rs"
+            ))),
         }
     };
 }
 
-const fn english(code: &'static str, name: &'static str) -> Locale {
+const fn english(catalog: Option<Catalog>, code: &'static str, name: &'static str) -> Locale {
     Locale {
         code,
         name,
         plural: Plural::OneOther,
         dates: None,
-        catalog: None,
+        catalog,
     }
 }
 
 // Settings order. Only the code is saved in the layout.
 static LOCALES: &[Locale] = &[
-    english("en-US", "English (US)"),
-    english("en-GB", "English (UK)"),
-    translated!("id", "Bahasa Indonesia", Single, DayMonthYear),
-    translated!("cs", "Čeština", Czech, DayMonthYear),
-    translated!("de", "Deutsch", OneOther, DayMonthYear),
-    translated!("es", "Español", OneOther, DayMonthYear),
-    translated!("fr", "Français", ZeroOneOther, DayMonthYear),
-    translated!("it", "Italiano", OneOther, DayMonthYear),
-    translated!("nl", "Nederlands", OneOther, DayMonthYear),
-    translated!("pl", "Polski", Polish, DayMonthYear),
-    translated!("pt", "Português (Brasil)", ZeroOneOther, DayMonthYear),
-    translated!("vi", "Tiếng Việt", Single, DayMonthYear),
-    translated!("tr", "Türkçe", OneOther, DayMonthYear),
-    translated!("ru", "Русский", Slavic, DayMonthYear),
-    translated!("uk", "Українська", Slavic, DayMonthYear),
-    translated!("ar", "العربية", Arabic, DayMonthYear),
-    translated!("fa", "فارسی", ZeroOneOther, YearMonthDay),
-    translated!("zh", "简体中文", Single, YearMonthDay),
-    translated!("ja", "日本語", Single, YearMonthDay),
+    english(None, "en-US", "English (US)"),
+    english(
+        Some(include!(concat!(env!("OUT_DIR"), "/en-GB.rs"))),
+        "en-GB",
+        "English (UK)",
+    ),
+    translated!("id", "ID", "Bahasa Indonesia", Single, DayMonthYear),
+    translated!("cs", "CZ", "Čeština", Czech, DayMonthYear),
+    translated!("de", "DE", "Deutsch", OneOther, DayMonthYear),
+    translated!("es", "ES", "Español", OneOther, DayMonthYear),
+    translated!("fr", "FR", "Français", ZeroOneOther, DayMonthYear),
+    translated!("it", "IT", "Italiano", OneOther, DayMonthYear),
+    translated!("nl", "NL", "Nederlands", OneOther, DayMonthYear),
+    translated!("pl", "PL", "Polski", Polish, DayMonthYear),
+    translated!("pt", "BR", "Português (Brasil)", ZeroOneOther, DayMonthYear),
+    translated!("vi", "VN", "Tiếng Việt", Single, DayMonthYear),
+    translated!("tr", "TR", "Türkçe", OneOther, DayMonthYear),
+    translated!("be", "BY", "Беларуская", Slavic, DayMonthYear),
+    translated!("ru", "RU", "Русский", Slavic, DayMonthYear),
+    translated!("uk", "UA", "Українська", Slavic, DayMonthYear),
+    translated!("ar", "SA", "العربية", Arabic, DayMonthYear),
+    translated!("fa", "IR", "فارسی", ZeroOneOther, YearMonthDay),
+    translated!("ko", "KR", "한국어", Single, YearMonthDay),
+    translated!("zh", "CN", "简体中文", Single, YearMonthDay),
+    translated!("ja", "JP", "日本語", Single, YearMonthDay),
 ];
 
 /// Indices follow the Plural-Forms header in each catalog.
@@ -421,6 +434,37 @@ msgstr "Zwei "
         assert_eq!(entries[&key("{n} file")], ["{n} Datei", "{n} Dateien"]);
         assert_eq!(entries[&key("Two lines \"quoted\"\n")], ["Zwei Zeilen"]);
         assert_eq!(entries.len(), 4);
+    }
+
+    #[test]
+    fn regional_catalogs_use_the_system_language_and_fallback() {
+        let uk = Language::from_tag("en_GB.UTF-8").unwrap();
+        assert_eq!(tr_in(uk, "Banner color"), "Banner colour");
+        assert_eq!(tr_in(uk, "Activity"), "Activity");
+        assert_eq!(tr_in(Language::ENGLISH, "Banner color"), "Banner color");
+        assert_eq!(
+            tr_in(Language::from_tag("ko-KR").unwrap(), "Settings"),
+            "설정"
+        );
+        assert_eq!(
+            tr_in(Language::from_tag("be-BY").unwrap(), "Settings"),
+            "Налады"
+        );
+    }
+
+    #[test]
+    fn belarusian_and_korean_day_counts() {
+        let be = Language::from_code("be").unwrap();
+        let ko = Language::from_code("ko").unwrap();
+        for (n, expected) in [
+            (1, "1 дзень"),
+            (2, "2 дні"),
+            (11, "11 дзён"),
+            (21, "21 дзень"),
+        ] {
+            assert_eq!(trn_in(be, "{n} day", "{n} days", n), expected);
+            assert_eq!(trn_in(ko, "{n} day", "{n} days", n), format!("{n}일"));
+        }
     }
 
     #[test]

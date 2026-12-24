@@ -11,15 +11,15 @@ use std::{
 mod po;
 
 pub fn compile() {
-    let root = "../../assets/translations";
+    let root = "../../assets/i18n";
     println!("cargo:rerun-if-changed={root}");
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let mut catalogs = BTreeMap::new();
-    for dir in fs::read_dir(root).unwrap() {
-        let dir = dir.unwrap().path();
-        if dir.is_dir() {
-            let code = dir.file_name().unwrap().to_str().unwrap().to_owned();
-            let source = fs::read_to_string(dir.join("LC_MESSAGES/yapfast-ui.po")).unwrap();
+    for entry in fs::read_dir(root).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|ext| ext == "po") {
+            let code = path.file_stem().unwrap().to_str().unwrap().to_owned();
+            let source = fs::read_to_string(path).unwrap();
             catalogs.insert(code, po::parse(&source));
         }
     }

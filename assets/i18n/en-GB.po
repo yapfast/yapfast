@@ -1,0 +1,136 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: yapfast\n"
+"Language: en-GB\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: crates/yapfast-iced/src/call/popups/soundboard.rs crates/yapfast-iced/src/message/attachments.rs crates/yapfast-iced/src/picker/gifs.rs crates/yapfast-iced/src/place_menus.rs
+msgid "Add to Favorites"
+msgstr "Add to Favourites"
+
+#: crates/yapfast-iced/src/settings/catalog.rs crates/yapfast-iced/src/settings/pages/connected_apps.rs
+msgid "Authorized apps"
+msgstr "Authorised apps"
+
+#: crates/yapfast-iced/src/settings/pages/connected_apps.rs
+msgid "Authorized on {}"
+msgstr "Authorised on {}"
+
+#: crates/yapfast-iced/src/profile/editor/colour.rs
+msgid "Banner color"
+msgstr "Banner colour"
+
+#: crates/yapfast-iced/src/picker/gifs.rs
+msgid "Click the star in the corner of a GIF to favorite it. Favorites will show up here!"
+msgstr "Click the star in the corner of a GIF to favourite it. Favourites will show up here!"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Create Customization Question"
+msgstr "Create Customisation Question"
+
+#: crates/yapfast-iced/src/browse_channels.rs
+msgid "Customize"
+msgstr "Customise"
+
+#: crates/yapfast-iced/src/server_settings/profile.rs
+msgid "Customize how your server appears in invite links and, if enabled, in Server Discovery and Announcement Channel messages."
+msgstr "Customise how your server appears in invite links and, if enabled, in Server Discovery and Announcement Channel messages."
+
+#: crates/yapfast-iced/src/profile/editor/card.rs
+msgid "Customize your profile for every server, from avatar decorations to bios. Only with Nitro."
+msgstr "Customise your profile for every server, from avatar decorations to bios. Only with Nitro."
+
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "Customize Your Server"
+msgstr "Customise Your Server"
+
+#: crates/yapfast-iced/src/settings/pages/connected_apps.rs
+msgid "Deauthorize"
+msgstr "Deauthorise"
+
+#: crates/yapfast-iced/src/settings/pages/connected_apps.rs
+msgid "Deauthorize Application"
+msgstr "Deauthorise Application"
+
+#: crates/yapfast-iced/src/settings/pages/connected_apps.rs
+msgid "Deauthorizing..."
+msgstr "Deauthorising..."
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Delete Customization Question"
+msgstr "Delete Customisation Question"
+
+#: crates/yapfast-iced/src/picker/emoji.rs crates/yapfast-iced/src/picker/gifs.rs crates/yapfast-iced/src/rail.rs crates/yapfast-iced/src/sidebar/rows.rs
+msgid "Favorites"
+msgstr "Favourites"
+
+#: crates/yapfast-iced/src/onboarding.rs
+msgid "Finish this server's onboarding questions to customize your channels and roles."
+msgstr "Finish this server's onboarding questions to customise your channels and roles."
+
+#: crates/yapfast-iced/src/server_dialogs.rs
+msgid "FOLDER COLOR"
+msgstr "FOLDER COLOUR"
+
+#: crates/yapfast-iced/src/settings/font.rs
+msgid "Grayscale"
+msgstr "Greyscale"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Grayscale smooths letter edges with shades of gray. Subpixel uses the display's color channels for sharper edges. None turns smoothing off."
+msgstr "Greyscale smooths letter edges with shades of grey. Subpixel uses the display's colour channels for sharper edges. None turns smoothing off."
+
+#: crates/yapfast-iced/src/server_settings/roles/editor.rs
+msgid "Members use the color of the highest role they have on the roles list."
+msgstr "Members use the colour of the highest role they have on the roles list."
+
+#: crates/yapfast-iced/src/server_settings/roles/list.rs
+msgid "Members use the color of the highest role they have on this list. Drag roles to reorder them."
+msgstr "Members use the colour of the highest role they have on this list. Drag roles to reorder them."
+
+#: crates/yapfast-iced/src/picker/gifs.rs
+msgid "No favorite GIFs match your search."
+msgstr "No favourite GIFs match your search."
+
+#: crates/yapfast-iced/src/sidebar/rows.rs
+msgid "No Favorites yet. Right-click a Discord channel or DM to add one."
+msgstr "No Favourites yet. Right-click a Discord channel or DM to add one."
+
+#: crates/yapfast-iced/src/call/popups/soundboard.rs crates/yapfast-iced/src/message/attachments.rs crates/yapfast-iced/src/picker/gifs.rs crates/yapfast-iced/src/place_menus.rs
+msgid "Remove from Favorites"
+msgstr "Remove from Favourites"
+
+#: crates/yapfast-iced/src/server_settings/roles/editor.rs
+msgid "ROLE COLOR"
+msgstr "ROLE COLOUR"
+
+#: crates/yapfast-iced/src/picker/gifs.rs
+msgid "Search Favorites"
+msgstr "Search Favourites"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Start Yapfast minimized"
+msgstr "Start Yapfast minimised"
+
+#: crates/yapfast-iced/src/profile/full.rs
+msgid "Time to impress them with your taste...drop an invite link to your favorite server"
+msgstr "Time to impress them with your taste...drop an invite link to your favourite server"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Update Customization Question"
+msgstr "Update Customisation Question"
+
+#: crates/yapfast-iced/src/channel_settings.rs
+msgid "Use permissions to customize who can do what in this category."
+msgstr "Use permissions to customise who can do what in this category."
+
+#: crates/yapfast-iced/src/channel_settings.rs
+msgid "Use permissions to customize who can do what in this channel."
+msgstr "Use permissions to customise who can do what in this channel."
+
+#: crates/yapfast-iced/src/settings/pages/connected_apps.rs
+msgid "You haven't authorized any apps."
+msgstr "You haven't authorised any apps."
