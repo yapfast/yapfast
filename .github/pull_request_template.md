@@ -13,9 +13,7 @@ changes reviewers can skim, and reasons for Cargo.lock or CI changes. -->
 ## Verification
 
 <!-- Steps, platforms, commands, results, and skipped checks. Say what ran
-against fake Discord. For new or changed UI strings, confirm translations
-for all supported languages and report the result of `scripts/i18n check`.
-Remove unused sections below. -->
+against fake Discord. Remove unused sections below. -->
 
 ## Performance and resource costs
 

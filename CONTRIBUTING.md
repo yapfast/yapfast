@@ -218,8 +218,8 @@ That workflow needs network access for the live DNS test.
   context for reviewers who cannot open it.
 - A change in behavior updates its doc in the same commit. Docs describe how
   things work now; history and measurements go in the commit message.
-- Translate every new or changed UI string into all supported languages in the
-  same PR as the feature or fix. Follow the [catalog workflow](docs/i18n.md#working-with-catalogs).
+- Translations are optional when you add or change UI text. To contribute
+  translations, follow the [catalog workflow](docs/i18n.md#working-with-catalogs).
 - In the description, give steps to verify the change and say what you ran,
   what passed, what you skipped, and which systems you tried it on.
 - For every UI change, attach before and after screenshots or a recording
