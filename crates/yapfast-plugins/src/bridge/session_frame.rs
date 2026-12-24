@@ -9,13 +9,13 @@ impl Session {
                 // A frame this build can't read is a version skew the hello
                 // should have caught; it is dropped rather than fatal, so the
                 // rest of the plugins keep working.
-                tracing::warn!(%error, kind = frame.kind as u8, "the helper sent a message this build doesn't know");
+                tracing::warn!(failure = ?error.classify(), kind = frame.kind as u8, "invalid helper frame");
                 return None;
             }
         };
         match message {
-            FromHelper::Ready { api, version, .. } => {
-                tracing::debug!(api, %version, "the plugin helper greeted twice");
+            FromHelper::Ready { api, .. } => {
+                tracing::debug!(api, "the plugin helper greeted twice");
                 None
             }
             FromHelper::Call {
@@ -223,11 +223,7 @@ impl Session {
                 shared.registry_mut().note_log(&plugin, record);
                 None
             }
-            FromHelper::Bye { reason } => {
-                tracing::debug!("helper exiting");
-                self.bye = Some(reason.clone());
-                Some(self.ending(Some(reason)))
-            }
+            FromHelper::Bye { .. } => Some(self.ending("helper_exit")),
         }
     }
 
