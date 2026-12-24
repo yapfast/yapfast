@@ -485,7 +485,11 @@ impl App {
             let messages = self.client.state().messages.clone();
             let old = std::mem::replace(&mut self.timeline.messages, messages);
             let current = &self.timeline.messages;
-            if switched || state.detached || !self.timeline.at_end || self.layout.reduced_motion() {
+            let animate = !switched
+                && !state.detached
+                && self.timeline.at_end
+                && !self.layout.reduced_motion();
+            if !animate {
                 self.timeline.arrival = None;
             } else if let Some(previous) = old.last()
                 && current.len() > old.len()
@@ -495,12 +499,7 @@ impl App {
             } else if old.len() != current.len() {
                 self.timeline.arrival = None;
             }
-            if switched
-                || state.detached
-                || !self.timeline.at_end
-                || self.layout.reduced_motion()
-                || self.theme.packaged()
-            {
+            if !animate || self.theme.packaged() {
                 self.timeline.departing = None;
             } else if messages_changed {
                 self.timeline.departing = self.timeline.removed_row(&old);

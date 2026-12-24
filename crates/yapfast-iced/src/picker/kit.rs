@@ -286,15 +286,17 @@ pub fn tabs<'a>(
         own(tr("Stickers"), Tab::Stickers)
     ]
     .spacing(8);
-    let selected = std::cell::Cell::new(match chosen {
+    let selected = match chosen {
         Tab::Gifs => 0,
         Tab::Emoji => 1,
         Tab::Stickers => 2,
-    });
+    };
+    #[cfg(feature = "plugins")]
+    let mut selected = selected;
     #[cfg(feature = "plugins")]
     for (index, name) in crate::plugin_slots::picker_tabs(cx).into_iter().enumerate() {
         if plugin == Some(name.id.as_str()) {
-            selected.set(index + 3);
+            selected = index + 3;
         }
         // Its name is the tab's, so no plugin's tab passes for Yapfast's.
         // Long names end in an ellipsis; the whole name is on hover.
@@ -328,7 +330,7 @@ pub fn tabs<'a>(
     let _ = plugin;
     container(crate::widgets::motion::tabs(
         tabs,
-        selected.get(),
+        selected,
         theme.accent,
         theme.reduced_motion,
     ))

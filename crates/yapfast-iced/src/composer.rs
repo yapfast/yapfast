@@ -88,7 +88,6 @@ pub enum Writing {
 /// What the composer's parts send.
 #[derive(Clone, Debug)]
 pub enum Event {
-    ReplyFrame(std::time::Instant),
     /// A field's keys and text.
     Field(Writing, field::Event),
     /// The clipboard's text, for a field's paste.
@@ -205,9 +204,19 @@ impl Composer {
         self.replying = replying;
     }
 
-    pub(crate) fn reply_frames(&self) -> Option<iced::Subscription<Message>> {
-        self.reply_start
-            .map(|_| iced::window::frames().map(|now| Message::Write(Event::ReplyFrame(now))))
+    pub(crate) fn reply_animating(&self) -> bool {
+        self.reply_start.is_some()
+    }
+
+    pub(crate) fn reply_frame(&mut self, now: std::time::Instant) {
+        if let Some((start, from)) = self.reply_start {
+            let t = (now.saturating_duration_since(start).as_secs_f32() / 0.14).min(1.0);
+            let target = if self.replying { BAR } else { 0.0 };
+            self.reply_height = target + (from - target) * (1.0 - t).powi(2);
+            if t >= 1.0 {
+                self.reply_start = None;
+            }
+        }
     }
 }
 
@@ -219,6 +228,13 @@ fn reply_motion_reverses_from_the_current_height_and_snaps_on_room_switch() {
     composer.reply_height = 26.0;
     composer.sync_reply(false, false);
     assert_eq!(composer.reply_start.unwrap().1, 26.0);
+    let (start, _) = composer.reply_start.unwrap();
+    composer.reply_frame(start + std::time::Duration::from_millis(70));
+    assert!(composer.reply_height > 0.0 && composer.reply_height < 26.0);
+    composer.reply_frame(start + std::time::Duration::from_millis(140));
+    assert!(!composer.reply_animating());
+    assert_eq!(composer.reply_height, 0.0);
+    composer.sync_reply(true, false);
     composer.sync_reply(false, true);
     assert!(composer.reply_start.is_none());
     assert_eq!(composer.reply_height, 0.0);
@@ -226,18 +242,6 @@ fn reply_motion_reverses_from_the_current_height_and_snaps_on_room_switch() {
 
 pub fn update(app: &mut App, event: Event) -> Task<Message> {
     match event {
-        Event::ReplyFrame(now) => {
-            let composer = &mut app.composer;
-            if let Some((start, from)) = composer.reply_start {
-                let t = (now.saturating_duration_since(start).as_secs_f32() / 0.14).min(1.0);
-                let target = if composer.replying { BAR } else { 0.0 };
-                composer.reply_height = target + (from - target) * (1.0 - t).powi(2);
-                if t >= 1.0 {
-                    composer.reply_start = None;
-                }
-            }
-            Task::none()
-        }
         Event::Field(which, event) => {
             let task = field_event(app, which, event);
             #[cfg(feature = "plugins")]

@@ -1538,13 +1538,8 @@ fn bar_button<'a>(
         .padding(0)
         .width(size.width())
         .height(24)
-        .on_press_maybe(event.map(Message::Bar))
-        .style(lit_style(rest, lit, 4.0));
-    // What the click opens opens under the tip, which goes while it's open.
-    if active {
-        return face.into();
-    }
-    let face = if enabled {
+        .on_press_maybe(event.map(Message::Bar));
+    let face = if enabled && !active {
         crate::widgets::motion::washed(
             face.style(|_, _| button::Style::default()),
             theme.motion(),
@@ -1552,8 +1547,12 @@ fn bar_button<'a>(
             4.0,
         )
     } else {
-        face.into()
+        face.style(lit_style(rest, lit, 4.0)).into()
     };
+    // What the click opens opens under the tip, which goes while it's open.
+    if active {
+        return face;
+    }
     crate::widgets::motion::hint(
         face,
         controls::tip(theme, label),

@@ -486,18 +486,7 @@ pub fn washed<'a, M: 'a>(
     ink: Color,
     radius: f32,
 ) -> Element<'a, M> {
-    Wrap::new(
-        surface,
-        Interactive {
-            style,
-            glow: ink,
-            radius,
-            hover_cue: false,
-            press_cue: false,
-            paint: Some(Feedback::new(Color::TRANSPARENT, ink, radius)),
-        },
-    )
-    .into()
+    Feedback::new(Color::TRANSPARENT, ink, radius).cued(surface, style, ink, false, false)
 }
 
 impl<M> Hooks<M> for Interactive {
@@ -994,15 +983,7 @@ where
         child: &mut Inner<'_, '_, M>,
     ) {
         <Self as Hooks<M>>::diff(self, state);
-        if let iced::Event::Window(window::Event::RedrawRequested(now)) = event
-            && let Some(start) = state.start
-        {
-            if now.saturating_duration_since(start) < self.duration {
-                shell.request_redraw();
-            } else {
-                state.start = None;
-            }
-        }
+        animate_until(event, &mut state.start, self.duration, shell);
         child.update(shell);
     }
 
@@ -1067,15 +1048,7 @@ impl<M, K: Copy + Eq + 'static> Hooks<M> for Change<K> {
         child: &mut Inner<'_, '_, M>,
     ) {
         <Self as Hooks<M>>::diff(self, state);
-        if let iced::Event::Window(window::Event::RedrawRequested(now)) = event
-            && let Some(start) = state.1
-        {
-            if now.saturating_duration_since(start) < FADE {
-                shell.request_redraw();
-            } else {
-                state.1 = None;
-            }
-        }
+        animate_until(event, &mut state.1, FADE, shell);
         child.update(shell);
     }
 
@@ -1102,6 +1075,23 @@ impl<M, K: Copy + Eq + 'static> Hooks<M> for Change<K> {
 
 pub const SPRING: Duration = Duration::from_millis(250);
 pub const FADE: Duration = Duration::from_millis(180);
+
+fn animate_until<M>(
+    event: &iced::Event,
+    started: &mut Option<Instant>,
+    duration: Duration,
+    shell: &mut Shell<'_, M>,
+) {
+    if let iced::Event::Window(window::Event::RedrawRequested(now)) = event
+        && let Some(start) = *started
+    {
+        if now.saturating_duration_since(start) < duration {
+            shell.request_redraw();
+        } else {
+            *started = None;
+        }
+    }
+}
 
 pub fn duration(enabled: bool, duration: Duration) -> Duration {
     if enabled { duration } else { Duration::ZERO }
@@ -1152,15 +1142,7 @@ impl<M> Hooks<M> for Pop {
         child: &mut Inner<'_, '_, M>,
     ) {
         <Self as Hooks<M>>::diff(self, state);
-        if let iced::Event::Window(window::Event::RedrawRequested(now)) = event
-            && let Some(start) = state.start
-        {
-            if now.saturating_duration_since(start) < FADE {
-                shell.request_redraw();
-            } else {
-                state.start = None;
-            }
-        }
+        animate_until(event, &mut state.start, FADE, shell);
         child.update(shell);
     }
 

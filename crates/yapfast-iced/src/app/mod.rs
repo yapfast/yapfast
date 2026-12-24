@@ -779,7 +779,8 @@ impl App {
                 self.dirty = true;
                 Task::none()
             }
-            Message::ListFrame(now) => {
+            Message::LayoutFrame(now) => {
+                self.composer.reply_frame(now);
                 let done = |start| {
                     self.layout.reduced_motion()
                         || now.saturating_duration_since(start) >= crate::widgets::motion::FADE

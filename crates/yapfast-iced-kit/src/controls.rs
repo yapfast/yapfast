@@ -2144,11 +2144,7 @@ pub fn tab<'a, M: Clone + 'a>(tab: Tab<'a>, press: M) -> Element<'a, M> {
     button(
         column![
             container(words).height(height).align_y(Alignment::Center),
-            if bar.a == 0.0 {
-                Space::new().width(Length::Fill).height(2).into()
-            } else {
-                tab_underline(chosen, bar, reduced_motion)
-            },
+            tab_underline(chosen, bar, reduced_motion),
         ]
         .width(Length::Shrink),
     )
@@ -2167,8 +2163,12 @@ pub(crate) fn tab_underline<'a, M: 'a>(
     reduced_motion: bool,
 ) -> Element<'a, M> {
     use crate::widgets::motion;
+    let space = Space::new().width(Length::Fill).height(2);
+    if bar.a == 0.0 {
+        return space.into();
+    }
     motion::transition(
-        Space::new().width(Length::Fill).height(2),
+        space,
         f32::from(chosen),
         motion::duration(!reduced_motion, motion::SPRING),
         crate::theme::Curve::Spring,
