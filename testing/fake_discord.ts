@@ -269,7 +269,9 @@
 // /channels/{id}/invites makes an invite to a channel of "Server" or of a
 // `--servers` filler, which @everyone may, as on Discord, and GET
 // /_control/invites lists them, each with the location its
-// X-Context-Properties named, as Invite to Server's does.
+// X-Context-Properties named, as Invite to Server's does. "Server"'s guild
+// object has the vanity code "server", so a member with only channel-level
+// invite permission can send https://discord.gg/server in the DM.
 // Alice's Crew role may manage channels: POST /guilds/{id}/channels makes a
 // channel or category in "Server", and GET, PATCH and DELETE /channels/{id}
 // read, change and delete one, each with its CHANNEL_ event. Deleting a
@@ -280,8 +282,8 @@
 // /users/@me/guilds/{id} leaves "Server", owned by Bob, with GUILD_DELETE and
 // GUILD_MEMBER_REMOVE, and READY leaves it out until POST /_control/rejoin
 // brings her back with its GUILD_CREATE. So does joining by an invite: GET
-// /invites/{code} resolves one Alice made, or "server", which lands in
-// "Server"'s #general as a vanity code would, and POST /invites/{code} joins
+// /invites/{code} resolves one Alice made, or "server", which is "Server"'s
+// vanity code and lands in its #general, and POST /invites/{code} joins
 // from her gateway session. GET /_control/invite-joins lists each join with
 // its X-Context-Properties and session. POST /_control/invite-captcha makes
 // the next join ask for an hCaptcha, as the QR ticket's does, and POST
@@ -2650,7 +2652,8 @@ function guildChannels(): GuildChannel[] {
 // /auth/mfa/sms/send answers with a hidden phone number. GET
 // /_control/mfa lists the confirmations tried. POST /_control/guild sets
 // the boost level and features, as `{"premium_tier": 2, "features":
-// ["BANNER"]}`, the owner, as `{"owner": "<user id>"}`, and whether Alice
+// ["BANNER"]}`, the owner, as `{"owner": "<user id>"}`, the vanity code or
+// none, as `{"vanity_url_code": "club"}` or null, and whether Alice
 // has 2FA on, as `{"alice_mfa": true}`, which USER_UPDATE tells her.
 // Safety Setup: PATCH /guilds/{id} takes `verification_level`, 0 to 4,
 // and `explicit_content_filter`, 0 to 2, a Community server neither the
@@ -2670,6 +2673,7 @@ const SERVER_SETTINGS = {
   splash: null as string | null,
   premium_progress_bar_enabled: false,
   premium_tier: 0,
+  vanity_url_code: "server" as string | null,
   features: [] as string[],
   verification_level: 0,
   explicit_content_filter: 0,
@@ -2860,6 +2864,7 @@ function guild() {
     explicit_content_filter: serverSettings.explicit_content_filter,
     mfa_level: mfa.on ? 1 : 0,
     nsfw_level: 0,
+    vanity_url_code: serverSettings.vanity_url_code,
     premium_tier: serverSettings.premium_tier,
     premium_features: {
       features: [], additional_emoji_slots: extraEmojiSlots(), additional_sticker_slots: 0, additional_sound_slots: 0,
@@ -2987,7 +2992,7 @@ const fillers = Array.from({ length: env ? 0 : Math.max(0, Number(args.servers) 
   }
   return {
     id,
-    properties: { id, name: `Filler ${index + 2}`, owner_id: users.bob.id, icon: null, banner: null, premium_tier: index % 4 },
+    properties: { id, name: `Filler ${index + 2}`, owner_id: users.bob.id, icon: null, banner: null, vanity_url_code: null, premium_tier: index % 4 },
     channels,
     roles: [
       { id, name: "@everyone", permissions: String(EVERYONE), position: 0, color: 0, hoist: false, managed: false, mentionable: false, flags: 0 },
@@ -8408,23 +8413,24 @@ async function api(req: Request, path: string, origin: string): Promise<Response
   }
 
   // Resolving an invite before joining by it, and joining. The invite is
-  // one Alice made, or "server" for "Server"'s #general. Joining "Server"
-  // after leaving it brings her back; joining a server she's in does
-  // nothing more, as on Discord, which answers that she isn't new.
+  // one Alice made, or "Server"'s vanity code, "server", for its #general.
+  // Joining "Server" after leaving it brings her back; joining a server
+  // she's in does nothing more, as on Discord, which answers that she isn't
+  // new.
   const knownInvite = (code: string) => {
     const made = invites.find((invite) => invite.code === code) as any;
     if (made) {
       const { location: _, ...invite } = made;
       return invite;
     }
-    if (code !== "server") return undefined;
+    if (code !== serverSettings.vanity_url_code) return undefined;
     const server = guild();
     return {
       type: 0,
       code,
       inviter: null,
       expires_at: null,
-      guild: { id: GUILD, name: server.properties.name, icon: server.properties.icon, splash: null, banner: null, description: null, features: [], verification_level: 0, vanity_url_code: "server", nsfw_level: 0, premium_subscription_count: 0 },
+      guild: { id: GUILD, name: server.properties.name, icon: server.properties.icon, splash: null, banner: null, description: null, features: [], verification_level: 0, vanity_url_code: serverSettings.vanity_url_code, nsfw_level: 0, premium_subscription_count: 0 },
       guild_id: GUILD,
       channel: { id: GENERAL, type: 0, name: "general" },
     };
@@ -9380,7 +9386,7 @@ function envGuild(server: EnvServer) {
     properties: {
       id: server.id, name: server.name, owner_id: server.owner, icon: server.icon, banner: null, splash: null,
       description: null, features: [], preferred_locale: "en-US", verification_level: 0, default_message_notifications: 0,
-      explicit_content_filter: 0, mfa_level: 0, nsfw_level: 0, premium_tier: 0,
+      explicit_content_filter: 0, mfa_level: 0, nsfw_level: 0, vanity_url_code: null, premium_tier: 0,
       system_channel_id: channels.find((channel) => channel.type === 0)?.id ?? null, afk_channel_id: null, afk_timeout: 300,
     },
     channels,
@@ -10642,6 +10648,9 @@ const server = Bun.serve<SocketData>({
       if (typeof body.premium_tier === "number") serverSettings.premium_tier = body.premium_tier;
       if (Array.isArray(body.features)) serverSettings.features = body.features.map(String);
       if (typeof body.owner === "string") serverSettings.owner = body.owner;
+      if ("vanity_url_code" in body) {
+        serverSettings.vanity_url_code = typeof body.vanity_url_code === "string" && body.vanity_url_code !== "" ? body.vanity_url_code : null;
+      }
       if (typeof body.alice_mfa === "boolean") {
         serverSettings.alice_mfa = body.alice_mfa;
         dispatch("USER_UPDATE", { ...wireUser(users.alice), mfa_enabled: body.alice_mfa });
