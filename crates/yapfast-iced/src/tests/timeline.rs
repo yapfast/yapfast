@@ -102,6 +102,37 @@ fn selection_is_visible_over_an_inline_code_background() {
 }
 
 #[test]
+fn a_markdown_quote_draws_a_bar_beside_its_text() {
+    let (mut app, _folder) = preview();
+    change(&mut app, |state| {
+        let mut message = (**state.messages.last().expect("preview message")).clone();
+        message.body = "> foo\nbar".into();
+        message.formatted = true;
+        state.messages = Arc::new(vec![Arc::new(message)]);
+    });
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+    let mut bounds = |text: &str| {
+        ui.find(text)
+            .expect("message text")
+            .visible_bounds()
+            .expect("text visible in the timeline")
+    };
+    let quote = bounds("foo");
+    let plain = bounds("bar");
+    let (width, _, pixels) = drawn(&mut ui);
+    let gutter = iced::Rectangle {
+        x: plain.x,
+        y: quote.y,
+        width: quote.x - plain.x,
+        height: quote.height,
+    };
+    assert!(gutter.width > 0.0);
+    let count = coloured_pixels(&pixels, width, gutter, app.theme.reply_spine);
+    assert!(count > 80, "quote bar has {count} pixels at {gutter:?}");
+}
+
+#[test]
 fn a_resolved_bubble_gel_is_drawn_around_virtual_timeline_content() {
     let (app, _folder) = themed_messages(serde_json::json!({
         "messages": "bubbles",

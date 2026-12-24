@@ -302,8 +302,9 @@ slash command, where one may write, is written in the composer
   Messages from ignored accounts show as "Ignored message." with Show.
 - A masked link (words that aren't where they go) asks first: Go back,
   or Visit site. The text, and its embeds', is laid out once per message (`markdown.rs`):
-the core's blocks (headings, subtext, quotes, fenced code) apart, and in
-each the inline styles as runs, with mentions of people, roles and
+the core's blocks (headings, subtext, quotes, fenced code) are laid out
+individually, and a vertical bar spans the height of each quote. Inline
+styles form runs, with mentions of people, roles and
 everyone on pills of their colour (a channel's and a notice's coloured text
 in its colour alone),
 links, and spoilers covered until clicked. A web address opens the browser; a
