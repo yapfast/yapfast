@@ -200,7 +200,7 @@ enum Step {
 /// the UI shows: the gateway's own sentence, or the voice server's step.
 fn join_failed(guild: &str, step: Step, error: anyhow::Error) -> anyhow::Error {
     tracing::warn!(
-        invalid_session = invalid_session(&error),
+        error = format!("{error:#}"),
         kind = kind(guild),
         ?step,
         "could not join the Discord call"

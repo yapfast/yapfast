@@ -77,7 +77,7 @@ sentences of their own ("Discord disconnected while joining voice."); a
 voice server that fails says the step: "Couldn't connect to Discord voice:
 the voice server didn't answer address discovery, asked 5 times over 5 s.",
 where address discovery is the UDP exchange a firewall or VPN may block. The log has a warning at the
-default level with whether the session expired, whether it was a server's
+default level with the whole chain of causes, whether it was a server's
 channel or a DM, and the step: asking Discord, or connecting to its voice
 server. A join that times out (Discord sent no complete answer in 15 s) also
 logs, without ids, which half of the answer came (this session's voice state in
