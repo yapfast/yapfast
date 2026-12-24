@@ -1641,8 +1641,7 @@ fn a_forum_switches_tag_setting_and_resets_its_view() {
     );
     app.dispatch(Action::SearchPosts(String::new()));
 
-    // Changing the sort and view, then Reset: back to the forum's defaults
-    // and all posts again, asking for older posts without tags.
+    // Reset restores the defaults and keeps the selected tags.
     assert!(app.dispatch(Action::SetForumSort(false)).is_empty());
     app.dispatch(Action::SetForumGallery(true));
     let effects = app.dispatch(Action::SetForumMatchAll(false));
@@ -1650,9 +1649,9 @@ fn a_forum_switches_tag_setting_and_resets_its_view() {
     let effects = app.dispatch(Action::ResetForumView);
     let forum = app.state.forum().unwrap();
     assert!(forum.by_creation && !forum.gallery && forum.list.match_all);
-    assert!(forum.tags().is_empty());
-    assert!(asked(&effects, &ideas, None, &[], true));
-    assert_eq!(names(&app), ["Pinned", "OnlyIdea", "Both", "ActiveBug"]);
+    assert_eq!(forum.tags(), ["7", "8"]);
+    assert!(asked(&effects, &ideas, None, &["7", "8"], true));
+    assert_eq!(names(&app), ["Both"]);
     // Already at its defaults, Reset asks for nothing.
     assert!(app.dispatch(Action::ResetForumView).is_empty());
 
@@ -1663,12 +1662,12 @@ fn a_forum_switches_tag_setting_and_resets_its_view() {
     let forum = app.state.forum().unwrap();
     assert!(forum.by_creation && !forum.gallery);
 
-    // A search that shows comes again without the cleared tags.
-    app.dispatch(Action::ToggleForumTag("7".into()));
-    app.dispatch(Action::SearchPosts("Pinned".into()));
+    // Reset reruns a filtered search when the matching rule changes.
+    app.dispatch(Action::SetForumMatchAll(false));
+    app.dispatch(Action::SearchPosts("Both".into()));
     let effects = app.dispatch(Action::ResetForumView);
-    assert!(asked(&effects, &ideas, None, &[], true));
-    assert!(asked(&effects, &ideas, Some("Pinned"), &[], true));
+    assert!(asked(&effects, &ideas, None, &["7", "8"], true));
+    assert!(asked(&effects, &ideas, Some("Both"), &["7", "8"], true));
     app.dispatch(Action::SearchPosts(String::new()));
 
     // Another room forgets the changes; opening it again starts at defaults.
@@ -1700,10 +1699,10 @@ fn a_forum_switches_tag_setting_and_resets_its_view() {
     let forum = app.state.forum().unwrap();
     assert!(forum.gallery && forum.by_creation && !forum.list.match_all);
     let effects = app.dispatch(Action::ResetForumView);
-    assert!(asked(&effects, &showcase, None, &[], true));
+    assert!(asked(&effects, &showcase, None, &["8"], true));
     let forum = app.state.forum().unwrap();
     assert!(forum.gallery && !forum.by_creation && forum.list.match_all);
-    assert!(forum.tags().is_empty());
+    assert_eq!(forum.tags(), ["8"]);
 
     // With no forum open the actions do nothing, and a forum whose channel
     // is unknown resets to the plain defaults without failing.
@@ -1722,8 +1721,8 @@ fn a_forum_switches_tag_setting_and_resets_its_view() {
     app.state.selected = Some("discord:10:999".into());
     assert!(app.forum_info("discord:10:999").is_none());
     let effects = app.dispatch(Action::ResetForumView);
-    assert!(asked(&effects, "discord:10:999", None, &[], false));
+    assert!(asked(&effects, "discord:10:999", None, &["7"], false));
     let forum = app.state.forum().unwrap();
     assert!(!forum.by_creation && !forum.gallery && !forum.list.match_all);
-    assert!(forum.tags().is_empty());
+    assert_eq!(forum.tags(), ["7"]);
 }

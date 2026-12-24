@@ -2623,8 +2623,8 @@ pub enum Action {
     /// Keep the forum's posts with all of the picked tags (`true`) or some
     /// (`false`), as its Sort & View menu does.
     SetForumMatchAll(bool),
-    /// Put the forum's sort, layout, tag setting and picked tags back to how
-    /// it opened.
+    /// Restore the forum's default sort, layout and tag matching. The
+    /// selected tags stay in place until the member clears them.
     ResetForumView,
     /// The forum's list of posts scrolled near its end: load more of them.
     MorePosts,

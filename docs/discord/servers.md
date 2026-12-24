@@ -721,18 +721,17 @@ of them, or with all of them when the tag setting says `match_all`, as
 Discord's client filters its posts, and asks for the older posts, and the
 search that shows, again with them. Changing the sort asks for nothing:
 Discord's client asks for older posts by their latest message either way and
-sorts those it has. When the forum has tags, "MATCH TAGS" switches the tag
-setting between "Match Some" and "Match All" (`match_some` and `match_all`):
-it starts as the forum's `default_tag_setting` says, is local to the open
-forum and isn't saved to Discord. When tags are picked, changing the setting
-asks for older posts and any open search again. Without tags, all pending
-pages and search results still apply.
-Below a separator, "Reset" restores the forum's default sort, layout and tag
-setting and clears the picked tags, asking for the older posts and the
-search that shows again when tags were picked. A media channel, which has
-no "View As" section, stays in gallery layout; its "Sort" menu offers the tag
-setting when it has tags, and "Reset" restores its default sort and tag
-setting and clears the picked tags.
+sorts those it has. When the forum has tags, "Tag Matching" switches
+between "Match Some" and "Match All" (`match_some` and `match_all`). It
+starts with the forum's `default_tag_setting` and stays local to the open
+forum. When tags are picked, changing the setting asks for older posts and
+any open search again. Without tags, pending pages and search results
+still apply.
+
+"Reset to default" restores the forum's default sort, layout and tag
+matching. As in Discord's client, it keeps the selected tags. Clear drops
+them. A media channel stays in gallery layout and offers the same tag
+matching and reset options under Sort.
 
 The forum shows its active posts, the pinned one first, then by latest
 message, or by when they were made when sorted so, then

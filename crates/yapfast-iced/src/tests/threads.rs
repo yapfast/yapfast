@@ -863,10 +863,10 @@ fn a_forum_sorts_filters_by_tag_and_renders_gallery_layout() {
     assert!(shows(&app, "VIEW AS"));
     assert!(shows(&app, "List View"));
     assert!(shows(&app, "Gallery View"));
-    assert!(shows(&app, "MATCH TAGS"));
+    assert!(shows(&app, "TAG MATCHING"));
     assert!(shows(&app, "Match Some"));
     assert!(shows(&app, "Match All"));
-    assert!(shows(&app, "Reset"));
+    assert!(shows(&app, "Reset to default"));
     interact(&mut app, |ui| {
         ui.click("Match All").expect("Match All option");
     });
@@ -909,19 +909,19 @@ fn a_forum_sorts_filters_by_tag_and_renders_gallery_layout() {
     assert!(shows(&app, "Crash fix"));
     assert!(shows(&app, "Dark theme"));
 
-    // Reset puts back the forum's defaults and clears the picked tags.
+    // Reset puts back the forum's defaults and keeps the picked tags.
     interact(&mut app, |ui| {
         ui.click("Sort & View").expect("Sort & View button");
     });
     interact(&mut app, |ui| {
-        ui.click("Reset").expect("Reset entry");
+        ui.click("Reset to default").expect("Reset entry");
     });
     let forum = app.client.state().forum().unwrap();
     assert!(!forum.by_creation && !forum.gallery && !forum.list.match_all);
-    assert!(forum.tags().is_empty());
+    assert_eq!(forum.tags(), ["7", "8"]);
     assert!(shows(&app, "Crash fix"));
     assert!(shows(&app, "Dark theme"));
-    assert!(!shows(&app, "Clear"));
+    assert!(shows(&app, "Clear"));
     assert!(!shows(&app, "Match All"), "the menu closed");
 
     // Media channel opens in gallery view and only offers Sort (no List View),
@@ -944,10 +944,10 @@ fn a_forum_sorts_filters_by_tag_and_renders_gallery_layout() {
     });
     assert!(shows(&app, "SORT BY"));
     assert!(shows(&app, "Date Posted"));
-    assert!(shows(&app, "MATCH TAGS"));
+    assert!(shows(&app, "TAG MATCHING"));
     assert!(shows(&app, "Match Some"));
     assert!(shows(&app, "Match All"));
-    assert!(shows(&app, "Reset"));
+    assert!(shows(&app, "Reset to default"));
     assert!(!shows(&app, "VIEW AS"));
     assert!(!shows(&app, "List View"));
     assert!(!shows(&app, "Gallery View"));
@@ -959,7 +959,7 @@ fn a_forum_sorts_filters_by_tag_and_renders_gallery_layout() {
         ui.click("Sort").expect("Sort button");
     });
     interact(&mut app, |ui| {
-        ui.click("Reset").expect("Reset entry");
+        ui.click("Reset to default").expect("Reset entry");
     });
     let forum = app.client.state().forum().unwrap();
     assert!(forum.gallery && forum.list.match_all && !forum.by_creation);

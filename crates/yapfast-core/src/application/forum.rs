@@ -215,21 +215,10 @@ impl Application {
     /// latest message. Discord's client asks for the older ones the same
     /// way either way and sorts those it has.
     pub(super) fn set_forum_sort(&mut self, by_creation: bool) -> Vec<Effect> {
-        let room = self.state.selected.clone();
-        match self
-            .state
-            .forum
-            .as_mut()
-            .filter(|forum| Some(&forum.list.room) == room.as_ref())
-        {
-            Some(forum) if forum.by_creation != by_creation => {
-                forum.by_creation = by_creation;
-                forum.shown = CARDS;
-                forum.stalled = false;
-                self.ask_starters()
-            }
-            _ => vec![],
-        }
+        let Some(forum) = self.state.forum() else {
+            return vec![];
+        };
+        self.order_forum(by_creation, forum.list.match_all)
     }
 
     /// Switches between list view and gallery view for the open forum
@@ -244,64 +233,47 @@ impl Application {
         }
     }
 
-    /// Switches whether the open forum keeps the posts with all of their
-    /// picked tags or some, as its Sort & View menu does, and asks for the
-    /// older posts and the search that shows again when either filters by
-    /// tags. Like changing the sort, it changes nothing on Discord.
+    /// Switches between matching some or all of the selected tags.
     pub(super) fn set_forum_match_all(&mut self, match_all: bool) -> Vec<Effect> {
-        let Some(room) = self.state.forum().map(|forum| forum.list.room.clone()) else {
+        let Some(forum) = self.state.forum() else {
             return vec![];
         };
-        let archived = self.may(&room, chat::Permission::ReadHistory);
-        let Some(forum) = self
-            .state
-            .forum
-            .as_mut()
-            .filter(|forum| forum.list.room == room)
-        else {
-            return vec![];
-        };
-        if forum.list.match_all == match_all {
-            return vec![];
-        }
-        forum.list.match_all = match_all;
-        if forum.list.tags.is_empty() {
-            return vec![];
-        }
-        forum.shown = CARDS;
-        forum.stalled = false;
-        let mut effects = forum.list.reload(archived);
-        effects.extend(self.ask_starters());
-        effects
+        self.order_forum(forum.by_creation, match_all)
     }
 
-    /// Puts the open forum back to how it opened: its default sort, layout
-    /// (always gallery in a media channel) and tag setting, with no tags
-    /// picked. When tags were picked, the older posts and the search that
-    /// shows come again without them; changing the rest asks for nothing.
+    /// Discord's Reset to default leaves the tag selection to Clear.
     pub(super) fn reset_forum_view(&mut self) -> Vec<Effect> {
-        let Some(room) = self.state.forum().map(|forum| forum.list.room.clone()) else {
+        let Some(forum) = self.state.forum() else {
             return vec![];
         };
-        let info = self.forum_info(&room).unwrap_or_default();
-        let archived = self.may(&room, chat::Permission::ReadHistory);
-        let Some(forum) = self
-            .state
-            .forum
-            .as_mut()
-            .filter(|forum| forum.list.room == room)
-        else {
+        let info = self.forum_info(&forum.list.room).unwrap_or_default();
+        if let Some(forum) = self.state.forum.as_mut() {
+            forum.gallery = info.gallery;
+        }
+        self.order_forum(info.by_creation, info.match_all)
+    }
+
+    /// Apply both changes before asking for the first messages of the new
+    /// top posts. Only a change to an active filter needs new pages.
+    fn order_forum(&mut self, by_creation: bool, match_all: bool) -> Vec<Effect> {
+        let Some(forum) = self.state.forum() else {
             return vec![];
         };
-        forum.by_creation = info.by_creation;
-        forum.gallery = info.gallery;
-        forum.list.match_all = info.match_all;
-        if forum.list.tags.is_empty() {
+        let reload = forum.list.match_all != match_all && !forum.list.tags.is_empty();
+        let archived = reload && self.may(&forum.list.room, chat::Permission::ReadHistory);
+        let Some(forum) = self.state.forum.as_mut() else {
+            return vec![];
+        };
+        forum.list.match_all = match_all;
+        if !reload && forum.by_creation == by_creation {
             return vec![];
         }
-        forum.list.tags.clear();
+        forum.by_creation = by_creation;
         forum.shown = CARDS;
         forum.stalled = false;
+        if !reload {
+            return self.ask_starters();
+        }
         let mut effects = forum.list.reload(archived);
         effects.extend(self.ask_starters());
         effects

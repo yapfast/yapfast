@@ -796,7 +796,7 @@ fn sort_view_menu<'a>(
     if !info.tags.is_empty() {
         list = list
             .push(separator())
-            .push(heading(tr("MATCH TAGS")))
+            .push(heading(tr("TAG MATCHING")))
             .push(option(
                 tr("Match Some"),
                 !match_all,
@@ -804,17 +804,9 @@ fn sort_view_menu<'a>(
             ))
             .push(option(tr("Match All"), match_all, Event::SetMatchAll(true)));
     }
-    let reset = button(
-        container(row![text(tr("Reset")).size(14).color(theme.text)].width(Length::Fill))
-            .padding([0, 8])
-            .height(34)
-            .align_y(Alignment::Center),
-    )
-    .padding(0)
-    .width(Length::Fill)
-    .on_press(Message::Forum(Event::Reset))
-    .style(controls::lit_style(None, theme.hover, 4.0));
-    list = list.push(separator()).push(reset);
+    list = list
+        .push(separator())
+        .push(option(tr("Reset to default"), false, Event::Reset));
     let panel = container(list.padding(6)).style(controls::menu_panel(theme));
     controls::themed_outline(panel, theme, "menu", theme.menu_line, 1.0, 8.0)
 }
