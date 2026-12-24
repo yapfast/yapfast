@@ -3,6 +3,12 @@
 use super::*;
 use crate::chat::{ProfileWidget, Wishlist};
 
+/// A room outside any server, for which Discord answers with someone's main
+/// profile.
+fn main_profile_room() -> String {
+    crate::discord::room_id(crate::discord::DM_GUILD, "0")
+}
+
 impl Application {
     /// Shows someone in the open conversation, or else a Discord friend.
     pub(super) fn show_profile(&mut self, user: String, large: bool) -> Vec<Effect> {
@@ -58,12 +64,12 @@ impl Application {
     }
 
     /// Opens a Discord profile named only by its user id, as behind a
-    /// `/users/{id}` link. The id stands in as the name until the fetch
-    /// fills the card; the open room when it is Discord's is the context
-    /// for a server profile, and a DM makes Discord answer with their
-    /// main profile when there is no such room.
+    /// `/users/{id}` link or on the Requests screen. Their request or DM
+    /// names them until the fetch fills the card, or else the id does. The
+    /// open room when it is Discord's is the context for a server profile;
+    /// without one, Discord answers with their main profile.
     fn show_linked_discord_profile(&mut self, user: String, large: bool) -> Vec<Effect> {
-        if !self.state.discord_online
+        if !(self.state.discord_online || self.state.preview)
             || user.is_empty()
             || !user.bytes().all(|byte| byte.is_ascii_digit())
         {
@@ -73,29 +79,34 @@ impl Application {
             .state
             .selected_room()
             .filter(|room| room.network == Network::Discord)
-            .map(|room| room.id.clone())
-            .or_else(|| {
-                self.state
-                    .rooms
-                    .iter()
-                    .find(|room| room.network == Network::Discord && room.direct)
-                    .map(|room| room.id.clone())
-            })
-            .or_else(|| {
-                self.state
-                    .rooms
-                    .iter()
-                    .find(|room| room.network == Network::Discord)
-                    .map(|room| room.id.clone())
-            });
-        let Some(room) = room else {
-            return vec![];
-        };
+            .map_or_else(main_profile_room, |room| room.id.clone());
+        let request = self
+            .state
+            .friend_requests
+            .iter()
+            .find(|request| request.id == user)
+            .map(|request| (&request.name, &request.avatar));
+        let known = request.or_else(|| {
+            self.state
+                .rooms
+                .iter()
+                .find(|room| {
+                    room.network == Network::Discord
+                        && room.direct
+                        && room.person.as_ref() == Some(&user)
+                })
+                .map(|room| (&room.name, &room.avatar))
+        });
+        let (name, avatar) = known.map_or_else(
+            || (user.clone(), None),
+            |(name, avatar)| (name.clone(), avatar.clone()),
+        );
         self.open_profile(
             room,
             Profile {
-                id: user.clone(),
-                name: user,
+                id: user,
+                name,
+                avatar,
                 ..Default::default()
             },
             large,
@@ -145,17 +156,16 @@ impl Application {
             ..Default::default()
         };
         // Their DM's profile is their own; elsewhere, the open
-        // server's, as Discord shows someone clicked there.
+        // server's, as Discord shows someone clicked there. With no
+        // conversation open, their main profile.
         let room = self
             .state
             .rooms
             .iter()
             .find(|room| room.direct && room.person.as_ref() == Some(&user))
             .map(|room| room.id.clone())
-            .or_else(|| self.state.selected.clone());
-        let Some(room) = room else {
-            return vec![];
-        };
+            .or_else(|| self.state.selected.clone())
+            .unwrap_or_else(main_profile_room);
         self.open_profile(room, profile, large)
     }
 
@@ -286,9 +296,8 @@ impl Application {
         else {
             return vec![];
         };
-        let room = crate::discord::room_id(crate::discord::DM_GUILD, "0");
         vec![Effect::Backend(Command::Discord(DiscordCommand::Profile {
-            room,
+            room: main_profile_room(),
             user,
             effect: false,
             frame: false,

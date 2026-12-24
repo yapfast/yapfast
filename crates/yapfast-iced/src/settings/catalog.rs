@@ -266,7 +266,13 @@ catalog! {
 
     // Sounds.
     SoundSet in Sounds: later("Sound set"), later("The instrument Yapfast's sounds play on."), "", "kalimba piano marimba rhodes";
+    DiscordSounds in Sounds: later("Discord's sounds"),
+        later("Downloads Discord's own sounds and makes them your sound set."),
+        later("They come straight from Discord and take about 5 MB on this device. Sound files of your own still play in place of them while Custom sound set is on."),
+        "default classic notification ringtone download";
     SoundVolume in Sounds: later("Event volume"), later("How loud sounds for messages, voice and streams play."), "", "notification sound";
+    CurrentChannelSound in Sounds: later("Play a sound in the conversation you're reading"),
+        later("A quiet one for each new message there. Off, only other conversations make a sound."), "", "current channel message notification";
     AdjustEachSound in Sounds: later("Adjust each sound"),
         later("Set how loud each one is, as a share of the event volume. 0% turns a sound off."), "", "mute";
     CustomSounds in Sounds: later("Custom sound set"),
@@ -337,6 +343,9 @@ catalog! {
         later("Themes' animations stay still, and animated images stop playing."), "";
     SyncReducedMotion in Motion: later("Sync with computer setting"),
         later("Reduced motion follows whether your desktop turns its animations off."), "", "";
+    SmoothScroll in Motion: later("Smooth scrolling"),
+        later("Lists glide as you turn the mouse wheel."),
+        later("Reduced motion turns it off, but you can turn it back on here."), "wheel glide";
     Animations in Animations: later("Play animations"), later("When GIFs, stickers, emoji and other moving pictures play."), "", "gif autoplay";
     AnimateGifs in Animations: later("Animate GIFs"), "", "", "";
     AnimateStickers in Animations: later("Animate stickers"), "", "", "";
@@ -795,6 +804,9 @@ pub fn restore(key: Key, layout: &Layout, state: &AppState) -> Vec<Event> {
         Key::SoundVolume if voice.sound_volume.unwrap_or(100) != 100 => {
             pref(Pref::SoundVolume(100, true))
         }
+        Key::CurrentChannelSound => {
+            back_off(prefs.sound_in_current_channel, Pref::SoundInCurrentChannel)
+        }
         Key::AdjustEachSound => back_off(voice.adjust_each_sound, Pref::AdjustEach),
         Key::LinkPreviews => back_on(prefs.link_previews, Pref::LinkPreviews),
         Key::CompactAvatars => back_off(prefs.display_compact_avatars, Pref::CompactAvatars),
@@ -827,6 +839,7 @@ pub fn restore(key: Key, layout: &Layout, state: &AppState) -> Vec<Event> {
         Key::GroupSpacing if prefs.group_spacing().is_some() => pref(Pref::GroupSpacing(None)),
         Key::ReducedMotion => back_off(layout.reduce_motion, Pref::ReducedMotion),
         Key::SyncReducedMotion => back_off(layout.sync_reduced_motion, Pref::SyncReducedMotion),
+        Key::SmoothScroll if layout.smooth_scroll.is_some() => pref(Pref::SmoothScroll(None)),
         Key::Animations if prefs.animate != Animate::default() => pref(Pref::Animate(0)),
         Key::AnimateGifs => animated(AnimationKind::Gif),
         Key::AnimateStickers => animated(AnimationKind::Sticker),

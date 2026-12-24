@@ -18,11 +18,13 @@ the character.
 They work while the window is focused, require the exact modifiers, ignore
 key repeat, and rest while recording a keybind. Custom watched keybinds take
 priority when they use the same keys, so a toggle runs only once. Chat
-shortcuts wait while a dialog or settings takes the keys; mute and deafen
-still work there, just like the account buttons.
+shortcuts wait while a dialog or settings takes the keys. Mute and deafen
+still work there, just like the account buttons. F11 works throughout the
+main window, including Settings and sign-in.
 
 | Action | Shortcut |
 | --- | --- |
+| Toggle fullscreen | F11 |
 | Toggle mute / deafen | Ctrl+Shift+M / Ctrl+Shift+D |
 | Toggle pins / inbox | Ctrl+P / Ctrl+I |
 | Mark the inbox's top unread channel read | Ctrl+Shift+E |

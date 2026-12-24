@@ -353,6 +353,15 @@ pub fn field_style(
     ground: Color,
     enabled: bool,
 ) -> impl Fn(&iced::Theme, text_input::Status) -> text_input::Style + use<> {
+    field_style_with_border(theme, ground, enabled, None)
+}
+
+pub(crate) fn field_style_with_border(
+    theme: &Theme,
+    ground: Color,
+    enabled: bool,
+    outline: Option<Color>,
+) -> impl Fn(&iced::Theme, text_input::Status) -> text_input::Style + use<> {
     let (ink, hint, faint, accent, selection) = (
         theme.text,
         theme.token_colour("placeholder", theme.muted),
@@ -361,17 +370,23 @@ pub fn field_style(
         theme.token_colour("selection", theme.selection),
     );
     let radius = theme.surface_radius("field", 6.0);
-    let idle = theme.surface_border("field", 6.0, 0.0, Color::TRANSPARENT);
+    let focus_ink = Color { a: 0.8, ..accent };
+    let idle = theme.surface_border(
+        "field",
+        6.0,
+        f32::from(outline.is_some()),
+        outline.unwrap_or(focus_ink),
+    );
     move |_, status| text_input::Style {
         background: ground.into(),
-        border: Border {
-            color: Color { a: 0.8, ..accent },
-            width: if matches!(status, text_input::Status::Focused { .. }) {
-                1.0
-            } else {
-                idle.width
-            },
-            radius: radius.into(),
+        border: if matches!(status, text_input::Status::Focused { .. }) {
+            Border {
+                color: focus_ink,
+                width: 1.0,
+                radius: radius.into(),
+            }
+        } else {
+            idle
         },
         icon: ink,
         placeholder: if enabled { hint } else { faint },

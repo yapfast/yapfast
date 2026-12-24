@@ -79,22 +79,16 @@ pub fn items(app: &App) -> Vec<RailItem> {
                 if column.folder_faces {
                     items.push(folder.clone());
                 }
-                let nested: Vec<RailItem> = full[at + 1..]
+                let mut nested = full[at + 1..]
                     .iter()
                     .take_while(|item| matches!(item.kind, Kind::Nested { .. }))
-                    .cloned()
-                    .collect();
-                let last = nested.len().saturating_sub(1);
-                for (index, mut server) in nested.into_iter().enumerate() {
-                    // Without the folder's face over them, the servers
-                    // stand as the rail's own, off the folder's strip.
-                    if !column.folder_faces {
-                        server.kind = Kind::Server;
-                    } else if let Kind::Nested { tint, .. } = server.kind {
-                        server.kind = Kind::Nested {
-                            tint,
-                            last: index == last,
-                        };
+                    .peekable();
+                while let Some(server) = nested.next() {
+                    let mut server = server.clone();
+                    // Even with the strip hidden, drops still reorder members.
+                    if let Kind::Nested { strip, last, .. } = &mut server.kind {
+                        *strip = column.folder_faces;
+                        *last = *strip && nested.peek().is_none();
                     }
                     items.push(server);
                 }
@@ -107,7 +101,10 @@ pub fn items(app: &App) -> Vec<RailItem> {
                         && matches!(item.kind, Kind::Server | Kind::Nested { .. })
                 }) {
                     let mut server = server.clone();
-                    server.kind = Kind::Server;
+                    if let Kind::Nested { strip, last, .. } = &mut server.kind {
+                        *strip = false;
+                        *last = false;
+                    }
                     items.push(server);
                 }
             }

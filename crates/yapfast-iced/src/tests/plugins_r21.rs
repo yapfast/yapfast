@@ -299,7 +299,10 @@ fn a_plugins_column_lists_a_folder_and_keeps_it_closed_in_the_rail() {
         })),
     );
     assert_eq!(app.plugin_column.items[0].id, first);
-    assert!(matches!(app.plugin_column.items[0].kind, Kind::Server));
+    assert!(matches!(
+        app.plugin_column.items[0].kind,
+        Kind::Nested { strip: false, .. }
+    ));
     // A click on a server in the column opens it, as the rail's does.
     let _ = crate::rail::update(&mut app, crate::rail::Event::ColumnServer(second.clone()));
     assert_eq!(

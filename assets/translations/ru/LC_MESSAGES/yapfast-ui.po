@@ -337,6 +337,10 @@ msgstr "Сообщение"
 msgid "a message"
 msgstr "сообщение"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "A message in the conversation you're reading"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "A name, avatar, banner and bio for one server."
 msgstr "Имя, аватар, баннер и био для одного сервера."
@@ -348,6 +352,10 @@ msgstr "При присоединении или выходе из звонка 
 #: crates/yapfast-iced/src/profile/editor/card.rs crates/yapfast-iced/src/profile/editor/page.rs
 msgid "A nickname can be up to {} characters."
 msgstr "Нickname может содержать до {} символов."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "A quiet one for each new message there. Off, only other conversations make a sound."
+msgstr ""
 
 #: crates/yapfast-core/src/application/server_settings/mod.rs
 msgid "A role icon can't be animated."
@@ -1673,6 +1681,10 @@ msgstr "Проводим звонок с {}..."
 msgid "Calling..."
 msgstr "Звонок..."
 
+#: crates/yapfast-iced/src/call/popups/device.rs
+msgid "CAMERA"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Camera"
 msgstr "Камера"
@@ -2204,6 +2216,10 @@ msgstr "Не удалось запустить камеру."
 #: crates/yapfast-iced/src/settings/updates.rs
 msgid "Couldn't check for updates: {}"
 msgstr "Не удалось проверить обновления: {}"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Couldn't download Discord's sounds. Check your connection and try again."
+msgstr ""
 
 #: crates/yapfast-iced/src/timeline/view.rs
 msgid "Couldn't load earlier messages. Retry"
@@ -2810,6 +2826,10 @@ msgid "Discord's own app sends the channel's bitrate, 64 kbps unless the server 
 msgstr "Приложение Discord отправляет битрейт канала, 64 кбит/с, если сервер не меняет, и до 384 кбит/с на сервере с тремя улучшениями, что и является пределом."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Discord's sounds"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "discord:// links from other apps and shortcuts open here instead of Discord."
 msgstr "Ссылки discord:// из других приложений и ярлыков открываются здесь, а не в Discord."
 
@@ -2873,6 +2893,10 @@ msgstr "Больше не показывать"
 msgid "Done"
 msgstr "Готово"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Download"
+msgstr ""
+
 #: src/desktop.rs
 msgid "Downloading"
 msgstr "Загрузка"
@@ -2880,6 +2904,14 @@ msgstr "Загрузка"
 #: src/desktop.rs
 msgid "Downloading {}%"
 msgstr "Скачивание {}%"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Downloading..."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Downloads Discord's own sounds and makes them your sound set."
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/pages/plugins/hook_order.rs
 msgid "Drag a handle or use the buttons to change which plugin runs first. Plugins always run after their dependencies."
@@ -4448,6 +4480,10 @@ msgid "Listening"
 msgstr "Слушает"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Lists glide as you turn the mouse wheel."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Lists the first eight people in your call at the sidebar's foot."
 msgstr "Показывает первых восьми участников звонка в нижней части боковой панели"
 
@@ -5234,6 +5270,10 @@ msgstr "Камера не найдена. Подключите камеру и �
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "No camera found. Connect one, then refresh."
 msgstr "Камера не найдена. Подключите камеру и обновите."
+
+#: crates/yapfast-iced/src/call/popups/device.rs
+msgid "No cameras found. Connect one, then reopen this menu."
+msgstr ""
 
 #: crates/yapfast-iced/src/browse_channels.rs
 msgid "No channel's name matches that."
@@ -6047,6 +6087,10 @@ msgid "Play"
 msgstr "Играть"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Play a sound in the conversation you're reading"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Play animations"
 msgstr "Включить анимации"
 
@@ -6445,6 +6489,10 @@ msgstr "Уменьшить движение"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Reduced motion follows whether your desktop turns its animations off."
 msgstr "Уменьшенное движение следует за тем, включено ли движение на вашем ПК"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Reduced motion turns it off, but you can turn it back on here."
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Reduces animations, hover effects and other moving effects."
@@ -7302,6 +7350,10 @@ msgstr "Показать больше"
 msgid "Show My Own Camera"
 msgstr "Показывать мне мою камеру"
 
+#: crates/yapfast-iced/src/call/popups/person.rs
+msgid "Show My Screen Share"
+msgstr "Показать мой экран"
+
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Show name styles"
 msgstr "Показывать стили имени"
@@ -7447,6 +7499,10 @@ msgid "Smileys & emotion"
 msgstr "Эмодзи и эмоции"
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Smooth scrolling"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "So you can see them from anywhere in the app."
 msgstr "Чтобы вы могли видеть их в любом месте в приложении"
 
@@ -7485,6 +7541,10 @@ msgstr "Кто-то входит в звонок"
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Someone leaves the call"
 msgstr "Кто-то выходит из звонка"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Someone starts an Activity"
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Someone starts streaming"
@@ -8247,6 +8307,10 @@ msgid "They appear locked. Server admins hid them on purpose."
 msgstr "Они заблокированы. Администраторы сервера намеренно скрыли их."
 
 #: crates/yapfast-iced/src/settings/catalog.rs
+msgid "They come straight from Discord and take about 5 MB on this device. Sound files of your own still play in place of them while Custom sound set is on."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
 msgid "They get notified of your reply. Switch it for one reply with @ On on the reply bar."
 msgstr "Они получают уведомления о вашем ответе. Включите опцию «Ответить @» в строке ответа."
 
@@ -8389,6 +8453,10 @@ msgstr "Этот сервер имеет все бонусы."
 #: crates/yapfast-iced/src/settings/pages/accessibility.rs
 msgid "This setting has been automatically disabled because of your Reduced Motion setting."
 msgstr "Настройка была автоматически отключена из-за настройки Уменьшенного движения."
+
+#: crates/yapfast-iced/src/call/stage/mod.rs
+msgid "This stream has been hidden."
+msgstr "Стрим был скрыт."
 
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "This theme doesn't set a window look, so yours shows."
@@ -8581,6 +8649,14 @@ msgstr "Включить микрофон при присоединении к �
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Turning it off gives them back to the app that had them."
 msgstr "Отключение возвращает их оригинальной приложению."
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Turning your camera off"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Turning your camera on"
+msgstr ""
 
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Twitch (Integration)"
@@ -9202,7 +9278,7 @@ msgstr "Голос"
 msgid "Voice & Video"
 msgstr "Голос и видео"
 
-#: crates/yapfast-iced/src/call/popups/mod.rs
+#: crates/yapfast-iced/src/call/popups/device.rs crates/yapfast-iced/src/call/popups/mod.rs
 msgid "Voice & Video Settings"
 msgstr "Настройки голоса и видео"
 
@@ -9653,6 +9729,10 @@ msgstr "Вы ничего не заблокировали."
 msgid "You installed Yapfast with {}, so update it there."
 msgstr "Вы установили Yapfast с помощью {}, обновите его там."
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "You leave the call"
+msgstr ""
+
 #: crates/yapfast-iced/src/window_bar.rs
 msgid "You made it through everything!"
 msgstr "Вы всё просмотрели!"
@@ -9728,6 +9808,10 @@ msgstr "Вы один на этом месте. Оставайтесь скол�
 #: crates/yapfast-iced/src/settings/pages/account.rs
 msgid "You're in the preview"
 msgstr "Вы в предварительном просмотре"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "You're moved to another call"
+msgstr ""
 
 #: crates/yapfast-iced/src/settings/updates.rs
 msgid "You're running a build from source, so there's nothing to update."

@@ -560,3 +560,184 @@ fn onboarding_screen_shows_questions_and_verification_banner_when_dismissed() {
     });
     assert!(shows(&app, "Start"), "banner offers to resume onboarding");
 }
+
+/// Folder Settings: a Discord rail folder's name, its colour from Discord's
+/// swatches and Delete folder, from the folder's menu to the command Discord
+/// carries out and what its refusal shows.
+#[test]
+fn folder_settings_rename_recolour_and_take_a_folder_apart() {
+    use yapfast_core::chat::{Command, DiscordCommand};
+
+    const FOLDER: &str = "discord-folder:7";
+    let (mut app, _folder) = discord_server(0, |_, _| {});
+    let set_folder = |app: &mut App, name: Option<&str>, color| {
+        change(app, |state| {
+            state.discord_online = true;
+            for server in &mut state.servers {
+                std::sync::Arc::make_mut(server).folder = Some(yapfast_core::chat::ServerFolder {
+                    id: FOLDER.into(),
+                    name: name.map(Into::into),
+                    color,
+                });
+            }
+        });
+    };
+    let edits = |app: &mut App| -> Vec<(String, Option<String>, Option<u32>, bool)> {
+        std::mem::take(&mut app.client.sent)
+            .into_iter()
+            .filter_map(|command| match command {
+                Command::Discord(DiscordCommand::EditFolder {
+                    folder,
+                    name,
+                    color,
+                    delete,
+                }) => Some((folder, name, color, delete)),
+                _ => None,
+            })
+            .collect()
+    };
+
+    // The folder's menu opens Folder Settings on the folder's name and
+    // colour.
+    set_folder(&mut app, Some("Games"), Some(0x5865f2));
+    choose(&mut app, FOLDER, false, "Folder settings");
+    let dialog = app.client.state().folder_settings.clone().expect("open");
+    assert_eq!(
+        (dialog.name.as_str(), dialog.color),
+        ("Games", Some(0x5865f2))
+    );
+    for words in [
+        "Folder settings",
+        "FOLDER NAME",
+        "FOLDER COLOR",
+        "Delete folder",
+        "Cancel",
+        "Done",
+    ] {
+        assert!(shows(&app, words), "{words}");
+    }
+    assert!(shows(&app, "Games"), "the field holds its name");
+    // Cancel closes it and saves nothing.
+    interact(&mut app, |ui| {
+        ui.click("Cancel").expect("Cancel");
+    });
+    assert!(app.client.state().folder_settings.is_none());
+    assert!(!shows(&app, "FOLDER NAME"));
+    assert!(edits(&mut app).is_empty());
+
+    // A folder with no name or colour yet: typing its name and picking a
+    // swatch, Done saves both to Discord in one command, and the dialog
+    // waits on it.
+    set_folder(&mut app, None, None);
+    choose(&mut app, FOLDER, false, "Folder settings");
+    assert!(!shows(&app, "Games"));
+    interact(&mut app, |ui| {
+        ui.click(Id::new("folder-name")).expect("the name's field");
+        ui.typewrite("Play");
+    });
+    assert!(shows(&app, "Play"));
+    let _ = app.update(Message::ServerDialog(
+        crate::server_dialogs::Event::FolderColor(Some(0x1abc9c)),
+    ));
+    assert_eq!(
+        app.client
+            .state()
+            .folder_settings
+            .as_ref()
+            .expect("open")
+            .color,
+        Some(0x1abc9c)
+    );
+    interact(&mut app, |ui| {
+        ui.click("Done").expect("Done");
+    });
+    assert_eq!(
+        edits(&mut app),
+        [("7".into(), Some("Play".into()), Some(0x1abc9c), false)]
+    );
+    let dialog = app
+        .client
+        .state()
+        .folder_settings
+        .clone()
+        .expect("still open");
+    assert!(dialog.saving);
+    // Escape doesn't close it while the save is under way; Discord's answer
+    // does.
+    press(&mut app, key::Named::Escape);
+    assert!(app.client.state().folder_settings.is_some());
+    app.client.apply(Event::FolderSaved(Ok(())));
+    let _ = app.sync();
+    assert!(app.client.state().folder_settings.is_none());
+    assert!(!shows(&app, "FOLDER NAME"));
+
+    // If Discord refuses, the dialog stays open and says why; Enter tries
+    // the save again.
+    set_folder(&mut app, Some("Games"), Some(0x5865f2));
+    choose(&mut app, FOLDER, false, "Folder settings");
+    let _ = app.update(Message::ServerDialog(
+        crate::server_dialogs::Event::FolderColor(Some(0xe74c3c)),
+    ));
+    press(&mut app, key::Named::Enter);
+    assert_eq!(
+        edits(&mut app),
+        [("7".into(), Some("Games".into()), Some(0xe74c3c), false)]
+    );
+    app.client
+        .apply(Event::FolderSaved(Err("Missing Access".into())));
+    let _ = app.sync();
+    assert!(shows(&app, "Missing Access"), "the dialog says why not");
+    let dialog = app
+        .client
+        .state()
+        .folder_settings
+        .clone()
+        .expect("stays open");
+    assert!(!dialog.saving);
+
+    // Delete folder takes it apart, asking Discord to leave its servers on
+    // their own; its answer closes the dialog.
+    interact(&mut app, |ui| {
+        ui.click("Delete folder").expect("Delete folder");
+    });
+    assert_eq!(edits(&mut app), [("7".into(), None, None, true)]);
+    app.client.apply(Event::FolderSaved(Ok(())));
+    let _ = app.sync();
+    assert!(app.client.state().folder_settings.is_none());
+    assert!(!shows(&app, "FOLDER NAME"));
+}
+
+/// A colour another client picked that isn't one of Discord's swatches
+/// stays chosen as a swatch of its own, and saving it again sends nothing.
+#[test]
+fn folder_settings_keeps_a_colour_of_another_client() {
+    const FOLDER: &str = "discord-folder:7";
+    let (mut app, _folder) = discord_server(0, |_, _| {});
+    change(&mut app, |state| {
+        state.discord_online = true;
+        for server in &mut state.servers {
+            std::sync::Arc::make_mut(server).folder = Some(yapfast_core::chat::ServerFolder {
+                id: FOLDER.into(),
+                name: Some("Games".into()),
+                color: Some(0x123456),
+            });
+        }
+    });
+    choose(&mut app, FOLDER, false, "Folder settings");
+    assert_eq!(
+        app.client
+            .state()
+            .folder_settings
+            .as_ref()
+            .expect("open")
+            .color,
+        Some(0x123456)
+    );
+    // Done with nothing changed closes it, sending nothing.
+    app.client.sent.clear();
+    interact(&mut app, |ui| {
+        ui.click("Done").expect("Done");
+    });
+    assert!(app.client.state().folder_settings.is_none());
+    assert!(app.client.sent.is_empty(), "nothing to save, nothing sent");
+}
