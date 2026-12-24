@@ -92,9 +92,13 @@
 // disconnects her from voice. GET /_control/voice-primes lists the short
 // packets that came before each address discovery, as Drover-style priming
 // sends them. GET /_control/voice-identifies lists the tokens voice
-// connections identified with. POST /_control/elsewhere has Alice join the
-// Lounge on another client, whose session her voice state then names, and
-// ends her calls here; ?leave leaves it there. Op 4 with no channel takes
+// connections identified with. POST /_control/stage makes "Town hall", a
+// stage channel, which Alice joins in the audience, suppressed; POST
+// /_control/stage-person?as=invited invites her to speak, ?as=speaker
+// reports her acceptance, and ?as=audience moves her back.
+// POST /_control/elsewhere has Alice join the Lounge on another client,
+// whose session her voice state then names, and ends her calls here;
+// ?leave leaves it there. Op 4 with no channel takes
 // her out of voice whichever session sent it, as Discord may, so a client
 // must not send it for another's call. Joining "Create Room" has a bot move Alice to
 // "Alice's room", made the first time, on another voice server; POST /_control/stream-move with a stream key
@@ -508,6 +512,8 @@ const CREATE_ROOM = "1400000000000000104";
 const ALICES_ROOM = "1400000000000000105";
 // The Leads' voice channel, hidden from Alice; see /_control/hidden-voice.
 const LEADS_ROOM = "1400000000000000107";
+// "Town hall", a stage channel; see /_control/stage.
+const STAGE = "1400000000000000108";
 // #ideas, a forum: its posts are threads.
 const FORUM = "1400000000000000106";
 const MODS = "1400000000000000110";
@@ -2259,7 +2265,7 @@ const readStates = new Map<string, { last: string; mentions: number }>([
 // `mute` and `deaf` are the server's, which a moderator sets.
 type VoiceState = {
   guild: string | null; channel: string; self_mute: boolean; self_deaf: boolean; session: string; self_stream?: boolean; self_video?: boolean;
-  mute?: boolean; deaf?: boolean; suppress?: boolean;
+  mute?: boolean; deaf?: boolean; suppress?: boolean; request_to_speak_timestamp?: string;
 };
 /** The session of Alice's other client, such as her phone. */
 const OTHER_CLIENT = "voice-alice-phone";
@@ -2327,7 +2333,7 @@ function wireVoiceState(userId: string, state: VoiceState | undefined, left: str
     mute: state?.mute ?? false,
     deaf: state?.deaf ?? false,
     suppress: state?.suppress ?? false,
-    request_to_speak_timestamp: null,
+    request_to_speak_timestamp: state?.request_to_speak_timestamp ?? null,
   };
 }
 
@@ -2626,6 +2632,7 @@ function guildChannels(): GuildChannel[] {
     channel(CREATE_ROOM, "Create Room", 2, 2, CATEGORY),
     ...(roomMade ? [channel(ALICES_ROOM, "Alice's room", 2, 3, CATEGORY)] : []),
     ...(leadsRoomMade ? [leadsRoom()] : []),
+    ...(stageMade ? [stageChannel()] : []),
     ...rooms.map((id, n) => channel(id, `room-${n + 1}`, 0, 2 + n, CATEGORY)),
     ...madeChannels.values(),
   ]
@@ -3639,7 +3646,9 @@ function gatewayMessage(ws: Socket, text: string) {
           session: ws.data.session,
           self_stream: before?.channel === channel && before.self_stream,
           self_video: !!d.self_video,
-          suppress: before?.channel === channel && before.suppress,
+          // Everyone comes to a stage in its audience.
+          suppress: before?.channel === channel ? before.suppress : channel === STAGE,
+          request_to_speak_timestamp: before?.channel === channel ? before.request_to_speak_timestamp : undefined,
         });
       } else {
         voice.delete(ALICE);
@@ -3874,6 +3883,16 @@ function leadsRoom() {
       { id: GUILD, type: 0, allow: "0", deny: String(bit(10)) },
       { id: LEADS, type: 0, allow: String(bit(10)), deny: "0" },
     ],
+  };
+}
+
+/** Whether POST /_control/stage made the stage channel. */
+let stageMade = false;
+
+function stageChannel() {
+  return {
+    ...guildChannel(STAGE, "Town hall", 13, 5, CATEGORY),
+    topic: null as string | null, bitrate: 64000, user_limit: 0, rtc_region: null as string | null, last_message_id: null,
   };
 }
 
@@ -9820,6 +9839,24 @@ const server = Bun.serve<SocketData>({
       syncVoiceStarted();
       return new Response("Carol and Dave are in the Leads' hidden voice channel\n");
     }
+    if (req.method === "POST" && path === "/_control/stage") {
+      if (!stageMade) {
+        stageMade = true;
+        dispatch("CHANNEL_CREATE", stageChannel());
+      }
+      return new Response(`${STAGE}\n`);
+    }
+    if (req.method === "POST" && path === "/_control/stage-person") {
+      const as = url.searchParams.get("as");
+      const state = voice.get(ALICE);
+      if (state?.channel !== STAGE || (as !== "audience" && as !== "invited" && as !== "speaker")) {
+        return new Response("Alice must be on the stage; name audience, invited or speaker\n", { status: 400 });
+      }
+      state.suppress = as === "audience";
+      state.request_to_speak_timestamp = as === "invited" ? new Date().toISOString() : undefined;
+      announce(ALICE);
+      return new Response(`Alice is ${as}\n`);
+    }
     if (req.method === "POST" && path === "/_control/voice-reset") {
       // Bob, Carol and Dave back in the Lounge as they started, after a
       // test moved or disconnected them.
@@ -9971,6 +10008,8 @@ const server = Bun.serve<SocketData>({
         return new Response("moved Alice's call\n");
       }
       state.channel = to;
+      state.suppress = to === STAGE;
+      delete state.request_to_speak_timestamp;
       announce(ALICE);
       for (const ws of voiceSockets) if (!ws.data.stream && ws.data.callKey) ws.close(4014, "Disconnected.");
       setTimeout(name, 40);
