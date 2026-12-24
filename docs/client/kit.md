@@ -82,7 +82,9 @@ and the app uses them with its one `Message`, so nothing is mapped:
   is where it shows.
 - `menus.rs`: a menu taller than the window scrolls, at most the window's
   height less a margin each side, and `Place` keeps one below the pointer,
-  above it, or else pinned to the window's foot.
+  above it, or else pinned to the window's foot. It opens right of the
+  pointer, or left of it without room there, and stays on that side as it
+  widens; only where neither side has room does it cover the pointer.
 - `dialog::dialog`: the frame of every dialog over the dimmed window;
   `dialog::panel` a dialog of a width (and height) of its own on the
   chat's ground, as Roles' questions and Add members are, a click on the

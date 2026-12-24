@@ -208,6 +208,30 @@ fn a_card_at_the_pointer_opens_below_it_while_it_fits() {
     assert_eq!(card.visible_bounds().expect("shown").y, 90.0);
 }
 
+#[test]
+fn a_card_at_the_pointer_opens_on_the_side_with_room() {
+    use crate::widgets::{Anchor, Place};
+    let card = |x: f32, width: f32| -> Element<'_, Message> {
+        let card = container(text("card")).width(width).height(50);
+        Place::new(card, Point::new(x, 20.0), 8.0)
+            .anchor(Anchor::Pointer)
+            .into()
+    };
+    let window = Size::new(300.0, 200.0);
+    let left_edge = |x, width| {
+        let mut ui = Simulator::with_size(Settings::default(), window, card(x, width));
+        let card = ui.find("card").expect("the card");
+        card.bounds().x
+    };
+    assert_eq!(left_edge(192.0, 100.0), 192.0, "it just fits on the right");
+    assert_eq!(
+        left_edge(193.0, 100.0),
+        93.0,
+        "its right edge at the pointer"
+    );
+    assert_eq!(left_edge(150.0, 200.0), 92.0, "neither side has room");
+}
+
 /// Discord's outline on a sidebar sharing a rounded pane's right side
 /// (a glass gap): its top and left edges, the top one bending round the
 /// pane's corner, and no line down the right.

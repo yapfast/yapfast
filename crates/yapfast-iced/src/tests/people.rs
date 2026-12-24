@@ -1599,6 +1599,12 @@ fn a_right_click_outside_a_menu_opens_the_menu_of_whats_under_it() {
     let (message, person, at) = menu(&app);
     assert!(!message && person.is_some(), "Riley's, not the message's");
     assert!((at.x - line.x).abs() < 1.0 && (at.y - line.y).abs() < 1.0);
+    // The list is at the window's right: the menu opens left of the pointer.
+    {
+        let mut ui = Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+        let row = ui.find("Profile").expect("a row").bounds();
+        assert!(row.x + row.width < line.x, "{row:?} left of {line:?}");
+    }
 
     // And back, to a message from a member's.
     press(&mut app, message_at, mouse::Button::Right);
