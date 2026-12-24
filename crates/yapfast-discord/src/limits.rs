@@ -60,7 +60,7 @@ pub const MAX_WAIT: Duration = Duration::from_secs(60);
 
 /// A time in seconds that Discord sent, held between `min` and `max`: a
 /// negative, endless or huge one would panic, and zero would spin.
-pub fn sent_seconds(seconds: f64, min: Duration, max: Duration) -> Duration {
+pub(crate) fn sent_seconds(seconds: f64, min: Duration, max: Duration) -> Duration {
     if seconds.is_nan() {
         return min;
     }
@@ -162,6 +162,7 @@ struct Inner {
     buckets: HashMap<String, Bucket>,
     /// Every route waits until then.
     global_until: Option<Instant>,
+    next_sweep: Option<Instant>,
 }
 
 struct Bucket {
@@ -189,21 +190,37 @@ impl Limits {
     /// takes one of its bucket's remaining requests.
     fn reserve(&self, route: &str, now: Instant) -> Duration {
         let mut inner = self.lock();
+        // Forget idle channels too. Scan once a minute, never per request.
+        if inner.next_sweep.is_none_or(|at| now >= at) {
+            let Inner {
+                buckets,
+                buckets_by_route,
+                ..
+            } = &mut *inner;
+            buckets.retain(|_, bucket| bucket.reset > now);
+            buckets_by_route.retain(|_, key| buckets.contains_key(key));
+            inner.next_sweep = Some(now + Duration::from_secs(60));
+        }
         if let Some(until) = inner.global_until {
             if until > now {
                 return until - now;
             }
             inner.global_until = None;
         }
-        let Some(key) = inner.buckets_by_route.get(route).cloned() else {
+        let Inner {
+            buckets,
+            buckets_by_route,
+            ..
+        } = &mut *inner;
+        let Some(key) = buckets_by_route.get(route) else {
             return Duration::ZERO;
         };
-        let Some(bucket) = inner.buckets.get_mut(&key) else {
+        let Some(bucket) = buckets.get_mut(key) else {
             return Duration::ZERO;
         };
         if bucket.reset <= now {
             // The bucket refilled; Discord's next answer says by how much.
-            inner.buckets.remove(&key);
+            buckets.remove(key);
             return Duration::ZERO;
         }
         if bucket.remaining == 0 {
@@ -266,7 +283,7 @@ impl Limits {
                     },
                 );
             }
-            if text("x-ratelimit-bucket").is_some() {
+            if text("x-ratelimit-bucket").is_some() || (remaining.is_some() && reset.is_some()) {
                 inner.buckets_by_route.insert(route.to_owned(), key);
             }
             return;
@@ -324,7 +341,7 @@ fn major(route: &str) -> &str {
 /// A request's route as Discord counts its limits: the method and path, with
 /// the ids in it replaced, except the channel, server or webhook it's about,
 /// whose limits are its own. Reactions' emoji are replaced too.
-pub fn route(method: &Method, path: &str) -> String {
+pub(crate) fn route(method: &Method, path: &str) -> String {
     let path = path.split_once("/api/v9").map_or(path, |(_, rest)| rest);
     let mut out = format!("{method} ");
     let mut previous = "";
@@ -486,6 +503,33 @@ mod tests {
         );
         assert_eq!(limits.reserve(first, now), Duration::from_secs(3));
         assert_eq!(limits.reserve(second, now), Duration::ZERO);
+    }
+
+    #[test]
+    fn unnamed_success_and_idle_routes_obey_their_reset() {
+        let limits = Limits::default();
+        let now = Instant::now();
+        let mut h = headers(&[
+            ("x-ratelimit-remaining", "0"),
+            ("x-ratelimit-reset-after", "10"),
+        ]);
+        for i in 0..10000 {
+            if i == 5000 {
+                h.insert("x-ratelimit-bucket", HeaderValue::from_static("shared"));
+            }
+            let route = format!("GET /channels/{i}/messages");
+            limits.update_at(&route, StatusCode::OK, &h, &Value::Null, now);
+            assert_eq!(limits.reserve(&route, now), Duration::from_secs(10));
+        }
+        h.insert("x-ratelimit-reset-after", HeaderValue::from_static("90"));
+        let live = "GET /channels/live/messages";
+        limits.update_at(live, StatusCode::OK, &h, &Value::Null, now);
+        assert_eq!(
+            limits.reserve(live, now + Duration::from_secs(60)),
+            Duration::from_secs(30)
+        );
+        let inner = limits.lock();
+        assert_eq!((inner.buckets.len(), inner.buckets_by_route.len()), (1, 1));
     }
 
     #[test]

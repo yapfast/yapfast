@@ -55,7 +55,9 @@ Yapfast follows the rules Discord documents for every client:
   `X-RateLimit-Bucket`. Discord counts a bucket apart for each major ID, the
   channel, server or webhook, so Yapfast keys its count by both: sending in one
   channel doesn't hold back another. Yapfast waits for an empty bucket to reset
-  before it asks again. It also waits after a global 429, marked so in the
+  before it asks again. A response with a count and reset but no bucket
+  name uses the route itself until a name is known. Requests sweep expired
+  buckets and their route mappings once a minute. It also waits after a global 429, marked so in the
   headers or the body. If Discord still answers 429, Yapfast waits the body's
   `retry_after`, or `Retry-After`, or a second when Discord names neither, and
   tries once more. A wait longer than a minute fails at once, with a message to
