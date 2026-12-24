@@ -779,6 +779,30 @@ impl App {
                 self.dirty = true;
                 Task::none()
             }
+            Message::LayoutFrame(now) => {
+                self.composer.reply_frame(now);
+                let done = |start| {
+                    self.layout.reduced_motion()
+                        || now.saturating_duration_since(start) >= crate::widgets::motion::FADE
+                };
+                if self
+                    .sidebar
+                    .folding
+                    .as_ref()
+                    .is_some_and(|fold| done(fold.started))
+                {
+                    self.sidebar.folding = None;
+                }
+                if self
+                    .timeline
+                    .departing
+                    .as_ref()
+                    .is_some_and(|gone| done(gone.started))
+                {
+                    self.timeline.departing = None;
+                }
+                Task::none()
+            }
             #[cfg(feature = "plugins")]
             Message::PluginAct(scope, act) => {
                 crate::plugin_slots::act(self, scope, act);

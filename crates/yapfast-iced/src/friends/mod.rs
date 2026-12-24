@@ -15,6 +15,7 @@ use yapfast_core::{
     chat::{Blocked, Friend, Presence, RelationshipChange},
     i18n::{self, tr},
 };
+use yapfast_iced_kit::{controls::ButtonFeedback, widgets::motion::Feedback};
 
 use crate::{
     app::{App, Message},
@@ -784,7 +785,10 @@ fn friend_row<'a>(
             .width(36)
             .height(36)
             .on_press(message)
-            .style(lit_style(None, theme.active, 18.0));
+            .feedback(
+                theme,
+                Feedback::new(iced::Color::TRANSPARENT, theme.active, 18.0),
+            );
         iced::widget::tooltip(
             face,
             controls::tip(theme, label),
@@ -814,7 +818,7 @@ fn friend_row<'a>(
         .padding(0)
         .width(Length::Fill)
         .on_press(message)
-        .style(crate::controls::lit_style(None, ground, 8.0));
+        .feedback(theme, Feedback::new(iced::Color::TRANSPARENT, ground, 8.0));
     // Discord rules the rows from 6 px in to 20 px short of the right.
     let line = if theme.bonfire {
         crate::style::hex(0x28282d)

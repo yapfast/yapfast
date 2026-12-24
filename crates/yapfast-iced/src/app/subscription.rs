@@ -286,6 +286,12 @@ impl App {
         subscriptions.extend(crate::keybinds::window_keys(self));
         subscriptions.extend(crate::rail::drag_subscription(self));
         subscriptions.extend(crate::row_drag::subscription(self));
+        if self.sidebar.folding.is_some()
+            || self.timeline.departing.is_some()
+            || self.composer.reply_animating()
+        {
+            subscriptions.push(iced::window::frames().map(Message::LayoutFrame));
+        }
         subscriptions.extend(crate::pane_fold::subscription(self));
         subscriptions.extend(crate::members::pane_subscription(self));
         #[cfg(feature = "plugins")]

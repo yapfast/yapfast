@@ -1449,6 +1449,12 @@ impl<'a> Page<'a> {
         // Inside the card's 1 px edge, as the sheet's parts (see
         // `sheet::backdrop`).
         let radius = crate::sheet::inner_radius(theme);
+        let body = crate::widgets::motion::changed(
+            body,
+            (!searching).then_some(section),
+            panel,
+            !decorated && !self.cx.layout.reduced_motion(),
+        );
         let content = container(column![header, body])
             .width(Length::Fill)
             .height(Length::Fill)
@@ -1908,6 +1914,7 @@ impl<'a> Page<'a> {
             controls::tip(theme, tr("Click to copy")),
             iced::widget::tooltip::Position::Top,
         );
+        let face = crate::widgets::motion::copied(face, copied, theme.reduced_motion);
         column![bar(theme.line, Length::Fill, 1), face]
             .spacing(8)
             .padding(iced::Padding {

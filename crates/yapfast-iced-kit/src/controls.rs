@@ -4,6 +4,7 @@
 //! menu's row and panel, the layer that takes a click outside an overlay,
 //! and the tooltip. A screen builds with these instead of styling its own.
 
+use crate::widgets::motion::Feedback;
 use iced::{
     Alignment, Border, Color, Element, Length, Shadow, Vector,
     widget::{Id, Space, button, column, container, mouse_area, opaque, row, text, text_input},
@@ -43,6 +44,17 @@ pub enum Kind {
     Danger,
     /// Green, as an app's success button.
     Success,
+}
+
+/// A transparent button whose background is painted by its feedback wrapper.
+pub trait ButtonFeedback<'a, M> {
+    fn feedback(self, theme: &Theme, paint: Feedback) -> Element<'a, M>;
+}
+
+impl<'a, M: Clone + 'a> ButtonFeedback<'a, M> for iced::widget::Button<'a, M> {
+    fn feedback(self, theme: &Theme, paint: Feedback) -> Element<'a, M> {
+        paint.wrap(self.style(|_, _| button::Style::default()), theme)
+    }
 }
 
 /// A dialog's or form's button: 36 px tall, 15 px bold, its face and ink
@@ -241,7 +253,7 @@ impl<'a, M: Clone + 'a> From<Action<'a, M>> for Element<'a, M> {
         .style(move |_, status| {
             let lit = usize::from(lights(status));
             button::Style {
-                background: Some(faces.ground[lit].into()),
+                background: (!enabled).then(|| faces.ground[lit].into()),
                 text_color: faces.ink[lit],
                 border: Border {
                     color: faces.ring.unwrap_or(base_border.color),
@@ -258,11 +270,10 @@ impl<'a, M: Clone + 'a> From<Action<'a, M>> for Element<'a, M> {
         })
         .into();
         if enabled {
-            crate::widgets::motion::interactive_cued(
+            Feedback::new(faces.ground[0], faces.ground[1], radius).cued(
                 shown,
                 motion,
                 action.accent,
-                radius,
                 action.hover_cue,
                 action.press_cue,
             )
@@ -1297,47 +1308,41 @@ impl<'a, M: Clone + 'a> From<IconButton<'a, M>> for Element<'a, M> {
                 .on_press_maybe(message.clone())
                 .style(style)
         };
-        let shown: Element<'a, M> = match ground {
-            Ground::Clear => pressed(
-                face_in(rest_ink),
-                lit_style(None, hover_wash.unwrap_or_else(|| theme.wash(0.1)), radius),
-            )
-            .into(),
-            Ground::Filled(fill) => {
-                let lit = crate::theme::mix(fill, theme.overlay, 0.9);
-                pressed(
-                    face_in(rest_ink),
-                    lit_style(Some(fill), if enabled { lit } else { fill }, radius),
-                )
-                .into()
-            }
-            Ground::Danger(fill) => {
-                let rest = pressed(
-                    face_in(rest_ink),
-                    lit_style(fill, fill.unwrap_or_default(), radius),
-                );
-                if !enabled {
-                    return rest.into();
-                }
-                let red = Color {
+        let (rest, lit) = match ground {
+            Ground::Clear => (
+                Color::TRANSPARENT,
+                hover_wash.unwrap_or_else(|| theme.wash(0.1)),
+            ),
+            Ground::Filled(fill) => (fill, crate::theme::mix(fill, theme.overlay, 0.9)),
+            Ground::Danger(fill) => (
+                fill.unwrap_or(Color::TRANSPARENT),
+                Color {
                     a: 0.16,
                     ..theme.danger
-                };
-                let lit = pressed(face_in(theme.danger), lit_style(Some(red), red, radius));
-                crate::widgets::Hover::new(rest, lit).into()
-            }
+                },
+            ),
         };
-        let shown = if enabled {
-            crate::widgets::motion::interactive_cued(
-                shown,
+        let shown: Element<'a, M> = if enabled {
+            let clear = lit_style(None, Color::TRANSPARENT, radius);
+            let base = pressed(face_in(rest_ink), clear);
+            let face: Element<'a, M> = if matches!(ground, Ground::Danger(_)) {
+                crate::widgets::Hover::new(base, pressed(face_in(theme.danger), clear)).into()
+            } else {
+                base.into()
+            };
+            Feedback::new(rest, lit, radius).cued(
+                face,
                 theme.motion(),
                 theme.accent,
-                radius,
                 theme.has_hover_cue(),
                 theme.has_press_cue(),
             )
         } else {
-            shown
+            let disabled = pressed(face_in(rest_ink), lit_style(Some(rest), rest, radius));
+            if matches!(ground, Ground::Danger(_)) {
+                return disabled.into();
+            }
+            disabled.into()
         };
         if label.is_empty() {
             return shown;
@@ -1347,9 +1352,7 @@ impl<'a, M: Clone + 'a> From<IconButton<'a, M>> for Element<'a, M> {
         } else {
             iced::widget::tooltip::Position::Top
         };
-        iced::widget::tooltip(shown, tip(theme, label), side)
-            .gap(6)
-            .into()
+        crate::widgets::motion::hint(shown, tip(theme, label), side, theme.reduced_motion)
     }
 }
 
@@ -1762,8 +1765,8 @@ pub fn round_button<'a, M: Clone + 'a>(
         .width(ROUND)
         .height(ROUND)
         .on_press_maybe(message)
-        .style(move |_, status| button::Style {
-            background: Some(if enabled && lights(status) { lit } else { fill }.into()),
+        .style(move |_, _| button::Style {
+            background: (!enabled).then(|| fill.into()),
             border: Border {
                 radius: radius.into(),
                 ..border
@@ -1771,13 +1774,17 @@ pub fn round_button<'a, M: Clone + 'a>(
             shadow,
             ..Default::default()
         });
-    iced::widget::tooltip(
+    let face = if enabled {
+        Feedback::new(fill, lit, radius).wrap(face, theme)
+    } else {
+        face.into()
+    };
+    crate::widgets::motion::hint(
         face,
         tip(theme, label),
         iced::widget::tooltip::Position::Top,
+        theme.reduced_motion,
     )
-    .gap(6)
-    .into()
 }
 
 /// A call control's side and its glyph's.
@@ -1852,8 +1859,8 @@ pub fn dock_button<'a, M: Clone + 'a>(
         .width(Length::Fill)
         .height(32)
         .on_press_maybe(message)
-        .style(move |_, status| button::Style {
-            background: Some(if enabled && lights(status) { lit } else { rest }.into()),
+        .style(move |_, _| button::Style {
+            background: (!enabled).then(|| rest.into()),
             border: Border {
                 radius: radius.into(),
                 ..border
@@ -1861,13 +1868,17 @@ pub fn dock_button<'a, M: Clone + 'a>(
             shadow,
             ..Default::default()
         });
-    iced::widget::tooltip(
+    let face = if enabled {
+        Feedback::new(rest, lit, radius).wrap(face, theme)
+    } else {
+        face.into()
+    };
+    crate::widgets::motion::hint(
         face,
         tip(theme, label),
         iced::widget::tooltip::Position::Top,
+        theme.reduced_motion,
     )
-    .gap(6)
-    .into()
 }
 
 /// How tall a line of [`choices`] is.
@@ -2152,8 +2163,12 @@ pub(crate) fn tab_underline<'a, M: 'a>(
     reduced_motion: bool,
 ) -> Element<'a, M> {
     use crate::widgets::motion;
+    let space = Space::new().width(Length::Fill).height(2);
+    if bar.a == 0.0 {
+        return space.into();
+    }
     motion::transition(
-        Space::new().width(Length::Fill).height(2),
+        space,
         f32::from(chosen),
         motion::duration(!reduced_motion, motion::SPRING),
         crate::theme::Curve::Spring,

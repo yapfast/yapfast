@@ -401,6 +401,7 @@ impl<'a> View<'a> {
                 if copied { Kind::Plain } else { Kind::Primary },
                 Some(message(Event::Copy(prompt.address.clone()))),
             );
+            let copy = crate::widgets::motion::copied(copy, copied, theme.reduced_motion);
             body.push(
                 boxed(
                     row![

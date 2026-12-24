@@ -343,3 +343,42 @@ and the app uses them with its one `Message`, so nothing is mapped:
 - `suggest::emoji_button`: an emoji on a lit square, for quick reactions in
   menus and the hover bar. `controls::action(..).small()` and `.icon()`
   make an app's button; `Kind::Success` is the green one.
+
+## Interface motion
+
+Profile, call details and picker tabs move the underline between measured
+label bounds. A change of line snaps it to the new row. Shared icon and
+composer tips ease into place over 120 ms. The composer, picker search
+and plugin text areas blend their focus rings. Copy confirmations pulse
+once. Unread badges grow on an increase and dip on a decrease.
+
+In the stock sidebar, category changes clip the rows that enter or leave
+while selected and unread rooms stay in place in the list. At the live end
+of the stock timeline a single visible deletion fades for 180 ms. A
+replacement notice keeps its space. Otherwise the gap closes. Outgoing
+rows stop handling input immediately. Reduce motion skips these effects.
+
+Enabled actions and icon buttons use `widgets::motion::Feedback` to blend
+their background and optional outline on hover. A press changes the tint
+over 60 ms and releases over 120 ms, even for a click between frames.
+With the default fade, controls up to 160 px wide also shrink to 96%.
+The hit area stays fixed. Custom lift, glow and press styles keep their
+own transforms. Reduce motion makes the colour changes immediate.
+
+Reaction chips, friend rows, stock member rows, profile actions, status
+and account choices, forum cards and tags share this feedback. The message
+toolbar rises 5 px over 150 ms when it appears. A keybind being recorded
+has an accent background. Call controls blend their state colours, including
+the mute and deafen backgrounds in the account strip.
+
+The window bar and composer use the theme's hover timing for button
+backgrounds. The stock channel list moves a short accent mark between the
+centres of selected rows in list coordinates, so scrolling carries it along.
+On solid backgrounds, Settings reveals a section on navigation and search
+reveals the body when the page or loading, indexing, error or empty state
+changes. Their headers stay visible.
+
+In the stock chat, messages appended at the live end fade in over 180 ms.
+Opening a room or prepending older history skips that effect. Adding your
+own reaction briefly enlarges the chip by up to 12% over 160 ms. Packaged
+themes can supply their own reaction stamp. Reduce motion skips transitions.

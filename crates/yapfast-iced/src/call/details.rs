@@ -316,7 +316,7 @@ pub(super) fn link_card<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
                     chosen: shown == tab,
                     ink: theme.text,
                     rest: theme.muted,
-                    bar: theme.accent,
+                    bar: iced::Color::TRANSPARENT,
                     height: 26.0,
                     rest_font: BOLD,
                     reduced_motion: theme.reduced_motion,
@@ -331,7 +331,17 @@ pub(super) fn link_card<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         if streaming {
             tabs = tabs.push(tab(tr("Stream"), Tab::Stream));
         }
-        card = card.push(tabs);
+        let index = match shown {
+            Tab::Connection => 0,
+            Tab::Privacy => 1,
+            Tab::Stream => 1 + usize::from(code.is_some()),
+        };
+        card = card.push(crate::widgets::motion::tabs(
+            tabs,
+            index,
+            theme.accent,
+            theme.reduced_motion,
+        ));
     }
     card = card.push(match (shown, code) {
         (Tab::Privacy, Some(code)) => privacy_page(ctx, code),
@@ -556,6 +566,7 @@ fn stream_page<'a>(ctx: crate::ctx::Ctx<'a>, stats: &LinkStats) -> Element<'a, M
     )
     .small()
     .icon(ctx.look.icon(Icon::Copy, 16, crate::theme::rgb(theme.text)));
+    let copy = crate::widgets::motion::copied(copy, ctx.call.details.copied, theme.reduced_motion);
     page.push(container(copy).center_x(Length::Fill)).into()
 }
 
@@ -582,6 +593,7 @@ fn privacy_page<'a>(ctx: crate::ctx::Ctx<'a>, code: Vec<String>) -> Element<'a, 
     )
     .small()
     .icon(ctx.look.icon(Icon::Copy, 16, crate::theme::rgb(theme.text)));
+    let copy = crate::widgets::motion::copied(copy, copied, theme.reduced_motion);
     column![
         text(tr("Voice Privacy Code"))
             .size(15)

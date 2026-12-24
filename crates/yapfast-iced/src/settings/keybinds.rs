@@ -346,7 +346,11 @@ impl<'a> Page<'a> {
             None => keys,
         };
         let (ground, edge, ink) = (
-            theme.field,
+            if recording {
+                theme.accent_soft
+            } else {
+                theme.field
+            },
             if recording {
                 theme.accent
             } else {
@@ -377,15 +381,7 @@ impl<'a> Page<'a> {
         .on_press(crate::app::settings(SettingsEvent::Record(
             target, !recording,
         )))
-        .style(move |_, status| button::Style {
-            background: Some(
-                if matches!(status, button::Status::Hovered | button::Status::Pressed) {
-                    hover
-                } else {
-                    rest
-                }
-                .into(),
-            ),
+        .style(move |_, _| button::Style {
             text_color: button_ink,
             border: Border {
                 radius: 4.0.into(),
@@ -393,6 +389,7 @@ impl<'a> Page<'a> {
             },
             ..Default::default()
         });
+        let record = crate::widgets::motion::Feedback::new(rest, hover, 4.0).wrap(record, theme);
         let keys = container(
             row![
                 container(

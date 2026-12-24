@@ -945,7 +945,7 @@ pub fn view<'a>(searching: &'a Searching, cx: Ctx<'a>) -> Option<Element<'a, Mes
     if search.total > SEARCH_PAGE {
         list = list.push(pages(cx, search));
     }
-    let mut body = column![head];
+    let mut body = column![];
     if let Some(note) = note {
         body = body.push(container(text(note).size(14).color(theme.secondary)).padding(16));
     }
@@ -959,10 +959,24 @@ pub fn view<'a>(searching: &'a Searching, cx: Ctx<'a>) -> Option<Element<'a, Mes
     Some(
         row![
             bar(theme.edge, 1, Length::Fill),
-            container(body)
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .style(move |_| fill(ground)),
+            container(column![
+                head,
+                crate::widgets::motion::changed(
+                    body,
+                    (
+                        search.loading,
+                        search.indexing,
+                        search.error.is_some(),
+                        search.results.is_empty(),
+                        search.page
+                    ),
+                    ground,
+                    !cx.layout.reduced_motion()
+                )
+            ])
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(move |_| fill(ground)),
         ]
         .width(WIDTH)
         .height(Length::Fill)

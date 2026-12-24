@@ -1538,15 +1538,27 @@ fn bar_button<'a>(
         .padding(0)
         .width(size.width())
         .height(24)
-        .on_press_maybe(event.map(Message::Bar))
-        .style(lit_style(rest, lit, 4.0));
+        .on_press_maybe(event.map(Message::Bar));
+    let face = if enabled && !active {
+        crate::widgets::motion::washed(
+            face.style(|_, _| button::Style::default()),
+            theme.motion(),
+            lit,
+            4.0,
+        )
+    } else {
+        face.style(lit_style(rest, lit, 4.0)).into()
+    };
     // What the click opens opens under the tip, which goes while it's open.
     if active {
-        return face.into();
+        return face;
     }
-    tooltip(face, controls::tip(theme, label), tooltip::Position::Bottom)
-        .gap(6)
-        .into()
+    crate::widgets::motion::hint(
+        face,
+        controls::tip(theme, label),
+        tooltip::Position::Bottom,
+        theme.reduced_motion,
+    )
 }
 
 /// The window's minimize, maximize and close: close lights red. The three
