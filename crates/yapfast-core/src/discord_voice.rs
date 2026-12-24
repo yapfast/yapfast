@@ -375,6 +375,61 @@ fn gateway_lost(snapshot: &Snapshot, epoch: u64) -> bool {
     snapshot.status != Status::Online || snapshot.gateway_epoch != epoch
 }
 
+/// Whether a fresh assignment may carry on a call that ended with `error`.
+fn renewable(error: &anyhow::Error) -> bool {
+    error.is::<GatewayLost>()
+        || invalid_session(error)
+        || matches!(error.downcast_ref::<VoiceEnd>(), Some(VoiceEnd::Expired))
+}
+
+/// Shows a call that had connected as reconnecting. The mute and deafening
+/// stay as the user had them, as in Discord's client, and so do the people,
+/// whose return would sound like joining.
+fn reconnecting(state: &mut State) {
+    let room = state.room.take();
+    let mut participants = std::mem::take(&mut state.participants);
+    for person in &mut participants {
+        person.speaking = false;
+        person.streaming &= !person.local;
+        person.video = None;
+    }
+    let (muted, deafened) = (state.muted, state.deafened);
+    let unmute_on_undeafen = state.unmute_on_undeafen;
+    state.disconnected();
+    state.room = room;
+    state.participants = participants;
+    state.muted = muted;
+    state.deafened = deafened;
+    state.unmute_on_undeafen = unmute_on_undeafen;
+    state.phase = Phase::Reconnecting;
+    state.error = None;
+}
+
+/// Takes a mute or deafen while the call reconnects and has no microphone
+/// or sound open; it holds once the call is back.
+fn mute_while_reconnecting(state: &mut State, command: &Command) {
+    match command {
+        Command::Mute(true) => {
+            state.muted = true;
+            state.unmute_on_undeafen = false;
+        }
+        Command::Mute(false) | Command::Deafen(false) => {
+            state.deafened = false;
+            if std::mem::take(&mut state.unmute_on_undeafen)
+                || matches!(command, Command::Mute(false))
+            {
+                state.muted = false;
+            }
+        }
+        Command::Deafen(true) | Command::DeafenUnmuted => {
+            state.unmute_on_undeafen |= !state.muted || matches!(command, Command::DeafenUnmuted);
+            state.muted = true;
+            state.deafened = true;
+        }
+        _ => {}
+    }
+}
+
 /// A Discord voice call, from asking Discord to join until leaving. Commands
 /// stay responsive throughout, as in a Matrix call.
 pub(crate) async fn call(
@@ -395,18 +450,14 @@ pub(crate) async fn call(
         // Drop the entire attempt (including its media, listeners and
         // credentials) before asking the gateway for a new assignment.
         let Err(error) = attempt(
-            discord, guild, &target, state, commands, snapshots, remembered,
+            discord, guild, &target, state, commands, snapshots, remembered, !retried,
         )
         .await
         else {
             return Ok(());
         };
-        let changed = error.is::<GatewayLost>() || gateway_lost(&gateway.borrow(), epoch);
-        if retried
-            || !(changed
-                || invalid_session(&error)
-                || matches!(error.downcast_ref::<VoiceEnd>(), Some(VoiceEnd::Expired)))
-        {
+        let changed = error.is::<GatewayLost>();
+        if retried || !renewable(&error) {
             return Err(error);
         }
         retried = true;
@@ -418,14 +469,6 @@ pub(crate) async fn call(
             attempt = 1,
             "requesting a fresh Discord voice session"
         );
-        let room = state.room.take();
-        let deafened = state.deafened;
-        state.disconnected();
-        state.room = room;
-        state.deafened = deafened;
-        state.phase = Phase::Joining;
-        state.error = None;
-        snapshots.send_replace(state.clone());
         let mut live = discord.live();
         let ready = async {
             tokio::time::sleep(Duration::from_millis(500)).await;
@@ -446,18 +489,26 @@ pub(crate) async fn call(
         loop {
             tokio::select! {
                 biased;
-                command = commands.recv() => match command {
-                    None | Some(Command::Leave) => return Ok(()),
-                    Some(Command::Microphone(id)) => state.microphone = Some(id),
-                    Some(Command::Speaker(id)) => state.speaker = Some(id),
-                    Some(Command::Camera(id)) => state.camera = Some(id),
-                    _ => {}
-                },
-                Ok(Live::VoiceElsewhere { .. }) = live.recv() => return Ok(()),
-                online = &mut ready => {
-                    if !online {
-                        return Err(error);
+                command = commands.recv() => {
+                    match command {
+                        None | Some(Command::Leave) => return Ok(()),
+                        Some(Command::Microphone(id)) => state.microphone = Some(id),
+                        Some(Command::Speaker(id)) => state.speaker = Some(id),
+                        Some(Command::Camera(id)) => state.camera = Some(id),
+                        Some(command) if state.phase == Phase::Reconnecting => {
+                            mute_while_reconnecting(state, &command);
+                        }
+                        _ => {}
                     }
+                    snapshots.send_replace(state.clone());
+                }
+                Ok(event) = live.recv() => {
+                    if matches!(event, Live::VoiceElsewhere { .. }) {
+                        return Ok(());
+                    }
+                }
+                online = &mut ready => {
+                    ensure!(online, "Lost the connection to Discord. Join again when it's back.");
                     break;
                 }
             }
@@ -465,6 +516,13 @@ pub(crate) async fn call(
     }
 }
 
+/// One assignment's worth of [`call`]: a join, or in [`Phase::Reconnecting`]
+/// the return to a call that had connected. With `renews`, a connected call
+/// a fresh assignment can carry on ends as reconnecting rather than leaving.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the call's parts, each its own, as it starts"
+)]
 async fn attempt(
     discord: &Discord,
     guild: &str,
@@ -473,7 +531,9 @@ async fn attempt(
     commands: &mut mpsc::UnboundedReceiver<Command>,
     snapshots: &watch::Sender<State>,
     remembered: Option<&Path>,
+    renews: bool,
 ) -> Result<()> {
+    let returning = state.phase == Phase::Reconnecting;
     ensure!(
         discord_audio::AVAILABLE,
         "Discord voice has no sound on this system yet."
@@ -518,6 +578,10 @@ async fn attempt(
                 Some(Command::Speaker(id)) => state.speaker = Some(id),
                 Some(Command::Camera(id)) => state.camera = Some(id),
                 Some(Command::Devices) => { let _ = devices(state); }
+                Some(command) if returning => {
+                    mute_while_reconnecting(state, &command);
+                    snapshots.send_replace(state.clone());
+                }
                 _ => {}
             },
             () = &mut deadline => {
@@ -558,7 +622,13 @@ async fn attempt(
         Ok(joined) => joined,
         Err((step, error)) => {
             discord.leave(guild);
-            return Err(join_failed(guild, step, error));
+            let lost = gateway_lost(&discord_states.borrow(), epoch);
+            let error = join_failed(guild, step, error);
+            return Err(if lost {
+                error.context(GatewayLost)
+            } else {
+                error
+            });
         }
     };
     // The call goes on at full speed with Yapfast's window minimized or
@@ -603,7 +673,8 @@ async fn attempt(
     // up after a while.
     let mut join_sound = {
         let snapshot = discord_states.borrow();
-        (crate::soundboard::nitro(&snapshot)
+        (!returning
+            && crate::soundboard::nitro(&snapshot)
             && !on_stage(&snapshot, guild, &channel).unwrap_or(false))
         .then(|| std::time::Instant::now() + JOIN_SOUND_WAIT)
     };
@@ -642,7 +713,7 @@ async fn attempt(
                 }
             }
         }));
-        if guild == PRIVATE && alone(&discord_states.borrow(), &channel, &me) {
+        if guild == PRIVATE && !returning && alone(&discord_states.borrow(), &channel, &me) {
             // Starting a DM call, rather than joining one, rings the others,
             // once Discord has the call: it rings only in one.
             let (discord, channel) = (discord.clone(), channel.clone());
@@ -1342,7 +1413,17 @@ async fn attempt(
     for stopped in watches.drain(..) {
         stopped.stop(discord, state);
     }
-    state.phase = Phase::Leaving;
+    let result = match result {
+        Err(error) if gateway_lost(&discord_states.borrow(), epoch) => {
+            Err(error.context(GatewayLost))
+        }
+        result => result,
+    };
+    if renews && result.as_ref().is_err_and(renewable) {
+        reconnecting(state);
+    } else {
+        state.phase = Phase::Leaving;
+    }
     snapshots.send_replace(state.clone());
     drop(ringback);
     drop(capture);

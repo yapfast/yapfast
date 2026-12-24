@@ -252,6 +252,33 @@ fn a_resume_keeps_the_assignment_but_a_new_ready_invalidates_it() {
     assert!(gateway_lost(&snapshot, 2));
 }
 
+#[test]
+fn a_mute_while_reconnecting_holds_once_the_call_is_back() {
+    let mut state = State {
+        phase: Phase::Connected,
+        room: Some("discord:10:11".into()),
+        muted: false,
+        ..State::default()
+    };
+    reconnecting(&mut state);
+    assert_eq!(state.phase, Phase::Reconnecting);
+    assert_eq!(state.room.as_deref(), Some("discord:10:11"));
+    for (command, after) in [
+        (Command::Mute(true), (true, false)),
+        (Command::Mute(false), (false, false)),
+        (Command::Deafen(true), (true, true)),
+        (Command::Deafen(false), (false, false)),
+        (Command::Mute(true), (true, false)),
+        (Command::Deafen(true), (true, true)),
+        (Command::Deafen(false), (true, false)),
+        (Command::DeafenUnmuted, (true, true)),
+        (Command::Mute(false), (false, false)),
+    ] {
+        mute_while_reconnecting(&mut state, &command);
+        assert_eq!((state.muted, state.deafened), after);
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs testing/fake_discord.ts and YAPFAST_DISCORD_TEST_SERVER"]
 async fn a_fresh_assignment_recovers_once_then_allows_an_immediate_rejoin() -> Result<()> {
@@ -272,7 +299,13 @@ async fn a_fresh_assignment_recovers_once_then_allows_an_immediate_rejoin() -> R
         NewGateway,
         Cancel,
     }
-    for scenario in [Scenario::Expired, Scenario::NewGateway, Scenario::Cancel] {
+    // Each scenario's command once connected, and what the call shows then
+    // and after it reconnected: muted, deafened.
+    for (scenario, command, kept) in [
+        (Scenario::Expired, Command::Mute(false), (false, false)),
+        (Scenario::NewGateway, Command::Deafen(true), (true, true)),
+        (Scenario::Cancel, Command::Mute(true), (true, false)),
+    ] {
         let fresh = matches!(scenario, Scenario::NewGateway);
         let cancel = matches!(scenario, Scenario::Cancel);
         let epoch = online.borrow().gateway_epoch;
@@ -291,6 +324,10 @@ async fn a_fresh_assignment_recovers_once_then_allows_an_immediate_rejoin() -> R
         tokio::pin!(active);
         let steps = async {
             states.wait_for(|s| s.phase == Phase::Connected).await?;
+            commands
+                .send(command)
+                .map_err(|_| anyhow::anyhow!("call stopped"))?;
+            states.wait_for(|s| (s.muted, s.deafened) == kept).await?;
             if fresh {
                 assert!(
                     control("/_control/gateway-reconnect?fresh")
@@ -304,11 +341,20 @@ async fn a_fresh_assignment_recovers_once_then_allows_an_immediate_rejoin() -> R
                         .contains("dropped 1")
                 );
             }
-            states.wait_for(|s| s.phase == Phase::Joining).await?;
+            let waiting = states
+                .wait_for(|s| s.phase != Phase::Connected)
+                .await?
+                .clone();
+            assert_eq!(waiting.phase, Phase::Reconnecting, "never leaves");
+            assert_eq!((waiting.muted, waiting.deafened), kept);
             if cancel {
                 return anyhow::Ok(());
             }
-            states.wait_for(|s| s.phase == Phase::Connected).await?;
+            let back = states
+                .wait_for(|s| s.phase == Phase::Connected)
+                .await?
+                .clone();
+            assert_eq!((back.muted, back.deafened), kept, "kept through it");
             assert_eq!(online.borrow().gateway_epoch != epoch, fresh);
             anyhow::Ok(())
         };
@@ -334,7 +380,7 @@ async fn a_fresh_assignment_recovers_once_then_allows_an_immediate_rejoin() -> R
             if cancel {
                 assert_eq!(
                     states.borrow().phase,
-                    Phase::Joining,
+                    Phase::Reconnecting,
                     "left before reconnecting"
                 );
             }

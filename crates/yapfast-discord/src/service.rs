@@ -47,13 +47,13 @@ mod stream_openings;
 mod tracker;
 mod voice_join;
 
-/// A pending voice assignment ended with its gateway session.
+/// A voice assignment, pending or in use, ended with its gateway session.
 #[derive(Debug)]
 pub struct GatewayLost;
 
 impl std::fmt::Display for GatewayLost {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Discord disconnected while joining voice.")
+        f.write_str("Lost the connection to Discord. Join again when it's back.")
     }
 }
 impl std::error::Error for GatewayLost {}
