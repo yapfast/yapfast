@@ -44,6 +44,7 @@ pub struct Room {
     pub voice_limit: Option<std::num::NonZeroU8>,
     /// A DM, with its picture, its person's presence and the line under it.
     pub direct: bool,
+    pub person: Option<String>,
     pub avatar: Option<String>,
     pub group_icon: Option<GroupIcon>,
     pub presence: Option<Presence>,
@@ -51,13 +52,13 @@ pub struct Room {
     /// A DM's person's looks: the decoration round the avatar, the
     /// nameplate's still and palette, the name's style, the server tag's
     /// letters and badge; Discord's own account; and a DM nobody has
-    /// written in yet, which offers to wave, by its person.
+    /// written in yet, which offers to wave.
     pub decoration: Option<Arc<str>>,
     pub nameplate: Option<(Arc<str>, Option<u32>)>,
     pub style: Option<crate::looks::NameLook>,
     pub tag: Option<(Arc<str>, Option<Arc<str>>)>,
     pub official: bool,
-    pub wave: Option<String>,
+    pub wave: bool,
     /// The server voice channel a one-to-one DM's person is in: its room
     /// id, its name and its server's.
     pub voice_spot: Option<(String, String, String)>,
@@ -212,6 +213,7 @@ impl SideRow {
 pub struct SideHeader {
     /// The open server, by id; none on the DM home.
     pub server: Option<String>,
+    pub icon: Option<String>,
     pub name: String,
     pub community: bool,
     /// Verified or partnered: Discord's green badge before its name.
@@ -249,6 +251,7 @@ pub fn side_header(app: &Application) -> SideHeader {
             .find(|server| &server.id == id)
             .map_or_else(SideHeader::default, |server| SideHeader {
                 server: Some(server.id.clone()),
+                icon: server.icon.clone(),
                 name: server.name.clone(),
                 community: server.community,
                 verified: server.verified,
@@ -743,6 +746,7 @@ fn room_row(
     let (name_colour, plugin_muted) = (None, false);
     Room {
         id: room.id.clone(),
+        person: room.person.clone(),
         name,
         name_colour,
         icon: room_icon(room),
@@ -799,9 +803,7 @@ fn room_row(
             .tag(room.tag.as_ref())
             .map(|tag| (tag.text.clone(), tag.badge.clone())),
         official: room.official,
-        wave: (room.direct && room.empty && !room.request)
-            .then(|| room.person.clone())
-            .flatten(),
+        wave: room.direct && room.empty && !room.request,
         voice_spot: room
             .person
             .as_deref()
