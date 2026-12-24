@@ -1305,6 +1305,10 @@ msgstr "Ikon aplikasi"
 msgid "Applied theme"
 msgstr "Tema yang diterapkan"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Applies to this account on this device. Turning it off stops new reports and leaves past activity on Discord."
+msgstr ""
+
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Apply"
 msgstr "Terapkan"
@@ -6788,6 +6792,10 @@ msgstr "Simpan"
 msgid "save"
 msgstr "simpan"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Save activity to Discord"
+msgstr ""
+
 #: crates/yapfast-iced/src/image_viewer.rs
 msgid "Save attachment"
 msgstr "Simpan Lampiran"
@@ -7043,6 +7051,10 @@ msgstr "Kirim paket sebelum bergabung dalam panggilan"
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send request"
 msgstr "Kirim permintaan"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Send shared games and Spotify tracks and episodes to Discord for Recent Activity."
+msgstr ""
 
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send someone a friend request on Discord with their username."

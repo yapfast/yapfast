@@ -531,6 +531,12 @@ pub(super) fn command(
         }
         return None;
     }
+    if let Command::Discord(DiscordCommand::ActivityHistory(user)) = command {
+        if let Ok(discord) = discord {
+            discord.set_activity_history(user);
+        }
+        return None;
+    }
     if let Command::Discord(DiscordCommand::ShowGame(shown)) = command {
         match discord {
             Ok(discord) => {

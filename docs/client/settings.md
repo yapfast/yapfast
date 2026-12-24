@@ -401,7 +401,11 @@ place leads to the page and no further.
   a game, added, removed and switched off to allow one again
   (`blocked_games`), which detection takes at once,
   and a menu of the games detected now to choose one from
-  (`Request::DetectedGamesMenu`, `MenuAct::BlockGame`).
+  (`Request::DetectedGamesMenu`, `MenuAct::BlockGame`). Save activity to Discord
+  is off by default. It records the current account's opt-in on this device
+  (`discord_activity_history`) separately from sharing the game or Spotify
+  live. Reset stops new reports for this account and leaves earlier activity
+  on Discord.
 - Connected Apps, two cards. Connections: what they're for, the
   services to link and the accounts linked to the Discord account, a row
   each with its switches and its unlinking. Authorized apps: a search

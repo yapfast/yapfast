@@ -48,11 +48,10 @@ pub(super) struct Shared {
     pub(super) show_game: watch::Sender<bool>,
     /// The song this account plays, from what follows its linked Spotify,
     /// and those links, which READY and USER_CONNECTIONS_UPDATE give.
-    pub(super) music: watch::Receiver<Option<Arc<Value>>>,
+    pub(super) music: crate::spotify::Music,
+    /// The Discord user who opted in to history on this device.
+    pub(super) history_user: Option<String>,
     pub(super) spotify: watch::Sender<crate::spotify::Accounts>,
-    /// Whether the account is visible (not `invisible`), gating Spotify
-    /// content-inventory uploads without reconnecting its dealer socket.
-    pub(super) spotify_visible: watch::Sender<bool>,
     /// The activity a plugin shows, as the gateway takes it.
     pub(super) plugin_activity: Option<Arc<Value>>,
     /// What is asked before activities are published.
@@ -123,7 +122,7 @@ pub(super) async fn run(
             crate::own_activity::merge(
                 &mut shared.presence,
                 shared.activity.borrow().as_deref().filter(|_| playing),
-                music.as_deref(),
+                music.as_ref().map(|song| song.activity.as_ref()),
             );
             let invisible = shared.presence["status"] == "invisible";
             add_plugin_activity(
@@ -294,6 +293,7 @@ fn refuse(request: Request, shared: &mut Shared) {
         // The next session shows it once it connects.
         Request::PluginActivity(activity) => shared.plugin_activity = activity,
         Request::PresenceFilter(filter) => shared.presence_filter = filter,
+        Request::ActivityHistory(user) => shared.history_user = user,
         Request::Inactive(since, show_idle, idle_after_ms) => {
             shared.inactive = since.map(|since| (since, show_idle, idle_after_ms));
         }
@@ -335,7 +335,6 @@ async fn connected_session(
     let Some(me) = ready::user_id(&ready).map(str::to_owned) else {
         return Ended::Failed(anyhow!("Discord's READY had no user"));
     };
-    let session_id = ready["session_id"].as_str().map(str::to_owned);
     let earlier = shared.snapshots.borrow().servers.clone();
     // The tracker's unreads take over; the saved ones come back when the
     // session ends, rather than lasting through it beside them.
@@ -391,8 +390,9 @@ async fn connected_session(
     let quiet = tracker.next_quiet(now_ms());
     let mut session = Session {
         gateway,
-        session_id,
-        activity_session: crate::own_activity::SessionTracker::new(shared.api.clone()),
+        history: super::history::History::default(),
+        connections: None,
+        links_known: true,
         publisher: Publisher::new(shared.snapshots.clone()),
         acks: ReadAcks::new(shared.api.clone()),
         status_ends: Box::pin(tokio::time::sleep(status_left(&tracker))),
@@ -429,11 +429,23 @@ fn trim_startup_heap() {
     }
 }
 
+/// Changes that can affect which activities may be reported.
+enum Change {
+    Login,
+    Request(Option<Request>),
+    Activity,
+    Gateway(Result<Dispatch>),
+    History(bool),
+}
+
 /// A connected session, and what it waits on.
 struct Session<'a> {
     gateway: Gateway,
-    session_id: Option<String>,
-    activity_session: crate::own_activity::SessionTracker,
+    history: super::history::History,
+    /// A connection change invalidates history permission immediately.
+    /// Only the latest refresh may restore it.
+    connections: Option<futures_util::future::BoxFuture<'static, Result<Value>>>,
+    links_known: bool,
     tracker: Tracker,
     shared: &'a mut Shared,
     publisher: Publisher,
@@ -491,44 +503,68 @@ impl Session<'_> {
     ) -> Ended {
         loop {
             let done = tokio::select! {
-                _ = login.changed() => {
-                    self.save_ready_state();
-                    return Ended::LoginChanged;
-                }
+                // Poll privacy changes before reporting, even when both
+                // become ready between polls. The gateway and requests
+                // still take fair turns with each other and the timers.
+                change = async {
+                    tokio::select! {
+                        biased;
+                        change = async {
+                            tokio::select! {
+                                _ = login.changed() => Change::Login,
+                                request = requests.recv() => Change::Request(request),
+                                () = activity_changed(&mut self.shared.activity) => Change::Activity,
+                                () = activity_changed(&mut self.shared.music) => Change::Activity,
+                                event = self.gateway.next() => Change::Gateway(event),
+                            }
+                        } => change,
+                        refresh = self.history.next(), if self.shared.history_user.is_some() => Change::History(refresh),
+                    }
+                } => match change {
+                    Change::Login => {
+                        self.save_ready_state();
+                        return Ended::LoginChanged;
+                    }
+                    Change::Request(Some(request)) => self.request(request).await,
+                    Change::Request(None) => {
+                        self.save_ready_state();
+                        self.gateway.close().await;
+                        return Ended::Dropped;
+                    }
+                    Change::Activity | Change::History(true) => self.show_presence().await,
+                    Change::History(false) => Ok(()),
+                    Change::Gateway(Ok(event)) => self.event(event).await,
+                    Change::Gateway(Err(error)) => {
+                        self.join.fail("Discord disconnected while joining voice.");
+                        self.streams.fail("Discord disconnected while opening the stream.");
+                        Err(error)
+                    }
+                },
                 () = self.publisher.due(), if self.publisher.stale() => {
                     self.publisher.publish(&mut self.tracker, &self.shared.lists);
                     self.quiets_changed();
                     Ok(())
                 }
-                request = requests.recv() => match request {
-                    Some(request) => self.request(request).await,
-                    None => {
-                        self.activity_session
-                            .close(
-                                self.session_id.as_deref(),
-                                self.tracker.own_voice_channel(),
-                            )
-                            .await;
-                        self.save_ready_state();
-                        self.gateway.close().await;
-                        return Ended::Dropped;
-                    }
-                },
                 () = self.status_ends.as_mut(), if self.tracker.custom_status.as_ref().is_some_and(|custom| custom.expires_at_ms.is_some()) => {
                     self.tracker.custom_status = None;
                     self.publisher.changed();
                     self.show_presence().await
                 }
-                () = activity_changed(&mut self.shared.activity) => self.show_presence().await,
-                () = activity_changed(&mut self.shared.music) => self.show_presence().await,
-                heartbeat = self.activity_session.next(), if self.activity_session.running() => {
-                    if heartbeat {
-                        self.activity_session.send_heartbeat(
-                            self.session_id.as_deref(),
-                            self.tracker.own_voice_channel(),
-                        );
+                result = async {
+                    match &mut self.connections {
+                        Some(refresh) => refresh.await,
+                        None => std::future::pending().await,
                     }
-                    Ok(())
+                } => {
+                    self.connections = None;
+                    if let Ok(links) = result {
+                        self.shared.spotify.send_if_modified(|accounts| accounts.keep(&self.tracker.me, &links));
+                        self.links_known = true;
+                        self.show_presence().await
+                    } else {
+                        tracing::warn!("could not refresh Discord connections");
+                        Ok(())
+                    }
                 }
                 () = self.away_changes.as_mut(), if self.away_change.is_some() => {
                     self.show_presence().await
@@ -557,14 +593,6 @@ impl Session<'_> {
                 () = self.acks.send_when_due(), if self.acks.waiting() => Ok(()),
                 () = self.streams.timed_out(), if self.streams.waiting() => Ok(()),
                 () = self.join.timed_out(), if self.join.waiting() => Ok(()),
-                event = self.gateway.next() => match event {
-                    Ok(event) => self.event(event).await,
-                    Err(error) => {
-                        self.join.fail("Discord disconnected while joining voice.");
-                        self.streams.fail("Discord disconnected while opening the stream.");
-                        Err(error)
-                    }
-                },
             };
             if let Err(error) = done {
                 self.save_ready_state();
@@ -805,6 +833,10 @@ impl Session<'_> {
                 self.shared.presence_filter = filter;
                 self.show_presence().await
             }
+            Request::ActivityHistory(user) => {
+                self.shared.history_user = user;
+                self.show_presence().await
+            }
             Request::ShowGame(shown) => {
                 // As with the status, the settings update that follows agrees.
                 self.tracker.show_game = shown;
@@ -1006,7 +1038,10 @@ impl Session<'_> {
             self.show_presence().await?;
         }
         if *event == Event::UserConnectionsUpdate {
-            self.ask_connections();
+            self.history.clear_music();
+            self.links_known = false;
+            let api = self.shared.api.clone();
+            self.connections = Some(Box::pin(async move { api.connections().await }));
         }
         self.shared.lists.group_event(&self.tracker, &dispatch);
         if self.streams.waiting() {
@@ -1064,21 +1099,14 @@ impl Session<'_> {
         let activity = self.shared.activity.borrow_and_update().clone();
         let activity = activity.filter(|_| self.tracker.show_game);
         self.show_playing(activity.as_deref());
-        let visible = self.tracker.status != "invisible";
-        self.shared.spotify_visible.send_if_modified(|old| {
-            let changed = *old != visible;
-            *old = visible;
-            changed
-        });
-        self.activity_session.sync(
-            activity.as_deref().filter(|_| visible),
-            self.session_id.as_deref(),
-            self.tracker.own_voice_channel(),
-        );
         // An invisible account shares no music, as in Discord's client.
         let music = self.shared.music.borrow_and_update().clone();
-        let music = music.filter(|_| visible);
-        crate::own_activity::merge(&mut presence, activity.as_deref(), music.as_deref());
+        let music = music.filter(|_| self.tracker.status != "invisible");
+        crate::own_activity::merge(
+            &mut presence,
+            activity.as_deref(),
+            music.as_ref().map(|song| song.activity.as_ref()),
+        );
         // A plugin's activity goes last, and not while invisible.
         add_plugin_activity(
             &mut presence,
@@ -1087,7 +1115,9 @@ impl Session<'_> {
                 .as_deref()
                 .filter(|_| self.tracker.status != "invisible"),
         );
-        crate::presence_filter::apply(self.shared.presence_filter.as_ref(), &mut presence).await;
+        let filtered =
+            crate::presence_filter::apply(self.shared.presence_filter.as_ref(), &mut presence)
+                .await;
         if self.tracker.shows_here(&presence["activities"]) {
             self.publisher.changed();
         }
@@ -1097,6 +1127,31 @@ impl Session<'_> {
                 .lists
                 .own_presence(&self.tracker, Presence::parse(&presence));
             self.shared.presence = presence;
+        }
+        if super::history::allowed(
+            self.shared.history_user.as_deref(),
+            &self.tracker.me,
+            &self.tracker.status,
+            filtered,
+        ) {
+            let music = music.as_ref().filter(|song| {
+                self.links_known
+                    && self
+                        .shared
+                        .spotify
+                        .borrow()
+                        .shares(&self.tracker.me, &song.connection)
+            });
+            self.history.sync(
+                &self.shared.api,
+                &self.shared.presence,
+                self.tracker.show_game,
+                activity.as_deref(),
+                music,
+            );
+        } else {
+            // Withdrawing permission sends nothing, even a game close.
+            self.history = super::history::History::default();
         }
         Ok(())
     }
@@ -1117,21 +1172,6 @@ impl Session<'_> {
         }
     }
 
-    /// Asks Discord for the account's linked services, which changed. Until
-    /// it answers, or if it can't, the links known stay.
-    fn ask_connections(&self) {
-        let (api, spotify) = (self.shared.api.clone(), self.shared.spotify.clone());
-        let me = self.tracker.me.clone();
-        tokio::spawn(async move {
-            match api.connections().await {
-                Ok(connections) => {
-                    spotify.send_if_modified(|accounts| accounts.keep(&me, &connections));
-                }
-                Err(error) => tracing::warn!(%error, "could not load the account's connections"),
-            }
-        });
-    }
-
     /// Waits for the custom status as it is now to end by itself.
     fn custom_status_changed(&mut self) {
         self.status_ends
@@ -1141,7 +1181,7 @@ impl Session<'_> {
 }
 
 /// A stopped activity bridge must not spin the session loop.
-async fn activity_changed(activity: &mut watch::Receiver<Option<Arc<Value>>>) {
+async fn activity_changed<T>(activity: &mut watch::Receiver<T>) {
     if activity.changed().await.is_ok() {
         return;
     }
@@ -1266,7 +1306,6 @@ mod tests {
         let (show_game, _shown) = watch::channel(true);
         let (music, music_seen) = watch::channel(None);
         let (spotify, mut accounts) = watch::channel(Accounts::default());
-        let (spotify_visible, _spotify_visible_rx) = watch::channel(true);
         let mut shared = Shared {
             snapshots,
             live: live.clone(),
@@ -1278,8 +1317,8 @@ mod tests {
             activity,
             show_game,
             music: music_seen,
+            history_user: None,
             spotify,
-            spotify_visible,
             plugin_activity: None,
             presence_filter: None,
             inactive: None,
@@ -1297,7 +1336,10 @@ mod tests {
         timeout(WAIT, accounts.changed()).await.unwrap().unwrap();
 
         let song = json!({"type": 2, "name": "Spotify", "details": "A Song"});
-        music.send_replace(Some(Arc::new(song.clone())));
+        music.send_replace(Some(Arc::new(crate::spotify::Song {
+            activity: Arc::new(song.clone()),
+            connection: "x".into(),
+        })));
         let mut sent = sent_activities(&mut peer).await;
         while sent != json!([song]) {
             sent = sent_activities(&mut peer).await;

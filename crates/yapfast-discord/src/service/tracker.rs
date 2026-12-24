@@ -1237,14 +1237,6 @@ impl Tracker {
             .map(|entry| entry.channel.as_str())
     }
 
-    /// Any voice channel this account is currently in, across servers and DMs.
-    pub(super) fn own_voice_channel(&self) -> Option<&str> {
-        self.voice
-            .iter()
-            .find(|((_, user), _)| user == &self.me)
-            .map(|(_, entry)| entry.channel.as_str())
-    }
-
     pub(super) fn voice_session(&self, guild: &str) -> Option<&str> {
         self.voice
             .get(&(guild.to_owned(), self.me.clone()))

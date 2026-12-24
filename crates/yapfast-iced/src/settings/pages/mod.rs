@@ -221,6 +221,7 @@ pub enum GameField {
 #[derive(Clone, Debug)]
 pub enum GameEvent {
     Show(bool),
+    History(String, bool),
     Executable(String),
     Name(String),
     /// The system's file dialog opens to choose an executable for a field,

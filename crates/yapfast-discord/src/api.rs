@@ -921,7 +921,7 @@ impl Api {
     /// Updates a running game activity session so Discord records it in the
     /// account's activity statistics and recent-activity outbox (`POST
     /// /activities`). Never opens a browser captcha in the background.
-    pub async fn update_activity_session(&self, body: &Value) -> Result<Option<String>> {
+    pub(crate) async fn update_activity_session(&self, body: &Value) -> Result<Option<String>> {
         let answer = self
             .json_without_captcha(with_json(self.request(Method::POST, "/activities"), body))
             .await?;
@@ -931,7 +931,11 @@ impl Api {
     /// Records a Spotify track the account played for Discord's
     /// recent-activity outbox (`POST /content-inventory/users/@me/spotify`).
     /// Never opens a browser captcha in the background.
-    pub async fn report_spotify_activity(&self, connection_id: &str, track: &Value) -> Result<()> {
+    pub(crate) async fn report_spotify_activity(
+        &self,
+        connection_id: &str,
+        track: &Value,
+    ) -> Result<()> {
         let body = json!({
             "connection_id": connection_id,
             "tracks": [track],

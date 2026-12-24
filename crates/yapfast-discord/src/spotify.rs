@@ -32,7 +32,77 @@ use crate::{
     client, websocket,
 };
 
-type Activity = Option<Arc<Value>>;
+type Activity = Option<Arc<Song>>;
+
+/// The first linked player sharing an activity, including the link it came
+/// from. Plugins receive just the live activity.
+pub type Music = watch::Receiver<Option<Arc<Song>>>;
+
+#[derive(PartialEq)]
+pub struct Song {
+    pub activity: Arc<Value>,
+    pub(crate) connection: String,
+}
+
+impl Song {
+    /// Local files have no sync id. Only use the fields of the actual
+    /// activity, never arbitrary objects from the player's response.
+    pub(crate) fn id(&self) -> Option<&str> {
+        self.activity["sync_id"]
+            .as_str()
+            .filter(|id| !id.trim().is_empty())
+    }
+
+    pub(crate) fn inventory_track(&self) -> Option<Value> {
+        let activity = &self.activity;
+        let id = self.id()?;
+        let name = activity["details"].as_str()?.trim();
+        if name.is_empty() {
+            return None;
+        }
+        let metadata = &activity["metadata"];
+        let kind = metadata["type"].as_str()?;
+        let album_type = match kind {
+            "episode" => "show",
+            "track" => "album",
+            _ => return None,
+        };
+        let times = &activity["timestamps"];
+        let duration = times["end"]
+            .as_u64()?
+            .checked_sub(times["start"].as_u64()?)?;
+        let assets = &activity["assets"];
+        let mut album = json!({
+            "id": metadata["album_id"].as_str().unwrap_or_default(),
+            "name": assets["large_text"].as_str().unwrap_or_default(),
+            "type": album_type,
+        });
+        if let Some(cover) = assets["large_image"]
+            .as_str()
+            .and_then(|id| id.strip_prefix("spotify:"))
+        {
+            album["image"] = json!({"url": format!("{IMAGE}{cover}")});
+        }
+        let artists: Vec<_> = metadata["artist_ids"]
+            .as_array()?
+            .iter()
+            .zip(activity["state"].as_str().unwrap_or_default().split("; "))
+            .filter_map(|(id, name)| {
+                let id = id.as_str()?;
+                (!id.is_empty() && !name.is_empty()).then(|| json!({"id": id, "name": name}))
+            })
+            .collect();
+        Some(json!({
+            "id": id,
+            "name": name,
+            "duration": duration,
+            "type": kind,
+            "album": album,
+            "artists": artists,
+            "isLocal": false,
+        }))
+    }
+}
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 const API: &str = "https://api.spotify.com/v1";
@@ -68,9 +138,6 @@ const GRACE: Duration = Duration::from_secs(5);
 const SAME_PLAY_MS: u64 = 1500;
 /// Device changes ask for the player at most this often.
 const DEVICES_THROTTLE: Duration = Duration::from_secs(3);
-/// Spotify track reports to Discord's content inventory wait this long after a
-/// track starts so rapid skipping only uploads the track the user stays on.
-const INVENTORY_DEBOUNCE: Duration = Duration::from_secs(3);
 /// Spotify answers 202 to a subscription it wants asked again, after a wait.
 const SUBSCRIBE_TRIES: usize = 3;
 const SUBSCRIBE_WAIT: Duration = Duration::from_secs(5);
@@ -98,6 +165,10 @@ struct Account {
 }
 
 impl Accounts {
+    pub(crate) fn shares(&self, user: &str, connection: &str) -> bool {
+        self.me == user && self.linked.iter().any(|link| link.id == connection)
+    }
+
     /// Takes in Discord's list of connections, for `me`. Returns whether what
     /// to watch changed. A link with `show_activity` off, Discord's "Display
     /// Spotify as your status", isn't watched. The tokens aren't compared: a
@@ -134,18 +205,15 @@ impl Accounts {
 }
 
 /// Follows the accounts' players, and gives the activity to share, until the
-/// receiver goes or the accounts' sender does. `visible` is false while the
-/// account is invisible, suppressing recent-activity uploads without dropping
-/// the Spotify socket.
+/// receiver goes or the accounts' sender does.
 pub(crate) fn start(
     api: Arc<Api>,
     accounts: watch::Receiver<Accounts>,
-    visible: watch::Receiver<bool>,
 ) -> watch::Receiver<Activity> {
     let (shown, receiver) = watch::channel(None);
     // A test server doesn't stand in for Spotify, so nothing reaches it.
     if client::test_server().is_none() {
-        tokio::spawn(run(api, Endpoints::spotify(), accounts, visible, shown));
+        tokio::spawn(run(api, Endpoints::spotify(), accounts, shown));
     }
     receiver
 }
@@ -157,7 +225,6 @@ struct Endpoints {
     dealer: String,
     ping: Duration,
     grace: Duration,
-    inventory_debounce: Duration,
 }
 
 impl Endpoints {
@@ -167,7 +234,6 @@ impl Endpoints {
             dealer: DEALER.to_owned(),
             ping: PING,
             grace: GRACE,
-            inventory_debounce: INVENTORY_DEBOUNCE,
         }
     }
 }
@@ -176,7 +242,6 @@ async fn run(
     api: Arc<Api>,
     endpoints: Endpoints,
     mut accounts: watch::Receiver<Accounts>,
-    visible: watch::Receiver<bool>,
     shown: watch::Sender<Activity>,
 ) {
     loop {
@@ -196,11 +261,8 @@ async fn run(
                                 me: me.clone(),
                                 id: account.id.clone(),
                                 token: account.token.clone(),
-                                visible: visible.clone(),
                                 player: Player::default(),
                                 ends: None,
-                                reported_track: None,
-                                pending_track: None,
                                 slot,
                                 found: found.clone(),
                             }
@@ -271,14 +333,9 @@ struct Watch {
     me: String,
     id: String,
     token: Option<String>,
-    visible: watch::Receiver<bool>,
     player: Player,
     /// When the song on show should have ended.
     ends: Option<Instant>,
-    /// Last track id uploaded to Discord's Spotify content-inventory endpoint.
-    reported_track: Option<String>,
-    /// Next track queued to upload once the debounce window settles.
-    pending_track: Option<(String, Value, Instant)>,
     slot: usize,
     found: mpsc::UnboundedSender<(usize, Activity)>,
 }
@@ -301,34 +358,23 @@ impl Watch {
     fn show(&mut self, activity: Option<Value>) {
         if activity.is_none() {
             self.player = Player::default();
-            self.pending_track = None;
         }
         self.ends = self
             .player
             .ends_in
             .map(|left| Instant::now() + left + self.endpoints.grace);
-        let _ = self.found.send((self.slot, activity.map(Arc::new)));
+        let song = activity.map(|activity| {
+            Arc::new(Song {
+                activity: Arc::new(activity),
+                connection: self.id.clone(),
+            })
+        });
+        let _ = self.found.send((self.slot, song));
     }
 
     fn apply(&mut self, state: &Value) {
         let activity = self.player.apply(&self.me, state, now_ms());
         self.show(activity);
-        if let Some((id, track)) = inventory_track(state) {
-            let already_sent = self.reported_track.as_deref() == Some(id.as_str());
-            let already_pending = self
-                .pending_track
-                .as_ref()
-                .is_some_and(|(pending_id, _, _)| pending_id == &id);
-            if !already_sent && !already_pending {
-                self.pending_track = Some((
-                    id,
-                    track,
-                    Instant::now() + self.endpoints.inventory_debounce,
-                ));
-            }
-        } else {
-            self.pending_track = None;
-        }
     }
 
     /// One connection of the dealer socket: as Discord's client does, the
@@ -430,29 +476,6 @@ impl Watch {
                 }
                 () = tokio::time::sleep_until(self.ends.unwrap_or_else(Instant::now)), if self.ends.is_some() => {
                     self.show(None);
-                }
-                () = tokio::time::sleep_until(
-                    self.pending_track
-                        .as_ref()
-                        .map_or_else(Instant::now, |(_, _, due)| *due),
-                ), if self.pending_track.is_some() => {
-                    if let Some((id, track, _)) = self.pending_track.take()
-                        && *self.visible.borrow()
-                    {
-                        self.reported_track = Some(id);
-                        let api = self.api.clone();
-                        let connection_id = self.id.clone();
-                        tokio::spawn(async move {
-                            if let Err(error) =
-                                api.report_spotify_activity(&connection_id, &track).await
-                            {
-                                tracing::debug!(
-                                    %error,
-                                    "could not report Spotify track to Discord content inventory"
-                                );
-                            }
-                        });
-                    }
                 }
             }
         }
@@ -748,94 +771,6 @@ impl Player {
             activity["metadata"] = metadata;
         }
         Some(activity)
-    }
-}
-
-/// Builds the track payload Discord's client posts to
-/// `POST /content-inventory/users/@me/spotify` when a non-local, non-private
-/// Spotify track or episode is playing.
-fn inventory_track(state: &Value) -> Option<(String, Value)> {
-    if state["is_playing"] != true || state["device"]["is_private_session"] == true {
-        return None;
-    }
-    let item = &state["item"];
-    if item["is_local"] == true {
-        return None;
-    }
-    let duration = item["duration_ms"].as_u64()?;
-    let name = item["name"].as_str()?.trim();
-    if name.is_empty() {
-        return None;
-    }
-    match item["type"].as_str()? {
-        "track" => {
-            let id = item["linked_from"]["id"]
-                .as_str()
-                .or(item["id"].as_str())?
-                .trim();
-            if id.is_empty() {
-                return None;
-            }
-            let album = &item["album"];
-            let artists: Vec<Value> = item["artists"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|artist| {
-                    artist["id"].as_str().is_some_and(|s| !s.is_empty())
-                        && artist["name"].as_str().is_some_and(|s| !s.is_empty())
-                })
-                .cloned()
-                .collect();
-            let mut album_obj = json!({
-                "id": album["id"].as_str().unwrap_or_default(),
-                "name": album["name"].as_str().unwrap_or_default(),
-                "type": album["type"].as_str().unwrap_or("album"),
-            });
-            if let Some(image) = album["images"].get(0).filter(|v| !v.is_null()) {
-                album_obj["image"] = image.clone();
-            }
-            Some((
-                id.to_owned(),
-                json!({
-                    "id": id,
-                    "name": name,
-                    "duration": duration,
-                    "type": "track",
-                    "album": album_obj,
-                    "artists": artists,
-                    "isLocal": false,
-                }),
-            ))
-        }
-        "episode" => {
-            let id = item["id"].as_str()?.trim();
-            if id.is_empty() {
-                return None;
-            }
-            let show = &item["show"];
-            let mut album_obj = json!({
-                "id": show["id"].as_str().unwrap_or_default(),
-                "name": show["name"].as_str().unwrap_or_default(),
-                "type": show["type"].as_str().unwrap_or("show"),
-            });
-            if let Some(image) = show["images"].get(0).filter(|v| !v.is_null()) {
-                album_obj["image"] = image.clone();
-            }
-            Some((
-                id.to_owned(),
-                json!({
-                    "id": id,
-                    "name": name,
-                    "duration": duration,
-                    "type": "episode",
-                    "album": album_obj,
-                    "artists": [],
-                    "isLocal": false,
-                }),
-            ))
-        }
-        _ => None,
     }
 }
 
@@ -1289,6 +1224,46 @@ mod tests {
         })
     }
 
+    #[test]
+    fn history_only_uses_shared_fields_of_a_playing_track_or_episode() {
+        let track = |state: &Value| {
+            let activity = Player::default().apply("7", state, 100_000)?;
+            Song {
+                activity: Arc::new(activity),
+                connection: "link".into(),
+            }
+            .inventory_track()
+        };
+        let mut state = song();
+        state["item"]["artists"][0]["other"] = json!("private");
+        state["item"]["album"]["images"][0]["other"] = json!("private");
+        let body = track(&state).unwrap();
+        assert_eq!(body["id"], "song");
+        assert_eq!(body["duration"], 180_000);
+        assert_eq!(body["artists"][0], json!({"id":"a1","name":"One"}));
+        assert_eq!(
+            body["album"]["image"],
+            json!({"url":"https://i.scdn.co/image/cover"})
+        );
+        state["item"]["is_local"] = json!(true);
+        assert!(track(&state).is_none());
+        state["item"]["is_local"] = json!(false);
+        state["device"]["is_private_session"] = json!(true);
+        assert!(track(&state).is_none());
+        state["device"]["is_private_session"] = json!(false);
+        state["is_playing"] = json!(false);
+        assert!(track(&state).is_none());
+        state["is_playing"] = json!(true);
+        state["item"] = json!({
+            "type": "episode", "id": "ep", "name": "Episode", "duration_ms": 60000,
+            "show": {"id": "show", "name": "Podcast"}
+        });
+        let body = track(&state).unwrap();
+        assert_eq!(body["type"], "episode");
+        assert_eq!(body["album"]["type"], "show");
+        assert_eq!(body["artists"], json!([]));
+    }
+
     /// A cover Spotify names on its `spotifycdn.com` host is shared as the
     /// client shares it, `spotify:<image id>`, and reaches a plugin's player
     /// as the `i.scdn.co` picture that id is.
@@ -1558,7 +1533,6 @@ mod tests {
 
     struct Started {
         accounts: watch::Sender<Accounts>,
-        visible: watch::Sender<bool>,
         shown: watch::Receiver<Activity>,
         task: tokio::task::JoinHandle<()>,
     }
@@ -1576,26 +1550,26 @@ mod tests {
             dealer: format!("ws://{}", dealer.local_addr().unwrap()),
             ping: PING,
             grace: GRACE,
-            inventory_debounce: INVENTORY_DEBOUNCE,
         };
         tweak(&mut endpoints);
         let mut kept = Accounts::default();
         kept.keep("7", &connections);
         let (accounts, receiver) = watch::channel(kept);
-        let (visible, visible_rx) = watch::channel(true);
         let (sender, shown) = watch::channel(None);
-        let task = tokio::spawn(run(Arc::new(api), endpoints, receiver, visible_rx, sender));
+        let task = tokio::spawn(run(Arc::new(api), endpoints, receiver, sender));
         Started {
             accounts,
-            visible,
             shown,
             task,
         }
     }
 
-    async fn next_shown(shown: &mut watch::Receiver<Activity>) -> Activity {
+    async fn next_shown(shown: &mut Music) -> Option<Arc<Value>> {
         timeout(WAIT, shown.changed()).await.unwrap().unwrap();
-        shown.borrow_and_update().clone()
+        shown
+            .borrow_and_update()
+            .as_ref()
+            .map(|song| song.activity.clone())
     }
 
     async fn until_seen(seen: &Seen, wanted: impl Fn(&str) -> bool) {
@@ -1774,114 +1748,5 @@ mod tests {
         tokio::time::sleep(BACKOFF_MIN * 3).await;
         assert_eq!(seen.lock().unwrap().len(), 1, "asked once");
         assert!(started.shown.borrow().is_none());
-    }
-
-    #[test]
-    fn inventory_track_filters_local_private_and_paused_states() {
-        let mut state = song();
-        let (id, track) = inventory_track(&state).expect("normal playing track");
-        assert_eq!(id, "song");
-        assert_eq!(track["id"], "song");
-        assert_eq!(track["name"], "A Song");
-        assert_eq!(track["duration"], 180_000);
-        assert_eq!(track["type"], "track");
-        assert_eq!(track["album"]["id"], "al");
-        assert_eq!(track["album"]["name"], "An Album");
-        assert_eq!(track["artists"].as_array().unwrap().len(), 2);
-        assert_eq!(track["artists"][0]["id"], "a1");
-        assert_eq!(track["isLocal"], false);
-
-        state["item"]["is_local"] = json!(true);
-        assert!(inventory_track(&state).is_none());
-        state["item"]["is_local"] = json!(false);
-        state["device"]["is_private_session"] = json!(true);
-        assert!(inventory_track(&state).is_none());
-        state["device"]["is_private_session"] = json!(false);
-        state["is_playing"] = json!(false);
-        assert!(inventory_track(&state).is_none());
-    }
-
-    #[tokio::test]
-    async fn reports_new_spotify_tracks_to_content_inventory_debounced() {
-        const INVENTORY: &str = "POST /api/v9/content-inventory/users/@me/spotify ";
-        let (http, seen) = fake_http(|line, _| {
-            if line.starts_with(PLAYER) {
-                return (200, song().to_string());
-            }
-            (204, String::new())
-        })
-        .await;
-        let dealer = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let mut started = follow(
-            &http,
-            &dealer,
-            json!([{"type": "spotify", "id": "x", "show_activity": true, "access_token": "ready"}]),
-            |endpoints| {
-                endpoints.inventory_debounce = Duration::from_millis(80);
-            },
-        );
-        assert!(next_shown(&mut started.shown).await.is_some());
-        let (mut socket, _) = dealer_connects(&dealer).await;
-
-        // Skip quickly before the debounce window elapses: only the second track reports.
-        let mut second = song();
-        second["item"]["id"] = json!("second-track");
-        second["item"]["name"] = json!("Second Song");
-        socket
-            .send(dealer_event(
-                "PLAYER_STATE_CHANGED",
-                json!({"state": second}),
-            ))
-            .await
-            .unwrap();
-        assert_eq!(
-            next_shown(&mut started.shown).await.unwrap()["sync_id"],
-            "second-track"
-        );
-        until_seen(&seen, |line| line.starts_with(INVENTORY)).await;
-        assert_eq!(count(&seen, INVENTORY), 1, "debounced to one upload");
-
-        // Pausing and resuming the same track does not re-upload it.
-        let mut paused = second.clone();
-        paused["is_playing"] = json!(false);
-        socket
-            .send(dealer_event(
-                "PLAYER_STATE_CHANGED",
-                json!({"state": paused}),
-            ))
-            .await
-            .unwrap();
-        assert_eq!(next_shown(&mut started.shown).await, None);
-        socket
-            .send(dealer_event(
-                "PLAYER_STATE_CHANGED",
-                json!({"state": second}),
-            ))
-            .await
-            .unwrap();
-        assert!(next_shown(&mut started.shown).await.is_some());
-        tokio::time::sleep(Duration::from_millis(140)).await;
-        assert_eq!(count(&seen, INVENTORY), 1, "same track not re-uploaded");
-
-        // Invisible status suppresses content-inventory uploads.
-        started.visible.send_replace(false);
-        let mut third = song();
-        third["item"]["id"] = json!("third-track");
-        socket
-            .send(dealer_event(
-                "PLAYER_STATE_CHANGED",
-                json!({"state": third}),
-            ))
-            .await
-            .unwrap();
-        assert_eq!(
-            next_shown(&mut started.shown).await.unwrap()["sync_id"],
-            "third-track"
-        );
-        tokio::time::sleep(Duration::from_millis(140)).await;
-        assert_eq!(count(&seen, INVENTORY), 1, "invisible sends no upload");
-
-        drop(started.accounts);
-        timeout(WAIT, started.task).await.unwrap().unwrap();
     }
 }

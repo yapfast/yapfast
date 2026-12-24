@@ -473,6 +473,10 @@ catalog! {
         later("Your Discord account keeps this setting, so it's the same in Discord's apps."),
         later("Yapfast looks for games among the programs running, and on Linux takes the Rich Presence games send."),
         "rich presence status playing";
+    ActivityHistory in Games: later("Save activity to Discord"),
+        later("Send shared games and Spotify tracks and episodes to Discord for Recent Activity."),
+        later("Applies to this account on this device. Turning it off stops new reports and leaves past activity on Discord."),
+        "privacy statistics history music";
 
     // About.
     CheckUpdates in Updates: later("Check for updates"), later("Checks for new versions every 6 hours."), "", "upgrade";
@@ -897,6 +901,17 @@ pub fn restore(key: Key, layout: &Layout, state: &AppState) -> Vec<Event> {
         Key::DeveloperMode => back_off(layout.developer_mode, Pref::DeveloperMode),
         Key::HiddenChannels => back_off(prefs.show_hidden_channels, Pref::ShowHiddenChannels),
         Key::SyncReads => back_on(prefs.sync_discord_reads, Pref::SyncReads),
+        Key::ActivityHistory => state
+            .discord_user
+            .as_ref()
+            .filter(|user| prefs.discord_activity_history.contains(*user))
+            .map(|user| {
+                vec![Event::Game(super::pages::GameEvent::History(
+                    user.clone(),
+                    false,
+                ))]
+            })
+            .unwrap_or_default(),
         Key::ShowIdle => back_on(prefs.show_idle, Pref::ShowIdle),
         Key::HideBlocked => back_off(layout.hide_blocked, Pref::HideBlocked),
         _ => Vec::new(),
@@ -950,6 +965,21 @@ mod tests {
                 entry.hint.len()
             );
         }
+    }
+
+    #[test]
+    fn history_reset_only_applies_to_the_account_that_opted_in() {
+        let mut layout = Layout::default();
+        let mut state = AppState::default();
+        state.discord_user = Some("7".into());
+        assert!(restore(Key::ActivityHistory, &layout, &state).is_empty());
+        std::sync::Arc::make_mut(&mut layout.prefs.discord_activity_history).insert("7".into());
+        assert!(matches!(
+            restore(Key::ActivityHistory, &layout, &state).as_slice(),
+            [Event::Game(super::super::pages::GameEvent::History(user, false))] if user == "7"
+        ));
+        state.discord_user = Some("8".into());
+        assert!(restore(Key::ActivityHistory, &layout, &state).is_empty());
     }
 
     #[test]

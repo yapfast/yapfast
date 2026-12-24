@@ -1315,6 +1315,10 @@ msgstr "أيقونة التطبيق"
 msgid "Applied theme"
 msgstr "نمط التطبيق المطبّق"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Applies to this account on this device. Turning it off stops new reports and leaves past activity on Discord."
+msgstr ""
+
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Apply"
 msgstr "تطبيق"
@@ -6813,6 +6817,10 @@ msgstr "حفظ"
 msgid "save"
 msgstr "حفظ"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Save activity to Discord"
+msgstr ""
+
 #: crates/yapfast-iced/src/image_viewer.rs
 msgid "Save attachment"
 msgstr "حفظ المُرفق"
@@ -7068,6 +7076,10 @@ msgstr "إرسال حزم قبل الانضمام إلى المكالمة"
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send request"
 msgstr "إرسال طلب"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Send shared games and Spotify tracks and episodes to Discord for Recent Activity."
+msgstr ""
 
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send someone a friend request on Discord with their username."
