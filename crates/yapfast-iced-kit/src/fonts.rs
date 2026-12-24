@@ -174,8 +174,28 @@ pub fn install(twemoji: &'static [u8]) {
         "en-US".into()
     };
     let mut system = font_system().write().expect("font system");
-    *system.raw() =
-        cosmic_text::FontSystem::new_with_locale_and_db_and_fallback(locale, db, Fallback);
+    let fallback: &[&str] = if cfg!(target_os = "macos") {
+        &[
+            FAMILY,
+            TWEMOJI,
+            "Helvetica",
+            "Arial",
+            "Apple Symbols",
+            "Hiragino Sans",
+            "Hiragino Sans GB",
+            "Apple SD Gothic Neo",
+            "Heiti SC",
+            "Heiti TC",
+            "Arial Unicode MS",
+        ]
+    } else {
+        &[FAMILY, TWEMOJI]
+    };
+    *system.raw() = cosmic_text::FontSystem::new_with_locale_and_db_and_fallback(
+        locale,
+        db,
+        Fallback(fallback),
+    );
 }
 
 /// The system's monospace face, as fontconfig ranks them.
@@ -237,26 +257,11 @@ fn monospace_file() -> Option<String> {
 }
 
 /// The fallback list, and the scripts the shaper asks about.
-struct Fallback;
+struct Fallback(&'static [&'static str]);
 
 impl cosmic_text::Fallback for Fallback {
     fn common_fallback(&self) -> &[&'static str] {
-        if cfg!(target_os = "macos") {
-            return &[
-                FAMILY,
-                TWEMOJI,
-                "Helvetica",
-                "Arial",
-                "Apple Symbols",
-                "Hiragino Sans",
-                "Hiragino Sans GB",
-                "Apple SD Gothic Neo",
-                "Heiti SC",
-                "Heiti TC",
-                "Arial Unicode MS",
-            ];
-        }
-        &[FAMILY, TWEMOJI]
+        self.0
     }
 
     fn forbidden_fallback(&self) -> &[&'static str] {
