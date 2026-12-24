@@ -498,8 +498,8 @@ pub fn tip_style(theme: &Theme) -> impl Fn(&iced::Theme) -> container::Style + u
 }
 
 /// A full-window layer under an overlay that takes a click outside it, so
-/// nothing under it gets one: clear under a menu, the picker or the card,
-/// dimmed by [`DIM`] under a dialog.
+/// nothing under it gets one: clear under the picker or the card, dimmed by
+/// [`DIM`] under a dialog. A context menu's is [`outside_menu`].
 pub fn outside<'a, M: Clone + 'a>(message: M, dim: bool) -> Element<'a, M> {
     if dim {
         return dimmed(message, DIM);
@@ -508,6 +508,15 @@ pub fn outside<'a, M: Clone + 'a>(message: M, dim: bool) -> Element<'a, M> {
         .width(Length::Fill)
         .height(Length::Fill);
     opaque(mouse_area(layer).on_press(message))
+}
+
+/// [`outside`]'s clear layer under a context menu: a right click outside it
+/// closes it too, and goes on to what's under it, which may open its own.
+pub fn outside_menu<'a, M: Clone + 'a>(message: M) -> Element<'a, M> {
+    let layer = container(Space::new())
+        .width(Length::Fill)
+        .height(Length::Fill);
+    crate::widgets::RightThrough::new(mouse_area(layer).on_press(message.clone()), message).into()
 }
 
 /// The id of every dimmed layer, by which the tests tell what's under one.
@@ -1407,11 +1416,23 @@ pub fn count_pill<'a, M: Clone + 'a>(
     look: Count,
     ring: Option<Color>,
 ) -> Element<'a, M> {
-    let danger = theme.danger;
+    count_pill_in(theme, count, look, ring, theme.danger, theme.on_danger)
+}
+
+/// [`count_pill`] on `ground` with `ink`, for the colour a kind of mention
+/// asks of the theme.
+pub fn count_pill_in<'a, M: Clone + 'a>(
+    theme: &Theme,
+    count: &str,
+    look: Count,
+    ring: Option<Color>,
+    ground: Color,
+    ink: Color,
+) -> Element<'a, M> {
     let number = text(count.to_owned())
         .size(look.size)
         .font(theme.font("small", BOLD))
-        .color(theme.on_danger)
+        .color(ink)
         .wrapping(text::Wrapping::None);
     let pill = container(number)
         .padding([0.0, look.pad])
@@ -1424,7 +1445,7 @@ pub fn count_pill<'a, M: Clone + 'a>(
         pill
     };
     let radius = theme.surface_radius("chip", look.height / 2.0);
-    let pill = pill.style(move |_| rounded(danger, radius));
+    let pill = pill.style(move |_| rounded(ground, radius));
     match ring {
         Some(ring) => container(pill)
             .padding(3)

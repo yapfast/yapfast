@@ -476,44 +476,43 @@ fn a_click_on_the_topic_shows_it_in_full_until_escape_or_another_room() {
     );
 }
 
-#[test]
-fn a_dms_call_buttons_do_nothing_while_a_call_cant_be_joined() {
+/// The messages a click anywhere along the rows the name "Riley" shows on
+/// right of the sidebar, the header's among them, sends.
+fn riley_clicks(app: &crate::app::App) -> Vec<Message> {
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+    let left = crate::rail::WIDTH + crate::sidebar::width(&app.layout, &app.theme);
+    let mut rows = Vec::new();
+    let _ = ui.find(|candidate: iced_test::selector::Candidate<'_>| {
+        if let iced_test::selector::Candidate::Text {
+            content,
+            visible_bounds: Some(bounds),
+            ..
+        } = candidate
+            && content == "Riley"
+            && bounds.x > left
+        {
+            rows.push(bounds.center_y());
+        }
+        None::<()>
+    });
+    assert!(!rows.is_empty(), "the header names Riley");
+    for y in rows {
+        let mut x = left;
+        while x < app.shell.frame.width {
+            ui.point_at(iced::Point::new(x, y));
+            ui.simulate(iced_test::simulator::click());
+            x += 4.0;
+        }
+    }
+    ui.into_messages().collect()
+}
+
+/// Riley's DM open with its call button on, as a Discord DM with calls.
+fn riley_dm_with_calls(app: &mut crate::app::App) {
     use std::sync::Arc;
     use yapfast_core::application::{Action, Navigation};
-    // Whether a click anywhere along the rows the name "Riley" shows on
-    // right of the sidebar, the header's among them, starts a call.
-    let starts = |app: &mut crate::app::App| {
-        let mut ui =
-            iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
-        let left = crate::rail::WIDTH + crate::sidebar::width(&app.layout, &app.theme);
-        let mut rows = Vec::new();
-        let _ = ui.find(|candidate: iced_test::selector::Candidate<'_>| {
-            if let iced_test::selector::Candidate::Text {
-                content,
-                visible_bounds: Some(bounds),
-                ..
-            } = candidate
-                && content == "Riley"
-                && bounds.x > left
-            {
-                rows.push(bounds.center_y());
-            }
-            None::<()>
-        });
-        assert!(!rows.is_empty(), "the header names Riley");
-        for y in rows {
-            let mut x = left;
-            while x < app.shell.frame.width {
-                ui.point_at(iced::Point::new(x, y));
-                ui.simulate(iced_test::simulator::click());
-                x += 4.0;
-            }
-        }
-        ui.into_messages()
-            .any(|message| matches!(message, Message::Call(crate::call::Event::Start(_))))
-    };
-    let (mut app, _folder) = preview();
-    change(&mut app, |state| {
+    change(app, |state| {
         let riley = state
             .rooms
             .iter_mut()
@@ -526,6 +525,19 @@ fn a_dms_call_buttons_do_nothing_while_a_call_cant_be_joined() {
     app.client.dispatch(Action::Open("riley".into()));
     let _ = app.sync();
     assert!(app.header.can_call, "Riley's DM has a call");
+}
+
+#[test]
+fn a_dms_call_buttons_do_nothing_while_a_call_cant_be_joined() {
+    // Whether a click anywhere along the rows the name "Riley" shows on
+    // right of the sidebar, the header's among them, starts a call.
+    let starts = |app: &mut crate::app::App| {
+        riley_clicks(app)
+            .into_iter()
+            .any(|message| matches!(message, Message::Call(crate::call::Event::Start(_))))
+    };
+    let (mut app, _folder) = preview();
+    riley_dm_with_calls(&mut app);
     assert!(starts(&mut app), "Start Voice Call");
     // Another call joining, this one can't be.
     change(&mut app, |state| {
@@ -537,6 +549,70 @@ fn a_dms_call_buttons_do_nothing_while_a_call_cant_be_joined() {
     app.client.app.state.voice.phase = yapfast_core::voice::Phase::Connected;
     let _ = app.sync();
     assert!(starts(&mut app), "lit once the other call is joined");
+}
+
+#[test]
+fn a_dm_call_on_video_offers_join_video_call() {
+    use std::sync::Arc;
+    let (mut app, _folder) = preview();
+    riley_dm_with_calls(&mut app);
+    let set_media = |app: &mut crate::app::App, video, streaming| {
+        change(app, |state| {
+            let riley = state
+                .rooms
+                .iter_mut()
+                .find(|room| room.id == "riley")
+                .expect("Riley's DM");
+            Arc::make_mut(riley).people = vec![yapfast_core::chat::VoicePerson {
+                id: "riley".into(),
+                name: "Riley".into(),
+                video,
+                streaming,
+                ..Default::default()
+            }];
+        });
+    };
+    set_media(&mut app, false, false);
+    let starts = |app: &mut crate::app::App| {
+        let (mut voice, mut video) = (false, false);
+        for message in riley_clicks(app) {
+            if let Message::Call(crate::call::Event::Start(on)) = message {
+                if on {
+                    video = true;
+                } else {
+                    voice = true;
+                }
+            }
+        }
+        (voice, video)
+    };
+    assert!(app.header.call_going && !app.header.call_video);
+    assert_eq!(starts(&mut app), (true, false), "Join Voice Call only");
+    // Their camera comes on: Join Video Call joins with the camera on.
+    set_media(&mut app, true, false);
+    assert!(app.header.call_going && app.header.call_video);
+    assert_eq!(
+        starts(&mut app),
+        (true, true),
+        "Join Voice Call and Join Video Call"
+    );
+    // A screen share alone also puts the call in video mode.
+    set_media(&mut app, false, true);
+    assert_eq!(
+        starts(&mut app),
+        (true, true),
+        "screen share without a camera"
+    );
+    // Another call joining greys both, the video button still there.
+    change(&mut app, |state| {
+        state.voice.phase = yapfast_core::voice::Phase::Joining;
+    });
+    assert!(app.header.call_video);
+    assert_eq!(starts(&mut app), (false, false), "both buttons greyed");
+    // Joined, with the lists unchanged, they're lit again.
+    app.client.app.state.voice.phase = yapfast_core::voice::Phase::Connected;
+    let _ = app.sync();
+    assert_eq!(starts(&mut app), (true, true), "lit once joined again");
 }
 
 #[test]
@@ -570,6 +646,205 @@ fn a_link_in_a_pinned_messages_text_opens_and_the_card_doesnt_jump() {
         Some("https://elsewhere.example/page")
     );
     assert!(app.client.state().pins.is_some(), "not jumped");
+}
+
+#[test]
+fn pinned_messages_show_their_embeds_as_text_cards() {
+    use yapfast_core::chat::{Embed, EmbedField};
+    let (mut app, _folder) = preview();
+    let description = "Be kind to one another and read the rules before posting anything at all.";
+    change(&mut app, |state| {
+        let room = state.selected.clone().expect("an open room");
+        state.pins = Some(Pins {
+            room,
+            messages: Some(Ok(vec![
+                ChatMessage {
+                    embeds: vec![Embed {
+                        color: Some(0x5865f2),
+                        provider: "Example".into(),
+                        author: "Alex".into(),
+                        title: "Rules of the place".into(),
+                        url: "https://example.com/rules".into(),
+                        description: description.into(),
+                        fields: vec![
+                            EmbedField {
+                                name: "First".into(),
+                                value: "One".into(),
+                                inline: true,
+                            },
+                            EmbedField {
+                                name: "Second".into(),
+                                value: "Two".into(),
+                                inline: true,
+                            },
+                            EmbedField {
+                                name: "Full".into(),
+                                value: "Value".into(),
+                                inline: false,
+                            },
+                        ],
+                        footer: "Footer words".into(),
+                        ..Default::default()
+                    }],
+                    ..said("p0", "Read the rules")
+                },
+                said("p1", "Just a pinned note"),
+            ])),
+        });
+    });
+    assert!(shows(&app, "Pinned Messages"));
+    for words in [
+        "Read the rules",
+        "Example",
+        "Alex",
+        "Rules of the place",
+        description,
+        "First",
+        "One",
+        "Second",
+        "Two",
+        "Full",
+        "Value",
+        "Footer words",
+        "Just a pinned note",
+    ] {
+        assert!(shows(&app, words), "{words}");
+    }
+    // The card keeps to the popover's width and wraps its description.
+    interact(&mut app, |ui| {
+        let title = ui.find("Rules of the place").expect("the title").bounds();
+        let text = ui.find(description).expect("the description").bounds();
+        assert!(
+            text.width < 330.0 && text.height > 20.0,
+            "description wraps in the card: {text:?}"
+        );
+        assert!(
+            title.x >= text.x && title.x + title.width <= text.x + text.width + 60.0,
+            "{title:?} {text:?}"
+        );
+    });
+    // Turning link previews off hides the embed, as it does in the timeline.
+    app.layout.prefs.link_previews = Some(false);
+    assert!(!shows(&app, "Rules of the place"));
+    assert!(shows(&app, "Just a pinned note"));
+}
+
+#[test]
+fn a_link_in_a_spoiler_keeps_its_embed_out_of_pins_until_revealed() {
+    use std::sync::Arc;
+    let (mut app, _folder) = preview();
+    let message = Arc::new(ChatMessage {
+        formatted: true,
+        embeds: vec![yapfast_core::chat::Embed {
+            title: "Hidden result".into(),
+            ..Default::default()
+        }],
+        ..said("p0", "||Score|| ||[Results](https://example.com/results)||")
+    });
+    let shown = |app: &crate::app::App| {
+        let found = crate::found::found(app, Arc::clone(&message));
+        let card = crate::found::found_view(app.ctx(), &found, Message::Nothing);
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, card);
+        ui.find("Hidden result").is_ok()
+    };
+    assert!(!shown(&app));
+    app.timeline.revealed.insert("p0/0".into());
+    assert!(!shown(&app));
+    app.timeline.revealed.insert("p0/1".into());
+    assert!(shown(&app));
+}
+
+#[test]
+fn a_found_embeds_spoilers_stay_covered_until_individually_revealed() {
+    use std::sync::Arc;
+    use yapfast_core::chat::{Embed, EmbedField};
+    let (mut app, _folder) = preview();
+    let message = Arc::new(ChatMessage {
+        formatted: true,
+        embeds: vec![Embed {
+            title: "Game ||result||".into(),
+            description: "||Score||".into(),
+            fields: vec![EmbedField {
+                name: "||Winner||".into(),
+                value: "||Sam||".into(),
+                inline: false,
+            }],
+            ..Default::default()
+        }],
+        ..said("p0", "||Tournament||")
+    });
+    app.timeline.revealed.insert("p0/0".into());
+    let found = crate::found::found(&app, Arc::clone(&message));
+    let embed = &found.body.embeds[0];
+    let (name, value) = &embed.fields[0];
+    assert!(embed.description.parts[0].runs[0].hidden);
+    assert!(name.parts[0].runs[0].hidden);
+    let winner = &value.parts[0].runs[0];
+    assert!(winner.hidden);
+    let _ = crate::links::follow_link(
+        &mut app,
+        winner.link.as_deref().unwrap(),
+        iced::Point::ORIGIN,
+    );
+    let found = crate::found::found(&app, message);
+    let embed = &found.body.embeds[0];
+    let (name, value) = &embed.fields[0];
+    assert!(embed.description.parts[0].runs[0].hidden);
+    assert!(name.parts[0].runs[0].hidden);
+    assert!(!value.parts[0].runs[0].hidden);
+    let card = crate::found::found_view(app.ctx(), &found, Message::Nothing);
+    let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, card);
+    assert!(ui.find("Game (spoiler)").is_ok());
+}
+
+#[test]
+fn search_results_show_their_embeds_as_text_cards() {
+    use yapfast_core::chat::{Embed, EmbedField};
+    let (mut app, _folder) = in_general();
+    let place = app
+        .client
+        .state()
+        .search_place()
+        .expect("a server to search");
+    change(&mut app, |state| {
+        let room = state.selected.clone().expect("an open room");
+        state.search = Some(Search {
+            place,
+            query: "rules".into(),
+            total: 1,
+            results: vec![SearchHit {
+                room,
+                message: ChatMessage {
+                    embeds: vec![Embed {
+                        title: "Found card title".into(),
+                        description: "Found card text".into(),
+                        fields: vec![EmbedField {
+                            name: "Field name".into(),
+                            value: "Field value".into(),
+                            inline: true,
+                        }],
+                        footer: "Found card footer".into(),
+                        ..Default::default()
+                    }],
+                    ..said("s0", "The rules, found")
+                },
+                thread: None,
+            }],
+            ..Default::default()
+        });
+    });
+    assert!(shows(&app, "1 Result"));
+    for words in [
+        "The rules, found",
+        "Found card title",
+        "Found card text",
+        "Field name",
+        "Field value",
+        "Found card footer",
+    ] {
+        assert!(shows(&app, words), "{words}");
+    }
 }
 
 #[test]

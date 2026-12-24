@@ -100,7 +100,7 @@ async fn invites(discord: &Discord, guild: &str, server: String, action: Invites
                 .stepping_up(|| discord.revoke_invite(&code))
                 .await
                 .map_err(|error| {
-                    tracing::info!(error = format!("{error:#}"), "Discord kept an invite");
+                    tracing::info!(failure = ?yapfast_discord::api::request_failure(&error), "invite revoke failed");
                     format!("Couldn't revoke the invite: {error}")
                 });
             Event::InviteRevoked {
@@ -118,7 +118,7 @@ async fn invites(discord: &Discord, guild: &str, server: String, action: Invites
                 .stepping_up(|| discord.pause_server(guild, invites, dms, hours))
                 .await
                 .map_err(|error| {
-                    tracing::info!(error = format!("{error:#}"), "Discord didn't pause");
+                    tracing::info!(failure = ?yapfast_discord::api::request_failure(&error), "server security update failed");
                     format!("Couldn't save the security actions: {error}")
                 });
             Event::ServerPaused { server, result }
@@ -133,7 +133,7 @@ pub(super) async fn list(discord: &Discord, guild: &str) -> Result<Vec<ServerInv
         .await
         .map(|invites| invites.into_iter().map(invite).collect())
         .map_err(|error| {
-            tracing::warn!(error = format!("{error:#}"), "could not fetch invites");
+            tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not fetch invites");
             format!("Discord didn't send the invites: {error}")
         })
 }
@@ -175,7 +175,7 @@ pub(super) async fn members(
             .members_search(guild, &body)
             .await
             .map_err(|error| {
-                tracing::warn!(error = format!("{error:#}"), "could not search members");
+                tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not search members");
                 format!("Discord didn't send the members: {error}")
             })?;
         match found {

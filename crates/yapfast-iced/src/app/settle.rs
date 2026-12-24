@@ -242,6 +242,7 @@ impl App {
                         // They cover the signal, whose touch says nothing
                         // as it's covered.
                         self.call.details.pointed = false;
+                        crate::playback::close_volume_popups(self);
                     }
                     Request::Focus(to) => {
                         self.focus_asked = true;
@@ -375,6 +376,12 @@ impl App {
                 // Another theme may bring its own window look.
                 if self.theme.id != before {
                     task = self.see_through_changed();
+                }
+                if self.theme_icon_changed() {
+                    task = Task::batch([
+                        task,
+                        self.change_desktop_icon(crate::desktop::IconTarget::Application),
+                    ]);
                 }
             }
             Pref::DesktopIcon(target) => task = self.change_desktop_icon(target),

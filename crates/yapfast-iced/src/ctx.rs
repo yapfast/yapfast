@@ -145,7 +145,8 @@ pub enum Request {
     OpenSettings(crate::settings::Section),
     /// The menu open, if any, closes.
     CloseMenus,
-    /// The call's popups close, and the signal's pointer is let go.
+    /// The call's popups and the volume sliders opened by hover close, and
+    /// the signal's pointer is let go.
     ClosePopups,
     /// Where the keys go next; the last asked wins.
     Focus(Focus),
