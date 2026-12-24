@@ -231,8 +231,16 @@ impl yapfast_iced::Desktop for Shell {
         window: &dyn yapfast_iced::Window,
         scale: f64,
     ) -> Option<Box<dyn yapfast_iced::PointerAt>> {
-        crate::drop::Pointer::of(window, scale)
-            .map(|pointer| Box::new(pointer) as Box<dyn yapfast_iced::PointerAt>)
+        #[cfg(any(target_os = "linux", windows))]
+        {
+            crate::drop::Pointer::of(window, scale)
+                .map(|pointer| Box::new(pointer) as Box<dyn yapfast_iced::PointerAt>)
+        }
+        #[cfg(not(any(target_os = "linux", windows)))]
+        {
+            let _ = (window, scale);
+            None
+        }
     }
 
     fn blur_behind(
@@ -731,6 +739,7 @@ impl yapfast_iced::Updates for Shell {
     }
 }
 
+#[cfg(any(target_os = "linux", windows))]
 impl yapfast_iced::PointerAt for crate::drop::Pointer {
     fn at(&self) -> Option<(f64, f64)> {
         crate::drop::Pointer::at(self)

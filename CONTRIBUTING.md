@@ -197,7 +197,7 @@ and plugin fixture hashes on every pull request and push to `main`. Changes
 confined to docs, Markdown or the listed media types skip the build when the base
 commit is available. Starting CI manually runs all jobs.
 
-Linux jobs use Ubuntu and the toolchain in `rust-toolchain.toml`. Two runners
+Linux x86_64 jobs use the pinned Nix dev shell on Ubuntu. Two runners
 share the work, each with its own compiler cache.
 
 - The Clippy job checks the workspace, then lints and links the tests for
@@ -205,6 +205,11 @@ share the work, each with its own compiler cache.
 - The tests job checks packaging font notices, runs the workspace with
   `cargo nextest` and runs `scripts/test-fake-discord`. It then builds the
   default workspace binaries and runs `yapfast --smoke-test`.
+
+Linux ARM64 runs `cargo check --locked --profile fast` in the same Nix dev
+shell on a native runner. Windows and macOS run that check on native x86_64 and
+ARM64 runners. Windows CI uses the LLVM version pinned in Nix with the runner's
+Visual Studio and Windows SDK. macOS CI uses Xcode's SDK and Clang.
 
 The other jobs run prek (including rustfmt), `cargo audit --deny warnings`
 with the exceptions in `.cargo/audit.toml`, and `cargo machete`. Use

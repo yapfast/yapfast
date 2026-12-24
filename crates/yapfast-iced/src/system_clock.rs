@@ -70,7 +70,9 @@ fn read() -> bool {
     const SHORT_STYLE: isize = 1;
     const UTF8: u32 = 0x0800_0100;
     let mut pattern = [0; 128];
-    // The formatter owns its format string. Copy it before releasing the formatter.
+    // SAFETY: The copied locale and created formatter are released once after
+    // null checks. The borrowed format stays valid while the formatter is live,
+    // and pattern is writable for the supplied byte count.
     let copied = unsafe {
         let locale = CFLocaleCopyCurrent();
         if locale.is_null() {
