@@ -191,6 +191,7 @@ pub(super) fn preview_room(id: &str, name: &str, direct: bool, members: u64) -> 
         members,
         unread: 0,
         mentions: 0,
+        mention_kinds: Default::default(),
         muted: false,
         last_read: None,
         locked: false,

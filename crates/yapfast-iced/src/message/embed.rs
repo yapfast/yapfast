@@ -18,7 +18,7 @@ use crate::{
     timeline::EmbedText,
 };
 
-use super::{EMBED_BAR, EMBED_PADDING, EMBED_PARTS, EMBED_WIDTH, PICTURE_RADIUS, THUMBNAIL};
+use super::{EMBED_BAR, EMBED_PADDING, EMBED_WIDTH, PICTURE_RADIUS, THUMBNAIL};
 use yapfast_core::i18n::{self, tr};
 
 /// A card whose embeds this account may remove, with Discord's `×` past its
@@ -94,15 +94,11 @@ pub(crate) fn embed<'a>(
     index: usize,
     message: &'a ChatMessage,
     place: usize,
-    embed: &'a chat::Embed,
     laid: &'a EmbedText,
+    next_part: &mut crate::piece::PartNo,
     width: f32,
 ) -> Element<'a, Message> {
-    // Its text isn't selected with the message's.
-    let first = EMBED_PARTS
-        + crate::piece::PartNo::try_from(place * 16)
-            .unwrap_or(0)
-            .min(EMBED_PARTS - 16);
+    let embed = &message.embeds[place];
     let thumbnail = message
         .attachments
         .iter()
@@ -126,7 +122,7 @@ pub(crate) fn embed<'a>(
         .padding(Padding::ZERO.top(if embed.title.is_empty() { 8 } else { 5 }))
         .into()
     });
-    let card = text_card(ctx, embed, laid, index, first, true, media);
+    let card = text_card(ctx, embed, laid, index, next_part, true, media);
     let mut beside = row![card].spacing(16);
     if let Some(at) = thumbnail {
         let attachment = &message.attachments[at];
@@ -161,19 +157,12 @@ pub(crate) fn compact<'a>(
         || !embed.title.is_empty()
         || !embed.footer.is_empty()
         || !embed.fields.is_empty()
-        || (!embed.description.is_empty() && !laid.description.parts.is_empty());
+        || !laid.description.parts.is_empty();
     if !words {
         return None;
     }
-    let card = text_card(
-        ctx,
-        embed,
-        laid,
-        usize::MAX,
-        crate::markdown::FIRST_PART,
-        false,
-        None,
-    );
+    let mut next_part = crate::markdown::FIRST_PART;
+    let card = text_card(ctx, embed, laid, usize::MAX, &mut next_part, false, None);
     Some(card_frame(ctx, card.into(), embed.color))
 }
 
@@ -181,13 +170,13 @@ pub(crate) fn compact<'a>(
 /// ones sharing a row, up to three) and footer, with `media` between the
 /// fields and the footer. `link_title` makes the title open its page when it
 /// has one; a found card's title is plain text. The text is laid out in
-/// `row` from `first`.
+/// `row` from `next_part`.
 fn text_card<'a>(
     ctx: crate::ctx::Ctx<'a>,
     embed: &'a chat::Embed,
     laid: &'a EmbedText,
     row: usize,
-    first: crate::piece::PartNo,
+    next_part: &mut crate::piece::PartNo,
     link_title: bool,
     media: Option<Element<'a, Message>>,
 ) -> Column<'a, Message> {
@@ -252,13 +241,14 @@ fn text_card<'a>(
     }
     // Discord's mentions in an embed arrive as names, without the
     // mention spans that would let body_view cover them individually.
-    let body = |words: &str, body: &'a crate::markdown::Body| {
+    let mut body = |words: &str, body: &'a crate::markdown::Body| {
+        let first = EmbedText::number_body(next_part, body);
         ctx.cover_plain(
             words,
             ctx.body_view(body, row, first, small(14.0, theme.text)),
         )
     };
-    if !laid.description.parts.is_empty() && !embed.description.is_empty() {
+    if !laid.description.parts.is_empty() {
         card = card.push(body(&embed.description, &laid.description));
     }
     // Inline fields share a row, up to three; others have one each.

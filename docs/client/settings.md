@@ -213,7 +213,8 @@ place leads to the page and no further.
   where Compact is, long messages folding and boost gems in the member
   list. Sending: sharing
   that this account types (off, the core's typing commands go nowhere),
-  mentioning those replied to and tracking taken out of links. Shortcuts:
+  mentioning those replied to, tracking taken out of links and splitting
+  [long Discord drafts](writing.md) (`split_long_messages`, off). Shortcuts:
   peeking at channels, number keys for quick reactions and the DM list's
   box opening the quick switcher.
 - Language & Time (`pages/language_time.rs`) follows the system language
@@ -353,6 +354,9 @@ place leads to the page and no further.
   server previews in closed folders with a single icon in each folder's
   colour. This setting applies to the [server rail](navigation.md) on
   this device.
+  **Colour badges by mention type** is on by default. Turn it off to
+  show all server, folder and channel counts in the theme's red.
+  The totals stay the same.
   Other people's profiles lists the profile switches, which the core is
   told of. The last, "Show connections on profile cards" (off by
   default), is the window's alone: the floating card lists the
@@ -403,7 +407,11 @@ place leads to the page and no further.
   a game, added, removed and switched off to allow one again
   (`blocked_games`), which detection takes at once,
   and a menu of the games detected now to choose one from
-  (`Request::DetectedGamesMenu`, `MenuAct::BlockGame`).
+  (`Request::DetectedGamesMenu`, `MenuAct::BlockGame`). Save activity to Discord
+  is off by default. It records the current account's opt-in on this device
+  (`discord_activity_history`) separately from sharing the game or Spotify
+  live. Reset stops new reports for this account and leaves earlier activity
+  on Discord.
 - Connected Apps, two cards. Connections: what they're for, the
   services to link and the accounts linked to the Discord account, a row
   each with its switches and its unlinking. Authorized apps: a search

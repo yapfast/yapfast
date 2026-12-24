@@ -1404,11 +1404,23 @@ pub fn count_pill<'a, M: Clone + 'a>(
     look: Count,
     ring: Option<Color>,
 ) -> Element<'a, M> {
-    let danger = theme.danger;
+    count_pill_in(theme, count, look, ring, theme.danger, theme.on_danger)
+}
+
+/// [`count_pill`] on `ground` with `ink`, for the colour a kind of mention
+/// asks of the theme.
+pub fn count_pill_in<'a, M: Clone + 'a>(
+    theme: &Theme,
+    count: &str,
+    look: Count,
+    ring: Option<Color>,
+    ground: Color,
+    ink: Color,
+) -> Element<'a, M> {
     let number = text(count.to_owned())
         .size(look.size)
         .font(theme.font("small", BOLD))
-        .color(theme.on_danger)
+        .color(ink)
         .wrapping(text::Wrapping::None);
     let pill = container(number)
         .padding([0.0, look.pad])
@@ -1421,7 +1433,7 @@ pub fn count_pill<'a, M: Clone + 'a>(
         pill
     };
     let radius = theme.surface_radius("chip", look.height / 2.0);
-    let pill = pill.style(move |_| rounded(danger, radius));
+    let pill = pill.style(move |_| rounded(ground, radius));
     match ring {
         Some(ring) => container(pill)
             .padding(3)

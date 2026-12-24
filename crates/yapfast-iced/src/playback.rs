@@ -54,7 +54,8 @@ pub struct Playback {
     /// milliseconds.
     pub clip_time: Option<u64>,
     /// A message's video full screen; the size its cell asked for its
-    /// frames at; the pointer on its volume's button or slider.
+    /// frames at; the pointer on its volume's button or slider (counted, as
+    /// they overlap).
     pub clip_full: bool,
     pub clip_cell: (u32, u32),
     pub clip_volume: u8,
@@ -242,23 +243,35 @@ fn turn_voice(app: &mut App, by: f32) {
         .dispatch(Action::VoiceMessageVolume((shown + by).clamp(0.0, 1.0)));
 }
 
-/// A key no field took while a voice message's volume is open: Up and
-/// Down turn it 5 %, Page Up and Page Down 20 %, Escape closes it.
-pub fn voice_key(
+/// Closes the volume sliders opened by hover. Their pointer exits don't come
+/// once the window loses focus or a dialog opens over them.
+pub fn close_volume_popups(app: &mut App) {
+    app.playback.clip_volume = 0;
+    app.playback.voice_volume = None;
+}
+
+/// A key no field took while a video's or voice message's volume is open:
+/// Escape closes either; a voice message's Up and Down turn it 5 %, Page Up
+/// and Page Down 20 %.
+pub fn volume_key(
     app: &mut App,
     named: Option<iced::keyboard::key::Named>,
 ) -> Option<Task<Message>> {
     use iced::keyboard::key::Named;
+    if app.playback.voice_volume.is_none() && app.playback.clip_volume == 0 {
+        return None;
+    }
+    let named = named?;
+    if named == Named::Escape {
+        close_volume_popups(app);
+        return Some(Task::none());
+    }
     app.playback.voice_volume.as_ref()?;
-    let by = match named? {
+    let by = match named {
         Named::ArrowUp => VOICE_TURN,
         Named::ArrowDown => -VOICE_TURN,
         Named::PageUp => VOICE_PAGE,
         Named::PageDown => -VOICE_PAGE,
-        Named::Escape => {
-            app.playback.voice_volume = None;
-            return Some(Task::none());
-        }
         _ => return None,
     };
     turn_voice(app, by);

@@ -12,6 +12,44 @@
   `Rc<RefCell<T>>` for shared mutation on one thread or `Arc<Mutex<T>>` across
   threads when required. Keep locks short-lived.
 
+## Logging
+
+Use `tracing` for operational events. State what happened in a short,
+fixed message. Let the target identify the component and add only fields
+needed to diagnose the event, such as status codes, attempt counts, or
+codecs. Keep command output and protocol frames on their own streams.
+
+```rust
+tracing::debug!(
+    attempt,
+    status = status.as_u16(),
+    "retrying picture download"
+);
+```
+
+- Use `error` when an operation cannot complete and the component cannot
+  recover, `warn` for a failure or fallback worth investigating, and `info`
+  for significant lifecycle or state changes. Use `debug` for troubleshooting
+  and `trace` for high-volume detail such as individual retry attempts,
+  gateway events, or per-frame diagnostics.
+- Log a failure once, where the code retries, falls back, or gives up.
+  For recurring failures, log transitions or counts. Avoid restating
+  the target or fields in the message. Avoid formatting or allocating
+  diagnostic data while the level is disabled.
+- Keep passwords, tokens, cookies, authorization headers, private keys,
+  verification codes, full URLs, private filesystem paths, and user
+  content out of every log level. User content includes drafts, search
+  text, messages, attachments, and clipboard contents.
+- Treat protocol payloads, request and response bodies, plugin output, and
+  network or SDK error messages as untrusted data. Log an allowlist of
+  typed fields, such as an HTTP status, gateway opcode, or error kind.
+  Avoid formatting whole objects or error chains with `Debug` or
+  `Display`. For `#[tracing::instrument]`, use `skip_all` and explicitly
+  select safe fields.
+- Route desktop and worker diagnostics through the application logger so
+  the configured level applies. See [Logs](building.md#logs) for
+  `YAPFAST_LOG` and the desktop log controls.
+
 ## Formatting tools
 
 | Files | Tool and configuration |
