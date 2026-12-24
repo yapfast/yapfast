@@ -1,8 +1,8 @@
 use super::*;
 use yapfast_plugin_api::hook::SwitcherPlace;
 
-const RANK_MANIFEST: &str = r#"{"api":1,"id":"com.example.rank","name":"Rank",
-        "version":"1.0.0","wasm":"plugin.wasm",
+const RANK_MANIFEST: &str = r#"{"api":2,"id":"com.example.rank","name":"Rank",
+        "version":"1.0.0","script":"plugin.js",
         "activation":{"on":["event:app_focus"]},
         "permissions":{"capabilities":["switcher.rank"]}}"#;
 
@@ -47,8 +47,8 @@ fn a_ranking_reorders_and_filters_what_it_was_shown_and_nothing_else() {
 
 #[test]
 fn the_title_takes_a_few_plain_words_with_window_title_and_none_without() {
-    let manifest = r#"{"api":1,"id":"com.example.title","name":"Title","version":"1.0.0",
-        "wasm":"plugin.wasm","permissions":{"capabilities":["window.title"]}}"#;
+    let manifest = r#"{"api":2,"id":"com.example.title","name":"Title","version":"1.0.0",
+        "script":"plugin.js","permissions":{"capabilities":["window.title"]}}"#;
     let (_directory, plugin, shared, notices) = setup(manifest);
     let mut session = session_stub().0;
     let title = |suffix: &str| HostCall {
@@ -78,8 +78,8 @@ fn the_title_takes_a_few_plain_words_with_window_title_and_none_without() {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let quiet = installed(
         directory.path(),
-        r#"{"api":1,"id":"com.example.quiet","name":"Quiet","version":"1.0.0",
-            "wasm":"plugin.wasm","permissions":{"capabilities":["storage"]}}"#,
+        r#"{"api":2,"id":"com.example.quiet","name":"Quiet","version":"1.0.0",
+            "script":"plugin.js","permissions":{"capabilities":["storage"]}}"#,
     );
     let (wake, _notices) = notice_channel();
     let shared = super::shared(directory.path(), wake);

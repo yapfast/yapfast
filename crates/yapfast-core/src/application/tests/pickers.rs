@@ -331,14 +331,15 @@ fn the_gif_picker_searches_sends_and_keeps_favorites() {
         shown: shown(&["cat", "dog"]),
         near_end: true,
     }));
-    assert!(matches!(
-        asked.as_slice(),
-        [
-            Command::Discord(DiscordCommand::GifPicture { .. }),
-            Command::Discord(DiscordCommand::GifPicture { .. }),
-            Command::Discord(DiscordCommand::GifSuggestions(query)),
-        ] if query == "happy"
-    ));
+    let [
+        Command::Discord(DiscordCommand::GifPicture { cancelled: cat, .. }),
+        Command::Discord(DiscordCommand::GifPicture { cancelled: dog, .. }),
+        Command::Discord(DiscordCommand::GifSuggestions(query)),
+    ] = asked.as_slice()
+    else {
+        panic!("both previews and the suggestions are requested");
+    };
+    assert_eq!(query, "happy");
     assert!(
         backend(app.dispatch(Action::GifsShown {
             shown: shown(&["dog"]),
@@ -347,6 +348,8 @@ fn the_gif_picker_searches_sends_and_keeps_favorites() {
         .is_empty()
     );
     assert_eq!(app.state.gifs.pictures.len(), 1, "cat's picture goes");
+    assert!(*cat.borrow(), "the tile that scrolled away stops waiting");
+    assert!(!*dog.borrow(), "the tile still in sight keeps its load");
 
     // A picture whose tile grows past a tenth, as the picker widens, is
     // fetched again larger, once; the smaller one shows until it comes.
@@ -396,7 +399,11 @@ fn the_gif_picker_searches_sends_and_keeps_favorites() {
     assert_eq!(shown_width(&app), 293);
     // A picture smaller than its tile keeps its own size, so a still larger
     // tile asks for none.
-    assert_eq!(sized(&mut app, 400, 200).len(), 1);
+    let pending = sized(&mut app, 400, 200);
+    let [Command::Discord(DiscordCommand::GifPicture { cancelled, .. })] = pending.as_slice()
+    else {
+        panic!("the larger tile requests another picture");
+    };
     came(&mut app, 300, true);
     assert!(sized(&mut app, 600, 300).is_empty());
 
@@ -426,6 +433,7 @@ fn the_gif_picker_searches_sends_and_keeps_favorites() {
             && id == "id-cat" && query == "happy"
     ));
     assert!(!app.state.gifs.open && app.state.gifs.pictures.is_empty());
+    assert!(*cancelled.borrow(), "closing cancels pending preview work");
     // The search stays for next time.
     assert_eq!(app.state.gifs.query, "happy");
 
@@ -744,11 +752,26 @@ fn the_sticker_picker_opens_sends_and_lists_the_servers_stickers() {
 
     // A tile in sight is asked for, once.
     let shown = backend(app.dispatch(Action::StickersShown(vec![wave.to_owned()])));
-    assert!(matches!(
-        shown.as_slice(),
-        [Command::Discord(DiscordCommand::StickerPicture { url })] if url == wave
-    ));
+    let [Command::Discord(DiscordCommand::StickerPicture { url, cancelled })] = shown.as_slice()
+    else {
+        panic!("expected one sticker preview")
+    };
+    assert_eq!(url, wave);
     assert!(backend(app.dispatch(Action::StickersShown(vec![wave.to_owned()]))).is_empty());
+    assert!(!*cancelled.borrow());
+    app.dispatch(Action::StickersShown(vec![]));
+    assert!(*cancelled.borrow());
+    app.apply(Event::StickerPicture {
+        url: wave.to_owned(),
+        picture: None,
+    });
+    assert!(app.state.stickers.pictures.is_empty());
+    let again = backend(app.dispatch(Action::StickersShown(vec![wave.to_owned()])));
+    let [Command::Discord(DiscordCommand::StickerPicture { cancelled, .. })] = again.as_slice()
+    else {
+        panic!("returning to the tile should ask again")
+    };
+    assert!(!*cancelled.borrow());
     app.apply(Event::StickerPicture {
         url: wave.to_owned(),
         picture: None,
@@ -757,6 +780,12 @@ fn the_sticker_picker_opens_sends_and_lists_the_servers_stickers() {
         app.state.stickers.pictures.get(wave),
         Some(StickerPicture::Failed)
     ));
+
+    let pending = backend(app.dispatch(Action::StickersShown(vec!["other".into()])));
+    let [Command::Discord(DiscordCommand::StickerPicture { cancelled, .. })] = pending.as_slice()
+    else {
+        panic!("expected a pending sticker when closing")
+    };
 
     // A click sends the sticker as a message of its own, and the picker
     // closes, letting go of its pictures and its lists. While the composer
@@ -779,6 +808,7 @@ fn the_sticker_picker_opens_sends_and_lists_the_servers_stickers() {
         "the reply bar stays until Discord takes the sticker"
     );
     assert!(!app.state.stickers.open && app.state.stickers.pictures.is_empty());
+    assert!(*cancelled.borrow());
     assert!(app.state.stickers.servers.is_empty());
     // The rest is read with the picker open again.
     app.dispatch(Action::OpenStickers);

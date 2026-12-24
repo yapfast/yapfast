@@ -218,8 +218,7 @@ struct Listed {
     index: u32,
 }
 
-/// Every sink, or every source that is not a monitor.
-fn list(sinks: bool) -> Result<Vec<Listed>> {
+fn connect() -> Result<(Mainloop, Context)> {
     let mut mainloop = Mainloop::new().context("no PulseAudio main loop")?;
     let mut context = Context::new(&mainloop, "Yapfast").context("no PulseAudio context")?;
     context
@@ -236,6 +235,12 @@ fn list(sinks: bool) -> Result<Vec<Listed>> {
             _ => {}
         }
     }
+    Ok((mainloop, context))
+}
+
+/// Every sink, or every source that is not a monitor.
+fn list(sinks: bool) -> Result<Vec<Listed>> {
+    let (mut mainloop, mut context) = connect()?;
     let found = Rc::new(RefCell::new(Vec::new()));
     let done = Rc::new(RefCell::new(false));
     let introspect = context.introspect();
@@ -290,7 +295,7 @@ fn iterate(mainloop: &mut Mainloop) -> Result<()> {
 }
 
 #[cfg(feature = "discord")]
-pub use others::others;
+pub use others::{others, playback_apps};
 
 /// What other applications play, for Go Live's sound.
 #[cfg(feature = "discord")]
@@ -311,22 +316,49 @@ mod others {
     use libpulse_binding::{
         callbacks::ListResult,
         context::{
-            self, Context, FlagSet as ContextFlags,
+            self, Context,
             introspect::SinkInputInfo,
             subscribe::{Facility, InterestMaskSet, Operation},
         },
         def::BufferAttr,
-        mainloop::standard::{IterateResult, Mainloop},
         sample::{Format as PulseFormat, Spec},
         stream::{FlagSet as StreamFlags, PeekResult, Stream},
         time::MicroSeconds,
     };
 
     use super::super::{Hear, Heard, RATE};
+    use crate::voice::PlaybackApp;
+
+    pub fn playback_apps(skip: fn(&str) -> bool) -> Result<Vec<PlaybackApp>> {
+        let (mut mainloop, mut context) = super::connect()?;
+        let apps = Rc::new(RefCell::new(Vec::new()));
+        let found = apps.clone();
+        let own = std::process::id();
+        let listing = context
+            .introspect()
+            .get_sink_input_info_list(move |result| {
+                if let ListResult::Item(info) = result
+                    && process(info) != Some(own)
+                    && let Some(app) = application(info, skip)
+                    && !app.name.is_empty()
+                {
+                    found.borrow_mut().push(app);
+                }
+            });
+        while listing.get_state() == libpulse_binding::operation::State::Running {
+            super::iterate(&mut mainloop)?;
+        }
+        context.disconnect();
+        let mut apps = apps.take();
+        apps.sort_unstable();
+        apps.dedup();
+        Ok(apps)
+    }
 
     /// Monitors each application's playback stream on its own
     /// (`pa_stream_set_monitor_stream`, as pavucontrol's level meters do).
     pub fn others(
+        only: Option<Arc<PlaybackApp>>,
         skip: fn(&str) -> bool,
         heard: Hear,
         stop: Arc<AtomicBool>,
@@ -335,7 +367,7 @@ mod others {
         let thread = std::thread::Builder::new()
             .name("yapfast-stream-capture".into())
             .spawn(move || {
-                if let Err(error) = run(skip, heard, &stop, &ready) {
+                if let Err(error) = run(only, skip, heard, &stop, &ready) {
                     let _ = ready.try_send(Err(anyhow!("{error:#}")));
                     tracing::warn!(error = format!("{error:#}"), "stopped capturing sound");
                 }
@@ -357,8 +389,6 @@ mod others {
             input: u32,
             sink: u32,
             process: Option<u32>,
-            /// An application to leave out.
-            skipped: bool,
         },
         /// The monitor source of the sink a stream plays on.
         Monitor {
@@ -375,32 +405,15 @@ mod others {
     type Monitors = HashMap<u32, (u32, Rc<RefCell<Stream>>)>;
 
     fn run(
+        only: Option<Arc<PlaybackApp>>,
         skip: fn(&str) -> bool,
         heard: Hear,
         stop: &AtomicBool,
         ready: &mpsc::SyncSender<Result<()>>,
     ) -> Result<()> {
         let heard: Shared = Rc::new(RefCell::new(heard));
-        let mut mainloop = Mainloop::new().context("no PulseAudio main loop")?;
-        let context = Rc::new(RefCell::new(
-            Context::new(&mainloop, "Yapfast").context("no PulseAudio context")?,
-        ));
-        context
-            .borrow_mut()
-            .connect(None, ContextFlags::NOFLAGS, None)
-            .context("could not reach PulseAudio")?;
-        loop {
-            if let IterateResult::Quit(_) | IterateResult::Err(_) = mainloop.iterate(true) {
-                bail!("PulseAudio's main loop failed");
-            }
-            match context.borrow().get_state() {
-                context::State::Ready => break,
-                context::State::Failed | context::State::Terminated => {
-                    bail!("could not reach PulseAudio")
-                }
-                _ => {}
-            }
-        }
+        let (mut mainloop, context) = super::connect()?;
+        let context = Rc::new(RefCell::new(context));
         let changes = Changes::default();
         let found = changes.clone();
         context.borrow_mut().set_subscribe_callback(Some(Box::new(
@@ -418,12 +431,15 @@ mod others {
             .borrow_mut()
             .subscribe(InterestMaskSet::SINK_INPUT, |_| {});
         let found = changes.clone();
+        let selected = only.clone();
         context
             .borrow()
             .introspect()
             .get_sink_input_info_list(move |result| {
                 if let ListResult::Item(info) = result {
-                    found.borrow_mut().push(found_change(info, skip));
+                    found
+                        .borrow_mut()
+                        .push(found_change(info, selected.as_deref(), skip));
                 }
             });
         let _ = ready.send(Ok(()));
@@ -431,6 +447,7 @@ mod others {
         // Yapfast's own processes: this worker and the Yapfast that started it.
         let excluded = [std::process::id(), std::os::unix::process::parent_id()];
         let mut streams = Monitors::new();
+        let mut pending_sinks = HashMap::new();
         while !stop.load(Ordering::Relaxed) {
             mainloop
                 .prepare(Some(MicroSeconds(50_000)))
@@ -447,12 +464,17 @@ mod others {
                 match change {
                     Change::Check(input) => {
                         let found = changes.clone();
+                        let selected = only.clone();
                         context
                             .borrow()
                             .introspect()
                             .get_sink_input_info(input, move |result| {
                                 if let ListResult::Item(info) = result {
-                                    found.borrow_mut().push(found_change(info, skip));
+                                    found.borrow_mut().push(found_change(
+                                        info,
+                                        selected.as_deref(),
+                                        skip,
+                                    ));
                                 }
                             });
                     }
@@ -460,14 +482,16 @@ mod others {
                         input,
                         sink,
                         process,
-                        skipped,
                     } => {
-                        if skipped || process.is_some_and(|process| excluded.contains(&process)) {
+                        pending_sinks.remove(&input);
+                        if process.is_some_and(|process| excluded.contains(&process)) {
+                            forget(&mut streams, &heard, input);
                             continue;
                         }
                         if streams.get(&input).is_some_and(|(on, _)| *on == sink) {
                             continue;
                         }
+                        pending_sinks.insert(input, sink);
                         let found = changes.clone();
                         context
                             .borrow()
@@ -489,6 +513,12 @@ mod others {
                         process,
                         source,
                     } => {
+                        // The input may have disappeared or changed identity
+                        // while its monitor source was being looked up.
+                        if pending_sinks.get(&input) != Some(&sink) {
+                            continue;
+                        }
+                        pending_sinks.remove(&input);
                         forget(&mut streams, &heard, input);
                         match monitor(&mut context.borrow_mut(), &heard, input, process, source) {
                             Ok(stream) => {
@@ -502,7 +532,10 @@ mod others {
                             }
                         }
                     }
-                    Change::Gone(input) => forget(&mut streams, &heard, input),
+                    Change::Gone(input) => {
+                        pending_sinks.remove(&input);
+                        forget(&mut streams, &heard, input);
+                    }
                 }
             }
         }
@@ -513,18 +546,42 @@ mod others {
         Ok(())
     }
 
-    fn found_change(info: &SinkInputInfo<'_>, skip: fn(&str) -> bool) -> Change {
+    fn process(info: &SinkInputInfo<'_>) -> Option<u32> {
+        info.proplist
+            .get_str("application.process.id")?
+            .parse()
+            .ok()
+    }
+
+    fn application(info: &SinkInputInfo<'_>, skip: fn(&str) -> bool) -> Option<PlaybackApp> {
+        let name = info.proplist.get_str("application.name");
+        let program = info.proplist.get_str("application.process.binary");
+        if name.as_deref().is_some_and(skip) || program.as_deref().is_some_and(skip) {
+            return None;
+        }
+        // Unnamed streams can be mixed with All, but cannot be chosen individually.
+        let name = name
+            .filter(|name| !name.is_empty())
+            .or_else(|| program.clone())
+            .unwrap_or_default();
+        Some(PlaybackApp { name, program })
+    }
+
+    fn found_change(
+        info: &SinkInputInfo<'_>,
+        only: Option<&PlaybackApp>,
+        skip: fn(&str) -> bool,
+    ) -> Change {
+        let Some(app) = application(info, skip) else {
+            return Change::Gone(info.index);
+        };
+        if only.is_some_and(|selected| selected != &app || app.name.is_empty()) {
+            return Change::Gone(info.index);
+        }
         Change::Found {
             input: info.index,
             sink: info.sink,
-            process: info
-                .proplist
-                .get_str("application.process.id")
-                .and_then(|process| process.parse().ok()),
-            skipped: ["application.name", "application.process.binary"]
-                .into_iter()
-                .filter_map(|key| info.proplist.get_str(key))
-                .any(|name| skip(&name)),
+            process: process(info),
         }
     }
 
@@ -623,7 +680,7 @@ mod others {
             let mut stream = stream.borrow_mut();
             stream.set_read_callback(None);
             let _ = stream.disconnect();
+            (heard.borrow_mut())(Heard::Stopped { source: input });
         }
-        (heard.borrow_mut())(Heard::Stopped { source: input });
     }
 }

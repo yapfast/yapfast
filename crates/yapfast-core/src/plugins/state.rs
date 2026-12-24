@@ -441,6 +441,15 @@ impl PluginState {
         self.bridge.permissions(plugin)
     }
 
+    /// Whether an update exceeds the permissions we know were accepted.
+    pub fn expands_access(
+        &self,
+        plugin: &PluginId,
+        next: &yapfast_plugin_api::capability::Permissions,
+    ) -> bool {
+        self.bridge.expands_access(plugin, next)
+    }
+
     /// What the person allowed a plugin of the powerful tier.
     pub fn powerful_granted(&self, plugin: &PluginId) -> crate::plugins::powerful::Granted {
         self.bridge.powerful_granted(plugin)
@@ -954,6 +963,10 @@ impl PluginState {
         self.bridge.scope(plugin)
     }
 
+    pub fn edit_hook(&mut self, edit: crate::plugins::registry::HookEdit) -> anyhow::Result<()> {
+        self.bridge.edit_hook(edit)
+    }
+
     /// Changes where a plugin runs, kept in `scopes.json`; true when it
     /// changed. An error is a change that applies and couldn't be written down.
     pub fn set_scope(
@@ -1200,8 +1213,8 @@ impl PluginState {
 
     /// Reads the marketplace's registry for the page: the answer comes back as
     /// [`Notice::Catalog`], so the window never waits on it either.
-    pub fn catalog(&mut self, url: String) {
-        self.bridge.catalog(url);
+    pub fn catalog(&mut self, url: String, refresh: bool) {
+        self.bridge.catalog(url, refresh);
     }
 
     pub fn matches_module(&self, plugin: &PluginId, sha256: &str) -> bool {

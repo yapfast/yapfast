@@ -54,14 +54,21 @@ what costs is kept out of the view:
   either covers the box, cut about its middle (avatars, banners), or fits
   inside it keeping its shape, see-through around it, as a tall custom
   emoji or role icon does in its square.
+- The GPU image worker bounds the bytes waiting for decode and upload and
+  the bytes in completed results, separately. Images that no longer draw
+  are removed from the pending queue. Deferred visible requests retry as
+  space becomes available; layout-only measurements and explicit
+  allocations still receive their result.
 - Moving pictures (`animated::Animated`) advance inside their widget on the
   window's redraws, all on one clock, so a frame costs no message and no
   rebuild of the view. Their players (`animated::Players`) are one for each
   picture and size however many places show it, start on the first redraw
   that finds the picture in view, and go after each view that no longer
   shows it; the window's are `Pictures::players`, and the emoji picker's
-  tab holds its own, so they go with the tab before the heap is given
-  back. A player keeps the frames it has made, fitted to the window's
+  tab holds its own, as the picker does for its GIFs and stickers, so they
+  go with the tab before the heap is given back. The picker's GIFs and
+  stickers show their first frame at once and share 1.5 ms of decoding a
+  redraw; those left over wait for the next. A player keeps the frames it has made, fitted to the window's
   pixels, and replays them without decoding once it has all of them, when
   they fit in 16 MiB and in what is left of 32 MiB shared by every player;
   one that doesn't fit decodes each frame as it falls due. A theme's media
@@ -80,7 +87,9 @@ what costs is kept out of the view:
   `panel`, `sheet::backdrop` and the placed cards and popovers) and to the
   dim (`controls::dimmed`). No message is sent and no view built for a
   frame of it. Which layers open so is `Layer::moves`; menus, the picker
-  and the viewer open at once.
+  and the viewer open at once. With Reduce Motion every popup does, and
+  closes at once: `Theme::motion` gives durations of none, for popups,
+  toasts and hover alike.
 - Settings and a server tag's card close the same way backwards: their
   screen says it's drawn going (`Closes::LEAVES`), so its slot keeps it
   once its close has run (`Slot::leaving`), and the view draws it in
@@ -125,7 +134,12 @@ what costs is kept out of the view:
   again. Fallback faces are mapped from their files and kept upright and
   italic at any weight: the
   shaper takes a family's face at the weight nearest the text's (patch 2),
-  so semibold names take DM Sans and Twemoji as regular text does.
+  so semibold names take DM Sans and Twemoji as regular text does. A
+  face without its own italic is slanted for italic text. For semibold
+  and heavier text, a static face lighter than requested is thickened
+  (patch 8). This gives Cyrillic, kana, Han and other scripts DM Sans lacks
+  the same emphasis as Latin. Emoji clusters keep their original shape,
+  and variable fonts use their own weights.
   The person's own font files (`custom_font.rs`, `woff.rs`; Settings'
   Appearance chooses them, see [Fonts](../themes.md#fonts)) are put in the
   same font system under the name DM Sans, and DM Sans's faces leave it
@@ -137,12 +151,17 @@ what costs is kept out of the view:
 - Video (`video.rs`, `call/`): cameras' frames are made in the client's
   own memory (`picture::set_frame_buffers`) at their tile's size, and a
   watched stream's frames come from the stream worker's shared mapping.
-  The renderer's hook (patch 13 in `vendor/iced_tiny_skia`'s
+  The CPU renderer's hook (patch 13 in `vendor/iced_tiny_skia`'s
   `README.yapfast.md`, see [the toolkit](toolkit.md)) copies or scales
-  them into the window with libyuv. The core wakes the client for each
-  frame made
-  (`picture::set_frame_wake`): a camera's as it's decoded, and a stream
-  worker's as the worker says so on its reports' pipe, a line per frame it
+  them into the window with libyuv, or with the core's own scaler
+  (`picture/smooth.rs`) for the own share's preview, whose colours libyuv's
+  would shift when it's on the screen it shows. The GPU renderer uploads
+  new frames into a texture per visible source and window. It reuses the
+  texture until the frame size changes, and drops it after a draw that
+  omits that source. Both paths use the same placement and clipping. The
+  core wakes the client for each frame made (`picture::set_frame_wake`): a
+  camera's as it's decoded, and a stream worker's as the worker says so on
+  its reports' pipe, a line per frame it
   writes only for a client that asked to be woken. Nothing looks for
   frames on a timer. A new frame only redraws the window: `Video` reads
   its source's newest frame as it's drawn (`video::Shared::frame`), and

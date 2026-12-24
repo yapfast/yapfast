@@ -6,6 +6,9 @@ mod atlas;
 #[cfg(feature = "image")]
 mod raster;
 
+#[cfg(feature = "image")]
+mod video;
+
 #[cfg(feature = "svg")]
 mod vector;
 
@@ -225,6 +228,7 @@ impl Pipeline {
 pub struct State {
     layers: Vec<Layer>,
     prepare_layer: usize,
+    shrink: crate::staging::Grace,
     nearest_instances: Vec<Instance>,
     linear_instances: Vec<Instance>,
 }
@@ -234,14 +238,26 @@ impl State {
         Self::default()
     }
 
+    #[cfg(test)]
+    pub(crate) fn capacity(&self) -> u64 {
+        self.layers
+            .iter()
+            .map(|layer| layer.instances.capacity())
+            .sum()
+    }
+
     pub fn prepare(
         &mut self,
         pipeline: &Pipeline,
         device: &wgpu::Device,
-        belt: &mut wgpu::util::StagingBelt,
+        belt: &mut crate::staging::Belt,
         encoder: &mut wgpu::CommandEncoder,
         cache: &mut Cache,
         images: &Batch,
+        #[cfg(feature = "image")] video_sources: &rustc_hash::FxHashMap<
+            crate::core::image::Id,
+            usize,
+        >,
         transformation: Transformation,
         scale: f32,
     ) {
@@ -266,9 +282,15 @@ impl State {
                     bounds,
                     clip_bounds,
                 } => {
-                    if let Some((atlas_entry, bind_group)) = cache
-                        .upload_raster(device, encoder, belt, &image.handle)
-                    {
+                    let uploaded = match video_sources.get(&image.handle.id()) {
+                        Some(&source) => cache.upload_video(
+                            device, encoder, belt, source, &image.handle,
+                        ),
+                        None => cache.upload_raster(
+                            device, encoder, belt, &image.handle,
+                        ),
+                    };
+                    if let Some((atlas_entry, bind_group)) = uploaded {
                         match atlas.as_mut() {
                             None => {
                                 atlas = Some(bind_group.clone());
@@ -397,11 +419,17 @@ impl State {
         }
     }
 
-    pub fn trim(&mut self) {
+    pub fn trim(&mut self, belt: &mut crate::staging::Belt) {
         for layer in &mut self.layers[..self.prepare_layer] {
             layer.clear();
         }
-
+        crate::buffer::trim_layers(
+            &mut self.layers,
+            self.prepare_layer,
+            &mut self.shrink,
+            belt,
+            |layer| layer.instances.capacity(),
+        );
         self.prepare_layer = 0;
     }
 }
@@ -509,7 +537,7 @@ impl Layer {
         &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        belt: &mut wgpu::util::StagingBelt,
+        belt: &mut crate::staging::Belt,
         transformation: Transformation,
         scale_factor: f32,
         nearest: &[Instance],
@@ -532,9 +560,11 @@ impl Layer {
         )
         .copy_from_slice(bytes);
 
-        let _ = self
-            .instances
-            .resize(device, self.nearest_total + self.linear_total);
+        let _ = self.instances.resize(
+            device,
+            self.nearest_total + self.linear_total,
+            belt,
+        );
 
         let mut offset = 0;
 
@@ -733,7 +763,7 @@ fn add_instance(
     let (x, y) = allocation.position();
     let Size { width, height } = allocation.size();
     let layer = allocation.layer();
-    let atlas_size = allocation.atlas_size();
+    let texture = allocation.texture_size();
 
     let instance = Instance {
         _center: center,
@@ -743,12 +773,12 @@ fn add_instance(
         _rotation: rotation,
         _opacity: opacity,
         _position_in_atlas: [
-            x as f32 / atlas_size as f32,
-            y as f32 / atlas_size as f32,
+            x as f32 / texture.width as f32,
+            y as f32 / texture.height as f32,
         ],
         _size_in_atlas: [
-            width as f32 / atlas_size as f32,
-            height as f32 / atlas_size as f32,
+            width as f32 / texture.width as f32,
+            height as f32 / texture.height as f32,
         ],
         _layer: layer as u32,
         _snap: snap as u32,

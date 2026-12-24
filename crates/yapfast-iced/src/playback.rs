@@ -16,6 +16,7 @@ use iced::{
 use yapfast_core::{
     application::Action,
     chat::{Attachment, ChatMessage, VideoCommand, VoiceMessage},
+    i18n::tr,
 };
 
 use crate::{
@@ -53,7 +54,8 @@ pub struct Playback {
     /// milliseconds.
     pub clip_time: Option<u64>,
     /// A message's video full screen; the size its cell asked for its
-    /// frames at; the pointer on its volume's button or slider.
+    /// frames at; the pointer on its volume's button or slider (counted, as
+    /// they overlap).
     pub clip_full: bool,
     pub clip_cell: (u32, u32),
     pub clip_volume: u8,
@@ -241,23 +243,35 @@ fn turn_voice(app: &mut App, by: f32) {
         .dispatch(Action::VoiceMessageVolume((shown + by).clamp(0.0, 1.0)));
 }
 
-/// A key no field took while a voice message's volume is open: Up and
-/// Down turn it 5 %, Page Up and Page Down 20 %, Escape closes it.
-pub fn voice_key(
+/// Closes the volume sliders opened by hover. Their pointer exits don't come
+/// once the window loses focus or a dialog opens over them.
+pub fn close_volume_popups(app: &mut App) {
+    app.playback.clip_volume = 0;
+    app.playback.voice_volume = None;
+}
+
+/// A key no field took while a video's or voice message's volume is open:
+/// Escape closes either; a voice message's Up and Down turn it 5 %, Page Up
+/// and Page Down 20 %.
+pub fn volume_key(
     app: &mut App,
     named: Option<iced::keyboard::key::Named>,
 ) -> Option<Task<Message>> {
     use iced::keyboard::key::Named;
+    if app.playback.voice_volume.is_none() && app.playback.clip_volume == 0 {
+        return None;
+    }
+    let named = named?;
+    if named == Named::Escape {
+        close_volume_popups(app);
+        return Some(Task::none());
+    }
     app.playback.voice_volume.as_ref()?;
-    let by = match named? {
+    let by = match named {
         Named::ArrowUp => VOICE_TURN,
         Named::ArrowDown => -VOICE_TURN,
         Named::PageUp => VOICE_PAGE,
         Named::PageDown => -VOICE_PAGE,
-        Named::Escape => {
-            app.playback.voice_volume = None;
-            return Some(Task::none());
-        }
         _ => return None,
     };
     turn_voice(app, by);
@@ -555,8 +569,8 @@ pub fn voice_card<'a>(
             },
             match (volume_open, tuning.muted) {
                 (true, _) => "",
-                (false, true) => "Unmute",
-                (false, false) => "Mute",
+                (false, true) => tr("Unmute"),
+                (false, false) => tr("Mute"),
             },
             Message::Voice(Event::Mute(!tuning.muted)),
         );
@@ -691,7 +705,7 @@ pub fn clip_cell<'a>(
         } else if video.loading {
             layers = layers.push(
                 container(
-                    container(text("Loading...").size(13).color(Color::WHITE))
+                    container(text(tr("Loading...")).size(13).color(Color::WHITE))
                         .padding([0, 10])
                         .height(28)
                         .align_y(Alignment::Center)
@@ -891,9 +905,9 @@ fn media_bar<'a>(
         )
     };
     let mut bar = row![if video.playing {
-        button(Icon::Pause, "Pause", Message::Clip(Clip::Toggle))
+        button(Icon::Pause, tr("Pause"), Message::Clip(Clip::Toggle))
     } else {
-        button(Icon::Play, "Play", Message::Clip(Clip::Toggle))
+        button(Icon::Play, tr("Play"), Message::Clip(Clip::Toggle))
     }]
     .spacing(6)
     .padding(Padding {
@@ -915,13 +929,13 @@ fn media_bar<'a>(
         let mute = if video.muted {
             button(
                 Icon::VolumeOff,
-                if open { "" } else { "Unmute" },
+                if open { "" } else { tr("Unmute") },
                 Message::Clip(Clip::Mute(false)),
             )
         } else {
             button(
                 Icon::Volume,
-                if open { "" } else { "Mute" },
+                if open { "" } else { tr("Mute") },
                 Message::Clip(Clip::Mute(true)),
             )
         };
@@ -939,9 +953,9 @@ fn media_bar<'a>(
     }
     if !audio {
         let (icon, label) = if full {
-            (Icon::Minimize, "Exit full screen")
+            (Icon::Minimize, tr("Exit full screen"))
         } else {
-            (Icon::Maximize, "Full screen")
+            (Icon::Maximize, tr("Full screen"))
         };
         bar = bar.push(button(icon, label, Message::Clip(Clip::Full(!full))));
     }

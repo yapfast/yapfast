@@ -2,10 +2,9 @@
 //!
 //! It exists only while at least one plugin instance does: the parent starts it
 //! on the first activation and it exits when the last instance is evicted, so
-//! nothing it holds — wasmtime's compile threads, a guest's linear memory —
-//! outlives the plugins that needed it.
+//! the worker releases every heap on exit.
 //!
-//! Three subcommands:
+//! Subcommands:
 //!
 //! * `run` speaks the framed protocol on stdin and stdout. It is what the parent
 //!   starts, and it holds no network access and no Discord token.
@@ -15,6 +14,8 @@
 //! * `catalog` reads a marketplace registry the same way, and `verify-entry`
 //!   checks one of its entries, which is what a registry's CI runs.
 
+use std::path::Path;
+
 use yapfast_plugin_host::{fetch, host, sandbox};
 
 /// Prints what this build can do, and exits.
@@ -22,10 +23,11 @@ const HELP: &str = "\
 yapfast-plugins — the process Yapfast runs plugins in
 
 Usage:
-  yapfast-plugins run [--cache DIR] [--store DIR] [--dev DIR]
+  yapfast-plugins run [--store DIR] [--dev DIR]
   yapfast-plugins fetch <URL>
   yapfast-plugins catalog <URL>
   yapfast-plugins verify-entry <FILE>
+  yapfast-plugins check-manifest <FILE>
 
 `run` speaks the framed protocol on stdin and stdout and exits when the
 parent closes it or when no plugin instance is left.
@@ -37,12 +39,14 @@ parent to copy into the store and delete.
 `catalog` does the same for a marketplace registry: its index, every entry it
 lists, and every icon.
 
+`check-manifest` validates a local manifest without loading the script.
+
 `verify-entry` checks one registry entry against the repository it pins: the
 schema, the license, the source link, the commit, the module's hash, the
 manifest and the icon. A registry's CI runs it on every pull request.
 
 `run` confines itself before it reads a frame: on Linux, Landlock limits it to
-`--store` (read), `--cache` (read and write) and the system's libraries, and
+`--store` and `--dev` (read) and the system libraries, and
 seccomp refuses sockets, ptrace and exec. `sandbox-check STORE CACHE OUTSIDE`
 applies the same sandbox and prints what it still reaches. On Windows,
 `sandbox-diag STORE CACHE` changes nothing and prints the token, the folders'
@@ -66,6 +70,20 @@ fn run() -> anyhow::Result<()> {
         Some("fetch") => std::process::exit(fetch::run(arguments.collect())),
         Some("catalog") => std::process::exit(fetch::run_catalog(arguments.collect())),
         Some("verify-entry") => std::process::exit(fetch::run_verify(arguments.collect())),
+        Some("check-script") => {
+            let pages = arguments
+                .next()
+                .ok_or_else(|| anyhow::anyhow!("missing memory budget"))?
+                .parse()?;
+            // SAFETY: no threads start before dispatch.
+            unsafe { sandbox::check_script(pages) }
+        }
+        Some("check-manifest") => {
+            let Some(file) = arguments.next().filter(|_| arguments.next().is_none()) else {
+                anyhow::bail!("usage: yapfast-plugins check-manifest <FILE>");
+            };
+            fetch::check_manifest(Path::new(&file))
+        }
         Some("selftest") => std::process::exit(sandbox::selftest(arguments.collect())),
         Some("sandbox-check") => std::process::exit(sandbox::check(arguments.collect())),
         Some("sandbox-diag") => std::process::exit(sandbox::diag(arguments.collect())),

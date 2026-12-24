@@ -344,15 +344,18 @@ impl Application {
             }
             Progress::NoKeyring => *link = DiscordLink::NoKeyring,
             Progress::Failed(error) => *link = DiscordLink::Failed(error),
-            Progress::Linked => {
+            Progress::Checking => *link = DiscordLink::Checking,
+            Progress::Linked(connection) => {
                 self.state.discord_link = None;
                 self.state.discord_linked = true;
                 // A running Yapfast connects the account; one without Matrix
                 // signs in with it.
                 return if self.state.account.is_some() {
-                    vec![Effect::Backend(Command::Discord(DiscordCommand::Start))]
+                    vec![Effect::Backend(Command::Discord(DiscordCommand::Start(
+                        connection,
+                    )))]
                 } else {
-                    self.start(chat::Start::Restore)
+                    self.start(chat::Start::Discord(connection))
                 };
             }
         }
@@ -472,6 +475,7 @@ impl Application {
         };
         let mut server = None;
         let text = match ask {
+            PersonAsk::LocalNickname => return vec![],
             PersonAsk::Note => None,
             PersonAsk::Nickname => match friend {
                 Some(friend) => Some(friend.nickname.clone().unwrap_or_default()),
@@ -547,6 +551,7 @@ impl Application {
                 self.state.person_dialog = None;
                 return self.call_person(user);
             }
+            PersonAsk::LocalNickname => return vec![],
             PersonAsk::Note => DiscordCommand::SetNote { user, note: text },
             PersonAsk::Nickname => DiscordCommand::SetNickname {
                 user,
@@ -680,6 +685,15 @@ impl Application {
         self.state.discord_online = snapshot.status == yapfast_discord::service::Status::Online;
         self.state.discord_stopped = match &snapshot.status {
             yapfast_discord::service::Status::Stopped { reason, relink } => {
+                if *relink
+                    && let Some(account) = self
+                        .state
+                        .discord_accounts
+                        .iter_mut()
+                        .find(|account| account.id == self.state.discord_active)
+                {
+                    account.needs_login = true;
+                }
                 Some(super::DiscordStopped {
                     reason: reason.clone(),
                     relink: *relink,
@@ -1062,6 +1076,7 @@ impl Application {
         state.account_decoration = None;
         state.account_nameplate = None;
         state.account_profile = None;
+        state.account_card_open = false;
         state.discord_presence = None;
         state.pending_watch = None;
         state.pending_camera = None;
@@ -1143,6 +1158,7 @@ impl Application {
         }
         self.state.person_dialog = None;
         self.state.server_privacy = None;
+        self.state.folder_settings = None;
         self.state.server_settings = None;
         self.state.channel_settings = None;
         self.state.browse = None;

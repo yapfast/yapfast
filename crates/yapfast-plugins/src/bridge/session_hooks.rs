@@ -122,12 +122,15 @@ impl Session {
                 let chain = held.chain.clone();
                 held.fail(shared, &chain, "the chain stopped early");
             }
-            HookOutcome::Changed(HookSubject::Draft(draft))
+            HookOutcome::Changed(HookSubject::Draft(mut draft))
                 if matches!(
                     held.hook,
                     HookKind::MessagePreSend | HookKind::MessagePreEdit
                 ) =>
             {
+                // The helper keeps the facts already; the parent holds the
+                // draft it asked about and doesn't take the helper's word.
+                draft.answered(&held.draft);
                 shared.announce(Notice::SendReady { id: held.id, draft });
             }
             HookOutcome::Changed(HookSubject::Attachment(attachment))

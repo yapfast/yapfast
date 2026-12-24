@@ -5,7 +5,7 @@ use iced::{
     Alignment, Color, Element, Length, Padding, Point, Size,
     widget::{button, column, container, row, text},
 };
-use yapfast_core::chat::{self, ChatMessage, Placement};
+use yapfast_core::chat::{ChatMessage, Placement};
 
 use crate::{
     app::Message,
@@ -18,7 +18,8 @@ use crate::{
     timeline::EmbedText,
 };
 
-use super::{EMBED_BAR, EMBED_PADDING, EMBED_PARTS, EMBED_WIDTH, PICTURE_RADIUS, THUMBNAIL};
+use super::{EMBED_BAR, EMBED_PADDING, EMBED_WIDTH, PICTURE_RADIUS, THUMBNAIL};
+use yapfast_core::i18n::{self, tr};
 
 /// A card whose embeds this account may remove, with Discord's `×` past its
 /// top right corner while the pointer is on the card, `width` the room it
@@ -76,11 +77,11 @@ pub(super) fn hidden_card(message: &ChatMessage) -> Option<String> {
         return None;
     }
     Some(if embed.title.is_empty() {
-        "A card, hidden while link previews are off.".to_owned()
+        tr("A card, hidden while link previews are off.").to_owned()
     } else {
-        format!(
-            "A card, \"{}\", hidden while link previews are off.",
-            embed.title
+        i18n::fill(
+            tr("A card, \"{}\", hidden while link previews are off."),
+            &[&embed.title],
         )
     })
 }
@@ -93,8 +94,8 @@ pub(crate) fn embed<'a>(
     index: usize,
     message: &'a ChatMessage,
     place: usize,
-    embed: &'a chat::Embed,
     laid: &'a EmbedText,
+    next_part: &mut crate::piece::PartNo,
     width: f32,
 ) -> Element<'a, Message> {
     let theme = ctx.look.theme;
@@ -107,11 +108,7 @@ pub(crate) fn embed<'a>(
         line_height: (size * 1.3).round(),
         ink,
     };
-    // Its text isn't selected with the message's.
-    let first = EMBED_PARTS
-        + crate::piece::PartNo::try_from(place * 16)
-            .unwrap_or(0)
-            .min(EMBED_PARTS - 16);
+    let embed = &message.embeds[place];
     // As wide as what's in it, as Discord's card is, up to `EMBED_WIDTH`.
     let mut card = column![].spacing(8);
     if !embed.provider.is_empty() {
@@ -155,20 +152,21 @@ pub(crate) fn embed<'a>(
             .padding(Padding::ZERO.bottom(2)),
         );
     }
-    if !laid.description.parts.is_empty() && !embed.description.is_empty() {
-        card = card.push(ctx.body_view(&laid.description, index, first, small(14.0, theme.text)));
+    let mut body = |body| {
+        let first = EmbedText::number_body(next_part, body);
+        ctx.body_view(body, index, first, small(14.0, theme.text))
+    };
+    if !laid.description.parts.is_empty() {
+        card = card.push(body(&laid.description));
     }
     // Inline fields share a row, up to three; others have one each.
     let mut fields = column![].spacing(8);
     let mut shared = row![].spacing(8);
     let mut in_row = 0;
     for ((name, value), field) in laid.fields.iter().zip(&embed.fields) {
-        let cell = column![
-            ctx.body_view(name, index, first, small(14.0, theme.text)),
-            ctx.body_view(value, index, first, small(14.0, theme.text)),
-        ]
-        .spacing(2)
-        .width(Length::Fill);
+        let cell = column![body(name), body(value),]
+            .spacing(2)
+            .width(Length::Fill);
         if !field.inline || in_row == 3 {
             if in_row > 0 {
                 fields = fields.push(std::mem::replace(&mut shared, row![].spacing(8)));

@@ -844,6 +844,128 @@ fn the_account_card_keeps_the_main_profile_not_a_servers() {
 
 #[cfg(feature = "discord")]
 #[test]
+fn the_account_cards_profile_asks_for_its_effect_and_frame_as_their_switches_say() {
+    let mut app = discord_server();
+    app.state.discord_user = Some("1".into());
+    let asked = |app: &mut Application| {
+        app.dispatch(Action::LoadOwnProfile)
+            .into_iter()
+            .find_map(|effect| match effect {
+                Effect::Backend(Command::Discord(DiscordCommand::Profile {
+                    user,
+                    effect,
+                    frame,
+                    badges,
+                    ..
+                })) if user == "1" => Some((effect, frame, badges)),
+                _ => None,
+            })
+            .expect("the account's profile is asked for")
+    };
+    assert_eq!(asked(&mut app), (true, true, true));
+    app.dispatch(Action::SetCosmetics(Cosmetics {
+        effects: false,
+        frames: false,
+        badges: false,
+        ..Cosmetics::default()
+    }));
+    assert_eq!(asked(&mut app), (false, false, false));
+    app.dispatch(Action::SetCosmetics(Cosmetics {
+        effects: false,
+        ..Cosmetics::default()
+    }));
+    assert_eq!(asked(&mut app), (false, true, true));
+    app.dispatch(Action::SetCosmetics(Cosmetics {
+        frames: false,
+        ..Cosmetics::default()
+    }));
+    assert_eq!(asked(&mut app), (true, false, true));
+    assert!(app.state.account_card_open);
+    app.dispatch(Action::CloseOwnProfile);
+    assert!(!app.state.account_card_open);
+}
+
+#[test]
+fn the_account_cards_frame_and_badge_levels_reach_it() {
+    use crate::chat::{ProfileBadge, ProfileBadgeLevel, ProfileFrameLayer};
+    let mut app = Application::default();
+    app.state.discord_user = Some("1".into());
+    let kept_frame: Arc<[ProfileFrameLayer]> = Arc::from([ProfileFrameLayer {
+        src: "kept-frame".into(),
+        kind: "border".into(),
+        anchor: "top".into(),
+        front: false,
+    }]);
+    app.apply(Event::Profile {
+        user: "1".into(),
+        result: Ok(Profile {
+            id: "1".into(),
+            effect: Some("9".into()),
+            frame: kept_frame.clone(),
+            ..Default::default()
+        }),
+    });
+    fn kept(app: &Application) -> &Profile {
+        app.state.account_profile.as_deref().expect("kept")
+    }
+    assert_eq!(
+        kept(&app).effect.as_deref(),
+        Some("9"),
+        "its effect stays named"
+    );
+    assert_eq!(
+        &*kept(&app).frame,
+        &*kept_frame,
+        "a frame that came with the card is kept"
+    );
+    let frame: Arc<[ProfileFrameLayer]> = Arc::from([ProfileFrameLayer {
+        src: "frame-staple".into(),
+        kind: "staple".into(),
+        anchor: "top".into(),
+        front: true,
+    }]);
+    app.apply(Event::ProfileFrame {
+        user: "2".into(),
+        frame: frame.clone(),
+    });
+    assert_eq!(
+        &*kept(&app).frame,
+        &*kept_frame,
+        "someone else's frame leaves it be"
+    );
+    app.apply(Event::ProfileFrame {
+        user: "1".into(),
+        frame: frame.clone(),
+    });
+    assert_eq!(&*kept(&app).frame, &*frame);
+    let badges = vec![ProfileBadge {
+        description: "Quest".into(),
+        icon: "badge-icon".into(),
+        link: None,
+        level: Some(ProfileBadgeLevel {
+            kind: Some("Quest".into()),
+            title: "Level 2".into(),
+            progress: "2 of 3".into(),
+            picture: "badge-level".into(),
+        }),
+    }];
+    app.apply(Event::BadgeLevels {
+        user: "2".into(),
+        badges: badges.clone(),
+    });
+    assert!(
+        kept(&app).badges.is_empty(),
+        "someone else's levels leave it be"
+    );
+    app.apply(Event::BadgeLevels {
+        user: "1".into(),
+        badges: badges.clone(),
+    });
+    assert_eq!(kept(&app).badges, badges);
+}
+
+#[cfg(feature = "discord")]
+#[test]
 fn the_wishlist_is_asked_for_only_when_its_tab_opens() {
     let mut app = discord_server();
     app.dispatch(Action::EditProfile);
@@ -1206,4 +1328,82 @@ fn an_activity_buttons_link_comes_from_the_presence_then_the_activity_then_disco
     // The account going takes what Discord gave it: the next click asks.
     app.apply(Event::DiscordUnlinked);
     assert_eq!(asked(&app.dispatch(press("s3", 1, false, None))).len(), 1);
+}
+
+#[cfg(feature = "discord")]
+#[test]
+fn a_friend_request_opens_its_profile_without_a_selected_room() {
+    let mut app = Application::default();
+    app.state.discord_online = true;
+    app.state.selected = None;
+    app.state.friend_requests = vec![chat::FriendRequest {
+        id: "42".into(),
+        name: "Erin".into(),
+        avatar: Some("https://cdn.discordapp.com/avatars/42/erin.png?size=128".into()),
+        incoming: true,
+        spam: false,
+    }];
+
+    let effects = app.dispatch(Action::ShowProfile {
+        user: "42".into(),
+        large: false,
+    });
+    let view = app.state.profile.as_ref().expect("profile opened");
+    assert_eq!(view.profile.id, "42");
+    assert_eq!(view.profile.name, "Erin");
+    assert_eq!(
+        view.profile.avatar.as_deref(),
+        Some("https://cdn.discordapp.com/avatars/42/erin.png?size=128")
+    );
+    assert!(
+        effects.iter().any(|effect| matches!(
+            effect,
+            Effect::Backend(Command::Discord(DiscordCommand::Profile { room, user, .. }))
+                if room == "discord:@me:0" && user == "42"
+        )),
+        "asks Discord for their main profile"
+    );
+}
+
+/// Someone who isn't a friend but has a DM is named by it, and the open
+/// server's profile is still the one asked for.
+#[cfg(feature = "discord")]
+#[test]
+fn a_dm_names_someone_without_taking_over_the_open_server() {
+    use yapfast_discord::service::{Conversation, Snapshot, Status};
+    let mut app = Application::default();
+    app.apply(discord_event(Snapshot {
+        status: Status::Online,
+        conversations: vec![Arc::new(Conversation {
+            id: "30".into(),
+            name: "Ann".into(),
+            avatar: Some("ann.png".into()),
+            person: Some("7".into()),
+            people: 2,
+            ..Default::default()
+        })],
+        ..Default::default()
+    }));
+    let channel = ChatRoom {
+        id: "discord:5:50".into(),
+        name: "general".into(),
+        direct: false,
+        person: None,
+        ..(*app.state.rooms[0]).clone()
+    };
+    app.state.rooms.push(Arc::new(channel));
+    app.state.selected = Some("discord:5:50".into());
+    assert!(app.state.selected_room().is_some(), "the channel is open");
+    let effects = app.dispatch(Action::ShowProfile {
+        user: "7".into(),
+        large: true,
+    });
+    assert!(effects.iter().any(|effect| matches!(
+        effect,
+        Effect::Backend(Command::Discord(DiscordCommand::Profile { room, user, .. }))
+            if room == "discord:5:50" && user == "7"
+    )));
+    let view = app.state.profile.as_ref().expect("profile opened");
+    assert_eq!(view.profile.name, "Ann");
+    assert_eq!(view.profile.avatar.as_deref(), Some("ann.png"));
 }

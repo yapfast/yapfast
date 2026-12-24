@@ -3,10 +3,11 @@
 use super::*;
 use crate::sounds::Sound;
 
-/// The sound a change in the call makes: this account joining or leaving it,
-/// or, while it's there, someone else connecting or going, or starting or
-/// stopping a stream. People arriving together make one sound. Reconnecting makes none,
-/// and nor do those a DM call is still ringing, until they answer.
+/// The sound a change in the call makes: this account joining it, leaving it
+/// or moved to another, or, while it's there, someone else connecting or
+/// going, a stream starting or stopping, or this account's camera. People
+/// arriving together make one sound. Reconnecting makes none, and nor do
+/// those a DM call is still ringing, until they answer.
 pub(super) fn call_sounds(before: &voice::State, after: &voice::State) -> Vec<Effect> {
     let here = |state: &voice::State| matches!(state.phase, Phase::Connected | Phase::Reconnecting);
     let others = |state: &voice::State| -> HashSet<String> {
@@ -17,29 +18,43 @@ pub(super) fn call_sounds(before: &voice::State, after: &voice::State) -> Vec<Ef
             .map(|person| person.id.clone())
             .collect()
     };
-    let sound =
-        if after.phase == Phase::Connected && (!here(before) || before.room != after.room) {
+    let sound = if here(before) && here(after) && before.room != after.room {
+        Some(Sound::Moved)
+    } else if after.phase == Phase::Connected && !here(before) {
+        Some(Sound::Join)
+    } else if here(before) && !here(after) {
+        Some(Sound::Disconnect)
+    } else if before.phase == Phase::Connected && after.phase == Phase::Connected {
+        let (before, after) = (others(before), others(after));
+        if !after.is_subset(&before) {
             Some(Sound::Join)
-        } else if here(before) && !here(after) {
+        } else if !before.is_subset(&after) {
             Some(Sound::Leave)
-        } else if before.phase == Phase::Connected && after.phase == Phase::Connected {
-            let (before, after) = (others(before), others(after));
-            if !after.is_subset(&before) {
-                Some(Sound::Join)
-            } else if !before.is_subset(&after) {
-                Some(Sound::Leave)
-            } else {
-                None
-            }
         } else {
             None
         }
-        .or_else(|| stream_sound(before, after))
-        .or_else(|| viewer_sound(before, after));
+    } else {
+        None
+    }
+    .or_else(|| stream_sound(before, after))
+    .or_else(|| camera_sound(before, after))
+    .or_else(|| viewer_sound(before, after));
     sound.map(Effect::Sound).into_iter().collect()
 }
 
-/// Someone else already in the call going live, or ending their stream.
+/// This account's camera coming on or going off while it stays in a call.
+fn camera_sound(before: &voice::State, after: &voice::State) -> Option<Sound> {
+    let filming = |state: &voice::State| state.camera_phase == voice::CameraPhase::On;
+    let here = before.phase == Phase::Connected && after.phase == Phase::Connected;
+    match (filming(before), filming(after)) {
+        (false, true) if here => Some(Sound::CameraOn),
+        (true, false) if here => Some(Sound::CameraOff),
+        _ => None,
+    }
+}
+
+/// Someone already in the call, this account included, going live or ending
+/// their stream.
 /// Those streaming as this account arrives, or as they arrive, make only the
 /// sound of joining, and those leaving mid-stream the sound of leaving, which
 /// come first.
@@ -50,12 +65,18 @@ fn stream_sound(before: &voice::State, after: &voice::State) -> Option<Sound> {
     {
         return None;
     }
-    fn streaming(state: &voice::State) -> HashSet<&str> {
+    // This account's own, as none, once others can watch.
+    fn streaming(state: &voice::State) -> HashSet<Option<&str>> {
+        let mine = state
+            .sharing
+            .as_ref()
+            .is_some_and(|sharing| sharing.phase == voice::SharePhase::Live);
         state
             .participants
             .iter()
             .filter(|person| !person.local && person.connected && person.streaming)
-            .map(|person| person.id.as_str())
+            .map(|person| Some(person.id.as_str()))
+            .chain(mine.then_some(None))
             .collect()
     }
     let (before, after) = (streaming(before), streaming(after));
@@ -123,6 +144,11 @@ impl Application {
         if !self.state.can_join_voice(&id) {
             return vec![];
         }
+        self.state.pending_camera = None;
+        self.join_or_switch(id)
+    }
+
+    fn join_or_switch(&mut self, id: String) -> Vec<Effect> {
         if self.state.voice.active() {
             if self.state.voice.room.as_ref() != Some(&id) {
                 self.state.switch_voice = Some(id);
@@ -147,7 +173,7 @@ impl Application {
             return vec![];
         }
         self.state.pending_camera = Some(id.clone());
-        self.request_join_voice(id)
+        self.join_or_switch(id)
     }
 
     /// Turns the camera on for the call [`AppState::pending_camera`] waits
@@ -184,11 +210,13 @@ impl Application {
         let Some(id) = self.state.switch_voice.take() else {
             return vec![];
         };
+        // Leaving clears both requests. Keep the camera request only for
+        // the call the user confirms they want to join.
+        let camera = self.state.pending_camera.take().filter(|room| room == &id);
         if !self.state.can_join_voice(&id) {
             self.state.pending_watch = None;
             return vec![];
         }
-        // Leaving the call it's in keeps the stream it switches to watch.
         let watch = self.state.pending_watch.take();
         let mut effects = if self.state.voice.active() {
             self.voice_command(voice::Command::Leave)
@@ -196,8 +224,10 @@ impl Application {
             vec![]
         };
         self.state.pending_watch = watch;
+        self.state.pending_camera = camera;
         effects.extend(self.voice_command(voice::Command::Join(id)));
         effects.extend(self.watch_when_connected());
+        effects.extend(self.film_when_connected());
         effects
     }
 
@@ -230,6 +260,7 @@ impl Application {
             self.state.pending_watch = Some((room, user));
             effects.extend(self.watch_when_connected());
         } else if self.state.can_join_voice(&room) {
+            self.state.pending_camera = None;
             self.state.switch_voice = Some(room.clone());
             self.state.pending_watch = Some((room, user));
         }
@@ -378,7 +409,9 @@ impl Application {
                     voice::CameraPhase::Off
                 };
                 let camera = self.state.voice.camera.clone();
-                return vec![Effect::PreviewCamera(feed.map(|feed| (camera, feed)))];
+                let mut effects = call_sounds(&before, &self.state.voice);
+                effects.push(Effect::PreviewCamera(feed.map(|feed| (camera, feed))));
+                return effects;
             }
             voice::Command::Devices => return vec![Effect::ListDevices],
             voice::Command::Microphone(id) => self.state.voice.microphone = Some(id),

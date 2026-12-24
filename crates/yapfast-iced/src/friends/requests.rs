@@ -7,7 +7,11 @@ use iced::{
     Alignment, Color, Element, Length, Padding,
     widget::{Space, button, column, container, mouse_area, row, text},
 };
-use yapfast_core::{chat::ChatRoom, discord};
+use yapfast_core::{
+    chat::ChatRoom,
+    discord,
+    i18n::{self, tr},
+};
 
 use crate::{
     app::Message,
@@ -30,6 +34,8 @@ pub fn waiting(state: &yapfast_core::application::AppState) -> usize {
 pub(super) struct Request<'a> {
     /// Their Discord user id, or a group's room id.
     pub(super) id: &'a str,
+    /// Their Discord user id when the row is a person (not a group DM request).
+    pub(super) person: Option<&'a str>,
     pub(super) name: &'a str,
     pub(super) avatar: Option<&'a str>,
     pub(super) group_icon: Option<GroupIcon>,
@@ -85,6 +91,7 @@ pub(super) fn request_rows(
         let room = rooms().find(|room| room.person.as_deref() == Some(request.id.as_str()));
         let mut row = Request {
             id: &request.id,
+            person: Some(&request.id),
             name: &request.name,
             avatar: request.avatar.as_deref(),
             group_icon: None,
@@ -121,6 +128,7 @@ pub(super) fn request_rows(
         for room in rooms.iter().filter(befriending) {
             let mut row = Request {
                 id: room.person.as_deref().unwrap_or(&room.id),
+                person: room.person.as_deref(),
                 name: &room.name,
                 avatar: room.avatar.as_deref(),
                 group_icon: room_group_icon(room),
@@ -145,8 +153,8 @@ pub fn requests_screen<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     if rows.incoming.is_empty() && rows.sent.is_empty() && rows.spam.is_empty() {
         return ctx.look.empty_screen(
             Icon::Inbox,
-            "No requests",
-            "Friend requests and messages from people you don't know show up here.",
+            tr("No requests"),
+            tr("Friend requests and messages from people you don't know show up here."),
             None,
         );
     }
@@ -157,13 +165,14 @@ pub fn requests_screen<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         bottom: 16.0,
     });
     if !rows.incoming.is_empty() {
-        list = list.push(ctx.list_heading(format!("REQUESTS — {}", rows.incoming.len())));
+        list =
+            list.push(ctx.list_heading(i18n::fill(tr("REQUESTS — {}"), &[&rows.incoming.len()])));
     }
     for request in rows.incoming {
         list = list.push(request_item(ctx, request, false));
     }
     if !rows.sent.is_empty() {
-        list = list.push(ctx.list_heading(format!("SENT — {}", rows.sent.len())));
+        list = list.push(ctx.list_heading(i18n::fill(tr("SENT — {}"), &[&rows.sent.len()])));
     }
     for request in rows.sent {
         list = list.push(request_item(ctx, request, false));
@@ -181,7 +190,7 @@ pub fn requests_screen<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
             button(
                 container(
                     row![
-                        text(format!("SPAM — {}", rows.spam.len()))
+                        text(i18n::fill(tr("SPAM — {}"), &[&rows.spam.len()]))
                             .size(12)
                             .font(BOLD),
                         ctx.look.glyph(chevron, 14, muted),
@@ -227,18 +236,21 @@ pub(super) fn request_item<'a>(
     let theme = ctx.look.theme;
     let messaged = request.room.is_some();
     let about = match (spam, request.friend, messaged) {
-        (true, _, _) => "Maybe spam",
-        (_, Some(true), true) => "Sent you a friend request and a message",
-        (_, Some(true), false) => "Sent you a friend request",
-        (_, Some(false), _) => "You sent a friend request",
-        (_, None, _) => "Wants to message you",
+        (true, _, _) => tr("Maybe spam"),
+        (_, Some(true), true) => tr("Sent you a friend request and a message"),
+        (_, Some(true), false) => tr("Sent you a friend request"),
+        (_, Some(false), _) => tr("You sent a friend request"),
+        (_, None, _) => tr("Wants to message you"),
     };
     let bold = request.unread || request.friend == Some(true);
     let mut words = column![
-        crate::elide::elide(request.name)
-            .size(16)
-            .font(if bold { BOLD } else { MEDIUM })
-            .color(theme.text),
+        ctx.cover(
+            crate::privacy::Detail::DisplayNames,
+            crate::elide::elide(request.name)
+                .size(16)
+                .font(if bold { BOLD } else { MEDIUM })
+                .color(theme.text)
+        ),
         text(about)
             .size(13)
             .color(if spam { theme.loud } else { theme.muted })
@@ -247,6 +259,15 @@ pub(super) fn request_item<'a>(
     .spacing(1)
     .width(Length::Fill);
     words = words.padding([2, 0]);
+    let words: Element<'a, Message> = match request.person {
+        Some(user) => button(words)
+            .padding(0)
+            .width(Length::Fill)
+            .on_press(Message::Friends(Event::Profile(user.to_owned())))
+            .style(|_, _| button::Style::default())
+            .into(),
+        None => words.into(),
+    };
     let mut top = row![words].spacing(8).align_y(Alignment::Center);
     let id = request.id.to_owned();
     if request.friend == Some(true) {
@@ -254,7 +275,7 @@ pub(super) fn request_item<'a>(
         top = top.push(
             action(
                 theme,
-                "Accept",
+                tr("Accept"),
                 Kind::Primary,
                 Some(Message::Friends(Event::Accept(id.clone()))),
             )
@@ -267,7 +288,7 @@ pub(super) fn request_item<'a>(
         top = top.push(
             action(
                 theme,
-                if incoming { "Ignore" } else { "Cancel" },
+                if incoming { tr("Ignore") } else { tr("Cancel") },
                 Kind::Plain,
                 Some(Message::Friends(Event::Remove(id))),
             )
@@ -285,6 +306,14 @@ pub(super) fn request_item<'a>(
         Face::new(request.avatar, request.name, 40.0)
             .group(request.group_icon.as_ref().map(GroupIcon::as_face)),
     );
+    let avatar: Element<'a, Message> = match request.person {
+        Some(user) => button(avatar)
+            .padding(0)
+            .on_press(Message::Friends(Event::Profile(user.to_owned())))
+            .style(|_, _| button::Style::default())
+            .into(),
+        None => avatar,
+    };
     let pointed = ctx.pointed.member.as_deref() == Some(request.id);
     let ground = if pointed {
         theme.row_hover
@@ -324,13 +353,13 @@ pub(super) fn request_message<'a>(
         Some(message) if !message.is_empty() => {
             (message, if unread { theme.text } else { theme.secondary })
         }
-        _ => ("Open to read their message", theme.muted),
+        _ => (tr("Open to read their message"), theme.muted),
     };
     let mut end = row![].spacing(6).align_y(Alignment::Center);
     if unread {
         let (accent, on_accent) = (theme.accent, theme.on_accent);
         end = end.push(
-            container(text("New").size(11).font(BOLD).color(on_accent))
+            container(text(tr("New")).size(11).font(BOLD).color(on_accent))
                 .padding([0, 5])
                 .height(16)
                 .align_y(Alignment::Center)
@@ -361,10 +390,13 @@ pub(super) fn request_message<'a>(
             top: 2.0,
             ..Padding::ZERO
         }),
-        container(text(words).size(14).color(ink))
-            .max_height(40)
-            .clip(true)
-            .width(Length::Fill),
+        container(ctx.cover(
+            crate::privacy::Detail::DmPreviews,
+            ctx.cover_preview(words, text(words).size(14).color(ink))
+        ))
+        .max_height(40)
+        .clip(true)
+        .width(Length::Fill),
         end,
     ]
     .spacing(10)

@@ -17,6 +17,7 @@ use crate::{
 };
 
 use super::{Event, PERSON, VOICE_CARD_PEOPLE, VOICE_CARD_WIDTH};
+use yapfast_core::i18n::{self, tr};
 
 /// A person's name size in voice.
 const NAME_SIZE: f32 = 15.0;
@@ -51,10 +52,17 @@ impl<'a> super::View<'a> {
             let mut line = row![
                 self.cx
                     .avatar(person.avatar.as_deref(), &person.name, 20.0, 10.0, opacity),
-                elide(person.name.as_str())
+                self.cx.cover(
+                    crate::privacy::Detail::DisplayNames,
+                    elide(
+                        self.cx
+                            .layout
+                            .display_name(self.cx.state, &person.id, &person.name)
+                    )
                     .size(theme.type_size("names", 14.0))
                     .font(theme.font("names", MEDIUM))
-                    .color(faded(theme.text, opacity)),
+                    .color(faded(theme.text, opacity))
+                ),
             ]
             .spacing(8)
             .height(26)
@@ -79,7 +87,7 @@ impl<'a> super::View<'a> {
         let more = people.len().saturating_sub(VOICE_CARD_PEOPLE);
         if more > 0 {
             card = card.push(
-                text(format!("and {more} more"))
+                text(i18n::fill(tr("and {} more"), &[&more]))
                     .size(theme.type_size("small", 12.0))
                     .font(theme.font("small", crate::fonts::REGULAR))
                     .color(theme.muted),
@@ -124,6 +132,7 @@ impl<'a> super::View<'a> {
         } else {
             theme.secondary
         };
+        // Still while they speak too, as in Discord's client.
         let avatar = self
             .cx
             .avatar(person.avatar.as_deref(), &person.name, 22.0, 11.0, opacity);
@@ -224,7 +233,7 @@ impl<'a> super::View<'a> {
                 face = face.push(
                     tooltip(
                         self.cx.look.glyph(Icon::MicOff, 16, theme.danger),
-                        controls::tip(theme, "Speaking is restricted in this channel"),
+                        controls::tip(theme, tr("Speaking is restricted in this channel")),
                         tooltip::Position::Top,
                     )
                     .gap(4),
@@ -299,8 +308,10 @@ impl<'a> super::View<'a> {
             return match since {
                 Some(joined) => {
                     let now = yapfast_core::clock::now_ms() / 1000;
-                    let words =
-                        format!("In voice for {}", yapfast_core::clock::lasted(joined, now));
+                    let words = i18n::fill(
+                        tr("In voice for {}"),
+                        &[&yapfast_core::clock::lasted(joined, now)],
+                    );
                     tooltip(drags, controls::tip(theme, words), tooltip::Position::Top)
                         .gap(4)
                         .into()
@@ -311,7 +322,7 @@ impl<'a> super::View<'a> {
         // This account, in the call from another client.
         tooltip(
             drags,
-            controls::tip(theme, "Connected on another client"),
+            controls::tip(theme, tr("Connected on another client")),
             tooltip::Position::Top,
         )
         .gap(4)
@@ -388,9 +399,14 @@ pub(crate) fn person_name<'a>(
         None if speaking => BOLD,
         None => MEDIUM,
     };
-    elide(crate::fonts::shown_name(&person.name, own))
+    cx.cover(
+        crate::privacy::Detail::DisplayNames,
+        elide(crate::fonts::shown_name(
+            cx.layout.display_name(cx.state, &person.id, &person.name),
+            own,
+        ))
         .size(NAME_SIZE)
         .font(font)
-        .color(ink)
-        .into()
+        .color(ink),
+    )
 }

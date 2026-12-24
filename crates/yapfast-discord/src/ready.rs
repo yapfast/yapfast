@@ -57,6 +57,8 @@ pub mod permission {
     pub const MANAGE_MESSAGES: u64 = 1 << 13;
     pub const VIEW_CHANNEL: u64 = 1 << 10;
     pub const SEND_MESSAGES: u64 = 1 << 11;
+    /// Links sent show their previews.
+    pub const EMBED_LINKS: u64 = 1 << 14;
     pub const ATTACH_FILES: u64 = 1 << 15;
     pub const READ_MESSAGE_HISTORY: u64 = 1 << 16;
     pub const MENTION_EVERYONE: u64 = 1 << 17;
@@ -147,6 +149,10 @@ pub struct Server {
     /// The tag its members can wear, if it offers one.
     #[serde(default)]
     pub tag: Option<crate::message::Tag>,
+    /// Its vanity invite code, from `vanity_url_code`, if it has one:
+    /// `https://discord.gg/{code}` invites to it without a new invite.
+    #[serde(default)]
+    pub vanity_url: Option<String>,
     /// How many members it has, as of READY or GUILD_CREATE.
     pub member_count: Option<u64>,
     /// Text and announcement channels, in Discord's order.
@@ -157,7 +163,7 @@ pub struct Server {
     /// which Discord sends, and others it opened. Each has
     /// [`Channel::thread`], and its channel for [`Channel::parent`].
     #[serde(default)]
-    pub threads: Vec<Channel>,
+    pub threads: Arc<Vec<Channel>>,
     // The categories, roles and emoji are shared, as the channels' overwrites
     // are: a change to the server copies it while a snapshot holds it, and
     // they're most of a large server.
@@ -369,7 +375,7 @@ pub fn emojis(list: &Value) -> Vec<Emoji> {
             })
         })
         .collect();
-    emojis.sort_by_key(|emoji| emoji.name.to_lowercase());
+    emojis.sort_by_cached_key(|emoji| emoji.name.to_lowercase());
     emojis
 }
 
@@ -1003,7 +1009,14 @@ impl Server {
     /// threads.
     pub fn remove_channel(&mut self, id: &str) {
         self.forget(id);
-        self.threads
+        if !self
+            .threads
+            .iter()
+            .any(|thread| thread.id == id || thread.parent.as_deref() == Some(id))
+        {
+            return;
+        }
+        Arc::make_mut(&mut self.threads)
             .retain(|thread| thread.id != id && thread.parent.as_deref() != Some(id));
     }
 
@@ -1025,7 +1038,7 @@ impl Server {
             return;
         };
         let known = self.threads.iter().position(|known| known.id == thread.id);
-        if let Some(known) = known.map(|at| self.threads.remove(at))
+        if let Some(known) = known.map(|at| Arc::make_mut(&mut self.threads).remove(at))
             && let Some(was) = known.thread
             && let Some(details) = thread.thread.as_deref_mut()
         {
@@ -1055,16 +1068,13 @@ impl Server {
         let at = self
             .threads
             .partition_point(|known| order(known) < order(&thread));
-        self.threads.insert(at, thread);
+        Arc::make_mut(&mut self.threads).insert(at, thread);
     }
 
     /// A known thread, to change.
     pub fn thread_mut(&mut self, id: &str) -> Option<&mut Thread> {
-        self.threads
-            .iter_mut()
-            .find(|thread| thread.id == id)?
-            .thread
-            .as_deref_mut()
+        let at = self.threads.iter().position(|thread| thread.id == id)?;
+        Arc::make_mut(&mut self.threads)[at].thread.as_deref_mut()
     }
 
     /// A text or voice channel, or a thread, by id.
@@ -1072,7 +1082,7 @@ impl Server {
         self.text_channels
             .iter()
             .chain(&self.voice_channels)
-            .chain(&self.threads)
+            .chain(self.threads.iter())
             .find(|channel| channel.id == id)
     }
 
@@ -1722,7 +1732,7 @@ fn apply_partial_server(known: &Server, guild: &Value) -> Server {
                     list.push(emoji);
                 }
             }
-            list.sort_by_key(|emoji| emoji.name.to_lowercase());
+            list.sort_by_cached_key(|emoji| emoji.name.to_lowercase());
         }
         let deleted_stickers: HashSet<&str> = updates["deleted_sticker_ids"]
             .as_array()
@@ -1761,7 +1771,7 @@ fn apply_partial_server(known: &Server, guild: &Value) -> Server {
         threads
             .sort_by_cached_key(|thread| std::cmp::Reverse(thread.id.parse::<u64>().unwrap_or(0)));
         threads.dedup_by(|later, earlier| later.id == earlier.id);
-        server.threads = threads;
+        server.threads = Arc::new(threads);
     }
     server.sort_channels();
     server
@@ -1802,6 +1812,8 @@ fn apply_guild_properties(server: &mut Server, guild: &Value) {
         .or_else(|| guild["properties"]["premium_tier"].as_u64())
         .unwrap_or_default();
     server.tag = offered_tag(guild);
+    // A GUILD_UPDATE clears the code to null; one left out keeps none too.
+    server.vanity_url = vanity_url(guild);
     server.name = name;
     server.icon = icon;
     server.banner = banner;
@@ -1903,6 +1915,7 @@ pub fn server(guild: &Value) -> Option<Server> {
         .unwrap_or_default();
     let mut server = Server {
         tag: offered_tag(guild),
+        vanity_url: vanity_url(guild),
         id,
         name,
         icon,
@@ -1998,10 +2011,10 @@ pub fn server(guild: &Value) -> Option<Server> {
     {
         details.joined = true;
     }
-    threads.append(&mut server.threads);
+    threads.append(Arc::make_mut(&mut server.threads));
     threads.sort_by_cached_key(|thread| std::cmp::Reverse(thread.id.parse::<u64>().unwrap_or(0)));
     threads.dedup_by(|later, earlier| later.id == earlier.id);
-    server.threads = threads;
+    server.threads = Arc::new(threads);
     Some(server)
 }
 
@@ -2208,6 +2221,16 @@ pub fn custom_emoji(id: &str, animated: bool, size: u32) -> String {
     format!("{}/emojis/{id}.{format}?size={size}", cdn())
 }
 
+/// A server's vanity invite code, from `vanity_url_code`, which a user
+/// account's READY puts under its `properties`; none without one.
+fn vanity_url(guild: &Value) -> Option<String> {
+    guild["vanity_url_code"]
+        .as_str()
+        .or_else(|| guild["properties"]["vanity_url_code"].as_str())
+        .filter(|code| !code.is_empty())
+        .map(str::to_owned)
+}
+
 /// The tag a server offers its members, from its `profile`, which a user
 /// account's READY puts under its `properties`.
 fn offered_tag(guild: &Value) -> Option<crate::message::Tag> {
@@ -2346,6 +2369,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn channel_changes_share_threads_until_a_thread_changes() {
+        let mut server = Server::default();
+        server.put_thread(&serde_json::json!({"id":"123","type":11,"parent_id":"1","name":"thread","thread_metadata":{}}));
+        let old = server.clone();
+        server.put_channel(&serde_json::json!({"id":"1","type":0,"name":"renamed"}));
+        assert!(Arc::ptr_eq(&old.threads, &server.threads));
+        server.remove_channel("123");
+        assert_eq!(old.threads.len(), 1);
+        assert!(server.threads.is_empty());
+    }
+
+    #[test]
+    fn emoji_names_keep_their_order_on_case_insensitive_ties() {
+        let list = emojis(
+            &serde_json::json!([{"name":"Z","id":"1"},{"name":"a","id":"2"},{"name":"A","id":"3"}]),
+        );
+        assert_eq!(
+            list.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
+            ["2", "3", "1"]
+        );
+    }
+
+    #[test]
     fn preserves_exact_channel_types_for_component_filters() {
         for kind in [0, 2, 5, 10, 11, 12, 13, 15, 16] {
             let channel = parse_channel(&serde_json::json!({"id": "1", "type": kind})).unwrap();
@@ -2396,6 +2442,42 @@ mod tests {
                 .ends_with("/clan-badges/9/abc.png?size=32")
         );
         assert_eq!(offered_tag(&json!({"id": "9", "profile": null})), None);
+    }
+
+    #[test]
+    fn servers_keep_their_vanity_url_code_from_guild_objects() {
+        let club = json!({"id": "9", "name": "Club", "vanity_url_code": "club"});
+        assert_eq!(server(&club).unwrap().vanity_url.as_deref(), Some("club"));
+        assert_eq!(
+            server(&json!({"id": "9", "name": "Club", "vanity_url_code": null}))
+                .unwrap()
+                .vanity_url,
+            None
+        );
+        assert_eq!(
+            server(&json!({"id": "9", "name": "Club", "vanity_url_code": ""}))
+                .unwrap()
+                .vanity_url,
+            None
+        );
+        // READY puts it under the guild's properties.
+        let ready = json!({
+            "user": {"id": "1"},
+            "guilds": [{"id": "10", "properties": {"name": "Test", "vanity_url_code": "test"}}],
+        });
+        assert_eq!(servers(&ready)[0].vanity_url.as_deref(), Some("test"));
+        // A GUILD_UPDATE's change or removal applies to a known server too.
+        let mut known = server(&json!({"id": "10", "name": "Test"})).unwrap();
+        apply_guild_properties(
+            &mut known,
+            &json!({"id": "10", "name": "Test", "vanity_url_code": "test"}),
+        );
+        assert_eq!(known.vanity_url.as_deref(), Some("test"));
+        apply_guild_properties(
+            &mut known,
+            &json!({"id": "10", "name": "Test", "vanity_url_code": null}),
+        );
+        assert_eq!(known.vanity_url, None);
     }
 
     #[test]

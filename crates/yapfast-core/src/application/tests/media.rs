@@ -410,6 +410,10 @@ fn asks_once_for_the_pictures_on_screen() {
         asked(app.apply(discord_event(snapshot("bob")))),
         ["bob.png"]
     );
+    assert_eq!(
+        asked(app.dispatch(Action::LoadPictures(vec!["icon.png".into()]))),
+        ["icon.png"]
+    );
     app.apply(Event::Picture {
         url: "icon.png".into(),
         picture: Arc::new(Picture {
@@ -420,10 +424,6 @@ fn asks_once_for_the_pictures_on_screen() {
         }),
     });
     assert!(app.state.pictures.contains_key("icon.png"));
-    assert_eq!(
-        asked(app.dispatch(Action::LoadPictures(vec!["icon.png".into()]))),
-        ["icon.png"]
-    );
     assert!(asked(app.dispatch(Action::LoadPictures(vec!["icon.png".into()]))).is_empty());
 }
 

@@ -16,6 +16,7 @@ use iced::{
 use yapfast_core::{
     application::{Action, AppState, Navigation},
     chat::ServerTag,
+    i18n::{self, tr},
 };
 
 use crate::{
@@ -114,8 +115,8 @@ pub fn card(shown: &Shown, state: &AppState) -> Card {
     let known = joined.map(|server| server.name.as_str());
     let name = match (profile, limited, failed) {
         (Some(profile), ..) => profile.name.as_str(),
-        (None, true, _) => known.unwrap_or("Private Server"),
-        (None, _, true) => known.unwrap_or("Unknown Server"),
+        (None, true, _) => known.unwrap_or(tr("Private Server")),
+        (None, _, true) => known.unwrap_or(tr("Unknown Server")),
         _ => known.unwrap_or_default(),
     };
     let icon = profile
@@ -142,22 +143,22 @@ pub fn card(shown: &Shown, state: &AppState) -> Card {
         icon,
         online: count(
             profile.and_then(|profile| profile.online),
-            "Online",
-            "Online",
+            tr("Online"),
+            tr("Online"),
         ),
         members: count(
             profile.and_then(|profile| profile.members),
-            "Member",
-            "Members",
+            tr("Member"),
+            tr("Members"),
         ),
         established: profile
             .map(|profile| yapfast_core::clock::month(profile.created_ms / 1000))
             .filter(|month| !month.is_empty())
-            .map(|month| format!("Est. {month}")),
+            .map(|month| i18n::fill(tr("Est. {}"), &[&month])),
         description: profile.map_or_else(String::new, |profile| profile.description.clone()),
         note: match (limited, failed) {
-            (true, _) => "The server has limited who can see this profile.",
-            (_, true) => "Unable to load server profile",
+            (true, _) => tr("The server has limited who can see this profile."),
+            (_, true) => tr("Unable to load server profile"),
             _ => "",
         },
         loading: answer.is_none(),
@@ -314,12 +315,16 @@ fn view<'a>(shown: &'a Shown, cx: Ctx<'a>) -> Element<'a, Message> {
                 .into()
         }
     };
+    let icon = cx.private_shape(crate::privacy::Detail::Servers, icon, 18.0);
     let mut names = column![].spacing(4).width(Length::Fill);
     if !card.name.is_empty() {
-        let name = elide(card.name.clone())
-            .size(16)
-            .font(SEMIBOLD)
-            .color(theme.text);
+        let name = cx.cover(
+            crate::privacy::Detail::Servers,
+            elide(card.name.clone())
+                .size(16)
+                .font(SEMIBOLD)
+                .color(theme.text),
+        );
         names = names.push(if card.joined {
             Element::from(
                 mouse_area(name)
@@ -327,7 +332,7 @@ fn view<'a>(shown: &'a Shown, cx: Ctx<'a>) -> Element<'a, Message> {
                     .on_press(Message::TagCard(Event::Go)),
             )
         } else {
-            name.into()
+            name
         });
     } else if card.loading {
         names = names.push(controls::bar(raised, 140, 16).style(move |_| rounded(raised, 4)));
@@ -355,6 +360,7 @@ fn view<'a>(shown: &'a Shown, cx: Ctx<'a>) -> Element<'a, Message> {
         .as_deref()
         .and_then(|url| cx.state.pictures.get(url));
     let banner: Option<Element<'a, Message>> = match (banner_picture, card.color) {
+        _ if cx.privacy.covers(crate::privacy::Detail::Servers) => None,
         (Some(picture), _) => Some(cx.shot(Shot {
             animation_kind: crate::layout::AnimationKind::Other,
             picture: Some(picture),
@@ -402,11 +408,11 @@ fn view<'a>(shown: &'a Shown, cx: Ctx<'a>) -> Element<'a, Message> {
     if let Some(established) = card.established.clone() {
         body = body.push(text(established).size(13).color(theme.secondary));
     }
-    if !card.description.is_empty() {
-        body = body.push(text(card.description.clone()).size(14).color(theme.text));
+    if !card.description.is_empty() && !cx.privacy.covers(crate::privacy::Detail::Servers) {
+        body = body.push(text(card.description).size(14).color(theme.text));
     }
     // The words it describes itself with, as pills.
-    if !card.traits.is_empty() {
+    if !card.traits.is_empty() && !cx.privacy.covers(crate::privacy::Detail::Servers) {
         let mut pills = row![].spacing(6);
         for (emoji, label) in &card.traits {
             let words = if emoji.is_empty() {
@@ -441,7 +447,7 @@ fn view<'a>(shown: &'a Shown, cx: Ctx<'a>) -> Element<'a, Message> {
         body = body.push(
             controls::action(
                 theme,
-                "Go to Server",
+                tr("Go to Server"),
                 Kind::Primary,
                 Some(Message::TagCard(Event::Go)),
             )

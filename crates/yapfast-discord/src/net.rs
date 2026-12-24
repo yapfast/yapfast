@@ -376,6 +376,17 @@ pub(crate) async fn prime(udp: &UdpSocket, prime: &Prime) {
     tokio::time::sleep(prime.delay.min(MOST_DELAY)).await;
 }
 
+/// Whether a UDP datagram was sent. A full Winsock send queue drops
+/// this datagram while the socket can still send the next one.
+pub(crate) fn udp_packet_sent(result: std::io::Result<usize>) -> std::io::Result<bool> {
+    match result {
+        Ok(_) => Ok(true),
+        // WSAENOBUFS
+        Err(error) if cfg!(windows) && error.raw_os_error() == Some(10055) => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

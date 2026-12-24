@@ -15,7 +15,7 @@ use std::path::Path;
 use std::sync::{Arc, PoisonError};
 use std::time::SystemTime;
 
-use yapfast_plugin_api::capability::Capability;
+use yapfast_plugin_api::capability::{Capability, HostPattern};
 use yapfast_plugin_api::message::PluginStatus;
 
 use crate::bridge::{self, Bridge};
@@ -149,13 +149,14 @@ impl Bridge {
         View {
             helper: helper(self.helper()),
             installed: self.installed(grants, clock),
+            hook_orders: self.shared().registry().hook_orders(),
             advanced: Advanced {
                 memory_budget: limits.memory_mib,
                 idle_minutes: limits.idle_minutes,
                 // What the helper said in its `Ready` (PLAN.md 9.5): a part of
                 // the OS sandbox it couldn't apply, on this system, is named in
                 // the log, and here the dialog says the plugins run under
-                // wasmtime's sandbox alone.
+                // QuickJS's sandbox alone.
                 sandbox_unavailable: self.shared().sandbox_unavailable(),
                 sandbox_report: self.shared().sandbox_report(),
                 powerful: self.shared().powerful.enabled(),
@@ -197,6 +198,14 @@ impl Bridge {
                     .unwrap_or_default();
                 let (icon, settings, settings_refused) =
                     cache.plugin(&store, id, &listed.manifest, &entry);
+                let (permissions, memory_pages, blocks) = match &listed.retired {
+                    Some(old) => (&old.permissions, old.memory_pages, old.blocks),
+                    None => (
+                        &listed.manifest.permissions,
+                        listed.manifest.limits.memory_pages,
+                        listed.manifest.on_failure.blocks(),
+                    ),
+                };
                 Installed {
                     id: id.to_string(),
                     name: listed.manifest.name.clone(),
@@ -217,17 +226,15 @@ impl Bridge {
                     path: entry.path.clone(),
                     commit: entry.rev.clone(),
                     reference: entry.reference,
-                    blocks: listed.manifest.on_failure.blocks(),
+                    blocks,
                     license: listed.manifest.license.clone().unwrap_or_default(),
-                    capabilities: listed
-                        .manifest
-                        .permissions
+                    capabilities: permissions
                         .capabilities
                         .iter()
                         .map(Capability::to_string)
                         .collect(),
-                    grants: granted(grants, &listed),
-                    memory_pages: listed.manifest.limits.memory_pages,
+                    grants: granted(grants, id, &permissions.network),
+                    memory_pages,
                     quiet_denials: grants.quiet_denials(&listed.manifest.id),
                     settings,
                     log: listed
@@ -303,9 +310,8 @@ fn suspension(reason: &str) -> Suspension {
 /// The hosts a plugin may reach: the ones its manifest declares, and the ones
 /// the person allowed that it didn't, which is how a plugin gets a host after
 /// asking.
-fn granted(grants: &Grants, listed: &Listed) -> Vec<Grant> {
-    let allowed = grants.allowed(&listed.manifest.id);
-    let declared = &listed.manifest.permissions.network;
+fn granted(grants: &Grants, id: &PluginId, declared: &[HostPattern]) -> Vec<Grant> {
+    let allowed = grants.allowed(id);
     let mut rows: Vec<Grant> = declared
         .iter()
         .map(|host| Grant {

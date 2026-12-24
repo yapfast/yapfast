@@ -188,10 +188,10 @@ fn an_install_keeps_the_sections_the_interface_draws() {
         .expect("its manifest");
     // The fixture names no module, so the file the person picks is the module it
     // means: the manifest is the plugin, as it is for one that only draws.
-    let module = folder.path().join("plugin.wasm");
-    std::fs::copy(quiet().join("../echo.wasm"), &module).expect("a module");
+    let module = folder.path().join("plugin.js");
+    std::fs::copy(quiet().join("../echo.js"), &module).expect("a module");
 
-    let fetched = installing::from_wasm(&module).expect("the install's read of it");
+    let fetched = installing::from_script(&module).expect("the install's read of it");
     assert_eq!(fetched.id.as_str(), "com.example.quiet");
     assert_eq!(
         fetched.review().capabilities,

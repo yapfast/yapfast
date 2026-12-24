@@ -121,7 +121,19 @@ impl Application {
             choices.push(MenuChoice::CopyId);
             return choices;
         }
-        let _ = (room, user);
+        // In a DM, Matrix, or preview call this account is in, offer local
+        // Mute and Disable Video for other participants.
+        let in_active_call = self.state.voice.active()
+            && self.state.voice.room.as_deref() == Some(room)
+            && self
+                .state
+                .voice
+                .participants
+                .iter()
+                .any(|person| !person.local && (person.person == user || person.id == user));
+        if in_active_call {
+            return vec![MenuChoice::LocalMute, MenuChoice::DisableVideo];
+        }
         vec![]
     }
 
@@ -316,7 +328,11 @@ impl Application {
     fn voice_mutes(&self, place: &str, me: bool, choices: &mut Vec<MenuChoice>) {
         let voice = &self.state.voice;
         if !me {
-            choices.extend([MenuChoice::LocalMute, MenuChoice::SoundboardMute]);
+            choices.extend([
+                MenuChoice::LocalMute,
+                MenuChoice::SoundboardMute,
+                MenuChoice::DisableVideo,
+            ]);
         } else if voice.active() && voice.room.as_deref() == Some(place) {
             choices.extend([MenuChoice::SelfMute, MenuChoice::SelfDeafen]);
         }
@@ -639,6 +655,6 @@ impl Application {
 #[cfg(all(feature = "discord", any(test, feature = "test-fixtures")))]
 mod fixture;
 #[cfg(all(feature = "discord", any(test, feature = "test-fixtures")))]
-pub use fixture::{member_server, with_clubs};
+pub use fixture::{member_server, with_clubs, with_vanity};
 #[cfg(all(test, feature = "discord"))]
 mod tests;

@@ -353,6 +353,15 @@ pub fn field_style(
     ground: Color,
     enabled: bool,
 ) -> impl Fn(&iced::Theme, text_input::Status) -> text_input::Style + use<> {
+    field_style_with_border(theme, ground, enabled, None)
+}
+
+pub(crate) fn field_style_with_border(
+    theme: &Theme,
+    ground: Color,
+    enabled: bool,
+    outline: Option<Color>,
+) -> impl Fn(&iced::Theme, text_input::Status) -> text_input::Style + use<> {
     let (ink, hint, faint, accent, selection) = (
         theme.text,
         theme.token_colour("placeholder", theme.muted),
@@ -361,17 +370,23 @@ pub fn field_style(
         theme.token_colour("selection", theme.selection),
     );
     let radius = theme.surface_radius("field", 6.0);
-    let idle = theme.surface_border("field", 6.0, 0.0, Color::TRANSPARENT);
+    let focus_ink = Color { a: 0.8, ..accent };
+    let idle = theme.surface_border(
+        "field",
+        6.0,
+        f32::from(outline.is_some()),
+        outline.unwrap_or(focus_ink),
+    );
     move |_, status| text_input::Style {
         background: ground.into(),
-        border: Border {
-            color: Color { a: 0.8, ..accent },
-            width: if matches!(status, text_input::Status::Focused { .. }) {
-                1.0
-            } else {
-                idle.width
-            },
-            radius: radius.into(),
+        border: if matches!(status, text_input::Status::Focused { .. }) {
+            Border {
+                color: focus_ink,
+                width: 1.0,
+                radius: radius.into(),
+            }
+        } else {
+            idle
         },
         icon: ink,
         placeholder: if enabled { hint } else { faint },
@@ -791,6 +806,8 @@ pub enum Check {
     None,
     Current,
     Box(bool),
+    /// One of a group of choices, shown at the end of the row.
+    Radio(bool),
     /// It opens a submenu: a chevron at its end.
     Submenu,
     /// It folds rows open under itself, in the same menu: a chevron that
@@ -998,6 +1015,24 @@ impl crate::look::Look<'_> {
         }
         if let Check::Box(ticked) = item.check {
             face = face.push(self.checkbox(ticked, lit));
+        }
+        if let Check::Radio(selected) = item.check {
+            let ink = if selected { theme.accent } else { theme.muted };
+            let dot = container(Space::new().width(6).height(6)).style(move |_| container::Style {
+                background: selected.then(|| ink.into()),
+                border: Border::default().rounded(3),
+                ..Default::default()
+            });
+            face = face.push(container(dot).center_x(16).center_y(16).style(move |_| {
+                container::Style {
+                    border: Border {
+                        color: ink,
+                        width: 1.0,
+                        radius: 8.0.into(),
+                    },
+                    ..Default::default()
+                }
+            }));
         }
         if item.check == Check::Submenu {
             face = face.push(self.glyph(Icon::ChevronRight, SUBMENU_ARROW, theme.text));
@@ -1416,7 +1451,7 @@ pub fn live_pill_in<'a, M: Clone + 'a>(
         (theme.danger, theme.danger_hover, theme.on_danger)
     };
     let face = container(
-        text("LIVE")
+        text(crate::words::say("LIVE"))
             .size(10)
             .font(theme.font("small", BOLD))
             .color(ink),

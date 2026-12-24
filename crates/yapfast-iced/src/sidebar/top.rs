@@ -20,6 +20,7 @@ use super::{
     BANNER, BOOST_GOAL, BOOST_PILL, BOOST_PINK, BOOST_ROW, Event, FILTER, HEADER, INSET, INVITE,
     LINKS_GAP, LINKS_PAD,
 };
+use yapfast_core::i18n::{self, tr};
 
 /// The boost goal's words: 8 px in from the pill's ends, 6 px apart.
 const BOOST_PAD: f32 = 8.0;
@@ -42,7 +43,7 @@ impl<'a> super::View<'a> {
             None if self.cx.layout.dm_search_switcher => {
                 let (ground, hint) = (theme.field, theme.muted);
                 button(
-                    text("Find or start a conversation")
+                    text(tr("Find or start a conversation"))
                         .size(13)
                         .color(hint)
                         .wrapping(text::Wrapping::None),
@@ -61,7 +62,7 @@ impl<'a> super::View<'a> {
             None => {
                 let (ground, ink, hint, selection) =
                     (theme.field, theme.text, theme.muted, theme.selection);
-                text_input("Find a conversation", &self.s.filter)
+                text_input(tr("Find a conversation"), &self.s.filter)
                     .id(FILTER)
                     .on_input(|filter| Message::Side(Event::Filter(filter)))
                     .size(13)
@@ -80,15 +81,18 @@ impl<'a> super::View<'a> {
             // title, 16 px bold in the window's face.
             // Over a banner it's white, as the name with a menu is.
             Some(_) if !head.menu => container(
-                text(head.name.as_str())
-                    .size(16)
-                    .font(theme.font("small", crate::fonts::BOLD))
-                    .color(if head.banner.is_some() {
-                        Color::WHITE
-                    } else {
-                        theme.text
-                    })
-                    .wrapping(iced::widget::text::Wrapping::None),
+                self.cx.cover(
+                    crate::privacy::Detail::Servers,
+                    text(head.name.as_str())
+                        .size(16)
+                        .font(theme.font("small", crate::fonts::BOLD))
+                        .color(if head.banner.is_some() {
+                            Color::WHITE
+                        } else {
+                            theme.text
+                        })
+                        .wrapping(iced::widget::text::Wrapping::None),
+                ),
             )
             .padding(iced::Padding::ZERO.left(8))
             .height(Length::Fill)
@@ -102,7 +106,7 @@ impl<'a> super::View<'a> {
                             .look
                             .icon_button(
                                 Icon::UserPlus,
-                                "Invite people",
+                                tr("Invite people"),
                                 Message::Side(Event::Invite),
                             )
                             .size(INVITE, 20)
@@ -121,6 +125,9 @@ impl<'a> super::View<'a> {
             return column![bar_, bar(theme.outline, Length::Fill, 1)].into();
         };
         let height = HEADER + BANNER;
+        if self.cx.privacy.covers(crate::privacy::Detail::Servers) {
+            return container(bar_).height(height).into();
+        }
         let mut layers = stack![];
         let width = super::width(self.cx.layout, self.cx.look.theme);
         // A plugin that replaces the banner draws in its place, in the same
@@ -236,8 +243,8 @@ impl<'a> super::View<'a> {
         let words = iced::widget::responsive(move |size| {
             let room = size.width - 2.0 * BOOST_PAD;
             let measure = |words: &str, font, size| crate::elide::natural_width(words, size, font);
-            let goal = measure("Boost Goal", goal_font, 14.0);
-            let long = format!("{boosts}/{BOOST_GOAL} Boosts");
+            let goal = measure(tr("Boost Goal"), goal_font, 14.0);
+            let long = i18n::fill(tr("{0}/{1} Boosts"), &[&boosts, &BOOST_GOAL]);
             let short = format!("{boosts}/{BOOST_GOAL}");
             let fits = |count: &str, chevron: bool| {
                 goal + BOOST_GAP
@@ -253,7 +260,10 @@ impl<'a> super::View<'a> {
                 (short, false)
             };
             let mut line = row![
-                elide("Boost Goal").size(14.0).font(goal_font).color(ink),
+                elide(tr("Boost Goal"))
+                    .size(14.0)
+                    .font(goal_font)
+                    .color(ink),
                 text(count)
                     .size(count_size)
                     .font(count_font)
@@ -305,9 +315,9 @@ impl<'a> super::View<'a> {
         let mut rows = column![].spacing(LINKS_GAP).padding([LINKS_PAD, 0.0]);
         if let Some(events) = head.events {
             let label = match events {
-                0 => "Events".to_owned(),
-                1 => "1 Event".to_owned(),
-                count => format!("{count} Events"),
+                0 => tr("Events").to_owned(),
+                1 => tr("1 Event").to_owned(),
+                count => i18n::fill(tr("{} Events"), &[&count]),
             };
             rows = rows.push(
                 container(self.link_row(
@@ -323,7 +333,7 @@ impl<'a> super::View<'a> {
         if head.boosts_row {
             rows = rows.push(
                 container(self.link_row(
-                    ("screen:boosts", Icon::Gem, "Server Boosts"),
+                    ("screen:boosts", Icon::Gem, tr("Server Boosts")),
                     self.s.boosts_open,
                     "",
                     Message::Side(Event::Boosts(true)),
@@ -371,14 +381,17 @@ impl<'a> super::View<'a> {
         }
         face = face.push(
             row![
-                crate::theme_effects::slot(
-                    elide(theme.heading(&head.name).into_owned())
-                        .size(theme.header_size(15.0))
-                        .font(theme.header_font(BOLD))
-                        .color(ink),
-                    self.cx,
-                    yapfast_core::themes::package::Slot::ServerName,
-                    None,
+                self.cx.cover(
+                    crate::privacy::Detail::Servers,
+                    crate::theme_effects::slot(
+                        elide(theme.heading(&head.name).into_owned())
+                            .size(theme.header_size(15.0))
+                            .font(theme.header_font(BOLD))
+                            .color(ink),
+                        self.cx,
+                        yapfast_core::themes::package::Slot::ServerName,
+                        None,
+                    )
                 ),
                 self.cx.look.glyph(
                     if open {

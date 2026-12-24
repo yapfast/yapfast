@@ -361,12 +361,17 @@ impl Application {
         candidates.extend(kept);
         let wired = mention::wire(&text, &candidates);
         if Network::of(room) == Network::Discord && wired.contains(':') {
-            let usable: Vec<chat::CustomEmoji> = self
-                .emoji_sets_for(Some(room))
+            let unlock = self.unlocks_emoji();
+            let mut usable: Vec<chat::CustomEmoji> = self
+                .emoji_sets_as(Some(room), unlock)
                 .into_iter()
                 .flat_map(|set| set.emoji)
-                .filter(|emoji| emoji.usable)
+                .filter(|emoji| unlock || emoji.usable)
                 .collect();
+            // The first match wins. Keep the picker's order within each group.
+            if unlock {
+                usable.sort_by_key(|emoji| !emoji.usable);
+            }
             chat::wire_emoji(&wired, &usable)
         } else {
             wired

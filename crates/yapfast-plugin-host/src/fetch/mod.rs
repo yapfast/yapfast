@@ -13,7 +13,7 @@
 //!
 //! ```json
 //! {"kind":"plugin","source":"…","path":"plugins/foo","reference":"main",
-//!  "rev":"051b765b…","manifest":"{…}","wasm":"/tmp/.yapfast-plugin-1-0/plugin.wasm",
+//!  "rev":"051b765b…","manifest":"{…}","script":"/tmp/.yapfast-plugin-1-0/plugin.js",
 //!  "icon":null}
 //! {"kind":"index","source":"…","paths":["plugins/foo","plugins/quiet-hours"]}
 //! {"kind":"error","error":"That repository has no yapfast-plugin.json at its root."}
@@ -32,7 +32,7 @@
 //! carry it through a pipe; and it is a separate process at all because this
 //! binary links the git machinery the app must never hold.
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -42,7 +42,6 @@ use yapfast_plugin_api::manifest::PluginManifest;
 use yapfast_plugin_api::{API_VERSION, limits};
 
 mod git;
-mod imports;
 mod registry;
 mod url;
 
@@ -64,6 +63,20 @@ const MANIFEST_CAP: Cap = Cap {
     label: "a manifest is at most 1 MiB",
 };
 
+/// Validate authoring output with the same parser and size limit as an install.
+/// A manifest names files. This command never opens them or runs guest code.
+pub fn check_manifest(file: &Path) -> anyhow::Result<()> {
+    let mut text = String::new();
+    std::fs::File::open(file)?
+        .take(MANIFEST_CAP.bytes + 1)
+        .read_to_string(&mut text)?;
+    if text.len() as u64 > MANIFEST_CAP.bytes {
+        bail!("{}", MANIFEST_CAP.label);
+    }
+    PluginManifest::parse(&text)?;
+    Ok(())
+}
+
 /// An index is a handful of folder names, and is bounded like a manifest.
 const INDEX_CAP: Cap = Cap {
     bytes: 1 << 20,
@@ -72,7 +85,7 @@ const INDEX_CAP: Cap = Cap {
 
 /// A module's cap, the same number the parent refuses one at.
 const MODULE_CAP: Cap = Cap {
-    bytes: limits::MAX_WASM_BYTES,
+    bytes: limits::MAX_SCRIPT_BYTES,
     label: "a module is at most 8 MiB",
 };
 
@@ -112,7 +125,7 @@ pub enum Report {
         manifest: String,
         /// The module, written under the temporary directory; `null` for a
         /// plugin that only sets tweaks, commands or settings.
-        wasm: Option<String>,
+        script: Option<String>,
         /// The icon, when the manifest names one and it was read.
         icon: Option<String>,
         /// Each picture and sound the manifest names under `assets`, by name,
@@ -258,7 +271,7 @@ pub fn fetch(url: &str) -> anyhow::Result<Fetched> {
         .map_err(|error| anyhow::anyhow!("Its `{MANIFEST_FILE}` can't be used: {error}."))?;
 
     let handoff = Scratch::new(".yapfast-plugin")?;
-    let wasm = module(&snapshot, &manifest, handoff.path())?;
+    let script = module(&snapshot, &manifest, handoff.path())?;
     let icon = icon(&snapshot, &manifest, handoff.path())?;
     let assets = assets(&snapshot, &manifest, handoff.path())?;
     Ok(Fetched {
@@ -268,7 +281,7 @@ pub fn fetch(url: &str) -> anyhow::Result<Fetched> {
             reference: source.reference_name().to_owned(),
             rev: snapshot.commit,
             manifest: text,
-            wasm,
+            script,
             icon,
             assets,
         },
@@ -336,7 +349,7 @@ fn index_paths(snapshot: &git::Snapshot, text: &str) -> anyhow::Result<Vec<Strin
     Ok(paths)
 }
 
-/// A repository's index, as `{ "api": 1, "plugins": ["plugins/foo"] }`.
+/// A repository's index, as `{ "api": 2, "plugins": ["plugins/foo"] }`.
 #[derive(Deserialize)]
 struct IndexText {
     api: u32,
@@ -349,11 +362,27 @@ fn module(
     manifest: &PluginManifest,
     out: &Path,
 ) -> anyhow::Result<Option<String>> {
-    let Some(named) = &manifest.wasm else {
+    let Some(named) = &manifest.script else {
         // A plugin that only sets named points or changes the interface has no
         // module; there is nothing to write and nothing to load.
         return Ok(None);
     };
+    let (relative, bytes) = script(snapshot, manifest, named)?;
+    // This process has network and filesystem access. Leave parsing to the
+    // worker after the user approves the plugin.
+    yapfast_plugin_api::guest::source(&bytes)
+        .map_err(anyhow::Error::msg)
+        .with_context(|| format!("invalid JavaScript in {}", named.display()))?;
+    write(out, &relative, &bytes).map(Some)
+}
+
+/// Resolve and bound the script identically for installs and catalog checks.
+/// The catalog checks the pinned digest before parsing these bytes.
+fn script(
+    snapshot: &git::Snapshot,
+    manifest: &PluginManifest,
+    named: &Path,
+) -> anyhow::Result<(PathBuf, Vec<u8>)> {
     let shown = named.display().to_string();
     let relative = manifest.resolve(named).with_context(|| {
         format!("`{MANIFEST_FILE}` names `{shown}`, which isn't a path inside the plugin's folder")
@@ -361,10 +390,7 @@ fn module(
     let bytes = snapshot
         .file(&relative, MODULE_CAP)?
         .with_context(|| format!("`{MANIFEST_FILE}` names `{shown}`, which isn't in the plugin"))?;
-    // What it can reach is checked before the parent ever hears of it: the
-    // magic, the version, and every import it declares.
-    imports::check(&bytes, &shown, manifest.wasi)?;
-    write(out, &relative, &bytes).map(Some)
+    Ok((relative, bytes))
 }
 
 /// Writes the icon the manifest names under `out`, and returns its path.
@@ -524,7 +550,7 @@ mod tests {
 
     #[test]
     fn the_caps_are_the_ones_the_parent_refuses_at() {
-        assert_eq!(MODULE_CAP.bytes, limits::MAX_WASM_BYTES);
+        assert_eq!(MODULE_CAP.bytes, limits::MAX_SCRIPT_BYTES);
         assert_eq!(ICON_CAP.bytes, 64 << 10);
         assert_eq!(ICON_CAP.bytes, limits::MAX_ICON_BYTES);
         assert_eq!(ASSET_CAP.bytes, yapfast_plugin_api::assets::MAX_ASSET_BYTES);
@@ -538,7 +564,7 @@ mod tests {
             reference: "main".into(),
             rev: "051b765b".into(),
             manifest: "{}".into(),
-            wasm: Some("/tmp/x/plugin.wasm".into()),
+            script: Some("/tmp/x/plugin.js".into()),
             icon: None,
             assets: Vec::new(),
         };
@@ -564,8 +590,8 @@ mod tests {
                 "path",
                 "reference",
                 "rev",
-                "source",
-                "wasm"
+                "script",
+                "source"
             ]
         );
     }

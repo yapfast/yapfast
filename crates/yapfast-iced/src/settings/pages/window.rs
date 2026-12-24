@@ -2,6 +2,7 @@
 //! see-through window, and how Yapfast starts and closes.
 
 use iced::Element;
+use yapfast_core::i18n::tr;
 
 use super::{Pref, pref};
 use crate::settings::{Card, Key, Page};
@@ -45,7 +46,7 @@ impl<'a> Page<'a> {
                         minimized,
                         open.then(|| pref(Pref::StartMinimized(!minimized))),
                     )
-                    .off((!open).then_some("Yapfast doesn't open when your computer starts."))
+                    .off((!open).then_some(tr("Yapfast doesn't open when your computer starts.")))
                     .view(look),
                 );
         }
@@ -56,7 +57,9 @@ impl<'a> Page<'a> {
             Some(pref(Pref::CloseToTray(!close))),
         );
         if !self.cx.tray {
-            tray = tray.hint("No system tray is running, so closing the window quits Yapfast.");
+            tray = tray.hint(tr(
+                "No system tray is running, so closing the window quits Yapfast.",
+            ));
         }
         card.push(tray.view(look))
             .push(self.flip(

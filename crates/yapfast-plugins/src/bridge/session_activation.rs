@@ -36,9 +36,9 @@ impl Session {
             };
             self.loaded.insert(plugin.clone());
             Some(Activation {
-                wasm: module.path,
+                script: module.path,
+                script_sha256: module.sha,
                 memory_pages: module.memory_pages,
-                wasi: module.wasi,
                 // What its last `yf_deactivate` handed on: the module may be a
                 // new version, and the state is what crosses that change.
                 state: self.handoff.remove(plugin).flatten(),

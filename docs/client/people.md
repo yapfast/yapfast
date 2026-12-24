@@ -6,6 +6,13 @@ A person's row is built from `people.rs`: their face (avatar, decoration,
 presence), their name in its style (`NameInk`), and a line under it. The
 member list, the DMs, and the lists still to come build on it.
 
+- In a channel or group DM, the member list opens beside the chat at
+  1000 logical pixels or wider. Below that width it starts closed. The
+  header button opens it over the chat and closes it again. Resizing
+  keeps the choice and moves an open list between those two positions.
+  Toggling it or expanding a theme's collapsed strip eases its width using
+  the theme's popup motion. Reduce motion and Light performance make it
+  change width immediately.
 - The member list (`members.rs`) shows role groups with
   their counts, the offline section, each member's decoration, nameplate,
   name style, server tag, role icon, boosting gem, timeout clock and
@@ -53,6 +60,12 @@ member list, the DMs, and the lists still to come build on it.
   timeout and its length, a nickname, a note) opens the person dialog,
   with its options, field and "Don't ask again", and sends the
   answer to the core.
+- Add nickname or Change local nickname in a person's menu (including a
+  profile's More menu) sets a private nickname on this device. Each account
+  keeps its own nicknames by user ID in `layout.json`. Profiles, member and
+  friends lists, DM rows, message headers and call tiles show them. Friends
+  search matches either name. Saving an empty nickname restores the network
+  name. Discord friend and server nicknames keep their own menu choices.
 - Profiles (`profile/`): `look.rs` works out what a profile shows once
   each time the core's view of it changes (its theme's inks, the status's
   bubble, activities, the bio laid out, the mutual line, the tabs). The
@@ -112,8 +125,9 @@ member list, the DMs, and the lists still to come build on it.
   ink; the header's profile button shows or
   hides it, kept in `layout.json`. Activities' times and a song's bar
   move each second as they're drawn. A profile's effect (`cosmetic.rs`)
-  lies over the card, the docked one and the full
-  profile's left: its still at rest, and while the pointer is on the card
+  lies over the card, the docked one, the full
+  profile's left and the account's own card in its popover: its still at rest,
+  and while the pointer is on the card
   and moving pictures play, its layers each from its start for its
   duration, again after its delay when it loops, until the last that
   doesn't loop ends. Its clock asks for a tick only when a layer shows or
@@ -121,7 +135,8 @@ member list, the DMs, and the lists still to come build on it.
   frame (`widgets::Framed`) lies
   round the card, 12 px past its sides, and the full profile's, 16 px past
   them with its top staple 8 px lower and none at the foot, in a window
-  over 785 px tall; the docked card has none. Settings' cosmetics switches
+  over 785 px tall; the docked card has none, and the account's popover card
+  has its own frame round it. Settings' cosmetics switches
   turn each off.
 - A server tag on a message or a profile card (`tag_card.rs`) opens a
   card about its server beside it, 300 px
@@ -186,13 +201,16 @@ member list, the DMs, and the lists still to come build on it.
   takes the list's place with Discord's Add Friend page (below), and at its end a button for a
   new group DM, which opens the same chooser as a new message; under it,
   once some account is blocked or ignored, a note that they are in the
-  settings ("Go to Settings"; closed by its x for the session), a search box with a magnifier, a heading
+  settings ("Go to Settings"). Dismissing the note hides it for this
+  Discord account on this device across restarts. Below it are a search
+  box with a magnifier, a heading
   ("Online" or "All Friends", an em dash and the count), and each friend
   with their presence, voice channel (a click goes to it) and status,
   their avatar decoration (animated while pointed at), ruled apart from 6 px in to
   20 px short of the right, with a message button and a kebab that opens
-  their menu; a click opens their DM, a right click their menu. Only
-  the rows in view are built. In a window wider than 1200 px,
+  their menu; a click opens their DM, a right click their menu. The menu's
+  Profile action is available for every friend, including those without an
+  open DM. Only the rows in view are built. In a window wider than 1200 px,
   Active Now (`active_now.rs`) stands beside it, in a column 30% of the
   page wide, from 360 to 420 px: friends together in a
   voice channel, in one game party, or each doing something Discord can
@@ -236,20 +254,15 @@ glyph cache. The card shows if the restore fails.
   (`Action::LinkDiscord`); the client runs `discord_link` on the runtime and
   hands each step to the core, and the screen shows the QR code (drawn once
   per code, whole pixels per module), who scanned it, the captcha's notice
-  with "Open it again", or the error with "Try again". "Use a token" opens
-  the field instead; Link checks it with Discord. Under the buttons, a note
-  says a pasted token can make Discord sign its app out, and that the QR
-  code is the safe way. After unlinking or signing out of the last account
-  when it was a pasted token's (the core's `discord_session_kept`), the panel
-  says Yapfast forgot the login and that the app a pasted token came from is
-  still signed in, until linking starts again. A refused token stays
-  to fix; once the account is linked it's let go, its field closed. A
-  linked account starts the workspace. Manage Accounts' "Add an account" shows
-  the same steps over the workspace (see [Dialogs](dialogs.md)), so with an
-  account in use the code and the token stay while that dialog is open.
-  The screen's secrets (token,
-  password, recovery key) are overwritten as they go and never show in a
-  log line of the screen or what's typed.
+  with "Open it again", or the error with "Try again". "Use a token"
+  opens a masked field. Both steps recommend QR sign-in because reusing a
+  token can sign the original app out. A failed link leaves the current
+  account in place. The token stays available to correct until linking
+  succeeds, the person switches to QR, or they leave the form. After
+  unlinking a pasted login, the panel explains that Yapfast forgot it
+  locally without asking Discord to sign out the original app.
+  "Connecting to Discord..." stays up until the Gateway confirms the
+  login. Manage Accounts uses the same steps (see [Dialogs](dialogs.md)).
 - Matrix, with `matrix`: the homeserver, Matrix ID and password go to the
   core's `Login`; the password is let go once it's sent. The Matrix ID
   takes the keys as the window opens and each time the screen comes back

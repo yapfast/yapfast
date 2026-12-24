@@ -89,44 +89,76 @@ The call's views and what they do are in `call/`.
   as it's drawn, and the noise suppression kind. Right-clicking deafen
   opens the output menu, as Discord's does, and right-clicking the
   soundboard button opens Discord's Soundboard volume slider on its own.
+  Right-clicking the camera button, on the stage or in the dock, opens
+  the camera menu: the cameras there are, the one filming ticked, and
+  Voice & Video Settings. Choosing one films with it at once, in place
+  of the one before, and keeps it for the next call, as Settings'
+  choice does.
 - Go Live's menu (`call/popups/share.rs`) lists what to share: screen and
   window previews two to a row, the system dialog where supported and the
   available cameras, which scroll past two rows of previews. The preview
   worker exits when it finishes or the menu closes. Under them, always in
   view, each setting is one row that names what's chosen (Audio,
   Resolution, Frame rate), then Higher quality's checkbox and the action
-  button. The pointer on a setting's row, or a click, opens its choices
-  beside the menu, level with the row, the one chosen ticked: a context
-  menu's submenu, placed by the same `Place::beside`, on the right or the
-  left without room. The menu neither moves nor changes size for them.
+  button. Click a row to open its choices, or point at Resolution or
+  Frame rate. The list opens beside its row with the current choice
+  ticked. Like a context submenu, it uses `Place::beside` to fit on the
+  right or the left. The menu stays in place and keeps its size.
   One list shows at a time; a choice is taken and its list closes, as it
   does with the pointer on Higher quality, a source picked, or Escape,
   which closes the menu only after. The audio's list scrolls where many
   windows are open. Source shows the selected screen's dimensions once known.
   Presets above its height are disabled. A saved preset above that height
-  falls back to Source for the current stream.
+  falls back to Source for the current stream. To share text, choose
+  Source and set Frame rate to 5 fps. This keeps the original resolution
+  up to 4K while sending fewer frames.
   Higher quality controls the encoder selected in Advanced. CPU and GPU
   quality preferences are remembered independently.
-  The audio chosen is the call's at once and is kept
-  for the next start; on Windows an application is kept by its program
+  Click Audio to open or close its choices. The audio chosen is the call's at once
+  and is kept for the next start. On Linux the menu lists applications playing
+  through PulseAudio or PipeWire's PulseAudio server when the menu opens.
+  Open the menu again after starting playback to refresh the list. If the
+  chosen application stops, the stream stays silent until that application
+  plays again or you choose another source.
+  On Windows an application is kept by its program
   and found again by a window it has as the menu opens, and everything
   is shared while it isn't running
-  ([Go Live](../discord/go-live.md)). While live only Audio has a row,
-  and its changes apply immediately; pick a source and select Switch to
-  change the video. If the system dialog is the only source while switching,
+  ([Go Live](../discord/go-live.md)). During a stream, open Stream Quality
+  from Stream Settings in the dock or on the stage, from the ellipsis in
+  the corner preview, or from your stream tile's context menu. The dock
+  shows the stream and source above Voice connected. Stream Settings also
+  offers Stop Streaming, Change Stream and Share Stream Audio. Turning
+  audio back on restores the last audio source used in this stream, even
+  after choosing No audio in Change Stream.
+  The selected resolution and frame rate stay marked even if the window
+  shrinks below that resolution or a plugin chose a custom frame rate.
+  Those values appear as read-only rows. Changes apply to the running
+  stream and are remembered for the next share. To share another source,
+  pick it in the share menu and select Switch. Audio changes there apply
+  immediately. If the system dialog is the only source while switching,
   it opens directly. Escape, a second click, another popup or leaving the
   call cancels a pending source listing.
-- The soundboard lists the server's sounds and the defaults in rows of
-  three, each played on a click, previewed from its speaker under the
-  pointer and starred as a favourite.
+- The soundboard shows two sounds per row. Click a sound's name or emoji
+  to play it for the call. The speaker beside it previews it just for you.
+  The star adds it to your favourites or removes it.
 - Right-click a participant to adjust User volume or mute their voice.
+  Disable Video replaces their camera with their avatar and leaves their
+  screen share alone. Yapfast remembers this choice per person across
+  restarts. On Discord it requests zero camera quality. On Matrix it asks
+  LiveKit to pause camera delivery and keeps the subscription for quick resume.
   In a Discord server, Profile and Message come first. Mute Soundboard
   silences their soundboard separately. Move to lists available channels.
   Server mute, Server deafen and Disconnect appear directly below when
   permitted. Your own menu offers mute and deafen.
 - Right-click a stream to watch it, stop watching or pop it out. Your
-  own stream offers Stop sharing. Someone else's stream puts Stream volume
-  first, followed by User volume for their voice. Each slider sits above
+  own stream offers Show My Screen Share, Stop sharing and Stream Quality.
+  Uncheck Show My Screen Share to replace your preview with a hidden-stream
+  notice, including in the corner and pop-out. This pauses local preview
+  frame processing while the outgoing stream continues. Check it again, or
+  click the notice on the stage or in the pop-out, to restore the preview.
+  The choice stays in effect while Yapfast runs.
+  Someone else's stream puts Stream volume first, then User volume for their voice.
+  Each slider sits above
   its mute control in the same menu, including in pop-outs. Mute Stream
   appears while watching and affects only that stream. Yapfast remembers
   mutes and volumes per person. Both sliders run from 0% to 400% with
@@ -140,12 +172,14 @@ The call's views and what they do are in `call/`.
   each a click from their card and a right click from their voice menu
   (Yapfast's own list, not Discord's; see `docs/discord/voice.md`);
   while sharing its state with a stop; the soundboard, camera and Go Live
-  buttons; an error with Dismiss.
-- More call options (…): in an active Discord DM or group DM call, toggle
-  the local camera tile and the tiles of participants without video. Both
-  are shown by default. Hiding those tiles only affects this window.
-  The menu opens Voice & Video settings and provides the call’s Region
-  picker, which displays Automatic until a region is chosen.
+  buttons; an error with Dismiss. In a narrow sidebar the connection's
+  status ends in an ellipsis so the full call time stays visible.
+- More Options (…) switches between Grid View and a large tile, opens
+  Voice & Video Settings and toggles the local camera tile and the tiles
+  of participants without video. Both are shown by default. Hiding those
+  tiles only affects this window. Server calls offer Invite to Voice
+  where permitted. Discord DM and group DM calls have a Region picker
+  that displays Automatic until a region is chosen.
 - The connection's details (`call/details.rs`): once the call measures
   its connection, the dock's signal shows the last ping as its tooltip. A
   click on the signal or the dock's status opens the details above the dock.
@@ -165,10 +199,14 @@ The call's views and what they do are in `call/`.
   in it with Join the call, or Accept and Decline while it rings. A call
   ringing in a DM that isn't open shows a card at the window's top, its
   ring round the caller pulsing once a second (`call::dm::Pulse`, drawn
-  anew 30 times a second only while it rings), and
+  anew 30 times a second only while it rings, steady with Reduce Motion), and
   switching calls asks first (Escape cancels, Enter confirms). The DM's
-  header starts a call or a video call, its buttons greyed while the call
-  can't be joined (Discord offline, another call joining or leaving).
+  header starts a voice or video call. Once someone is in the call, it
+  offers Join Voice Call. If anyone has their camera on or shares their
+  screen, it also offers Join Video Call. Choosing video turns on the camera
+  once the new call connects. When switching calls, the confirmation asks
+  whether to switch with the camera on. Both buttons are greyed while the
+  call can't be joined (Discord offline, another call joining or leaving).
   Settings → Sounds can play files of the user's own for the ring and the
   ringback.
 - While the call isn't on screen, the stream watched last, this account's

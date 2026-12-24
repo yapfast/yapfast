@@ -12,7 +12,11 @@ use std::{
 
 use iced::{Point, Settings, mouse, widget::Id};
 use iced_test::{Simulator, selector::Candidate};
-use yapfast_core::{application::Action, runtime::BackgroundRuntime};
+use yapfast_core::{
+    application::Action,
+    i18n::{Language, pin_language},
+    runtime::BackgroundRuntime,
+};
 
 use crate::{
     app::{App, Message},
@@ -30,6 +34,8 @@ pub(crate) fn preview() -> (App, tempfile::TempDir) {
 /// of a Yapfast that has no account yet.
 pub(super) fn start(folder: &tempfile::TempDir, preview: bool) -> App {
     install_fonts();
+    // Simulate an English system. A saved choice overrides it on this thread.
+    pin_language(Some(Language::ENGLISH));
     let runtime = Arc::new(BackgroundRuntime::new().expect("runtime"));
     let mut client = Client::new(runtime, folder.path().into());
     if preview {
@@ -48,17 +54,25 @@ pub(super) fn themed(
     variant: serde_json::Value,
     files: &[(&str, &[u8])],
 ) -> (App, tempfile::TempDir) {
+    themed_with_options(variant, serde_json::json!([]), files)
+}
+
+fn themed_with_options(
+    mut variant: serde_json::Value,
+    options: serde_json::Value,
+    files: &[(&str, &[u8])],
+) -> (App, tempfile::TempDir) {
     let folder = tempfile::tempdir_in(local()).expect("test folder");
     let source = folder.path().join("variant-theme");
     std::fs::create_dir_all(&source).expect("theme source");
-    let mut variant = variant;
     variant["base"] = "yap".into();
     let manifest = serde_json::json!({
         "theme_api": 1,
         "id": "dev.example.variant",
         "name": "Variant",
         "version": "1.0.0",
-        "variants": { "dark": variant }
+        "variants": { "dark": variant },
+        "options": options
     });
     std::fs::write(
         source.join(yapfast_core::themes::MANIFEST),

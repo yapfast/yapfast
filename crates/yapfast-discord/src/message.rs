@@ -146,10 +146,9 @@ pub struct Message {
     /// The author is a bot or webhook, which Discord tags.
     #[serde(default)]
     pub bot: bool,
-    /// The webhook that sent it, which Discord names on a webhook's
-    /// messages: their author is the name the webhook gave, not an account.
-    #[serde(default)]
-    pub webhook_id: Option<String>,
+    /// The webhook's identity belongs to this message, not a user profile.
+    #[serde(default, alias = "webhook_id", skip_serializing_if = "Option::is_none")]
+    pub webhook: Option<Arc<Webhook>>,
     /// Discord Markdown with mentions still as `<@id>`.
     pub content: String,
     /// The link Discord leaves out of the text when it's all the text there
@@ -217,10 +216,10 @@ pub struct Message {
     pub invoker: Option<String>,
     /// The interaction it answers: whose, and the command they used.
     #[serde(default)]
-    pub interaction: Option<Interaction>,
+    pub interaction: Option<Box<Interaction>>,
     /// The poll it asks, if it's one.
     #[serde(default)]
-    pub poll: Option<Poll>,
+    pub poll: Option<Box<Poll>>,
     /// An app's answer only this account sees ([`EPHEMERAL`]): it isn't in
     /// the channel's history, and it's never kept on disk.
     #[serde(default)]
@@ -459,6 +458,36 @@ impl ThreadLink {
     }
 }
 
+/// The same webhook can choose a different name and avatar on each post.
+/// Older saved messages kept only its ID.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum Webhook {
+    Id(String),
+    WithAvatar { id: String, avatar: String },
+}
+
+impl Webhook {
+    fn parse(message: &Value) -> Option<Arc<Self>> {
+        let id = message["webhook_id"].as_str()?.to_owned();
+        Some(Arc::new(match message["author"]["avatar"].as_str() {
+            Some(hash) => Self::WithAvatar {
+                id,
+                avatar: hash.to_owned(),
+            },
+            None => Self::Id(id),
+        }))
+    }
+
+    pub fn avatar(&self, author: &str) -> String {
+        let hash = match self {
+            Self::Id(_) => None,
+            Self::WithAvatar { avatar, .. } => Some(avatar.as_str()),
+        };
+        ready::avatar(author, hash)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Reply {
     Message {
@@ -466,6 +495,8 @@ pub enum Reply {
         id: String,
         author_id: String,
         author: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        webhook: Option<Arc<Webhook>>,
         content: String,
         #[serde(default)]
         has_image: bool,
@@ -487,6 +518,7 @@ impl Reply {
             id: original["id"].as_str().unwrap_or_default().into(),
             author_id: original["author"]["id"].as_str().unwrap_or_default().into(),
             author: author_name(original).into(),
+            webhook: Webhook::parse(original),
             content: original["content"].as_str().unwrap_or_default().into(),
             has_image: original["attachments"].as_array().is_some_and(|files| {
                 files
@@ -502,6 +534,7 @@ impl Reply {
             id: original.id.clone(),
             author_id: original.author_id.clone(),
             author: original.author.clone(),
+            webhook: original.webhook.clone(),
             content: original.content.clone(),
             has_image: original.has_image(),
         }
@@ -1004,10 +1037,11 @@ pub fn parse(value: &Value) -> Option<Message> {
         })
         .collect();
     let mut content = shown["content"].as_str().unwrap_or_default().to_owned();
-    let embeds = if shown["flags"].as_u64().unwrap_or_default() & SUPPRESS_EMBEDS == 0 {
-        embed::parse(&shown["embeds"])
-    } else {
+    let suppress_embeds = shown["flags"].as_u64().unwrap_or_default() & SUPPRESS_EMBEDS != 0;
+    let embeds = if suppress_embeds {
         embed::parse(&Value::Null)
+    } else {
+        embed::parse(&shown["embeds"])
     };
     let mut left_out = None;
     if embeds.hides.iter().any(|link| link == content.trim()) {
@@ -1015,7 +1049,14 @@ pub fn parse(value: &Value) -> Option<Message> {
     }
     // A message of components alone shows its files only where its
     // components place them.
-    let components = components::parse(&shown["components"]);
+    let mut components = components::parse(&shown["components"]);
+    if !suppress_embeds {
+        for embed in shown["embeds"].as_array().into_iter().flatten() {
+            if embed["type"].as_str() == Some("components") {
+                components.append(&embed["components"], true);
+            }
+        }
+    }
     let mut attachments =
         if shown["flags"].as_u64().unwrap_or_default() & components::IS_COMPONENTS_V2 == 0 {
             attachments
@@ -1059,6 +1100,13 @@ pub fn parse(value: &Value) -> Option<Message> {
             description: None,
         });
     }
+    // Cover a component preview as one unit. Individual media spoilers
+    // inside it stay covered when the link preview is revealed.
+    if spoiled {
+        for card in &mut components.cards {
+            card.spoiler = card.from_embed;
+        }
+    }
     attachments.extend(components.media);
     Some(Message {
         id: value["id"].as_str()?.into(),
@@ -1074,7 +1122,7 @@ pub fn parse(value: &Value) -> Option<Message> {
         author_id: author["id"].as_str()?.into(),
         author: author_name(value).into(),
         bot: author["bot"].as_bool().unwrap_or(false),
-        webhook_id: value["webhook_id"].as_str().map(str::to_owned),
+        webhook: Webhook::parse(value),
         content,
         left_out,
         linked,
@@ -1142,8 +1190,8 @@ pub fn parse(value: &Value) -> Option<Message> {
             CALL | RECIPIENT_ADD | RECIPIENT_REMOVE | CHANNEL_NAME_CHANGE | CHANNEL_ICON_CHANGE
         ),
         invoker: invoker(&value["interaction_metadata"]),
-        interaction,
-        poll: Poll::of(&shown["poll"]),
+        interaction: interaction.map(Box::new),
+        poll: Poll::of(&shown["poll"]).map(Box::new),
         ephemeral: value["flags"].as_u64().unwrap_or_default() & EPHEMERAL != 0,
         loading: value["flags"].as_u64().unwrap_or_default() & LOADING != 0,
         voice: VoiceMessage::of(shown),
@@ -2180,7 +2228,10 @@ impl Names {
     /// for the first time doesn't change [`Names::version`]: nothing shown
     /// yet named them.
     pub fn learn_message(&mut self, guild: Option<&str>, message: &Value) {
-        self.learn_with_member(guild, &message["author"], &message["member"]);
+        // The next post by this webhook may speak for someone else.
+        if !message["webhook_id"].is_string() {
+            self.learn_with_member(guild, &message["author"], &message["member"]);
+        }
         // Discord doesn't nest a reply's original inside the original.
         if message["referenced_message"].is_object() {
             self.learn_message(guild, &message["referenced_message"]);
@@ -3005,19 +3056,49 @@ mod tests {
     }
 
     #[test]
+    fn webhook_posts_and_quotes_do_not_change_the_user_cache() {
+        let post = json!({
+            "id": "1", "channel_id": "2", "webhook_id": "77",
+            "author": {"id": "77", "username": "Robin", "avatar": "robin", "bot": true},
+            "content": "Hello"
+        });
+        let mut names = Names::default();
+        names.learn_message(
+            Some("10"),
+            &json!({
+                "author": {"id": "3", "username": "ann"},
+                "referenced_message": post,
+            }),
+        );
+        assert_eq!(names.name("10", "3"), Some("ann"));
+        assert_eq!(names.name("10", "77"), None);
+        let message = parse(&post).unwrap();
+        let saved = serde_json::to_value(&message).unwrap();
+        let loaded: Message = serde_json::from_value(saved).unwrap();
+        assert_eq!(Reply::of(&post), Reply::quoting(&loaded));
+        assert_eq!(loaded.webhook, message.webhook);
+
+        let mut old = serde_json::to_value(&message).unwrap();
+        old.as_object_mut().unwrap().remove("webhook");
+        old["webhook_id"] = json!("77");
+        let loaded: Message = serde_json::from_value(old).unwrap();
+        assert_eq!(loaded.webhook.as_deref(), Some(&Webhook::Id("77".into())));
+    }
+
+    #[test]
     fn keeps_the_webhook_a_message_came_from() {
         let message = parse(&json!({
             "id": "1", "channel_id": "2", "webhook_id": "77",
             "author": {"id": "77", "username": "Deploys", "bot": true}, "content": "shipped",
         }))
         .unwrap();
-        assert_eq!(message.webhook_id.as_deref(), Some("77"));
+        assert_eq!(message.webhook.as_deref(), Some(&Webhook::Id("77".into())));
         let message = parse(&json!({
             "id": "1", "channel_id": "2",
             "author": {"id": "3", "username": "ann"}, "content": "hi",
         }))
         .unwrap();
-        assert_eq!(message.webhook_id, None);
+        assert_eq!(message.webhook, None);
     }
 
     #[test]
@@ -3071,6 +3152,7 @@ mod tests {
                 id: "9".into(),
                 author_id: "2".into(),
                 author: "ann".into(),
+                webhook: None,
                 content: "hello".into(),
                 has_image: false,
             })
@@ -4191,6 +4273,113 @@ mod tests {
             Reply::quoting(&original),
             Reply::Message { content, .. } if content == "<:AMkiss:123> and <a:party:7>"
         ));
+    }
+
+    #[test]
+    fn component_embeds_parse_as_embed_cards_and_respect_suppression_and_spoilers() {
+        let embed = json!({
+            "type": "components",
+            "url": "https://www.oginstagram.com/reel/DgtpzXKAnrs/",
+            "components": [{
+                "type": 17,
+                "accent_color": 16711785,
+                "components": [
+                    {
+                        "type": 9,
+                        "components": [{"type": 10, "content": "**udn.com**\n[@myudn](https://www.instagram.com/myudn/)"}],
+                        "accessory": {
+                            "type": 11,
+                            "media": {
+                                "url": "https://www.oginstagram.com/offload/avatar",
+                                "proxy_url": "https://images-ext-1.discordapp.net/external/a/https/www.oginstagram.com/offload/avatar",
+                                "width": 150,
+                                "height": 150,
+                            },
+                        },
+                    },
+                    {
+                        "type": 12,
+                        "items": [{
+                            "media": {
+                                "url": "https://www.oginstagram.com/offload/1",
+                                "proxy_url": "https://images-ext-1.discordapp.net/external/b/https/www.oginstagram.com/offload/1",
+                                "width": 720,
+                                "height": 1280,
+                                "content_type": "video/mp4",
+                            },
+                        }],
+                    },
+                    {
+                        "type": 9,
+                        "components": [{"type": 10, "content": "-# OGInstagram"}],
+                        "accessory": {
+                            "type": 2,
+                            "style": 5,
+                            "url": "https://www.instagram.com/reel/DgtpzXKAnrs/",
+                            "label": "Instagram",
+                        },
+                    },
+                ],
+            }],
+        });
+
+        let message = parse(&json!({
+            "id": "1300000000000000020",
+            "channel_id": "11",
+            "type": 0,
+            "content": "https://www.oginstagram.com/reel/DgtpzXKAnrs/",
+            "author": {"id": "1", "username": "ermiana"},
+            "embeds": [embed],
+        }))
+        .unwrap();
+        assert_eq!(message.components.len(), 1);
+        assert!(message.components[0].framed);
+        assert!(message.components[0].from_embed);
+        assert_eq!(message.components[0].color, Some(16711785));
+        assert_eq!(message.components[0].rows.len(), 3);
+        assert_eq!(message.attachments.len(), 2);
+        assert!(
+            message
+                .attachments
+                .iter()
+                .all(|a| a.from_embed && !a.spoiler)
+        );
+        assert!(
+            message.attachments[0]
+                .url
+                .starts_with("https://images-ext-1.discordapp.net/")
+        );
+        assert_eq!(
+            message.attachments[1].video_url.as_deref(),
+            Some(
+                "https://images-ext-1.discordapp.net/external/b/https/www.oginstagram.com/offload/1"
+            )
+        );
+
+        let spoiled = parse(&json!({
+            "id": "1300000000000000021",
+            "channel_id": "11",
+            "type": 0,
+            "content": "||https://www.oginstagram.com/reel/DgtpzXKAnrs/||",
+            "author": {"id": "1", "username": "ermiana"},
+            "embeds": [embed],
+        }))
+        .unwrap();
+        assert!(spoiled.components[0].spoiler);
+        assert!(spoiled.attachments.iter().all(|a| !a.spoiler));
+
+        let suppressed = parse(&json!({
+            "id": "1300000000000000022",
+            "channel_id": "11",
+            "type": 0,
+            "flags": SUPPRESS_EMBEDS,
+            "content": "https://www.oginstagram.com/reel/DgtpzXKAnrs/",
+            "author": {"id": "1", "username": "ermiana"},
+            "embeds": [embed],
+        }))
+        .unwrap();
+        assert!(suppressed.components.is_empty());
+        assert!(suppressed.attachments.is_empty());
     }
 
     /// A presence's `client_status` is kept per person, an empty one forgets

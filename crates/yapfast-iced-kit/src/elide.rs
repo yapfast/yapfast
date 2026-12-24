@@ -195,11 +195,17 @@ fn one_line(content: Cow<'_, str>) -> Cow<'_, str> {
 
 /// Where to cut `content`, shaped in `whole`, so that it and an ellipsis
 /// `tail` wide fit in `room`: the end of the last glyph that does.
-fn cut_at(whole: &Paragraph, room: f32, tail: f32) -> usize {
+pub(crate) fn cut_at(whole: &Paragraph, room: f32, tail: f32) -> usize {
     let mut end = 0;
     for run in whole.buffer().layout_runs() {
         for glyph in run.glyphs {
-            if glyph.x + glyph.w > room - tail {
+            // A right-to-left line advances from the right edge.
+            let used = if run.rtl {
+                run.line_w - glyph.x
+            } else {
+                glyph.x + glyph.w
+            };
+            if used > room - tail {
                 return end;
             }
             end = end.max(glyph.end);

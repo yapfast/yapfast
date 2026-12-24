@@ -1565,9 +1565,13 @@ pub fn check_svg(bytes: &[u8]) -> Result<(), String> {
             return Err("its style reaches outside the file".into());
         }
     }
-    resvg::usvg::Tree::from_data(bytes, &resvg::usvg::Options::default())
-        .map(|_| ())
-        .map_err(|error| format!("doesn't render ({error})"))
+    resvg::usvg::Tree::from_data(
+        bytes,
+        &resvg::usvg::Options::default(),
+        &resvg::usvg::Resolvers::default(),
+    )
+    .map(|_| ())
+    .map_err(|error| format!("doesn't render ({error})"))
 }
 
 /// Whether CSS or an attribute refers to something that isn't in the file:

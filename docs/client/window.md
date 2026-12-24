@@ -13,12 +13,18 @@ target/fast/yapfast --preview
 With `--features matrix` it carries Matrix too, and signs in with Matrix
 instead of linking Discord. `--data-dir`, `--preview`, `--stream-worker`,
 `--background`, `--release-discord-links` and a `LINK` work in both.
+Without `--data-dir`, Yapfast keeps its data in the platform's
+application-data folder, or in `data` beside the executable when a file
+named `portable.txt` sits there (Windows: [portable
+copies](../windows-beta.md#portable-copy)).
 
 The renderer is chosen once as Yapfast starts (`graphics::plan`):
 Settings → Advanced → Render with the GPU, off by default, unless
 `--renderer gpu|software` says otherwise for that start.
 The window system allows one renderer per process, so a changed setting
 applies from the next start, which Advanced's Restart Yapfast makes.
+The GPU renderer allocates its image atlas when it first uploads an
+image or a rasterized SVG.
 `renderer::choose` lets only the chosen renderer start (each vendored one
 has a switch, as iced's own choice between them reads only
 `ICED_BACKEND`), before any picture is made, as each takes pictures in its
@@ -29,12 +35,25 @@ again on the CPU with the reason, and that start says so in a banner
 turns the setting off. wgpu opens the Vulkan loader, `libvulkan.so.1`, as
 the window opens; the dev shell and the Nix package put Nixpkgs' on the
 library path. The tests draw with tiny-skia, as wgpu is off until chosen.
+On Windows, wgpu tries DX12 first to avoid initializing the other graphics
+runtimes. If DX12 cannot start on a hardware adapter, wgpu searches all
+available backends. `WGPU_BACKEND` overrides this choice.
 
 The CPU renderer normally sends only what changed since the previous
 frame, such as a list that scrolled. On Linux, X11 can discard a window's
 contents when it is minimized or covered. When X11 reports an exposed
 area, Yapfast sends the whole buffer again, drawing only what changed.
 If it cannot listen for exposures, it sends the whole buffer each frame.
+
+The GPU renderer stores images in a layered texture atlas. After images are
+evicted, it can release a large empty tail of this texture while keeping the
+indices of the remaining images. It leaves a spare layer and limits how often
+the texture is resized to avoid churn during scrolling and video playback.
+
+The GPU renderer gives back large staging and geometry buffers after two
+seconds of sustained smaller draws. A single deferred redraw lets a
+settled window trim them. The image upload worker also releases excess
+staging capacity after two seconds without an upload.
 
 `YAPFAST_LOG=debug` also turns on the frame trace (`frames.rs`, log
 target `yapfast::frames`): for each frame the CPU renderer presents, how
@@ -81,6 +100,14 @@ never shows where Windows first made it. A place whose title bar would
 show on no monitor, as after one was unplugged, is left for where Windows
 made the window, and a window larger than its monitor's work area is
 shrunk to it.
+
+F11 fills the screen with the main window and hides its title bar and
+borders. Press F11 again to return to the previous window placement.
+Fullscreen is temporary and the window keeps its windowed placement for
+the next start.
+With a call's large tile full screen, F11 takes the tile back into the
+call and the window out of full screen.
+
 What iced doesn't do, the root crate's desktop modules do:
 `src/desktop.rs` fills in the window's `Desktop` (`desktop.rs`) with the
 tray, notifications, the single
@@ -114,8 +141,8 @@ clipboard worker.
   counts as read only with its newest message in view and the window in
   front (`App::reads`), said with each of the timeline's reports and as
   the focus changes, so what comes while Yapfast is behind stays unread.
-- New messages: a sound unless it's
-  the conversation in front; while Yapfast isn't in front a notification
+- New messages: a sound, which in the conversation in front is one of its
+  own and only if Settings → Sounds asks for it; while Yapfast isn't in front a notification
   shows, as the settings allow, and on Windows the taskbar flashes with
   it ("Flash the taskbar", on by default), as Discord's client flashes
   only on Windows and only with a notification. Linux skips the attention
@@ -178,7 +205,8 @@ clipboard worker.
   Appearance's "Use the system title bar" switches, and the window is made
   again to take the change. The bar holds Back and Forward through the
   conversations visited (16 px arrows in 24 px boxes), the place's name
-  (on the Friends page "Friends", with the people icon), the Inbox
+  with the open server's icon (both hidden together in streamer mode),
+  or "Friends" with the people icon on the Friends page, the Inbox
   (560 px wide and at most 70% of the window's height, as Discord's; its
   head the inbox icon, "Inbox", Mark All as Read or the Filter button and
   View Friend Requests over the Unreads and Mentions tabs, underlined in the
@@ -252,7 +280,10 @@ clipboard worker.
   drops its motion, and moved by (rows measured above what's read) it
   keeps on. Frames are asked for only while it moves. A list held to its
   foot (the timeline, the thread beside) counts the other way round. No
-  rubber band at the ends.
+  rubber band at the ends. With Smooth scrolling off, as Reduce Motion
+  has it unless it's turned back on, a notch moves the list its whole
+  distance at once (`flick::set_smooth`); with Reduce Motion the scroll
+  bar thickens at once.
 - A list's scroll bar (`widgets/smooth/bar.rs`) is a thumb drawn over
   what the list holds, 2 px in from its right edge (its foot, for a list
   that scrolls across), and takes no room from it: iced's own bar is left

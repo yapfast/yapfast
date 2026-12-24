@@ -145,6 +145,8 @@ pub(super) struct Tracker {
     /// Where each user is in voice, by server and user id; DM and group DM
     /// calls go under [`PRIVATE`].
     voice: HashMap<(String, String), VoiceEntry>,
+    /// The Discord Activities going on, by instance.
+    embedded_activities: HashSet<String>,
     /// When each busy server voice channel's session started, in Unix
     /// seconds, by channel id; shared with snapshots while it stays the
     /// same.
@@ -290,6 +292,7 @@ impl Tracker {
             kept: Kept::default(),
             names,
             voice: HashMap::new(),
+            embedded_activities: HashSet::new(),
             voice_started: Arc::default(),
             heard: None,
             calls: HashMap::new(),
@@ -380,10 +383,11 @@ impl Tracker {
             if let Some(details) = thread.thread.as_deref_mut() {
                 details.leave();
             }
-            server.threads.push(thread);
-            server
-                .threads
-                .sort_by_key(|thread| std::cmp::Reverse(thread.id.parse::<u64>().unwrap_or(0)));
+            // READY keeps newest first. Preserve the old stable order for equal keys.
+            let id = thread.id.parse::<u64>().unwrap_or(0);
+            let threads = Arc::make_mut(&mut server.threads);
+            let at = threads.partition_point(|known| known.id.parse::<u64>().unwrap_or(0) >= id);
+            threads.insert(at, thread);
         }
     }
 
@@ -557,6 +561,7 @@ impl Tracker {
                 for state in states {
                     self.voice_state(&server.id, state, event);
                 }
+                self.seed_embedded_activities(data);
                 for member in data["members"].as_array().into_iter().flatten() {
                     self.learn_member(&server.id, member);
                 }
@@ -687,6 +692,8 @@ impl Tracker {
                 known.invites_paused_until = update.invites_paused_until;
                 known.rules_channel = update.rules_channel;
                 known.afk_channel = update.afk_channel;
+                // Null clears a vanity code, as removing it does.
+                known.vanity_url = update.vanity_url;
                 // A GUILD_UPDATE may leave these out; that isn't zero boosts.
                 if !data["premium_subscription_count"].is_null() {
                     known.boosts = update.boosts;
@@ -1196,6 +1203,33 @@ impl Tracker {
         }
     }
 
+    /// Takes in the Activities already going on in a server as it's listed.
+    fn seed_embedded_activities(&mut self, guild: &Value) {
+        self.embedded_activities.extend(
+            guild["activity_instances"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|activity| activity["composite_instance_id"].as_str())
+                .map(str::to_owned),
+        );
+    }
+
+    /// The channel an Activity started in, once an instance: people joining
+    /// or leaving one update it too, and its end leaves no one in it.
+    pub(super) fn embedded_activity(&mut self, data: &Value) -> Option<String> {
+        let id = data["composite_instance_id"].as_str()?;
+        let empty = data["participants"].as_array().is_none_or(Vec::is_empty);
+        if empty {
+            self.embedded_activities.remove(id);
+            return None;
+        }
+        let channel = data["location"]["channel_id"].as_str()?;
+        self.embedded_activities
+            .insert(id.to_owned())
+            .then(|| channel.to_owned())
+    }
+
     /// The voice channel this account is in, in `guild`.
     pub(super) fn voice_channel(&self, guild: &str) -> Option<&str> {
         self.voice
@@ -1249,6 +1283,7 @@ impl Tracker {
     /// `guilds`.
     fn guild_voice_states(&mut self, event: &Event, guilds: &Value) {
         for guild in guilds.as_array().into_iter().flatten() {
+            self.seed_embedded_activities(guild);
             let (Some(id), Some(states)) = (guild["id"].as_str(), guild["voice_states"].as_array())
             else {
                 continue;
@@ -1307,7 +1342,10 @@ impl Tracker {
                         muted: flag("self_mute"),
                         deafened: flag("self_deaf"),
                         server_muted: flag("mute"),
-                        speaking_blocked: flag("suppress"),
+                        // Discord lifts suppression when it invites a listener.
+                        // The timestamp stays until the listener accepts.
+                        speaking_blocked: flag("suppress")
+                            || !state["request_to_speak_timestamp"].is_null(),
                         server_deafened: flag("deaf"),
                         streaming: flag("self_stream"),
                         video: flag("self_video"),
@@ -1658,6 +1696,30 @@ impl Tracker {
             folder,
             before,
         )?;
+        let shown = settings::server_list(&patch)?;
+        if *self.server_list == shown {
+            return None;
+        }
+        let shown = Arc::new(shown);
+        let previous = self.server_list.clone();
+        self.set_server_list(shown.clone());
+        Some(super::ServerListWrite {
+            patch,
+            previous,
+            shown,
+        })
+    }
+
+    /// Renames or recolours the folder `folder`, by its Discord id, or takes
+    /// it apart with `delete`, in the server list the account's settings keep.
+    pub(super) fn edit_folder(
+        &mut self,
+        folder: &str,
+        name: Option<&str>,
+        color: Option<u32>,
+        delete: bool,
+    ) -> Option<super::ServerListWrite> {
+        let patch = settings::edit_folder(&self.server_list, folder, name, color, delete)?;
         let shown = settings::server_list(&patch)?;
         if *self.server_list == shown {
             return None;
@@ -2261,7 +2323,7 @@ impl Tracker {
             .filter_map(|server| names.timed_out_until(&server.id, &self.me));
         self.servers
             .iter()
-            .flat_map(|server| &server.threads)
+            .flat_map(|server| server.threads.iter())
             .filter_map(|thread| {
                 let details = thread.thread.as_deref()?;
                 let at = details.quiet_at(&thread.id);
@@ -2325,7 +2387,16 @@ impl Tracker {
                         muted: false,
                         deafened: false,
                         server_muted: false,
-                        speaking_blocked: false,
+                        // The voice server confirms presence, never permission
+                        // to open this account's microphone on a stage.
+                        speaking_blocked: *user == self.me
+                            && heard.guild != PRIVATE
+                            && self
+                                .servers
+                                .iter()
+                                .find(|server| server.id == heard.guild)
+                                .and_then(|server| server.channel(&heard.channel))
+                                .is_none_or(|channel| channel.stage),
                         server_deafened: false,
                         streaming: false,
                         video: false,
@@ -2491,6 +2562,33 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn an_embedded_activity_starts_once() {
+        let mut activity = json!({
+            "composite_instance_id": "i-30-gc-10-11",
+            "location": {"channel_id": "11", "guild_id": "10", "kind": "gc"},
+            "participants": [{"user_id": "2", "session_id": "voice-2", "nonce": null}],
+        });
+        let ready = json!({
+            "guilds": [{"id": "10", "voice_states": [], "activity_instances": [activity.clone()]}],
+        });
+        let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
+        assert_eq!(
+            tracker.embedded_activity(&activity),
+            None,
+            "going on at READY"
+        );
+        activity["composite_instance_id"] = json!("i-31-gc-10-11");
+        assert_eq!(tracker.embedded_activity(&activity).as_deref(), Some("11"));
+        activity["participants"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"user_id": "3", "session_id": "voice-3", "nonce": null}));
+        assert_eq!(tracker.embedded_activity(&activity), None, "someone joined");
+        activity["participants"] = json!([]);
+        assert_eq!(tracker.embedded_activity(&activity), None, "ended");
+    }
 
     /// The voice server says who is in the call where the gateway's voice
     /// states miss them; the gateway's state, once it comes, stands.
@@ -2660,6 +2758,52 @@ mod tests {
         assert_eq!(bob.tag, None);
         let style = bob.style.as_ref().expect("the server's style");
         assert_eq!((style.font, style.effect), (8, 3), "the server's own wins");
+    }
+
+    #[test]
+    fn the_voice_server_alone_cannot_make_me_a_stage_speaker() {
+        let ready = json!({
+            "guilds": [{"id": "10", "properties": {"name": "Test"}, "channels": [
+                {"id": "11", "name": "Stage", "type": 13, "position": 0},
+                {"id": "12", "name": "Lounge", "type": 2, "position": 1}
+            ]}]
+        });
+        let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
+        for (channel, blocked) in [("12", false), ("13", true), ("11", true)] {
+            tracker.hear(Some(Heard {
+                guild: "10".into(),
+                channel: channel.into(),
+                users: vec!["1".into()],
+            }));
+            assert_eq!(
+                tracker.snapshot().voice[channel][0].speaking_blocked,
+                blocked
+            );
+        }
+
+        let mut state =
+            json!({"guild_id": "10", "channel_id": "11", "user_id": "1", "suppress": false});
+        tracker.apply(&Event::VoiceStateUpdate, &state);
+        assert!(!tracker.snapshot().voice["11"][0].speaking_blocked);
+        state["channel_id"] = Value::Null;
+        tracker.apply(&Event::VoiceStateUpdate, &state);
+        assert!(tracker.snapshot().voice["11"][0].speaking_blocked);
+    }
+
+    #[test]
+    fn a_stage_invitation_still_blocks_speaking_until_accepted() {
+        let ready = json!({"user": {"id": "1", "username": "me"}});
+        let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
+        let mut state = json!({
+            "guild_id": "10", "channel_id": "11", "user_id": "1",
+            "suppress": false, "request_to_speak_timestamp": "2026-03-31T18:45:31Z"
+        });
+        tracker.apply(&Event::VoiceStateUpdate, &state);
+        assert!(tracker.snapshot().voice["11"][0].speaking_blocked);
+
+        state["request_to_speak_timestamp"] = Value::Null;
+        tracker.apply(&Event::VoiceStateUpdate, &state);
+        assert!(!tracker.snapshot().voice["11"][0].speaking_blocked);
     }
 
     #[test]
@@ -2849,6 +2993,32 @@ mod tests {
             &json!({"id": "10", "name": "Test", "premium_tier": 2, "features": ["ROLE_ICONS"]}),
         );
         assert!(tracker.servers[0].role_icon(&mine).is_some());
+    }
+
+    #[test]
+    fn guild_updates_change_and_clear_a_servers_vanity_code() {
+        let ready = json!({
+            "user": {"id": "1"},
+            "guilds": [{"id": "10", "properties": {"name": "Test", "vanity_url_code": "test"}}],
+        });
+        let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
+        assert_eq!(tracker.servers[0].vanity_url.as_deref(), Some("test"));
+        tracker.apply(
+            &Event::GuildUpdate,
+            &json!({"id": "10", "name": "Test", "vanity_url_code": "renamed"}),
+        );
+        assert_eq!(tracker.servers[0].vanity_url.as_deref(), Some("renamed"));
+        tracker.apply(
+            &Event::GuildUpdate,
+            &json!({"id": "10", "name": "Test", "vanity_url_code": null}),
+        );
+        assert_eq!(tracker.servers[0].vanity_url, None);
+        // GUILD_CREATE, which brings a server back after an outage, has it too.
+        tracker.apply(
+            &Event::GuildCreate,
+            &json!({"id": "10", "name": "Test", "vanity_url_code": "back", "channels": []}),
+        );
+        assert_eq!(tracker.servers[0].vanity_url.as_deref(), Some("back"));
     }
 
     #[test]
@@ -3054,12 +3224,14 @@ mod tests {
             &Event::CallCreate,
             &json!({"channel_id": "20", "message_id": "30", "region": "rotterdam",
             "ringing": ["1"], "voice_states": [
-                {"user_id": "2", "channel_id": "20", "session_id": "s", "self_mute": true},
+                {"user_id": "2", "channel_id": "20", "session_id": "s", "self_mute": true,
+                "self_video": true},
             ]}),
         );
         let snapshot = tracker.snapshot();
         let call = &snapshot.voice["20"];
         assert_eq!((call[0].name.as_str(), call[0].muted), ("Ann", true));
+        assert!(call[0].video, "their camera is on");
         assert!(call[0].avatar.ends_with("/avatars/2/abc.png?size=128"));
         let ringing: Vec<_> = snapshot.conversations[0]
             .ringing
@@ -3348,6 +3520,73 @@ mod tests {
             order(&tracker),
             ["Alpha", "Bravo", "Charlie", "Delta", "Echo"]
         );
+    }
+
+    #[test]
+    fn edits_and_takes_apart_a_folder_before_discord_confirms_it() {
+        let guild = |id: &str| json!({"id": id, "name": format!("S{id}"), "joined_at": "2026-01-01T00:00:00+00:00", "channels": [], "roles": []});
+        let games = settings::Folder {
+            id: "7".into(),
+            name: Some("Games".into()),
+            color: Some(0x5865f2),
+            servers: vec!["10".into(), "20".into()],
+        };
+        let ready = json!({
+            "user": {"id": "1", "username": "me"},
+            "guilds": [guild("10"), guild("20"), guild("30")],
+            "user_settings_proto": settings::write_server_list(&[
+                games.clone(),
+                settings::Folder { servers: vec!["30".into()], ..Default::default() },
+            ]).unwrap(),
+        });
+        let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
+        let names = |tracker: &Tracker| -> Vec<String> {
+            tracker
+                .servers
+                .iter()
+                .map(|server| server.name.clone())
+                .collect()
+        };
+        assert_eq!(names(&tracker), ["S10", "S20", "S30"]);
+
+        // A new name and colour shows before Discord confirms it, with the
+        // servers where they were...
+        let change = tracker
+            .edit_folder("7", Some("Play"), Some(0x1abc9c), false)
+            .unwrap();
+        assert_eq!(names(&tracker), ["S10", "S20", "S30"]);
+        let folder = &tracker.snapshot().folders[0];
+        assert_eq!(
+            (folder.name.as_deref(), folder.color),
+            (Some("Play"), Some(0x1abc9c))
+        );
+        // ...and goes back as it was when Discord refuses.
+        assert!(tracker.restore_server_list(change));
+        let folder = &tracker.snapshot().folders[0];
+        assert_eq!(
+            (folder.name.as_deref(), folder.color),
+            (Some("Games"), Some(0x5865f2))
+        );
+
+        // Taking it apart leaves its servers where they were, on their own.
+        let change = tracker.edit_folder("7", None, None, true).unwrap();
+        assert_eq!(names(&tracker), ["S10", "S20", "S30"]);
+        assert!(tracker.snapshot().folders.is_empty());
+        assert!(tracker.restore_server_list(change));
+        assert_eq!(tracker.snapshot().folders, [games]);
+        // Nothing to change writes nothing, and neither does a folder the
+        // list doesn't have.
+        assert!(
+            tracker
+                .edit_folder("7", Some("Games"), Some(0x5865f2), false)
+                .is_none()
+        );
+        assert!(
+            tracker
+                .edit_folder("99", Some("Nope"), None, false)
+                .is_none()
+        );
+        assert!(tracker.edit_folder("99", None, None, true).is_none());
     }
 
     #[test]
@@ -3905,6 +4144,26 @@ mod tests {
         assert_eq!(server.my_timeout, None);
         assert_eq!(access(server), [ready::Access::Join; 2]);
         assert_eq!(tracker.next_quiet(now), None);
+    }
+
+    #[test]
+    fn restoring_threads_keeps_numeric_order_without_duplicates() {
+        let ready = json!({
+            "user": {"id": "1"},
+            "guilds": [{"id": "10", "properties": {"name": "Test", "owner_id": "1"},
+                "threads": [{"id":"9","type":11},{"id":"100","type":11},{"id":"20","type":11}]}]
+        });
+        let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
+        let earlier = tracker.snapshot();
+        tracker.server_mut("10").unwrap().threads = Arc::default();
+        for id in ["9", "100", "20", "20"] {
+            tracker.keep_thread(&earlier.servers, "10", id);
+        }
+        let threads = &tracker.servers[0].threads;
+        assert_eq!(
+            threads.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+            ["100", "20", "9"]
+        );
     }
 
     #[test]

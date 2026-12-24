@@ -1,20 +1,33 @@
-//! Linking a Discord account by QR code, or by a token the person pastes,
-//! beside the chat backend, so a build without Matrix can link before
-//! anything else runs. The login goes into the OS credential store beside
-//! the accounts already linked, and becomes the active one; see
-//! `yapfast_discord::remote_auth` and `yapfast_discord::token`.
+//! Linking a Discord account by QR code or token before the chat backend starts or
+//! while an existing account stays connected.
 
+use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc::{self, UnboundedReceiver};
 use yapfast_discord::{
-    api::{Api, Refused},
     remote_auth::{self, Step, Stopped},
+    service::LinkedSession,
     token,
 };
 
 use crate::runtime::{BackgroundRuntime, BackgroundTask};
 
+/// Window messages are cloneable. Only the chat actor takes the live connection.
+#[derive(Clone)]
+#[cfg_attr(test, derive(Default))]
+pub struct Connection(Arc<Mutex<Option<LinkedSession>>>);
+
+impl Connection {
+    pub(crate) fn take(self) -> anyhow::Result<LinkedSession> {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+            .ok_or_else(|| anyhow::anyhow!("Discord login was already used"))
+    }
+}
+
 /// How linking goes, for [`crate::application::Application::linking`].
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone)]
 pub enum Progress {
     /// The code to show, as the address it carries.
     Code(String),
@@ -22,8 +35,10 @@ pub enum Progress {
     Scanned(String),
     /// Discord wants a captcha solved, on the page at this address.
     Captcha(String),
+    /// The phone confirmed. Wait for the account's first READY.
+    Checking,
     /// The account is linked and its login saved.
-    Linked,
+    Linked(Connection),
     /// The code expired before anyone confirmed it.
     Expired,
     /// No keyring is running on this Linux desktop to keep the login in: the
@@ -36,6 +51,15 @@ pub enum Progress {
 /// Why the login couldn't be kept, or the link made. A locked keyring says
 /// what to do in its own words.
 fn failed(error: &anyhow::Error) -> Progress {
+    if let Some(closed) = error.downcast_ref::<yapfast_discord::gateway::Closed>()
+        && closed.is_final()
+    {
+        return Progress::Failed(if closed.code == 4004 {
+            "Discord rejected this login. Try scanning a new code.".into()
+        } else {
+            "Discord refused the Gateway configuration. Check for a Yapfast update.".into()
+        });
+    }
     match error.downcast_ref::<token::KeyringTrouble>() {
         Some(token::KeyringTrouble::Missing) => Progress::NoKeyring,
         Some(locked) => Progress::Failed(locked.to_string()),
@@ -55,90 +79,66 @@ pub fn keep_login_in_file() {
     }
 }
 
-/// Where the Discord login is kept, as the settings say it.
+/// Where the Discord login is kept, as the settings say it. The interface
+/// translates it where it shows it (`tr` there), since it is sent once.
 pub fn login_storage() -> &'static str {
     if token::kept_in_file() {
-        "The Discord token is stored in a file on this computer that only your user can read."
+        crate::i18n::later(
+            "The Discord token is stored in a file on this computer that only your user can read.",
+        )
     } else {
-        "The Discord token is stored in the OS credential store."
+        crate::i18n::later("The Discord token is stored in the OS credential store.")
     }
 }
 
-/// Starts linking an account on `runtime`: by QR code, or with `token`
-/// when the person pasted one. Its progress arrives on the receiver until it
-/// ends, and dropping the task stops it.
+/// Dropping the task cancels linking.
 pub fn start(
     runtime: &BackgroundRuntime,
-    token: Option<String>,
+    pasted: Option<String>,
 ) -> (BackgroundTask<()>, UnboundedReceiver<Progress>) {
     let (sender, progress) = mpsc::unbounded_channel();
-    let report = move |step| {
+    let task = runtime.spawn(run(pasted, move |step| {
         let _ = sender.send(step);
-    };
-    let task = match token {
-        Some(token) => runtime.spawn(with_token(token, report)),
-        None => runtime.spawn(run(report)),
-    };
+    }));
     (task, progress)
 }
 
-/// Links the account a pasted token belongs to, once Discord accepts it.
-async fn with_token(token: String, progress: impl Fn(Progress)) {
-    let token = match token::clean(&token) {
-        Ok(token) => token,
-        Err(error) => return progress(Progress::Failed(error.to_string())),
-    };
-    let checked = async {
-        token::check()?;
-        let api = Api::new(token.clone())?;
-        api.learn_build_number().await;
-        api.me().await?;
-        token::store_as(&token, token::Origin::Pasted)
-    };
-    progress(match checked.await {
-        Ok(()) => Progress::Linked,
-        Err(error) => match error.downcast_ref::<Refused>() {
-            Some(Refused(status)) if status.as_u16() == 401 => {
-                Progress::Failed("Discord didn't accept that token.".into())
-            }
-            _ => {
-                tracing::warn!(
-                    error = format!("{error:#}"),
-                    "could not link Discord by token"
-                );
-                failed(&error)
-            }
-        },
-    });
-}
-
 /// Links an account, telling `progress` how it goes until it ends.
-async fn run(progress: impl Fn(Progress)) {
+async fn run(pasted: Option<String>, progress: impl Fn(Progress)) {
     // Before a code shows: one confirmed starts a session on Discord that
     // would be lost with a login that can't be kept.
     if let Err(error) = token::check() {
         tracing::warn!(error = format!("{error:#}"), "could not link Discord");
         return progress(failed(&error));
     }
-    let linked = remote_auth::link(|step| {
-        progress(match step {
-            Step::Code(address) => Progress::Code(address),
-            Step::Scanned { name, .. } => Progress::Scanned(name),
-            Step::Captcha(page) => Progress::Captcha(page),
-        });
-    })
-    .await;
-    progress(
-        match linked.and_then(|login| token::store_as(&login, token::Origin::Qr)) {
-            Ok(()) => Progress::Linked,
-            Err(error) => match error.downcast_ref::<Stopped>() {
-                Some(Stopped::Expired) => Progress::Expired,
-                Some(stopped) => Progress::Failed(stopped.to_string()),
-                None => {
-                    tracing::warn!(error = format!("{error:#}"), "could not link Discord");
-                    failed(&error)
-                }
-            },
+    let linked = if let Some(pasted) = pasted {
+        LinkedSession::confirm_pasted(&pasted).await
+    } else {
+        let login = remote_auth::link(|step| {
+            progress(match step {
+                Step::Code(address) => Progress::Code(address),
+                Step::Scanned { name, .. } => Progress::Scanned(name),
+                Step::Captcha(page) => Progress::Captcha(page),
+            });
+        })
+        .await;
+        match login {
+            Ok(login) => {
+                progress(Progress::Checking);
+                LinkedSession::confirm_qr(login).await
+            }
+            Err(error) => Err(error),
+        }
+    };
+    progress(match linked {
+        Ok(session) => Progress::Linked(Connection(Arc::new(Mutex::new(Some(session))))),
+        Err(error) => match error.downcast_ref::<Stopped>() {
+            Some(Stopped::Expired) => Progress::Expired,
+            Some(stopped) => Progress::Failed(stopped.to_string()),
+            None => {
+                tracing::warn!(error = format!("{error:#}"), "could not link Discord");
+                failed(&error)
+            }
         },
-    );
+    });
 }

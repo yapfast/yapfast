@@ -1,0 +1,24 @@
+{
+  "api": 2,
+  "id": "io.github.yapfast-ports.signature",
+  "name": "Signature",
+  "version": "1.0.0",
+  "description": "Adds a signature line to the end of every message you send, with a switch beside the composer, a keybind and a menu row to turn it on and off. Heads up: it signs every message you send while it is on. A port of Equicord's Signature.",
+  "authors": ["6gah"],
+  "license": "GPL-3.0-or-later",
+  "homepage": "https://github.com/yapfast/plugins/tree/main/packages/signature",
+  "source": "https://github.com/yapfast/plugins/tree/main/packages/signature",
+  "script": "plugin.js",
+  "limits": { "memory_pages": 48 },
+  "activation": { "on": ["startup"] },
+  "permissions": { "capabilities": ["messages.intercept", "keybinds", "storage"] },
+  "keybinds": [{ "action": "toggle", "label": "Turn the signature on or off" }],
+  "menus": [{ "target": "composer", "label": "Enable Signature", "icon": "pencil", "action": "toggle" }],
+  "settings": [
+    { "key": "name", "type": "string", "label": "Signature", "description": "What is added to the end of your messages.", "default": "a chronic discord user", "max_length": 500 },
+    { "key": "header", "type": "string", "label": "Header", "description": "Put in front of the signature; \">\" makes it a quote, empty adds nothing.", "default": ">", "max_length": 16 },
+    { "key": "start_on", "type": "bool", "label": "Signing is on", "description": "Where it starts; the composer switch, the keybind and the menu row change it from then on.", "default": true },
+    { "key": "show_button", "type": "bool", "label": "Show the composer switch", "default": true },
+    { "key": "skip_short", "type": "bool", "label": "Leave one-word messages alone", "default": false }
+  ]
+}

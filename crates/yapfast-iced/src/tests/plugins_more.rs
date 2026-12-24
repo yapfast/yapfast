@@ -146,7 +146,7 @@ fn a_plugin_orders_renames_and_hides_friends() {
     let (mut app, _data) = preview();
     let source = folder_plugin();
     load(&mut app, source.path());
-    let people: Vec<yapfast_core::chat::Friend> = ["ann", "bo", "cy"]
+    let people: Vec<yapfast_core::chat::Friend> = ["ann", "bo", "dan", "cy"]
         .into_iter()
         .map(|id| yapfast_core::chat::Friend {
             id: id.into(),
@@ -188,6 +188,13 @@ fn a_plugin_orders_renames_and_hides_friends() {
         Some(last.as_str())
     );
     assert!(!shown.iter().any(|friend| friend.id == friends[0]));
+    assert_eq!(
+        shown
+            .iter()
+            .map(|friend| friend.id.as_str())
+            .collect::<Vec<_>>(),
+        ["cy", "bo", "dan"]
+    );
 }
 
 /// A plugin's own rail button it marks hidden leaves the rail, and comes

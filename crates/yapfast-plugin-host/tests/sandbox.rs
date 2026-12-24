@@ -17,7 +17,7 @@ use std::process::Command;
 
 fn check() -> (BTreeMap<String, String>, Vec<String>) {
     let store = tempfile::tempdir().expect("a store");
-    std::fs::write(store.path().join("plugin.wasm"), b"\0asm").expect("a module");
+    std::fs::write(store.path().join("plugin.js"), b"yapfast.register({}) //").expect("a module");
     let cache = tempfile::tempdir().expect("a cache");
     #[cfg(windows)]
     {
@@ -89,17 +89,37 @@ fn check_with(
     (values, missing)
 }
 
+#[cfg(target_os = "linux")]
 #[test]
-fn the_sandbox_keeps_the_store_and_cache_and_nothing_else() {
+fn a_missing_store_does_not_disable_landlock() {
+    let root = tempfile::tempdir().unwrap();
+    let outside = root.path().join("token");
+    std::fs::write(&outside, b"secret").unwrap();
+    let (control, _) = check_with(root.path(), root.path(), &outside);
+    if control["applied"].contains("landlock") {
+        let (values, missing) = check_with(&root.path().join("missing"), root.path(), &outside);
+        assert!(values["applied"].contains("landlock"), "{missing:?}");
+        assert_eq!(values["read_store"], "false");
+        assert_eq!(values["read_outside"], "false");
+        assert_eq!(values["write_cache"], "false");
+    }
+}
+
+#[test]
+fn the_sandbox_reads_the_store_and_restricts_writes_and_network() {
     let (values, missing) = check();
     let applied = &values["applied"];
-    // The store and the cache stay reachable whatever applied, and so does
-    // starting a thread: the pipe and the workers need one.
+    // The worker needs to read bundles and start threads on both platforms.
     assert_eq!(values["read_store"], "true", "{values:?} {missing:?}");
+    #[cfg(windows)]
     assert_eq!(values["write_cache"], "true", "{values:?} {missing:?}");
     assert_eq!(values["thread"], "true", "{values:?} {missing:?}");
     if cfg!(target_os = "linux") {
         if applied.contains("landlock") {
+            assert_eq!(
+                values["write_cache"], "false",
+                "Linux needs no writable directory"
+            );
             assert_eq!(
                 values["read_outside"], "false",
                 "a file outside the store was read"
@@ -132,7 +152,12 @@ fn the_sandbox_keeps_the_store_and_cache_and_nothing_else() {
                 .any(|line| line.contains("outside an AppContainer")),
             "{missing:?}"
         );
-        for part in ["low integrity", "no privileges", "no child processes"] {
+        for part in [
+            "low integrity",
+            "no privileges",
+            "no child processes",
+            "no dynamic code",
+        ] {
             assert!(
                 applied.contains(part),
                 "{part} missing from {applied}: {missing:?}"
@@ -167,7 +192,7 @@ fn under_the_drive_root_the_store_still_reads_at_low() {
     std::fs::create_dir_all(&cache).expect("a cache under C:\\");
     own_dacl(&store);
     own_dacl(&cache);
-    std::fs::write(store.join("plugin.wasm"), b"\0asm").expect("a module");
+    std::fs::write(store.join("plugin.js"), b"yapfast.register({}) //").expect("a module");
     std::fs::write(store.join(".canary"), b"yapfast canary\n").expect("a canary");
     let secret = root.join("token");
     std::fs::write(&secret, b"secret").expect("a secret");
@@ -187,7 +212,9 @@ fn under_the_drive_root_the_store_still_reads_at_low() {
     assert_eq!(values["read_store"], "true", "{values:?} {missing:?}");
     if values["write_cache"] != "true" {
         assert!(
-            missing.iter().any(|line| line.contains("compile cache")),
+            missing
+                .iter()
+                .any(|line| line.contains("sandbox scratch folder")),
             "an unwritable cache must be named: {missing:?}"
         );
     }

@@ -17,7 +17,10 @@
 #include "livekit/desktop_capturer.h"
 
 #include "modules/desktop_capture/desktop_capture_options.h"
-#if defined(_WIN64) || defined(WEBRTC_USE_X11)
+#if defined(_WIN64)
+#include "modules/desktop_capture/win/screen_capture_utils.h"
+#endif
+#if defined(_WIN64) || defined(WEBRTC_USE_X11) || defined(WEBRTC_USE_PIPEWIRE)
 #include "modules/desktop_capture/desktop_and_cursor_composer.h"
 #endif
 
@@ -32,10 +35,13 @@ std::unique_ptr<DesktopCapturer> new_desktop_capturer(
 #if defined(_WIN64)
   const bool compose_cursor =
       options.include_cursor && options.source_type == SourceType::Screen;
+#elif defined(WEBRTC_USE_PIPEWIRE)
+  // Compose the cursor from PipeWire metadata on Wayland and from X11 on X11.
+  const bool compose_cursor = options.include_cursor;
 #elif defined(WEBRTC_USE_X11)
   // X11 supplies the cursor separately from the captured pixels.
-  const bool compose_cursor =
-      options.include_cursor && !webrtc::DesktopCapturer::IsRunningUnderWayland();
+  const bool compose_cursor = options.include_cursor &&
+                              !webrtc::DesktopCapturer::IsRunningUnderWayland();
 #else
   const bool compose_cursor = false;
 #endif
@@ -62,7 +68,8 @@ std::unique_ptr<DesktopCapturer> new_desktop_capturer(
   webrtc_options.set_allow_pipewire(true);
 #endif /* WEBRTC_USE_PIPEWIRE */
 
-  webrtc_options.set_prefer_cursor_embedded(options.include_cursor && !compose_cursor);
+  webrtc_options.set_prefer_cursor_embedded(options.include_cursor &&
+                                            !compose_cursor);
 
   std::unique_ptr<webrtc::DesktopCapturer> capturer = nullptr;
   switch (options.source_type) {
@@ -79,10 +86,26 @@ std::unique_ptr<DesktopCapturer> new_desktop_capturer(
       return nullptr;
   }
 
+#if defined(_WIN64)
+  if (options.source_type == SourceType::Screen) {
+    // DXGI can expose only a subset of the active displays on hybrid GPUs.
+    // Use GDI for enumeration and capture if the preferred backend misses any.
+    SourceList active_screens;
+    SourceList captured_screens;
+    if (webrtc::GetScreenList(&active_screens) &&
+        (!capturer || !capturer->GetSourceList(&captured_screens) ||
+         captured_screens.size() < active_screens.size())) {
+      webrtc_options.set_allow_wgc_screen_capturer(false);
+      webrtc_options.set_allow_directx_capturer(false);
+      capturer = webrtc::DesktopCapturer::CreateScreenCapturer(webrtc_options);
+    }
+  }
+#endif
+
   if (!capturer) {
     return nullptr;
   }
-#if defined(_WIN64) || defined(WEBRTC_USE_X11)
+#if defined(_WIN64) || defined(WEBRTC_USE_X11) || defined(WEBRTC_USE_PIPEWIRE)
   if (compose_cursor) {
     capturer = std::make_unique<webrtc::DesktopAndCursorComposer>(
         std::move(capturer), webrtc_options);

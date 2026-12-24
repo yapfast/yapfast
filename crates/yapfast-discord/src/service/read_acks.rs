@@ -16,6 +16,8 @@ pub(super) struct ReadAcks {
     /// The newest read message per channel, waiting to be acknowledged.
     waiting: HashMap<String, String>,
     at: Pin<Box<Sleep>>,
+    // One sender per session. Dropping the session aborts its outstanding ACK.
+    sending: tokio::task::JoinSet<()>,
 }
 
 impl ReadAcks {
@@ -23,6 +25,7 @@ impl ReadAcks {
         Self {
             api,
             waiting: HashMap::new(),
+            sending: tokio::task::JoinSet::new(),
             at: Box::pin(tokio::time::sleep(ACK_DELAY)),
         }
     }
@@ -44,26 +47,81 @@ impl ReadAcks {
         !self.waiting.is_empty()
     }
 
+    // Leave later batches here so Mark Unread can still retract a read
+    // while the first request is in flight.
+    fn next_batch(&mut self) -> Vec<(String, String)> {
+        if self.waiting.len() <= ACK_BULK_LIMIT {
+            return self.waiting.drain().collect();
+        }
+        self.waiting
+            .extract_if(|_, _| true)
+            .take(ACK_BULK_LIMIT)
+            .collect()
+    }
+
     /// Sends the batch once it's due.
     pub(super) async fn send_when_due(&mut self) {
+        // join_next is cancel safe. Until both waits finish, newer reads
+        // can supersede any queued message and forget can still retract it.
+        if let Some(Err(error)) = self.sending.join_next().await {
+            tracing::warn!(%error, "Discord read acknowledgement task failed");
+        }
         self.at.as_mut().await;
-        let reads: Vec<(String, String)> = self.waiting.drain().collect();
-        if let [(channel, message)] = reads.as_slice() {
-            let (api, channel, message) = (self.api.clone(), channel.clone(), message.clone());
-            tokio::spawn(async move {
-                if let Err(error) = api.ack(&channel, &message).await {
+        let reads = self.next_batch();
+        let api = self.api.clone();
+        self.sending.spawn(async move {
+            if let [(channel, message)] = reads.as_slice() {
+                if let Err(error) = api.ack(channel, message).await {
                     tracing::warn!(%error, "could not mark a Discord channel read");
                 }
-            });
-            return;
+            } else if let Err(error) = api.ack_bulk(&reads).await {
+                tracing::warn!(%error, "could not mark Discord channels read");
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn marking_unread_can_retract_a_read_from_a_later_batch() {
+        let mut acks = ReadAcks::new(Arc::new(Api::anonymous().unwrap()));
+        for channel in 0..=ACK_BULK_LIMIT {
+            acks.read(channel.to_string(), "42".into());
         }
-        for batch in reads.chunks(ACK_BULK_LIMIT) {
-            let (api, batch) = (self.api.clone(), batch.to_vec());
-            tokio::spawn(async move {
-                if let Err(error) = api.ack_bulk(&batch).await {
-                    tracing::warn!(%error, "could not mark Discord channels read");
-                }
-            });
-        }
+        assert_eq!(acks.next_batch().len(), ACK_BULK_LIMIT);
+        let pending = acks.waiting.keys().next().unwrap().clone();
+        acks.forget(&pending);
+        assert!(!acks.waiting());
+    }
+
+    #[tokio::test]
+    async fn busy_sender_preserves_pending_reads_and_stops_with_the_session() {
+        let mut acks = ReadAcks::new(Arc::new(Api::new(String::new()).unwrap()));
+        let (alive, stopped) = tokio::sync::oneshot::channel::<()>();
+        acks.sending.spawn(async move {
+            let _alive = alive;
+            std::future::pending::<()>().await;
+        });
+        acks.read("1".into(), "2".into());
+        acks.at.as_mut().reset(Instant::now());
+        assert!(
+            tokio::time::timeout(Duration::from_millis(20), acks.send_when_due())
+                .await
+                .is_err()
+        );
+        acks.read("1".into(), "3".into());
+        assert_eq!(acks.waiting["1"], "3");
+        acks.forget("1");
+        assert!(!acks.waiting());
+        drop(acks);
+        assert!(
+            tokio::time::timeout(Duration::from_secs(1), stopped)
+                .await
+                .unwrap()
+                .is_err()
+        );
     }
 }

@@ -6,7 +6,11 @@
 use std::fmt::Write as _;
 use std::{env, path::PathBuf, process::Command};
 
+#[path = "build/translations.rs"]
+mod translations;
+
 fn main() {
+    translations::compile();
     theme_template();
     for file in [
         "vp8.c",

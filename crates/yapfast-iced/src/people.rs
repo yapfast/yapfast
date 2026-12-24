@@ -507,7 +507,11 @@ impl<'a> crate::ctx::Ctx<'a> {
         compact: bool,
     ) -> Element<'a, Message> {
         let theme = self.look.theme;
-        let place = format!("{channel} — {server}");
+        let place = if self.privacy.covers(crate::privacy::Detail::Servers) {
+            channel.to_owned()
+        } else {
+            format!("{channel} — {server}")
+        };
         let speaker = self
             .look
             .glyph(Icon::Volume, (size + 1.0) as u32, theme.live);

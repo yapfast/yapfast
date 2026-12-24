@@ -538,10 +538,12 @@ async fn an_attachment_option_is_uploaded_first() {
         json!([{"type": 11, "name": "file", "value": 0}]),
     );
     run.files = vec!["a.png".into()];
+    let file = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(file.path(), [7; 300]).unwrap();
     assert!(
         fixture
             .discord
-            .run_command(run, vec![vec![7; 300]])
+            .run_command(run, vec![file.path().to_owned()])
             .await
             .unwrap()
     );
@@ -889,11 +891,16 @@ async fn a_form_of_choices_checkboxes_and_files_submits_them_in_one_request() {
         ]),
         files: vec!["before.png".into(), "after.png".into()],
     };
-    // A file named but not read never goes.
+    let folder = tempfile::tempdir().unwrap();
+    let before = folder.path().join("first");
+    let after = folder.path().join("second");
+    std::fs::write(&before, [1; 10]).unwrap();
+    std::fs::write(&after, [2; 20]).unwrap();
+    // A file named but not supplied never goes.
     assert!(
         fixture
             .discord
-            .submit_form(&submit, vec![vec![1; 10]])
+            .submit_form(&submit, vec![before.clone()])
             .await
             .is_err()
     );
@@ -901,7 +908,7 @@ async fn a_form_of_choices_checkboxes_and_files_submits_them_in_one_request() {
     assert!(
         fixture
             .discord
-            .submit_form(&submit, vec![vec![1; 10], vec![2; 20]])
+            .submit_form(&submit, vec![before, after])
             .await
             .unwrap()
     );

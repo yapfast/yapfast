@@ -8,6 +8,7 @@ fn main() -> io::Result<()> {
     build_info();
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         println!("cargo:rerun-if-changed=packaging/windows/yapfast.rc");
+        println!("cargo:rerun-if-changed=packaging/windows/yapfast.manifest");
         println!("cargo:rerun-if-changed=assets/icons/app/yapfast.ico");
         windows_resources()?;
     }

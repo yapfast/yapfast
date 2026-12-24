@@ -18,6 +18,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
+  BUN_VERSION: 1.4.3
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0 # incremental builds only bloat the CI cache
 jobs:
@@ -32,9 +33,19 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      # Check links and fixture hashes even on docs-only and media-only PRs.
+      # Check links and fixture assets even on docs-only and media-only PRs.
       - run: scripts/check-doc-links
+      - run: scripts/i18n check
       - run: scripts/check-plugin-fixtures
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Type-check and reproduce the QuickJS bundles
+        run: |
+          scripts/sdk-types --check
+          (cd sdk && bun install --frozen-lockfile --ignore-scripts && bun run check && bun test tests)
+          for entry in plugins/*/plugin.ts; do bun sdk/build.ts "$entry"; done
+          git diff --exit-code -- plugins
       - id: changes
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -162,7 +173,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: ${{ matrix.name == 'tests' }}
         with:
-          bun-version: 1.4.5
+          bun-version: ${{ env.BUN_VERSION }}
       - name: fake Discord tests
         if: ${{ matrix.name == 'tests' }}
         run: scripts/test-fake-discord
@@ -175,6 +186,7 @@ jobs:
         run: |
           cargo build --locked --profile fast --workspace
           target/fast/yapfast --smoke-test
+          python3 -B sdk/tests/smoke.py
       # Only main writes the cache; PRs just read it. Each run saves a new
       # entry and GitHub drops the oldest past the repo's 10 GB.
       - name: trim the kache store to max-size and stop writing to it

@@ -178,6 +178,8 @@ impl App {
     /// again, keeping each that comes out the same.
     fn make_lists(&mut self) {
         let tree = crate::sidebar::tree::on(self);
+        self.sidebar
+            .follow_scroll(&self.client.state().navigation, tree);
         if tree {
             crate::sidebar::tree::follow_place(self);
         }
@@ -285,6 +287,10 @@ impl App {
     /// Takes in what changed in the client's state; returns the work that
     /// follows (a scroll, pictures to ask for, rows to report).
     pub fn sync(&mut self) -> Task<Message> {
+        self.sync_after_events(false)
+    }
+
+    pub(crate) fn sync_after_events(&mut self, pictures_only: bool) -> Task<Message> {
         self.report_folds();
         #[cfg(feature = "plugins")]
         self.report_open_folders();
@@ -352,6 +358,7 @@ impl App {
         ];
         self.cards.sync(&self.client.app, &self.profiles);
         crate::friends::friends_sync(self);
+        crate::discover::sync_pictures(self);
         self.quick.sync(self.client.state());
         crate::active_now::active_now_sync(self);
         {
@@ -506,7 +513,11 @@ impl App {
         }
         {
             let mut cx = crate::ctx::cx!(self);
-            if let Some(picker) = self.win.picker.get_mut() {
+            // Picker views read pictures directly. Rebuilding the server
+            // lists for each batch of thumbnails stalls fast scrolling.
+            if let Some(picker) = self.win.picker.get_mut()
+                && !pictures_only
+            {
                 picker.sync(&mut cx);
             }
         }
@@ -520,7 +531,7 @@ impl App {
         crate::suggest::mentions_sync(self);
         self.person.sync(self.client.state());
         tasks.push(self.server_settings_sync());
-        tasks.push(self.server_dialogs.sync(self.client.state()));
+        tasks.push(self.server_dialogs.sync(&self.client.app));
         tasks.push(self.channel_settings_sync());
         tasks.push(self.ask());
         tasks.push(self.sign_in.sync(self.client.state(), self.client.root()));
@@ -744,6 +755,9 @@ impl App {
     /// cards or pictures, and builds none as the roster churns. A group
     /// DM's list shows as a server channel's does.
     fn roster_source(&self) -> Option<Arc<Vec<yapfast_core::chat::ChatMember>>> {
+        if crate::members::closing(self) {
+            return self.roster.members.clone();
+        }
         match &self.client.state().members {
             Some(Ok(members)) if crate::header::members_shown(self) => Some(members.clone()),
             _ => None,
@@ -1144,6 +1158,8 @@ impl App {
                 urls.push(url.to_owned());
             }
         };
+        // A folded folder may omit the open server from its preview.
+        want(crate::window_bar::server_icon(self));
         for item in &self.rail.items {
             want(item.icon.as_deref());
             if let Some(crate::pictures::GroupIcon::Pair(pair)) = &item.group_icon {
@@ -1406,9 +1422,28 @@ impl App {
         {
             want(Some(url));
         }
-        if crate::call::stage::stage_shown(self) {
+        // Someone in the call has their GIF asked for once they speak, and
+        // kept from then on, so that it goes on at once the next time.
+        let speaking_avatar = |person: &yapfast_core::voice::Participant| {
+            moving_avatar(person.avatar.as_deref()).filter(|gif| {
+                crate::call::speaking(person) || state.pictures.contains_key(gif.as_str())
+            })
+        };
+        if crate::call::stage::stage_shown(self) || !self.call.popouts.is_empty() {
             for person in &state.voice.participants {
                 want(person.avatar.as_deref());
+                want(speaking_avatar(person).as_deref());
+            }
+        } else if state.voice.active() && self.layout.dock_people {
+            for person in state
+                .voice
+                .participants
+                .iter()
+                .filter(|person| !person.local)
+                .take(crate::call::dock::LISTED)
+            {
+                want(person.avatar.as_deref());
+                want(speaking_avatar(person).as_deref());
             }
         }
         for url in crate::search_popout::pictures(self)

@@ -15,7 +15,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use yapfast_plugin_api::PluginId;
 use yapfast_plugin_api::call::{CommandInvocation, HostReturn, ReactionCount};
 use yapfast_plugin_api::event::{EventEnvelope, EventKind, Network as PluginNetwork, RoomView};
-use yapfast_plugin_api::hook::{AttachmentPending, Draft};
+use yapfast_plugin_api::hook::{AttachmentPending, Draft, LockedEmoji, LockedSticker};
 
 use yapfast_plugin_api::manifest::{CommandDecl, OptionKind};
 use yapfast_plugin_api::message::PluginStatus;
@@ -579,8 +579,8 @@ impl Application {
     ///
     /// It is read from the same number the bridge reads before it writes an
     /// event, so the gateway builds a payload for exactly the kinds that would
-    /// be handed on. The enabled set is the only thing that changes it, and the
-    /// two places that change that call [`Self::watch_gateway`].
+    /// be handed on. Replacing a manifest can change this mask even when
+    /// the enabled switch stays on.
     #[cfg(feature = "discord")]
     fn plugin_kinds(&self) -> u64 {
         let Some(plugins) = self.state.plugins.as_deref() else {
@@ -1424,18 +1424,14 @@ pub(crate) fn message_view(
         .map_or(yapfast_discord::ready::PRIVATE, |(guild, _)| guild);
     let server = snapshot.servers.iter().find(|server| server.id == guild);
     let own = message.author_id == me;
+    let (name, avatar) = discord.message_author(Some(guild), message);
     let author = PersonView {
         id: message.author_id.clone(),
-        name: discord
-            .name(guild, &message.author_id)
-            .unwrap_or_else(|| message.author.clone()),
+        name,
         display_name: None,
         own,
         bot: message.bot,
-        avatar: crate::plugins::world::web_avatar(Some(&discord.avatar(
-            (guild != yapfast_discord::ready::PRIVATE).then_some(guild),
-            &message.author_id,
-        ))),
+        avatar: crate::plugins::world::web_avatar(Some(&avatar)),
     };
     // The message as the timeline names it, `d:<id>`, which is what
     // `messages.get`, a decoration, a menu row and every call about a message
@@ -1479,7 +1475,7 @@ pub(crate) fn message_view(
         },
         mentions_me: message.mentions_me(&me, server.map(|server| &*server.marks)),
         pinned: message.pinned,
-        webhook: message.webhook_id.is_some(),
+        webhook: message.webhook.is_some(),
         stickers: discord_stickers(message),
         flags: message.flags,
         embeds: message
@@ -2187,6 +2183,7 @@ mod tests {
             reply_to: None,
             attachments: Vec::new(),
             reply_ping: None,
+            ..Default::default()
         }
     }
 

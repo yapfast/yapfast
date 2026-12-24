@@ -184,6 +184,17 @@ impl Draft {
         whole(&self.0.borrow().editor)
     }
 
+    /// Inspect individual lines without joining a copy of the draft.
+    pub fn any_line(&self, mut matches: impl FnMut(&str) -> bool) -> bool {
+        self.0
+            .borrow()
+            .editor
+            .buffer()
+            .lines
+            .iter()
+            .any(|line| matches(line.text()))
+    }
+
     /// Whether an input method is composing: its preedit is in the text,
     /// not typed yet.
     pub fn composing(&self) -> bool {
@@ -2176,6 +2187,24 @@ mod pointer_tests {
         }
         assert_eq!(offset(), bottom - 24.0, "small touchpad deltas accumulate");
         assert_eq!(draft.text(), text);
+    }
+
+    #[test]
+    fn an_outlined_form_area_scrolls_only_after_four_lines() {
+        install_fonts();
+        let theme = crate::theme::Theme::new("test", true).worked_out();
+        let draft = Draft::default();
+        for (text, overflow) in [("1\n2\n3\n4", false), ("1\n2\n3\n4\n5", true)] {
+            draft.reset(text);
+            let area =
+                crate::form::area(&theme, &draft, "area", "", 100, true, |_| Message::Nothing);
+            let _ui = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                Size::new(400.0, 200.0),
+                area,
+            );
+            assert_eq!(draft.0.borrow().scroll.is_some(), overflow);
+        }
     }
 
     #[test]

@@ -140,7 +140,7 @@ fn checked_parts(path: &Path, shown: &str) -> anyhow::Result<Vec<String>> {
                 }
                 parts.push(name.to_owned());
             }
-            // `./plugin.wasm` reads the same file.
+            // `./plugin.js` reads the same file.
             Component::CurDir => {}
             Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
                 bail!("`{shown}` isn't a path inside the plugin's directory")
@@ -482,7 +482,8 @@ mod tests {
 
     #[test]
     fn a_module_with_the_same_first_bytes_is_not_a_pointer() {
-        let module = b"\0asm\x01\0\0\0version https://git-lfs.github.com/spec/v1\n";
+        let module =
+            b"yapfast.register({}) //\x01\0\0\0version https://git-lfs.github.com/spec/v1\n";
         assert_eq!(lfs_pointer(module), None);
     }
 
@@ -501,16 +502,16 @@ mod tests {
 
     #[test]
     fn refuses_a_path_that_climbs_out_of_the_plugin() {
-        assert!(checked_parts(Path::new("../outside.wasm"), "../outside.wasm").is_err());
+        assert!(checked_parts(Path::new("../outside.js"), "../outside.js").is_err());
         assert!(
             checked_parts(Path::new("/etc/passwd"), "/etc/passwd").is_err(),
             "an absolute path leaves the folder too"
         );
         assert!(checked_parts(Path::new(""), "").is_err());
         assert_eq!(
-            checked_parts(Path::new("./plugin.wasm"), "./plugin.wasm")
+            checked_parts(Path::new("./plugin.js"), "./plugin.js")
                 .expect("a path that stays inside"),
-            vec!["plugin.wasm".to_owned()]
+            vec!["plugin.js".to_owned()]
         );
     }
 }

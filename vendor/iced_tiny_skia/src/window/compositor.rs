@@ -117,8 +117,10 @@ impl crate::graphics::Compositor for Compositor {
             )
             .expect("Resize surface");
 
-        surface.clip_mask =
-            tiny_skia::Mask::new(width, height).expect("Create clip mask");
+        // Yapfast port (patch 48): only a clipped path needs a full mask.
+        if (surface.clip_mask.width(), surface.clip_mask.height()) != (1, 1) {
+            surface.clip_mask = tiny_skia::Mask::new(1, 1).expect("Create clip mask");
+        }
         surface.layer_stack.clear();
     }
 
@@ -355,7 +357,7 @@ pub fn screenshot(
     let mut offscreen_buffer: Vec<u32> =
         vec![0; size.width as usize * size.height as usize];
 
-    let mut clip_mask = tiny_skia::Mask::new(size.width, size.height)
+    let mut clip_mask = tiny_skia::Mask::new(1, 1)
         .expect("Create clip mask");
 
     renderer.draw(

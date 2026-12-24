@@ -488,6 +488,16 @@ fn unwraps_resent_packets() {
 }
 
 #[test]
+fn nack_diagnostics_count_every_loss_but_show_only_twelve() {
+    let mut packet = vec![0; 12];
+    packet.extend([255; 256]);
+    assert_eq!(
+        describe_rtcp(205, 1, &packet),
+        "1088 packets: 65535 0 1 2 3 4 5 6 7 8 9 10"
+    );
+}
+
+#[test]
 fn writes_nacks_and_receiver_reports_that_read_back() {
     let lost = [65530, 65531, 65535, 4, 40];
     let packet = nack(1, 2, &lost);

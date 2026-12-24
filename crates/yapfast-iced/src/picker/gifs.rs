@@ -3,8 +3,8 @@
 //! terms; the GIFs found, in Discord's masonry of columns about 200 px wide.
 //! A click sends a GIF, Shift and a click puts it in the composer, and its
 //! star keeps it among the favourites. Back, or Escape, goes home; Escape
-//! there, or Ctrl+G, closes the picker. Only the pictures in sight and a
-//! screen either side are asked of the core, at their tiles' sizes.
+//! there, or Ctrl+G, closes the picker. Only nearby pictures are asked of
+//! the core, at their tiles' sizes, with more kept ahead than behind.
 
 use std::hash::{Hash, Hasher};
 
@@ -26,6 +26,7 @@ use crate::{
     pictures::Icon,
     style::rounded,
 };
+use yapfast_core::i18n::tr;
 
 /// The home's tiles' height, and how many placeholders a search shows
 /// while it loads.
@@ -73,9 +74,9 @@ impl Item {
 pub struct Gifs {
     grid: Grid<Item>,
     note: String,
-    /// The pictures last asked for, with their sizes, and whether the grid
+    /// The tiles last asked for and whether the grid
     /// was near its end.
-    asked: Vec<(String, u32, u32)>,
+    previews: kit::Previews,
     near_end: bool,
     /// The core's search as the field was last given it.
     query: String,
@@ -171,7 +172,7 @@ impl Picker {
                 } else if let Some(error) = &gifs.error {
                     note.clone_from(error);
                 } else if gifs.results.is_empty() {
-                    note = "No GIFs match your search.".into();
+                    note = tr("No GIFs match your search.").into();
                 }
                 for gif in gifs.results.iter().filter(|_| !gifs.loading) {
                     tile(
@@ -189,11 +190,11 @@ impl Picker {
                 Some(all) => {
                     let shown = state.shown_favorite_gifs();
                     if all.is_empty() {
-                        note = "Click the star in the corner of a GIF to favorite it. \
-                                Favorites will show up here!"
-                            .into();
+                        note = tr("Click the star in the corner of a GIF to favorite it. \
+                                Favorites will show up here!")
+                        .into();
                     } else if shown.is_empty() {
-                        note = "No favorite GIFs match your search.".into();
+                        note = tr("No favorite GIFs match your search.").into();
                     }
                     for favorite in shown {
                         tile(
@@ -223,22 +224,29 @@ impl Picker {
             );
         }
         grid.height = grid.height.max(masonry.bottom());
+        tab.previews = kit::Previews::default();
         tab.grid = grid;
         tab.note = note;
         picker.hover = None;
     }
 
-    /// Asks for the pictures of the tiles in sight and a screen either
-    /// side, letting go of the rest, and says whether the grid is near its
-    /// end.
+    /// Ask for nearby pictures and report when the grid is near its end.
     pub(super) fn ask_gifs(&mut self, cx: &mut Cx<'_>) {
         let picker = &mut *self;
         let scroll = picker.scroll;
         let Some(tab) = &mut picker.gifs else {
             return;
         };
-        let mut asked: Vec<(String, u32, u32)> = Vec::new();
-        for (_, tile) in tab.grid.in_sight(scroll) {
+        let near_end = scroll.top + scroll.height >= tab.grid.height - NEAR_END;
+        let Some(indices) = tab
+            .previews
+            .changed(&tab.grid, scroll, near_end != tab.near_end)
+        else {
+            return;
+        };
+        let mut asked: Vec<(String, u32, u32)> = Vec::with_capacity(indices.len());
+        for &index in indices {
+            let tile = &tab.grid.tiles[index];
             let src = tile.item.src();
             if src.is_empty() || asked.iter().any(|(known, _, _)| known == src) {
                 continue;
@@ -250,11 +258,6 @@ impl Picker {
             };
             asked.push((src.to_owned(), tile.at.width as u32, height as u32));
         }
-        let near_end = scroll.top + scroll.height >= tab.grid.height - NEAR_END;
-        if asked == tab.asked && near_end == tab.near_end {
-            return;
-        }
-        tab.asked.clone_from(&asked);
         tab.near_end = near_end;
         cx.client.dispatch(Action::GifsShown {
             shown: asked,
@@ -364,20 +367,20 @@ impl<'a> View<'a> {
             header = header.push(
                 self.cx
                     .look
-                    .icon_button(Icon::ChevronLeft, "Back", Message::Picker(Event::Back))
+                    .icon_button(Icon::ChevronLeft, tr("Back"), Message::Picker(Event::Back))
                     .size(34.0, 20),
             );
         }
         let placeholder = if view == GifView::Favorites {
-            "Search Favorites"
+            tr("Search Favorites")
         } else {
-            "Search Klipy"
+            tr("Search Klipy")
         };
         let field = kit::search_field(&picker.field, placeholder, theme);
         if view == GifView::Trending {
             let raised = theme.raised;
             let title = container(
-                text("Trending GIFs")
+                text(tr("Trending GIFs"))
                     .size(16)
                     .font(crate::fonts::BOLD)
                     .color(theme.text),
@@ -434,17 +437,17 @@ impl<'a> View<'a> {
                 .style(move |_| rounded(ground, 5))
         ];
         if shown.is_some() {
-            layers = layers.push(
-                self.cx
-                    .shot(Shot::new(shown, size).fit(Fit::Cover).radius(5.0).bare()),
-            );
+            layers = layers.push(self.cx.picker_shot(
+                &self.s.previews,
+                Shot::new(shown, size).fit(Fit::Cover).radius(5.0).bare(),
+            ));
         }
         let hovered = picker.hover == Some(index);
         // The home's tiles are labelled over a dimmed picture, dimmer under
         // the pointer.
         let label = match item {
-            Item::Favorites(_) => Some((Some(Icon::StarFilled), "Favorites".to_owned())),
-            Item::Trending(_) => Some((Some(Icon::TrendingUp), "Trending GIFs".to_owned())),
+            Item::Favorites(_) => Some((Some(Icon::StarFilled), tr("Favorites").to_owned())),
+            Item::Trending(_) => Some((Some(Icon::TrendingUp), tr("Trending GIFs").to_owned())),
             Item::Term { name, .. } => Some((None, name.clone())),
             _ => None,
         };
@@ -489,9 +492,9 @@ impl<'a> View<'a> {
             && hovered
         {
             let tip = if *favorite {
-                "Remove from Favorites"
+                tr("Remove from Favorites")
             } else {
-                "Add to Favorites"
+                tr("Add to Favorites")
             };
             let star = kit::star(
                 self.cx.look,
@@ -537,11 +540,13 @@ impl<'a> View<'a> {
             );
         }
         column![
-            text("Your perfect GIF is in another castle. Try the suggested keywords below!")
-                .size(14)
-                .color(theme.secondary)
-                .align_x(Alignment::Center)
-                .width(Length::Fill),
+            text(tr(
+                "Your perfect GIF is in another castle. Try the suggested keywords below!"
+            ))
+            .size(14)
+            .color(theme.secondary)
+            .align_x(Alignment::Center)
+            .width(Length::Fill),
             container(terms.wrap()).center_x(Length::Fill)
         ]
         .spacing(10)

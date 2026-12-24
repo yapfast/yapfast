@@ -48,7 +48,9 @@ and six faces each, with how many more. Discord's card puts everyone in
 one row; by channel, it says who is together. A muted server still lists
 them.
 Click a folder to show its servers on a strip of the folder's colour.
-Click again to close it. A closed folder shows its first four servers'
+Click again to close it. In a combined server tree, the same click
+shows or hides the folder's servers immediately, even when the selected
+channel stays open. A closed folder shows its first four servers'
 icons by default. With **Use plain folder icons** on in Appearance, it
 shows the same coloured folder icon as an open folder. In either case,
 a closed folder shows the speaker only for the call this account is in.
@@ -70,9 +72,31 @@ right click on one opens its own choices beside the list
 (`place_menus::server_choices`, `Menu::side`): mute for each time or
 Unmute server, its levels and its two switches, which change that server
 alone and leave the menu open, a level or a switch checked in place.
-Close all folders comes last while a folder is open.
+While Discord is connected, Folder settings comes after Servers
+(`server_dialogs.rs`): a dialog with the folder's name, its colour from
+Discord's 21 swatches (the first its default, and a colour another client
+picked that isn't a swatch as a swatch of its own), Delete folder, Cancel
+and Done. Enter saves and Escape closes; the rail shows the new name and
+colour at once, and a refused save puts them back and says why in the
+dialog. Delete folder takes the folder apart, leaving its servers where
+they were, each on its own. Close all folders comes last while a folder is
+open.
 A middle click on a server or a folder marks it all read, as its menu's
 Mark as read does.
+
+Themes can list servers by name on a vertical rail. Set `chrome.rail.mode`
+to `text` for names alone or `hybrid` for an icon beside each name. Hybrid
+rows use initials when a server has no picture. Hiding `server-icons` in
+`chrome.hide` keeps the names alone. Set `chrome.rail.width` (96–320 px)
+to leave room for names and counts. Both list modes conflict with
+`layout.rail_tiles`.
+
+Under `chrome.rail.rows`, themes can set the row `height` (16–48 px),
+corner `radius` (0–24, at most half the height), `gap` (0–12), horizontal
+`padding` (0–16), `spacing` between items (0–16), hybrid `icon` size
+(12–24, limited to the row height) and `text` size (11–18). The selected
+row uses the accent colour unless `selected` is `neutral`, which gives
+it a faint background in the theme's text colour.
 
 With Peek at channels on (Settings → Messages, `peek_channels`), holding Alt
 alone over a channel or DM row shows its newest messages beside the
@@ -89,10 +113,22 @@ a double click unsets it. Everything that places itself by either panel
 reads `sidebar::width`, `members::width` or `conversation::navigation`,
 never the panels' own widths.
 
+A theme can make a vertical text rail resizable. Set `chrome.rail.resize`
+to the id of an active slider that sets `chrome.rail.width` within 96–320 px.
+For example, a slider with `"id": "width"` and
+`"paths": ["chrome.rail.width"]` pairs with `"resize": "width"`.
+Dragging the rail's inner edge previews the width in the slider's steps.
+Releasing it saves the same option as Settings. Double-clicking the edge
+restores the slider's default.
+
 The sidebar builds rows near the visible area using the scroll position
 reported on redraw. When the list shrinks, it limits that position to the
 new scroll range before choosing which rows to build. A list that fits
 starts directly below its header and reports a scroll position of zero.
+DM Home, Favorites and each server remember their own scroll position while
+the app is open. The combined server tree has one position of its own.
+When a plugin opens the sidebar over chat, only the open panel reports
+its scroll position. The folded strip's space stays reserved beside the rail.
 
 The sidebar (`sidebar/`: its rows' model in `rows.rs`, the top, channels,
 voice and DM rows each a file) shows, on the DM
@@ -215,7 +251,15 @@ server's name has Discord's green badge before it
 Community badge, and another at Boost level 1 to 3 has the level, its
 number in a scallop, before the name.
 
-The account's card (`account.rs`) spans the foot of both: the avatar with
+The home tile starts level with the sidebar. Its divider lines up with
+the bottom of the 50 px sidebar and chat headers. The default sidebar
+outline curves around the top left corner and continues across the chat.
+The title bar leaves 8 px between the back and forward buttons.
+
+The account's card (`account.rs`) spans the foot of both. The standard
+card is 58 px tall with a 6 px inset at the sides and bottom. Its fill
+distinguishes it from the rail. A theme can set the fill with `account`.
+It shows the avatar with
 its decoration and presence, in a green ring while the microphone carries
 voice in a call (without a Discord presence, in the preview or a Matrix
 build, a dot instead: the accent in the preview, green online, grey
@@ -224,7 +268,9 @@ pointer), with the account's nameplate filling the card (`PlateRow::account`:
 .4 strong, .6 and playing under the pointer, its palette from .1 to .4), and
 the mic, headphones and Settings. As Discord's, the buttons keep their
 carets at every width and the name and status are cut with "…" to what
-they leave. The avatar and the name open the
+they leave. When Discord is connected and no activity or custom status
+takes the line, it shows the chosen presence, including Invisible.
+The avatar and the name open the
 status's popover once Discord is linked. Right-click the account avatar
 in the dock or click the larger avatar in the popover to open it in the
 image viewer. Without a linked Discord account, clicking the dock avatar

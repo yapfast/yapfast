@@ -12,11 +12,11 @@ fn installed(capabilities: &str) -> (tempfile::TempDir, Application) {
     let data = tempfile::tempdir().expect("a data folder");
     let id = yapfast_plugin_api::PluginId::parse("com.example.keys").expect("an id");
     let module = std::fs::read(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testing/plugins/echo.wasm"),
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testing/plugins/echo.js"),
     )
     .expect("the fixture");
     let manifest = format!(
-        r#"{{ "api": 1, "id": "{id}", "name": "Keys", "version": "0.1.0", "wasm": "plugin.wasm",
+        r#"{{ "api": 2, "id": "{id}", "name": "Keys", "version": "0.1.0", "script": "plugin.js",
         "activation": {{ "on": ["event:key_down", "event:key_up"] }},
         "permissions": {{ "capabilities": [{capabilities}] }} }}"#
     );

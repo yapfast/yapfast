@@ -47,6 +47,7 @@
 // /_control/burst tells how many it has posted. POST /_control/speakers-start
 // makes Bob, Carol and Dave speak a tone without pause in every call Alice is
 // in, and /_control/speakers-stop stops them.
+// POST /_control/webhook posts as two names on one webhook in #general.
 // POST /_control/chat-start makes Bob post in
 // #general every 2 s; POST /_control/chat-stop stops him. POST
 // /_control/activity-stale says the member list's Activity feed is stale, and
@@ -91,9 +92,13 @@
 // disconnects her from voice. GET /_control/voice-primes lists the short
 // packets that came before each address discovery, as Drover-style priming
 // sends them. GET /_control/voice-identifies lists the tokens voice
-// connections identified with. POST /_control/elsewhere has Alice join the
-// Lounge on another client, whose session her voice state then names, and
-// ends her calls here; ?leave leaves it there. Op 4 with no channel takes
+// connections identified with. POST /_control/stage makes "Town hall", a
+// stage channel, which Alice joins in the audience, suppressed; POST
+// /_control/stage-person?as=invited invites her to speak, ?as=speaker
+// reports her acceptance, and ?as=audience moves her back.
+// POST /_control/elsewhere has Alice join the Lounge on another client,
+// whose session her voice state then names, and ends her calls here;
+// ?leave leaves it there. Op 4 with no channel takes
 // her out of voice whichever session sent it, as Discord may, so a client
 // must not send it for another's call. Joining "Create Room" has a bot move Alice to
 // "Alice's room", made the first time, on another voice server; POST /_control/stream-move with a stream key
@@ -166,6 +171,10 @@
 // as `since` on each relationship says. GET /users/{id}/badges gives Bob's playing time its level,
 // GET /_control/badge-reads counts those requests, and /assets/content/ serves
 // the level's SVGs.
+// POST /_control/voice-activity?user=bob&instance=ID starts a Discord Activity
+// where someone is in voice, with EMBEDDED_ACTIVITY_UPDATE_V2, and with ?stop
+// ends it. /assets/{hash}.mp3, where the web client's own sounds are, serves
+// testing/fixtures' MP3 tone.
 // Bob's Factorio has two Rich Presence buttons, "Join the factory" and "Mod
 // list", whose labels alone his presence carries, with its session_id, as
 // others' presences mostly come. GET
@@ -264,7 +273,9 @@
 // /channels/{id}/invites makes an invite to a channel of "Server" or of a
 // `--servers` filler, which @everyone may, as on Discord, and GET
 // /_control/invites lists them, each with the location its
-// X-Context-Properties named, as Invite to Server's does.
+// X-Context-Properties named, as Invite to Server's does. "Server"'s guild
+// object has the vanity code "server", so a member with only channel-level
+// invite permission can send https://discord.gg/server in the DM.
 // Alice's Crew role may manage channels: POST /guilds/{id}/channels makes a
 // channel or category in "Server", and GET, PATCH and DELETE /channels/{id}
 // read, change and delete one, each with its CHANNEL_ event. Deleting a
@@ -275,8 +286,8 @@
 // /users/@me/guilds/{id} leaves "Server", owned by Bob, with GUILD_DELETE and
 // GUILD_MEMBER_REMOVE, and READY leaves it out until POST /_control/rejoin
 // brings her back with its GUILD_CREATE. So does joining by an invite: GET
-// /invites/{code} resolves one Alice made, or "server", which lands in
-// "Server"'s #general as a vanity code would, and POST /invites/{code} joins
+// /invites/{code} resolves one Alice made, or "server", which is "Server"'s
+// vanity code and lands in its #general, and POST /invites/{code} joins
 // from her gateway session. GET /_control/invite-joins lists each join with
 // its X-Context-Properties and session. POST /_control/invite-captcha makes
 // the next join ask for an hCaptcha, as the QR ticket's does, and POST
@@ -480,6 +491,8 @@ const BEA: User = { id: "1400000000000000099", username: "bea", global_name: "Be
 // changes through the next READY.
 let apiToken = TOKEN;
 let refreshingTo: string | null = null;
+// Reject just the next Identify, even when REST still accepts the same login.
+let rejectIdentify = false;
 /** Whether Alice has Nitro: `--nitro`, or POST /_control/nitro, with ?off
  *  to take it away again, which tells her session with USER_UPDATE. */
 let nitro = args.nitro;
@@ -499,6 +512,8 @@ const CREATE_ROOM = "1400000000000000104";
 const ALICES_ROOM = "1400000000000000105";
 // The Leads' voice channel, hidden from Alice; see /_control/hidden-voice.
 const LEADS_ROOM = "1400000000000000107";
+// "Town hall", a stage channel; see /_control/stage.
+const STAGE = "1400000000000000108";
 // #ideas, a forum: its posts are threads.
 const FORUM = "1400000000000000106";
 const MODS = "1400000000000000110";
@@ -1422,6 +1437,7 @@ type Message = {
   id: string;
   channel: string;
   author: User;
+  webhook?: boolean;
   content: string;
   type: number;
   nonce?: string;
@@ -1535,6 +1551,7 @@ function wireMessage(message: Message, origin: string, nested = false): Record<s
     flags: (threads.has(message.id) && message.channel !== message.id ? 1 << 5 : 0) | (message.flags ?? 0),
     components: message.components?.(origin) ?? [],
   };
+  if (message.webhook) wire.webhook_id = message.author.id;
   if (message.nonce) wire.nonce = message.nonce;
   if (message.interaction) {
     wire.application_id = message.interaction.application;
@@ -1698,6 +1715,7 @@ function previewUpdate(message: Message, origin: string) {
 /** A message as the gateway dispatches it: with the server and the author's member. */
 function dispatched(message: Message, origin: string) {
   if (privates.has(message.channel)) return wireMessage(message, origin);
+  if (message.webhook) return { ...wireMessage(message, origin), ...guildOf(message.channel) };
   const { user: _, ...profile } = memberIn(guildOf(message.channel).guild_id, message.author);
   return { ...wireMessage(message, origin), ...guildOf(message.channel), member: profile };
 }
@@ -1991,6 +2009,7 @@ type Thread = {
   members: Map<string, number>;
   /** A forum post's tags, by id, and whether it's pinned to the top. */
   tags?: string[]; pinned?: boolean;
+  settings?: { flags: number; muted: boolean; mute_config: unknown };
 };
 const threads = new Map<string, Thread>();
 
@@ -1998,7 +2017,7 @@ const threads = new Map<string, Thread>();
 function wireThreadMember(thread: Thread) {
   return {
     id: thread.id, user_id: ALICE, join_timestamp: iso(thread.members.get(ALICE)!), flags: 1,
-    muted: false, mute_config: null,
+    muted: false, mute_config: null, ...thread.settings,
   };
 }
 
@@ -2246,7 +2265,7 @@ const readStates = new Map<string, { last: string; mentions: number }>([
 // `mute` and `deaf` are the server's, which a moderator sets.
 type VoiceState = {
   guild: string | null; channel: string; self_mute: boolean; self_deaf: boolean; session: string; self_stream?: boolean; self_video?: boolean;
-  mute?: boolean; deaf?: boolean; suppress?: boolean;
+  mute?: boolean; deaf?: boolean; suppress?: boolean; request_to_speak_timestamp?: string;
 };
 /** The session of Alice's other client, such as her phone. */
 const OTHER_CLIENT = "voice-alice-phone";
@@ -2314,7 +2333,7 @@ function wireVoiceState(userId: string, state: VoiceState | undefined, left: str
     mute: state?.mute ?? false,
     deaf: state?.deaf ?? false,
     suppress: state?.suppress ?? false,
-    request_to_speak_timestamp: null,
+    request_to_speak_timestamp: state?.request_to_speak_timestamp ?? null,
   };
 }
 
@@ -2613,6 +2632,7 @@ function guildChannels(): GuildChannel[] {
     channel(CREATE_ROOM, "Create Room", 2, 2, CATEGORY),
     ...(roomMade ? [channel(ALICES_ROOM, "Alice's room", 2, 3, CATEGORY)] : []),
     ...(leadsRoomMade ? [leadsRoom()] : []),
+    ...(stageMade ? [stageChannel()] : []),
     ...rooms.map((id, n) => channel(id, `room-${n + 1}`, 0, 2 + n, CATEGORY)),
     ...madeChannels.values(),
   ]
@@ -2639,7 +2659,8 @@ function guildChannels(): GuildChannel[] {
 // /auth/mfa/sms/send answers with a hidden phone number. GET
 // /_control/mfa lists the confirmations tried. POST /_control/guild sets
 // the boost level and features, as `{"premium_tier": 2, "features":
-// ["BANNER"]}`, the owner, as `{"owner": "<user id>"}`, and whether Alice
+// ["BANNER"]}`, the owner, as `{"owner": "<user id>"}`, the vanity code or
+// none, as `{"vanity_url_code": "club"}` or null, and whether Alice
 // has 2FA on, as `{"alice_mfa": true}`, which USER_UPDATE tells her.
 // Safety Setup: PATCH /guilds/{id} takes `verification_level`, 0 to 4,
 // and `explicit_content_filter`, 0 to 2, a Community server neither the
@@ -2659,6 +2680,7 @@ const SERVER_SETTINGS = {
   splash: null as string | null,
   premium_progress_bar_enabled: false,
   premium_tier: 0,
+  vanity_url_code: "server" as string | null,
   features: [] as string[],
   verification_level: 0,
   explicit_content_filter: 0,
@@ -2849,6 +2871,7 @@ function guild() {
     explicit_content_filter: serverSettings.explicit_content_filter,
     mfa_level: mfa.on ? 1 : 0,
     nsfw_level: 0,
+    vanity_url_code: serverSettings.vanity_url_code,
     premium_tier: serverSettings.premium_tier,
     premium_features: {
       features: [], additional_emoji_slots: extraEmojiSlots(), additional_sticker_slots: 0, additional_sound_slots: 0,
@@ -2976,7 +2999,7 @@ const fillers = Array.from({ length: env ? 0 : Math.max(0, Number(args.servers) 
   }
   return {
     id,
-    properties: { id, name: `Filler ${index + 2}`, owner_id: users.bob.id, icon: null, banner: null, premium_tier: index % 4 },
+    properties: { id, name: `Filler ${index + 2}`, owner_id: users.bob.id, icon: null, banner: null, vanity_url_code: null, premium_tier: index % 4 },
     channels,
     roles: [
       { id, name: "@everyone", permissions: String(EVERYONE), position: 0, color: 0, hoist: false, managed: false, mentionable: false, flags: 0 },
@@ -3552,6 +3575,11 @@ function gatewayMessage(ws: Socket, text: string) {
       send(ws, 11, null);
       break;
     case 2: // Identify
+      if (rejectIdentify) {
+        rejectIdentify = false;
+        ws.close(4004, "Authentication failed.");
+        return;
+      }
       if (d.token !== apiToken && d.token !== SECOND_TOKEN) {
         console.error("gateway: identify with an unexpected token; closing");
         ws.close(4004, "Authentication failed.");
@@ -3618,7 +3646,9 @@ function gatewayMessage(ws: Socket, text: string) {
           session: ws.data.session,
           self_stream: before?.channel === channel && before.self_stream,
           self_video: !!d.self_video,
-          suppress: before?.channel === channel && before.suppress,
+          // Everyone comes to a stage in its audience.
+          suppress: before?.channel === channel ? before.suppress : channel === STAGE,
+          request_to_speak_timestamp: before?.channel === channel ? before.request_to_speak_timestamp : undefined,
         });
       } else {
         voice.delete(ALICE);
@@ -3723,7 +3753,9 @@ function gatewayMessage(ws: Socket, text: string) {
     case 31:
       // Request soundboard sounds: one SOUNDBOARD_SOUNDS for each server.
       for (const id of d.guild_ids ?? []) {
-        send(ws, 0, { guild_id: id, soundboard_sounds: id === GUILD ? serverSounds : [] }, "SOUNDBOARD_SOUNDS");
+        // The list names its server. Each sound can omit that field.
+        const sounds = id === GUILD ? serverSounds.map(({ guild_id: _, ...sound }) => sound) : [];
+        send(ws, 0, { guild_id: id, soundboard_sounds: sounds }, "SOUNDBOARD_SOUNDS");
       }
       break;
     case 43: {
@@ -3851,6 +3883,16 @@ function leadsRoom() {
       { id: GUILD, type: 0, allow: "0", deny: String(bit(10)) },
       { id: LEADS, type: 0, allow: String(bit(10)), deny: "0" },
     ],
+  };
+}
+
+/** Whether POST /_control/stage made the stage channel. */
+let stageMade = false;
+
+function stageChannel() {
+  return {
+    ...guildChannel(STAGE, "Town hall", 13, 5, CATEGORY),
+    topic: null as string | null, bitrate: 64000, user_limit: 0, rtc_region: null as string | null, last_message_id: null,
   };
 }
 
@@ -4024,6 +4066,7 @@ type Received = {
   offers: { name: string; payloadType: number; encode: boolean }[];
   socket?: StreamSocket;
   announced: unknown;
+  maxFramerate?: number;
   packets: number;
   undecryptable: number;
   /** Packets dropped as Discord drops them: without the stream id op 12
@@ -5338,7 +5381,11 @@ function voiceMessage(ws: Socket, text: string) {
     }
     case 12: { // Video attributes
       const stream = received.get(d.video_ssrc);
-      if (stream) stream.announced = d.streams?.[0]?.max_resolution ?? null;
+      if (stream) {
+        const layer = d.streams?.[0];
+        stream.announced = layer?.max_resolution ?? null;
+        stream.maxFramerate = layer?.max_framerate;
+      }
       if (ws.data.callKey && ws.data.ssrc) receiveCallCamera(ws, d);
       break;
     }
@@ -7334,6 +7381,20 @@ async function api(req: Request, path: string, origin: string): Promise<Response
   // `archived` picks a kind, `name` finds them by the words of their names,
   // the newest message first, `limit` from the `offset`th. The first search
   // of each channel answers 202, as Discord's does while it indexes it.
+  if ((m = path.match(/^\/channels\/(\d+)\/thread-members\/@me\/settings$/)) && method === "PATCH") {
+    const thread = threads.get(m[1]!);
+    if (!thread?.members.has(ALICE)) return json({ message: "Missing Access", code: 50001 }, 403);
+    const body = await req.json() as { flags?: number; muted?: boolean; mute_config?: unknown };
+    const before = wireThreadMember(thread);
+    thread.settings = {
+      flags: body.flags === undefined ? before.flags : (body.flags & 14) | (before.flags & 1),
+      muted: body.muted ?? before.muted,
+      mute_config: body.mute_config !== undefined ? body.mute_config : before.mute_config,
+    };
+    const member = wireThreadMember(thread);
+    dispatch("THREAD_MEMBER_UPDATE", { ...member, guild_id: GUILD });
+    return json(member);
+  }
   if ((m = path.match(/^\/channels\/(\d+)\/thread-members\/@me$/)) && ["POST", "PUT", "DELETE"].includes(method)) {
     const thread = threads.get(m[1]!);
     if (!thread || !visibleThread(thread)) return notFound("Unknown Channel", 10003);
@@ -7846,6 +7907,57 @@ async function api(req: Request, path: string, origin: string): Promise<Response
     }
     return json(wire);
   }
+  if ((m = path.match(/^\/channels\/(\d+)$/)) && threads.has(m[1]!)) {
+    const thread = threads.get(m[1]!)!;
+    const parent = guildChannels().find((channel) => channel.id === thread.parent);
+    if (!parent) return notFound("Unknown Channel", 10003);
+    const held = alicePermissionsIn(parent);
+    const manages = (held & (1n << 34n)) !== 0n;
+    if (!manages && !visibleThread(thread)) return notFound("Unknown Channel", 10003);
+    if (method === "DELETE") {
+      if (!manages) return json({ message: "Missing Permissions", code: 50013 }, 403);
+      const wire = wireThread(thread);
+      threads.delete(thread.id);
+      messages.delete(thread.id);
+      dispatch("THREAD_DELETE", { id: thread.id, guild_id: GUILD, parent_id: thread.parent, type: thread.type });
+      return json(wire);
+    }
+    if (method === "PATCH") {
+      const body = await req.json().catch(() => ({})) as Record<string, unknown>;
+      const { name, applied_tags: tags, archived } = body;
+      if (("name" in body && (typeof name !== "string" || !name.trim() || [...name.trim()].length > 100)) ||
+        ("archived" in body && typeof archived !== "boolean") ||
+        ("applied_tags" in body && (thread.parent !== FORUM || !Array.isArray(tags) ||
+          (forumRequiresTag && tags.length === 0) || tags.length > 5 || new Set(tags).size !== tags.length ||
+          tags.some((id) => !FORUM_TAGS.some((tag) => tag.id === id))))) {
+        return json({ message: "Invalid Form Body", code: 50035 }, 400);
+      }
+      if (thread.archived && archived !== false) {
+        return json({ message: "Thread is archived", code: 50083 }, 400);
+      }
+      const send = (1n << 11n) | (1n << 38n);
+      const reopens = archived === false && !thread.locked && (held & send) === send &&
+        name === undefined && tags === undefined;
+      const edits = !thread.locked && thread.owner.id === ALICE && archived !== false;
+      if (!manages && !edits && !reopens) {
+        return json({ message: "Missing Permissions", code: 50013 }, 403);
+      }
+      if (Array.isArray(tags)) {
+        if (!manages && FORUM_TAGS.some((tag) => tag.moderated && tags.includes(tag.id) !== !!thread.tags?.includes(tag.id))) {
+          return json({ message: "Missing Permissions", code: 50013 }, 403);
+        }
+        thread.tags = tags;
+      }
+      if (typeof name === "string") thread.name = name.trim();
+      if (typeof archived === "boolean" && archived !== thread.archived) {
+        thread.archived = archived;
+        thread.archiveChanged = Date.now();
+      }
+      const wire = wireThread(thread);
+      dispatch("THREAD_UPDATE", wire);
+      return json(wire);
+    }
+  }
   if ((m = path.match(/^\/channels\/(\d+)$/)) && guildChannels().some((channel) => channel.id === m![1])) {
     const id = m[1]!;
     const channel = () => guildChannels().find((known) => known.id === id)!;
@@ -8334,23 +8446,24 @@ async function api(req: Request, path: string, origin: string): Promise<Response
   }
 
   // Resolving an invite before joining by it, and joining. The invite is
-  // one Alice made, or "server" for "Server"'s #general. Joining "Server"
-  // after leaving it brings her back; joining a server she's in does
-  // nothing more, as on Discord, which answers that she isn't new.
+  // one Alice made, or "Server"'s vanity code, "server", for its #general.
+  // Joining "Server" after leaving it brings her back; joining a server
+  // she's in does nothing more, as on Discord, which answers that she isn't
+  // new.
   const knownInvite = (code: string) => {
     const made = invites.find((invite) => invite.code === code) as any;
     if (made) {
       const { location: _, ...invite } = made;
       return invite;
     }
-    if (code !== "server") return undefined;
+    if (code !== serverSettings.vanity_url_code) return undefined;
     const server = guild();
     return {
       type: 0,
       code,
       inviter: null,
       expires_at: null,
-      guild: { id: GUILD, name: server.properties.name, icon: server.properties.icon, splash: null, banner: null, description: null, features: [], verification_level: 0, vanity_url_code: "server", nsfw_level: 0, premium_subscription_count: 0 },
+      guild: { id: GUILD, name: server.properties.name, icon: server.properties.icon, splash: null, banner: null, description: null, features: [], verification_level: 0, vanity_url_code: serverSettings.vanity_url_code, nsfw_level: 0, premium_subscription_count: 0 },
       guild_id: GUILD,
       channel: { id: GENERAL, type: 0, name: "general" },
     };
@@ -9306,7 +9419,7 @@ function envGuild(server: EnvServer) {
     properties: {
       id: server.id, name: server.name, owner_id: server.owner, icon: server.icon, banner: null, splash: null,
       description: null, features: [], preferred_locale: "en-US", verification_level: 0, default_message_notifications: 0,
-      explicit_content_filter: 0, mfa_level: 0, nsfw_level: 0, premium_tier: 0,
+      explicit_content_filter: 0, mfa_level: 0, nsfw_level: 0, vanity_url_code: null, premium_tier: 0,
       system_channel_id: channels.find((channel) => channel.type === 0)?.id ?? null, afk_channel_id: null, afk_timeout: 300,
     },
     channels,
@@ -9740,6 +9853,24 @@ const server = Bun.serve<SocketData>({
       syncVoiceStarted();
       return new Response("Carol and Dave are in the Leads' hidden voice channel\n");
     }
+    if (req.method === "POST" && path === "/_control/stage") {
+      if (!stageMade) {
+        stageMade = true;
+        dispatch("CHANNEL_CREATE", stageChannel());
+      }
+      return new Response(`${STAGE}\n`);
+    }
+    if (req.method === "POST" && path === "/_control/stage-person") {
+      const as = url.searchParams.get("as");
+      const state = voice.get(ALICE);
+      if (state?.channel !== STAGE || (as !== "audience" && as !== "invited" && as !== "speaker")) {
+        return new Response("Alice must be on the stage; name audience, invited or speaker\n", { status: 400 });
+      }
+      state.suppress = as === "audience";
+      state.request_to_speak_timestamp = as === "invited" ? new Date().toISOString() : undefined;
+      announce(ALICE);
+      return new Response(`Alice is ${as}\n`);
+    }
     if (req.method === "POST" && path === "/_control/voice-reset") {
       // Bob, Carol and Dave back in the Lounge as they started, after a
       // test moved or disconnected them.
@@ -9891,10 +10022,31 @@ const server = Bun.serve<SocketData>({
         return new Response("moved Alice's call\n");
       }
       state.channel = to;
+      state.suppress = to === STAGE;
+      delete state.request_to_speak_timestamp;
       announce(ALICE);
       for (const ws of voiceSockets) if (!ws.data.stream && ws.data.callKey) ws.close(4014, "Disconnected.");
       setTimeout(name, 40);
       return new Response(`moved Alice to ${to}\n`);
+    }
+    if (req.method === "POST" && path === "/_control/voice-activity") {
+      const user = users[url.searchParams.get("user") ?? "bob"];
+      const state = user && voice.get(user.id);
+      if (!state) return new Response("name someone in a call\n", { status: 400 });
+      const instance = url.searchParams.get("instance") ?? "1420621242070732950";
+      const kind = state.guild ? "gc" : "pc";
+      const id = [kind, state.guild, state.channel].filter(Boolean).join("-");
+      dispatch("EMBEDDED_ACTIVITY_UPDATE_V2", {
+        application_id: "1211781489931452447",
+        composite_instance_id: `i-${instance}-${id}`,
+        launch_id: instance,
+        guild_id: state.guild,
+        location: { id, kind, channel_id: state.channel, guild_id: state.guild },
+        participants: url.searchParams.has("stop")
+          ? []
+          : [{ user_id: user.id, session_id: state.session, nonce: null }],
+      });
+      return new Response("updated voice activity\n");
     }
     if (req.method === "POST" && path === "/_control/voice-kick") {
       // Someone disconnects Alice from voice: her voice state has no
@@ -9978,6 +10130,9 @@ const server = Bun.serve<SocketData>({
     if (path === "/_control/list-requests") return Response.json(listRequests);
     if (path === "/_control/note-reads") return Response.json(noteReads);
     if (path === "/_control/badge-reads") return Response.json(badgeReads);
+    if (/^\/assets\/[0-9a-f]{16}\.mp3$/.test(path)) {
+      return new Response(soundFiles.mp3, { headers: { "Content-Type": "audio/mpeg" } });
+    }
     if (path === "/_control/activity-metadata-reads") return Response.json(activityMetadataReads);
     if (path === "/_control/collectible-animations") return Response.json(collectibleAnimations);
     if (req.method === "POST" && path === "/_control/note-elsewhere") {
@@ -10054,6 +10209,25 @@ const server = Bun.serve<SocketData>({
         send(ws, 7, null);
       }
       return new Response("asked gateways to reconnect\n");
+    }
+    if (req.method === "POST" && path === "/_control/reject-identify") {
+      rejectIdentify = true;
+      return new Response("next Identify will fail\n");
+    }
+    if (req.method === "POST" && path === "/_control/reject-login") {
+      const via = await req.text();
+      if (via === "rest") {
+        // Leave the Gateway running until the client notices the REST refusal.
+        apiToken = "revoked";
+      } else {
+        const configuration = via === "configuration";
+        for (const ws of sockets) {
+          if (ws.data.identified && !ws.data.bea) {
+            ws.close(configuration ? 4012 : 4004, configuration ? "Invalid API version." : "Authentication failed.");
+          }
+        }
+      }
+      return new Response("rejected login\n");
     }
     if (req.method === "POST" && path === "/_control/refresh-token") {
       refreshingTo = (await req.text()).trim();
@@ -10172,6 +10346,20 @@ const server = Bun.serve<SocketData>({
     }
     if (req.method === "POST" && path === "/_control/components") {
       return new Response(`${postComponents(origin)}\n`);
+    }
+    if (req.method === "POST" && path === "/_control/webhook") {
+      const speak = (username: string, avatar: string, text: string) => {
+        const author = { id: "1400000000000000888", username, global_name: null, avatar, bot: true };
+        const message = post(GENERAL, author, text, Date.now(), { webhook: true });
+        dispatch("MESSAGE_CREATE", dispatched(message, origin));
+        return message;
+      };
+      const first = speak("Robin", "robin", "Are we still meeting at the station?");
+      speak("Sam", "sam", "Yes, at six.");
+      speak("Sam", "sam", "I'll bring the tickets.");
+      const reply = post(GENERAL, users.bob, "See you there!", Date.now(), { reply: first.id });
+      dispatch("MESSAGE_CREATE", dispatched(reply, origin));
+      return new Response(first.id);
     }
     if (req.method === "POST" && path === "/_control/unlooked-reply") {
       const channel = url.searchParams.get("channel") ?? GENERAL;
@@ -10513,6 +10701,9 @@ const server = Bun.serve<SocketData>({
       if (typeof body.premium_tier === "number") serverSettings.premium_tier = body.premium_tier;
       if (Array.isArray(body.features)) serverSettings.features = body.features.map(String);
       if (typeof body.owner === "string") serverSettings.owner = body.owner;
+      if ("vanity_url_code" in body) {
+        serverSettings.vanity_url_code = typeof body.vanity_url_code === "string" && body.vanity_url_code !== "" ? body.vanity_url_code : null;
+      }
       if (typeof body.alice_mfa === "boolean") {
         serverSettings.alice_mfa = body.alice_mfa;
         dispatch("USER_UPDATE", { ...wireUser(users.alice), mfa_enabled: body.alice_mfa });

@@ -854,6 +854,118 @@ async fn reports_a_rejected_qr_ticket_after_two_captchas() {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "starts testing/fake_discord.ts with bun; run scripts/test-fake-discord"]
+async fn linking_waits_for_ready_and_reuses_the_confirmed_gateway() {
+    use yapfast_discord::service::LinkedSession;
+    let Fixture {
+        _fake,
+        discord,
+        server,
+        ..
+    } = Fixture::start("linking_waits_for_ready_and_reuses_the_confirmed_gateway").await;
+    assert!(LinkedSession::confirm_pasted("invalid").await.is_err());
+    assert_eq!(token::load().unwrap(), client::TEST_TOKEN);
+    let candidate = client::TEST_SECOND_TOKEN;
+    // A REST success isn't sufficient to replace Alice with Bea.
+    post_control(server, "/_control/reject-identify", "");
+    let error = LinkedSession::confirm_pasted(candidate)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(
+        error
+            .downcast_ref::<yapfast_discord::gateway::Closed>()
+            .unwrap()
+            .code,
+        4004
+    );
+    assert_eq!(token::load().unwrap(), client::TEST_TOKEN);
+    assert_eq!(discord.snapshots().borrow().status, Status::Online);
+
+    let linked = LinkedSession::confirm_pasted(candidate).await.unwrap();
+    assert_eq!(token::origin(), token::Origin::Pasted);
+    let sessions = || control(server, "GET", "/_control/sessions", "");
+    let before = sessions();
+    drop(discord);
+    let account = linked.start();
+    snapshot_where(&account, |snapshot| snapshot.status == Status::Online).await;
+    assert_eq!(sessions(), before, "the same connection supplies READY");
+    assert_eq!(token::load().unwrap(), candidate);
+    assert!(!account.sign_out(token::origin()).await.unwrap());
+    assert_eq!(control(server, "GET", "/_control/logouts", ""), "0");
+    drop(account);
+    let linked = LinkedSession::confirm_qr(candidate.into()).await.unwrap();
+    assert_eq!(token::origin(), token::Origin::Qr);
+    drop(linked);
+    token::forget_account(&token::listing().unwrap().active.unwrap()).unwrap();
+}
+
+async fn stopped(discord: &Discord) -> bool {
+    let mut snapshots = discord.snapshots();
+    timeout(WAIT, async {
+        loop {
+            if let Status::Stopped { relink, .. } = &snapshots.borrow_and_update().status {
+                return *relink;
+            }
+            snapshots.changed().await.unwrap();
+        }
+    })
+    .await
+    .expect("Discord did not stop")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "starts testing/fake_discord.ts with bun; run scripts/test-fake-discord"]
+async fn rest_rejection_stops_the_gateway_and_blocks_restore() {
+    let Fixture {
+        _fake,
+        discord,
+        server,
+        ..
+    } = Fixture::start("rest_rejection_stops_the_gateway_and_blocks_restore").await;
+    post_control(server, "/_control/reject-login", "rest");
+    assert!(discord.own_profile(None).await.is_err());
+    assert!(stopped(&discord).await);
+    assert!(token::load().unwrap_err().is::<token::NotLinked>());
+    let listing = token::listing().unwrap();
+    let id = listing.active.unwrap();
+    assert!(listing.accounts.iter().any(|a| a.id == id && a.needs_login));
+    assert!(token::switch(&id).is_err());
+    assert_eq!(control(server, "GET", "/_control/logouts", ""), "0");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "starts testing/fake_discord.ts with bun; run scripts/test-fake-discord"]
+async fn gateway_rejection_stops_rest_and_blocks_restore() {
+    let Fixture {
+        _fake,
+        discord,
+        server,
+        ..
+    } = Fixture::start("gateway_rejection_stops_rest_and_blocks_restore").await;
+    post_control(server, "/_control/reject-login", "gateway");
+    assert!(stopped(&discord).await);
+    assert!(token::load().unwrap_err().is::<token::NotLinked>());
+    // The fake still accepts REST for this login. The client must stop locally.
+    assert!(discord.own_profile(None).await.is_err());
+    assert_eq!(control(server, "GET", "/_control/logouts", ""), "0");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "starts testing/fake_discord.ts with bun; run scripts/test-fake-discord"]
+async fn gateway_configuration_failure_keeps_the_login() {
+    let Fixture {
+        _fake,
+        discord,
+        server,
+        ..
+    } = Fixture::start("gateway_configuration_failure_keeps_the_login").await;
+    post_control(server, "/_control/reject-login", "configuration");
+    assert!(!stopped(&discord).await);
+    assert_eq!(token::load().unwrap(), client::TEST_TOKEN);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "starts testing/fake_discord.ts with bun; run scripts/test-fake-discord"]
 async fn refreshes_the_login_and_signs_out() {
     let Fixture {
         _fake,

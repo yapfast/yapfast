@@ -188,8 +188,8 @@ use yapfast_core::{application::Action, runtime::BackgroundRuntime};
 use crate::{app::App, client::Client};
 pub use desktop::{
     Autostart, ColorSchemes, Desktop, Drag, Heard, IconChoice, IconTarget, Notifier, Offered,
-    PasteReader, PointerAt, Tell, Toggled, Tray, TrayChoice, UpdateChoices, UpdateStatus, Updates,
-    UpdatesShown,
+    PasteReader, PointerAt, Tell, Toggled, Tray, TrayChoice, TrayVoice, UpdateChoices,
+    UpdateStatus, Updates, UpdatesShown,
 };
 /// The window the desktop's parts act on, by its handles.
 pub use iced::window::Window;
@@ -312,6 +312,8 @@ pub fn run(
     } else if restore {
         client.dispatch(Action::Restore);
     }
+    // The kit's own few texts read in the window's language.
+    yapfast_iced_kit::words::translate_with(yapfast_core::i18n::tr);
     let test_size = test_size();
     let size = test_size.unwrap_or(SIZE);
     // iced calls `boot` once; the client goes into the window then. It runs

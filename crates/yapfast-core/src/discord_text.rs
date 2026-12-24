@@ -99,8 +99,8 @@ const MEMBERS_WAIT: Duration = Duration::from_secs(8);
 /// How often changed channels' newest messages go to disk; see
 /// [`yapfast_discord::cache`].
 const SAVE_EVERY: Duration = Duration::from_secs(20);
-/// Saving a file holds it in memory first.
-const MAX_SAVE_BYTES: usize = 100 * 1024 * 1024;
+/// The download limit for saving an attachment to disk.
+const MAX_SAVE_BYTES: u64 = 100 * 1024 * 1024;
 /// The largest video that plays, past Discord's 500 MB limit for Nitro.
 const MAX_VIDEO_BYTES: u64 = 1024 * 1024 * 1024;
 /// The largest voice message that plays: Discord's are Opus at a few
@@ -238,13 +238,18 @@ impl Drop for Chat {
 impl Chat {
     /// Connects when this device has a linked account; without one, there's
     /// nothing to start.
-    pub(crate) fn start() -> anyhow::Result<Option<Self>> {
-        let token = match yapfast_discord::token::load() {
-            Ok(token) => token,
-            Err(error) if error.is::<yapfast_discord::token::NotLinked>() => return Ok(None),
-            Err(error) => return Err(error),
+    pub(crate) fn start(
+        connection: Option<crate::discord_link::Connection>,
+    ) -> anyhow::Result<Option<Self>> {
+        let discord = if let Some(connection) = connection {
+            connection.take()?.start()
+        } else {
+            match yapfast_discord::token::load() {
+                Ok(token) => Discord::start(token)?,
+                Err(error) if error.is::<yapfast_discord::token::NotLinked>() => return Ok(None),
+                Err(error) => return Err(error),
+            }
         };
-        let discord = Discord::start(token)?;
         let (done, finished) = tokio::sync::mpsc::unbounded_channel();
         Ok(Some(Self {
             states: Some(discord.snapshots()),
@@ -310,6 +315,10 @@ impl Chat {
             }
             Command::Discord(DiscordCommand::CancelPictures(urls)) => {
                 self.pictures.cancel(&urls);
+                return;
+            }
+            Command::Discord(DiscordCommand::ReleasePreviews) => {
+                self.channels.release_previews();
                 return;
             }
             Command::Discord(DiscordCommand::Reconnect) => {
@@ -967,7 +976,7 @@ fn plugin_room(discord: &Discord, channels: &Channels, channel: &str) -> String 
             .text_channels
             .iter()
             .chain(&server.voice_channels)
-            .chain(&server.threads)
+            .chain(server.threads.iter())
             .any(|known| known.id == channel)
             .then(|| server.id.clone())
     });

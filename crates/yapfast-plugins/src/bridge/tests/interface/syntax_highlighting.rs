@@ -1,8 +1,8 @@
 use super::*;
 
 /// A plugin that colours code blocks, which needs `messages.read`.
-const COLOURER_MANIFEST: &str = r#"{"api":1,"id":"com.example.colourer","name":"Colour",
-        "version":"1.0.0","wasm":"plugin.wasm",
+const COLOURER_MANIFEST: &str = r#"{"api":2,"id":"com.example.colourer","name":"Colour",
+        "version":"1.0.0","script":"plugin.js",
         "activation":{"on":["code"]},
         "permissions":{"capabilities":["messages.read"]}}"#;
 

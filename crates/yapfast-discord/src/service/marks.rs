@@ -58,7 +58,7 @@ impl ServerMarks {
                 opened: false,
             });
         }
-        for thread in &server.threads {
+        for thread in server.threads.iter() {
             let access = server.access(thread, me, roles);
             let (muted, unread, mentions) = unreads.channel(&server.id, thread, access);
             channels.push(ChannelMarks {
@@ -95,7 +95,7 @@ impl ServerMarks {
             .text_channels
             .iter()
             .chain(&server.voice_channels)
-            .chain(&server.threads)
+            .chain(server.threads.iter())
             .zip(&self.channels)
             .enumerate();
         for (at, (channel, was)) in channels {

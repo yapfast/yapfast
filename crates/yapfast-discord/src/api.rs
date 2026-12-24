@@ -1,11 +1,8 @@
 //! Discord's HTTP API, called the way the web client calls it.
 
 use std::fmt::Write as _;
-use std::{
-    path::Path,
-    sync::{Arc, RwLock},
-};
-use tokio::io::AsyncReadExt as _;
+use std::{path::Path, sync::Arc};
+use tokio::{io::AsyncReadExt as _, sync::watch};
 
 use anyhow::{Context, Result, anyhow, bail};
 use reqwest::{
@@ -18,13 +15,15 @@ use serde_json::{Value, json};
 use crate::{
     captcha::{self, Captcha},
     client,
-    limits::{self, Limits, Refusals, Stopped},
+    limits::{self, Limits, Refusals},
     mfa, scheduled_event, search,
 };
 
 const API: &str = "https://discord.com/api/v9";
 /// The web client's page, which carries its build number.
 const WEB_APP: &str = "https://discord.com/app";
+/// Where the web client loads its own files from, such as its sounds.
+const WEB_ASSETS: &str = "https://discord.com/assets";
 const UNAUTHORIZED: &str = "Discord rejected the login. Link Discord again.";
 /// A public server returned by Discord's Server Discovery endpoints.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -348,11 +347,18 @@ impl Drop for ClearCaptcha<'_> {
     }
 }
 
+/// One credential shared by REST, the Gateway and plugin requests. Never logged.
+#[derive(Clone)]
+pub(crate) struct Login {
+    pub token: Arc<str>,
+    pub rejected: bool,
+}
+
 pub struct Api {
     http: Client,
     /// Empty without a login; Discord may refresh it in READY. Shared with the
     /// copies made for a plugin ([`Self::asking_for`]), as the limits are.
-    token: std::sync::Arc<RwLock<String>>,
+    login: watch::Sender<Login>,
     /// The API's base URL: Discord's, or the test server's.
     pub(crate) base: String,
     limits: std::sync::Arc<Limits>,
@@ -393,7 +399,10 @@ impl Api {
         };
         Ok(Self {
             http,
-            token: std::sync::Arc::new(RwLock::new(token)),
+            login: watch::Sender::new(Login {
+                token: token.into(),
+                rejected: false,
+            }),
             base,
             limits: std::sync::Arc::default(),
             refusals: std::sync::Arc::default(),
@@ -422,7 +431,7 @@ impl Api {
     pub fn asking_for(&self, asker: limits::Asker) -> Self {
         Self {
             http: self.http.clone(),
-            token: std::sync::Arc::clone(&self.token),
+            login: self.login.clone(),
             base: self.base.clone(),
             limits: std::sync::Arc::clone(&self.limits),
             refusals: std::sync::Arc::clone(&self.refusals),
@@ -505,31 +514,41 @@ impl Api {
             Some(confirmed) => request.header("X-Discord-MFA-Authorization", confirmed),
             None => request,
         };
-        let token = self.token();
-        if token.is_empty() {
+        let login = self.login.borrow();
+        if login.token.is_empty() {
             return request;
         }
-        request.header(header::AUTHORIZATION, token.as_str())
+        request.header(header::AUTHORIZATION, login.token.as_ref())
     }
 
-    fn token(&self) -> std::sync::RwLockReadGuard<'_, String> {
-        self.token
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    pub(crate) fn login(&self) -> watch::Receiver<Login> {
+        self.login.subscribe()
     }
 
-    pub(crate) fn current_token(&self) -> String {
-        self.token().clone()
+    pub(crate) fn current_token(&self) -> Arc<str> {
+        self.login.borrow().token.clone()
     }
 
-    /// Asks with `token` from now on: Discord refreshed the login to it.
-    pub fn relogin(&self, token: &str) {
-        token.clone_into(
-            &mut self
-                .token
-                .write()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()),
-        );
+    /// A late response for an earlier credential must not change its replacement.
+    pub(crate) fn relogin(&self, earlier: &str, token: &str) -> bool {
+        self.login.send_if_modified(|login| {
+            if login.rejected || login.token.as_ref() != earlier || earlier == token {
+                return false;
+            }
+            login.token = token.into();
+            login.rejected = false;
+            true
+        })
+    }
+
+    pub(crate) fn reject(&self, token: &str) -> bool {
+        self.login.send_if_modified(|login| {
+            if login.rejected || login.token.as_ref() != token {
+                return false;
+            }
+            login.rejected = true;
+            true
+        })
     }
 
     /// Trades a remote login's ticket for the login, encrypted with the key
@@ -882,13 +901,7 @@ impl Api {
         if response.status() == StatusCode::NO_CONTENT {
             return Ok(None);
         }
-        let body = response
-            .bytes()
-            .await
-            .context("could not read Discord's answer")?;
-        serde_json::from_slice(&body)
-            .map(Some)
-            .context("could not understand Discord's answer")
+        read_json(response, JSON_LIMIT).await.map(Some)
     }
 
     /// A shop product, such as the profile effect of a SKU, as the client
@@ -973,13 +986,7 @@ impl Api {
         if response.status() == StatusCode::ACCEPTED {
             return Ok(None);
         }
-        let body = response
-            .bytes()
-            .await
-            .context("could not read Discord's answer")?;
-        Ok(Some(
-            serde_json::from_slice(&body).context("could not understand Discord's answer")?,
-        ))
+        read_json(response, JSON_LIMIT).await.map(Some)
     }
 
     /// The message that each of up to 25 message requests is waiting with,
@@ -1025,13 +1032,14 @@ impl Api {
         channel: &str,
         filename: &str,
         path: &Path,
-        size: u64,
+        expected: Option<u64>,
         progress: impl Fn(u64) + Send + 'static,
     ) -> Result<Upload> {
         let file = tokio::fs::File::open(path)
             .await
             .with_context(|| format!("Yapfast could not open {filename}."))?;
-        if file.metadata().await?.len() != size {
+        let size = file.metadata().await?.len();
+        if expected.is_some_and(|expected| size != expected) {
             bail!("{filename} changed size. Attach it again to send it.");
         }
         let body = if size == 0 {
@@ -1506,13 +1514,7 @@ impl Api {
                 });
             return Ok(Searched::Indexing(seconds));
         }
-        let body = response
-            .bytes()
-            .await
-            .context("could not read Discord's answer")?;
-        let page =
-            serde_json::from_slice(&body).context("could not understand Discord's answer")?;
-        Ok(Searched::Page(page))
+        read_json(response, JSON_LIMIT).await.map(Searched::Page)
     }
 
     /// Discord's answer to a search of a channel's threads, as its client's
@@ -2080,12 +2082,7 @@ impl Api {
             .execute(with_json(self.request(Method::POST, &path), body))
             .await?;
         let indexing = response.status() == StatusCode::ACCEPTED;
-        let body = response
-            .bytes()
-            .await
-            .context("could not read Discord's answer")?;
-        let body: Value =
-            serde_json::from_slice(&body).context("could not understand Discord's answer")?;
+        let body = read_json(response, JSON_LIMIT).await?;
         Ok(if indexing {
             MembersSearch::Indexing(body["retry_after"].as_f64().unwrap_or(5.0))
         } else {
@@ -2447,13 +2444,7 @@ impl Api {
         if response.status() == StatusCode::NO_CONTENT {
             bail!("This server has paused invites.");
         }
-        let invite: Value = serde_json::from_slice(
-            &response
-                .bytes()
-                .await
-                .context("could not read Discord's answer")?,
-        )
-        .context("could not understand Discord's answer")?;
+        let invite = read_json(response, JSON_LIMIT).await?;
         invite["code"]
             .as_str()
             .map(str::to_owned)
@@ -2601,6 +2592,13 @@ impl Api {
     pub async fn create_channel(&self, guild: &str, body: &Value) -> Result<Value> {
         let path = format!("/guilds/{guild}/channels");
         self.json(with_json(self.request(Method::POST, &path), body))
+            .await
+    }
+
+    /// Applies notification settings and accepts a thread member or 204.
+    pub async fn thread_settings(&self, thread: &str, body: &Value) -> Result<()> {
+        let path = format!("/channels/{thread}/thread-members/@me/settings");
+        self.empty(with_json(self.request(Method::PATCH, &path), body))
             .await
     }
 
@@ -2814,6 +2812,16 @@ impl Api {
         self.read_file(url, limit).await
     }
 
+    /// Downloads one of the web client's own files, by its name in Discord's
+    /// `/assets/`, refusing anything over `limit` bytes. It needs no login.
+    pub async fn web_asset(&self, name: &str, limit: usize) -> Result<Vec<u8>> {
+        let url = match client::test_server() {
+            Some(server) => format!("{server}/assets/{name}"),
+            None => format!("{WEB_ASSETS}/{name}"),
+        };
+        self.read_file(&url, limit).await
+    }
+
     /// Downloads a file without checking where it is from.
     async fn read_file(&self, url: &str, limit: usize) -> Result<Vec<u8>> {
         let mut response = self.get_file(url).await?;
@@ -2950,22 +2958,14 @@ impl Api {
 
     async fn json(&self, request: RequestBuilder) -> Result<Value> {
         let response = self.execute(request).await?;
-        let body = response
-            .bytes()
-            .await
-            .context("could not read Discord's answer")?;
-        serde_json::from_slice(&body).context("could not understand Discord's answer")
+        read_json(response, JSON_LIMIT).await
     }
 
     /// Like [`Self::json`], returning [`Captcha`] to callers that drive their
     /// own captcha flow (`remote_auth_login`, `accept_invite`).
     async fn json_without_captcha(&self, request: RequestBuilder) -> Result<Value> {
         let response = self.send_request(request, true, false).await?;
-        let body = response
-            .bytes()
-            .await
-            .context("could not read Discord's answer")?;
-        serde_json::from_slice(&body).context("could not understand Discord's answer")
+        read_json(response, JSON_LIMIT).await
     }
 
     async fn empty(&self, request: RequestBuilder) -> Result<()> {
@@ -2988,20 +2988,23 @@ impl Api {
         again: bool,
         solve_captcha: bool,
     ) -> Result<Response> {
-        let (client, request) = request.build_split();
+        let (client, request) = request
+            .timeout(std::time::Duration::from_secs(60))
+            .build_split();
         let mut request = request.context("could not build the request")?;
         let route = limits::route(request.method(), request.url().path());
         let mut retried = !again;
         let mut captcha_tries = 0usize;
         let captcha_cb = solve_captcha.then_some(self.on_captcha.as_ref()).flatten();
         loop {
-            match self.refusals.check() {
-                Ok(()) => {}
-                Err(Stopped::Unauthorized) => bail!(UNAUTHORIZED),
-                Err(Stopped::Refused(wait)) => bail!(
+            if self.login.borrow().rejected {
+                bail!(UNAUTHORIZED);
+            }
+            if let Some(wait) = self.refusals.wait() {
+                bail!(
                     "Discord refused too many of Yapfast's requests lately, so Yapfast stopped asking. Try again in {} min.",
                     wait.as_secs().div_ceil(60)
-                ),
+                );
             }
             let held_from = std::time::Instant::now();
             if let Err(wait) = self.limits.acquire(&route).await {
@@ -3017,6 +3020,21 @@ impl Api {
                 );
             }
             let held = held_from.elapsed();
+            // The credential can change while waiting for a bucket or a captcha.
+            // Only requests built with authorization may carry a login.
+            let sent = if let Some(header) = request.headers_mut().get_mut(header::AUTHORIZATION) {
+                let login = self.login.borrow();
+                if login.rejected {
+                    bail!(UNAUTHORIZED);
+                }
+                if header.as_bytes() != login.token.as_bytes() {
+                    *header = HeaderValue::from_str(&login.token)?;
+                }
+                header.set_sensitive(true);
+                Some(login.token.clone())
+            } else {
+                None
+            };
             let backup = if !retried || captcha_cb.is_some() {
                 request.try_clone()
             } else {
@@ -3027,19 +3045,16 @@ impl Api {
                 .await
                 .context("Can't reach Discord.")?;
             let status = response.status();
-            let linked = !self.token().is_empty();
-            if linked {
+            if let Some(sent) = sent {
                 self.refusals.answered(status);
-            }
-            if status == StatusCode::UNAUTHORIZED && linked {
-                let body = body(response).await;
-                // Discord's answer to a login it no longer takes, rather than
-                // to one request.
-                if body["code"] == 0 {
-                    tracing::warn!("Discord refused the login; Yapfast stops asking");
-                    self.refusals.unauthorized();
+                if status == StatusCode::UNAUTHORIZED {
+                    let body = body(response).await;
+                    // MFA and permissions can refuse one operation without invalidating the login.
+                    if body["code"] == 0 && self.reject(&sent) {
+                        tracing::warn!("Discord refused the login; Yapfast stops asking");
+                    }
+                    return Err(refusal(status, &body));
                 }
-                return Err(refusal(status, &body));
             }
             if status != StatusCode::TOO_MANY_REQUESTS {
                 self.limits.update(&route, response.headers());
@@ -3125,12 +3140,44 @@ pub(crate) enum GameList {
     Written(Option<String>),
 }
 
+// REST only. Media downloads have their own streaming and stall limits.
+const JSON_LIMIT: usize = 16 * 1024 * 1024;
+
+async fn read_json(mut response: Response, limit: usize) -> Result<Value> {
+    let size = response.content_length().unwrap_or(0);
+    if size > limit as u64 {
+        bail!("Discord's JSON answer is too large");
+    }
+    // Parse a single chunk in place. Only assemble a buffer when a second arrives.
+    let mut first = None;
+    let mut bytes = Vec::new();
+    let mut remaining = limit;
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .context("could not read Discord's answer")?
+    {
+        if chunk.len() > remaining {
+            bail!("Discord's JSON answer is too large");
+        }
+        remaining -= chunk.len();
+        if first.is_none() && bytes.is_empty() {
+            first = Some(chunk);
+            continue;
+        }
+        if let Some(head) = first.take() {
+            bytes.reserve((size.min(64 * 1024) as usize).max(head.len() + chunk.len()));
+            bytes.extend_from_slice(&head);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(first.as_deref().unwrap_or(&bytes))
+        .context("could not understand Discord's answer")
+}
+
 /// An answer's JSON body, or null.
 async fn body(response: Response) -> Value {
-    match response.bytes().await {
-        Ok(body) => serde_json::from_slice(&body).unwrap_or_default(),
-        Err(_) => Value::Null,
-    }
+    read_json(response, JSON_LIMIT).await.unwrap_or_default()
 }
 
 /// A refusal with this status and body, as an error a person can act on.
@@ -3508,6 +3555,42 @@ fn search_threads_path(
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn bounds_json_with_and_without_content_length() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(std::time::Duration::from_secs(2))
+            .build()
+            .unwrap();
+        for body in [
+            "Content-Length: 5\r\n\r\n12345",
+            "Transfer-Encoding: chunked\r\n\r\n2\r\n12\r\n3\r\n345\r\n0\r\n\r\n",
+        ] {
+            for limit in [4, 5] {
+                let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+                let addr = listener.local_addr().unwrap();
+                let server = tokio::spawn(async move {
+                    let (mut stream, _) = listener.accept().await.unwrap();
+                    let _ = stream.read(&mut [0; 1024]).await.unwrap();
+                    stream
+                        .write_all(format!("HTTP/1.1 200 OK\r\n{body}").as_bytes())
+                        .await
+                        .unwrap();
+                });
+                let response = client.get(format!("http://{addr}")).send().await.unwrap();
+                let result = super::read_json(response, limit).await;
+                if limit == 5 {
+                    assert_eq!(result.unwrap(), 12345);
+                } else {
+                    assert!(result.unwrap_err().to_string().contains("too large"));
+                }
+                server.await.unwrap();
+            }
+        }
+    }
+
     #[test]
     fn a_poll_goes_as_discords_client_sends_it() {
         use super::{NewAnswer, NewPoll};
@@ -3769,6 +3852,65 @@ mod tests {
             refusal(StatusCode::UNAUTHORIZED, &login).to_string(),
             super::UNAUTHORIZED
         );
+    }
+
+    #[tokio::test]
+    async fn only_the_current_credentials_refusal_stops_requests() {
+        let api = super::Api::new("first".into()).unwrap();
+        let mut login = api.login();
+        assert!(api.relogin("first", "second"));
+        login.borrow_and_update();
+        assert!(!api.reject("first"));
+        assert!(!api.relogin("first", "late"));
+        assert!(!login.has_changed().unwrap());
+        assert!(api.reject("second"));
+        assert!(login.borrow_and_update().rejected);
+        assert!(!api.reject("second"));
+        assert!(!api.relogin("second", "late"));
+        assert!(login.borrow().rejected);
+        assert_eq!(api.current_token().as_ref(), "second");
+    }
+
+    #[tokio::test]
+    async fn a_delayed_401_and_an_mfa_challenge_leave_the_new_login_usable() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut api = super::Api::new("first".into()).unwrap();
+        api.base = format!("http://{}", listener.local_addr().unwrap());
+        for (expected, code) in [("first", 0), ("second", super::mfa::MFA_REQUIRED)] {
+            let refuse = async {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut lines = BufReader::new(&mut socket).lines();
+                let mut authorized = false;
+                while let Some(line) = lines.next_line().await.unwrap() {
+                    if line.is_empty() {
+                        break;
+                    }
+                    authorized |= line.eq_ignore_ascii_case(&format!("authorization: {expected}"));
+                }
+                assert!(authorized);
+                if code == 0 {
+                    assert!(api.relogin("first", "second"));
+                }
+                let body = format!(r#"{{"code":{code}}}"#);
+                let response = format!(
+                    "HTTP/1.1 401 Unauthorized
+Content-Length: {}
+Connection: close
+
+{body}",
+                    body.len()
+                );
+                socket.write_all(response.as_bytes()).await.unwrap();
+            };
+            let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                tokio::join!(api.me(), refuse)
+            })
+            .await
+            .unwrap();
+            assert!(result.is_err());
+            assert!(!api.login.borrow().rejected);
+        }
     }
 
     #[test]

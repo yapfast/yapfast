@@ -97,9 +97,42 @@ pub struct PickerOptions {
     /// `trending` (Yapfast's) or `favourites`: what the GIF tab opens on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gif_tab: Option<String>,
+    /// Custom emoji this account can't use where it writes (another
+    /// server's without Nitro, an animated one, one the server's boosts no
+    /// longer cover) are offered as any other in the message composer's
+    /// picker, its `:` suggestions and an edit's, and a message carrying
+    /// them reaches `message_pre_send` and `message_pre_edit` with
+    /// [`Draft::locked_emoji`](crate::hook::Draft::locked_emoji). Reactions,
+    /// a status and a poll keep Discord's rule. Needs `messages.intercept`
+    /// (alone or with the fields above, which need `ui.modify`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locked_emoji: Option<bool>,
+    /// Stickers this account can't send where it is are offered as any
+    /// other in the sticker picker, and one picked reaches
+    /// `message_pre_send` as [`Draft::stickers`](crate::hook::Draft::stickers)
+    /// with [`Draft::locked_stickers`](crate::hook::Draft::locked_stickers).
+    /// Needs `messages.intercept`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locked_stickers: Option<bool>,
 }
 
 impl PickerOptions {
+    /// Whether it sets anything `ui.modify` grants, beside what
+    /// `messages.intercept` does (`locked_emoji`, `locked_stickers`).
+    pub fn modifies_ui(&self) -> bool {
+        *self
+            != Self {
+                locked_emoji: self.locked_emoji,
+                locked_stickers: self.locked_stickers,
+                ..Self::default()
+            }
+    }
+
+    /// Whether it asks for locked emoji or stickers.
+    pub fn unlocks(&self) -> bool {
+        self.locked_emoji.is_some() || self.locked_stickers.is_some()
+    }
+
     /// The most servers one plugin hides.
     pub const SERVERS: usize = 512;
 }

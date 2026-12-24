@@ -25,6 +25,11 @@ enum PendingKind {
         compose: Option<Compose>,
         files: Vec<crate::chat::OutgoingFile>,
     },
+    /// A picked sticker's own draft ([`Application::plugins_send_sticker`]):
+    /// the composer's text and files were never taken, so nothing goes back.
+    Sticker {
+        compose: Option<Compose>,
+    },
 }
 
 impl Application {
@@ -79,7 +84,7 @@ impl Application {
             return None;
         }
         let edit = self.state.edit.clone()?;
-        let draft = Draft {
+        let mut draft = Draft {
             room: edit.room.clone(),
             body: edit.text,
             // An edit is its own field, apart from a reply the composer has
@@ -87,7 +92,9 @@ impl Application {
             reply_to: None,
             attachments: Vec::new(),
             reply_ping: None,
+            ..Default::default()
         };
+        self.plugins_locked_facts(&mut draft);
         let decided = self.state.plugins.as_mut()?.pre_edit(draft);
         self.plugins_edit_answer(decided)
     }
@@ -122,9 +129,11 @@ impl Application {
     }
 
     /// The draft a hook sees: the composer's text as the person typed it,
-    /// before its mentions are wired and its `@silent` taken off.
+    /// before its mentions are wired and its `@silent` taken off; while a
+    /// plugin asked for them, the custom emoji in it this account can't use
+    /// written as Discord's markup and named ([`Draft::locked_emoji`]).
     pub(super) fn plugins_draft(&self, room: &str) -> Draft {
-        Draft {
+        let mut draft = Draft {
             room: room.to_owned(),
             body: self.state.drafts.get(room).cloned().unwrap_or_default(),
             reply_to: match self.state.compose.get(room) {
@@ -138,7 +147,221 @@ impl Application {
                 Some(Compose::Reply { ping, .. }) => Some(*ping),
                 _ => None,
             },
+            ..Draft::default()
+        };
+        self.plugins_locked_facts(&mut draft);
+        draft
+    }
+
+    /// While a plugin asked for the emoji this account can't use
+    /// (`ui.picker_options` `locked_emoji`): those `draft`'s text names,
+    /// written in it as Discord's `<:name:id>` and listed, with what the
+    /// room allows of links and files. FakeNitro's pre-send listener reads
+    /// the same of Discord's message: its `validNonShortcutEmojis` and the
+    /// channel's permissions.
+    pub(super) fn plugins_locked_facts(&self, draft: &mut Draft) {
+        if !draft.body.contains(':') {
+            return;
         }
+        let (body, locked) = self.locked_emoji_in(&draft.room, &draft.body);
+        if locked.is_empty() {
+            return;
+        }
+        draft.body = body;
+        draft.locked_emoji = locked;
+        self.plugins_room_facts(draft);
+    }
+
+    /// What the room a draft goes to allows: link previews (Embed Links) and
+    /// files (Attach Files), as Discord's client asks of a channel; a DM
+    /// allows both.
+    fn plugins_room_facts(&self, draft: &mut Draft) {
+        let room = Some(draft.room.as_str());
+        draft.embed_links =
+            Some(self.may_use_external_in(room, crate::chat::Permission::EmbedLinks));
+        draft.attach_files =
+            Some(self.may_use_external_in(room, crate::chat::Permission::AttachFiles));
+    }
+
+    /// `text`, as the composer writes custom emoji (`:name:`), with those
+    /// this account can't use in `room` but the composer offers
+    /// ([`Application::chat_emoji_sets_for`]) as Discord's `<:name:id>`
+    /// (`<a:name:id>`), and each of them. A name an emoji usable there has
+    /// too stays that one's, as the send wires it. Nothing unless a plugin
+    /// asked for them.
+    pub(in crate::application) fn locked_emoji_in(
+        &self,
+        room: &str,
+        text: &str,
+    ) -> (String, Vec<LockedEmoji>) {
+        let none = || (text.to_owned(), Vec::new());
+        if !self.unlocks_emoji() || Network::of(room) != Network::Discord {
+            return none();
+        }
+        #[cfg(feature = "discord")]
+        if let Some(snapshot) = &self.discord {
+            let usable = self.emoji_rule(Some(room));
+            let here = crate::discord::parse_room(room).map(|(guild, _)| guild);
+            let mut servers: Vec<_> = snapshot.servers.iter().collect();
+            servers.sort_by_key(|server| Some(server.id.as_str()) != here);
+            let usable_names: std::collections::HashSet<&str> = servers
+                .iter()
+                .flat_map(|server| server.emojis.iter().map(move |emoji| (server, emoji)))
+                .filter(|(server, emoji)| usable(&server.id, emoji))
+                .map(|(_, emoji)| emoji.name.as_str())
+                .collect();
+            let (locked, sources): (Vec<crate::chat::CustomEmoji>, Vec<&str>) = servers
+                .iter()
+                .flat_map(|server| server.emojis.iter().map(move |emoji| (server, emoji)))
+                .filter(|(server, emoji)| {
+                    !usable(&server.id, emoji) && !usable_names.contains(emoji.name.as_str())
+                })
+                .map(|(server, emoji)| {
+                    (
+                        crate::chat::CustomEmoji {
+                            text: format!(":{}:", emoji.name),
+                            id: emoji.id.clone(),
+                            animated: emoji.animated,
+                            usable: true,
+                            picture: String::new(),
+                        },
+                        server.id.as_str(),
+                    )
+                })
+                .unzip();
+            if locked.is_empty() {
+                return none();
+            }
+            let wired = crate::chat::wire_emoji(text, &locked);
+            if wired == text {
+                return none();
+            }
+            let mut named: Vec<LockedEmoji> = Vec::new();
+            for (emoji, server) in locked.into_iter().zip(sources) {
+                let name = emoji.text.trim_matches(':');
+                if named.len() < Draft::MAX_LOCKED
+                    && !named.iter().any(|known| known.id == emoji.id)
+                    && wired.contains(&format!(":{name}:{}>", emoji.id))
+                {
+                    named.push(LockedEmoji {
+                        id: emoji.id,
+                        name: name.to_owned(),
+                        animated: emoji.animated,
+                        server: server.to_owned(),
+                    });
+                }
+            }
+            return (wired, named);
+        }
+        none()
+    }
+
+    /// A sticker this account can't send where it is, picked while a plugin
+    /// asked for such stickers (`ui.picker_options` `locked_stickers`): it
+    /// goes through the `message.pre_send` chain as a draft carrying it
+    /// ([`Draft::stickers`], [`Draft::locked_stickers`]), as Discord's
+    /// client runs FakeNitro's pre-send listener on a sticker's
+    /// `stickerIds`. The answer is sent by [`Self::plugins_sticker_answer`];
+    /// the composer's own text stays where it is.
+    pub(in crate::application) fn plugins_send_sticker(
+        &mut self,
+        room: String,
+        sticker: LockedSticker,
+    ) -> Vec<AppEffect> {
+        let mut draft = Draft {
+            room: room.clone(),
+            body: String::new(),
+            reply_to: match self.state.compose.get(&room) {
+                Some(Compose::Reply { item, .. }) => Some(item.clone()),
+                _ => None,
+            },
+            reply_ping: match self.state.compose.get(&room) {
+                Some(Compose::Reply { ping, .. }) => Some(*ping),
+                _ => None,
+            },
+            stickers: Some(vec![sticker.id.clone()]),
+            locked_stickers: vec![sticker],
+            ..Draft::default()
+        };
+        self.plugins_room_facts(&mut draft);
+        let intercepts = !self.state.preview
+            && self.plugins_on()
+            && self
+                .state
+                .plugins
+                .as_ref()
+                .is_some_and(|plugins| plugins.intercepts_sends());
+        let decision = match self.state.plugins.as_mut() {
+            Some(plugins) if intercepts => plugins.pre_send(draft),
+            _ => PreSend::Send(draft),
+        };
+        self.plugins_sticker_decided(room, decision)
+    }
+
+    /// Carries out what a chain decided about a picked sticker: separate from
+    /// [`Self::plugins_send_sticker`], as [`Self::plugins_answer`] is from
+    /// [`Self::plugins_send`], so that the answer can be replayed without a
+    /// bridge.
+    pub(in crate::application) fn plugins_sticker_decided(
+        &mut self,
+        room: String,
+        decision: PreSend,
+    ) -> Vec<AppEffect> {
+        let compose = self.state.compose.get(&room).cloned();
+        match decision {
+            PreSend::Send(draft) => self.plugins_sticker_answer(room, draft, compose),
+            // The answer comes as [`Notice::SendReady`] under this id;
+            // `sending` keeps the room's next message behind it, and nothing
+            // of the composer's is taken.
+            PreSend::Held { id } => {
+                self.pending_send = Some(Box::new(PendingSend {
+                    id,
+                    room: room.clone(),
+                    kind: PendingKind::Sticker { compose },
+                }));
+                self.state.sending = Some(room);
+                self.state.notice = None;
+                vec![]
+            }
+        }
+    }
+
+    /// Sends what the chain made of a picked sticker: the sticker, if the
+    /// answer kept it, and the text it answered with, the link in its place,
+    /// as a message of its own; the composer's text and files stay.
+    fn plugins_sticker_answer(
+        &mut self,
+        room: String,
+        draft: Draft,
+        mut compose: Option<Compose>,
+    ) -> Vec<AppEffect> {
+        if let (Some(answered), Some(Compose::Reply { ping, .. })) =
+            (draft.reply_ping, &mut compose)
+        {
+            *ping = answered;
+        }
+        let (reply, quiet_reply) = match &compose {
+            Some(Compose::Reply { item, ping, .. }) => (Some(item.clone()), !ping),
+            _ => (None, false),
+        };
+        let mut effects = Vec::new();
+        if !draft.body.trim().is_empty() {
+            effects = self.send_composed(room.clone(), draft.body, compose, Vec::new());
+            if self.state.sending.is_some() {
+                self.sent_draft = Some(crate::application::SentDraft::Separate);
+            }
+        }
+        if let Some(id) = draft.stickers.and_then(|mut ids| ids.pop()) {
+            effects.push(AppEffect::Backend(Command::Discord(
+                crate::chat::DiscordCommand::SendSticker {
+                    room,
+                    id,
+                    reply,
+                    quiet_reply,
+                },
+            )));
+        }
+        effects
     }
 
     /// What a chain's answer says of a reply's ping: the reply bar's switch
@@ -441,6 +664,16 @@ impl Application {
                 }
                 effects
             }
+            PendingKind::Sticker { compose } => match answer {
+                Ok(draft) if self.state.can_write_in(&room) => {
+                    self.plugins_sticker_answer(room, draft, compose)
+                }
+                Ok(_) => vec![],
+                Err(reason) => {
+                    self.state.notice = Some(reason);
+                    vec![]
+                }
+            },
         }
     }
 

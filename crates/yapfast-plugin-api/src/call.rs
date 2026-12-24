@@ -2701,7 +2701,7 @@ pub enum CommandOutcome {
 /// Base64, standard alphabet with padding.
 ///
 /// Bodies cross the pipe as JSON, so bytes that aren't text need an encoding:
-/// this is the one every PDK language has, and it costs a third more than the
+/// this is the one every SDK language has, and it costs a third more than the
 /// bytes themselves, which is nothing beside a 1 MiB frame.
 pub mod base64 {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

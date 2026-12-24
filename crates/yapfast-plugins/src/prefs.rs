@@ -23,6 +23,12 @@ pub struct PickerOptions {
     pub favourites_first: Option<bool>,
     /// The GIF tab opens on the favourites instead of the trending.
     pub gifs_favourites: Option<bool>,
+    /// Custom emoji this account can't use where it writes are offered in
+    /// the composer's picker and suggestions, and named to the send hooks.
+    pub locked_emoji: Option<bool>,
+    /// Stickers this account can't send where it is are offered, and one
+    /// picked goes through the send hook.
+    pub locked_stickers: Option<bool>,
 }
 
 /// Which emoji the `:` suggestions offer.
@@ -669,6 +675,8 @@ impl Prefs {
             options.suggest = options.suggest.or(picker.suggest);
             options.favourites_first = options.favourites_first.or(picker.favourites_first);
             options.gifs_favourites = options.gifs_favourites.or(picker.gifs_favourites);
+            options.locked_emoji = options.locked_emoji.or(picker.locked_emoji);
+            options.locked_stickers = options.locked_stickers.or(picker.locked_stickers);
             for server in &picker.hide_servers {
                 if !options.hide_servers.contains(server) {
                     options.hide_servers.push(server.clone());

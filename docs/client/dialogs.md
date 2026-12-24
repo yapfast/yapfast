@@ -17,7 +17,15 @@ window's pixel density, beside the status text or activity icon.
   neither the avatar's own colour, the avatar with its decoration and
   status, the name in its style with the server tag, and the badges; then
   the custom status, then live Rich Presence cards: the application's large
-  picture with its small badge, name, details and state. A game's elapsed
+  picture with its small badge, name, details and state. The popover's card
+  wears the account's own profile frame, 12 px past its sides (the card
+  itself sits 12 px from the window's left edge so the frame shows whole),
+  and its profile effect over it, the still at rest and the layers playing
+  while the pointer is on the popover on the profile cards' clock. If the
+  pointer arrives first, playback starts when the effect is known. Its
+  frame, effect's still and badge levels follow Discord's answers while it
+  stays open, the frame and effect pictures only asked for while the
+  popover is, and let go as it closes (`Action::CloseOwnProfile`). A game's elapsed
   clock is green beside a controller and updates each second without
   rebuilding the view; music with start and end times shows a progress bar.
   Activity changes refresh these cards while the menu stays open, without
@@ -44,10 +52,11 @@ window's pixel density, beside the status text or activity icon.
   "Add an account" swaps the accounts for Add Account's step: "Logging in to
   another account will let you easily switch between accounts on this
   device." over the sign-in screen's linking steps (`signin::link_panel`: the
-  warning, the QR code, the token's field) with Back; once another account is
-  linked the step ends. The words are Discord's client's. Escape closes the
-  menu, then the step, then the dialog; closing stops any linking and lets go
-  of the token pasted.
+  warning, the QR code or token field, and any captcha) with Back. Once
+  the Gateway confirms the new login, the step ends. A rejected login has
+  "Link again" in place of Switch. It opens the same sign-in options.
+  Escape closes the menu, then the step, then the dialog. Closing stops
+  any linking and clears the token field.
 - Set a custom status (`status.rs`): an emoji from the picker (opened over
   the dialog, beside its button; its badge takes it off), the words, and
   Clear After; it starts from the status set, and Save, Clear status and

@@ -578,6 +578,30 @@ pub(super) fn command(
         }
         return None;
     }
+    if let Command::Discord(DiscordCommand::EditFolder {
+        folder,
+        name,
+        color,
+        delete,
+    }) = command
+    {
+        match discord {
+            Ok(discord) => {
+                let (discord, events) = (discord.clone(), events.clone());
+                tokio::spawn(async move {
+                    let result = discord
+                        .edit_folder(&folder, name.as_deref(), color, delete)
+                        .await
+                        .map_err(|error| error.to_string());
+                    let _ = events.send(Event::FolderSaved(result));
+                });
+            }
+            Err(why) => {
+                let _ = events.send(Event::FolderSaved(Err(why.into())));
+            }
+        }
+        return None;
+    }
     if let Command::Discord(DiscordCommand::FavoriteChannel { room, favorite }) = command {
         match discord {
             Ok(discord) => {
@@ -816,6 +840,7 @@ pub(super) fn command(
                         room,
                         query,
                         tags,
+                        match_all,
                         offset,
                         result,
                         starters,
@@ -827,6 +852,7 @@ pub(super) fn command(
                     room,
                     query,
                     tags,
+                    match_all,
                     offset,
                     result: Err(discord.err().unwrap_or(NOT_DISCORD).into()),
                     starters: vec![],
@@ -897,31 +923,26 @@ pub(super) fn command(
             (Ok(discord), Some((guild, forum))) => {
                 let (discord, events) = (discord.clone(), events.clone());
                 tokio::spawn(async move {
-                    let result = async {
-                        let mut read = Vec::with_capacity(files.len());
-                        for file in files {
-                            let name = file.name;
-                            let data = tokio::fs::read(&file.path)
-                                .await
-                                .map_err(|_| format!("Yapfast could not read {name}."))?;
-                            read.push((
-                                super::open_channel::upload_name(&name, file.spoiler),
-                                data,
-                            ));
-                        }
-                        discord
-                            .post_in_forum(&guild, &forum, &title, &tags, &body, read)
-                            .await
-                            .map(|post| discord::room_id(&guild, &post))
-                            .map_err(|error| {
-                                tracing::warn!(
-                                    error = format!("{error:#}"),
-                                    "could not post in a forum"
-                                );
-                                format!("Couldn't create the post: {error}")
-                            })
-                    }
-                    .await;
+                    let files = files
+                        .into_iter()
+                        .map(|file| {
+                            (
+                                super::open_channel::upload_name(&file.name, file.spoiler),
+                                file.path,
+                            )
+                        })
+                        .collect();
+                    let result = discord
+                        .post_in_forum(&guild, &forum, &title, &tags, &body, files)
+                        .await
+                        .map(|post| discord::room_id(&guild, &post))
+                        .map_err(|error| {
+                            tracing::warn!(
+                                error = format!("{error:#}"),
+                                "could not post in a forum"
+                            );
+                            format!("Couldn't create the post: {error}")
+                        });
                     let _ = events.send(Event::ForumPosted { room, result });
                 });
             }
@@ -1436,6 +1457,35 @@ pub(super) fn command(
         }
         return None;
     }
+    if let Command::Discord(DiscordCommand::SendInviteLink { user, server, code }) = command {
+        let discord = match discord {
+            Ok(discord) => discord.clone(),
+            Err(why) => {
+                let _ = events.send(Event::InviteSent {
+                    user,
+                    room: server,
+                    result: Err(why.into()),
+                });
+                return None;
+            }
+        };
+        let events = events.clone();
+        tokio::spawn(async move {
+            let result = discord
+                .send_invite_link(&user, &code)
+                .await
+                .map_err(|error| {
+                    tracing::warn!(error = format!("{error:#}"), "could not send an invite");
+                    format!("Couldn't send the invite: {error}")
+                });
+            let _ = events.send(Event::InviteSent {
+                user,
+                room: server,
+                result,
+            });
+        });
+        return None;
+    }
     if let Command::Discord(DiscordCommand::ResolveInvite { code, typed }) = command {
         match discord {
             Ok(discord) => {
@@ -1869,6 +1919,7 @@ pub(super) fn command(
     if let Command::Discord(
         command @ (DiscordCommand::CreateChannel { .. }
         | DiscordCommand::ChannelSettings { .. }
+        | DiscordCommand::EditThread { .. }
         | DiscordCommand::EditChannel { .. }
         | DiscordCommand::DeleteChannel { .. }),
     ) = command
@@ -1883,6 +1934,7 @@ pub(super) fn command(
         | DiscordCommand::SetNickname { .. }
         | DiscordCommand::CloseDm { .. }
         | DiscordCommand::Mute { .. }
+        | DiscordCommand::ThreadNotifications { .. }
         | DiscordCommand::Notifications { .. }
         | DiscordCommand::FolderNotifications { .. }
         | DiscordCommand::PinChannel { .. }
@@ -2103,6 +2155,22 @@ fn manage_channel(
                     .await
                     .map(|id| Some(discord::room_id(&guild, &id)));
                 (made, "make the channel")
+            }
+            DiscordCommand::EditThread { room, edit } => {
+                use crate::chat::ThreadEdit;
+                let body = match edit {
+                    ThreadEdit::Name(name) => serde_json::json!({"name": name}),
+                    ThreadEdit::Tags(tags) => serde_json::json!({"applied_tags": tags}),
+                    ThreadEdit::Archived(archived) => serde_json::json!({"archived": archived}),
+                };
+                let result = match channel(&room) {
+                    Some(id) => discord
+                        .stepping_up(|| discord.edit_thread(&id, &body))
+                        .await
+                        .map(|()| None),
+                    None => Err(anyhow::anyhow!(NOT_DISCORD)),
+                };
+                (result, "update the thread")
             }
             DiscordCommand::EditChannel {
                 room,
@@ -2356,6 +2424,17 @@ fn change_person(
                     .change_notifications(guild, channel, notification_change(change))
                     .await;
                 (result, "change the notification settings")
+            }
+            DiscordCommand::ThreadNotifications { room, change } => {
+                let result = match discord::parse_room(&room) {
+                    Some((_, channel)) => {
+                        discord
+                            .change_thread_notifications(channel, notification_change(change))
+                            .await
+                    }
+                    None => Err(anyhow::anyhow!(NOT_DISCORD)),
+                };
+                (result, "change the thread's notification settings")
             }
             DiscordCommand::FolderNotifications { servers, change } => {
                 let guilds: Vec<&str> = servers

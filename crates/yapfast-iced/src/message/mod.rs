@@ -27,6 +27,7 @@ use crate::{
     timeline::{AUTHOR_GAP, AUTHOR_LINE, CONTENT_PAD, END_PAD, LINE_HEIGHT, RowLook},
     widgets::{Fold, RightPress},
 };
+use yapfast_core::i18n::{self, tr};
 
 pub mod attachments;
 mod beside;
@@ -48,13 +49,12 @@ const HEADER_LINE: f32 = 22.0;
 const HEADER_AVATAR: f32 = 16.0;
 /// A custom emoji's picture on a reply's quote line.
 const REPLY_EMOJI: u32 = 16;
-/// An embed at its widest, its bar, its thumbnail at its widest, and the
-/// pieces its text is in the selection (left out of copies).
+/// An embed at its widest, its bar and its thumbnail at its widest.
 const EMBED_WIDTH: f32 = 432.0;
 const EMBED_BAR: f32 = 4.0;
 const THUMBNAIL: f32 = 80.0;
-/// Past any message's body's parts (Discord's 4000 characters make far
-/// fewer), each embed 16 of them, before a bot's cards' (`components.rs`).
+/// Embed descriptions and fields share consecutive parts after the
+/// message body and before a bot's cards (`components.rs`).
 pub const EMBED_PARTS: crate::piece::PartNo = 16384;
 /// A thread's card under its message at its widest.
 const THREAD_WIDTH: f32 = 480.0;
@@ -123,9 +123,14 @@ pub fn blocked_key(item: &str) -> String {
 /// its attachment ([`reveal_key`]).
 pub fn is_spoiler_key(key: &str) -> bool {
     key.rsplit_once('/').is_some_and(|(_, index)| {
-        let index = index.strip_prefix('a').unwrap_or(index);
+        let index = index.strip_prefix(['a', 'c']).unwrap_or(index);
         !index.is_empty() && index.bytes().all(|byte| byte.is_ascii_digit())
     })
+}
+
+/// A component preview uncovered by clicking its spoiler.
+pub fn card_key(item: &str, place: usize) -> String {
+    format!("{item}/c{place}")
 }
 
 /// What `revealed` holds for a long message shown whole.
@@ -207,7 +212,7 @@ pub fn message_content<'a>(
         content = content.push(
             row![
                 ctx.look.glyph(Icon::Forward, 16, theme.muted),
-                text("Forwarded")
+                text(tr("Forwarded"))
                     .size(theme.type_size("body", 14.0))
                     .font(theme.font("body", ITALIC))
                     .color(theme.muted)
@@ -285,10 +290,13 @@ pub fn message_content<'a>(
                 body
             }
         };
-        first = parts.next().map(|part| (fold(part), lead.clone()));
+        first = parts
+            .next()
+            .map(|part| (ctx.cover_message(fold(part)), lead.clone()));
         let rest: Vec<_> = parts.collect();
         if !rest.is_empty() {
-            content = content.push(fold(column(rest).width(Length::Fill).into()));
+            content =
+                content.push(ctx.cover_message(fold(column(rest).width(Length::Fill).into())));
         }
     } else if !look.body.is_empty() {
         // A kept deleted row the plugin asked struck through is, every word.
@@ -305,7 +313,7 @@ pub fn message_content<'a>(
             body
         };
         // Streamer mode's Messages switch covers what's said.
-        content = content.push(ctx.cover(crate::privacy::Detail::Messages, body));
+        content = content.push(ctx.cover_message(body));
     }
     // A message a plugin sent says which, whatever the plugin draws.
     #[cfg(feature = "plugins")]
@@ -326,18 +334,20 @@ pub fn message_content<'a>(
     }
     if message.edited && message.notice.is_none() && !editing {
         content = content.push(
-            text("(edited)")
+            text(tr("(edited)"))
                 .size(theme.type_size("small", 10.0))
                 .font(theme.font("small", REGULAR))
                 .color(theme.muted),
         );
     }
+    let link_previews = ctx.layout.prefs.link_previews.unwrap_or(true);
     // Invite cards come before the files and the link previews, as in
     // Discord's client.
-    if ctx.layout.prefs.link_previews.unwrap_or(true) {
+    if link_previews {
         for code in &look.body.invites {
             if let Some(card) = invite_card(ctx, message.own, code) {
-                content = content.push(container(card).padding(Padding::ZERO.top(4)));
+                content =
+                    content.push(container(ctx.cover_message(card)).padding(Padding::ZERO.top(4)));
             }
         }
     }
@@ -354,8 +364,10 @@ pub fn message_content<'a>(
     );
     if media && !gallery.is_empty() {
         content = content.push(
-            container(crate::message::attachments::gallery(
-                ctx, index, message, &gallery,
+            container(ctx.private_shape(
+                crate::privacy::Detail::Messages,
+                crate::message::attachments::gallery(ctx, index, message, &gallery),
+                PICTURE_RADIUS,
             ))
             // Discord leaves 3px under a picture, measured against its next
             // message.
@@ -365,7 +377,14 @@ pub fn message_content<'a>(
     if media
         && let Some(stickers) = crate::message::attachments::stickers(ctx, message, attachments)
     {
-        content = content.push(container(stickers).padding(Padding::ZERO.top(4)));
+        content = content.push(
+            container(ctx.private_shape(
+                crate::privacy::Detail::Messages,
+                stickers,
+                PICTURE_RADIUS,
+            ))
+            .padding(Padding::ZERO.top(4)),
+        );
     }
     for (at, (index, attachment)) in files(message, Placement::Message)
         .enumerate()
@@ -375,54 +394,97 @@ pub fn message_content<'a>(
         if at == 0
             && let Some(voice) = &message.voice
         {
-            content = content.push(crate::playback::voice_card(ctx, message, voice));
+            content =
+                content.push(ctx.cover_message(crate::playback::voice_card(ctx, message, voice)));
             continue;
         }
         if attachment.audio {
             content = content.push(
-                container(crate::playback::audio_card(ctx, message, index, attachment))
-                    .padding(Padding::ZERO.top(4)),
+                container(
+                    ctx.cover_message(crate::playback::audio_card(ctx, message, index, attachment)),
+                )
+                .padding(Padding::ZERO.top(4)),
             );
             continue;
         }
         content = content.push(
-            container(crate::message::attachments::file_card(
+            container(ctx.cover_message(crate::message::attachments::file_card(
                 ctx,
                 &message.item,
                 index,
                 attachment,
-            ))
+            )))
             .padding(Padding::ZERO.top(4)),
         );
     }
     if let Some(poll) = &message.poll {
         content = content.push(crate::polls::view(ctx, message, poll));
     }
-    if ctx.layout.prefs.link_previews.unwrap_or(true) {
-        for (place, embed) in message.embeds.iter().enumerate() {
+    if link_previews {
+        let mut next_part = EMBED_PARTS;
+        for place in 0..message.embeds.len() {
             if let Some(laid) = look.body.embeds.get(place) {
                 let width = content_width_of(ctx, index);
-                let card =
-                    crate::message::embed::embed(ctx, index, message, place, embed, laid, width);
-                content = content.push(if message.can_suppress_embeds {
+                let card = crate::message::embed::embed(
+                    ctx,
+                    index,
+                    message,
+                    place,
+                    laid,
+                    &mut next_part,
+                    width,
+                );
+                content = content.push(ctx.cover_message(if message.can_suppress_embeds {
                     embed::with_suppress(ctx, index, card, width)
                 } else {
                     card
-                });
+                }));
             }
         }
     } else if let Some(hidden) = embed::hidden_card(message) {
         // A bot's card can be the whole message: say it's there.
         content = content.push(
-            text(hidden)
-                .size(text_size(ctx))
-                .color(ctx.look.theme.muted),
+            ctx.cover_message(
+                text(hidden)
+                    .size(text_size(ctx))
+                    .color(ctx.look.theme.muted),
+            ),
         );
     }
     for (place, card) in message.cards.iter().enumerate() {
+        if card.from_embed && !link_previews {
+            continue;
+        }
         if let Some(bodies) = look.body.cards.get(place) {
-            content = content.push(crate::components::app_card(
-                ctx, index, message, card, bodies,
+            let rendered = if card.spoiler
+                && !ctx
+                    .lanes
+                    .timeline
+                    .revealed
+                    .contains(&card_key(&message.item, place))
+            {
+                mouse_area(
+                    container(ctx.spoiler_cover(PICTURE_RADIUS, None))
+                        .width(Length::Fill)
+                        .max_width(EMBED_WIDTH)
+                        .height(60),
+                )
+                .on_press(Message::Timeline(crate::timeline::Event::RevealCard(
+                    ctx.row_item(index),
+                    place,
+                )))
+                .interaction(iced::mouse::Interaction::Pointer)
+                .into()
+            } else {
+                crate::components::app_card(ctx, index, message, card, bodies)
+            };
+            content = content.push(ctx.cover_message(
+                if card.from_embed && message.can_suppress_embeds {
+                    let width = content_width_of(ctx, index);
+                    embed::with_suppress(ctx, index, rendered, width)
+                } else {
+                    rendered
+                },
             ));
         }
     }
@@ -517,7 +579,8 @@ pub fn message_content<'a>(
                     ctx.themes.marked(
                         &theme.id,
                         yapfast_core::themes::chrome::Place::Author,
-                        message.author.as_str(),
+                        ctx.layout
+                            .display_name(ctx.state, &message.sender, &message.author),
                     ),
                     crate::people::NameInk::new(
                         14.0,
@@ -1013,9 +1076,9 @@ pub fn message_content<'a>(
 /// A collapsed message from a blocked or ignored account.
 fn hidden_row<'a>(ctx: crate::ctx::Ctx<'a>, look: &RowLook, blocked: bool) -> Element<'a, Message> {
     let (author, message, show) = if blocked {
-        ("Blocked user", "Blocked message.", "Show it")
+        (tr("Blocked user"), tr("Blocked message."), tr("Show it"))
     } else {
-        ("Ignored user", "Ignored message.", "Show")
+        (tr("Ignored user"), tr("Ignored message."), tr("Show"))
     };
     let theme = ctx.look.theme;
     let avatar = crate::timeline::avatar(theme);
@@ -1079,12 +1142,12 @@ fn thinking<'a>(ctx: crate::ctx::Ctx<'a>, message: &ChatMessage) -> Element<'a, 
     let timed_out = message.timestamp != 0
         && yapfast_core::clock::now_ms() / 1000 >= message.timestamp + THINKING_SECS;
     if timed_out {
-        text("The application did not respond")
+        text(tr("The application did not respond"))
             .size(text_size(ctx))
             .color(theme.danger)
             .into()
     } else {
-        text(format!("{} is thinking…", message.author))
+        text(i18n::fill(tr("{} is thinking…"), &[&message.author]))
             .size(text_size(ctx))
             .font(ITALIC)
             .color(theme.muted)
@@ -1260,17 +1323,20 @@ fn reply_line<'a>(
         line = line.push(ctx.look.glyph(Icon::Image, 16, theme.secondary));
     }
     line = line.push(
-        container(ctx.inline_emoji_line(
-            &[],
+        container(ctx.cover_preview(
             &look.body.reply,
-            &reply.emoji,
-            Look {
-                size: theme.type_size("small", 13.0),
-                line_height: 18.0,
-                ink: theme.text,
-            },
-            REPLY_EMOJI,
-            true,
+            ctx.inline_emoji_line(
+                &[],
+                &look.body.reply,
+                &reply.emoji,
+                Look {
+                    size: theme.type_size("small", 13.0),
+                    line_height: 18.0,
+                    ink: theme.text,
+                },
+                REPLY_EMOJI,
+                true,
+            ),
         ))
         .width(Length::Fill)
         .clip(true),
@@ -1279,16 +1345,85 @@ fn reply_line<'a>(
         .height(HEADER_LINE)
         .align_y(Alignment::Center);
     match &reply.item {
-        Some(item) => button(line)
-            .padding(0)
-            .width(Length::Fill)
-            .on_press(Message::Link(
-                format!("{}{item}", crate::links::JUMP_LINK),
-                Point::ORIGIN,
-            ))
-            .style(|_, _| button::Style::default())
-            .into(),
+        Some(item) => crate::widgets::Wrap::new(line.width(Length::Fill), ReplyLink(item)).into(),
         None => line.into(),
+    }
+}
+
+/// A mouse press follows the quote before a timeline rebuild can lose the
+/// release. A finger can still leave the quote or cancel before lifting.
+struct ReplyLink<'a>(&'a str);
+
+#[derive(Default)]
+struct QuotePress {
+    mouse: bool,
+    finger: Option<iced::touch::Finger>,
+}
+
+impl crate::widgets::Hooks<Message> for ReplyLink<'_> {
+    type State = QuotePress;
+
+    fn update(
+        &mut self,
+        press: &mut QuotePress,
+        event: &iced::Event,
+        at: crate::widgets::At,
+        shell: &mut iced::advanced::Shell<'_, Message>,
+        child: &mut crate::widgets::Inner<'_, '_, Message>,
+    ) {
+        use iced::{Event, mouse, touch};
+
+        // The author's tag has its own action.
+        child.update(shell);
+        let over = !shell.is_event_captured() && at.cursor.is_over(at.bounds);
+        let jump = || {
+            Message::Link(
+                format!("{}{}", crate::links::JUMP_LINK, self.0),
+                Point::ORIGIN,
+            )
+        };
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                press.mouse = over;
+                if over {
+                    shell.publish(jump());
+                    shell.capture_event();
+                }
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
+                if std::mem::take(&mut press.mouse) =>
+            {
+                // A link click belongs to the link, even when a plugin listens to the row.
+                shell.capture_event();
+            }
+            Event::Touch(touch::Event::FingerPressed { id, .. }) if over => {
+                press.finger = Some(*id);
+                shell.capture_event();
+            }
+            Event::Touch(
+                touch::Event::FingerLifted { id, .. } | touch::Event::FingerLost { id, .. },
+            ) if press.finger == Some(*id) => {
+                press.finger = None;
+                if over && matches!(event, Event::Touch(touch::Event::FingerLifted { .. })) {
+                    shell.publish(jump());
+                }
+                shell.capture_event();
+            }
+            _ => {}
+        }
+    }
+
+    fn interaction(
+        &self,
+        _: &QuotePress,
+        at: crate::widgets::At,
+        child: iced::mouse::Interaction,
+    ) -> iced::mouse::Interaction {
+        if at.cursor.is_over(at.bounds) && child == iced::mouse::Interaction::None {
+            iced::mouse::Interaction::Pointer
+        } else {
+            child
+        }
     }
 }
 
@@ -1345,7 +1480,7 @@ fn used_line<'a>(
     let mut line = row![
         ctx.face(Face::new(used.avatar.as_deref(), &used.user, HEADER_AVATAR)),
         user,
-        text("used")
+        text(tr("used"))
             .size(theme.type_size("small", 14.0))
             .font(theme.font("small", REGULAR))
             .color(theme.muted),
@@ -1355,7 +1490,7 @@ fn used_line<'a>(
     .align_y(Alignment::Center);
     if let Some(target) = used.target.as_deref().filter(|target| !target.is_empty()) {
         line = line.push(
-            text(format!("on @{target}"))
+            text(i18n::fill(tr("on @{}"), &[&target]))
                 .size(theme.type_size("small", 14.0))
                 .font(theme.font("small", REGULAR))
                 .color(theme.muted),
@@ -1578,7 +1713,8 @@ fn author_name_line<'a>(
     let author = ctx.themes.marked(
         &theme.id,
         yapfast_core::themes::chrome::Place::Author,
-        &message.author,
+        ctx.layout
+            .display_name(ctx.state, &message.sender, &message.author),
     );
     let shown_author = shown_name(
         &author,
@@ -1727,7 +1863,7 @@ fn author_name_line<'a>(
         .post_author
         .is_some_and(|author| author == message.sender)
     {
-        line = line.push(ctx.blurple_tag("OP", 1.0));
+        line = line.push(ctx.blurple_tag(tr("OP"), 1.0));
     }
     // A kept deleted row's tag, when its plugin wants one: when it went, on
     // hover.
@@ -1780,9 +1916,13 @@ fn folding<'a>(
     let whole = ctx.lanes.timeline.revealed.contains(&fold_key(&item));
     let theme = ctx.look.theme;
     let more = button(
-        text(if whole { "Show less" } else { "Show more" })
-            .size(text_size(ctx) * 0.875)
-            .font(SEMIBOLD),
+        text(if whole {
+            tr("Show less")
+        } else {
+            tr("Show more")
+        })
+        .size(text_size(ctx) * 0.875)
+        .font(SEMIBOLD),
     )
     .padding(0)
     .on_press(Message::Timeline(crate::timeline::Event::Unfold(item)))
@@ -1818,7 +1958,7 @@ fn invite_card<'a>(
     let (heading, body): (&str, Element<'a, Message>) = match ctx.state.inline_invites.get(code)? {
         InlineInvite::NotAServer => return None,
         InlineInvite::Loading => (
-            "RESOLVING INVITE",
+            tr("RESOLVING INVITE"),
             row![
                 square(Space::new().into()),
                 container(Space::new().width(160).height(16))
@@ -1831,12 +1971,15 @@ fn invite_card<'a>(
         InlineInvite::Invalid => {
             // Discord's client words it by who sent the invite.
             let (heading, ask) = if own {
-                ("YOU SENT AN INVITE, BUT", "Try sending a new invite")
+                (
+                    tr("YOU SENT AN INVITE, BUT"),
+                    tr("Try sending a new invite"),
+                )
             } else {
-                ("YOU'VE BEEN INVITED, BUT", "Ask for a new invite")
+                (tr("YOU'VE BEEN INVITED, BUT"), tr("Ask for a new invite"))
             };
             let info = column![
-                text("Invalid Invite")
+                text(tr("Invalid Invite"))
                     .size(15)
                     .font(SEMIBOLD)
                     .color(theme.text),
@@ -1893,12 +2036,19 @@ fn invite_card<'a>(
             let mut detail = row![].spacing(10).align_y(Alignment::Center);
             if online.is_some() || preview.members.is_some_and(|members| members >= 5) {
                 if let Some(online) = online {
-                    detail = detail.push(count(theme.live, format!("{} Online", grouped(online))));
+                    detail = detail.push(count(
+                        theme.live,
+                        i18n::fill(tr("{} Online"), &[&grouped(online)]),
+                    ));
                 }
                 if let Some(members) = preview.members {
-                    let noun = if members == 1 { "Member" } else { "Members" };
+                    let noun = if members == 1 {
+                        tr("{} Member")
+                    } else {
+                        tr("{} Members")
+                    };
                     detail =
-                        detail.push(count(theme.faint, format!("{} {noun}", grouped(members))));
+                        detail.push(count(theme.faint, i18n::fill(noun, &[&grouped(members)])));
                 }
             } else if !preview.channel.is_empty() {
                 let channel = if preview.voice {
@@ -1909,10 +2059,13 @@ fn invite_card<'a>(
                 detail = detail.push(text(channel).size(13).color(theme.muted));
             }
             let info = column![
-                crate::elide::elide(preview.name.as_str())
-                    .size(15)
-                    .font(SEMIBOLD)
-                    .color(theme.text),
+                ctx.cover(
+                    crate::privacy::Detail::Servers,
+                    crate::elide::elide(preview.name.as_str())
+                        .size(15)
+                        .font(SEMIBOLD)
+                        .color(theme.text)
+                ),
                 detail,
             ]
             .spacing(3)
@@ -1920,23 +2073,27 @@ fn invite_card<'a>(
             // Green either way, as Discord's client has it.
             let join = controls::action(
                 theme,
-                if member { "Joined" } else { "Join" },
+                if member { tr("Joined") } else { tr("Join") },
                 controls::Kind::Success,
                 Some(Message::Timeline(crate::timeline::Event::AcceptInvite(
                     code.to_owned(),
                 ))),
             );
             let heading = if own {
-                "YOU SENT AN INVITE TO JOIN A SERVER"
+                tr("YOU SENT AN INVITE TO JOIN A SERVER")
             } else {
-                "YOU'VE BEEN INVITED TO JOIN A SERVER"
+                tr("YOU'VE BEEN INVITED TO JOIN A SERVER")
             };
             (
                 heading,
-                row![icon, info, join]
-                    .spacing(12)
-                    .align_y(Alignment::Center)
-                    .into(),
+                row![
+                    ctx.private_shape(crate::privacy::Detail::Servers, icon, 12.0),
+                    info,
+                    join
+                ]
+                .spacing(12)
+                .align_y(Alignment::Center)
+                .into(),
             )
         }
     };
@@ -2019,19 +2176,19 @@ fn thread_card<'a>(
     match &thread.recent {
         _ if thread.archived => {
             bottom = bottom.push(words(
-                "There are no recent messages in this thread.",
+                tr("There are no recent messages in this thread."),
                 theme.text,
             ));
         }
         _ if thread.messages.unwrap_or_default() == 0 => {
             bottom = bottom.push(words(
-                "There are no messages in this thread yet.",
+                tr("There are no messages in this thread yet."),
                 theme.text,
             ));
         }
         None => {
             bottom = bottom.push(words(
-                "There are no recent messages in this thread.",
+                tr("There are no recent messages in this thread."),
                 theme.text,
             ));
         }
@@ -2047,11 +2204,14 @@ fn thread_card<'a>(
                     .padding(Padding::ZERO.right(4)),
                 )
                 .push(
-                    text(author.name.as_str())
-                        .size(14)
-                        .line_height(text::LineHeight::Absolute(18.into()))
-                        .color(author.color.map_or(theme.text, hex).scale_alpha(0.64))
-                        .wrapping(text::Wrapping::None),
+                    ctx.cover(
+                        crate::privacy::Detail::DisplayNames,
+                        text(author.name.as_str())
+                            .size(14)
+                            .line_height(text::LineHeight::Absolute(18.into()))
+                            .color(author.color.map_or(theme.text, hex).scale_alpha(0.64))
+                            .wrapping(text::Wrapping::None),
+                    ),
                 );
             if let Some(tag) = ctx.state.cosmetics.tag(recent.tag.as_ref()) {
                 let size = 12.0 * 0.9;
@@ -2070,7 +2230,8 @@ fn thread_card<'a>(
                     1.0,
                 ));
             }
-            bottom = bottom.push(words(recent.text.as_str(), theme.text));
+            bottom = bottom
+                .push(ctx.cover_preview(&recent.text, words(recent.text.as_str(), theme.text)));
         }
     }
     if !thread.archived && thread.messages.unwrap_or_default() > 0 {
@@ -2131,13 +2292,13 @@ fn thread_card<'a>(
 /// Thread" before any message, and "50+" for an old thread Discord stopped
 /// counting.
 fn thread_count(messages: Option<u64>, id: u64) -> String {
-    match messages.unwrap_or_default() {
-        0 => "See Thread \u{203a}".into(),
-        50.. if id <= COUNTED_TO_50 => "50+ Messages \u{203a}".into(),
-        100_000.. => "100k+ Messages \u{203a}".into(),
-        1 => "1 Message \u{203a}".into(),
-        count => format!("{count} Messages \u{203a}"),
-    }
+    let words = match messages.unwrap_or_default() {
+        0 => tr("See Thread").to_owned(),
+        50.. if id <= COUNTED_TO_50 => tr("50+ Messages").to_owned(),
+        100_000.. => tr("100k+ Messages").to_owned(),
+        count => i18n::trn("{n} Message", "{n} Messages", count as usize),
+    };
+    format!("{words} \u{203a}")
 }
 
 /// How long ago a thread was last active, as its card says it: "1m ago"
@@ -2148,11 +2309,11 @@ fn thread_ago(at_ms: u64, now_ms: u64) -> String {
     const DAY: u64 = 24 * HOUR;
     let seconds = now_ms.saturating_sub(at_ms) / 1000;
     match seconds {
-        0..MINUTE => "1m ago".into(),
-        MINUTE..HOUR => format!("{}m ago", seconds / MINUTE),
-        HOUR..DAY => format!("{}h ago", seconds / HOUR),
-        _ if seconds < 30 * DAY => format!("{}d ago", seconds / DAY),
-        _ if seconds < 360 * DAY => ">30d ago".into(),
+        0..MINUTE => tr("1m ago").into(),
+        MINUTE..HOUR => i18n::fill(tr("{}m ago"), &[&(seconds / MINUTE)]),
+        HOUR..DAY => i18n::fill(tr("{}h ago"), &[&(seconds / HOUR)]),
+        _ if seconds < 30 * DAY => i18n::fill(tr("{}d ago"), &[&(seconds / DAY)]),
+        _ if seconds < 360 * DAY => tr(">30d ago").into(),
         _ => yapfast_core::clock::day(at_ms / 1000),
     }
 }
@@ -2167,24 +2328,26 @@ fn delivery_line<'a>(
     let (words, retry, cancel): (Cow<'_, str>, _, _) = match message.delivery {
         chat::Delivery::Sent => return None,
         chat::Delivery::Sending if message.attachments.is_empty() => return None,
-        chat::Delivery::Sending => ("Sending...".into(), false, true),
+        chat::Delivery::Sending => (tr("Sending...").into(), false, true),
         // Discord's client words a finished upload "Processing..." until the
         // message arrives.
-        chat::Delivery::Uploading(100) => ("Processing...".into(), false, false),
-        chat::Delivery::Uploading(percent) => {
-            (format!("Uploading... {percent}%").into(), false, false)
-        }
+        chat::Delivery::Uploading(100) => (tr("Processing...").into(), false, false),
+        chat::Delivery::Uploading(percent) => (
+            i18n::fill(tr("Uploading... {}%"), &[&percent]).into(),
+            false,
+            false,
+        ),
         chat::Delivery::Waiting => (
-            "Not sent yet. Yapfast sends it when the connection returns.".into(),
+            tr("Not sent yet. Yapfast sends it when the connection returns.").into(),
             false,
             true,
         ),
         // An app's command, whose row says why.
         chat::Delivery::Failed if message.item.starts_with("c:") => {
-            ("Not sent.".into(), true, true)
+            (tr("Not sent.").into(), true, true)
         }
         chat::Delivery::Failed => (
-            "Not sent. The server refused this message.".into(),
+            tr("Not sent. The server refused this message.").into(),
             true,
             true,
         ),
@@ -2215,7 +2378,7 @@ fn delivery_line<'a>(
         line = line.push(
             controls::action(
                 theme,
-                "Retry",
+                tr("Retry"),
                 controls::Kind::Ghost,
                 Some(Message::Write(Event::Retry(item.clone()))),
             )
@@ -2226,7 +2389,7 @@ fn delivery_line<'a>(
         line = line.push(
             controls::action(
                 theme,
-                "Cancel",
+                tr("Cancel"),
                 controls::Kind::Ghost,
                 Some(Message::Write(Event::CancelSend(item.clone()))),
             )
@@ -2327,7 +2490,7 @@ fn ephemeral_line<'a>(ctx: crate::ctx::Ctx<'a>, message: &ChatMessage) -> Elemen
     let theme = ctx.look.theme;
     let preview = ctx.state.preview;
     let dismiss = button(
-        text("Dismiss message")
+        text(tr("Dismiss message"))
             .size(theme.type_size("small", 12.0))
             .font(theme.font("small", REGULAR)),
     )
@@ -2341,7 +2504,7 @@ fn ephemeral_line<'a>(ctx: crate::ctx::Ctx<'a>, message: &ChatMessage) -> Elemen
     ));
     row![
         ctx.look.glyph(Icon::Eye, 16, theme.muted),
-        text("Only you can see this ·")
+        text(tr("Only you can see this ·"))
             .size(theme.type_size("small", 12.0))
             .font(theme.font("small", REGULAR))
             .color(theme.muted),

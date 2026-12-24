@@ -20,6 +20,7 @@ use yapfast_core::{
     application::{Action, AppState, DmScreen, Navigation},
     chat::{ChatRoom, ChatServer, MarkKind, VoicePerson},
     discord,
+    i18n::{self, tr},
     themes::lists::{LabelPlace, PillMode, RailShape, RailTiles},
 };
 
@@ -40,6 +41,8 @@ pub struct Rail {
     pub items: Vec<RailItem>,
     pub scroll: crate::sync::Scroll,
     dragging: Option<Drag>,
+    /// The rail's width when its edge was pressed, while it's dragged.
+    resize_from: Option<f32>,
 }
 
 struct Drag {
@@ -105,6 +108,7 @@ impl Rail {
             items: Vec::new(),
             scroll: crate::sync::Scroll::new(height),
             dragging: None,
+            resize_from: None,
         }
     }
 }
@@ -167,16 +171,83 @@ const INSERTION_LINE: f32 = 2.0;
 const ABOVE: f32 = (GAP + INSERTION_LINE) / 2.0;
 /// Room below the tile for its badge.
 const BELOW: f32 = 4.0;
-/// The room over the home tile, so it starts a tile's gap under the
-/// window's top or the title bar, as the gaps between the tiles.
-const TOP: f32 = GAP;
-/// Where the servers' list starts: under the home tile and its line.
-const LIST_TOP: f32 = TOP + TILE + 2.0 * GAP + 1.0;
+/// The home tile starts flush with the sidebar. Their dividers line up.
+const LIST_TOP: f32 = crate::sidebar::HEADER + GAP;
 const DROP_EDGE: f32 = 6.0;
 /// How opaque the dragged tile's face is.
 const DRAGGED: f32 = 0.5;
 /// Discord's colour for a folder that wasn't given one.
 const FOLDER_COLOR: u32 = 0x5865f2;
+
+/// How the text rail draws its rows: the theme's `chrome.rail.rows` over
+/// the stock row.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct RowLook {
+    height: f32,
+    align: Alignment,
+    /// At most half the height.
+    radius: f32,
+    gap: f32,
+    padding: f32,
+    spacing: f32,
+    /// The hybrid rail's icon side.
+    icon: f32,
+    /// The name's size; `None` for the theme's small type.
+    text: Option<f32>,
+    /// The selected row on a faint neutral card rather than the accent.
+    neutral: bool,
+}
+
+impl RowLook {
+    fn of(chrome: &yapfast_core::themes::chrome::Chrome) -> Self {
+        let rows = &chrome.rail_rows;
+        let height = rows.height.unwrap_or(22.0);
+        Self {
+            height,
+            // Stock text rows keep their original top alignment.
+            align: if chrome.rail_hybrid() || rows.height.is_some() {
+                Alignment::Center
+            } else {
+                Alignment::Start
+            },
+            radius: rows.radius.unwrap_or(0.0).min(height / 2.0),
+            gap: rows.gap.unwrap_or(1.0),
+            padding: rows.padding.unwrap_or(4.0),
+            spacing: rows.spacing.unwrap_or(4.0),
+            icon: rows.icon.unwrap_or(20.0).min(height),
+            text: rows.text,
+            neutral: rows.selected == Some(yapfast_core::themes::chrome::RailSelected::Neutral),
+        }
+    }
+
+    /// The selected row's ground.
+    fn selected_ground(self, theme: &crate::theme::Theme) -> Color {
+        if self.neutral {
+            crate::style::faded(theme.text, 0.14)
+        } else {
+            theme.accent
+        }
+    }
+
+    /// What's drawn on the selected row's ground.
+    fn on_selected(self, theme: &crate::theme::Theme) -> Color {
+        if self.neutral {
+            theme.text
+        } else {
+            theme.on_accent
+        }
+    }
+
+    /// The icon's side in whole pixels, for pictures and glyphs.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the side is 12 to 24 px"
+    )]
+    fn icon_px(self) -> u32 {
+        self.icon.round() as u32
+    }
+}
 /// The pill at the rail's edge: open, pointed at, unread.
 const PILL_OPEN: f32 = 40.0;
 const PILL_POINTED: f32 = 20.0;
@@ -211,6 +282,12 @@ pub enum Event {
     /// A middle click on a server or a folder marks it all read, as its
     /// menu's Mark as read does.
     MarkRead(String),
+    /// The text rail's edge was dragged this far from where it was
+    /// pressed, let go, or double-clicked: each moves the theme's own
+    /// slider (`chrome.rail.resize`), the last back to its default.
+    Resize(f32),
+    Resized,
+    ResetWidth,
     /// A plugin's column scrolled, and clicks on its rows: a server (opened
     /// as the rail opens one), a folder (toggled as the rail toggles one)
     /// and the plugin's own item (told to the plugin alone).
@@ -625,7 +702,7 @@ pub fn rail(app: &App, open_folders: &BTreeSet<String>) -> Vec<RailItem> {
             0,
             RailItem {
                 id: "@favorites".into(),
-                name: "Favorites".into(),
+                name: tr("Favorites").into(),
                 icon: None,
                 group_icon: None,
                 kind: Kind::Server,
@@ -656,7 +733,7 @@ pub fn rail(app: &App, open_folders: &BTreeSet<String>) -> Vec<RailItem> {
         });
         items.push(RailItem {
             id: DISCOVER.into(),
-            name: "Discover".into(),
+            name: tr("Discover").into(),
             icon: None,
             group_icon: None,
             kind: Kind::Discover,
@@ -912,6 +989,36 @@ pub fn drag_subscription(app: &App) -> Option<iced::Subscription<Message>> {
     }))
 }
 
+/// Commit the same theme option as Settings. Null restores its default.
+fn set_resize(app: &mut App, value: serde_json::Value) -> Task<Message> {
+    let id = &app.theme.id;
+    let Some(option) = app.themes.rail_resize(id).map(str::to_owned) else {
+        return Task::none();
+    };
+    let Some(choices) = app.themes.set_option(
+        id,
+        &option,
+        value,
+        app.layout.theme_performance,
+        app.layout.reduced_motion(),
+    ) else {
+        return Task::none();
+    };
+    if choices.is_empty() {
+        app.layout.theme_options.remove(id);
+    } else {
+        app.layout.theme_options.insert(id.clone(), choices);
+    }
+    crate::layout::store(
+        app.client.root(),
+        "theme_options",
+        &app.layout.theme_options,
+    );
+    app.requests
+        .push(crate::ctx::Request::Changed(crate::ctx::Pref::Theme));
+    app.ask()
+}
+
 fn scrolled(offset: f32, height: f32) -> Message {
     Message::Rail(Event::Scrolled(Scroll { offset, height }))
 }
@@ -943,6 +1050,34 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::Point(id, entered) => {
             crate::app::point(&mut app.pointed.rail, id, entered);
             return Task::none();
+        }
+        Event::Resize(by) => {
+            let package = app.themes.package_layout(&app.theme.id);
+            let from = *app
+                .rail
+                .resize_from
+                .get_or_insert_with(|| resolved_width(package, app.themes.chrome(&app.theme.id)));
+            // A rail on the right grows leftward, away from its edge.
+            let by = if crate::conversation::navigation_right(package) {
+                -by
+            } else {
+                by
+            };
+            app.themes.preview_rail_width(&app.theme.id, from + by);
+            return Task::none();
+        }
+        Event::Resized => {
+            if let Some(from) = app.rail.resize_from.take()
+                && let Some(width) = app.themes.preview_rail_width(&app.theme.id, from)
+                && width != from
+            {
+                return set_resize(app, width.into());
+            }
+            return Task::none();
+        }
+        Event::ResetWidth => {
+            app.rail.resize_from = None;
+            return set_resize(app, serde_json::Value::Null);
         }
         Event::Drag(server, at, grab) => {
             app.rail.dragging = Some(Drag { server, at, grab });
@@ -997,7 +1132,6 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             }));
         }
         Event::Folder(id) => {
-            app.lists_shown = None;
             if crate::sidebar::tree::one_folder(app) {
                 // A tree that opens one folder at a time keeps it apart:
                 // the rail's open folders stay for the stock theme.
@@ -1013,6 +1147,11 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                 crate::layout::store(app.client.root(), "open_folders", &app.layout.open_folders);
             }
             app.rail.items = rail(app, &open_folders(app));
+            // The tree takes its nested rows from the rail. A folder click
+            // changes neither the selected room nor the channel list.
+            if crate::sidebar::tree::on(app) {
+                app.sidebar.tree = crate::sidebar::tree::build(app);
+            }
             #[cfg(feature = "plugins")]
             {
                 app.plugin_column.items = crate::plugin_column::items(app);
@@ -1302,9 +1441,8 @@ impl<'a> View<'a> {
             }
             None => {
                 let line = container(bar(theme.outline, 32, 1)).center_x(rail_width);
-                column![self.home_tile(), line, list]
-                    .spacing(GAP)
-                    .width(rail_width)
+                let home = container(self.home_tile()).height(crate::header::HEIGHT - GAP);
+                column![home, line, list].spacing(GAP).width(rail_width)
             }
         };
         #[cfg(feature = "plugins")]
@@ -1387,7 +1525,7 @@ impl<'a> View<'a> {
             }
         });
         let content: Element<'a, Message> = container(items.padding(Padding {
-            top: if tiles.is_some() { inset } else { TOP },
+            top: if tiles.is_some() { inset } else { 0.0 },
             bottom: 12.0_f32.max(inset),
             ..Padding::ZERO
         }))
@@ -1425,6 +1563,7 @@ impl<'a> View<'a> {
             .chrome(&theme.id)
             .expect("a text rail belongs to installed chrome");
         let width = self.rail_width();
+        let hybrid = chrome.rail_hybrid();
         let role = chrome
             .font
             .map_or("small", yapfast_core::themes::package::Role::name);
@@ -1434,7 +1573,12 @@ impl<'a> View<'a> {
                 .font(theme.font(role, MEDIUM))
                 .color(theme.muted)
         };
-        let mut content = column![].spacing(1).padding(8).width(Length::Fill);
+        let row_style = &RowLook::of(chrome);
+        let on_selected = row_style.on_selected(theme);
+        let mut content = column![]
+            .spacing(row_style.gap)
+            .padding(8)
+            .width(Length::Fill);
         if let Some(title) = chrome
             .labels
             .get(&yapfast_core::themes::chrome::Label::RailTitle)
@@ -1445,18 +1589,28 @@ impl<'a> View<'a> {
         let home = self.cx.themes.label(
             &theme.id,
             yapfast_core::themes::chrome::Label::RailHome,
-            "Direct messages",
+            tr("Direct messages"),
             &[],
         );
         let tree_rail =
             crate::theme_chrome::tree(self.cx, yapfast_core::themes::chrome::TreeList::Rail);
+        let home_icon = hybrid.then(|| {
+            let ink = if self.s.home.selected {
+                on_selected
+            } else {
+                theme.accent
+            };
+            self.text_rail_glyph(row_style, Icon::Logo, ink)
+        });
         content = content.push(self.tree_button(
+            row_style,
             String::new(),
             if tree_rail {
                 branch(self.s.items.is_empty())
             } else {
                 String::new()
             },
+            home_icon,
             home,
             self.s.home.selected,
             self.s.home.unread,
@@ -1464,7 +1618,7 @@ impl<'a> View<'a> {
             Message::Rail(Event::Home),
         ));
 
-        let mut rows = column![].spacing(1).width(Length::Fill);
+        let mut rows = column![].spacing(row_style.gap).width(Length::Fill);
         let count = self.s.items.len();
         for (index, item) in self.s.items.iter().enumerate() {
             if item.kind == Kind::Divider {
@@ -1535,6 +1689,16 @@ impl<'a> View<'a> {
                 ),
                 Kind::Divider | Kind::Add | Kind::Discover => unreachable!(),
             };
+            let icon = hybrid.then(|| {
+                let lit = selected || self.cx.pointed.rail.as_deref() == Some(item.id.as_str());
+                match &item.kind {
+                    Kind::Folder { tint, .. } => {
+                        let ink = if selected { on_selected } else { hex(*tint) };
+                        self.text_rail_glyph(row_style, Icon::Folder, ink)
+                    }
+                    _ => self.text_rail_icon(row_style, item, lit),
+                }
+            });
             let line = match (tree_rail, nested) {
                 (true, true) => format!("│   {}", branch(index + 1 == count)),
                 (true, false) => branch(index + 1 == count),
@@ -1542,8 +1706,10 @@ impl<'a> View<'a> {
                 (false, false) => String::new(),
             };
             rows = rows.push(self.tree_button(
+                row_style,
                 item.id.clone(),
                 line,
+                icon,
                 label,
                 selected,
                 unread,
@@ -1557,10 +1723,13 @@ impl<'a> View<'a> {
                 .style(scrollbar(theme)),
         );
         if self.cx.state.discord_online || self.cx.state.preview {
+            // The hybrid rail draws the plus as the join line's icon.
             content = content.push(self.tree_button(
+                row_style,
                 "+".into(),
                 String::new(),
-                "+ join".into(),
+                hybrid.then(|| self.text_rail_glyph(row_style, Icon::Plus, theme.secondary)),
+                if hybrid { "join" } else { "+ join" }.into(),
                 false,
                 false,
                 "",
@@ -1570,8 +1739,17 @@ impl<'a> View<'a> {
                 && self.cx.state.selected.is_none()
                 && self.cx.state.dm_screen == Some(DmScreen::Discover);
             content = content.push(self.tree_button(
+                row_style,
                 DISCOVER.into(),
                 String::new(),
+                hybrid.then(|| {
+                    let ink = if discover_selected {
+                        on_selected
+                    } else {
+                        theme.secondary
+                    };
+                    self.text_rail_glyph(row_style, Icon::Community, ink)
+                }),
                 "discover".into(),
                 discover_selected,
                 false,
@@ -1665,7 +1843,7 @@ impl<'a> View<'a> {
                 container(self.action_tile(
                     DISCOVER,
                     Icon::Community,
-                    "Discover",
+                    tr("Discover"),
                     Message::Rail(Event::Discover),
                 ))
                 .width(cell_width)
@@ -1698,14 +1876,77 @@ impl<'a> View<'a> {
             .into()
     }
 
+    /// A glyph in the hybrid text rail's icon column, 0.7 of its side.
+    fn text_rail_glyph(self, rows: &RowLook, icon: Icon, ink: Color) -> Element<'a, Message> {
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "the side is 12 to 24 px"
+        )]
+        let glyph = (rows.icon * 0.7).round() as u32;
+        container(self.cx.look.glyph(icon, glyph, ink))
+            .center_x(rows.icon)
+            .center_y(rows.icon)
+            .into()
+    }
+
+    /// A row's icon in the hybrid text rail: its picture, else its group
+    /// face, else its initials on the raised ground (the accent while lit),
+    /// the rows' icon side across with corners 0.3 of it; faded while out of
+    /// reach.
+    fn text_rail_icon(self, rows: &RowLook, item: &RailItem, lit: bool) -> Element<'a, Message> {
+        let (side, px, radius) = (rows.icon, rows.icon_px(), rows.icon * 0.3);
+        let theme = self.cx.look.theme;
+        let opacity = if item.unavailable { 0.5 } else { 1.0 };
+        if let Some(picture) = item
+            .icon
+            .as_deref()
+            .and_then(|url| self.cx.picture(url, px, px, true))
+        {
+            return Pic::square(picture, side)
+                .radius(radius)
+                .opacity(opacity)
+                .into();
+        }
+        if item.icon.is_none()
+            && let Some(group_icon) = &item.group_icon
+        {
+            return match group_icon {
+                GroupIcon::Placeholder(ground) => {
+                    self.cx.group_placeholder(*ground, side, radius, opacity)
+                }
+                GroupIcon::Pair(pair) => self.cx.group_pair(pair, side, opacity),
+            };
+        }
+        let (ground, ink) = if lit {
+            (theme.accent, theme.on_accent)
+        } else {
+            (theme.raised, theme.text)
+        };
+        let letters = tile_initials(item);
+        let size = acronym_size(&letters, side);
+        container(
+            text(letters)
+                .size(size)
+                .font(theme.font("body", MEDIUM))
+                .color(crate::style::faded(ink, opacity)),
+        )
+        .center_x(side)
+        .center_y(side)
+        .style(move |_| crate::style::rounded(crate::style::faded(ground, opacity), radius))
+        .into()
+    }
+
     #[allow(
         clippy::too_many_arguments,
         reason = "each part it draws is its own input"
     )]
     fn tree_button(
         self,
+        rows: &RowLook,
         id: String,
         branch: String,
+        icon: Option<Element<'a, Message>>,
         label: String,
         selected: bool,
         unread: bool,
@@ -1719,30 +1960,34 @@ impl<'a> View<'a> {
             .chrome(&theme.id)
             .and_then(|chrome| chrome.font)
             .map_or("body", yapfast_core::themes::package::Role::name);
+        let on_selected = rows.on_selected(theme);
         let pointed = self.cx.pointed.rail.as_deref() == Some(id.as_str());
         let ink = if selected {
-            theme.on_accent
+            on_selected
         } else if unread || pointed {
             theme.text
         } else {
             theme.secondary
         };
-        let mut line = row![].align_y(Alignment::Center).spacing(4);
+        let mut line = row![].align_y(Alignment::Center).spacing(rows.spacing);
         if !branch.is_empty() {
             line = line.push(
                 text(branch)
                     .font(crate::theme_chrome::mono(self.cx))
                     .size(14)
                     .color(if selected {
-                        theme.on_accent
+                        on_selected
                     } else {
                         crate::theme_chrome::tree_ink(self.cx)
                     }),
             );
         }
+        if let Some(icon) = icon {
+            line = line.push(icon);
+        }
         line = line.push(
             crate::elide::elide(label)
-                .size(theme.type_size("small", 14.0))
+                .size(rows.text.unwrap_or_else(|| theme.type_size("small", 14.0)))
                 .font(if unread && !selected {
                     crate::fonts::BOLD
                 } else {
@@ -1769,25 +2014,23 @@ impl<'a> View<'a> {
                 text(words)
                     .size(14)
                     .font(crate::fonts::BOLD)
-                    .color(if selected {
-                        theme.on_accent
-                    } else {
-                        theme.danger
-                    }),
+                    .color(if selected { on_selected } else { theme.danger }),
             );
         }
         let ground = if selected {
-            theme.accent
+            rows.selected_ground(theme)
         } else if pointed {
             crate::style::faded(theme.text, 0.08)
         } else {
             Color::TRANSPARENT
         };
+        let radius = rows.radius;
         let row = container(line)
-            .height(22)
+            .height(rows.height)
             .width(Length::Fill)
-            .padding([0.0, 4.0])
-            .style(move |_| crate::style::fill(ground));
+            .align_y(rows.align)
+            .padding([0.0, rows.padding])
+            .style(move |_| crate::style::rounded(ground, radius));
         let hit = mouse_area(row)
             .interaction(iced::mouse::Interaction::Pointer)
             .on_enter(Message::Rail(Event::Point(id.clone(), true)))
@@ -1831,7 +2074,7 @@ impl<'a> View<'a> {
         container(self.tile_cell(
             String::new(),
             (
-                "Direct messages".into(),
+                tr("Direct messages").into(),
                 controls::tip(self.cx.look.theme, tip),
             ),
             face,
@@ -2578,7 +2821,10 @@ impl<'a> View<'a> {
         // A server out of reach in a Discord outage says so, besides
         // fading.
         let name = if item.unavailable {
-            Cow::Owned(format!("{} (unavailable in a Discord outage)", item.name))
+            Cow::Owned(i18n::fill(
+                tr("{} (unavailable in a Discord outage)"),
+                &[&item.name],
+            ))
         } else {
             Cow::Borrowed(item.name.as_str())
         };
@@ -3298,6 +3544,27 @@ impl<'a> View<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hybrid_icons_and_corners_fit_the_row_without_moving_stock_text() {
+        use yapfast_core::themes::chrome::{Chrome, RailMode, RailRows};
+        let mut chrome = Chrome {
+            rail: Some(RailMode::Text),
+            ..Chrome::default()
+        };
+        assert_eq!(RowLook::of(&chrome).align, Alignment::Start);
+        chrome.rail = Some(RailMode::Hybrid);
+        chrome.rail_rows = RailRows {
+            height: Some(16.0),
+            radius: Some(24.0),
+            icon: Some(24.0),
+            ..RailRows::default()
+        };
+        let row = RowLook::of(&chrome);
+        assert_eq!(row.align, Alignment::Center);
+        assert_eq!(row.icon, 16.0);
+        assert_eq!(row.radius, 8.0);
+    }
 
     #[test]
     fn a_tiles_letters_shrink_as_discords_acronyms_do() {

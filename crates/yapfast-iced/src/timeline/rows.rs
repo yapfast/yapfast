@@ -4,6 +4,8 @@
 
 use std::sync::Arc;
 
+pub use yapfast_core::chat::continues_group as continues;
+
 use yapfast_core::{
     application::{AppState, Navigation},
     chat::{self, ChatMessage, Placement},
@@ -23,26 +25,6 @@ use super::{
 
 /// How tall the muted line a plugin leaves for a message it hides is.
 pub const COLLAPSED: f32 = 28.0;
-
-/// Whether `message` continues the group of the one `before` it, as
-/// Discord groups them: the same person within seven minutes (timestamps
-/// are seconds), not replying or answering a command, and no notice.
-pub fn continues(before: &ChatMessage, message: &ChatMessage) -> bool {
-    if before.notice.is_some() || message.notice.is_some() {
-        return false;
-    }
-    fn sender(message: &ChatMessage) -> &str {
-        if message.sender.is_empty() {
-            &message.author
-        } else {
-            &message.sender
-        }
-    }
-    let close = before.timestamp == 0
-        || message.timestamp == 0
-        || message.timestamp.abs_diff(before.timestamp) <= 7 * 60;
-    message.reply.is_none() && message.used.is_none() && sender(before) == sender(message) && close
-}
 
 /// What a row shows beyond its message: whether it starts a group, a new
 /// day's date, the "New" divider, the marigold tint, whether it's the
@@ -151,6 +133,17 @@ impl std::ops::Deref for Laid {
 pub struct EmbedText {
     pub description: Body,
     pub fields: Vec<(Body, Body)>,
+}
+
+impl EmbedText {
+    /// Give each Markdown body its own consecutive selection parts.
+    pub fn number_body(next: &mut crate::piece::PartNo, body: &Body) -> crate::piece::PartNo {
+        let first = *next;
+        *next = next.saturating_add(
+            crate::piece::PartNo::try_from(body.parts.len()).unwrap_or(crate::piece::PartNo::MAX),
+        );
+        first
+    }
 }
 
 impl RowLook {
@@ -367,6 +360,8 @@ pub fn body_of(
     let cards = message
         .cards
         .iter()
+        // The parser appends link previews after the message's own cards.
+        .take_while(|card| !marks.hide_embeds || !card.from_embed)
         .map(|card| {
             crate::components::laid(card, |text| {
                 let mut body = markdown::parse(text, &[], mention, &message.item, |_| true);
@@ -436,12 +431,23 @@ pub fn message_body(
 }
 
 pub fn embed_text(message: &ChatMessage, mention: u32) -> Vec<EmbedText> {
-    let laid = |markdown: &str| markdown::parse(markdown, &[], mention, &message.item, |_| true);
+    let laid = |markdown: &str| {
+        let mut body = markdown::parse(markdown, &[], mention, &message.item, |_| true);
+        markdown::with_emoji(&mut body, &message.emoji);
+        // Discord enlarges emoji-only messages, but keeps embed text inline.
+        body.jumbo = false;
+        markdown::link_emoji(&mut body, &message.emoji, crate::picker::drawn);
+        body
+    };
     message
         .embeds
         .iter()
         .map(|embed| EmbedText {
-            description: laid(&embed.description),
+            description: if embed.description.is_empty() {
+                Body::default()
+            } else {
+                laid(&embed.description)
+            },
             fields: embed
                 .fields
                 .iter()
@@ -733,6 +739,23 @@ mod tests {
         assert!(!continues(&first, &message("bob", 1_000_010)));
     }
 
+    #[test]
+    fn a_webhook_starts_a_group_when_its_name_or_avatar_changes() {
+        let first = ChatMessage {
+            webhook: true,
+            author: "Robin".into(),
+            avatar: Some("robin.png".into()),
+            ..message("hook", 1_000_000)
+        };
+        let mut next = first.clone();
+        assert!(continues(&first, &next));
+        next.author = "Sam".into();
+        assert!(!continues(&first, &next));
+        next.author = first.author.clone();
+        next.avatar = None;
+        assert!(!continues(&first, &next));
+    }
+
     /// FakeNitro's receiving side: a message that is only an emoji's link
     /// (whose text Discord leaves out) shows the plugin's replacement, the
     /// custom emoji it writes in Discord's markup drawn as one, large as an
@@ -841,5 +864,44 @@ mod tests {
         assert!(!laid.body.jumbo);
         assert!(laid.body.plain().starts_with("look "));
         assert!(!laid.body.plain().contains("https://"));
+    }
+
+    #[test]
+    fn an_embeds_emoji_show_as_pictures_in_its_description_and_fields() {
+        let picture = "https://cdn.discordapp.com/emojis/42.png?size=64";
+        let message = ChatMessage {
+            item: "d:3".into(),
+            formatted: true,
+            emoji: vec![yapfast_core::chat::CustomEmoji {
+                text: ":kakera:".into(),
+                picture: picture.into(),
+                id: "42".into(),
+                animated: false,
+                usable: true,
+            }],
+            embeds: vec![yapfast_core::chat::Embed {
+                description: "98 :kakera:".into(),
+                fields: vec![yapfast_core::chat::EmbedField {
+                    name: ":kakera:".into(),
+                    value: "worth :kakera:".into(),
+                    inline: true,
+                }],
+                ..yapfast_core::chat::Embed::default()
+            }],
+            ..ChatMessage::default()
+        };
+        let laid = embed_text(&message, 0);
+        assert_eq!(laid.len(), 1);
+        let embed = &laid[0];
+        let pictures: Vec<&str> = embed.description.pictures().collect();
+        assert_eq!(pictures, [picture], "{}", embed.description.plain());
+        assert!(!embed.description.plain().contains(":kakera:"));
+        assert_eq!(embed.description.plain().trim(), "98");
+        let (name, value) = &embed.fields[0];
+        assert!(!name.jumbo);
+        assert_eq!(name.pictures().collect::<Vec<_>>(), [picture]);
+        assert_eq!(name.plain(), markdown::EMOJI_MARK.to_string());
+        assert_eq!(value.pictures().collect::<Vec<_>>(), [picture]);
+        assert_eq!(value.plain(), format!("worth {}", markdown::EMOJI_MARK));
     }
 }

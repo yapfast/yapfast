@@ -28,11 +28,11 @@ fn crashed_folder() -> tempfile::TempDir {
             reference: String::new(),
             rev: "0".repeat(40),
             manifest: format!(
-                r#"{{ "api": 1, "id": "{STORED}", "name": "Crashy", "version": "0.1.0",
-                     "wasm": "plugin.wasm" }}"#
+                r#"{{ "api": 2, "id": "{STORED}", "name": "Crashy", "version": "0.1.0",
+                     "script": "plugin.js" }}"#
             ),
             module: std::fs::read(
-                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testing/plugins/echo.wasm"),
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testing/plugins/echo.js"),
             )
             .expect("a module"),
             icon: None,

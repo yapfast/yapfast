@@ -13,7 +13,10 @@ use iced::{
     Alignment, Element, Length, Padding,
     widget::{Space, button, column, container, row, text},
 };
-use yapfast_core::chat::{ChatMessage, ChatRoom, NotifyLevel, UnreadPage};
+use yapfast_core::{
+    chat::{ChatMessage, ChatRoom, NotifyLevel, UnreadPage},
+    i18n::{self, tr},
+};
 
 use crate::{
     app::{App, Message},
@@ -175,7 +178,7 @@ fn block(
         Some(server) if room.category.is_empty() => server.name.clone(),
         Some(server) => format!("{} \u{203A} {}", server.name, room.category),
         None if room.direct && room.person.is_none() => {
-            format!("{} Members", room.members.max(1))
+            i18n::trn("{n} Member", "{n} Members", room.members.max(1) as usize)
         }
         None => String::new(),
     };
@@ -287,17 +290,21 @@ pub fn list<'a>(app: &'a App, inbox: &'a crate::window_bar::Inbox) -> Element<'a
     for (index, block) in visible(&inbox.blocks, &inbox.shown, &inbox.folded) {
         if block.order == Order::NoNotifications && !divided {
             divided = true;
-            list = list.push(divider(app, "Notifications disabled"));
+            list = list.push(divider(app, tr("Notifications disabled")));
         }
         list = list.push(room_view(app, inbox, index, block));
     }
     let loading = inbox.asked < inbox.blocks.len() || inbox.waiting > 0;
     if loading {
         list = list.push(
-            container(text("Loading more unreads...").size(12).color(theme.muted))
-                .width(Length::Fill)
-                .center_x(Length::Fill)
-                .padding(16),
+            container(
+                text(tr("Loading more unreads..."))
+                    .size(12)
+                    .color(theme.muted),
+            )
+            .width(Length::Fill)
+            .center_x(Length::Fill)
+            .padding(16),
         );
     }
     container(list).padding(LIST_PAD).into()
@@ -376,6 +383,11 @@ fn header<'a>(app: &'a App, block: &'a Block, folded: bool, focused: bool) -> El
             1.0,
         ),
     };
+    let picture = if block.direct {
+        picture
+    } else {
+        ctx.private_shape(crate::privacy::Detail::Servers, picture, 8.0)
+    };
     let picture = button(picture)
         .padding(0)
         .on_press(open.clone())
@@ -385,10 +397,13 @@ fn header<'a>(app: &'a App, block: &'a Block, folded: bool, focused: bool) -> El
         name = name.push(ctx.look.glyph(glyph, 16, theme.secondary));
     }
     name = name.push(
-        elide(block.name.as_str())
-            .size(theme.type_size("names", 16.0))
-            .font(theme.font("names", SEMIBOLD))
-            .color(theme.text),
+        ctx.cover_dm(
+            block.direct,
+            elide(block.name.as_str())
+                .size(theme.type_size("names", 16.0))
+                .font(theme.font("names", SEMIBOLD))
+                .color(theme.text),
+        ),
     );
     if block.mentions > 0 {
         name = name.push(
@@ -403,7 +418,10 @@ fn header<'a>(app: &'a App, block: &'a Block, folded: bool, focused: bool) -> El
     }
     let mut words = column![name].spacing(2);
     if !block.place.is_empty() {
-        words = words.push(elide(block.place.as_str()).size(12).color(theme.secondary));
+        words = words.push(ctx.cover_server(
+            !block.direct,
+            elide(block.place.as_str()).size(12).color(theme.secondary),
+        ));
     }
     let words = button(words)
         .padding(0)
@@ -415,7 +433,7 @@ fn header<'a>(app: &'a App, block: &'a Block, folded: bool, focused: bool) -> El
         buttons = buttons.push(
             look.icon_button(
                 Icon::Bell,
-                "Notification Settings",
+                tr("Notification Settings"),
                 Message::Bar(Event::InboxBell(block.room.clone())),
             )
             .size(BUTTON, 18),
@@ -425,7 +443,7 @@ fn header<'a>(app: &'a App, block: &'a Block, folded: bool, focused: bool) -> El
         .push(
             look.icon_button(
                 Icon::Check,
-                "Mark As Read",
+                tr("Mark As Read"),
                 Message::Bar(Event::InboxMarkRead(block.room.clone())),
             )
             .size(BUTTON, 18),
@@ -437,7 +455,7 @@ fn header<'a>(app: &'a App, block: &'a Block, folded: bool, focused: bool) -> El
                 } else {
                     Icon::ChevronDown
                 },
-                if folded { "Expand" } else { "Collapse" },
+                if folded { tr("Expand") } else { tr("Collapse") },
                 Message::Bar(Event::InboxFold(block.room.clone())),
             )
             .size(BUTTON, 16),
@@ -486,7 +504,7 @@ fn messages<'a>(app: &'a App, block: &'a Block, shown: &'a Shown) -> Element<'a,
     }
     if shown.lines.is_empty() {
         return container(
-            text("Its unread messages aren't here anymore.")
+            text(tr("Its unread messages aren't here anymore."))
                 .size(14)
                 .color(theme.muted),
         )
@@ -514,8 +532,13 @@ fn messages<'a>(app: &'a App, block: &'a Block, shown: &'a Shown) -> Element<'a,
         });
         lines = lines.push(
             container(
-                controls::action(theme, "View all unreads \u{203A}", Kind::Ghost, Some(all))
-                    .small(),
+                controls::action(
+                    theme,
+                    tr("View all unreads \u{203A}"),
+                    Kind::Ghost,
+                    Some(all),
+                )
+                .small(),
             )
             .padding(Padding {
                 top: 8.0,
@@ -581,7 +604,7 @@ fn message_line<'a>(app: &'a App, block: &'a Block, line: &'a Line) -> Element<'
             words = words.push(
                 row![
                     ctx.look.glyph(Icon::Link, 14, theme.muted),
-                    elide(title.as_str()).size(13).color(theme.secondary),
+                    ctx.cover_preview(title, elide(title.as_str()).size(13).color(theme.secondary)),
                 ]
                 .spacing(6)
                 .align_y(Alignment::Center),
@@ -610,7 +633,7 @@ fn message_line<'a>(app: &'a App, block: &'a Block, line: &'a Line) -> Element<'
         .width(Length::Fill)
         .on_press(jump.clone())
         .style(lit_style(None, theme.hover, 0.0));
-    let jump = container(controls::action(theme, "Jump", Kind::Plain, Some(jump)).small())
+    let jump = container(controls::action(theme, tr("Jump"), Kind::Plain, Some(jump)).small())
         .width(Length::Fill)
         .padding(Padding {
             top: 4.0,
@@ -628,12 +651,14 @@ pub fn caught_up<'a>(app: &'a App) -> Element<'a, Message> {
     let theme = &app.theme;
     let ctx = app.ctx();
     let tip = if cfg!(target_os = "macos") {
-        "Open the Inbox by pressing CMD+I, and mark your top message as read with CMD+Shift+E."
+        tr("Open the Inbox by pressing CMD+I, and mark your top message as read with CMD+Shift+E.")
     } else {
-        "Open the Inbox by pressing CTRL+I, and mark your top message as read with CTRL+Shift+E."
+        tr(
+            "Open the Inbox by pressing CTRL+I, and mark your top message as read with CTRL+Shift+E.",
+        )
     };
     let tip: iced::widget::text::Rich<'_, (), Message> = iced::widget::rich_text![
-        iced::widget::span("Protip: ")
+        iced::widget::span(tr("Protip: "))
             .font(theme.font("small", BOLD))
             .color(theme.live),
         iced::widget::span(tip).color(theme.secondary),
@@ -642,7 +667,7 @@ pub fn caught_up<'a>(app: &'a App) -> Element<'a, Message> {
     .align_x(Alignment::Center);
     column![
         ctx.look.glyph(Icon::Inbox, 36, theme.secondary),
-        text("You're all caught up!")
+        text(tr("You're all caught up!"))
             .size(20)
             .font(theme.font("headings", SEMIBOLD))
             .color(theme.text),
@@ -665,26 +690,26 @@ pub fn caught_up<'a>(app: &'a App) -> Element<'a, Message> {
 pub fn confirm_all<'a>(app: &'a App) -> Element<'a, Message> {
     let theme = &app.theme;
     let body = column![
-        text("Mark all as read?")
+        text(tr("Mark all as read?"))
             .size(20)
             .font(BOLD)
             .color(theme.text),
-        text(
+        text(tr(
             "This will mark all your unmuted channels as read. Are you sure you want to continue?"
-        )
+        ))
         .size(14)
         .color(theme.secondary),
         row![
             Space::new().width(Length::Fill),
             controls::action(
                 theme,
-                "Cancel",
+                tr("Cancel"),
                 Kind::Ghost,
                 Some(Message::Bar(Event::InboxMarkAll(Some(false))))
             ),
             controls::action(
                 theme,
-                "Mark As Read",
+                tr("Mark As Read"),
                 Kind::Primary,
                 Some(Message::Bar(Event::InboxMarkAll(Some(true))))
             )
@@ -703,4 +728,6 @@ pub fn confirm_all<'a>(app: &'a App) -> Element<'a, Message> {
 }
 
 /// Words Mark All as Read's tooltip and Discord's own menu name it by.
-pub const MARK_ALL: &str = "Mark All as Read";
+pub fn mark_all() -> &'static str {
+    tr("Mark All as Read")
+}

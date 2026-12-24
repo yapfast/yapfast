@@ -301,6 +301,7 @@ fn creating_a_server_validates_name_reads_icon_and_dispatches_create() {
     app.state.account_name = Some("Matrix Alice".into());
     app.state.discord_active = "1".into();
     app.state.discord_accounts = vec![chat::DiscordAccount {
+        needs_login: false,
         id: "1".into(),
         username: "alice".into(),
         name: "Alice".into(),

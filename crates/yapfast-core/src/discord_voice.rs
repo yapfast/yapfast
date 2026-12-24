@@ -57,9 +57,12 @@ impl Share {
         } else {
             stream_worker::Source::Screen
         };
-        let (worker, frames, reports) = Worker::share(source, quality, state.stream_audio)?;
+        let (worker, frames, reports) = Worker::share(source, quality, state.stream_audio.clone())?;
         state.sharing = Some(Sharing {
             phase: SharePhase::Choosing,
+            resolution: quality.resolution,
+            source_size: None,
+            source_title: None,
             gpu_encoding_fallback: false,
             frames: Arc::new(frames),
             viewers: vec![],
@@ -501,14 +504,9 @@ pub(crate) async fn call(
     // up after a while.
     let mut join_sound = {
         let snapshot = discord_states.borrow();
-        let stage = snapshot
-            .servers
-            .iter()
-            .filter(|server| server.id == guild)
-            .flat_map(|server| server.voice_channels.iter())
-            .any(|found| found.id == channel && found.stage);
-        (crate::soundboard::nitro(&snapshot) && !stage)
-            .then(|| std::time::Instant::now() + JOIN_SOUND_WAIT)
+        (crate::soundboard::nitro(&snapshot)
+            && !on_stage(&snapshot, guild, &channel).unwrap_or(false))
+        .then(|| std::time::Instant::now() + JOIN_SOUND_WAIT)
     };
 
     let result = async {
@@ -566,6 +564,9 @@ pub(crate) async fn call(
         // Alone in a one-to-one call since the last time this became so,
         // and the call ends when `alone_until` comes.
         let mut by_myself = false;
+        // Someone moved this account, which shows with the people there: the
+        // last channel's going after it would sound like one leaving.
+        let mut moved_here = false;
         let alone_until = tokio::time::sleep(IDLE_DISCONNECT);
         tokio::pin!(alone_until);
         loop {
@@ -579,6 +580,14 @@ pub(crate) async fn call(
                 alone_until.as_mut().reset(tokio::time::Instant::now() + idle_wait());
             }
             by_myself = idle_now;
+            // Only a stage's speakers have their microphone open.
+            if in_audience(&discord_states.borrow(), guild, &channel, &me) {
+                capture = None;
+            } else if !state.muted && capture.is_none() {
+                capture = open_or_mute(state, &reverse, &microphone, &track, &microphone_thread);
+                discord.set_self(guild, &channel, state.muted, state.deafened, state.camera_phase == CameraPhase::On);
+                snapshots.send_replace(state.clone());
+            }
             let talking = capture.as_ref().is_some_and(Capture::talking);
             let participants = discord_participants(
                 &discord_states.borrow(),
@@ -591,7 +600,7 @@ pub(crate) async fn call(
                 &cameras,
             );
             cameras.ask(&mut call, participants.iter().filter(|person| !person.local).count());
-            if participants != state.participants {
+            if participants != state.participants || std::mem::take(&mut moved_here) {
                 state.participants = participants;
                 snapshots.send_replace(state.clone());
             }
@@ -673,18 +682,10 @@ pub(crate) async fn call(
                                 hearing.set_deafened(false);
                                 Watch::hear(&mut watches, true);
                             }
-                            if unmute {
-                                match open_discord_microphone(state, &reverse, &microphone, &track, &microphone_thread) {
-                                    Ok(opened) => {
-                                        capture = Some(opened);
-                                        state.muted = false;
-                                        state.error = None;
-                                    }
-                                    Err(error) => {
-                                        state.muted = true;
-                                        state.error = Some(said(&error.to_string(), "Could not open your microphone. Check permissions or choose another device.", "Your microphone isn't connected. Choose another in Voice settings."));
-                                    }
-                                }
+                            if unmute && in_audience(&discord_states.borrow(), guild, &channel, &me) {
+                                state.muted = false;
+                            } else if unmute {
+                                capture = open_or_mute(state, &reverse, &microphone, &track, &microphone_thread);
                             }
                         }
                         Some(command @ (Command::Deafen(true) | Command::DeafenUnmuted)) => {
@@ -743,12 +744,43 @@ pub(crate) async fn call(
                             state.camera_phase = CameraPhase::Off;
                         }
                         Some(Command::StreamAudio(audio)) => {
-                            state.share_audio(audio);
+                            state.share_audio(audio.clone());
                             Chosen::write(remembered, state);
                             if let Some(going) = share.as_mut()
                                 && let Err(error) = going.worker.tell(&stream_worker::Control::Audio(audio))
                             {
                                 state.error = Some(format!("Could not change stream audio: {error:#}"));
+                            }
+                        }
+                        Some(command @ (Command::StreamResolution(_) | Command::StreamFps(_))) => {
+                            if let (Some(going), Some(sharing)) = (&mut share, &mut state.sharing)
+                                && sharing.phase == SharePhase::Live
+                            {
+                                let (resolution, fps) = match command {
+                                    Command::StreamResolution(resolution)
+                                        if resolution == crate::voice::Resolution::Source
+                                            || sharing.source_size.is_none_or(|(_, height)| resolution.bounds().1 <= height) =>
+                                    {
+                                        (resolution, state.quality.fps)
+                                    }
+                                    Command::StreamFps(fps) if StreamQuality::FRAME_RATES.contains(&fps) => {
+                                        (sharing.resolution, fps)
+                                    }
+                                    _ => continue,
+                                };
+                                if (resolution, fps) != (sharing.resolution, state.quality.fps) {
+                                    match going.worker.tell(&stream_worker::Control::Quality { resolution, fps }) {
+                                        Ok(()) => {
+                                            if matches!(command, Command::StreamResolution(_)) {
+                                                state.quality.resolution = resolution;
+                                            }
+                                            sharing.resolution = resolution;
+                                            state.quality.fps = fps;
+                                            Chosen::write(remembered, state);
+                                        }
+                                        Err(error) => state.error = Some(format!("Could not change stream quality: {error:#}")),
+                                    }
+                                }
                             }
                         }
                         Some(Command::GoLive { quality, effective_resolution }) => {
@@ -868,6 +900,16 @@ pub(crate) async fn call(
                         Some(Report::Ready) => {
                             if let Some(sharing) = &state.sharing {
                                 sharing.frames.unlink();
+                            }
+                        }
+                        Some(Report::SourceTitle(title)) => {
+                            if let Some(sharing) = &mut state.sharing {
+                                sharing.source_title = Some(title.into());
+                            }
+                        }
+                        Some(Report::SourceSize { width, height }) => {
+                            if let Some(sharing) = &mut state.sharing {
+                                sharing.source_size = Some((width, height));
                             }
                         }
                         Some(Report::Sharing { .. }) => {
@@ -1020,6 +1062,8 @@ pub(crate) async fn call(
                             Report::AudioError(_)
                             | Report::GpuEncodingFallback { .. }
                             | Report::Sharing { .. }
+                            | Report::SourceSize { .. }
+                            | Report::SourceTitle(_)
                             | Report::Sending(_)
                             | Report::Preview { .. }
                             | Report::Opened { .. }
@@ -1097,7 +1141,7 @@ pub(crate) async fn call(
                     Live::VoiceChannel { guild: moved, channel: to } if moved == guild && to != channel => {
                         channel = to;
                         moved_to(state, &discord_states.borrow(), guild, &channel);
-                        snapshots.send_replace(state.clone());
+                        moved_here = true;
                         // Those connected in the last channel aren't in
                         // this one; the call's connection there says who is.
                         discord.heard_in_call(guild, &channel, &[]);
@@ -1260,6 +1304,32 @@ fn open_discord_microphone(
     }
 }
 
+/// Opens the microphone for one unmuting, or mutes them and says why it can't.
+fn open_or_mute(
+    state: &mut State,
+    reverse: &discord_audio::Reverse,
+    microphone: &yapfast_discord::voice::Microphone,
+    track: &yapfast_discord::voice::Track,
+    thread: &discord_audio::MicrophoneThread,
+) -> Option<Capture> {
+    match open_discord_microphone(state, reverse, microphone, track, thread) {
+        Ok(opened) => {
+            state.muted = false;
+            state.error = None;
+            Some(opened)
+        }
+        Err(error) => {
+            state.muted = true;
+            state.error = Some(said(
+                &error.to_string(),
+                "Could not open your microphone. Check permissions or choose another device.",
+                "Your microphone isn't connected. Choose another in Voice settings.",
+            ));
+            None
+        }
+    }
+}
+
 /// Everyone in the Discord voice channel, this account first, with a feed
 /// for each camera on: this account's `own`, and the others' from
 /// `cameras`, which keeps one for each who films.
@@ -1380,6 +1450,32 @@ fn moved_to(state: &mut State, snapshot: &Snapshot, guild: &str, channel: &str) 
     if let Some(name) = call_name(snapshot, guild, channel) {
         name.clone_into(&mut state.name);
     }
+}
+
+/// Whether `channel` is a stage channel, once Discord has named it.
+fn on_stage(snapshot: &Snapshot, guild: &str, channel: &str) -> Option<bool> {
+    if guild == PRIVATE {
+        return Some(false);
+    }
+    snapshot
+        .servers
+        .iter()
+        .find(|server| server.id == guild)?
+        .voice_channels
+        .iter()
+        .find(|found| found.id == channel)
+        .map(|found| found.stage)
+}
+
+/// Whether this account may only listen on the stage in `channel`, also until
+/// Discord has said.
+fn in_audience(snapshot: &Snapshot, guild: &str, channel: &str, me: &str) -> bool {
+    on_stage(snapshot, guild, channel).unwrap_or(true)
+        && snapshot
+            .voice
+            .get(channel)
+            .and_then(|members| members.iter().find(|member| member.user_id == me))
+            .is_none_or(|member| member.speaking_blocked || member.elsewhere)
 }
 
 /// The name of the voice channel or DM call, once Discord said it.

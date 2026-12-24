@@ -18,7 +18,7 @@
 //! looks at anything else.
 //!
 //! The parent holds the Discord token, the network stack and the consent
-//! dialogs; the helper holds only WebAssembly and its scheduler. A guest's host
+//! dialogs; the helper holds only JavaScript and its scheduler. A guest's host
 //! call therefore crosses the pipe to be answered here.
 //!
 //! ```text

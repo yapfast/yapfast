@@ -7,11 +7,9 @@
 //! names Settings lists. Plugins have a say too (`privacy.request`): one
 //! holds it on as a capture program would, or keeps it off.
 //!
-//! What it covers are surfaces, each a switch (all on but the server rail,
-//! which Discord leaves alone too): DM rows, what DMs say, the member list,
-//! this account's own details, notifications and plugins' toasts, the
-//! rail's servers, invite links, connected accounts, and what plugins mark
-//! private. Each covers at one of four levels ([`Level`]), the same for all
+//! Each detail has a switch. Messages, display names, avatars, statuses
+//! and servers stay visible by default. Each detail takes one of four
+//! levels ([`Level`]), the same for all
 //! or its own: Soft and Strong blur, Hidden draws only shapes, Redacted
 //! black bars and squares (`widgets::cover`). A peek shows what's under
 //! the pointer while it rests there, off by default at Redacted.
@@ -125,13 +123,13 @@ impl Detail {
                 "Anyone's @username, on profiles, in reactions and suggestions, and yours on the account card. A display name that is the same as the username goes with it."
             }
             Detail::DisplayNames => {
-                "Names in the chat's author line, replies, mentions, the member and DM lists and the typing line. Off, only usernames are hidden."
+                "Names and server tags in chat, previews, people lists and calls."
             }
             Detail::Avatars => {
                 "People's pictures, and the faces of DMs and groups, drawn as a shape."
             }
             Detail::Messages => {
-                "What messages say, in DMs and in servers. Off, the chat stays readable on stream."
+                "Messages, quotes, previews, edits, polls, files and media. New drafts stay visible."
             }
             Detail::Profiles => {
                 "Bio, pronouns, connected accounts, notes, mutual servers and friends, member since and roles on profile cards."
@@ -143,11 +141,9 @@ impl Detail {
                 "Your email, phone number and account card in Settings, as Discord's Hide Personal Information does."
             }
             Detail::Invites => {
-                "Invite links in messages and in the invite dialog, as Discord's Hide Instant Invite Links does."
+                "Invite links and codes. Plain previews and edits containing a link are covered in full."
             }
-            Detail::Servers => {
-                "Server icons and their names on the rail. Off by default, as Discord leaves them."
-            }
+            Detail::Servers => "Server names, icons and tags in navigation. Off by default.",
             Detail::DmPreviews => "What the DM list says under each name.",
             Detail::Notifications => {
                 "Desktop notifications say only that something came, and plugins' toasts are covered."
@@ -306,6 +302,21 @@ pub struct Privacy {
     pub toast: Option<crate::privacy_notice::Toast>,
     /// What the core was last told, as `privacy.state` says it.
     told: Option<serde_json::Value>,
+}
+
+impl Privacy {
+    /// Check once before the first frame. Waiting for the periodic scan
+    /// would show the unprotected window to an already running recorder.
+    pub fn at_start(prefs: &Prefs) -> Self {
+        Self {
+            capturing: if prefs.while_capturing {
+                running(&prefs.capture_apps)
+            } else {
+                None
+            },
+            ..Self::default()
+        }
+    }
 }
 
 /// Why streamer mode is on.
@@ -492,6 +503,63 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    /// Room names identify people in direct conversations.
+    pub fn cover_dm(
+        self,
+        direct: bool,
+        child: impl Into<Element<'a, Message>>,
+    ) -> Element<'a, Message> {
+        if direct {
+            self.cover(Detail::DisplayNames, child)
+        } else {
+            child.into()
+        }
+    }
+
+    /// Room subtitles can be a server name or just a label like “Direct message”.
+    pub fn cover_server(
+        self,
+        names_server: bool,
+        child: impl Into<Element<'a, Message>>,
+    ) -> Element<'a, Message> {
+        if names_server {
+            self.cover(Detail::Servers, child)
+        } else {
+            child.into()
+        }
+    }
+
+    /// Text and rich content belonging to a message, wherever it appears.
+    pub fn cover_message(self, child: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+        self.cover(Detail::Messages, child)
+    }
+
+    /// Plain previews have lost the markdown spans that hide invites and mentions.
+    /// Keep the invite cover even if Messages is off or allows a peek.
+    pub fn cover_preview(
+        self,
+        words: &str,
+        child: impl Into<Element<'a, Message>>,
+    ) -> Element<'a, Message> {
+        let mut child = child.into();
+        if self.privacy.covers(Detail::Invites) && contains_invite(words) {
+            child = self.cover(Detail::Invites, child);
+        }
+        if self.privacy.covers(Detail::DisplayNames) && words.contains('@') {
+            child = self.cover(Detail::DisplayNames, child);
+        }
+        self.cover_message(child)
+    }
+
+    /// The editor holds the original message, including any invite codes.
+    pub fn cover_edit(self, field: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+        let mut field = field.into();
+        if self.privacy.covers(Detail::Invites) && self.composer.edit.any_line(contains_invite) {
+            field = self.private_shape(Detail::Invites, field, 4.0);
+        }
+        self.private_shape(Detail::Messages, field, 4.0)
+    }
+
     /// A face or a picture under the cover for `detail`, which takes it
     /// whole, corners `radius` round, where it draws shapes; as it is
     /// otherwise.
@@ -558,6 +626,21 @@ impl<'a> Ctx<'a> {
     }
 }
 
+const INVITE_HOSTS: [&str; 3] = [
+    "discord.gg/",
+    "discord.com/invite/",
+    "discordapp.com/invite/",
+];
+
+/// Quotes can include a bare URL anywhere, including inside punctuation.
+pub fn contains_invite(words: &str) -> bool {
+    words
+        .as_bytes()
+        .iter()
+        .enumerate()
+        .any(|(i, byte)| matches!(byte, b'd' | b'D') && starts_invite(&words.as_bytes()[i..]))
+}
+
 /// Whether a display name and a username are the same, as people write
 /// them: no `@`, any case.
 pub fn same_name(a: &str, b: &str) -> bool {
@@ -565,24 +648,27 @@ pub fn same_name(a: &str, b: &str) -> bool {
     !a.trim().is_empty() && strip(a) == strip(b)
 }
 
-/// An invite link as streamer mode shows it while it covers invites: the
-/// address's start, the code gone.
-pub fn hidden_invite(link: &str) -> Option<String> {
-    let lower = link.to_ascii_lowercase();
-    let bare = lower
-        .trim_start_matches("https://")
-        .trim_start_matches("http://")
-        .trim_start_matches("www.");
-    let host = [
-        "discord.gg/",
-        "discord.com/invite/",
-        "discordapp.com/invite/",
-    ]
-    .into_iter()
-    .find(|host| bare.starts_with(host))?;
-    Some(format!(
-        "{host}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}"
-    ))
+/// A markdown link's target. Check the host without allocating a
+/// lowercase copy of each text run on every frame.
+pub fn is_invite(link: &str) -> bool {
+    let mut bare = link.as_bytes();
+    for prefix in ["https://", "http://", "www."] {
+        if bare
+            .get(..prefix.len())
+            .is_some_and(|s| s.eq_ignore_ascii_case(prefix.as_bytes()))
+        {
+            bare = &bare[prefix.len()..];
+        }
+    }
+    starts_invite(bare)
+}
+
+fn starts_invite(bytes: &[u8]) -> bool {
+    INVITE_HOSTS.iter().any(|host| {
+        bytes
+            .get(..host.len())
+            .is_some_and(|s| s.eq_ignore_ascii_case(host.as_bytes()))
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -704,6 +790,9 @@ fn set(app: &mut App, change: Change) {
                 .filter(|name| !name.is_empty())
                 .map(str::to_owned)
                 .collect();
+            if let Some(settings) = app.win.settings.get_mut() {
+                settings.capture_names = typed;
+            }
         }
         Change::Level(level) => prefs.level = level.number(),
         Change::Each(on) => prefs.each = on,
@@ -811,7 +900,7 @@ fn running(names: &[String]) -> Option<String> {
 #[cfg(not(target_os = "linux"))]
 fn running(names: &[String]) -> Option<String> {
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
-    let mut system = System::new();
+    let mut system = System::new().ok()?;
     system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
     system.processes().values().find_map(|process| {
         let process = process.name().to_string_lossy();
@@ -963,13 +1052,13 @@ mod tests {
     }
 
     #[test]
-    fn invite_links_lose_their_code() {
-        assert_eq!(
-            hidden_invite("https://discord.gg/abc123").as_deref(),
-            Some("discord.gg/\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}")
-        );
-        assert!(hidden_invite("https://discord.com/invite/xyz").is_some());
-        assert!(hidden_invite("https://example.com/discord.gg/x").is_none());
+    fn invites_in_links_and_plain_previews() {
+        assert!(is_invite("https://discord.gg/abc123"));
+        assert!(is_invite("https://discord.com/invite/xyz"));
+        assert!(!is_invite("https://example.com/discord.gg/x"));
+        assert!(contains_invite("Join <https://DISCORD.GG/abc> today"));
+        assert!(contains_invite("→ discordapp.com/invite/test"));
+        assert!(!contains_invite("Join us on Discord."));
     }
 
     /// The marker's reach: covers stay covered whatever a person types.

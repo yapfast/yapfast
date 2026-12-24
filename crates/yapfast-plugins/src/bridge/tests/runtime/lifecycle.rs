@@ -27,6 +27,7 @@ fn a_bridge_with_nothing_installed_costs_nothing() {
         reply_to: None,
         attachments: Vec::new(),
         reply_ping: None,
+        ..Default::default()
     };
     match bridge.pre_send(draft.clone()) {
         PreSend::Send(sent) => assert_eq!(sent, draft),
@@ -52,7 +53,12 @@ fn timers_are_capped_and_short_ones_are_lengthened() {
     let HostReturn::Ok(value) = answer else {
         panic!("a timer is registered");
     };
-    assert_eq!(value["interval_ms"], limits::MIN_TIMER_INTERVAL_MS);
+    assert_eq!(
+        value,
+        serde_json::json!({
+            "tag":"tick", "interval_ms":limits::MIN_TIMER_INTERVAL_MS, "repeating":true
+        })
+    );
     for index in 0..(limits::MAX_TIMERS - 1) {
         session.set_timer(
             &plugin,

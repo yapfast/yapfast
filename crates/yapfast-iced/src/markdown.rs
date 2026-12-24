@@ -17,12 +17,13 @@ use iced::{
     Color, Element, Font, Length, Padding,
     border::Radius,
     font::Style as FontStyle,
-    widget::{Space, column, container, row, span, text::Span},
+    widget::{Space, column, container, span, stack, text::Span},
 };
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use yapfast_core::{
     blocks::{self, Block, Kind},
     chat::{ChatMessage, Notice, NoticeKind},
+    i18n::{self, tr},
     links,
     mention::{self, Mentioned},
     spoiler,
@@ -1216,51 +1217,64 @@ pub fn notice(message: &ChatMessage, notice: &Notice, text: u32, muted: u32) -> 
     let what = match &notice.kind {
         NoticeKind::Pinned(item) => {
             let jump = item.as_ref().map(|item| format!("{JUMP_LINK}{item}"));
-            format!(
-                " pinned {} to this channel. See all {}.",
-                strong("a message", text, jump.as_deref()),
-                strong("pinned messages", text, Some(PINS_LINK)),
+            i18n::fill(
+                tr(" pinned {} to this channel. See all {}."),
+                &[
+                    &strong(tr("a message"), text, jump.as_deref()),
+                    &strong(tr("pinned messages"), text, Some(PINS_LINK)),
+                ],
             )
         }
-        NoticeKind::RecipientAdd { target, group } => {
-            let place = if *group { "group" } else { "thread" };
-            match target {
-                Some((id, name)) => {
-                    let link = format!("{AUTHOR_LINK}{id}");
-                    format!(" added {} to the {place}.", strong(name, text, Some(&link)))
-                }
-                None => format!(" added someone to the {place}."),
+        NoticeKind::RecipientAdd { target, group } => match target {
+            Some((id, name)) => {
+                let link = format!("{AUTHOR_LINK}{id}");
+                let words = if *group {
+                    tr(" added {} to the group.")
+                } else {
+                    tr(" added {} to the thread.")
+                };
+                i18n::fill(words, &[&strong(name, text, Some(&link))])
             }
-        }
-        NoticeKind::RecipientRemove { target, group } => {
-            let place = if *group { "group" } else { "thread" };
-            match target {
-                Some((id, name)) => {
-                    let link = format!("{AUTHOR_LINK}{id}");
-                    format!(
-                        " removed {} from the {place}.",
-                        strong(name, text, Some(&link))
-                    )
-                }
-                None => format!(" left the {place}."),
+            None if *group => tr(" added someone to the group.").to_owned(),
+            None => tr(" added someone to the thread.").to_owned(),
+        },
+        NoticeKind::RecipientRemove { target, group } => match target {
+            Some((id, name)) => {
+                let link = format!("{AUTHOR_LINK}{id}");
+                let words = if *group {
+                    tr(" removed {} from the group.")
+                } else {
+                    tr(" removed {} from the thread.")
+                };
+                i18n::fill(words, &[&strong(name, text, Some(&link))])
             }
-        }
+            None if *group => tr(" left the group.").to_owned(),
+            None => tr(" left the thread.").to_owned(),
+        },
         // As Discord's client words it: only a group's has a full stop
         // and Edit Group.
         NoticeKind::ChannelNameChange { name, group, post } => match (*group, *post) {
-            (true, _) if name.is_empty() => {
-                format!(" removed the custom group name. [Edit Group](<{EDIT_GROUP_LINK}>)")
-            }
-            (true, _) => format!(
-                " changed the group name: {}. [Edit Group](<{EDIT_GROUP_LINK}>)",
-                strong(name, text, None)
+            (true, _) if name.is_empty() => i18n::fill(
+                tr(" removed the custom group name. [Edit Group](<{}>)"),
+                &[&EDIT_GROUP_LINK],
             ),
-            (false, true) => format!(" changed the post title: {}", strong(name, text, None)),
-            (false, false) => format!(" changed the channel name: {}", strong(name, text, None)),
+            (true, _) => i18n::fill(
+                tr(" changed the group name: {}. [Edit Group](<{}>)"),
+                &[&(strong(name, text, None)), &EDIT_GROUP_LINK],
+            ),
+            (false, true) => i18n::fill(
+                tr(" changed the post title: {}"),
+                &[&(strong(name, text, None))],
+            ),
+            (false, false) => i18n::fill(
+                tr(" changed the channel name: {}"),
+                &[&(strong(name, text, None))],
+            ),
         },
-        NoticeKind::ChannelIconChange => {
-            format!(" changed the group icon. [Edit Group](<{EDIT_GROUP_LINK}>)")
-        }
+        NoticeKind::ChannelIconChange => i18n::fill(
+            tr(" changed the group icon. [Edit Group](<{}>)"),
+            &[&EDIT_GROUP_LINK],
+        ),
         // A possessive follows the name without a space.
         _ if notice.text.starts_with('\'') => links::escape_markdown(&notice.text),
         _ => format!(" {}", links::escape_markdown(&notice.text)),
@@ -1647,8 +1661,8 @@ impl<'c> crate::ctx::Ctx<'c> {
         if let Some(look) = self.privacy.look(crate::privacy::Detail::Invites)
             && (run.link.as_deref().is_some_and(|link| {
                 let address = link.strip_prefix(links::LEAVE).unwrap_or(link);
-                crate::privacy::hidden_invite(address).is_some()
-            }) || crate::privacy::hidden_invite(run.text.trim()).is_some())
+                crate::privacy::is_invite(address)
+            }) || crate::privacy::contains_invite(run.text.as_str()))
         {
             let cover = if look.level == crate::privacy::Level::Redacted {
                 look.bar
@@ -1849,11 +1863,12 @@ impl<'c> crate::ctx::Ctx<'c> {
                         rounded.push(index);
                     }
                     // Words a plugin moves are drawn a frame at a time by the
-                    // piece, over their room, while pictures play; still, they
-                    // show as they are.
+                    // piece, over their room, while pictures play and motion
+                    // isn't reduced; still, they show as they are.
                     if let Some(motion) = run.motion
                         && plays
                         && self.plays
+                        && !self.layout.reduced_motion()
                     {
                         motions.push((index, motion, span.color.unwrap_or(ink)));
                         span = span.color(Color::TRANSPARENT);
@@ -1960,7 +1975,11 @@ impl<'c> crate::ctx::Ctx<'c> {
             };
             let shown = container(shown).padding(Padding {
                 top: part.padding,
-                left: if part.quoted { QUOTE_INSET } else { 0.0 },
+                left: if part.quoted {
+                    QUOTE_BAR + QUOTE_INSET
+                } else {
+                    0.0
+                },
                 ..Padding::ZERO
             });
             let shown: Element<'c, Message> = if part.quoted {
@@ -1973,9 +1992,8 @@ impl<'c> crate::ctx::Ctx<'c> {
                 };
                 let bar = container(Space::new().width(QUOTE_BAR).height(Length::Fill))
                     .style(move |_| crate::style::rounded(spine, radius));
-                row![bar, shown.width(Length::Fill)]
-                    .height(Length::Shrink)
-                    .into()
+                // Measure the text first so the bar can fill its height.
+                stack![shown.width(Length::Fill)].push_under(bar).into()
             } else {
                 shown.into()
             };
@@ -1996,7 +2014,7 @@ impl<'c> crate::ctx::Ctx<'c> {
     /// emoji's picture arrives; prefixed by `prefix` spans if any.
     pub fn inline_emoji_line(
         self,
-        prefix: &[&'c str],
+        prefix: &[&str],
         text: &'c str,
         emoji: &'c [yapfast_core::chat::CustomEmoji],
         look: Look,
@@ -2008,7 +2026,7 @@ impl<'c> crate::ctx::Ctx<'c> {
         let mut moving: Vec<(usize, Box<dyn crate::piece::Moving + 'c>)> = Vec::new();
         for &part in prefix {
             if !part.is_empty() {
-                spans.push(span(part).color(look.ink));
+                spans.push(span(part.to_owned()).color(look.ink));
             }
         }
         for part in split_emoji(text, emoji) {

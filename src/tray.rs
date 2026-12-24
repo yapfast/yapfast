@@ -6,6 +6,7 @@
 use std::cell::Cell;
 
 use crate::icon::Artwork;
+use yapfast_iced::TrayVoice;
 
 /// The xdg-activation token of the tray click or Open Yapfast that is
 /// opening the window, which lets a Wayland window come to the front.
@@ -44,11 +45,35 @@ pub enum Choice {
 /// What the icon and its menu show.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Shown {
-    /// A mention or a DM waits unread: the icon has a dot.
+    /// A mention or a DM waits unread: outside a call the icon has a dot.
     pub unread: bool,
     /// In a call: the menu offers Disconnect.
     pub call: bool,
+    pub voice: TrayVoice,
 }
+
+#[cfg(any(target_os = "linux", windows))]
+impl Shown {
+    fn icon_index(self) -> usize {
+        match self.voice {
+            TrayVoice::Disconnected => usize::from(self.unread),
+            TrayVoice::Idle => 2,
+            TrayVoice::Speaking => 3,
+            TrayVoice::Muted => 4,
+            TrayVoice::Deafened => 5,
+        }
+    }
+}
+
+#[cfg(any(target_os = "linux", windows))]
+const ICON_STATES: [(TrayVoice, bool); 6] = [
+    (TrayVoice::Disconnected, false),
+    (TrayVoice::Disconnected, true),
+    (TrayVoice::Idle, false),
+    (TrayVoice::Speaking, false),
+    (TrayVoice::Muted, false),
+    (TrayVoice::Deafened, false),
+];
 
 /// Where the tray's choices go. It runs off the window's event loop, so it
 /// only hands the choice on.
@@ -76,7 +101,7 @@ impl Tray {
         self.platform.available()
     }
 
-    /// Shows the unread dot and the call's Disconnect, telling the tray only
+    /// Shows the unread dot, voice state and the call's Disconnect, telling the tray only
     /// when they change.
     pub fn show(&self, shown: Shown) {
         if self.shown.replace(shown) != shown {
@@ -140,6 +165,7 @@ mod linux {
     };
 
     use ksni::{MenuItem, menu::StandardItem};
+    use yapfast_core::i18n::tr;
 
     use super::{Artwork, Choice, Shown};
 
@@ -148,7 +174,7 @@ mod linux {
 
     enum Update {
         Shown(Shown),
-        Icons([Vec<ksni::Icon>; 2]),
+        Icons([Vec<ksni::Icon>; 6]),
     }
 
     pub struct Tray {
@@ -191,11 +217,11 @@ mod linux {
         }
     }
 
-    fn icons(artwork: &Artwork) -> [Vec<ksni::Icon>; 2] {
-        [false, true].map(|unread| {
+    fn icons(artwork: &Artwork) -> [Vec<ksni::Icon>; 6] {
+        super::ICON_STATES.map(|(voice, unread)| {
             SIZES
                 .into_iter()
-                .filter_map(|size| artwork.tray(size, unread))
+                .filter_map(|size| artwork.tray_voice(size, unread, voice))
                 .map(|mut icon| {
                     // ARGB, in network byte order.
                     for pixel in icon.pixels.as_chunks_mut::<4>().0 {
@@ -241,8 +267,8 @@ mod linux {
 
     struct Item {
         shown: Shown,
-        /// The icon without the unread dot, and with it.
-        icons: [Vec<ksni::Icon>; 2],
+        /// Cached icons for each microphone and unread state.
+        icons: [Vec<ksni::Icon>; 6],
         chosen: super::Chosen,
         online: Arc<AtomicBool>,
     }
@@ -274,14 +300,14 @@ mod linux {
         }
 
         fn icon_pixmap(&self) -> Vec<ksni::Icon> {
-            self.icons[usize::from(self.shown.unread)].clone()
+            self.icons[self.shown.icon_index()].clone()
         }
 
         fn tool_tip(&self) -> ksni::ToolTip {
             ksni::ToolTip {
                 title: "Yapfast".into(),
                 description: if self.shown.unread {
-                    "Unread messages".into()
+                    tr("Unread messages").into()
                 } else {
                     String::new()
                 },
@@ -302,15 +328,15 @@ mod linux {
                 }
                 .into()
             };
-            let mut menu = vec![item("Open Yapfast", Choice::Open)];
+            let mut menu = vec![item(tr("Open Yapfast"), Choice::Open)];
             if self.shown.call {
-                menu.push(item("Disconnect", Choice::Disconnect));
+                menu.push(item(tr("Disconnect"), Choice::Disconnect));
             }
             menu.push(MenuItem::Separator);
-            menu.push(item("Check for updates", Choice::CheckForUpdates));
-            menu.push(item("Restart Yapfast", Choice::Restart));
+            menu.push(item(tr("Check for updates"), Choice::CheckForUpdates));
+            menu.push(item(tr("Restart Yapfast"), Choice::Restart));
             menu.push(MenuItem::Separator);
-            menu.push(item("Quit", Choice::Quit));
+            menu.push(item(tr("Quit"), Choice::Quit));
             menu
         }
 
@@ -357,8 +383,15 @@ mod windows {
         w,
     };
 
+    use yapfast_core::i18n::tr;
+
     use super::{Artwork, Choice, Shown};
     use crate::icon::NativeIcon;
+
+    /// A menu text as the null-terminated UTF-16 the menu API takes.
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain(std::iter::once(0)).collect()
+    }
 
     /// The message the icon sends the hidden window with what happened to it.
     const ICON_MESSAGE: u32 = WM_APP + 1;
@@ -382,8 +415,8 @@ mod windows {
         data: NOTIFYICONDATAW,
         /// The notification area shows it.
         added: bool,
-        /// Without the unread dot, and with it.
-        icons: [NativeIcon; 2],
+        /// Cached icons for each microphone and unread state.
+        icons: [NativeIcon; 6],
         shown: Shown,
         chosen: super::Chosen,
     }
@@ -412,7 +445,7 @@ mod windows {
                 let window = CreateWindowExW(
                     0,
                     w!("YapfastTray"),
-                    w!("Open Yapfast"),
+                    wide(tr("Open Yapfast")).as_ptr(),
                     WS_OVERLAPPED,
                     0,
                     0,
@@ -462,8 +495,12 @@ mod windows {
         pub fn show(&self, shown: Shown) {
             let data = ICON.with_borrow_mut(|icon| {
                 let icon = icon.as_mut()?;
+                let changed = icon.shown.icon_index() != shown.icon_index();
                 icon.shown = shown;
-                icon.data.hIcon = icon.icons[usize::from(shown.unread)].0;
+                if !changed {
+                    return None;
+                }
+                icon.data.hIcon = icon.icons[shown.icon_index()].0;
                 Some(icon.data)
             });
             if let Some(data) = data {
@@ -477,7 +514,7 @@ mod windows {
             };
             let update = ICON.with_borrow_mut(|icon| {
                 let icon = icon.as_mut()?;
-                icon.data.hIcon = icons[usize::from(icon.shown.unread)].0;
+                icon.data.hIcon = icons[icon.shown.icon_index()].0;
                 let previous = std::mem::replace(&mut icon.icons, icons);
                 Some((icon.data, previous))
             });
@@ -505,13 +542,16 @@ mod windows {
         unsafe { Shell_NotifyIconW(message, data) != 0 }
     }
 
-    fn icons(artwork: &Artwork) -> Option<[NativeIcon; 2]> {
+    fn icons(artwork: &Artwork) -> Option<[NativeIcon; 6]> {
         // SAFETY: the metric has no pointer arguments and is a system icon size.
         let size = unsafe { GetSystemMetrics(SM_CXSMICON) }.clamp(16, 256) as u32;
-        Some([
-            NativeIcon::from_rgba(artwork.tray(size, false)?)?,
-            NativeIcon::from_rgba(artwork.tray(size, true)?)?,
-        ])
+        let mut icons = Vec::with_capacity(super::ICON_STATES.len());
+        for (voice, unread) in super::ICON_STATES {
+            icons.push(NativeIcon::from_rgba(
+                artwork.tray_voice(size, unread, voice)?,
+            )?);
+        }
+        icons.try_into().ok()
     }
 
     unsafe extern "system" fn procedure(
@@ -572,15 +612,25 @@ mod windows {
                     ..std::mem::zeroed()
                 },
             );
-            AppendMenuW(menu, MF_STRING, OPEN, w!("Open Yapfast"));
+            AppendMenuW(menu, MF_STRING, OPEN, wide(tr("Open Yapfast")).as_ptr());
             if call {
-                AppendMenuW(menu, MF_STRING, DISCONNECT, w!("Disconnect"));
+                AppendMenuW(menu, MF_STRING, DISCONNECT, wide(tr("Disconnect")).as_ptr());
             }
             AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
-            AppendMenuW(menu, MF_STRING, CHECK_FOR_UPDATES, w!("Check for updates"));
-            AppendMenuW(menu, MF_STRING, RESTART, w!("Restart Yapfast"));
+            AppendMenuW(
+                menu,
+                MF_STRING,
+                CHECK_FOR_UPDATES,
+                wide(tr("Check for updates")).as_ptr(),
+            );
+            AppendMenuW(
+                menu,
+                MF_STRING,
+                RESTART,
+                wide(tr("Restart Yapfast")).as_ptr(),
+            );
             AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
-            AppendMenuW(menu, MF_STRING, QUIT, w!("Quit"));
+            AppendMenuW(menu, MF_STRING, QUIT, wide(tr("Quit")).as_ptr());
             SetMenuDefaultItem(menu, OPEN as u32, 0);
             let mut at = POINT { x: 0, y: 0 };
             GetCursorPos(&mut at);
@@ -633,6 +683,86 @@ mod none {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(any(target_os = "linux", windows))]
+    #[test]
+    fn call_icons_replace_the_logo_until_disconnected() {
+        use super::{Artwork, ICON_STATES, Shown, TrayVoice};
+        for (index, (voice, unread)) in ICON_STATES.into_iter().enumerate() {
+            assert_eq!(
+                Shown {
+                    voice,
+                    unread,
+                    call: voice != TrayVoice::Disconnected
+                }
+                .icon_index(),
+                index
+            );
+            if voice != TrayVoice::Disconnected {
+                assert_eq!(
+                    Shown {
+                        voice,
+                        unread: true,
+                        call: true
+                    }
+                    .icon_index(),
+                    index
+                );
+            }
+        }
+        for size in [16, 32, 64] {
+            let artwork = Artwork::Default;
+            let icon = |voice, unread| artwork.tray_voice(size, unread, voice).unwrap();
+            let idle = icon(TrayVoice::Idle, false);
+            let speaking = icon(TrayVoice::Speaking, false);
+            let muted = icon(TrayVoice::Muted, false);
+            let deafened = icon(TrayVoice::Deafened, false);
+            let center = ((size / 2 * size + size / 2) * 4) as usize;
+            assert!((1..100).contains(&idle.pixels[center + 3]));
+            assert_eq!(
+                &speaking.pixels[center..center + 4],
+                &[0x43, 0xb5, 0x81, 255]
+            );
+            assert_ne!(muted.pixels, deafened.pixels);
+            for (voice, image) in [
+                (TrayVoice::Idle, idle),
+                (TrayVoice::Speaking, speaking),
+                (TrayVoice::Muted, muted),
+                (TrayVoice::Deafened, deafened),
+            ] {
+                assert_eq!(image.pixels, icon(voice, true).pixels);
+                assert!(
+                    !image
+                        .pixels
+                        .as_chunks::<4>()
+                        .0
+                        .contains(&[0xff, 0xbf, 0x47, 255])
+                );
+                if matches!(voice, TrayVoice::Muted | TrayVoice::Deafened) {
+                    assert!(
+                        image
+                            .pixels
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
+                            .any(|pixel| pixel[0] == 0xf0 && pixel[1] == 0x54 && pixel[2] == 0x5e)
+                    );
+                    assert!(
+                        image
+                            .pixels
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
+                            .any(|pixel| pixel[..3] == [255, 255, 255] && pixel[3] > 0)
+                    );
+                }
+            }
+            assert_eq!(
+                icon(TrayVoice::Disconnected, true).pixels,
+                artwork.tray(size, true).unwrap().pixels
+            );
+        }
+    }
+
     #[test]
     fn the_logo_is_marigold_and_unread_adds_a_red_dot() {
         let plain = super::Artwork::Default.tray(32, false).unwrap();

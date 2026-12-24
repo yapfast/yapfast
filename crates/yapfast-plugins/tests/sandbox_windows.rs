@@ -35,13 +35,12 @@ fn contained_check(program: &Path, root: &Path) -> (BTreeMap<String, String>, Ve
     };
     std::fs::create_dir_all(&confine.store).unwrap();
     std::fs::create_dir_all(&confine.cache).unwrap();
-    std::fs::write(confine.store.join("plugin.wasm"), b"\0asm").unwrap();
+    std::fs::write(confine.store.join("plugin.js"), b"yapfast.register({}) //").unwrap();
     std::fs::write(confine.store.join(".canary"), b"yapfast canary\n").unwrap();
-    // A real module, compiled in the container through the compile cache as
-    // `run` compiles one: test 10 shipped a cache that failed every compile.
-    let module = confine.store.join("ping.wasm");
+    // Compile a real bundle under the container token.
+    let module = confine.store.join("ping.js");
     std::fs::copy(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/ping/plugin.wasm"),
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/ping/plugin.js"),
         &module,
     )
     .expect("the sample plugin is in the repository");
@@ -50,15 +49,14 @@ fn contained_check(program: &Path, root: &Path) -> (BTreeMap<String, String>, Ve
     // The probe's datagram comes here: a `send_to` that succeeds says nothing
     // in an AppContainer, whose network isolation drops it after the call.
     let listener = std::net::UdpSocket::bind("127.0.0.1:0").expect("a listener");
-    let arguments: Vec<OsString> = [
+    let arguments = [
         OsString::from("sandbox-check"),
         confine.store.clone().into_os_string(),
         confine.cache.clone().into_os_string(),
-        outside.clone().into_os_string(),
+        outside.into_os_string(),
         OsString::from(listener.local_addr().unwrap().to_string()),
         module.into_os_string(),
-    ]
-    .to_vec();
+    ];
     let mut helper = spawn::launch(
         program,
         &arguments,
@@ -96,23 +94,7 @@ fn contained_check(program: &Path, root: &Path) -> (BTreeMap<String, String>, Ve
     let mut datagram = [0u8; 16];
     let arrived = listener.recv(&mut datagram).is_ok();
     values.insert("arrived".to_owned(), arrived.to_string());
-    let cached = count_files(&confine.cache.join("wasmtime"));
-    values.insert("cached".to_owned(), cached.to_string());
-    eprintln!("{text}arrived={arrived}\ncached={cached}");
     (values, missing)
-}
-
-/// Files anywhere under `folder`, none when it is missing.
-fn count_files(folder: &Path) -> usize {
-    std::fs::read_dir(folder).map_or(0, |entries| {
-        entries
-            .flatten()
-            .map(|entry| {
-                let path = entry.path();
-                if path.is_dir() { count_files(&path) } else { 1 }
-            })
-            .sum()
-    })
 }
 
 /// What the AppContainer launch must give, wherever the data folder is.
@@ -127,6 +109,7 @@ fn assert_contained(values: &BTreeMap<String, String>, missing: &[String]) {
         "appcontainer",
         "no privileges",
         "no child processes",
+        "no dynamic code",
     ] {
         assert!(
             applied.contains(part),
@@ -313,8 +296,6 @@ fn closing_the_job_ends_the_helper() {
     // until something ends it.
     let arguments = vec![
         OsString::from("run"),
-        OsString::from("--cache"),
-        confine.cache.clone().into_os_string(),
         OsString::from("--store"),
         confine.store.clone().into_os_string(),
     ];

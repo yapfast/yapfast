@@ -1,10 +1,7 @@
 //! The helper's Windows link: DLLs it imports but doesn't use at start are
 //! delay-loaded, so they load only if they are called.
 //!
-//! `shell32.dll` and `ole32.dll` come in through wasmtime's cache
-//! (`directories-next` asks `SHGetKnownFolderPath` for a default cache folder,
-//! which the helper never needs: it always names its own). Loaded at start,
-//! shell32 brings `user32.dll`, whose start-up connects to a window station
+//! Loaded at start, shell32 brings `user32.dll`, whose start-up connects to a window station
 //! and a desktop; in an AppContainer inside a job with the desktop walls that
 //! fails, and the helper dies before its first instruction with
 //! 0xC0000142 (STATUS_DLL_INIT_FAILED). Chromium delay-loads the same DLLs in

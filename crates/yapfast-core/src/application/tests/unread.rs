@@ -613,7 +613,8 @@ fn the_thread_beside_highlights_new_replies_from_its_own_read_point() {
                             ..Default::default()
                         })),
                         ..Default::default()
-                    }],
+                    }]
+                    .into(),
                     ..Default::default()
                 },
                 &[(

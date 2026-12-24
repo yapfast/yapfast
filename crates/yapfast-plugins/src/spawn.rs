@@ -5,21 +5,15 @@
 //! are all idle pays neither its memory nor its threads, and one that crashed
 //! can be replaced by a fresh process rather than repaired.
 //!
-//! It is started with an empty environment. Extism reads `EXTISM_*` variables
-//! and one of them sends guest stdout to the helper's stdout, which is the pipe
-//! frames travel on; an inherited environment would also hand the helper the
-//! Discord token Yapfast was started with, which the design says it never sees.
-//! Only what the helper needs is passed: its thread count, and the log level so
-//! its warnings land in the same log as the app's. On Windows `SystemRoot` is
-//! kept too, because parts of Win32 (Winsock's providers, some of the DLLs the
-//! loader finds by it) look for it and fail without it.
+//! The helper inherits only logging and the Windows loader variables. It never
+//! receives the credentials or PATH of its parent.
 //!
 //! On Linux the helper confines itself (`yapfast-plugin-host`'s `sandbox`), so
 //! it is started like any process. Windows has no call a process
 //! confines itself with, so there the parent builds the walls before the first
 //! instruction runs ([`windows`]): the helper is created suspended inside an
 //! **AppContainer**, a token that reaches only the files its SID is granted (the
-//! store to read, the compile cache to write, the helper's own folder to run
+//! store to read, the sandbox scratch folder to write, the helper's own folder to run
 //! from) and no network, and inside a **job object** that ends with Yapfast's
 //! handle to it, allows one process, refuses the desktop, and caps committed
 //! memory at the plugin budget plus [`JOB_HEADROOM_BYTES`]; then it is resumed.
@@ -52,9 +46,8 @@ const PROGRAM: &str = if cfg!(windows) {
 };
 
 /// What the job object's commit limit allows the helper above the plugin
-/// budget: wasmtime's compiled code, its runtime, the pipe's buffers and the
-/// helper's own heap. 256 MiB, which a helper running 128 plugins stays well
-/// under; the budget itself counts only the guests' linear memories.
+/// budget for QuickJS, pipe buffers and the helper's own heap. The plugin
+/// budget itself counts only the guests' heap limits.
 pub const JOB_HEADROOM_BYTES: u64 = 256 << 20;
 
 /// The job's commit limit for a plugin budget.
@@ -189,18 +182,13 @@ impl Job {
 pub struct Confine {
     /// Read only: the plugin store.
     pub store: PathBuf,
-    /// Read and write: the compile cache.
+    /// Read and write: the sandbox scratch folder.
     pub cache: PathBuf,
     /// The plugin budget in bytes, as the person set it.
     pub memory_bytes: u64,
 }
 
-/// Starts the helper, telling it where to keep compiled modules and what it
-/// may hold.
-///
-/// The cache directory is created here because the helper treats it as given:
-/// it belongs to this app's data directory, and a plugin that is enabled at
-/// startup must run even on the first launch.
+/// Starts the worker with read access to the store.
 pub fn start(data_dir: &Path, stderr: Stderr, memory_bytes: u64) -> Result<Helper> {
     let program = program()?;
     let cache = data_dir.join("plugins").join("cache");
@@ -212,12 +200,6 @@ pub fn start(data_dir: &Path, stderr: Stderr, memory_bytes: u64) -> Result<Helpe
     // the folders above hold (another app's package ACE) keeps a Low helper out.
     #[cfg(windows)]
     prepare_folders(&store, &cache);
-    #[cfg(not(windows))]
-    if let Err(error) = std::fs::create_dir_all(&cache) {
-        // A missing cache costs a compile per module and nothing else, so this
-        // is worth a line in the log, not the end of the plugin system.
-        tracing::warn!(%error, path = %cache.display(), "could not create the plugin compile cache");
-    }
     let confine = Confine {
         store: store.clone(),
         cache,
@@ -232,9 +214,6 @@ pub fn start(data_dir: &Path, stderr: Stderr, memory_bytes: u64) -> Result<Helpe
     let confine = confine_for(&confine, chosen);
     let mut arguments = vec![
         OsString::from("run"),
-        OsString::from("--cache"),
-        confine.cache.clone().into_os_string(),
-        // The one other folder the helper's OS sandbox lets it read.
         OsString::from("--store"),
         store.into_os_string(),
     ];
@@ -335,7 +314,7 @@ fn prepare_folders(store: &Path, cache: &Path) {
             outcome.describe()
         ),
         Err(reason) => {
-            tracing::warn!(%reason, "the plugin store or compile cache could not be prepared");
+            tracing::warn!(%reason, "the plugin store or sandbox scratch folder could not be prepared");
             // Made plainly, so a helper outside a sandbox still has it.
             let _ = std::fs::create_dir_all(cache);
             format!("NOT prepared: {reason}; a helper at Low integrity may not read or write them")
@@ -556,7 +535,13 @@ fn choose_start(program: &Path, confine: &Confine) -> Start {
 /// finish. Its standard error goes to a temporary file whose tail is kept.
 #[cfg(windows)]
 fn selftest(program: &Path, confine: &Confine, start: Start) -> Result<SelfTestRun, String> {
-    use std::io::Read;
+    fn read_output(mut pipe: impl std::io::Read) -> String {
+        let mut bytes = Vec::new();
+        let _ = pipe.read_to_end(&mut bytes);
+        String::from_utf8(bytes)
+            .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
+    }
+
     static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let arguments = [
         OsString::from("selftest"),
@@ -588,10 +573,7 @@ fn selftest(program: &Path, confine: &Confine, start: Start) -> Result<SelfTestR
     drop(stdin);
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let mut stdout = stdout;
-        let _ = stdout.read_to_end(&mut bytes);
-        let _ = sender.send(String::from_utf8_lossy(&bytes).into_owned());
+        let _ = sender.send(read_output(stdout));
     });
     let result = match receiver.recv_timeout(std::time::Duration::from_secs(20)) {
         Ok(output) => {
@@ -629,9 +611,7 @@ fn selftest(program: &Path, confine: &Confine, start: Start) -> Result<SelfTestR
 
 /// The helper's environment: nothing of the parent's but what it needs.
 pub fn environment() -> Vec<(OsString, OsString)> {
-    // Wasmtime's compile pool would otherwise size itself to the machine:
-    // plugins are a side feature and must not take every core.
-    let mut pairs = vec![(OsString::from("RAYON_NUM_THREADS"), OsString::from("2"))];
+    let mut pairs = Vec::new();
     if let Some(level) = std::env::var_os("YAPFAST_LOG") {
         pairs.push((OsString::from("YAPFAST_LOG"), level));
     }
@@ -1020,10 +1000,9 @@ mod tests {
     fn the_environment_holds_only_what_the_helper_needs() {
         let pairs = environment();
         let keys: Vec<&str> = pairs.iter().map(|(key, _)| key.to_str().unwrap()).collect();
-        assert_eq!(keys[0], "RAYON_NUM_THREADS");
         for key in &keys {
             assert!(
-                ["RAYON_NUM_THREADS", "YAPFAST_LOG"].contains(key)
+                ["YAPFAST_LOG"].contains(key)
                     || (cfg!(windows) && WINDOWS_ENVIRONMENT.contains(key)),
                 "{key} leaked into the helper's environment"
             );

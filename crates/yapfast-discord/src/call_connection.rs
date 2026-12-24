@@ -353,6 +353,11 @@ fn websocket_error(error: &anyhow::Error) -> Option<&WebSocketError> {
 pub(crate) fn retryable_open(error: &anyhow::Error) -> bool {
     fn network(error: &io::Error) -> bool {
         use io::ErrorKind::*;
+        // Winsock does not map WSAHOST_NOT_FOUND to an ErrorKind we retry.
+        // DNS can briefly fail while the network comes back.
+        if cfg!(windows) && error.raw_os_error() == Some(11001) {
+            return true;
+        }
         matches!(
             error.kind(),
             ConnectionRefused
@@ -707,7 +712,7 @@ impl Media {
                     _ = keepalive.tick() => {
                         let mut packet = [0u8; 8];
                         packet[..4].copy_from_slice(&connection.ssrc.to_be_bytes());
-                        connection.udp.send(&packet).await?;
+                        connection.send_call_packet(&packet).await?;
                     }
                     message = receive(&mut connection.ws, &mut connection.seq) => {
                         let handled = connection.handle(message?).await?;
@@ -971,7 +976,7 @@ impl Media {
         *sequence = sequence.wrapping_add(1);
         let clear = rtp::rtp_clear_len(out).unwrap_or(out.len());
         connection.transport.seal(out, clear)?;
-        connection.udp.send(out).await?;
+        connection.send_call_packet(out).await?;
         Ok(())
     }
 
@@ -1407,6 +1412,16 @@ mod tests {
     }
 
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn voice_recovery_retries_after_a_winsock_dns_error() {
+        let dns_error = io::Error::from_raw_os_error(11001);
+        let error = anyhow::Error::new(Box::new(WebSocketError::Io(dns_error)))
+            .context("couldn't reach the voice server");
+
+        assert!(retryable_open(&error));
+    }
 
     #[test]
     fn a_tick_takes_only_a_whole_frame_of_the_microphone() {

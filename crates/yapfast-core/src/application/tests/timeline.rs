@@ -333,6 +333,29 @@ fn pinning_a_message_takes_leave_and_unpins_a_pinned_one() {
 }
 
 #[test]
+fn suppressing_previews_keeps_the_messages_own_components() {
+    let mut app = connected();
+    let mut sample = message("d:10", true);
+    sample.can_suppress_embeds = true;
+    sample.cards = vec![
+        chat::Card::default(),
+        chat::Card {
+            from_embed: true,
+            ..Default::default()
+        },
+    ];
+    let messages = timeline(vec![sample]);
+    app.samples.insert("dm".into(), messages.clone());
+    app.state.preview = true;
+    app.state.messages = Arc::new(messages);
+
+    app.dispatch(Action::SuppressEmbeds("d:10".into()));
+    let updated = &app.state.messages[0];
+    assert_eq!(updated.cards, [chat::Card::default()]);
+    assert!(!updated.can_suppress_embeds);
+}
+
+#[test]
 fn suppressing_embeds_asks_the_backend_only_when_allowed() {
     let mut app = connected();
     let mut allowed = message("d:10", true);

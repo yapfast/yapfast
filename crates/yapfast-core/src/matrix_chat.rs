@@ -156,6 +156,8 @@ impl OpenRoom {
 pub(crate) async fn open(root: PathBuf, start: Start) -> anyhow::Result<Session> {
     match start {
         Start::Restore => Session::restore(root).await,
+        #[cfg(feature = "discord")]
+        Start::Discord(_) => Session::restore(root).await,
         Start::Login {
             homeserver,
             username,

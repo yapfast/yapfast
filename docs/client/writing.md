@@ -9,8 +9,10 @@ cancel; in a channel this account may not write in, Discord's one bar
 saying so; on the strip over it, why it can't send (timed out until a
 time in the clock Settings chose, Discord disconnected) when it can't,
 and in a build with Matrix why a Matrix room can't be written in (this
-device not verified, or the room unencrypted and so read only). The
-field writes the core's
+device not verified, or the room unencrypted and so read only). When
+Discord stops reconnecting, a banner over the conversation or Friends
+explains why. It offers "Link again" if Discord rejected the login.
+The field writes the core's
 draft for the open room, which
 also tells the room this account is typing; its outline lightens while
 it has the keys. Enter sends, Shift+Enter breaks the line, Up in an
@@ -137,9 +139,13 @@ with its search (a press nothing in it takes comes to the frame as
 `picker::kit`; each holds
 its layout while it shows and lets go of it, and of the pictures it made,
 when another shows or the picker closes, and the GIFs' and stickers'
-pictures are asked of the core only for the tiles in sight. The custom
-emoji's pictures are the core's: as the emoji grid scrolls into other
-rows (`emoji_reach`), those within three screens are asked for with
+pictures are asked of the core only for the tiles in sight. Their preview
+loads run four at a time, shared by both tabs. Scrolling past a tile or closing the picker cancels
+its waiting work, including a favourite waiting for a thumbnail encoder.
+Downloads already started may finish, and obsolete results are discarded.
+The core keeps the custom emoji pictures. As the grid scrolls into other
+rows (`emoji_reach`), those within three screens ahead of the scroll and
+one behind it are asked for with
 `Action::LoadPicturesFirst`, those in sight first, and the rest let go of
 with `Action::KeepEmojiPictures`, which the root sends with every
 picture the rest of the window shows (`Request::KeepEmoji`,
@@ -163,7 +169,8 @@ who else is typing, or why this account can't send when it can't. The
 typing line has three dots under the avatars, 24 px from the chat's edge,
 that pulse in turn as Discord's do (each from 80% and a third of the text
 colour to full and back in the first half of its 1.2 s), drawn in their
-own widget at twenty frames a second while they show; then, where the
+own widget at twenty frames a second while they show, and still with
+Reduce Motion; then, where the
 messages' text starts, the core's `typing_line` in 12 px, the names
 semibold in the text colour and the rest medium in the secondary one:
 "**Sam** is typing...", "**Sam** and **Riley** are typing...", "**A**,

@@ -29,6 +29,8 @@ impl App {
         crate::widgets::flick::set_scroll_speed(
             f32::from(self.layout.prefs.scroll_speed()) / 100.0,
         );
+        crate::widgets::flick::set_smooth(self.layout.smooth_scroll());
+        crate::widgets::flick::set_reduced_motion(self.layout.reduced_motion());
         // Whatever this returns, what it no longer shows goes at its end.
         let _viewing = self.win.pictures.view();
         if !crate::signin::workspace(self) {
@@ -125,10 +127,11 @@ impl App {
                 1.0,
                 self.theme.outline,
             );
-            let rail = container(rail).width(crate::rail::resolved_width(
+            let width = crate::rail::resolved_width(
                 self.themes.package_layout(&self.theme.id),
                 self.themes.chrome(&self.theme.id),
-            ));
+            );
+            let rail = container(rail).width(width);
             let rail: Element<'_, Message> = if self.theme.clear > 0.0 && !paned {
                 let ground = self.theme.rail;
                 rail.height(Length::Fill)
@@ -136,6 +139,30 @@ impl App {
                     .into()
             } else {
                 rail.into()
+            };
+            // Where its theme names a slider for it, a text rail's inner
+            // edge drags that slider, as the sidebar's edge drags it.
+            let rail: Element<'_, Message> = if self.themes.rail_resize(&self.theme.id).is_some() {
+                let edge = crate::widgets::Splitter::new(
+                    iced::Color::TRANSPARENT,
+                    self.theme.line,
+                    self.theme.faint,
+                    |by| Message::Rail(crate::rail::Event::Resize(by)),
+                    Message::Rail(crate::rail::Event::Resized),
+                    Message::Rail(crate::rail::Event::ResetWidth),
+                );
+                let side = if navigation_right {
+                    iced::Alignment::Start
+                } else {
+                    iced::Alignment::End
+                };
+                let edge = container(edge)
+                    .width(width)
+                    .height(Length::Fill)
+                    .align_x(side);
+                stack![rail, edge].into()
+            } else {
+                rail
             };
             // While the channel list folds, the rail keeps it unrolled as
             // the pointer goes back over it.
@@ -201,18 +228,15 @@ impl App {
             1.0,
             self.theme.outline,
         );
-        // Under a theme, Discord's outline round the sidebar's top and left,
-        // as the Slint client draws it (in the theme's outline and weight).
-        let sidebar_content = match self.themes.package_layout(&self.theme.id) {
-            // The sidebar's own top corner is 12 px round, as Slint's.
-            Some(layout) => crate::theme_art::top_left_edges(
-                sidebar_content,
-                self.theme.outline,
-                layout.outline_width.unwrap_or(1.0),
-                crate::sidebar::corner(&self.theme),
-            ),
-            _ => sidebar_content,
-        };
+        let package = self.themes.package_layout(&self.theme.id);
+        let sidebar_content = crate::theme_art::top_left_edges(
+            sidebar_content,
+            self.theme.outline,
+            package
+                .and_then(|layout| layout.outline_width)
+                .unwrap_or(1.0),
+            crate::sidebar::corner(&self.theme),
+        );
         // The pin at the top of a folding list, while it's unrolled or
         // pinned.
         let sidebar_content = match sidebar_fold {
@@ -228,8 +252,14 @@ impl App {
         let sidebar_view = if sidebar_hidden {
             container(Space::new().width(0)).width(0)
         } else if let Some(fold) = sliver {
-            container(crate::sidebar::sliver_view(&self.sidebar, self.ctx(), fold))
-                .width(fold.width)
+            // The panel covers the sliver. Keep its space, but only the
+            // panel should report a viewport, since its foot takes room.
+            let strip = if fold.overlays() {
+                Space::new().height(Length::Fill).into()
+            } else {
+                crate::sidebar::sliver_view(&self.sidebar, self.ctx(), fold)
+            };
+            container(strip).width(fold.width)
         } else {
             // Unrolling into its room, its rows keep their width as it moves.
             let docked = sidebar_fold.map_or(sidebar_full, |fold| fold.docked(sidebar_full));
@@ -481,6 +511,16 @@ impl App {
             1.0,
             self.theme.outline_chat,
         );
+        // Continue the sidebar's top edge without moving the chat header.
+        let conversation = if package.is_none() && !paned {
+            stack![
+                conversation,
+                crate::controls::bar(self.theme.outline_chat, Length::Fill, 1)
+            ]
+            .into()
+        } else {
+            conversation
+        };
         let conversation = if paned {
             crate::theme_art::pane(conversation, self.ctx(), None)
         } else {

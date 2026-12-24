@@ -59,9 +59,10 @@ pub struct Cache {
 
 impl Cache {
     pub fn get_mut(&mut self, handle: &image::Handle) -> Option<&mut Memory> {
-        let _ = self.hits.insert(handle.id());
-
-        self.map.get_mut(&handle.id())
+        let id = handle.id();
+        let memory = self.map.get_mut(&id)?;
+        let _ = self.hits.insert(id);
+        Some(memory)
     }
 
     pub fn insert(&mut self, handle: &image::Handle, memory: Memory) {
@@ -73,6 +74,14 @@ impl Cache {
 
     pub fn contains(&self, handle: &image::Handle) -> bool {
         self.map.contains_key(&handle.id())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn forget_host(&mut self, id: &image::Id) {
+        if matches!(self.map.get(id), Some(Memory::Host(_))) {
+            let _ = self.map.remove(id);
+            let _ = self.hits.remove(id);
+        }
     }
 
     pub fn trim(

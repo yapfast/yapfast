@@ -180,6 +180,8 @@ impl Playback {
                 Report::AudioError(_)
                 | Report::GpuEncodingFallback { .. }
                 | Report::Sharing { .. }
+                | Report::SourceSize { .. }
+                | Report::SourceTitle(_)
                 | Report::Sending(_)
                 | Report::Receiving(_)
                 | Report::Streaming

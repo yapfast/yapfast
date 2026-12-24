@@ -11,9 +11,9 @@ use iced::{
     widget::{Space, column, container, opaque, row, text},
     window,
 };
-use yapfast_core::chat::ChatRoom;
+use yapfast_core::chat::{ChatRoom, VoicePerson};
 
-use super::{Event, ringing, who_is_here};
+use super::{Event, call_summary, ringing};
 use crate::{
     app::{App, Message},
     controls::{self, Kind, call_button},
@@ -23,6 +23,7 @@ use crate::{
     style::{card_shadow, fill, rounded},
     widgets::{At, Hooks, Inner, Renderer, Wrap},
 };
+use yapfast_core::i18n::{self, tr};
 
 /// A DM's call panel above its messages: the least it takes while in the
 /// call, and its height while offering to join.
@@ -91,6 +92,10 @@ pub fn dm_call_view(app: &App) -> Option<Element<'_, Message>> {
     )
 }
 
+fn incoming_note(people: &[VoicePerson]) -> String {
+    call_summary(people, tr("{} is calling you."), tr("{} are calling you."))
+}
+
 /// A DM's call this account isn't in: who is, and a way to join it, or to
 /// answer it when it rings.
 fn call_invite<'a>(app: &'a App, room: &'a ChatRoom) -> Element<'a, Message> {
@@ -104,17 +109,27 @@ fn call_invite<'a>(app: &'a App, room: &'a ChatRoom) -> Element<'a, Message> {
             );
     }
     let incoming = room.incoming;
-    let note = match (incoming, room.people.is_empty()) {
-        (true, true) => "Incoming call.".to_owned(),
-        (true, false) => format!("{} calling you.", who_is_here(&room.people)),
-        (false, _) => format!("{} in the call.", who_is_here(&room.people)),
+    let anonymous = room.people.is_empty()
+        || app
+            .ctx()
+            .privacy
+            .covers(crate::privacy::Detail::DisplayNames);
+    let note = match (incoming, anonymous) {
+        (true, true) => tr("Incoming call.").to_owned(),
+        (true, false) => incoming_note(&room.people),
+        (false, true) => tr("Call in progress.").to_owned(),
+        (false, false) => call_summary(
+            &room.people,
+            tr("{} is in the call."),
+            tr("{} are in the call."),
+        ),
     };
     let can_join = app.client.state().can_join_voice(&room.id);
     let mut buttons = row![].spacing(16);
     if incoming {
         buttons = buttons.push(call_button(
             app.look().glyph(Icon::PhoneOff, 22, iced::Color::WHITE),
-            "Decline",
+            tr("Decline"),
             theme.danger,
             theme,
             Some(Message::Call(Event::Answer(room.id.clone(), false))),
@@ -122,7 +137,11 @@ fn call_invite<'a>(app: &'a App, room: &'a ChatRoom) -> Element<'a, Message> {
     }
     buttons = buttons.push(call_button(
         app.look().glyph(Icon::Phone, 22, iced::Color::WHITE),
-        if incoming { "Accept" } else { "Join the call" },
+        if incoming {
+            tr("Accept")
+        } else {
+            tr("Join the call")
+        },
         theme.live,
         theme,
         can_join.then(|| Message::Call(Event::Answer(room.id.clone(), true))),
@@ -151,10 +170,16 @@ pub fn incoming_view(app: &App) -> Option<Element<'_, Message>> {
     // The open DM's own call answers in its panel.
     let room = ringing(state).find(|room| state.selected.as_ref() != Some(&room.id))?;
     let theme = &app.theme;
-    let detail = if room.person.is_some() || room.people.is_empty() {
-        "Incoming call".to_owned()
+    let detail = if room.person.is_some()
+        || room.people.is_empty()
+        || app
+            .ctx()
+            .privacy
+            .covers(crate::privacy::Detail::DisplayNames)
+    {
+        tr("Incoming call").to_owned()
     } else {
-        format!("{} calling", who_is_here(&room.people))
+        call_summary(&room.people, tr("{} is calling"), tr("{} are calling"))
     };
     // A ring that pulses while it rings.
     let ring = Pulse::new(
@@ -167,17 +192,24 @@ pub fn incoming_view(app: &App) -> Option<Element<'_, Message>> {
         .center(92),
         theme.live,
         3.0,
+        !app.layout.reduced_motion(),
     );
     let answer = |accept: bool| Message::Call(Event::Answer(room.id.clone(), accept));
     let card = column![
         container(ring).center_x(Length::Fill),
-        text(room.name.as_str())
+        app.ctx().cover(
+            crate::privacy::Detail::DisplayNames,
+            text(room.person.as_deref().map_or(room.name.as_str(), |user| {
+                app.layout
+                    .display_name(app.client.state(), user, &room.name)
+            }))
             .size(18)
             .font(BOLD)
             .color(theme.text)
             .wrapping(text::Wrapping::None)
             .width(Length::Fill)
-            .align_x(Alignment::Center),
+            .align_x(Alignment::Center)
+        ),
         text(detail)
             .size(15)
             .color(theme.secondary)
@@ -187,14 +219,14 @@ pub fn incoming_view(app: &App) -> Option<Element<'_, Message>> {
             row![
                 call_button(
                     app.look().glyph(Icon::PhoneOff, 22, iced::Color::WHITE),
-                    "Decline",
+                    tr("Decline"),
                     theme.danger,
                     theme,
                     Some(answer(false)),
                 ),
                 call_button(
                     app.look().glyph(Icon::Phone, 22, iced::Color::WHITE),
-                    "Accept",
+                    tr("Accept"),
                     theme.live,
                     theme,
                     Some(answer(true)),
@@ -238,9 +270,9 @@ fn switch_prompt(app: &App) -> Option<(String, bool)> {
     let id = state.switch_voice.as_ref()?;
     let voice = &state.voice;
     let room = state.rooms.iter().find(|room| &room.id == id);
-    let target = room.map_or("the other channel", |room| room.name.as_str());
+    let target = room.map_or(tr("the other channel"), |room| room.name.as_str());
     let muted = if crate::call::stage::joins_muted(app) {
-        " You'll join muted."
+        tr(" You'll join muted.")
     } else {
         ""
     };
@@ -250,21 +282,24 @@ fn switch_prompt(app: &App) -> Option<(String, bool)> {
         .filter(|(watched, _)| watched == id)
         .map(|(_, user)| {
             room.and_then(|room| room.people.iter().find(|person| &person.id == user))
-                .map_or("someone", |person| person.name.as_str())
+                .map_or(tr("someone"), |person| person.name.as_str())
         });
     Some(match watch {
-        Some(name) if !voice.active() => (format!("Join {target} to watch {name}'s stream?"), true),
+        Some(name) if !voice.active() => (
+            i18n::fill(tr("Join {0} to watch {1}'s stream?"), &[&target, &name]),
+            true,
+        ),
         Some(name) => (
-            format!(
-                "You're already in {}. Leave it and join {target} to watch {name}'s stream?{muted}",
-                voice.name
+            i18n::fill(
+                tr("You're already in {0}. Leave it and join {1} to watch {2}'s stream?{3}"),
+                &[&voice.name, &target, &name, &muted],
             ),
             false,
         ),
         None => (
-            format!(
-                "You're already in {}. Leave it and join {target}?{muted}",
-                voice.name
+            i18n::fill(
+                tr("You're already in {0}. Leave it and join {1}?{2}"),
+                &[&voice.name, &target, &muted],
             ),
             false,
         ),
@@ -284,14 +319,19 @@ pub fn switch_view(app: &App) -> Option<Element<'_, Message>> {
             column![badge],
             column![
                 text(if joins {
-                    "Watch stream?"
+                    tr("Watch stream?")
+                } else if app.client.state().pending_camera == app.client.state().switch_voice {
+                    tr("Switch with your camera on?")
                 } else {
-                    "Switch voice channel?"
+                    tr("Switch voice channel?")
                 })
                 .size(18)
                 .font(BOLD)
                 .color(theme.text),
-                text(prompt).size(15).color(theme.secondary),
+                app.ctx().cover(
+                    crate::privacy::Detail::DisplayNames,
+                    text(prompt).size(15).color(theme.secondary)
+                ),
             ]
             .spacing(6)
             .width(Length::Fill),
@@ -301,13 +341,17 @@ pub fn switch_view(app: &App) -> Option<Element<'_, Message>> {
             Space::new().width(Length::Fill),
             Element::from(controls::action(
                 theme,
-                "Cancel",
+                tr("Cancel"),
                 Kind::Ghost,
                 Some(Message::Call(Event::Switch(false))),
             )),
             Element::from(controls::action(
                 theme,
-                if joins { "Join" } else { "Switch channel" },
+                if joins {
+                    tr("Join")
+                } else {
+                    tr("Switch channel")
+                },
                 Kind::Primary,
                 Some(Message::Call(Event::Switch(true))),
             )),
@@ -346,10 +390,12 @@ pub fn call_layers(app: &App) -> Vec<Element<'_, Message>> {
 
 /// A round ring of `color`, `width` px, under its child, its opacity
 /// pulsing between 0.05 and 0.85 once a second (`0.45 + 0.4 × sin`), drawn
-/// anew every [`PULSE_FRAME`] while it shows: a call ringing.
+/// anew every [`PULSE_FRAME`] while it shows: a call ringing. It stays at
+/// its brightest unless it `moves`.
 pub struct Pulse {
     color: Color,
     width: f32,
+    moves: bool,
 }
 
 impl Pulse {
@@ -357,14 +403,25 @@ impl Pulse {
         child: impl Into<Element<'a, Message>>,
         color: Color,
         width: f32,
+        moves: bool,
     ) -> Wrap<'a, Self, Message> {
-        Wrap::new(child, Self { color, width })
+        Wrap::new(
+            child,
+            Self {
+                color,
+                width,
+                moves,
+            },
+        )
     }
 }
 
 /// How often the ring is drawn anew: a fade over a second needs no more
 /// than 30 frames a second, whatever the screen's rate.
 const PULSE_FRAME: Duration = Duration::from_millis(33);
+
+/// The ring at its brightest.
+const PULSE_MOST: f32 = 0.85;
 
 /// When it began, and the time of the frame being drawn.
 #[derive(Default)]
@@ -390,7 +447,9 @@ impl Hooks<Message> for Pulse {
         shell: &mut Shell<'_, Message>,
         child: &mut Inner<'_, '_, Message>,
     ) {
-        if let iced::Event::Window(window::Event::RedrawRequested(now)) = event {
+        if self.moves
+            && let iced::Event::Window(window::Event::RedrawRequested(now)) = event
+        {
             state.began.get_or_insert(*now);
             state.now = Some(*now);
             shell.request_redraw_at(*now + PULSE_FRAME);
@@ -406,9 +465,10 @@ impl Hooks<Message> for Pulse {
         child: &mut dyn FnMut(&mut Renderer),
     ) {
         use iced::advanced::Renderer as _;
-        let elapsed = match (state.began, state.now) {
-            (Some(began), Some(now)) => now.duration_since(began),
-            _ => Duration::ZERO,
+        let opacity = match (state.began, state.now) {
+            _ if !self.moves => PULSE_MOST,
+            (Some(began), Some(now)) => pulse_opacity(now.duration_since(began)),
+            _ => pulse_opacity(Duration::ZERO),
         };
         let bounds = at.bounds;
         renderer.fill_quad(
@@ -416,7 +476,7 @@ impl Hooks<Message> for Pulse {
                 bounds,
                 border: Border {
                     color: Color {
-                        a: self.color.a * pulse_opacity(elapsed),
+                        a: self.color.a * opacity,
                         ..self.color
                     },
                     width: self.width,
@@ -440,5 +500,23 @@ mod tests {
         assert!((at(250) - 0.85).abs() < 0.001);
         assert!((at(750) - 0.05).abs() < 0.001);
         assert!((at(1000) - 0.45).abs() < 0.001);
+    }
+
+    #[test]
+    fn incoming_call_translates_the_whole_sentence() {
+        use super::{VoicePerson, incoming_note};
+        use yapfast_core::i18n::{Language, pin_language};
+
+        let people = ["Sam", "Jo"].map(|name| VoicePerson {
+            name: name.into(),
+            ..VoicePerson::default()
+        });
+        pin_language(Some(Language::from_code("de").unwrap()));
+        assert_eq!(incoming_note(&people[..1]), "Sam ruft dich an.");
+        assert_eq!(incoming_note(&people), "Sam und Jo rufen dich an.");
+        pin_language(Some(Language::from_code("fr").unwrap()));
+        assert_eq!(incoming_note(&people[..1]), "Sam vous appelle.");
+        assert_eq!(incoming_note(&people), "Sam et Jo vous appellent.");
+        pin_language(None);
     }
 }

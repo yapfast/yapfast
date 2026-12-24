@@ -33,7 +33,7 @@ pub struct Usage {
     /// Everything since Yapfast started, across helper restarts.
     pub cpu: Duration,
     pub calls: u64,
-    /// What its instances hold in linear memory, as last told; `None` where
+    /// What its instances hold in heap memory, as last told; `None` where
     /// the helper can't measure it, or before it said.
     pub memory: Option<u64>,
     /// The most it held at once since Yapfast started.

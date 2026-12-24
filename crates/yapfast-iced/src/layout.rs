@@ -18,9 +18,11 @@ use std::{
 };
 
 use serde::Deserialize;
+use yapfast_core::discord_network::Network;
 use yapfast_core::{
-    application::{Application, StickerUse},
+    application::{AppState, Application, StickerUse},
     chat::Sticker,
+    i18n::{Language, set_language},
     keybinds::{Binding, Shortcut},
     ring::{self, Tone},
     theme::Custom,
@@ -39,6 +41,8 @@ pub struct Layout {
     /// the NEW settings they have looked at; see `yapfast_core::new_tags`.
     pub first_version: Option<String>,
     pub seen_new: Vec<String>,
+    /// Discord account IDs that dismissed the notice above Friends.
+    pub blocked_notice_closed: BTreeSet<String>,
     pub theme: Option<String>,
     /// The theme shown before [`theme`](Self::theme), for Settings →
     /// Themes' Back action. Turning a theme off keeps the one it replaced
@@ -67,6 +71,9 @@ pub struct Layout {
     pub sync_reduced_motion: bool,
     #[serde(skip)]
     pub system_reduced_motion: bool,
+    /// Whether the mouse wheel's notches glide, as Accessibility's Smooth
+    /// scrolling chose; unset, they do unless motion is reduced.
+    pub smooth_scroll: Option<bool>,
     /// Reduced motion came on and stilled GIFs, emoji and stickers, as
     /// Discord's client overrides its animation settings then; choosing
     /// when they play, or reduced motion going, lets go of it.
@@ -95,6 +102,8 @@ pub struct Layout {
     pub members_hidden: bool,
     /// Copy ID shows in menus, as Discord's Developer Mode.
     pub developer_mode: bool,
+    /// Private nicknames by account, then by network user ID.
+    pub user_nicknames: BTreeMap<String, BTreeMap<String, String>>,
     /// The plugin devtools show on each plugin's page (Settings → Plugins →
     /// Advanced); off until turned on.
     pub plugin_devtools: bool,
@@ -344,8 +353,11 @@ impl KeptSticker {
 #[derive(Default, serde::Deserialize)]
 #[serde(default)]
 pub struct Prefs {
+    /// The chosen language code, or None to follow the system.
+    pub interface_language: Option<String>,
     /// Messages: the clock, its seconds, the date's order (an index into
-    /// `clock::DateFormat::ALL`, following the clock unless chosen), link
+    /// `clock::DateFormat::ALL`, following the clock unless chosen; the
+    /// language's own order when it isn't English), link
     /// previews, boost gems, mentioning those replied to, tracking taken out
     /// of links sent, sharing that this account types; and Accessibility's
     /// text size in chat and when animations play. The text size is
@@ -418,6 +430,8 @@ pub struct Prefs {
     pub notifications: Option<bool>,
     pub notification_text: Option<bool>,
     pub flash_taskbar: Option<bool>,
+    /// Messages in the conversation in front sound too.
+    pub sound_in_current_channel: bool,
     /// Advanced: rendering with the GPU from the next start, closing to the
     /// tray, starting another Yapfast rather than showing this one.
     pub gpu_rendering: bool,
@@ -535,6 +549,40 @@ pub const TEXT_SIZES: [u8; 7] = [12, 14, 15, 16, 18, 20, 24];
 pub const DEFAULT_TEXT_SIZE: u8 = 15;
 
 impl Layout {
+    pub fn set_nickname(&mut self, root: &Path, state: &AppState, user: &str, text: &str) {
+        let Some(owner) = state.nickname_owner(user) else {
+            return;
+        };
+        let text = text.trim();
+        if text.is_empty() {
+            if let Some(people) = self.user_nicknames.get_mut(owner) {
+                people.remove(user);
+                if people.is_empty() {
+                    self.user_nicknames.remove(owner);
+                }
+            }
+        } else {
+            self.user_nicknames
+                .entry(owner.to_owned())
+                .or_default()
+                .insert(user.to_owned(), text.to_owned());
+        }
+        store(root, "user_nicknames", &self.user_nicknames);
+    }
+
+    pub fn nickname(&self, state: &AppState, user: &str) -> Option<&str> {
+        // Timeline senders carry a discord: prefix. Person menus use raw IDs.
+        let user = yapfast_core::discord::sender_user(user).unwrap_or(user);
+        self.user_nicknames
+            .get(state.nickname_owner(user)?)?
+            .get(user)
+            .map(String::as_str)
+    }
+
+    pub fn display_name<'a>(&'a self, state: &AppState, user: &str, fallback: &'a str) -> &'a str {
+        self.nickname(state, user).unwrap_or(fallback)
+    }
+
     /// Whether motion is reduced: the system's wish while synced to it, the
     /// person's choice otherwise.
     pub fn reduced_motion(&self) -> bool {
@@ -543,6 +591,11 @@ impl Layout {
         } else {
             self.reduce_motion
         }
+    }
+
+    /// Whether the mouse wheel's notches glide.
+    pub fn smooth_scroll(&self) -> bool {
+        self.smooth_scroll.unwrap_or(!self.reduced_motion())
     }
 
     /// When GIFs, emoji and stickers play: never while reduced motion
@@ -647,6 +700,25 @@ impl Prefs {
             frames: self.profile_frames.unwrap_or(default.frames),
             background: self.profile_backgrounds.unwrap_or(default.background),
         }
+    }
+
+    fn selected_language(&self) -> Option<Language> {
+        self.interface_language
+            .as_deref()
+            .and_then(Language::from_code)
+    }
+
+    /// The choice Language & Time shows: 0 for the system's language while
+    /// none is chosen, else the language's place among those offered, after it.
+    pub fn language_place(&self) -> usize {
+        self.selected_language()
+            .map_or(0, |language| language.index() + 1)
+    }
+
+    /// Apply the language before resolving the default date order.
+    pub fn apply_language(&self) {
+        set_language(self.selected_language().unwrap_or_else(Language::system));
+        self.apply_clock();
     }
 
     /// Tells detection which games on the list are never shown: those on.
@@ -766,6 +838,8 @@ pub struct Voice {
     pub muted_people: BTreeSet<String>,
     pub muted_streams: BTreeSet<String>,
     pub soundboard_muted_people: BTreeSet<String>,
+    /// Whose camera this account has disabled.
+    pub video_disabled_people: BTreeSet<String>,
     /// Encoding a shared screen on the GPU; on unless turned off.
     pub gpu_encoding: Option<bool>,
     /// Shows the local stream preview at the outgoing resolution.
@@ -775,6 +849,9 @@ pub struct Voice {
     /// Yapfast's sounds: their instrument, how loud as a slider's
     /// percentage, and each one's own volume while adjusted.
     pub sound_set: yapfast_core::sounds::SoundSet,
+    /// Discord's sounds are the set, once downloaded, in place of the
+    /// instrument.
+    pub discord_sounds: bool,
     pub sound_volume: Option<u8>,
     pub adjust_each_sound: bool,
     pub each_sound: std::collections::BTreeMap<yapfast_core::sounds::Sound, u8>,
@@ -783,8 +860,7 @@ pub struct Voice {
     pub custom_sound_set: Option<bool>,
     /// Which sounds play their file; one with a file and no choice does.
     pub(crate) custom_sound_choices: BTreeMap<SoundSlot, Choice>,
-    /// The files, decoded, from this device's data folder; loaded only while
-    /// the custom set is on.
+    /// The files there are in this device's data folder.
     #[serde(skip)]
     pub(crate) custom_sounds: crate::custom_sounds::CustomSounds,
 }
@@ -808,7 +884,7 @@ impl Voice {
         noise::set_dereverb(self.reduce_room_echo);
         yapfast_core::set_windows_effects(self.windows_microphone_effects);
         yapfast_core::voice_modules::set(self.voice_modules);
-        yapfast_core::yapfast_discord::voice_qos::set_enabled(self.discord_voice_qos);
+        yapfast_core::discord_network::set_voice_priority(self.discord_voice_qos);
         let sensitivity = self
             .input_sensitivity
             .unwrap_or(noise::DEFAULT_SENSITIVITY as i32)
@@ -858,13 +934,21 @@ impl Voice {
     /// How loud one of Yapfast's sounds plays, as a gain.
     pub fn sound_gain(&self, sound: yapfast_core::sounds::Sound) -> f32 {
         use yapfast_core::sounds::gain;
-        let each = self
-            .each_sound
-            .get(&sound)
-            .copied()
-            .filter(|_| self.adjust_each_sound)
-            .unwrap_or(100);
+        let each = if self.adjust_each_sound {
+            self.each_volume(sound)
+        } else {
+            100
+        };
         gain(self.sound_volume.unwrap_or(100)) * gain(each)
+    }
+
+    /// A sound's own volume, as its slider's percentage; until it's set, one
+    /// that follows another has that one's.
+    pub(crate) fn each_volume(&self, sound: yapfast_core::sounds::Sound) -> u8 {
+        let kept = |sound| self.each_sound.get(&sound).copied();
+        kept(sound)
+            .or_else(|| kept(sound.follows()?))
+            .unwrap_or(100)
     }
 
     pub(crate) fn uses_custom_sounds(&self) -> bool {
@@ -872,24 +956,39 @@ impl Voice {
     }
 
     pub(crate) fn sound_choice(&self, slot: SoundSlot) -> Choice {
-        let file = self.custom_sounds.contains_key(&slot);
-        match self.custom_sound_choices.get(&slot).copied() {
-            None if file => Choice::File,
-            Some(Choice::File) if !file => Choice::Default,
-            choice => choice.unwrap_or_default(),
+        let choice = self.custom_sound_choices.get(&slot).copied();
+        if self.custom_sounds.has_own(slot) {
+            choice.unwrap_or(Choice::File)
+        } else {
+            Choice::Default
         }
     }
 
+    /// Whether Discord's sounds are the set chosen.
+    pub(crate) fn plays_discords(&self) -> bool {
+        self.discord_sounds && self.custom_sounds.any_discords()
+    }
+
+    /// The user's own file `slot` plays.
+    fn own_file(&self, slot: SoundSlot) -> Option<std::path::PathBuf> {
+        let plays = self.uses_custom_sounds() && self.sound_choice(slot) == Choice::File;
+        plays.then(|| self.custom_sounds.own(slot)).flatten()
+    }
+
+    /// Discord's sound for `slot`, while they're the set.
+    pub(crate) fn discords_file(&self, slot: SoundSlot) -> Option<std::path::PathBuf> {
+        let plays = self.discord_sounds;
+        plays.then(|| self.custom_sounds.discords(slot)).flatten()
+    }
+
     pub(crate) fn apply_rings(&self) {
+        ring::set_sound_set(self.sound_set);
         ring::set_custom(Tone::ALL.map(|tone| {
-            if !self.uses_custom_sounds() {
-                return None;
-            }
             let slot = custom_sounds::ring_slot(tone);
-            match self.sound_choice(slot) {
-                Choice::Default => None,
-                Choice::File => self.custom_sounds.get(&slot).cloned(),
-            }
+            let custom = |gapless| move |file| ring::Custom { file, gapless };
+            // Discord's repeat on their own, as its client loops them.
+            (self.own_file(slot).map(custom(false)))
+                .or_else(|| self.discords_file(slot).map(custom(true)))
         }));
     }
 
@@ -919,27 +1018,32 @@ impl Voice {
         speaker: Option<&str>,
     ) {
         use yapfast_core::sounds;
-        if let Some(samples) = self.custom_file(sound) {
-            return sounds::play_decoded(samples.clone(), gain, speaker);
+        if let Some(file) = self.custom_file(sound) {
+            return sounds::play_file(file, gain, speaker);
         }
         sounds::play(self.sound_set, sound, gain, speaker);
     }
 
-    /// The person's own file for `sound` while the Custom sound set is on
-    /// and that sound plays its file (Settings → Sounds): what plays in
-    /// place of the theme's or the set's sound.
+    /// The file `sound` plays in place of the theme's sound or the
+    /// instrument's (Settings → Sounds): the person's own while the Custom
+    /// sound set is on, else Discord's while they're the set. One that
+    /// follows another plays the person's file for that one until it has a
+    /// choice or a file of its own.
     pub(crate) fn custom_file(
         &self,
         sound: yapfast_core::sounds::Sound,
-    ) -> Option<&std::sync::Arc<[i16]>> {
-        if !self.uses_custom_sounds() {
-            return None;
-        }
-        let slot = SoundSlot::of_sound(sound);
-        if self.sound_choice(slot) != Choice::File {
-            return None;
-        }
-        self.custom_sounds.get(&slot)
+    ) -> Option<std::path::PathBuf> {
+        let own = SoundSlot::of_sound(sound);
+        let slot = match sound.follows() {
+            Some(followed)
+                if !self.custom_sound_choices.contains_key(&own)
+                    && !self.custom_sounds.has_own(own) =>
+            {
+                SoundSlot::of_sound(followed)
+            }
+            _ => own,
+        };
+        self.own_file(slot).or_else(|| self.discords_file(own))
     }
 }
 
@@ -1085,9 +1189,7 @@ impl Layout {
     pub fn open(root: &Path, running: &str) -> Self {
         let fresh = !root.join(LAYOUT).exists();
         let mut layout = Self::read(root);
-        if layout.voice.uses_custom_sounds() {
-            layout.voice.custom_sounds = custom_sounds::load(root);
-        }
+        layout.voice.custom_sounds = custom_sounds::CustomSounds::open(root);
         if layout.first_version.is_none() {
             let first = yapfast_core::new_tags::first_version(fresh, running);
             if fresh {
@@ -1283,89 +1385,5 @@ pub(crate) mod tests {
         let held = Held(lock());
         HOLDING.set(true);
         held
-    }
-}
-
-/// Settings → Advanced → Network, for places where Discord is blocked or
-/// slowed: packets sent before a call's address discovery, as Discord
-/// Drover sends them, and a proxy for Discord's HTTPS and WebSockets. Off
-/// unless turned on; see `yapfast_discord::net`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
-#[serde(default)]
-pub struct Network {
-    pub voice_prime: bool,
-    /// The packets, in hex, each set apart by a comma; none set is
-    /// Drover's `00, 01`.
-    pub prime_packets: Option<String>,
-    /// A packet of the person's own, in hex, sent before those, as
-    /// Drover's `drover-packet.bin`.
-    pub prime_extra: String,
-    /// The pause before discovery, in ms; none set is Drover's 50.
-    pub prime_delay_ms: Option<u32>,
-    /// `http://`, `socks5://` or `socks5h://`, with an optional login;
-    /// empty for none. It takes effect at the next start.
-    pub proxy: String,
-}
-
-impl Network {
-    pub fn packets_text(&self) -> &str {
-        self.prime_packets
-            .as_deref()
-            .unwrap_or(yapfast_core::yapfast_discord::net::DROVER_PACKETS)
-    }
-
-    pub fn delay_ms(&self) -> u32 {
-        let most = yapfast_core::yapfast_discord::net::MOST_DELAY.as_millis() as u32;
-        self.prime_delay_ms
-            .unwrap_or(yapfast_core::yapfast_discord::net::DROVER_DELAY.as_millis() as u32)
-            .min(most)
-    }
-
-    /// What the next call sends before discovery, or why it can't be read.
-    pub fn prime(&self) -> Result<Option<yapfast_core::yapfast_discord::net::Prime>, String> {
-        use yapfast_core::yapfast_discord::net::Prime;
-        if !self.voice_prime {
-            return Ok(None);
-        }
-        let mut packets =
-            Prime::parse_packets(&self.prime_extra).map_err(|error| error.to_string())?;
-        packets
-            .extend(Prime::parse_packets(self.packets_text()).map_err(|error| error.to_string())?);
-        Ok(Some(Prime {
-            packets,
-            delay: Duration::from_millis(u64::from(self.delay_ms())),
-        }))
-    }
-
-    /// The proxy, or why it can't be read; none while the field is empty.
-    pub fn proxy(&self) -> Result<Option<yapfast_core::yapfast_discord::net::Proxy>, String> {
-        if self.proxy.trim().is_empty() {
-            return Ok(None);
-        }
-        yapfast_core::yapfast_discord::net::Proxy::parse(&self.proxy)
-            .map(Some)
-            .map_err(|error| format!("{error:#}"))
-    }
-
-    /// Priming as set now. A setting that can't be read sends nothing.
-    pub fn apply_prime(&self) {
-        let prime = self.prime().unwrap_or_else(|error| {
-            tracing::warn!(%error, "the voice priming packets can't be read; none are sent");
-            None
-        });
-        yapfast_core::yapfast_discord::net::set_prime(prime);
-    }
-
-    /// Both, as Yapfast starts: the proxy before any connection is made.
-    pub fn apply_at_start(&self) {
-        self.apply_prime();
-        let proxy = self.proxy().unwrap_or_else(|error| {
-            tracing::warn!(%error, "the proxy setting can't be read; connecting directly");
-            None
-        });
-        if let Some(proxy) = &proxy {
-            tracing::info!(host = %proxy.host, port = proxy.port, "Discord's connections go through a proxy");
-        }
-        yapfast_core::yapfast_discord::net::set_proxy(proxy);
     }
 }

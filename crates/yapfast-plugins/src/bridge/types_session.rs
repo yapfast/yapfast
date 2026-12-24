@@ -309,6 +309,7 @@ pub(super) fn held_hook(shared: &Shared, id: u64, hook: HookKind, room: &str) ->
             reply_to: None,
             attachments: Vec::new(),
             reply_ping: None,
+            ..Default::default()
         },
         hook,
         chain,
