@@ -35,6 +35,7 @@ mod messages;
 mod network;
 mod profiles;
 mod servers;
+mod storefront;
 mod threads;
 mod voice_channels;
 

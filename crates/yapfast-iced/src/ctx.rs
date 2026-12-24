@@ -108,6 +108,7 @@ pub struct Ctx<'a> {
     /// The friends list and Active Now's cards, the account's card's
     /// pointer, and Browse Channels' search.
     pub friends: &'a crate::friends::Friends,
+    pub pages: &'a crate::sidebar::destinations::Pages,
     pub active_now: &'a [crate::active_now::Card],
     pub account_pointed: bool,
     pub browse_filter: &'a str,

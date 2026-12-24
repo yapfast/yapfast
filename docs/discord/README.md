@@ -10,6 +10,7 @@
 | [DMs](people.md#dms) | DMs, group DMs, message requests and spam, starting a DM, [a DM's menu](people.md#a-dms-menu): pinning, muting, closing and leaving a group | |
 | [Friends](people.md#friends-and-requests) and [profiles](people.md#profiles) | Friends list (with Blocked tab), friend requests, adding by username, profile cards with their badges and others' [Rich Presence buttons](people.md#profiles), others' server tags and their servers' cards, the DM panel, custom status, [editing one's profile](people.md#editing-ones-main-profile), with its theme, name style and server tag, [changing one's username](people.md#changing-ones-username), and [server profiles](people.md#editing-ones-server-profile), notes, friend nicknames, removing friends, ignoring, blocking and unblocking, also [from a profile](people.md#profiles), [blocked and ignored lists](people.md#friends-and-requests), [Connected Apps](people.md#connected-apps): linked accounts and authorized apps | |
 | [Favorites](favorites.md) | Account-synced channel, DM and group DM favorites, saved categories and order, add/remove | Category editing and drag-to-reorder |
+| [Nitro, Shop & Quests](storefront.md) | Native DM screens for Nitro status and gift redemption, the Shop catalog with Orbs purchases, and Quests with video progress, play heartbeats and reward claims | Paying checkout on Discord |
 | [Mirroring](#mirroring-into-matrix) | | Planned and not started |
 
 Each area has a doc of its own: [voice](voice.md) and calls, [Go

@@ -1305,14 +1305,20 @@ pub fn window_bar(app: &App) -> Option<Element<'_, Message>> {
     } else {
         theme.secondary
     };
-    // The Friends page names the bar "Friends", as Discord's does.
-    let friends = workspace
-        && app.sidebar.header.server.is_none()
-        && crate::friends::dm_screen(app) == Some(DmScreen::Friends);
-    let place = if friends {
-        tr("Friends").to_owned()
+    // The Friends, Nitro, Shop and Quests pages name the bar after themselves.
+    let (place, icon) = if !workspace || app.sidebar.header.server.is_some() {
+        (place, Icon::Dm)
+    } else if let Some(screen) = crate::friends::dm_screen(app) {
+        match screen {
+            DmScreen::Friends => (tr("Friends").to_owned(), Icon::Users),
+            DmScreen::Requests => (tr("Direct Messages").to_owned(), Icon::Dm),
+            DmScreen::Nitro => ("Nitro".to_owned(), Icon::Gem),
+            DmScreen::Shop => ("Shop".to_owned(), Icon::Shop),
+            DmScreen::Quests => ("Quests".to_owned(), Icon::Trophy),
+            DmScreen::Discover => (place, Icon::Dm),
+        }
     } else {
-        place
+        (place, Icon::Dm)
     };
     let icon: Element<'_, Message> = match server_icon(app) {
         Some(url) => app
@@ -1320,11 +1326,7 @@ pub fn window_bar(app: &App) -> Option<Element<'_, Message>> {
             .avatar_drawn(Some(url), &place, &place, 16.0, 5.0, 1.0),
         None => app
             .look()
-            .glyph(
-                if friends { Icon::Users } else { Icon::Dm },
-                16,
-                theme.secondary,
-            )
+            .glyph(icon, 16, theme.secondary)
             .boxed(16.0)
             .into(),
     };
