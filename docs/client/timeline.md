@@ -17,17 +17,17 @@ in full under its line, its left edge level with the line's, with its
 own line breaks, mentions and links, until Escape, a click outside or
 another room; the core says which is open, and the
 window keeps only the rows it built while one shows. Pinned Messages lists
-the conversation's pins as found cards (`found::Found`), a click or Jump
-showing one, or says why it can't. Threads lists a channel's threads as
-Discord's list does: the joined, other active and older ones under their
-headings, older ones loading as a scroll nears the end, Enter in its
-search finding threads by name, Create starting one, and a thread clicked
-opening in its place (with Shift beside the channel). Select Friends
-picks friends to add to a DM, saying how many more the group can take,
-Create Group DM or Add to Group adding them. A Discord group DM's icon
-and name in the header are one button, as Discord's are, which opens
-Edit Group, a dialog (see [dialogs](dialogs.md)) rather than a popover.
-A thread open in its place has the header's More, its menu as the
+the conversation's pins as found cards (`found::Found`), their embeds as
+compact text cards, a click or Jump showing one, or says why it can't.
+Threads lists a channel's threads as Discord's list does: the joined, other
+active and older ones under their headings, older ones loading as a scroll
+nears the end, Enter in its search finding threads by name, Create starting
+one, and a thread clicked opening in its place (with Shift beside the
+channel). Select Friends picks friends to add to a DM, saying how many more
+the group can take, Create Group DM or Add to Group adding them. A Discord
+group DM's icon and name in the header are one button, as Discord's are,
+which opens Edit Group, a dialog (see [dialogs](dialogs.md)) rather than a
+popover. A thread open in its place has the header's More, its menu as the
 sidebar's.
 
 The search box (`search.rs`, `header_search`) is Discord's 244 by 32 px, in the
@@ -35,14 +35,14 @@ dark theme's measured inks; it names where it looks, widens
 while it holds something and clears with its X; Enter searches the DM, or
 the channel's server. What it found shows beside the conversation in the
 member list's place (`search::view`), 420 px wide: how many, the newest
-first as found cards, a server's under their channels' names, Show more
-for the next page, a click jumping to the message in its room. A right
-click on a result opens its menu (`search::open_found_menu`): Copy Message
-Link, and with Developer Mode on Copy Message ID and Copy Author ID. Its
-rows carry what they copy in their `key` (`MenuAct::CopyTextLink`), as a
-result needn't be in the timeline; a result with no Discord id has no
-menu. Close, Escape or clearing the box ends the search and lets go of
-the cards.
+first as found cards, each with its embeds' text cards, a server's under
+their channels' names, Show more for the next page, a click jumping to the
+message in its room. A right click on a result opens its menu
+(`search::open_found_menu`): Copy Message Link, and with Developer Mode on
+Copy Message ID and Copy Author ID. Its rows carry what they copy in their
+`key` (`MenuAct::CopyTextLink`), as a result needn't be in the timeline; a
+result with no Discord id has no menu. Close, Escape or clearing the box
+ends the search and lets go of the cards.
 
 Over the timeline, and under the header of a voice channel's call
 (`banners::view`), stacked from the top: the

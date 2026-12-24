@@ -356,7 +356,15 @@ Yapfast is back, rather than showing an error.
   previews that arrive as `type: "components"` embeds show as app cards.
   Only their link buttons are active. A spoiler around the link covers the
   whole card until clicked. Turning off link previews or removing embeds
-  hides these cards and leaves the message's own components alone. Hovering
+  hides these cards and leaves the message's own components alone. A found
+  message (a pin, a search result, a mention, an unread preview, a ping or a
+  thread's start) shows each embed as a compact card of its text alone: its
+  bar, site, author, title, description, fields and footer, with no pictures;
+  turning off link previews hides those too. If a spoiler hides a link,
+  the timeline and found cards omit the message's embed cards until the
+  link is revealed. Spoilers in embed descriptions and fields each have
+  their own cover. A found card reflects reveals when it is rebuilt and
+  shows `(spoiler)` for hidden text in its plain title. Hovering
   an embed card on a message you authored (or on anyone's in a server channel
   where you hold `MANAGE_MESSAGES`) shows a `×` beside its top-right corner,
   as Discord's client does, when the message keeps something besides its

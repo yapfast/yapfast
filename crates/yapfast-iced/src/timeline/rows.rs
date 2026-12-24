@@ -352,10 +352,16 @@ pub fn body_of(
         markdown::mark(&mut body, &marks, &message.item, &revealed);
         body
     };
-    let embeds = if marks.hide_embeds {
+    // A pin or search result must not give away a link the message still
+    // covers. Its preview can show once the link is revealed in the timeline.
+    let embeds = if marks.hide_embeds
+        || (!message.embeds.is_empty()
+            && message.formatted
+            && yapfast_core::spoiler::hides_link(&source, &revealed))
+    {
         vec![]
     } else {
-        embed_text(message, mention)
+        embed_text(message, mention, revealed)
     };
     let cards = message
         .cards
@@ -430,9 +436,22 @@ pub fn message_body(
     }
 }
 
-pub fn embed_text(message: &ChatMessage, mention: u32) -> Vec<EmbedText> {
-    let laid = |markdown: &str| {
-        let mut body = markdown::parse(markdown, &[], mention, &message.item, |_| true);
+pub fn embed_text(
+    message: &ChatMessage,
+    mention: u32,
+    revealed: impl Fn(usize) -> bool,
+) -> Vec<EmbedText> {
+    // Keep embed spoilers separate from the message's own and from plugin marks.
+    let mut spoilers = markdown::PLUGIN_SPOILERS / 2;
+    let mut laid = |markdown: &str| {
+        let mut body = markdown::parse_from(
+            markdown,
+            &[],
+            mention,
+            &message.item,
+            &mut spoilers,
+            &revealed,
+        );
         markdown::with_emoji(&mut body, &message.emoji);
         // Discord enlarges emoji-only messages, but keeps embed text inline.
         body.jumbo = false;
@@ -890,7 +909,7 @@ mod tests {
             }],
             ..ChatMessage::default()
         };
-        let laid = embed_text(&message, 0);
+        let laid = embed_text(&message, 0, |_| false);
         assert_eq!(laid.len(), 1);
         let embed = &laid[0];
         let pictures: Vec<&str> = embed.description.pictures().collect();

@@ -40,10 +40,12 @@ embeds, files and media. It also covers copies in search, pins, the inbox,
 message requests, forums and thread previews. The input for a new draft
 stays visible. **Invite links** works even with Messages off. Where a
 preview or edit has only plain text, an invite covers the whole snippet
-or field. **Display names** covers the author separately from the message,
-as well as names in people lists and calls. Plain previews containing
-`@` are covered in full because they no longer distinguish mentions from
-other text.
+or field. Each part of an embed gets the same protection, including
+the description and individual fields, where mentions arrive as plain
+names. **Display names** covers the author separately
+from the message, as well as names in people lists and calls. Plain
+previews containing `@` are covered in full because they no longer
+distinguish mentions from other text.
 
 Resting the pointer on covered content reveals it by default, except at
 Redacted. For opaque covers that stay in place, choose Redacted and leave
