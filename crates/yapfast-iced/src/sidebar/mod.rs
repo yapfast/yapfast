@@ -410,10 +410,13 @@ pub(crate) fn step_channel(app: &mut App, forward: bool) -> Task<Message> {
             .iter()
             .rfind(|row| candidate(row))
     };
-    match next {
-        Some(SideRow::Room(room)) => update(app, Event::Select(room.id.clone())),
-        _ => Task::none(),
-    }
+    let Some(SideRow::Room(room)) = next else {
+        return Task::none();
+    };
+    // These rows belong to the current place. Going through Event::Select
+    // would send a plugin an Alt+click while the shortcut holds Alt.
+    app.client.dispatch(Action::SelectRoom(room.id.clone()));
+    app.sync()
 }
 
 /// What's done in the sidebar.
