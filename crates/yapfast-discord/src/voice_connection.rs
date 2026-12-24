@@ -50,17 +50,6 @@ fn gateway_url(endpoint: &str) -> Result<reqwest::Url> {
     ))?)
 }
 
-/// The socket has already spent its transport retry budget. Do not wrap
-/// that budget in another resume or identify loop.
-#[derive(Debug)]
-pub(crate) struct HandshakeFailed;
-
-impl std::fmt::Display for HandshakeFailed {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("couldn't reach the voice server")
-    }
-}
-
 /// Each attempt opens a new TCP stream (or proxy tunnel). The URI host
 /// supplies SNI without the port, while the authority retains custom ports.
 async fn socket(url: &reqwest::Url) -> Result<Socket> {
@@ -71,7 +60,7 @@ async fn socket(url: &reqwest::Url) -> Result<Socket> {
         Ok(socket)
     })
     .await
-    .context(HandshakeFailed)
+    .context("couldn't reach the voice server")
 }
 
 async fn handshake<T, F: Future<Output = Result<T>>>(mut open: impl FnMut() -> F) -> Result<T> {
@@ -82,7 +71,6 @@ async fn handshake<T, F: Future<Output = Result<T>>>(mut open: impl FnMut() -> F
             Err(error) => error,
         };
         let cause = tls_error(&error);
-        let tls = cause.is_some();
         let retry = match cause {
             Some(rustls::Error::AlertReceived(alert)) => matches!(
                 alert,
@@ -94,13 +82,16 @@ async fn handshake<T, F: Future<Output = Result<T>>>(mut open: impl FnMut() -> F
         };
         let Some(delay_ms) = delays.next().filter(|_| retry) else {
             tracing::warn!(
-                tls,
-                timeout = error.is::<tokio::time::error::Elapsed>(),
+                failure = websocket::failure(&error),
                 "voice WebSocket handshake failed"
             );
             return Err(error);
         };
-        tracing::info!(delay_ms, tls, "retrying voice WebSocket handshake");
+        tracing::info!(
+            delay_ms,
+            failure = websocket::failure(&error),
+            "retrying voice WebSocket handshake"
+        );
         tokio::time::sleep(Duration::from_millis(delay_ms)).await;
     }
 }
@@ -796,6 +787,20 @@ mod tests {
         .await;
         assert!(failed.is_err());
         assert_eq!(attempts, 1);
+    }
+
+    /// The network may be back a few seconds later, so a call under way
+    /// spends its own attempts too.
+    #[tokio::test]
+    async fn a_socket_that_wont_open_leaves_a_call_its_recovery() -> Result<()> {
+        let taken = std::net::TcpListener::bind("127.0.0.1:0")?;
+        let endpoint = format!("ws://{}", taken.local_addr()?);
+        drop(taken);
+        let error = socket(&gateway_url(&endpoint)?).await.unwrap_err();
+        assert_eq!(error.to_string(), "couldn't reach the voice server");
+        assert!(!crate::call_connection::stops_recovery(&error));
+        assert!(crate::call_connection::retryable_open(&error), "{error:#}");
+        Ok(())
     }
 
     #[test]

@@ -364,12 +364,10 @@ pub(crate) fn closed(error: &anyhow::Error) -> Option<u16> {
 
 /// A kick, a terminal close or a rate limit ends recovery on this assignment.
 pub(crate) fn stops_recovery(error: &anyhow::Error) -> bool {
-    error.is::<crate::voice_connection::HandshakeFailed>()
-        || matches!(
-            closed(error),
-            Some(4004 | 4011 | 4012 | 4014 | 4016 | 4017 | 4020 | 4021 | 4022)
-        )
-        || matches!(websocket_error(error), Some(WebSocketError::Http(response)) if response.status().as_u16() == 429)
+    matches!(
+        closed(error),
+        Some(4004 | 4011 | 4012 | 4014 | 4016 | 4017 | 4020 | 4021 | 4022)
+    ) || matches!(websocket_error(error), Some(WebSocketError::Http(response)) if response.status().as_u16() == 429)
 }
 
 pub(crate) fn websocket_error(error: &anyhow::Error) -> Option<&WebSocketError> {
@@ -380,9 +378,6 @@ pub(crate) fn websocket_error(error: &anyhow::Error) -> Option<&WebSocketError> 
 
 /// A new handshake is worth another try after a transport failure or a crash.
 pub(crate) fn retryable_open(error: &anyhow::Error) -> bool {
-    if error.is::<crate::voice_connection::HandshakeFailed>() {
-        return false;
-    }
     fn network(error: &io::Error) -> bool {
         use io::ErrorKind::*;
         // Winsock does not map WSAHOST_NOT_FOUND to an ErrorKind we retry.
