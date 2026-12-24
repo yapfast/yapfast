@@ -10,6 +10,7 @@
       native = import ./native.nix { inherit pkgs; };
       inherit (native) webrtc libraries runtimeLibraries;
       llvmPackages = pkgs.llvmPackages_23;
+      testingTools = import ./testing-tools.nix { inherit pkgs; };
       windowsShell = arch:
         let
           sha256 = {
@@ -48,7 +49,7 @@
           # pasta, nftables and iproute2 isolate one voice test participant's network.
           passt nftables iproute2
           # Runs testing/fake_discord.ts, and its tests side by side.
-          bun cargo-nextest
+          testingTools.bun testingTools.cargo-nextest
           # Reads and converts a fake environment's pictures and videos
           # (testing/fake_discord_env.ts). A host's own ffprobe can fail under
           # this shell's LD_LIBRARY_PATH, as Ubuntu's does.
