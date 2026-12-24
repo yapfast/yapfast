@@ -4,11 +4,6 @@
   and [Scope and review](CONTRIBUTING.md#scope-and-review) for branch names,
   focused diffs, and Conventional Commits.
 - Follow the [Rust design principles](docs/code-style.md#rust-design-principles).
-- Use `tracing` for operational logs. Say what happened, where it happened,
-  and include only the structured fields needed to diagnose it. Keep secrets,
-  user content, full URLs, payloads, and raw network or SDK errors out of logs
-  at every level. See [Logging](docs/code-style.md#logging) for examples and
-  how to choose a level.
 - For [dependency changes](CONTRIBUTING.md#dependency-changes), run
   `cargo audit` and `cargo machete` as that section gives them.
 - Review the final diff. In the PR, link the GitHub or Discord issue, report
