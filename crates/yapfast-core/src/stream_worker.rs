@@ -2924,6 +2924,13 @@ mod tests {
             })
             .collect();
         assert!(!screens.is_empty(), "no screen");
+        #[cfg(windows)]
+        {
+            use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CMONITORS};
+            // SAFETY: reads a system metric without taking any pointers.
+            let monitors = unsafe { GetSystemMetrics(SM_CMONITORS) };
+            assert_eq!(screens.len(), monitors as usize, "missing monitors");
+        }
         let job = Job::Glance {
             screens: screens.clone(),
             windows: vec![],
