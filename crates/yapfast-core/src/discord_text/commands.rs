@@ -724,7 +724,7 @@ pub fn live(
     super::plugins_observed(&event, discord, channels, events);
     // An app's answer to a command is its own event, and the interaction layer
     // takes it before the rest of the gateway's do.
-    let event = match event.map(|live| super::interactions::live(live, events)) {
+    let mut event = match event.map(|live| super::interactions::live(live, events)) {
         Ok(Some(live)) => Ok(live),
         Ok(None) => return,
         Err(missed) => Err(missed),
@@ -838,19 +838,22 @@ pub fn live(
         channels.started_typing(&room, user, name, Instant::now() + TYPING, events);
         return;
     }
-    if let Ok(Live::Created(message)) = &event {
-        // An echo can confirm delivery after the HTTP request failed.
+    if let Ok(Live::Created(message)) = &mut event {
+        // Only our own echo confirms a send. A different author's nonce
+        // must neither release the pending row nor start the next part.
         if let Some(nonce) = &message.nonce {
-            let room = discord::room_id(
-                message
-                    .guild_id
-                    .as_deref()
-                    .unwrap_or(yapfast_discord::ready::PRIVATE),
-                &message.channel_id,
-            );
-            if let Some(channel) = channels.get_mut(&room)
+            if discord.snapshots().borrow().user_id.as_ref() != Some(&message.author_id) {
+                message.nonce = None;
+            } else if let Some(channel) = channels
+                .open
+                .iter_mut()
+                .chain(&mut channels.aside)
+                .chain(&mut channels.recent)
+                .find(|channel| channel.channel == message.channel_id)
                 && channel.send_failed(nonce)
             {
+                // A late echo can lack a guild ID. Match it by channel,
+                // just as OpenChannel::live does when removing the row.
                 channel.advance_send(discord, done, nonce);
             }
         }

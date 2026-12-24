@@ -90,6 +90,20 @@ fn answers_discord_commands_while_discord_is_away() {
 }
 
 #[test]
+fn split_message_parts_started_together_keep_distinct_nonces() {
+    let mut open = OpenChannel::new("discord:10:11").unwrap();
+    let now = 1_790_000_000_000;
+    let first = yapfast_discord::message::snowflake_at(now);
+    for offset in 0..3 {
+        assert_eq!(open.reserve_nonce(now), (first + offset).to_string());
+    }
+    assert_eq!(
+        open.reserve_nonce(now + 1),
+        yapfast_discord::message::snowflake_at(now + 1).to_string()
+    );
+}
+
+#[test]
 fn live_events_echoes_and_failed_sends() {
     let mut open = OpenChannel::new("discord:10:11").unwrap();
     open.loaded(
@@ -1095,6 +1109,107 @@ async fn split_message_sends_each_part_after_the_previous_one() {
     let channel = channels.get_mut(&room).unwrap();
     assert!(channel.pending.is_empty());
     assert!(!channel.has_split_send());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs testing/fake_discord.ts and YAPFAST_DISCORD_TEST_SERVER"]
+async fn split_message_recovers_when_the_channel_was_closed() {
+    let discord = fake_discord().await;
+    let (done, mut completed) = tokio::sync::mpsc::unbounded_channel();
+    let (events, _received) = tokio::sync::mpsc::unbounded_channel();
+    let room = discord::room_id(FAKE_GUILD, FAKE_GENERAL);
+    let mut channels = Channels::default();
+    let mut open = OpenChannel::new(&room).unwrap();
+    open.send(
+        &discord,
+        &done,
+        &"x".repeat(4_001),
+        None,
+        chat::SendOptions {
+            split_delay: Some(Duration::ZERO),
+            ..Default::default()
+        },
+        vec![],
+    )
+    .unwrap();
+    channels.open = Some(open);
+    let switch_away = |channels: &mut Channels| {
+        channels.close();
+        for other in 0..KEPT_CHANNELS {
+            channels.open = OpenChannel::new(&format!("discord:10:{other}"));
+            channels.close();
+        }
+        assert_eq!(channels.recent.len(), KEPT_CHANNELS);
+    };
+    switch_away(&mut channels);
+
+    // Lose the HTTP response, then deliver the gateway echo without a guild ID.
+    let fail = |channels: &mut Channels, work: Done| {
+        let Done::Sent { nonce, result, .. } = work else {
+            panic!("expected a send")
+        };
+        let mut echo = result.unwrap();
+        echo.nonce = Some(nonce.clone());
+        echo.guild_id = None;
+        finished(
+            Done::Sent {
+                room: room.clone(),
+                nonce,
+                result: Err("offline".into()),
+            },
+            Some(&discord),
+            channels,
+            &done,
+            &events,
+        );
+        echo
+    };
+    let next = async |completed: &mut tokio::sync::mpsc::UnboundedReceiver<Done>| {
+        tokio::time::timeout(Duration::from_secs(10), completed.recv())
+            .await
+            .unwrap()
+            .unwrap()
+    };
+    let echo = fail(&mut channels, next(&mut completed).await);
+    let other = Message {
+        author_id: "another".into(),
+        ..echo.clone()
+    };
+    live(
+        Ok(Live::Created(other)),
+        &discord,
+        &mut channels,
+        &done,
+        &events,
+    );
+    assert!(channels.get_mut(&room).unwrap().pending[0].failed);
+    live(
+        Ok(Live::Created(echo)),
+        &discord,
+        &mut channels,
+        &done,
+        &events,
+    );
+
+    // Retry the second part with its original nonce after reopening.
+    let second = fail(&mut channels, next(&mut completed).await);
+    channels.open = channels.reopen(&room);
+    let open = channels.open.as_mut().unwrap();
+    let nonce = second.nonce.unwrap();
+    assert!(open.send_failed(&nonce));
+    open.retry(&discord, &done, &format!("n:{nonce}"));
+    let retry = next(&mut completed).await;
+    assert!(matches!(&retry, Done::Sent { nonce: sent, result: Ok(_), .. } if sent == &nonce));
+    finished(retry, Some(&discord), &mut channels, &done, &events);
+
+    // The final part still needs retry/discard even with no more parts behind it.
+    switch_away(&mut channels);
+    let last = fail(&mut channels, next(&mut completed).await);
+    assert_eq!(last.content, "x");
+    let mut open = channels.reopen(&room).unwrap();
+    assert!(open.cancel(&format!("n:{}", last.nonce.unwrap())));
+    assert!(open.pending.is_empty());
+    assert!(!open.has_split_send());
 }
 
 #[tokio::test(flavor = "multi_thread")]

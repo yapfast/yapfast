@@ -838,6 +838,19 @@ impl OpenChannel {
         Ok(())
     }
 
+    /// Two parts can start in the same millisecond. Use the first free
+    /// snowflake for this channel, leaving interaction nonces alone.
+    pub(super) fn reserve_nonce(&mut self, now_ms: u64) -> String {
+        let mut id = yapfast_discord::message::snowflake_at(now_ms);
+        loop {
+            let nonce = id.to_string();
+            if self.sent.insert(nonce.clone()) {
+                return nonce;
+            }
+            id += 1;
+        }
+    }
+
     fn enqueue(
         &mut self,
         body: String,
@@ -845,8 +858,7 @@ impl OpenChannel {
         options: SendOptions,
         files: Vec<PendingFile>,
     ) -> String {
-        let nonce = yapfast_discord::message::nonce();
-        self.sent.insert(nonce.clone());
+        let nonce = self.reserve_nonce(crate::clock::now_ms());
         self.pending.push(Pending {
             nonce: nonce.clone(),
             body,

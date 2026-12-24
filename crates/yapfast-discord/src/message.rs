@@ -787,14 +787,11 @@ pub fn iso_ms(text: &str) -> Option<u64> {
 
 /// A nonce like the official client's: a snowflake for the current time.
 pub fn nonce() -> String {
-    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as u64;
-    // A split send can start the next part in the same millisecond.
-    let sequence = SEQUENCE.fetch_add(1, Relaxed) & ((1 << 22) - 1);
-    ((now.saturating_sub(DISCORD_EPOCH_MS) << 22) | sequence).to_string()
+    ((now.saturating_sub(DISCORD_EPOCH_MS)) << 22).to_string()
 }
 
 /// How long a call lasted, as Discord says it.
