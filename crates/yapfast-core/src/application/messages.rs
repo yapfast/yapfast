@@ -156,14 +156,26 @@ impl Application {
                 .unwrap_or(((order >> 22).saturating_sub(1)) << 22);
             let dm =
                 discord::parse_room(&room).is_some_and(|(guild, _)| guild == discord::DM_GUILD);
-            let mentions = messages
-                .iter()
-                .filter(|message| {
-                    discord::item_order(&message.item).is_some_and(|later| later > last)
-                        && !message.own
-                        && (dm || message.mentions_me)
-                })
-                .count() as u64;
+            let mut mentions = crate::mention::MentionKinds::default();
+            for message in messages.iter().filter(|message| {
+                discord::item_order(&message.item).is_some_and(|later| later > last)
+                    && !message.own
+                    && (dm || message.mentions_me)
+            }) {
+                mentions.add(if dm {
+                    crate::mention::MentionKind::Direct
+                } else {
+                    message
+                        .mention_kind
+                        .unwrap_or(crate::mention::MentionKind::Direct)
+                });
+            }
+            #[cfg(feature = "discord")]
+            if (mentions.role > 0 || mentions.everyone > 0) && self.group_pings_muted(&room) {
+                mentions.low += mentions.role + mentions.everyone;
+                mentions.role = 0;
+                mentions.everyone = 0;
+            }
             (last, mentions)
         };
         self.held_unread = Some(room.clone());
@@ -179,6 +191,28 @@ impl Application {
                 sync: self.state.sync_discord_reads,
             },
         ))]
+    }
+
+    /// Mark Unread checks mutes once for the whole range. For a thread,
+    /// its parent channel's marks include any mute on the category.
+    #[cfg(feature = "discord")]
+    fn group_pings_muted(&self, room: &str) -> bool {
+        let Some((server, Some(channel), _)) = self.discord_place(room) else {
+            return false;
+        };
+        if server.marks.muted {
+            return true;
+        }
+        let Some(here) = server.channel(channel) else {
+            return false;
+        };
+        here.marks.muted
+            || (here.thread.is_some()
+                && here
+                    .parent
+                    .as_deref()
+                    .and_then(|id| server.channel(id))
+                    .is_some_and(|parent| parent.marks.muted))
     }
 
     pub(super) fn pin_message(&mut self, item: String) -> Vec<Effect> {

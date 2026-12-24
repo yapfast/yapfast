@@ -76,6 +76,7 @@ pub struct Shell {
     /// room under the title bar.
     pub frame: Size,
     pub tray: Option<Box<dyn Tray>>,
+    pub(crate) application_icon_theme: Option<&'static str>,
     pub(crate) tray_voice: TrayVoice,
     pub(crate) tray_voice_until: Option<Instant>,
     pub notifier: Option<Box<dyn Notifier>>,
@@ -224,9 +225,12 @@ impl App {
         });
         let desktop = desktop::desktop();
         desktop.start(tell.clone());
-        desktop.set_application_icon(self.client.root(), &self.layout.prefs.application_icon);
-        let (source, choice) = self.layout.prefs.tray_artwork();
-        self.shell.tray = desktop.tray(tell.clone(), self.client.root(), source, choice);
+        let theme = self.themes.chosen_id();
+        let prefs = &self.layout.prefs;
+        self.shell.application_icon_theme = prefs.application_icon_theme(theme);
+        desktop.set_application_icon(self.client.root(), &prefs.application_artwork(theme));
+        let (source, choice) = prefs.tray_artwork(theme);
+        self.shell.tray = desktop.tray(tell.clone(), self.client.root(), source, &choice);
         self.shell.notifier = desktop.notifier(self.client.root(), tell);
         self.shell.pending_link = start.link;
         self.shell.gpu_notice = start.gpu_failed;
@@ -471,6 +475,9 @@ impl App {
             self.shell.minimized = false;
         }
         if std::mem::replace(&mut self.shell.focused, focused) != focused {
+            if !focused {
+                crate::playback::close_volume_popups(self);
+            }
             self.client.dispatch(Action::WindowFocused(focused));
             let reads = self.reads();
             self.client.dispatch(Action::Reading(reads));
@@ -786,21 +793,33 @@ impl App {
 
     /// The app's own icon, which its windows carry, a pop-out's too.
     pub(crate) fn window_icon(&self) -> Option<window::Icon> {
-        let (pixels, width, height) = desktop::desktop()
-            .window_icon(self.client.root(), &self.layout.prefs.application_icon)?;
+        let choice = self
+            .layout
+            .prefs
+            .application_artwork(self.themes.chosen_id());
+        let (pixels, width, height) =
+            desktop::desktop().window_icon(self.client.root(), &choice)?;
         window::icon::from_rgba(pixels, width, height).ok()
     }
 
-    pub(crate) fn change_desktop_icon(&self, target: IconTarget) -> Task<Message> {
+    pub(crate) fn theme_icon_changed(&self) -> bool {
+        self.layout
+            .prefs
+            .application_icon_theme(self.themes.chosen_id())
+            != self.shell.application_icon_theme
+    }
+
+    pub(crate) fn change_desktop_icon(&mut self, target: IconTarget) -> Task<Message> {
         let prefs = &self.layout.prefs;
+        let theme = self.themes.chosen_id();
         if target == IconTarget::Application {
-            desktop::desktop().set_application_icon(self.client.root(), &prefs.application_icon);
+            self.shell.application_icon_theme = prefs.application_icon_theme(theme);
         }
         if (target == IconTarget::Tray || prefs.tray_uses_application_icon())
             && let Some(tray) = &self.shell.tray
         {
-            let (source, choice) = prefs.tray_artwork();
-            tray.set_icon(self.client.root(), source, choice);
+            let (source, choice) = prefs.tray_artwork(theme);
+            tray.set_icon(self.client.root(), source, &choice);
         }
         if target == IconTarget::Application
             && let Some(id) = self.shell.window
@@ -818,7 +837,11 @@ impl App {
     #[cfg(windows)]
     fn set_native_window_icon(&self, id: window::Id, unread: u8) -> Task<Message> {
         let root = self.client.root().to_owned();
-        let choice = self.layout.prefs.application_icon.clone();
+        let choice = self
+            .layout
+            .prefs
+            .application_artwork(self.themes.chosen_id())
+            .into_owned();
         window::run(id, move |window| {
             desktop::desktop().set_window_icon(window, &root, &choice, unread);
         })

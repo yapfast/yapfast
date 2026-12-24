@@ -1307,6 +1307,10 @@ msgstr "Ícone do aplicativo"
 msgid "Applied theme"
 msgstr "Tema aplicado"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Applies to this account on this device. Turning it off stops new reports and leaves past activity on Discord."
+msgstr ""
+
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Apply"
 msgstr "Aplicar"
@@ -2058,6 +2062,10 @@ msgstr "Compactar mensagens longas"
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Colour"
 msgstr "Cor"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Colour badges by mention type"
+msgstr "Colorir emblemas por tipo de menção"
 
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Colours and effects don't show in servers, and may look different across Discord."
@@ -6793,6 +6801,10 @@ msgstr "Salvar"
 msgid "save"
 msgstr "Salvar"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Save activity to Discord"
+msgstr ""
+
 #: crates/yapfast-iced/src/image_viewer.rs
 msgid "Save attachment"
 msgstr "Salvar anexo"
@@ -7017,6 +7029,10 @@ msgstr "Enviar uma mensagem quando alguém impulsionar esse servidor."
 msgid "Send a random welcome message when someone joins this server."
 msgstr "Enviar uma mensagem aleatória de boas-vindas quando alguém entrar nesse servidor."
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Send drafts over the character limit in separate messages."
+msgstr "Enviar rascunhos que excedam o limite de caracteres em mensagens separadas."
+
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send Friend Request"
 msgstr "Enviar pedido de amizade"
@@ -7048,6 +7064,10 @@ msgstr "Envia pacotes antes de se juntar a uma chamada"
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send request"
 msgstr "Enviar solicitação"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Send shared games and Spotify tracks and episodes to Discord for Recent Activity."
+msgstr ""
 
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send someone a friend request on Discord with their username."
@@ -7644,6 +7664,10 @@ msgstr "Fala restrita"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Spends the whole bitrate on every moment, quiet ones too, rather than on average."
 msgstr "Usa todo o bitrate em todos os momentos, mesmo nos silenciosos, e não apenas na média."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Split long Discord messages"
+msgstr "Dividir mensagens longas do Discord"
 
 #: crates/yapfast-iced/src/forum.rs crates/yapfast-iced/src/media.rs
 msgid "SPOILER"
@@ -8628,6 +8652,10 @@ msgstr "Desativar supressão de ruído"
 #: crates/yapfast-iced/src/settings/theme_page.rs
 msgid "Turn off theme"
 msgstr "Desativar tema"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Turn off to show all mention counts in red."
+msgstr "Desative para mostrar todos os contadores de menções em vermelho."
 
 #: crates/yapfast-iced/src/call/dock.rs crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Turn on camera"

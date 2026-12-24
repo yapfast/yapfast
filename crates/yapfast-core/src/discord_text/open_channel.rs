@@ -8,6 +8,7 @@ use yapfast_discord::{
 };
 
 use std::{
+    collections::VecDeque,
     sync::Mutex,
     time::{Duration, Instant},
 };
@@ -170,6 +171,9 @@ pub struct OpenChannel {
     /// [`Self::latest`], and goes back with them ([`Self::rejoin`]).
     cut: bool,
     pub(super) pending: Vec<Pending>,
+    /// Keyed by the part in flight. A gateway echo can remove its pending row
+    /// before the HTTP response authorizes sending the next part.
+    continuations: HashMap<String, (SendOptions, VecDeque<String>)>,
     /// Nonces of messages sent from here, which keep their row as they arrive.
     pub(super) sent: HashSet<String>,
     /// Messages deleted while the channel is open. A page asked for before
@@ -270,6 +274,7 @@ impl OpenChannel {
             latest: None,
             cut: false,
             pending: Vec::new(),
+            continuations: HashMap::new(),
             sent: HashSet::new(),
             deleted: HashSet::new(),
             reacting: Arc::default(),
@@ -772,13 +777,16 @@ impl OpenChannel {
         &mut self,
         discord: &Discord,
         done: &UnboundedSender<Done>,
-        body: String,
+        body: &str,
         reply: Option<String>,
         options: SendOptions,
         files: Vec<OutgoingFile>,
     ) -> Result<(), &'static str> {
         let limit = super::max_chars(discord);
-        if (body.trim().is_empty() && files.is_empty()) || body.chars().count() > limit {
+        let over_limit = body.chars().take(limit + 1).count() > limit;
+        if (body.trim().is_empty() && files.is_empty())
+            || (over_limit && options.split_delay.is_none())
+        {
             return Err(super::too_long(limit));
         }
         if files.len() > yapfast_discord::api::MAX_FILES {
@@ -814,21 +822,43 @@ impl OpenChannel {
             ),
             None => None,
         };
-        self.queue(discord, done, body, reply, options, files);
+        let (body, remaining) = if over_limit {
+            let mut parts = super::split_message::parts(body, limit);
+            let first = parts.next().ok_or(super::too_long(limit))?;
+            (first, parts.collect::<VecDeque<_>>())
+        } else {
+            (body.to_owned(), VecDeque::new())
+        };
+        let nonce = self.enqueue(body, reply, options, files);
+        if !remaining.is_empty() {
+            self.continuations
+                .insert(nonce.clone(), (options, remaining));
+        }
+        self.start_send(discord, done, &nonce, Duration::ZERO);
         Ok(())
     }
 
-    fn queue(
+    /// Two parts can start in the same millisecond. Use the first free
+    /// snowflake for this channel, leaving interaction nonces alone.
+    pub(super) fn reserve_nonce(&mut self, now_ms: u64) -> String {
+        let mut id = yapfast_discord::message::snowflake_at(now_ms);
+        loop {
+            let nonce = id.to_string();
+            if self.sent.insert(nonce.clone()) {
+                return nonce;
+            }
+            id += 1;
+        }
+    }
+
+    fn enqueue(
         &mut self,
-        discord: &Discord,
-        done: &UnboundedSender<Done>,
         body: String,
         reply: Option<String>,
         options: SendOptions,
         files: Vec<PendingFile>,
-    ) {
-        let nonce = yapfast_discord::message::nonce();
-        self.sent.insert(nonce.clone());
+    ) -> String {
+        let nonce = self.reserve_nonce(crate::clock::now_ms());
         self.pending.push(Pending {
             nonce: nonce.clone(),
             body,
@@ -838,10 +868,16 @@ impl OpenChannel {
             failed: false,
             upload_percent: 0,
         });
-        self.start_send(discord, done, &nonce);
+        nonce
     }
 
-    fn start_send(&mut self, discord: &Discord, done: &UnboundedSender<Done>, nonce: &str) {
+    fn start_send(
+        &mut self,
+        discord: &Discord,
+        done: &UnboundedSender<Done>,
+        nonce: &str,
+        delay: Duration,
+    ) {
         let Some(pending) = self
             .pending
             .iter_mut()
@@ -872,6 +908,13 @@ impl OpenChannel {
         let total = files.iter().map(|file| file.2).sum::<u64>();
         pending.upload_percent = if total == 0 { 100 } else { 0 };
         tokio::spawn(async move {
+            if !delay.is_zero() {
+                tokio::select! {
+                    biased;
+                    () = done.closed() => return,
+                    () = tokio::time::sleep(delay) => {}
+                }
+            }
             let sending = yapfast_discord::api::Sending {
                 nonce: &nonce,
                 reply: reply.as_deref(),
@@ -920,6 +963,12 @@ impl OpenChannel {
                 None
             }
             Err(error) => {
+                if self.continuations.contains_key(nonce)
+                    && !self.pending.iter().any(|pending| pending.nonce == nonce)
+                {
+                    // The gateway already confirmed this part.
+                    return None;
+                }
                 for pending in &mut self.pending {
                     if pending.nonce == nonce {
                         pending.failed = true;
@@ -932,12 +981,41 @@ impl OpenChannel {
 
     pub fn retry(&mut self, discord: &Discord, done: &UnboundedSender<Done>, item: &str) {
         if let Some(nonce) = item.strip_prefix("n:")
-            && self
-                .pending
-                .iter()
-                .any(|pending| pending.nonce == nonce && pending.failed)
+            && self.send_failed(nonce)
         {
-            self.start_send(discord, done, nonce);
+            self.start_send(discord, done, nonce, Duration::ZERO);
+        }
+    }
+
+    pub(super) fn send_failed(&self, nonce: &str) -> bool {
+        self.pending
+            .iter()
+            .any(|pending| pending.nonce == nonce && pending.failed)
+    }
+
+    /// Keep an unfinished split send available while changing channels.
+    pub(super) fn has_split_send(&self) -> bool {
+        !self.continuations.is_empty()
+    }
+
+    pub(super) fn advance_send(
+        &mut self,
+        discord: &Discord,
+        done: &UnboundedSender<Done>,
+        nonce: &str,
+    ) {
+        if let Some((options, mut remaining)) = self.continuations.remove(nonce)
+            && let Some(body) = remaining.pop_front()
+        {
+            let next = self.enqueue(body, None, options, vec![]);
+            self.continuations
+                .insert(next.clone(), (options, remaining));
+            self.start_send(
+                discord,
+                done,
+                &next,
+                options.split_delay.unwrap_or_default(),
+            );
         }
     }
 
@@ -947,7 +1025,11 @@ impl OpenChannel {
         self.pending.retain(|pending| {
             !(Some(pending.nonce.as_str()) == item.strip_prefix("n:") && pending.failed)
         });
-        self.pending.len() != count
+        let canceled = self.pending.len() != count;
+        if canceled && let Some(nonce) = item.strip_prefix("n:") {
+            self.continuations.remove(nonce);
+        }
+        canceled
     }
 
     pub fn edit(
@@ -1197,7 +1279,7 @@ impl OpenChannel {
                         .collect()
                 })
                 .map_err(|error| {
-                    tracing::warn!(error = format!("{error:#}"), "could not list reactions");
+                    tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not list reactions");
                     format!("Couldn't load who reacted: {error}")
                 });
             let _ = events.send(Event::Reactors {
@@ -1296,7 +1378,7 @@ impl OpenChannel {
                         .collect()
                 })
                 .map_err(|error| {
-                    tracing::warn!(error = format!("{error:#}"), "could not list voters");
+                    tracing::warn!(failure = ?yapfast_discord::api::request_failure(&error), "could not list voters");
                     format!("Couldn't load who voted: {error}")
                 });
             let _ = events.send(Event::Reactors {
@@ -1429,6 +1511,9 @@ impl OpenChannel {
                 let result = discord
                     .original(&guild, &channel, &id)
                     .await
+                    .inspect_err(|error| {
+                        tracing::trace!(failure = ?yapfast_discord::api::request_failure(error), "reply lookup failed");
+                    })
                     .map_err(|error| error.to_string());
                 let _ = done.send(Done::Original {
                     room: room.clone(),
@@ -1447,8 +1532,7 @@ impl OpenChannel {
                 self.originals.remove(id);
                 Some(original.unwrap_or(DiscordReply::Deleted))
             }
-            Err(error) => {
-                tracing::debug!(%error, "a reply's original didn't load");
+            Err(_) => {
                 self.originals.insert(id.to_owned(), true);
                 None
             }
@@ -1883,7 +1967,7 @@ impl OpenChannel {
         let embeds = message
             .embeds
             .iter()
-            .map(|embed| chat_embed(discord, server, embed))
+            .map(|embed| chat_embed(&snapshot.names.read(), server, embed))
             .collect();
         let cards = message
             .components
@@ -1934,6 +2018,7 @@ impl OpenChannel {
         // Discord's client: Discord has no copy to reply to, react to, pin
         // or delete.
         let shared = !message.ephemeral;
+        let mention_kind = message.ping_kind(me, marks).map(Into::into);
         let has_embeds = !message.embeds.is_empty()
             || message.components.iter().any(|card| card.from_embed)
             || message
@@ -2011,7 +2096,8 @@ impl OpenChannel {
             deleted: false,
             blocked: snapshot.blocked.contains(&message.author_id),
             ignored: snapshot.ignored.contains(&message.author_id),
-            mentions_me: message.highlights_me(me, marks),
+            mentions_me: mention_kind.is_some() || (own && message.highlights_me(me, marks)),
+            mention_kind,
             replies_to_me: message.replies_to(me),
             delivery: Delivery::Sent,
             reply,

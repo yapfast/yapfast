@@ -103,9 +103,11 @@ pub enum Pref {
     BoostGems(bool),
     BoostGoal(bool),
     PlainFolderIcons(bool),
+    MentionColours(bool),
     ShareTyping(bool),
     ReplyPing(bool),
     StripTracking(bool),
+    SplitLongMessages(bool),
     Notifications(bool),
     NotificationText(bool),
     FlashTaskbar(bool),
@@ -221,6 +223,7 @@ pub enum GameField {
 #[derive(Clone, Debug)]
 pub enum GameEvent {
     Show(bool),
+    History(String, bool),
     Executable(String),
     Name(String),
     /// The system's file dialog opens to choose an executable for a field,
@@ -390,6 +393,10 @@ impl Settings {
                 cx.keep("plain_folder_icons", on);
                 cx.request(Request::Changed(Shown::Sidebar));
             }
+            Pref::MentionColours(on) => {
+                prefs.mention_colours = Some(on);
+                cx.keep("mention_colours", on);
+            }
             Pref::ShareTyping(on) => {
                 prefs.share_typing = Some(on);
                 cx.client.share_typing = on;
@@ -404,6 +411,11 @@ impl Settings {
                 prefs.strip_tracking = Some(on);
                 cx.keep("strip_tracking", on);
                 cx.dispatch(Action::StripTracking(on));
+            }
+            Pref::SplitLongMessages(on) => {
+                prefs.split_long_messages = on;
+                cx.keep("split_long_messages", on);
+                cx.dispatch(Action::SplitLongMessages(on));
             }
             Pref::Notifications(on) => {
                 prefs.notifications = Some(on);

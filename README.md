@@ -319,6 +319,18 @@ Every release has two packages, on the
 
 Then link your account with the QR code, as on Windows.
 
+On Arch Linux, you can also install a community-maintained package from the AUR:
+
+| Package | Install | Maintainer |
+| --- | --- | --- |
+| [yapfast](https://aur.archlinux.org/packages/yapfast) (builds from source) | `yay -S yapfast` | `lapsus` |
+| [yapfast-bin](https://aur.archlinux.org/packages/yapfast-bin) (stable binary) | `yay -S yapfast-bin` | `land_lmao` |
+| [yapfast-nightly-bin](https://aur.archlinux.org/packages/yapfast-nightly-bin) (nightly binary) | `yay -S yapfast-nightly-bin` | `land_lmao` |
+
+The [WinGet submission](https://github.com/microsoft/winget-pkgs/pull/489033)
+is under review. Follow the [package distribution issue](https://github.com/yapfast/yapfast/issues/427)
+for WinGet and Flathub availability.
+
 <details>
 <summary><b>With Nix</b></summary>
 
@@ -346,6 +358,10 @@ key. Update the Windows portable ZIP and the Arch package the way you
 installed them.
 
 ### macOS
+
+Yapfast is in testing on macOS 15 Sequoia and later, on both Intel and Apple
+Silicon. Follow the [macOS pull request](https://github.com/yapfast/yapfast/pull/481)
+for test builds and updates.
 
 Yapfast requires macOS 15 or newer. If your chosen release includes macOS
 packages, download `macos-arm64` for Apple Silicon (M-series) or

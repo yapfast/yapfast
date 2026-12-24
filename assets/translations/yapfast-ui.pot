@@ -540,6 +540,10 @@ msgstr ""
 msgid "Add members"
 msgstr ""
 
+#: crates/yapfast-iced/src/person_menu.rs crates/yapfast-iced/src/place_menus.rs
+msgid "Add nickname"
+msgstr ""
+
 #: crates/yapfast-iced/src/place_menus.rs
 msgid "Add note"
 msgstr ""
@@ -1308,6 +1312,10 @@ msgstr ""
 msgid "Applied theme"
 msgstr ""
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Applies to this account on this device. Turning it off stops new reports and leaves past activity on Discord."
+msgstr ""
+
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Apply"
 msgstr ""
@@ -1760,6 +1768,10 @@ msgstr ""
 msgid "Change friend nickname"
 msgstr ""
 
+#: crates/yapfast-iced/src/person_menu.rs crates/yapfast-iced/src/place_menus.rs
+msgid "Change local nickname"
+msgstr ""
+
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
 msgid "Change Nickname"
 msgstr ""
@@ -2058,6 +2070,10 @@ msgstr ""
 
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Colour"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Colour badges by mention type"
 msgstr ""
 
 #: crates/yapfast-iced/src/profile/name_style.rs
@@ -5801,6 +5817,10 @@ msgid "Only you see the nickname you give a friend. Leave it empty to remove it.
 msgstr ""
 
 #: crates/yapfast-iced/src/person_menu.rs
+msgid "Only you see this nickname. Leave it empty to remove it."
+msgstr ""
+
+#: crates/yapfast-iced/src/person_menu.rs
 msgid "Only you see your note, in Discord too."
 msgstr ""
 
@@ -6794,6 +6814,10 @@ msgstr ""
 msgid "save"
 msgstr ""
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Save activity to Discord"
+msgstr ""
+
 #: crates/yapfast-iced/src/image_viewer.rs
 msgid "Save attachment"
 msgstr ""
@@ -7018,6 +7042,10 @@ msgstr ""
 msgid "Send a random welcome message when someone joins this server."
 msgstr ""
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Send drafts over the character limit in separate messages."
+msgstr ""
+
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send Friend Request"
 msgstr ""
@@ -7048,6 +7076,10 @@ msgstr ""
 
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send request"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Send shared games and Spotify tracks and episodes to Discord for Recent Activity."
 msgstr ""
 
 #: crates/yapfast-iced/src/friends/mod.rs
@@ -7644,6 +7676,10 @@ msgstr ""
 
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Spends the whole bitrate on every moment, quiet ones too, rather than on average."
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Split long Discord messages"
 msgstr ""
 
 #: crates/yapfast-iced/src/forum.rs crates/yapfast-iced/src/media.rs
@@ -8628,6 +8664,10 @@ msgstr ""
 
 #: crates/yapfast-iced/src/settings/theme_page.rs
 msgid "Turn off theme"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Turn off to show all mention counts in red."
 msgstr ""
 
 #: crates/yapfast-iced/src/call/dock.rs crates/yapfast-iced/src/call/stage/mod.rs

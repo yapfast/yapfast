@@ -59,5 +59,12 @@ display's id in `SelectSource`. There, `get_source_list` in
 src/desktop_capturer.cpp lists the active displays by their
 `CGDirectDisplayID`, which Yapfast shows and shares without the system asking.
 
+## Windows monitor enumeration
+
+When the preferred screen capturer lists fewer monitors than Windows reports
+as active, src/desktop_capturer.cpp falls back to GDI for both listing and
+capturing screens. This covers hybrid GPU configurations where DXGI only sees
+a subset of the connected monitors. The cursor composer still applies.
+
 `Cargo.toml` drops `log`, which nothing used. Otherwise the Rust API, media
 code, dependency versions and libwebrtc archive stay pinned.

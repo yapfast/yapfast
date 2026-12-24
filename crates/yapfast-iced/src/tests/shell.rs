@@ -332,6 +332,55 @@ fn a_later_start_hands_over_a_discord_link_and_not_another() {
 }
 
 #[test]
+fn the_title_bar_hides_the_server_icon_with_its_name() {
+    use crate::privacy::{Change, Detail, Event};
+    use yapfast_core::chat::{Picture, Pixels};
+    let (mut app, _folder) = preview();
+    own_bar(&mut app);
+    let _ = app.update(Message::Rail(crate::rail::Event::Server("coop".into())));
+    let url = "test:coop";
+    change(&mut app, |state| {
+        let server = state.servers.iter_mut().find(|s| s.id == "coop").unwrap();
+        Arc::make_mut(server).icon = Some(url.into());
+        state.pictures.insert(
+            url.into(),
+            Arc::new(Picture {
+                width: 4,
+                height: 4,
+                rgba: Pixels::new(4, 4, [255, 0, 255, 255].repeat(16)),
+                animation: None,
+            }),
+        );
+    });
+    let visible = |app: &App| {
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+        let (width, _, pixels) = super::drawn(&mut ui);
+        let (pixels, _) = pixels.as_chunks::<4>();
+        pixels
+            .iter()
+            .take(width as usize * 2 * window_bar::HEIGHT as usize)
+            .any(|pixel| *pixel == [255, 0, 255, 255])
+    };
+    assert!(visible(&app));
+    let _ = app.update(Message::Privacy(Event::Set(Change::Cover(
+        Detail::Servers,
+        true,
+    ))));
+    let _ = app.update(Message::Privacy(Event::Toggle));
+    assert!(!visible(&app));
+    let _ = app.update(Message::Privacy(Event::Set(Change::Cover(
+        Detail::Servers,
+        false,
+    ))));
+    let _ = app.update(Message::Privacy(Event::Set(Change::Cover(
+        Detail::Avatars,
+        true,
+    ))));
+    assert!(visible(&app));
+}
+
+#[test]
 fn the_own_title_bar_names_the_place_and_its_inbox_lists_the_unreads() {
     let (mut app, _folder) = preview();
     let frame = app.shell.frame;

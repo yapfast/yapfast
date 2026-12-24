@@ -1209,6 +1209,10 @@ impl<'a> Page<'a> {
             Key::WindowsEffects => linked && cfg!(windows),
             Key::MicTest => yapfast_core::discord_audio::AVAILABLE,
             Key::FlashTaskbar => cfg!(windows),
+            Key::AppIcon if self.cx.layout.prefs.application_icon_follows_theme() => false,
+            Key::AppIcon | Key::AppIconFollowsTheme | Key::TrayIcon => {
+                crate::desktop::desktop().supports_desktop_icons()
+            }
             Key::OpenOnStartup | Key::StartMinimized => platform.autostart.is_some(),
             Key::DiscordLinks => platform.discord_links.is_some(),
             Key::SystemTitleBar | Key::DiscordBar => crate::window_bar::offered(),

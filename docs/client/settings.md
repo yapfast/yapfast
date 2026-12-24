@@ -40,10 +40,12 @@ embeds, files and media. It also covers copies in search, pins, the inbox,
 message requests, forums and thread previews. The input for a new draft
 stays visible. **Invite links** works even with Messages off. Where a
 preview or edit has only plain text, an invite covers the whole snippet
-or field. **Display names** covers the author separately from the message,
-as well as names in people lists and calls. Plain previews containing
-`@` are covered in full because they no longer distinguish mentions from
-other text.
+or field. Each part of an embed gets the same protection, including
+the description and individual fields, where mentions arrive as plain
+names. **Display names** covers the author separately
+from the message, as well as names in people lists and calls. Plain
+previews containing `@` are covered in full because they no longer
+distinguish mentions from other text.
 
 Resting the pointer on covered content reveals it by default, except at
 Redacted. For opaque covers that stay in place, choose Redacted and leave
@@ -211,7 +213,8 @@ place leads to the page and no further.
   where Compact is, long messages folding and boost gems in the member
   list. Sending: sharing
   that this account types (off, the core's typing commands go nowhere),
-  mentioning those replied to and tracking taken out of links. Shortcuts:
+  mentioning those replied to, tracking taken out of links and splitting
+  [long Discord drafts](writing.md) (`split_long_messages`, off). Shortcuts:
   peeking at channels, number keys for quick reactions and the DM list's
   box opening the quick switcher.
 - Language & Time (`pages/language_time.rs`) follows the system language
@@ -351,16 +354,23 @@ place leads to the page and no further.
   server previews in closed folders with a single icon in each folder's
   colour. This setting applies to the [server rail](navigation.md) on
   this device.
+  **Colour badges by mention type** is on by default. Turn it off to
+  show all server, folder and channel counts in the theme's red.
+  The totals stay the same.
   Other people's profiles lists the profile switches, which the core is
   told of. The last, "Show connections on profile cards" (off by
   default), is the window's alone: the floating card lists the
   connections the profile already carries.
 - Window (`pages/window.rs`): what the desktop sees of Yapfast. Icons
-  (`desktop_icons.rs`): Application
-  icon shows the colours of the built-in themes as preview tiles, with Yap
-  selected by default. The custom image is the last tile in the grid. The tray uses the application icon's selection by
-  default. Turning off “Use the
-  application icon in the tray” reveals the tray's own choices. A previously
+  (`desktop_icons.rs`): “Match the application icon to the theme” starts on
+  for new users and anyone upgrading with the stock Yap icon. A saved custom
+  image or preset stays active on upgrade, with matching off. When matching
+  is on, the selected built-in theme supplies the icon. Themes without a
+  matching icon use Yap. Turning matching off restores the manual choice
+  and shows the built-in themes as preview tiles. Choosing Yap here keeps
+  matching off.
+  The tray uses the effective application icon by default. Turning off
+  “Use the application icon in the tray” reveals the tray's own choices. A previously
   saved different preset or separate custom image starts with the switch
   off. The tray keeps its separate choice while the switch is on.
   The tile below the presets imports an image or selects the saved one.
@@ -402,7 +412,11 @@ place leads to the page and no further.
   a game, added, removed and switched off to allow one again
   (`blocked_games`), which detection takes at once,
   and a menu of the games detected now to choose one from
-  (`Request::DetectedGamesMenu`, `MenuAct::BlockGame`).
+  (`Request::DetectedGamesMenu`, `MenuAct::BlockGame`). Save activity to Discord
+  is off by default. It records the current account's opt-in on this device
+  (`discord_activity_history`) separately from sharing the game or Spotify
+  live. Reset stops new reports for this account and leaves earlier activity
+  on Discord.
 - Connected Apps, two cards. Connections: what they're for, the
   services to link and the accounts linked to the Discord account, a row
   each with its switches and its unlinking. Authorized apps: a search

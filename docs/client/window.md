@@ -13,6 +13,10 @@ target/fast/yapfast --preview
 With `--features matrix` it carries Matrix too, and signs in with Matrix
 instead of linking Discord. `--data-dir`, `--preview`, `--stream-worker`,
 `--background`, `--release-discord-links` and a `LINK` work in both.
+Without `--data-dir`, Yapfast keeps its data in the platform's
+application-data folder, or in `data` beside the executable when a file
+named `portable.txt` sits there (Windows: [portable
+copies](../windows-beta.md#portable-copy)).
 
 The renderer is chosen once as Yapfast starts (`graphics::plan`):
 Settings → Advanced → Render with the GPU, off by default, unless
@@ -204,7 +208,8 @@ clipboard worker.
   Appearance's "Use the system title bar" switches, and the window is made
   again to take the change. The bar holds Back and Forward through the
   conversations visited (16 px arrows in 24 px boxes), the place's name
-  (on the Friends page "Friends", with the people icon), the Inbox
+  with the open server's icon (both hidden together in streamer mode),
+  or "Friends" with the people icon on the Friends page, the Inbox
   (560 px wide and at most 70% of the window's height, as Discord's; its
   head the inbox icon, "Inbox", Mark All as Read or the Filter button and
   View Friend Requests over the Unreads and Mentions tabs, underlined in the

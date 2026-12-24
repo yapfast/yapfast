@@ -1195,7 +1195,15 @@ fn aside_composer<'a>(ctx: crate::ctx::Ctx<'a>, aside: &'a Aside) -> Element<'a,
             .aside_can_attach()
             .then_some(Message::Thread(Event::Attach)),
     );
-    composer.view(ctx)
+    let composer = composer.view(ctx);
+    if ctx.app.is_forum_post(&aside.room) {
+        // Match the room the typing strip leaves above the full-view composer.
+        container(composer)
+            .padding(Padding::ZERO.top(crate::typing::STRIP))
+            .into()
+    } else {
+        composer
+    }
 }
 
 /// Discord's New Thread form, beside the channel.

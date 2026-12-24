@@ -1885,6 +1885,25 @@ fn the_theme_colour_picker_preserves_alpha_on_translucent_tokens() {
 }
 
 #[test]
+fn splitting_long_discord_messages_is_opt_in_and_kept_across_restarts() {
+    let (mut app, folder) = preview();
+    assert!(!app.client.app.state.split_long_messages);
+    let toggle = |app: &mut App| {
+        open(app, Section::Messages);
+        interact(app, |ui| {
+            ui.click("Split long Discord messages").expect("the switch");
+        });
+    };
+    toggle(&mut app);
+    assert!(app.client.app.state.split_long_messages);
+    let mut again = start(&folder, true);
+    assert!(again.client.app.state.split_long_messages);
+    toggle(&mut again);
+    assert!(!again.client.app.state.split_long_messages);
+    assert_eq!(stored(&folder)["split_long_messages"], false);
+}
+
+#[test]
 fn preferences_are_kept_across_a_restart() {
     let (mut app, folder) = preview();
     // The newest message sent at a time of its own, as Discord's are.
@@ -3334,18 +3353,38 @@ fn a_search_finds_a_default_shortcut_and_opens_keybinds_at_it() {
     let (mut app, _folder) = preview();
     open(&mut app, Section::Account);
     let _ = app.update(crate::app::settings(Event::Search("ctrl k".into())));
-    assert!(shows(&app, "Toggle QuickSwitcher"), "found by its keys");
-    let _ = app.update(crate::app::settings(Event::Search("quickswitcher".into())));
-    assert!(shows(&app, "Toggle QuickSwitcher") && shows(&app, "Navigation"));
-    assert!(!shows(&app, "Edit Message"), "only what matches");
+    assert!(shows(&app, "Toggle Quick Switcher"), "found by its keys");
+    let _ = app.update(crate::app::settings(Event::Search("quick switcher".into())));
+    assert!(shows(&app, "Toggle Quick Switcher") && shows(&app, "Navigation"));
+    assert!(!shows(&app, "Edit your message"), "only what matches");
     interact(&mut app, |ui| {
-        ui.click("Toggle QuickSwitcher").expect("the result");
+        ui.click("Toggle Quick Switcher").expect("the result");
     });
     let settings = app.win.settings.get().expect("still open");
     assert_eq!(settings.section(), Section::Keybinds);
-    // Navigation is the second group, and the shortcut its fourth.
-    assert_eq!(settings.found, Some(Found::Shortcut(Some(1), 3)));
-    assert!(shows(&app, "Custom keybinds") && shows(&app, "Edit Message"));
+    // Navigation is the second group, and the shortcut its fifth.
+    assert_eq!(settings.found, Some(Found::Shortcut(Some(1), 4)));
+    assert!(shows(&app, "Custom keybinds") && shows(&app, "Edit your message"));
+}
+
+#[test]
+fn settings_search_lists_channel_navigation_and_both_search_chords() {
+    let (mut app, _folder) = preview();
+    open(&mut app, Section::Account);
+    let search = |app: &mut App, query: &str| {
+        let _ = app.update(crate::app::settings(Event::Search(query.into())));
+    };
+    let switch_channel = "Switch to the previous or next text channel or DM in the sidebar";
+    for query in ["alt up", "alt down"] {
+        search(&mut app, query);
+        assert!(shows(&app, switch_channel), "{query}");
+    }
+    search(&mut app, "ctrl shift f");
+    assert!(shows(
+        &app,
+        "Focus search without changing its channel filter"
+    ));
+    assert!(!shows(&app, "Focus conversation search"));
 }
 
 /// The search finds what a page has that isn't a setting, and opens the

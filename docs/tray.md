@@ -25,7 +25,8 @@ permission on the first eligible alert. Clicking an alert opens its
 conversation when Yapfast is using the data folder that posted it.
 
 Settings → Window uses the application icon's choice in the tray by
-default. Turn off “Use the application icon in the tray” to choose a
+default, including when the application icon follows the theme. Turn off
+“Use the application icon in the tray” to choose a
 separate icon while Yapfast runs. On Linux and Windows, a custom image keeps the unread dot in
 its lower-right corner. On Windows and Linux, a connected call replaces the
 tray artwork with a green ring while silent, a filled green circle while
