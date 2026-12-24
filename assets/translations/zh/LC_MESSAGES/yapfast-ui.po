@@ -2061,6 +2061,10 @@ msgstr "压缩长消息"
 msgid "Colour"
 msgstr "颜色"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Colour badges by mention type"
+msgstr "按提及类型为徽章着色"
+
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Colours and effects don't show in servers, and may look different across Discord."
 msgstr "颜色和效果在服务器中不会显示，且在 Discord 中可能显示不同。"
@@ -7020,6 +7024,10 @@ msgstr "当有人为此服务器助力时发送一条消息。"
 msgid "Send a random welcome message when someone joins this server."
 msgstr "当有人加入此服务器时发送一条随机欢迎消息。"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Send drafts over the character limit in separate messages."
+msgstr "将超出字符限制的草稿拆分为多条消息发送。"
+
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send Friend Request"
 msgstr "发送好友请求"
@@ -7651,6 +7659,10 @@ msgstr "语音受限"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Spends the whole bitrate on every moment, quiet ones too, rather than on average."
 msgstr "每个时刻都占用全部比特率，包括静音时刻，而非平均分配。"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Split long Discord messages"
+msgstr "拆分过长的 Discord 消息"
 
 #: crates/yapfast-iced/src/forum.rs crates/yapfast-iced/src/media.rs
 msgid "SPOILER"
@@ -8635,6 +8647,10 @@ msgstr "关闭降噪"
 #: crates/yapfast-iced/src/settings/theme_page.rs
 msgid "Turn off theme"
 msgstr "关闭主题"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Turn off to show all mention counts in red."
+msgstr "关闭后，所有提及次数均以红色显示。"
 
 #: crates/yapfast-iced/src/call/dock.rs crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Turn on camera"

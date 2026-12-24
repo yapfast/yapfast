@@ -2065,6 +2065,10 @@ msgstr "Smažení dlouhých zpráv"
 msgid "Colour"
 msgstr "Barva"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Colour badges by mention type"
+msgstr "Barvit odznaky podle typu zmínky"
+
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Colours and effects don't show in servers, and may look different across Discord."
 msgstr "Barvy a efekty se nezobrazují v serverech a mohou vypadat jinak v Discordu."
@@ -7030,6 +7034,10 @@ msgstr "Pošli zprávu, když někdo vylepší tento server."
 msgid "Send a random welcome message when someone joins this server."
 msgstr "Pošli náhodnou uvítací zprávu vždy, když se někdo připojí k tomuto serveru."
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Send drafts over the character limit in separate messages."
+msgstr "Koncepty překračující limit znaků odešle jako samostatné zprávy."
+
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send Friend Request"
 msgstr "Odeslat žádost o přátelství"
@@ -7661,6 +7669,10 @@ msgstr "Řeč omezena"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Spends the whole bitrate on every moment, quiet ones too, rather than on average."
 msgstr "Využívá celý bitový tok v každém okamžiku, i v klidu, místo průměru."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Split long Discord messages"
+msgstr "Rozdělovat dlouhé zprávy na Discordu"
 
 #: crates/yapfast-iced/src/forum.rs crates/yapfast-iced/src/media.rs
 msgid "SPOILER"
@@ -8645,6 +8657,10 @@ msgstr "Vypnout tlumení šumů"
 #: crates/yapfast-iced/src/settings/theme_page.rs
 msgid "Turn off theme"
 msgstr "Vypnout témata"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Turn off to show all mention counts in red."
+msgstr "Po vypnutí budou všechny počty zmínek červené."
 
 #: crates/yapfast-iced/src/call/dock.rs crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Turn on camera"

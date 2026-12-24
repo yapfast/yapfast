@@ -2071,6 +2071,10 @@ msgstr "تقليل الرسائل الطويلة"
 msgid "Colour"
 msgstr "اللون"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Colour badges by mention type"
+msgstr "تلوين الشارات حسب نوع الإشارة"
+
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Colours and effects don't show in servers, and may look different across Discord."
 msgstr "لا تظهر الألوان والتأثيرات في الخوادم، وقد تبدو مختلفة في Discord."
@@ -7045,6 +7049,10 @@ msgstr "أرسل رسالة عند ترقية هذا الخادم."
 msgid "Send a random welcome message when someone joins this server."
 msgstr "أرسل رسالة ترحيب عشوائية عند دخول شخص إلى هذا الخادم."
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Send drafts over the character limit in separate messages."
+msgstr "أرسل المسودات التي تتجاوز حد الأحرف في رسائل منفصلة."
+
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send Friend Request"
 msgstr "إرسال طلب صداقة"
@@ -7676,6 +7684,10 @@ msgstr "ممنوع التحدث"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Spends the whole bitrate on every moment, quiet ones too, rather than on average."
 msgstr "يستخدم كل البتات في كل لحظة، حتى اللحظات الصامتة، بدلًا من المتوسط."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Split long Discord messages"
+msgstr "تقسيم رسائل Discord الطويلة"
 
 #: crates/yapfast-iced/src/forum.rs crates/yapfast-iced/src/media.rs
 msgid "SPOILER"
@@ -8660,6 +8672,10 @@ msgstr "إيقاف تقليل الضوضاء"
 #: crates/yapfast-iced/src/settings/theme_page.rs
 msgid "Turn off theme"
 msgstr "إيقاف المظهر"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Turn off to show all mention counts in red."
+msgstr "عطّل هذا الخيار لعرض جميع أعداد الإشارات باللون الأحمر."
 
 #: crates/yapfast-iced/src/call/dock.rs crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Turn on camera"

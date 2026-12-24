@@ -61,6 +61,7 @@ mod plugin_more;
 mod render;
 mod roles;
 mod server_settings;
+mod split_message;
 mod stickers;
 
 pub use channels::Channels;

@@ -386,8 +386,11 @@ pub struct Prefs {
     /// turned off.
     pub boost_goal: Option<bool>,
     pub plain_folder_icons: bool,
+    /// Use the theme's colours for each kind of mention unless turned off.
+    pub mention_colours: Option<bool>,
     pub reply_ping: Option<bool>,
     pub strip_tracking: Option<bool>,
+    pub split_long_messages: bool,
     pub share_typing: Option<bool>,
     pub animate: Animate,
     pub animate_gifs: Option<bool>,
@@ -1065,6 +1068,7 @@ impl Layout {
             Action::ReplyPing(self.prefs.reply_ping.unwrap_or(true)),
             Action::SetCosmetics(self.prefs.cosmetics()),
             Action::StripTracking(self.prefs.strip_tracking.unwrap_or(true)),
+            Action::SplitLongMessages(self.prefs.split_long_messages),
             Action::HideNameplates(!self.prefs.nameplates.unwrap_or(true)),
         ]
     }

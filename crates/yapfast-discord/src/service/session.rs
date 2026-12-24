@@ -171,7 +171,11 @@ pub(super) async fn run(
             }
             Err(error) => (error, None),
         };
-        tracing::warn!(%error, "Discord connection ended");
+        tracing::warn!(
+            close_code = error.downcast_ref::<Closed>().map(|closed| closed.code),
+            failure = crate::websocket::failure(&error),
+            "Discord gateway session ended"
+        );
         if let Some(closed) = error
             .downcast_ref::<Closed>()
             .filter(|closed| closed.is_final())
@@ -716,6 +720,7 @@ impl Session<'_> {
                 sync,
             } => {
                 self.tracker.unreads.mark_unread(&channel, last, mentions);
+                let mentions = mentions.total();
                 self.publisher.changed();
                 // A read on its way would read it again.
                 self.acks.forget(&channel);
@@ -724,7 +729,7 @@ impl Session<'_> {
                     tokio::spawn(async move {
                         let last = last.to_string();
                         if let Err(error) = api.ack_manual(&channel, &last, mentions).await {
-                            tracing::warn!(%error, "could not mark a Discord channel unread");
+                            tracing::debug!(failure = ?crate::api::request_failure(&error), "could not mark a Discord channel unread");
                         }
                     });
                 }
@@ -1072,7 +1077,7 @@ impl Session<'_> {
                         let _ = found.send(answer);
                     }
                     Err(error) => {
-                        tracing::warn!(%error, "could not load message requests' messages");
+                        tracing::debug!(failure = ?crate::api::request_failure(&error), "could not load message requests' messages");
                     }
                 }
             }

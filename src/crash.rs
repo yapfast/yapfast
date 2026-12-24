@@ -15,14 +15,21 @@ thread_local! {
 }
 
 pub fn run(root: &Path, launch: impl FnOnce() -> anyhow::Result<()>) -> anyhow::Result<()> {
-    let previous = panic::take_hook();
     let desktop_thread = std::thread::current().id();
     panic::set_hook(Box::new(move |info| {
         if std::thread::current().id() == desktop_thread {
             PANIC_DETAILS.set(Some(format!("{info}\n\n{}", Backtrace::force_capture())));
         }
-        if tracing::enabled!(target: "yapfast", tracing::Level::ERROR) {
-            previous(info);
+        if let Some(location) = info.location() {
+            tracing::error!(
+                file = Path::new(location.file())
+                    .file_name()
+                    .and_then(|name| name.to_str()),
+                line = location.line(),
+                "thread panicked"
+            );
+        } else {
+            tracing::error!("thread panicked");
         }
     }));
 
@@ -31,6 +38,7 @@ pub fn run(root: &Path, launch: impl FnOnce() -> anyhow::Result<()>) -> anyhow::
     let (error, detail) = match result {
         Ok(Ok(())) => return Ok(()),
         Ok(Err(error)) => {
+            tracing::error!("desktop failed");
             let detail = format!("{error:#}");
             (error, detail)
         }

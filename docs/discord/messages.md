@@ -7,6 +7,12 @@ Discord REST requests have a 60-second timeout per attempt. JSON responses
 are limited to 16 MiB, including when the length is unknown. Media downloads
 have separate limits.
 
+With [Split long Discord messages](../client/writing.md) enabled, the composer
+splits long outgoing text after mentions and custom emoji take their wire
+form. The first part
+carries any reply or files. Each next part uses the same send route and
+rate-limit handling and waits for the preceding part and any channel slowmode.
+
 Yapfast lists the linked account's Discord servers in the rail with their
 channels. Channels the account's roles and channel overwrites keep it out of
 show greyed out with a lock, as in Discord; channels hidden from it appear the
@@ -59,7 +65,9 @@ re-render with the colours.
 
 Yapfast keeps the open channel's messages in memory, and those of the 40
 channels open before it, so going back to one shows it at once. A closed
-channel keeps its newest 200 messages as metadata and follows new messages,
+channel keeps its newest 200 messages as metadata. A channel with a split send
+in progress stays available until the send finishes or is discarded. A closed
+channel follows new messages,
 edits, deletions and reactions while it's kept. Opening it again shows those
 without asking Discord, as long as it kept up: its latest page came, and no
 live event went by without it since, as when the connection drops for a new
@@ -98,6 +106,15 @@ channel drops its rendered messages, since they hold its previews.
 
 Unread dots and mention counts follow Discord's read states, mutes and
 @everyone and role suppression, including passive updates from large servers.
+Yapfast colours a badge by the highest priority mention it counts. A direct
+mention, a reply that pings or a DM takes precedence over a role, then
+@everyone or @here. Yapfast gives group pings in a muted server, category,
+channel or thread the lowest priority. `Unreads::apply` counts each kind as
+messages arrive. Mark Unread uses the current mutes for the messages it
+leaves unread. Inbox undo restores the saved counts. An acknowledgement
+that confirms the same read position and total preserves the colours.
+Counts without message details (READY, other acknowledgements, Matrix)
+use the direct mention colour.
 A message that calls on this account is highlighted in the timeline, as in
 Discord: one that mentions it, one of its roles in the server, or @everyone
 or @here, from a message's `mentions`, `mention_roles` and

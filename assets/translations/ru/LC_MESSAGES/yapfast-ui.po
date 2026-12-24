@@ -2065,6 +2065,10 @@ msgstr "Свернуть длинные сообщения"
 msgid "Colour"
 msgstr "Цвет"
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Colour badges by mention type"
+msgstr "Цвет значков по типу упоминания"
+
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Colours and effects don't show in servers, and may look different across Discord."
 msgstr "Цвета и эффекты не отображаются в серверах и могут выглядеть по-разному в Discord."
@@ -7030,6 +7034,10 @@ msgstr "Отправлять сообщение, когда кто-то буст
 msgid "Send a random welcome message when someone joins this server."
 msgstr "Отправлять случайное приветственное сообщение, когда пользователь подключается к этому серверу."
 
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Send drafts over the character limit in separate messages."
+msgstr "Отправлять черновики, превышающие лимит символов, отдельными сообщениями."
+
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send Friend Request"
 msgstr "Отправить запрос дружбы"
@@ -7661,6 +7669,10 @@ msgstr "Речь ограничена"
 #: crates/yapfast-iced/src/settings/catalog.rs
 msgid "Spends the whole bitrate on every moment, quiet ones too, rather than on average."
 msgstr "Использует весь пропускную способность на каждом моменте, включая тихие, а не только в среднем."
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Split long Discord messages"
+msgstr "Разбивать длинные сообщения в Discord"
 
 #: crates/yapfast-iced/src/forum.rs crates/yapfast-iced/src/media.rs
 msgid "SPOILER"
@@ -8645,6 +8657,10 @@ msgstr "Отключить подавление шума"
 #: crates/yapfast-iced/src/settings/theme_page.rs
 msgid "Turn off theme"
 msgstr "Отключить тему"
+
+#: crates/yapfast-iced/src/settings/catalog.rs
+msgid "Turn off to show all mention counts in red."
+msgstr "Отключите, чтобы все счётчики упоминаний были красными."
 
 #: crates/yapfast-iced/src/call/dock.rs crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Turn on camera"
