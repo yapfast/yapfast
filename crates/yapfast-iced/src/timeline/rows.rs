@@ -135,6 +135,17 @@ pub struct EmbedText {
     pub fields: Vec<(Body, Body)>,
 }
 
+impl EmbedText {
+    /// Give each Markdown body its own consecutive selection parts.
+    pub fn number_body(next: &mut crate::piece::PartNo, body: &Body) -> crate::piece::PartNo {
+        let first = *next;
+        *next = next.saturating_add(
+            crate::piece::PartNo::try_from(body.parts.len()).unwrap_or(crate::piece::PartNo::MAX),
+        );
+        first
+    }
+}
+
 impl RowLook {
     /// Whether it's laid out as `other` is, so a height measured for one
     /// fits the other.
@@ -432,7 +443,11 @@ pub fn embed_text(message: &ChatMessage, mention: u32) -> Vec<EmbedText> {
         .embeds
         .iter()
         .map(|embed| EmbedText {
-            description: laid(&embed.description),
+            description: if embed.description.is_empty() {
+                Body::default()
+            } else {
+                laid(&embed.description)
+            },
             fields: embed
                 .fields
                 .iter()

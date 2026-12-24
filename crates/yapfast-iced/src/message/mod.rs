@@ -49,13 +49,12 @@ const HEADER_LINE: f32 = 22.0;
 const HEADER_AVATAR: f32 = 16.0;
 /// A custom emoji's picture on a reply's quote line.
 const REPLY_EMOJI: u32 = 16;
-/// An embed at its widest, its bar, its thumbnail at its widest, and the
-/// pieces its text is in the selection (left out of copies).
+/// An embed at its widest, its bar and its thumbnail at its widest.
 const EMBED_WIDTH: f32 = 432.0;
 const EMBED_BAR: f32 = 4.0;
 const THUMBNAIL: f32 = 80.0;
-/// Past any message's body's parts (Discord's 4000 characters make far
-/// fewer), each embed 16 of them, before a bot's cards' (`components.rs`).
+/// Embed descriptions and fields share consecutive parts after the
+/// message body and before a bot's cards (`components.rs`).
 pub const EMBED_PARTS: crate::piece::PartNo = 16384;
 /// A thread's card under its message at its widest.
 const THREAD_WIDTH: f32 = 480.0;
@@ -422,11 +421,19 @@ pub fn message_content<'a>(
         content = content.push(crate::polls::view(ctx, message, poll));
     }
     if link_previews {
-        for (place, embed) in message.embeds.iter().enumerate() {
+        let mut next_part = EMBED_PARTS;
+        for place in 0..message.embeds.len() {
             if let Some(laid) = look.body.embeds.get(place) {
                 let width = content_width_of(ctx, index);
-                let card =
-                    crate::message::embed::embed(ctx, index, message, place, embed, laid, width);
+                let card = crate::message::embed::embed(
+                    ctx,
+                    index,
+                    message,
+                    place,
+                    laid,
+                    &mut next_part,
+                    width,
+                );
                 content = content.push(ctx.cover_message(if message.can_suppress_embeds {
                     embed::with_suppress(ctx, index, card, width)
                 } else {

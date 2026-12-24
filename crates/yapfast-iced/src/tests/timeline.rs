@@ -2558,6 +2558,59 @@ fn a_threads_card_shows_its_count_and_newest_message_as_discords_does() {
 }
 
 #[test]
+fn ctrl_c_copies_the_command_selected_in_an_embed_field() {
+    use iced::mouse::{Button, Event as Mouse};
+    use yapfast_core::chat::{ChatMessage, Embed, EmbedField};
+
+    let (mut app, _folder) = preview();
+    change(&mut app, |state| {
+        state.messages = Arc::new(vec![Arc::new(ChatMessage {
+            item: "bot-card".into(),
+            author: "Bot".into(),
+            embeds: vec![Embed {
+                description: "How to use the bot".into(),
+                fields: vec![EmbedField {
+                    name: "Command".into(),
+                    value: "`/ping`".into(),
+                    inline: false,
+                }],
+                ..Embed::default()
+            }],
+            ..ChatMessage::default()
+        })]);
+    });
+
+    interact(&mut app, |ui| {
+        let bounds = ui
+            .find("/ping")
+            .expect("command in the embed")
+            .visible_bounds()
+            .expect("command in view");
+        ui.point_at(iced::Point::new(bounds.x + 6.0, bounds.center_y()));
+        ui.simulate((0..3).flat_map(|_| {
+            [
+                iced::Event::Mouse(Mouse::ButtonPressed(Button::Left)),
+                iced::Event::Mouse(Mouse::ButtonReleased(Button::Left)),
+            ]
+        }));
+    });
+    interact(&mut app, |ui| {
+        ui.simulate([iced::Event::Mouse(Mouse::ButtonReleased(Button::Left))]);
+    });
+    assert_eq!(
+        crate::timeline::selection::copied_selection(&app).as_deref(),
+        Some("/ping")
+    );
+    let copy = app.update(Message::Pressed(
+        keyboard::Key::Character("c".into()),
+        keyboard::Modifiers::CTRL,
+        keyboard::key::Physical::Code(keyboard::key::Code::KeyC),
+        None,
+    ));
+    assert_eq!(super::clipboard_writes(copy), ["/ping"]);
+}
+
+#[test]
 fn a_removable_embeds_description_can_be_wider_than_its_title() {
     let (mut app, _folder) = preview();
     let description = "A modern Rust-based DAW and plugins for recording, MIDI editing, \

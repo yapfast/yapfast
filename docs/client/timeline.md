@@ -268,7 +268,9 @@ slash command, where one may write, is written in the composer
   Unpin, Mark Unread, Copy Message Link, Delete and Copy Message ID.
   A double left click selects a word and a triple left click selects a
   line of text. Dragging with the left button selects across messages,
-  and the selection highlight shows over inline code.
+  and the selection highlight shows over inline code. Copy selection and
+  Ctrl+C also copy selected text from visible embed descriptions and fields.
+  A message picture between the selection's ends copies as `[Picture]`.
   A right click on a link in its text adds Copy Link and Open Link, with
   the web address the link goes to, which a masked link's words don't say;
   a mention or one of Yapfast's own links adds none.
